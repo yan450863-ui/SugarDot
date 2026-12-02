@@ -16,7 +16,7 @@
 
 ## 安装与更新
 
-目前 GitHub 仓库提供源码，尚未上传 APK 和 Linux 依赖包。可按 [Linux 构建说明](docs/BUILD-LINUX.md) 生成这两份文件。
+从 [GitHub Releases：2.0.2 普通版](https://github.com/yan450863-ui/SugarDot/releases/tag/v2.0.2) 下载 ARM64 APK 和 v1 Linux 依赖包。已导入 v1 依赖的用户只需下载 APK。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
 
 1. 在 Android 10 及以上的 ARM64 手机上安装 APK，首次打开时导入对应的 v1 Linux 依赖包。
 2. 在「设置 → 模型服务」添加供应商，检测接口并选择要启用的模型，再回到对话选择模型。
