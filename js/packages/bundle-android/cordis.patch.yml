@@ -9,9 +9,8 @@
 # ── persona ────────────────────────────────────────────────────────────────
 - id: system-prompt
   config:
-    personaPrefix: >-
-      You are DSH, an AI agent running on the user's own Android phone, powered
-      by the {{model}} model.
+    includeHarnessIdentity: false
+    personaPrefix: !!js "process.env.DSH_ANDROID_PERSONA"
 
 # ── workspace: the app-private home directory, never the process cwd ─────────
 # The JNI launcher does not chdir; HOME is <filesDir>/home (ENGINE-CONTRACT §1).
@@ -47,17 +46,18 @@
 - insert:
     - id: android-extensions
       name: '@dsh-android/plugin-extensions'
+    - id: android-search
+      name: '@dsh-android/plugin-search'
+    - id: android-image
+      name: '@dsh-android/plugin-image'
+    - id: android-workspace
+      name: '@dsh-android/plugin-workspace'
 
-# dsh's official DeepSeek routes follow the account's `/models` listing and wait up to
-# 5 s for it on the first connect: a network round trip on every cold start. Wait 1 ms:
-# the first connect uses the built-in catalog, the listing loads in the background and
-# applies from then on.
+# The Android profile exposes only the private Magpie model transport.
 - id: llm-deepseek
-  config:
-    modelsTimeoutMs: 1
+  disabled: true
 - id: llm-deepseek-account
-  config:
-    modelsTimeoutMs: 1
+  disabled: true
 
 # The skill catalog (a user message in every conversation with skills on) lists name + one line
 # per skill; dsh allows 500 characters per description. 250 keeps the "use when …" part of
@@ -182,11 +182,9 @@
         # write/edit inside HOME/TMPDIR, which plugin-guard allows directly.
         askTools: [bash, write, edit]
 
-    # Session modes (ENGINE-CONTRACT §2.5): the app sends each conversation's mode with
-    # android/session/mode; the plugin hides the tools the mode leaves out (per agent,
-    # subagents follow their root), turns the skill catalog off, adds the mode's prompt.
-    - id: android-mode
-      name: '@dsh-android/plugin-mode'
+    # Keep less common tool definitions out of the initial model request.
+    - id: android-deferred-tools
+      name: '@dsh-android/plugin-deferred-tools'
 
     # Automatic conversation titles (#89, plugin-guard session-title.js): after a conversation's first
     # reply a model names it (dsh-base's own `session-title-llm` provider stays off, as dsh-sdk-app

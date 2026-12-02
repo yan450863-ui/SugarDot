@@ -1,0 +1,9 @@
+SugarDot (糖点Dot)
+
+This project modifies DSH-Android by jackwener and contributors:
+https://github.com/jackwener/DSH-Android
+Upstream baseline: 283a6eafeba171f744951c0d4f3182e47f8f197f.
+
+SugarDot and SugarDot Memory are distributed under Apache License 2.0.
+Third-party components retain their own license and attribution terms.
+See docs/THIRD_PARTY-LINUX.md and third_party/magpie/THIRD_PARTY_NOTICES.

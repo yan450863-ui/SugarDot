@@ -48,7 +48,7 @@ sealed interface ShellState {
     }
     /** What the user has to do next, in words (diagnostics; the UI has localized ones in ShellGuide). */
     val hint get() = when (this) {
-        NotInstalled -> "install Shizuku from DSH → Settings → Phone permissions (optional)"
+        NotInstalled -> "download and install Shizuku from its official release page (optional)"
         is InstalledNotRunning -> if (wasReady) "open Shizuku and tap Start (needed again after every reboot)"
             else "turn on Wireless debugging in Developer options, then pair and start it in Shizuku"
         is RunningNoPermission -> if (denied) "denied before: enable DSH under Authorized apps in Shizuku" else "tap Authorize in DSH (Shizuku shows its prompt)"

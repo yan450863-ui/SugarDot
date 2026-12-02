@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_title">Защита данных</string>
+    <string name="privacy_enabled">Маскировка перед отправкой</string>
+    <string name="privacy_permission_on">Маскировка вкл.</string>
+    <string name="privacy_permission_off">Маскировка выкл.</string>
+    <string name="privacy_permission_help">Перед отправкой текстовых запросов к модели или поиску SugarDot заменяет распознанные ключи, токены и пароли на устройстве. Для электронной почты и номеров телефонов отдельно включите защиту личных данных. Текст внутри изображений не обрабатывается. Параметры доступны в разделе «Настройки → Защита данных».</string>
+</resources>

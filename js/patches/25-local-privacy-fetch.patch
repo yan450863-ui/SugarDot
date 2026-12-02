@@ -1,0 +1,36 @@
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -1,1 +1,2 @@
++import { privacyFetch } from "@dsh-android/bundle-android/privacy-fetch.mjs";
+ import { CONTEXT_WINDOW_EXCEEDED_CODE, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, assertUsableApiKey, attributionHeaders, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, requiredImageOffload, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
+@@ -5384,8 +5385,8 @@
+-			response = await fetch(request.url, {
++			response = await privacyFetch(request.url, {
+ 				method: "POST",
+ 				headers: request.headers,
+ 				body: request.body,
+ 				signal,
+ 				redirect: "error"
+-			});
++			}, { providerId: profile.provider, ...(profile.provider === 'sugardot-beta' && { beta: { sessionId: options.sessionId, messages: options.messages } }) });
+ 			if (response.ok) break;
+--- a/@deepseek-ai/dsh-llm-deepseek/lib/index.js
++++ b/@deepseek-ai/dsh-llm-deepseek/lib/index.js
+@@ -2295,1 +2295,1 @@
+-				const response = await fetch(`${messagesApiRoot(connection.baseURL)}/messages`, {
++				const response = await (await import("@dsh-android/bundle-android/privacy-fetch.mjs")).privacyFetch(`${messagesApiRoot(connection.baseURL)}/messages`, {
+@@ -2310,3 +2310,3 @@
+ 					}
+-				});
++				}, { providerId: options.provider });
+ 				if (!response.ok) {
+--- a/@deepseek-ai/dsh-web-search-deepseek/lib/index.js
++++ b/@deepseek-ai/dsh-web-search-deepseek/lib/index.js
+@@ -145,1 +145,1 @@
+-			response = await fetch(endpoint, {
++			response = await (await import("@dsh-android/bundle-android/privacy-fetch.mjs")).privacyFetch(endpoint, {
+@@ -156,3 +156,3 @@
+ 				...signal !== void 0 ? { signal } : {}
+-			});
++			}, { kind: "search", providerId: "deepseek" });
+ 		} catch (error) {

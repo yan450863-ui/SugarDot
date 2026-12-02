@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SugarDot Memory</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1>SugarDot Memory</h1>
+    <p id="mode" role="status">正在连接本机服务</p>
+    <div class="controls">
+      <label>作用域 <input id="scope" value="default" maxlength="128"></label>
+      <label>会话 <input id="conversation" value="chat" maxlength="128"></label>
+    </div>
+  </header>
+  <nav aria-label="测试页">
+    <button type="button" data-panel="chat" aria-current="page">试聊</button>
+    <button type="button" data-panel="library">图书馆</button>
+    <button type="button" data-panel="surface">表层记忆</button>
+    <button type="button" data-panel="context">上下文</button>
+    <button type="button" data-panel="archive">压缩</button>
+    <button type="button" data-panel="settings">设置</button>
+    <button type="button" data-panel="stats">统计</button>
+  </nav>
+  <main>
+    <p id="notice" role="status" aria-live="polite"></p>
+    <section id="chat">
+      <div id="messages" class="messages" role="log" aria-label="对话"></div>
+      <form id="chat-form">
+        <label for="chat-input">消息</label>
+        <textarea id="chat-input" rows="3" required></textarea>
+        <div class="controls">
+          <button type="submit">发送</button>
+          <button type="button" id="stop" disabled>停止</button>
+          <label><input type="checkbox" id="incognito"> 无痕</label>
+          <label><input type="checkbox" id="explicit"> 明确记住</label>
+          <label><input type="checkbox" id="fiction-chat"> 允许召回虚构</label>
+        </div>
+      </form>
+    </section>
+    <section id="library" hidden>
+      <form id="search-form" class="controls">
+        <label>查询 <input id="search-input" maxlength="500"></label>
+        <label>标签 <input id="search-tag" maxlength="120"></label>
+        <label>起始 <input type="date" id="search-from"></label>
+        <label>结束 <input type="date" id="search-to"></label>
+        <label><input type="checkbox" id="search-fiction"> 含虚构</label>
+        <button type="submit">搜索</button>
+      </form>
+      <div id="search-results"></div>
+      <div class="controls">
+        <button id="show-volumes" type="button">全部卷</button>
+        <button id="show-topics" type="button">主题目录</button>
+        <button id="show-calendar" type="button">时间目录</button>
+        <button id="show-memories" type="button">独立记忆</button>
+      </div>
+      <div id="library-tree"></div>
+      <div id="source-view" aria-live="polite"></div>
+    </section>
+    <section id="surface" hidden>
+      <div class="controls">
+        <p id="surface-budget"></p>
+        <label><input type="checkbox" id="surface-auto"> 允许模型自主更新</label>
+        <button type="button" id="revisions">版本历史</button>
+      </div>
+      <ul id="surface-list" class="cards"></ul>
+      <form id="surface-form">
+        <div class="controls">
+          <label>主题 <input id="note-section" maxlength="80" value="聊天偏好" required></label>
+          <label>来源 ID <input id="note-sources" placeholder="多个 ID 用逗号分隔"></label>
+        </div>
+        <label for="note-text">笔记</label>
+        <textarea id="note-text" rows="3" required></textarea>
+        <div class="controls">
+          <button type="submit" id="note-save">添加笔记</button>
+          <button type="button" id="note-reset" hidden>取消编辑</button>
+        </div>
+      </form>
+      <div id="surface-revisions"></div>
+    </section>
+    <section id="context" hidden>
+      <form id="context-form">
+        <label for="context-input">待预览的输入</label>
+        <textarea id="context-input" rows="2" required></textarea>
+        <button type="submit">组装预览</button>
+      </form>
+      <div id="context-output"></div>
+    </section>
+    <section id="archive" hidden>
+      <div class="controls">
+        <button type="button" id="queue">整理旧对话</button>
+        <button type="button" id="fixture">载入合成对话</button>
+        <button type="button" id="refresh-archive">刷新</button>
+      </div>
+      <p id="archive-window"></p>
+      <div id="jobs"></div>
+    </section>
+    <section id="settings" hidden>
+      <form id="settings-form">
+        <fieldset id="settings-fields" disabled>
+        <div id="provider-settings"></div>
+        <div class="controls">
+          <label>总上下文 <input type="number" id="capacity" min="512" max="2000000" step="1" required></label>
+          <label>整理方式
+            <select id="schedule">
+              <option value="realtime">即时水位</option><option value="every_n">每 N 轮</option>
+              <option value="idle">空闲时</option><option value="manual">手动</option><option value="archive_only">仅保存原文</option>
+            </select>
+          </label>
+          <label><input type="checkbox" id="background" checked> 允许当前会话送后台模型</label>
+        </div>
+        <details>
+          <summary>预算、规则和模型高级配置</summary>
+          <label for="advanced-settings">配置 JSON</label>
+          <textarea id="advanced-settings" rows="12" spellcheck="false"></textarea>
+          <label><input type="checkbox" id="apply-advanced"> 从 JSON 应用全部配置</label>
+        </details>
+        <button type="submit">保存设置</button>
+        </fieldset>
+      </form>
+      <p id="rules-version"></p>
+    </section>
+    <section id="stats" hidden>
+      <div class="controls">
+        <button id="refresh-stats" type="button">刷新</button>
+        <button id="export" type="button">导出作用域</button>
+        <label>导入文件 <input type="file" id="import-file" accept=".json,application/json"></label>
+        <button id="import" type="button">导入到当前作用域</button>
+        <button id="backup" type="button">创建本机备份</button>
+        <button id="index" type="button">补建一批向量</button>
+      </div>
+      <dl id="stats-summary"></dl>
+      <pre id="stats-output"></pre>
+    </section>
+  </main>
+</body>
+</html>

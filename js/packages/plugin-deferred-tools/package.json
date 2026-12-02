@@ -1,0 +1,17 @@
+{
+  "name": "@dsh-android/plugin-deferred-tools",
+  "version": "0.1.0",
+  "description": "DSH-Android on-demand tool definitions and conversation-wide tool catalog.",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["index.js", "deferred.js", "package.json"],
+  "engines": {
+    "dsh": "0.2.2-rc.5"
+  }
+}

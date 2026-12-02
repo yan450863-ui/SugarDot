@@ -6,6 +6,9 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.data.SecretStore
+import io.github.jackwener.dsh.core.data.SettingsRepository
+import io.github.jackwener.dsh.core.provider.nativeDeepSeekProvider
+import io.github.jackwener.dsh.core.provider.readProviderKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -28,7 +31,8 @@ data class RemoteSecrets(val password: String? = null, val privateKey: String? =
  * SecretStore (Keystore-encrypted), never in settings, logs or diagnostics.
  */
 @Singleton
-class RemoteHostStore @Inject constructor(@ApplicationContext private val context: Context, private val secrets: SecretStore) {
+class RemoteHostStore @Inject constructor(@ApplicationContext private val context: Context, private val secrets: SecretStore,
+    private val settings: SettingsRepository) {
     private object K {
         val hosts = stringPreferencesKey("hosts_json")
         val workspace = stringPreferencesKey("workspace")
@@ -86,8 +90,8 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
     )
 
     /** The remote dsh's environment: this phone's DeepSeek API key (when shared), then the user's variables. */
-    fun launch(host: RemoteHost): RemoteRuntime.Launch {
-        val apiKey = if (host.shareApiKey) secrets.read() else null
+    suspend fun launch(host: RemoteHost): RemoteRuntime.Launch {
+        val apiKey = if (host.shareApiKey) secrets.readProviderKey(nativeDeepSeekProvider(settings.current().deepSeekProvider, secrets.read() != null)) else null
         val user = RemoteEnv.parse(secret(host, RemoteHost.Secret.Env).orEmpty()).getOrDefault(emptyList())
         val env = listOfNotNull(apiKey?.let { "DEEPSEEK_API_KEY" to it }) + user
         return RemoteRuntime.Launch(host.id, host.workdir, host.dshCommand.ifBlank { RemoteHost.DEFAULT_COMMAND },

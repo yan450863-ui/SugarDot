@@ -1,0 +1,287 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/settings"
+)
+
+type modelEntry struct {
+	ID      string                     `json:"id"`
+	Model   string                     `json:"model"`
+	Name    string                     `json:"name"`
+	Owner   string                     `json:"owner"`
+	Context int                        `json:"context"`
+	Output  int                        `json:"output"`
+	Efforts []string                   `json:"efforts,omitempty"`
+	Images  bool                       `json:"images"`
+	Limits  *provider.MobileModelLimit `json:"limits,omitempty"`
+}
+
+type vendorEdit struct {
+	vendor
+	Key               string `json:"key"`
+	Base              string `json:"base"`
+	Model             string `json:"model"`
+	ProbeEach         bool   `json:"probeEach"`
+	BalanceToken      string `json:"balanceToken"`
+	ClearBalanceToken bool   `json:"clearBalanceToken"`
+}
+
+func vendorOf(p provider.Provider) vendor {
+	models := p.Models
+	if p.ModelChoices != nil {
+		models = *p.ModelChoices
+	}
+	return vendor{
+		ID: p.ID, Name: p.Name, Chat: p.Chat, Responses: p.Responses, Anthropic: p.Anthropic,
+		Gemini: p.Gemini, Decide: p.Decide, ModelsURL: p.ModelsURL, MediaURL: p.MediaURL, MediaAPI: p.MediaAPI,
+		BalanceURL: p.BalanceURL, BalancePath: p.BalancePath, BalanceMethod: p.BalanceMethod,
+		Models: models, EnabledModels: &p.Models, ModelLimits: p.MobileModelLimits, Off: p.Off, HasKey: p.Key != "" || len(p.Keys) > 0,
+		ImageModels: p.KindModels(provider.KindImage), Routing: p.Routing, Keys: p.KeyList(),
+	}
+}
+
+func draftProvider(in vendorEdit) (*provider.Provider, error) {
+	p := &provider.Provider{ID: in.ID}
+	if in.ID != "" {
+		saved, err := provider.Find(in.ID)
+		if err == nil {
+			p = saved
+		} else if provider.FileError() != nil {
+			return nil, err
+		}
+	}
+	p.Name, p.Chat, p.Responses, p.Anthropic = in.Name, in.Chat, in.Responses, in.Anthropic
+	p.Gemini, p.Decide, p.ModelsURL = in.Gemini, in.Decide, in.ModelsURL
+	p.MediaURL, p.MediaAPI, p.Models, p.Off = in.MediaURL, provider.MediaAPIOf(in.MediaAPI), in.Models, in.Off
+	if in.EnabledModels != nil {
+		choices := []string{}
+		for _, id := range append(slices.Clone(in.Models), in.ImageModels...) {
+			if id = strings.TrimSpace(id); id != "" && !slices.Contains(choices, id) {
+				choices = append(choices, id)
+			}
+		}
+		p.ModelChoices = &choices
+		p.Models = slices.DeleteFunc(slices.Clone(choices), func(id string) bool { return !slices.Contains(*in.EnabledModels, id) })
+		p.NoModels = len(p.Models) == 0
+	}
+	if in.ModelLimits != nil {
+		choices := make(map[string]bool, len(in.Models))
+		for _, model := range in.Models {
+			choices[model] = true
+		}
+		for id, limit := range in.ModelLimits {
+			if !choices[id] || !limit.Valid() {
+				return nil, errors.New("invalid model limits")
+			}
+		}
+		p.MobileModelLimits = in.ModelLimits
+	}
+	p.BalanceURL, p.BalancePath, p.BalanceMethod = in.BalanceURL, in.BalancePath, in.BalanceMethod
+	p.Routing = in.Routing
+	if in.Key != "" {
+		p.Key = in.Key
+	}
+	if in.BalanceToken != "" || in.ClearBalanceToken {
+		p.BalanceToken = strings.TrimSpace(in.BalanceToken)
+	}
+	return p, nil
+}
+
+func probeVendor(w http.ResponseWriter, r *http.Request) {
+	var in vendorEdit
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	p, err := draftProvider(in)
+	if err != nil {
+		http.Error(w, "provider unavailable", http.StatusBadRequest)
+		return
+	}
+	timeout := 25 * time.Second
+	if in.ProbeEach {
+		timeout = 2 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), timeout)
+	defer cancel()
+	var results []provider.Detection
+	var models []provider.ModelDetection
+	switch {
+	case strings.TrimSpace(p.Decide) != "":
+		results = []provider.Detection{p.DetectDecide(ctx, in.Model)}
+	case in.ProbeEach:
+		models, results, err = p.DetectModels(ctx, in.Base, in.Models)
+	default:
+		results, err = p.Detect(ctx, in.Base, in.Model, in.Models...)
+	}
+	if err != nil {
+		http.Error(w, "detection could not start", http.StatusBadRequest)
+		return
+	}
+	// Upstream messages can contain vendor credentials; the native editor
+	// needs protocol, status, time and normalized URL to apply the results.
+	trim := func(rows []provider.Detection) {
+		for i := range rows {
+			rows[i].Error = ""
+		}
+	}
+	trim(results)
+	for _, model := range models {
+		trim(model.Results)
+	}
+	writeJSON(w, map[string]any{"results": results, "models": models})
+}
+
+func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
+	var in vendorEdit
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	p, err := draftProvider(in)
+	if err != nil {
+		http.Error(w, "provider unavailable", http.StatusBadRequest)
+		return
+	}
+	if len(p.Speaks()) == 0 && in.Base != "" {
+		p.Chat = provider.DetectBase(in.Base, provider.Chat)
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	models, err := p.ListAll(ctx)
+	if err != nil {
+		http.Error(w, "model listing failed", http.StatusBadGateway)
+		return
+	}
+	ids := make([]string, 0, len(models))
+	limits := make(map[string]provider.MobileModelLimit, len(models))
+	for _, m := range models {
+		ids = append(ids, m.ID)
+		image := m.ImageInput
+		if image == nil && (m.Images || catalog.SeesImages(m.ID)) {
+			yes := true
+			image = &yes
+		}
+		output := m.Output
+		if output == 0 {
+			output = catalog.OutputOf(m.ID)
+		}
+		limits[m.ID] = provider.MobileModelLimit{
+			DetectedContextWindow: provider.ListedWindow(m),
+			DetectedMaxTokens:     output,
+			DetectedImages:        image,
+		}
+	}
+	writeJSON(w, map[string]any{"models": ids, "modelLimits": limits})
+}
+
+func vendorBalance(w http.ResponseWriter, r *http.Request) {
+	var in vendorEdit
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	p, err := draftProvider(in)
+	if err != nil {
+		http.Error(w, "provider unavailable", http.StatusBadRequest)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if p.BalanceURL == "" && p.Chat == "" && p.Responses == "" && p.Anthropic == "" && p.Gemini == "" && in.Base != "" {
+		p.Chat = provider.DetectBase(in.Base, provider.Chat)
+	}
+	if p.BalanceURL == "" {
+		provider.ForgetBalanceProbe(*p)
+	}
+	amount, ok, err := provider.Balance(ctx, *p)
+	result := map[string]any{"ok": ok && err == nil && amount != "", "amount": amount}
+	if err != nil {
+		// The upstream error can contain a token or a URL containing one.
+		result["failed"] = true
+	}
+	if address, field, looked := provider.BalanceFound(*p); looked {
+		result["looked"], result["found"], result["foundField"] = true, address, field
+	}
+	writeJSON(w, result)
+}
+
+func removeVendor(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if in.ID == "" || provider.Delete(in.ID) != nil {
+		http.Error(w, "provider could not be removed", http.StatusBadRequest)
+		return
+	}
+	snapshot(w, r)
+}
+
+func writeJSON(w http.ResponseWriter, value any) {
+	body, err := json.Marshal(value)
+	if err != nil {
+		http.Error(w, "response unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	_, _ = w.Write(body)
+}
+
+func saveImageModels(id string, models []string) error {
+	return settings.Edit(func(st *settings.Settings) error {
+		if st.ModelKinds == nil {
+			st.ModelKinds = make(map[string]string)
+		}
+		prefix := id + "/"
+		for ref, kind := range st.ModelKinds {
+			if kind == provider.KindImage && strings.HasPrefix(ref, prefix) {
+				delete(st.ModelKinds, ref)
+			}
+		}
+		for _, name := range models {
+			if name = strings.TrimSpace(name); name != "" {
+				st.ModelKinds[prefix+name] = provider.KindImage
+			}
+		}
+		return nil
+	})
+}
+
+func updateKey(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID, Ref, Action, Protocol string
+		On                        bool
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	var err error
+	switch in.Action {
+	case "on":
+		err = provider.SetKeyOn(in.ID, in.Ref, in.On)
+	case "protocol":
+		err = provider.SetKeyProtocol(in.ID, in.Ref, provider.Protocol(in.Protocol))
+	case "primary":
+		err = provider.UseKey(in.ID, in.Ref)
+	default:
+		http.Error(w, "unsupported key action", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		http.Error(w, "key could not be updated", http.StatusBadRequest)
+		return
+	}
+	snapshot(w, r)
+}

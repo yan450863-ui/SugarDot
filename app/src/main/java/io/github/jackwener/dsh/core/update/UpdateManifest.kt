@@ -38,23 +38,8 @@ data class UpdateManifest(
 
     companion object {
         const val FORMAT = 1L
-        private const val REPO = "jackwener/DSH-Android"
-
-        /**
-         * Where `update.json` is fetched from, in order (first valid one wins, the next starts a few
-         * seconds after the previous: UpdateFetch.firstSuccess). The release asset is the source of
-         * truth; the repository copy covers networks where github.com is slow or blocked (the same
-         * jsDelivr CDNs the engine falls back to, js/packages/plugin-extensions/fetch-sources.js).
-         */
-        val SOURCES = listOf(
-            "https://github.com/$REPO/releases/latest/download/update.json",
-            "https://raw.githubusercontent.com/$REPO/main/update/latest.json",
-            "https://cdn.jsdelivr.net/gh/$REPO@main/update/latest.json",
-            "https://fastly.jsdelivr.net/gh/$REPO@main/update/latest.json",
-            "https://gcore.jsdelivr.net/gh/$REPO@main/update/latest.json",
-            "https://testingcf.jsdelivr.net/gh/$REPO@main/update/latest.json",
-        )
-        const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
+        // APKs for the original Android runtime are not an update source for the Linux app.
+        val SOURCES: List<String> = emptyList()
 
         private val HEX64 = Regex("^[0-9a-f]{64}$")
         private val json = Json { ignoreUnknownKeys = true }

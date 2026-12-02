@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="function_model_follow_last">Follow last selection</string>
+    <string name="set_function_models">Models by feature</string>
+    <string name="function_models_link">Open models by feature</string>
+    <string name="function_compaction">Context compaction</string>
+    <string name="function_compaction_model">Summarization model</string>
+    <string name="function_model_configured">Selected: %1$s</string>
+    <string name="function_model_unavailable">Selected model unavailable · Follow conversation</string>
+    <string name="function_compaction_hint">The selected model receives the history to summarize, which may include images, project instructions, and tool definitions. Choose a model that supports this content and has enough context. If the configuration or key is unavailable, use the conversation model. If the selected model’s request fails, keep the original history without trying another provider.</string>
+    <string name="function_search_auto_fallback">Automatic · %1$s fallback</string>
+</resources>

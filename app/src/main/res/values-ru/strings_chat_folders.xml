@@ -1,0 +1,11 @@
+<resources>
+    <string name="chat_folders_title">Папки чатов</string>
+    <string name="chat_folders_internal">Внутренняя папка по умолчанию</string>
+    <string name="chat_folders_external">Внешняя папка по умолчанию</string>
+    <string name="chat_folders_external_path">Папка экспорта: %1$s</string>
+    <string name="settings_group_chat">Чаты</string>
+    <string name="settings_group_tools">Инструменты и обратная связь</string>
+    <string name="settings_group_appearance">Внешний вид</string>
+    <string name="settings_group_advanced">Дополнительно</string>
+    <string name="chat_folders_unavailable">Не удалось создать папки. Проверьте свободное место и наличие одноимённых файлов.</string>
+</resources>

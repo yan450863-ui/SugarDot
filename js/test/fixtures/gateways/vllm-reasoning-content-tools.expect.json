@@ -21,9 +21,7 @@
     "usage": {
       "inputTokens": 150,
       "outputTokens": 40,
-      "totalTokens": 190,
-      "cacheReadTokens": 0,
-      "cacheWriteTokens": 0
+      "totalTokens": 190
     },
     "finish": "tool-calls",
     "replayFields": [

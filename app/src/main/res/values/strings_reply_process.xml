@@ -1,0 +1,6 @@
+<resources>
+    <string name="reply_process_running">生成中</string>
+    <string name="reply_process_time">%1$s · 用时 %2$s</string>
+    <string name="reply_process_expanded">已展开执行过程</string>
+    <string name="reply_process_collapsed">已收起执行过程</string>
+</resources>

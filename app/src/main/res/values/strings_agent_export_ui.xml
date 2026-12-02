@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_export_copy">导出到手机</string>
+    <string name="agent_export_folder">手机导出目录</string>
+    <string name="agent_export_folder_hint">选择内部存储中允许授权的文件夹，例如 Documents 下的「糖点文件」。也可以使用 Agent 文件夹。</string>
+    <string name="agent_export_current_folder">当前导出目录：%1$s</string>
+    <string name="agent_export_picker">选择文件夹</string>
+    <string name="agent_export_create">选择位置并创建 Agent</string>
+    <string name="agent_export_not_authorized">未授权</string>
+    <string name="agent_export_revoke">撤销导出目录授权</string>
+    <string name="app_authorization">应用授权</string>
+    <string name="app_authorization_storage">文件访问</string>
+    <string name="app_authorization_permissions">权限设置</string>
+    <string name="app_authorization_scope">已授权的导出目录供所有本机会话使用。聊天里的操作规则不会扩大系统授权范围。</string>
+    <string name="app_authorization_model">模型操作权限</string>
+    <string name="agent_export_picker_unavailable">无法打开系统文件夹选择器</string>
+    <string name="agent_export_authorized">导出目录已设为 %1$s</string>
+    <string name="agent_export_saved">已保存到内部存储：%1$s</string>
+    <string name="agent_export_failed">无法导出到手机</string>
+</resources>

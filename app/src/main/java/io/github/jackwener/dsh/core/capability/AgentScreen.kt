@@ -130,7 +130,7 @@ class AgentScreen @Inject constructor(
     /** Why this call cannot use an agent screen (model-facing), or null when it can. */
     suspend fun unavailableReason(): String? = when {
         Build.VERSION.SDK_INT < 30 -> "the agent screen needs Android 11 or newer"
-        !settings.current().agentScreen -> "the user turned off \"operate apps on the agent screen\" in DSH settings"
+        !settings.current().agentScreen -> "the user turned off \"operate apps on the agent screen\" in SugarDot settings"
         !shizuku.available -> shizuku.access.state.value.reason
         else -> null
     }
@@ -446,7 +446,7 @@ class AgentScreen @Inject constructor(
         fun offMessage(reason: String?, mainOff: Boolean = false): String = "The agent screen is turned off" +
             (if (mainOff) " because the phone's screen is off (on this device it follows the main screen)"
             else " (Android switched it off after a long idle period) and could not be recreated" + (reason?.let { ": $it" } ?: "")) +
-            ". Nothing was done on it. Try the call again in a moment; if it keeps failing, tell the user (restarting DSH brings the agent screen back) " +
+            ". Nothing was done on it. Try the call again in a moment; if it keeps failing, tell the user (restarting SugarDot brings the agent screen back) " +
             "or pass screen: \"main\" to work on the user's screen."
 
         /** Model-facing note when the call falls back to the user's screen. */

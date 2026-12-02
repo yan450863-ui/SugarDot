@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sugar_mascot_switch">Сменить цвет талисмана</string>
+    <string name="sugar_mascot_lime_cyan">Лаймовый с бирюзой</string>
+    <string name="sugar_mascot_amethyst">Аметист</string>
+    <string name="sugar_mascot_honey_amber">Медовый янтарь</string>
+    <string name="sugar_mascot_coral_peach">Коралловый персик</string>
+    <string name="sugar_mascot_mint_jade">Мятный нефрит</string>
+    <string name="sugar_mascot_frost_slate">Морозный серо-синий</string>
+    <string name="sugar_mascot_raspberry">Малина</string>
+    <string name="sugar_mascot_ocean_blue">Океанский синий</string>
+</resources>

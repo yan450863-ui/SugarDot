@@ -1,0 +1,332 @@
+package io.github.jackwener.dsh.core.magpie
+
+import android.content.Context
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.util.Base64
+import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.BuildConfig
+import io.github.jackwener.dsh.core.data.SecretStore
+import io.github.jackwener.dsh.core.engine.LinuxDependencyMissingException
+import io.github.jackwener.dsh.core.engine.LinuxEngineLauncher
+import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
+import io.github.jackwener.dsh.core.image.ImageProviderRoute
+import io.github.jackwener.dsh.core.image.ImageRoutingSettings
+import io.github.jackwener.dsh.core.provider.ProviderConfig
+import io.github.jackwener.dsh.core.provider.ModelLimits
+import io.github.jackwener.dsh.core.provider.ReasoningControl
+import io.github.jackwener.dsh.core.provider.ReasoningDecl
+import io.github.jackwener.dsh.core.provider.ReasoningLevels
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import javax.inject.Inject
+import javax.inject.Singleton
+
+const val MAGPIE_PRESET = "magpie-core"
+const val MAGPIE_API = "http://dsh-magpie.internal/v1"
+internal const val MAGPIE_GROUP_PROVIDER = "magpie-core-group"
+private const val IMAGE_DISPATCH_ID = "magpie-core-images"
+
+internal class MagpieStartupException(cause: Exception) : IOException("Model service startup failed", cause)
+
+private fun JSONObject.objects(key: String): List<JSONObject> = optJSONArray(key)?.let { values ->
+    List(values.length()) { values.getJSONObject(it) }
+}.orEmpty()
+
+@Singleton
+class MagpieGateway @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val secrets: SecretStore,
+) {
+    private data class ProcessState(
+        val process: LinuxEngineLauncher.Started,
+        val socket: String,
+        val managementToken: String,
+        val modelToken: String,
+    )
+
+    private val lock = Any()
+    private val directory get() = File(context.noBackupFilesDir, "magpie")
+    private var running: ProcessState? = null
+    private val liveCatalog = MutableStateFlow<List<ProviderConfig>>(emptyList())
+    val catalog = liveCatalog.asStateFlow()
+    private val catalogLock = Mutex()
+    @Volatile private var catalogLoaded = false
+    private val imageSelection = MutableStateFlow(listOf<String>())
+    internal val imageChanges = imageSelection.asStateFlow()
+    @Volatile var hasProviders: Boolean = false
+        private set
+
+    suspend fun bootstrap() {
+        if (BuildConfig.HAS_MAGPIE && withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
+            settings()
+        }
+    }
+
+    suspend fun ensureRunning() = withContext(Dispatchers.IO) { synchronized(lock) { startLocked() }; Unit }
+
+    internal suspend fun ensureCatalog() {
+        ensureRunning()
+        if (catalogLoaded) return
+        catalogLock.withLock { if (!catalogLoaded) request("/settings").also(::updateCatalog) }
+    }
+
+    fun environment(): Map<String, String> = synchronized(lock) {
+        val active = running ?: return emptyMap()
+        mapOf("DSH_MAGPIE_SOCKET" to active.socket, "DSH_MAGPIE_LOCAL_TOKEN" to active.modelToken)
+    }
+
+    // Publish management snapshots in request order, including background reads of the catalog.
+    private suspend fun catalogRequest(path: String, body: JSONObject? = null): JSONObject =
+        catalogLock.withLock { request(path, body).also(::updateCatalog) }
+
+    suspend fun settings(): JSONObject = catalogRequest("/settings")
+    suspend fun saveSettings(body: JSONObject): JSONObject = catalogRequest("/settings", body)
+    suspend fun saveProvider(body: JSONObject): JSONObject = catalogRequest("/provider", body)
+    suspend fun setProviderEnabled(id: String, enabled: Boolean): JSONObject =
+        catalogRequest("/provider/enabled", JSONObject().put("id", id).put("enabled", enabled))
+    suspend fun changeGroup(body: JSONObject): JSONObject = catalogRequest("/group", body)
+    suspend fun addKey(body: JSONObject): JSONObject = catalogRequest("/key", body)
+    suspend fun updateKey(body: JSONObject): JSONObject = catalogRequest("/key/update", body)
+    suspend fun removeProvider(id: String): JSONObject =
+        catalogRequest("/provider/remove", JSONObject().put("id", id))
+    suspend fun probe(body: JSONObject): JSONObject = request("/probe", body, 125_000)
+    suspend fun listModels(body: JSONObject): JSONObject = request("/models", body, 30_000)
+    suspend fun balance(body: JSONObject): JSONObject = request("/balance", body, 20_000)
+    internal suspend fun usage(since: Long?): JSONObject =
+        request(if (since == null) "/usage" else "/usage?since=$since", timeout = 30_000)
+    internal suspend fun searchReady(): Boolean =
+        request("/android/search", timeout = 1_500, model = true).getBoolean("ready")
+
+    internal suspend fun imageRouting(previous: ImageRoutingSettings): ImageRoutingSettings {
+        val snapshot = settings()
+        val selection = snapshot.optString("imageGen")
+        val drawer = when (selection) {
+            "" -> snapshot.optString("drawer").takeIf(String::isNotBlank)
+            "off" -> null
+            else -> selection.takeIf { ref -> snapshot.optJSONArray("drawers")?.let { a ->
+                (0 until a.length()).any { a.optString(it) == ref }
+            } == true }
+        }
+        val entries = snapshot.getJSONArray("drawers")
+        val models = (List(entries.length()) { entries.getString(it) } + listOfNotNull(drawer)).distinct()
+        val routes = if (selection == "off" || models.isEmpty() || selection.isNotEmpty() && drawer == null) emptyMap() else
+            mapOf(IMAGE_DISPATCH_ID to ImageProviderRoute(MAGPIE_API, models))
+        val magpieDefault = drawer?.takeIf { routes.isNotEmpty() }?.let { "$IMAGE_DISPATCH_ID/$it" }
+        return previous.copy(
+            providers = routes,
+            defaultModel = magpieDefault,
+        )
+    }
+
+    internal fun imageProvider() = ProviderConfig(IMAGE_DISPATCH_ID, MAGPIE_PRESET, "Magpie", MAGPIE_API, emptyList())
+
+    private fun updateCatalog(snapshot: JSONObject) {
+        val drawers = snapshot.optJSONArray("drawers")
+        imageSelection.value = listOf(snapshot.optString("imageGen"), snapshot.optString("drawer")) +
+            List(drawers?.length() ?: 0) { drawers!!.optString(it) }
+        val providers = snapshot.objects("providers")
+        hasProviders = providers.any { !it.optBoolean("off") }
+        val vendors = providers.associate { it.optString("id") to it.optString("name") }
+        val entries = snapshot.objects("entries").filter { it.optString("owner") in vendors || it.optString("owner") == "group" }
+        liveCatalog.value = entries
+            .groupBy { it.getString("owner") }.map { (owner, entries) ->
+                ProviderConfig("magpie-core-$owner", MAGPIE_PRESET, vendors[owner] ?: "Routing groups", MAGPIE_API,
+                    entries.map { it.getString("id") },
+                    limits = entries.associate { entry ->
+                        val stored = entry.optJSONObject("limits")?.magpieModelLimit() ?: ModelLimits()
+                        val context = entry.optLong("context").takeIf { it > 0 }
+                        val output = entry.optInt("output").takeIf { it > 0 }
+                        val offered = entry.optJSONArray("efforts")
+                        val efforts = if (offered == null) emptyList() else
+                            List(offered.length()) { offered.optString(it) }.filter { it in ReasoningLevels.EFFORT }.distinct()
+                        entry.getString("id") to stored.copy(
+                            contextWindow = context.takeIf { stored.contextWindow != null },
+                            maxTokens = output.takeIf { stored.maxTokens != null },
+                            detectedContextWindow = context ?: stored.detectedContextWindow,
+                            detectedMaxTokens = output ?: stored.detectedMaxTokens,
+                            detectedImages = (entry.opt("images") as? Boolean) ?: stored.detectedImages,
+                            reasoning = efforts.takeIf { it.isNotEmpty() }?.let { ReasoningDecl(ReasoningControl.Effort, it) },
+                        )
+                    }, modelNames = entries.associate { entry ->
+                        val id = entry.getString("id")
+                        id to if (owner == "group") entry.optString("name").ifBlank { id.substringAfter('/') } else entry.optString("model").ifBlank { id }
+                    })
+            }
+        catalogLoaded = true
+    }
+
+    suspend fun previewImage(prompt: String): android.graphics.Bitmap = withContext(Dispatchers.IO) {
+        val input = JSONObject().put("prompt", prompt.trim()).put("n", 1)
+            .put("response_format", "b64_" + "json")
+        val result = request("/v1/images/generations", input, 180_000, model = true)
+        val encoded = result.getJSONArray("data").getJSONObject(0).getString("b64_" + "json")
+        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth !in 1..4096 || bounds.outHeight !in 1..4096) throw IOException("Invalid image dimensions")
+        val options = android.graphics.BitmapFactory.Options().apply {
+            inSampleSize = if (maxOf(bounds.outWidth, bounds.outHeight) > 2048) 2 else 1
+        }
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            ?: throw IOException("Could not decode image")
+    }
+
+    private suspend fun request(path: String, body: JSONObject? = null, timeout: Int = 10_000, model: Boolean = false): JSONObject =
+        withContext(Dispatchers.IO) {
+            val active = synchronized(lock) { startLocked() }
+            LocalSocket().use { socket ->
+                socket.connect(LocalSocketAddress(active.socket, LocalSocketAddress.Namespace.ABSTRACT))
+                socket.soTimeout = timeout
+                val bytes = body?.toString()?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+                val method = if (body == null) "GET" else "POST"
+                val requestPath = if (model) path else "/android$path"
+                val token = if (model) active.modelToken else active.managementToken
+                val header = "$method $requestPath HTTP/1.1\r\nHost: dsh-magpie.internal\r\n" +
+                    "Authorization: Bearer $token\r\nConnection: close\r\n" +
+                    "Content-Type: application/json; charset=utf-8\r\nContent-Length: ${bytes.size}\r\n\r\n"
+                socket.outputStream.apply { write(header.toByteArray()); write(bytes); flush() }
+                val input = socket.inputStream.buffered()
+                val status = input.readHeader().split(' ').getOrNull(1)?.toIntOrNull()
+                if (status == null || status !in 200..299) throw IOException("Magpie operation failed ($status)")
+                var size: Int? = null
+                var chunked = false
+                while (true) {
+                    val line = input.readHeader()
+                    if (line.isEmpty()) break
+                    if (line.startsWith("Content-Length:", ignoreCase = true)) size = line.substringAfter(':').trim().toIntOrNull()
+                    if (line.startsWith("Transfer-Encoding:", ignoreCase = true)) chunked = line.substringAfter(':').trim().equals("chunked", true)
+                }
+                val max = if (model) 24_000_000 else 8_388_608
+                val reply = if (chunked) input.readChunks(max) else {
+                    val expected = size?.takeIf { it in 1..max } ?: throw IOException("Invalid Magpie response length")
+                    input.exactly(expected)
+                }
+                JSONObject(reply.toString(Charsets.UTF_8))
+            }
+        }
+
+    private fun BufferedInputStream.exactly(size: Int): ByteArray {
+        val reply = ByteArray(size)
+        var offset = 0
+        while (offset < size) {
+            val count = read(reply, offset, size - offset)
+            if (count <= 0) throw IOException("Magpie response interrupted")
+            offset += count
+        }
+        return reply
+    }
+
+    private fun BufferedInputStream.readChunks(max: Int): ByteArray {
+        val body = ByteArrayOutputStream()
+        while (true) {
+            val length = readHeader().substringBefore(';').trim().toIntOrNull(16)
+                ?: throw IOException("Invalid Magpie chunk length")
+            if (length == 0) return body.toByteArray()
+            if (length < 0 || length > max - body.size()) throw IOException("Magpie response too large")
+            body.write(exactly(length))
+            if (readHeader().isNotEmpty()) throw IOException("Invalid Magpie chunk terminator")
+        }
+    }
+
+    private fun BufferedInputStream.readHeader(): String {
+        val bytes = ByteArrayOutputStream()
+        while (bytes.size() < 8192) {
+            val byte = read()
+            if (byte < 0) throw IOException("Magpie response interrupted")
+            if (byte == '\n'.code) return bytes.toString("UTF-8").trimEnd('\r')
+            bytes.write(byte)
+        }
+        throw IOException("Invalid Magpie response header")
+    }
+
+    private fun startLocked(): ProcessState {
+        running?.takeIf { it.process.process.isAlive }?.let { return it }
+        catalogLoaded = false
+        return try { launchLocked(LinuxRuntimeInstaller.install(context)) }
+        catch (error: LinuxDependencyMissingException) { throw error }
+        catch (error: Exception) { throw MagpieStartupException(error) }
+    }
+
+    private fun launchLocked(rootfs: File): ProcessState {
+        val home = directory.apply { mkdirs() }
+        val executable = installBinary(home)
+        val admin = randomToken()
+        val model = randomToken()
+        val socketName = "dsh-magpie-" + java.util.UUID.randomUUID().toString()
+        val privacyFile = io.github.jackwener.dsh.core.privacy.PrivacyRepository.prepareConfig(context)
+        val credentials = JSONObject()
+            .put("Management", admin)
+            .put("Model", model)
+            .put("Storage", storageKey())
+            .put("Socket", "@$socketName")
+            .put("PrivacyConfig", privacyFile.path)
+        val started = LinuxEngineLauncher.startCommand(context, rootfs, listOf(executable.path), home,
+            bindings = listOf(checkNotNull(privacyFile.parentFile)), privateHome = home)
+        try {
+            started.process.outputStream.bufferedWriter().use { it.write(credentials.toString()) }
+            val line = CompletableFuture.supplyAsync {
+                started.process.inputStream.bufferedReader().use { it.readLine() }
+            }.get(10, TimeUnit.SECONDS)
+            if (line != "tangdian-magpie private") throw IOException("Magpie did not become ready")
+            return ProcessState(started, socketName, admin, model).also { running = it }
+        } catch (error: Exception) {
+            started.stop()
+            throw error
+        }
+    }
+
+    private fun installBinary(home: File): File {
+        val digest = context.assets.open("magpie/sha256.txt").bufferedReader().use { it.readText().trim() }
+        require(digest.matches(Regex("[0-9a-f]{64}")))
+        val binary = File(home, "magpie-$digest")
+        if (!binary.isFile) {
+            val candidate = File.createTempFile("magpie-", ".part", home)
+            try {
+                val sha = MessageDigest.getInstance("SHA-256")
+                context.assets.open("magpie/magpie").use { input ->
+                    candidate.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            sha.update(buffer, 0, count)
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                val actual = sha.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                if (actual != digest || !candidate.setExecutable(true, true) || !candidate.renameTo(binary)) {
+                    throw IOException("Magpie binary could not be installed")
+                }
+            } finally {
+                candidate.delete()
+            }
+        }
+        return binary
+    }
+
+    private fun storageKey(): String {
+        val name = "magpie-storage"
+        secrets.read(name)?.let { return it }
+        if (File(context.noBackupFilesDir, "secret-$name.key").exists() ||
+            File(directory, ".config/magpie/providers.json").exists()) throw IOException("Magpie key is unavailable")
+        return randomToken().also { secrets.write(name, it) }
+    }
+
+    private fun randomToken(): String = Base64.encodeToString(ByteArray(32).also(SecureRandom()::nextBytes), Base64.NO_WRAP)
+}
+

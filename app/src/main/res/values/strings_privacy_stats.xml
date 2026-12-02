@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_stats_title">供应商脱敏统计</string>
+    <string name="privacy_stats_scope">从本版本开始统计本机引擎的模型和搜索请求。收到 HTTP 成功响应后计入发送项。同一敏感值在多个位置被替换时，按位置累计。</string>
+    <string name="privacy_stats_empty">暂无脱敏统计</string>
+    <string name="privacy_stats_reload">刷新统计</string>
+    <string name="privacy_stats_clear">清零</string>
+    <string name="privacy_stats_clear_title">清零脱敏统计？</string>
+    <string name="privacy_stats_clear_body">将清除全部供应商的累计数据，从新的请求重新统计。</string>
+    <string name="privacy_stats_clear_error">无法清零脱敏统计。</string>
+    <string name="privacy_stats_read_error">无法读取脱敏统计。</string>
+    <string name="privacy_stats_model_kind">模型供应商</string>
+    <string name="privacy_stats_search_kind">搜索服务</string>
+    <string name="privacy_stats_unknown_model">未知模型供应商</string>
+    <string name="privacy_stats_unknown_search">未知搜索服务</string>
+    <string name="privacy_stats_removed_model">已移除的模型供应商</string>
+    <string name="privacy_stats_checked">已检查请求</string>
+    <string name="privacy_stats_masked_requests">已脱敏请求</string>
+    <string name="privacy_stats_masked_values">替换的敏感值处数</string>
+    <string name="privacy_stats_unchanged">检查后未命中</string>
+    <string name="privacy_stats_disabled">关闭脱敏时原样发送</string>
+    <string name="privacy_stats_failed">失败或被阻止的请求</string>
+    <string name="privacy_stats_count">%1$,d</string>
+    <string name="privacy_stats_numbered_provider">%1$s（%2$d）</string>
+</resources>

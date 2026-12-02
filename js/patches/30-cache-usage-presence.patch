@@ -1,0 +1,99 @@
+diff --git a/@snnh/dsh-llm-service-lite/lib/index.js b/@snnh/dsh-llm-service-lite/lib/index.js
+index c43ac5a..39fbcd5 100644
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -3070,8 +3070,8 @@ function usageOf$2(counters) {
+ 		inputTokens: counters.input,
+ 		outputTokens: counters.output,
+ 		totalTokens: counters.input + counters.output + cacheRead + cacheWrite,
+-		cacheReadTokens: cacheRead,
+-		cacheWriteTokens: cacheWrite
++		...(counters.cacheRead !== void 0 ? { cacheReadTokens: cacheRead } : {}),
++		...(counters.cacheWrite !== void 0 ? { cacheWriteTokens: cacheWrite } : {})
+ 	};
+ }
+ /**
+@@ -3868,7 +3868,7 @@ function finishReasonOf$1(reason, sawDone, sawOutput, hasToolCalls) {
+ /** DSH-Android (patch 17): finish reasons that report a provider-side failure rather than an outcome. */
+ const FAILED_FINISH_REASONS = ["error", "network_error"];
+ /** Validated token accounting from one provider usage report. */
+-function usageOf$1(chunk) {
++function usageOf$1(chunk, context) {
+ 	const usage = chunk.usage;
+ 	// DSH-Android (patch 16): OpenAI-compatible gateways send `"usage": null` on every content frame
+ 	// (OpenAI itself does with stream_options.include_usage); null, like any non-object, is "no report yet".
+@@ -3877,15 +3877,24 @@ function usageOf$1(chunk) {
+ 	const completion = usage.completion_tokens;
+ 	if (!Number.isSafeInteger(prompt) || prompt < 0 || !Number.isSafeInteger(completion) || completion < 0) throw new LlmError("llm-service-lite: provider returned invalid token usage", "MALFORMED_RESPONSE");
+ 	const details = usage.prompt_tokens_details;
+-	// DSH-Android (patch 17): DeepSeek also spells cache hits `prompt_cache_hit_tokens`, Moonshot `cached_tokens`.
+-	const cached = (typeof details === "object" && details !== null ? details.cached_tokens : void 0) ?? usage.prompt_cache_hit_tokens ?? usage.cached_tokens ?? 0;
+-	if (!Number.isSafeInteger(cached) || cached < 0 || cached > prompt) throw new LlmError("llm-service-lite: provider returned invalid cached token usage", "MALFORMED_RESPONSE");
++	const compatible = typeof details === "object" && details !== null ? details.cached_tokens : void 0;
++	const deepseek = usage.prompt_cache_hit_tokens;
++	const moonshot = usage.cached_tokens;
++	const host = URL.parse(context?.endpoint ?? "")?.hostname;
++	const model = context?.model?.split("/").at(-1)?.toLowerCase() ?? "";
++	// A coherent DeepSeek hit/miss split identifies the native counters behind a gateway.
++	const nativeSplit = Number.isSafeInteger(deepseek) && deepseek >= 0 && Number.isSafeInteger(usage.prompt_cache_miss_tokens) &&
++		usage.prompt_cache_miss_tokens >= 0 && deepseek + usage.prompt_cache_miss_tokens === prompt;
++	let cached;
++	if (host === "api.deepseek.com" || nativeSplit || model.startsWith("deepseek-")) cached = deepseek ?? compatible ?? moonshot ?? void 0;
++	else if (host === "api.moonshot.cn" || host === "api.moonshot.ai" || model.startsWith("kimi-") || model.startsWith("moonshot-")) cached = moonshot ?? compatible ?? deepseek ?? void 0;
++	else cached = compatible ?? deepseek ?? moonshot ?? void 0;
++	if (cached !== void 0 && (!Number.isSafeInteger(cached) || cached < 0 || cached > prompt)) throw new LlmError("llm-service-lite: provider returned invalid cached token usage", "MALFORMED_RESPONSE");
+ 	return {
+-		inputTokens: prompt - cached,
++		inputTokens: prompt - (cached ?? 0),
+ 		outputTokens: completion,
+ 		totalTokens: prompt + completion,
+-		cacheReadTokens: cached,
+-		cacheWriteTokens: 0
++		...(cached === void 0 ? {} : { cacheReadTokens: cached })
+ 	};
+ }
+ /**
+@@ -3973,12 +3982,12 @@ async function* translateChatStream(events, sawDone, context) {
+ 	for await (const raw of events) {
+ 		if (raw.error !== void 0 && raw.error !== null) throw classifyFailure(raw, void 0);
+ 		const chunk = raw;
+-		const usage = usageOf$1(chunk);
++		const usage = usageOf$1(chunk, context);
+ 		if (usage !== void 0) pendingUsage = usage;
+ 		for (const choice of Array.isArray(chunk.choices) ? chunk.choices : []) {
+ 			if (typeof choice !== "object" || choice === null) continue;
+ 			// DSH-Android (patch 17): Moonshot reports usage inside the final choice.
+-			const choiceUsage = usageOf$1(choice);
++			const choiceUsage = usageOf$1(choice, context);
+ 			if (choiceUsage !== void 0) pendingUsage = choiceUsage;
+ 			if (typeof choice.finish_reason === "string" && choice.finish_reason.length > 0) stopReason = choice.finish_reason;
+ 			for (const url of imageUrls(choice)) {
+@@ -4608,14 +4617,14 @@ function usageOf(usage) {
+ 	const output = countOf(usage, "output_tokens");
+ 	if (input === void 0 || output === void 0) return void 0;
+ 	const details = asRecord(usage["input_tokens_details"]);
+-	const cacheRead = countOf(details, "cached_tokens") ?? 0;
+-	const cacheWrite = countOf(details, "cache_write_tokens") ?? 0;
++	const cacheRead = countOf(details, "cached_tokens");
++	const cacheWrite = countOf(details, "cache_write_tokens");
+ 	return {
+-		inputTokens: Math.max(0, input - cacheRead - cacheWrite),
++		inputTokens: Math.max(0, input - (cacheRead ?? 0) - (cacheWrite ?? 0)),
+ 		outputTokens: output,
+ 		totalTokens: input + output,
+-		cacheReadTokens: cacheRead,
+-		cacheWriteTokens: cacheWrite
++		...(cacheRead !== void 0 ? { cacheReadTokens: cacheRead } : {}),
++		...(cacheWrite !== void 0 ? { cacheWriteTokens: cacheWrite } : {})
+ 	};
+ }
+ /**
+@@ -5407,7 +5416,7 @@ var OwcProfilesAdapter = class extends LlmAdapter {
+ 			throw classifyFailure(raw, response.status, response.headers, options.model);
+ 		}
+ 		if (response.body === null) throw new LlmError(`llm-service-lite: provider "${profile.provider}" returned no response body`, "EMPTY_RESPONSE");
+-		const context = { endpoint: endpointKey(profile.baseURL) };
++		const context = { endpoint: endpointKey(profile.baseURL), model: options.model };
+ 		// DSH-Android (patch 17): an endpoint or proxy that ignores `stream: true` answers one JSON
+ 		// completion; it is translated as the single stream frame it is equivalent to.
+ 		if (profile.interfaceType === "openai-chat-completions" && /\bjson\b/iu.test(response.headers.get("content-type") ?? "")) {

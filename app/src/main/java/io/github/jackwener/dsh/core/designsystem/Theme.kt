@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.core.designsystem
 
 import android.provider.Settings
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -85,17 +84,17 @@ val Hairline = 0.5.dp
 /** True when the user turned animations off (dsh disables shimmer/whale/spinners under reduced motion). */
 val LocalReducedMotion = staticCompositionLocalOf { false }
 
+/** Keep the persisted theme argument compatible with older installs. Sugar uses one light palette. */
 @Composable
-fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
-    val dark = when (mode) { ThemeMode.System -> isSystemInDarkTheme(); ThemeMode.Dark -> true; ThemeMode.Light -> false }
-    val colors = if (dark) DarkDsh else LightDsh
+fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
+    val colors = SugarDsh
     val context = LocalContext.current
     val reduced = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     // System-bar icons follow the in-app theme, not the system night mode (enableEdgeToEdge's default).
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
         context.findActivity()?.window?.let { w ->
-            WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
+            WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true }
         }
     }
     CompositionLocalProvider(

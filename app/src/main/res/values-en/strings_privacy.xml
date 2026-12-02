@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_title">Privacy</string>
+    <string name="privacy_enabled">Mask before sending</string>
+    <string name="privacy_enabled_description">Replace detected keys, tokens and passwords locally before model or search requests. Restore regular replies and tool arguments on this device.</string>
+    <string name="privacy_personal">Personal information</string>
+    <string name="privacy_personal_description">Also mask detected email addresses, phone numbers, identity numbers and bank card numbers.</string>
+    <string name="privacy_scope">Applies to integrated model and search text requests. Rules may miss or misidentify values. Placeholders in reasoning are retained for signature compatibility. Text inside images, shell commands and network requests made directly by plugins need separate handling. Changes apply to the next request.</string>
+    <string name="privacy_loading">Loading settings…</string>
+    <string name="privacy_saving">Saving settings…</string>
+    <string name="privacy_read_error">Privacy settings could not be read. Try again. Your saved configuration is retained.</string>
+    <string name="privacy_write_error">Privacy settings could not be saved. This change has not taken effect.</string>
+    <string name="privacy_reload">Reload settings</string>
+    <string name="privacy_permission_on">Redaction on</string>
+    <string name="privacy_permission_off">Redaction off</string>
+    <string name="privacy_permission_help">Before sending text requests to models or search services, SugarDot replaces detected keys, tokens, and passwords on this device. Enable Personal information separately to cover emails and phone numbers. Text inside images is not covered. Change this under Settings → Privacy protection.</string>
+</resources>

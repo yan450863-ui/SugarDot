@@ -58,14 +58,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
@@ -138,6 +143,8 @@ fun DButton(
     @DrawableRes icon: Int? = null,
 ) {
     val c = Dsh.colors
+    val sugar = LocalSugarSettings.current
+    val minHeight = if (sugar) maxOf(44.dp, size.height) else size.height
     val (bg, fg) = when (variant) {
         BtnVariant.Primary -> c.brandPrimary to c.labelOnPrimary
         BtnVariant.Info -> c.info to Color.White
@@ -146,7 +153,8 @@ fun DButton(
         BtnVariant.Danger -> c.hoverDanger to c.error
     }
     Row(
-        modifier.heightIn(min = size.height).alpha(if (enabled) 1f else 0.4f)
+        modifier.heightIn(min = minHeight).then(if (sugar) Modifier.widthIn(min = 44.dp) else Modifier)
+            .alpha(if (enabled) 1f else 0.4f)
             .clip(size.shape).background(bg)
             .then(if (variant == BtnVariant.Outline) Modifier.border(Hairline, c.borderL3, size.shape) else Modifier)
             .pressable(onClick, size.shape, enabled)
@@ -163,13 +171,15 @@ fun DButton(
 @Composable
 fun DSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = Dsh.colors
+    val sugar = LocalSugarSettings.current
     val x by animateFloatAsState(if (checked) 1f else 0f, tween(120), label = "switch")
     Box(
-        Modifier.size(48.dp, 40.dp).alpha(if (enabled) 1f else 0.5f)
+        Modifier.size(48.dp, if (sugar) 44.dp else 40.dp).alpha(if (enabled) 1f else 0.5f)
             .toggleable(checked, remember { MutableInteractionSource() }, null, enabled = enabled, role = Role.Switch, onValueChange = onChange),
         contentAlignment = Alignment.Center,
     ) {
-        Box(Modifier.size(36.dp, 20.dp).clip(CircleShape).background(if (checked) c.info else c.labelDimmed)) {
+        Box(Modifier.size(36.dp, 20.dp).clip(CircleShape).background(if (checked) c.info else c.labelDimmed)
+            .then(if (sugar && !checked) Modifier.border(1.dp, c.labelTertiary, CircleShape) else Modifier)) {
             Box(Modifier.offset(x = 2.dp + 16.dp * x, y = 2.dp).size(16.dp).shadow(1.dp, CircleShape).clip(CircleShape)
                 .background(if (checked) Color.White else c.switchThumbOff))
         }
@@ -231,17 +241,20 @@ fun ShimmerText(
         Text(text, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         return
     }
-    val t by rememberInfiniteTransition(label = "shimmer").animateFloat(
+    val progress = rememberInfiniteTransition(label = "shimmer").animateFloat(
         -1f, 2f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart, StartOffset(300)), label = "s")
-    BoxWithConstraints(modifier) {
-        val w = constraints.maxWidth.toFloat().coerceAtMost(1200f).coerceAtLeast(200f)
-        val hl = if (highlight.alpha < 1f) lerpOver(color, highlight) else highlight
-        val brush = Brush.linearGradient(
-            0f to color, 0.4f to hl, 0.6f to hl, 1f to color,
-            start = Offset(w * t - w * 0.5f, 0f), end = Offset(w * t + w * 0.5f, w * 0.27f),
-        )
-        Text(text, style = style.copy(brush = brush), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-    }
+    val highlightColor = if (highlight.alpha < 1f) lerpOver(color, highlight) else highlight
+    Text(text, modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
+        val width = size.width.coerceAtMost(1200f).coerceAtLeast(200f)
+        onDrawWithContent {
+            drawContent()
+            val offset = width * progress.value
+            drawRect(Brush.linearGradient(
+                0f to color, 0.4f to highlightColor, 0.6f to highlightColor, 1f to color,
+                start = Offset(offset - width * 0.5f, 0f), end = Offset(offset + width * 0.5f, width * 0.27f),
+            ), blendMode = BlendMode.SrcIn)
+        }
+    }, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 private fun lerpOver(base: Color, over: Color): Color {
@@ -290,7 +303,11 @@ fun DisclosureRow(
 }
 
 @Composable
-fun ExpandBody(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
+fun ExpandBody(visible: Boolean, animate: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    if (!animate || LocalReducedMotion.current) {
+        if (visible) Column(content = content)
+        return
+    }
     AnimatedVisibility(visible, enter = fadeIn(tween(160)) + androidx.compose.animation.expandVertically(tween(160)),
         exit = fadeOut(tween(100)) + androidx.compose.animation.shrinkVertically(tween(160))) {
         Column(content = content)
@@ -305,7 +322,7 @@ fun Tag(text: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier, 
     val c = Dsh.colors
     val (bg, fg) = when (tone) {
         Tone.Neutral -> c.selector to c.labelSecondary
-        Tone.Info -> c.businessTertiary to c.business
+        Tone.Info -> c.businessTertiary to c.link
         Tone.Success -> c.successTertiary to c.success
         Tone.Warn -> c.warnTertiary to c.warnLabel
         Tone.Error -> c.hoverDanger to c.error
@@ -451,20 +468,45 @@ fun DInput(
     secret: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     minHeight: Dp = 40.dp,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = Int.MAX_VALUE,
+    trailing: (@Composable () -> Unit)? = null,
+    expandedContent: (@Composable () -> Unit)? = null,
 ) {
     val c = Dsh.colors
+    var focused by remember { mutableStateOf(false) }
+    val edge = when {
+        isError -> c.error
+        focused -> c.info
+        else -> c.borderL2
+    }
     BasicTextField(
-        value, onChange, modifier.fillMaxWidth(),
+        value, onChange, modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        enabled = enabled,
         singleLine = singleLine,
-        textStyle = DshType.s14.copy(color = c.labelPrimary),
+        minLines = minLines,
+        maxLines = maxLines,
+        textStyle = DshType.s14.copy(color = if (enabled) c.labelPrimary else c.labelSecondary),
         cursorBrush = SolidColor(c.business),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         decorationBox = { inner ->
-            Box(Modifier.heightIn(min = minHeight).clip(Radius.md).background(c.bgModule).border(Hairline, c.borderL2, Radius.md)
-                .padding(horizontal = 12.dp, vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, style = DshType.s14, color = c.labelCaption)
-                inner()
+            Column(Modifier.clip(Radius.md).background(c.bgModule)
+                .border(if (focused || isError) 1.dp else Hairline, edge, Radius.md)) {
+                Row(Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing == null) 12.dp else 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).padding(vertical = 9.dp)) {
+                        if (value.isEmpty()) Text(placeholder, style = DshType.s14, color = c.labelCaption)
+                        inner()
+                    }
+                    trailing?.invoke()
+                }
+                if (expandedContent != null) {
+                    HDivider(Modifier.padding(horizontal = 12.dp))
+                    expandedContent()
+                }
             }
         },
     )
@@ -476,12 +518,17 @@ fun DInput(
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val c = Dsh.colors
-    Column(modifier.fillMaxWidth().clip(Radius.xl).background(c.bgLayer2).border(Hairline, c.borderL4, Radius.xl), content = content)
+    val shape = if (LocalSugarSettings.current) Modifier.clip(Radius.lg).background(c.bgLayer1)
+        else Modifier.clip(Radius.xl).background(c.bgLayer2).border(Hairline, c.borderL4, Radius.xl)
+    Column(modifier.fillMaxWidth().then(shape), content = content)
 }
 
 @Composable
-fun SettingsGroupTitle(text: String) =
-    Text(text, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), style = DshType.xs13m, color = Dsh.colors.labelTertiary)
+fun SettingsGroupTitle(text: String) {
+    val sugar = LocalSugarSettings.current
+    Text(text, Modifier.padding(start = 4.dp, top = if (sugar) 12.dp else 20.dp, bottom = if (sugar) 4.dp else 8.dp),
+        style = DshType.xs13m, color = if (sugar) Dsh.colors.labelSecondary else Dsh.colors.labelTertiary)
+}
 
 /**
  * One settings row. On narrow screens dsh stacks the label above the control; short trailing
@@ -499,20 +546,26 @@ fun SettingsRow(
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val c = Dsh.colors
+    val sugar = LocalSugarSettings.current
+    val descriptionStyle = if (sugar) DshType.xxs12 else DshType.xs13
+    val descriptionColor = if (sugar) c.labelSecondary else c.labelTertiary
     Column {
-        if (divider) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(Hairline).background(c.borderL2))
-        val base = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
+        if (divider && !sugar) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(Hairline).background(c.borderL2))
+        val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .then(if (onClick != null) Modifier.clip(Radius.md).clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+        else Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
         if (stacked) Column(base, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = DshType.s14, color = titleColor)
-                if (description != null) Text(description, style = DshType.xs13, color = c.labelTertiary)
+                if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
             trailing?.invoke()
         } else Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             leading?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = DshType.s14, color = titleColor)
-                if (description != null) Text(description, style = DshType.xs13, color = c.labelTertiary)
+                if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
             trailing?.invoke()
         }
@@ -531,11 +584,13 @@ fun Chevron(modifier: Modifier = Modifier, open: Boolean = false, size: Dp = 14.
 /** Small top-bar for secondary screens (back · title · actions). */
 @Composable
 fun DTopBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconBtn(R.drawable.dsw_chevron_left_outline, onBack, size = 40.dp, iconSize = 18.dp, tint = Dsh.colors.labelPrimary,
+    val settings = LocalSugarSettings.current
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconBtn(R.drawable.dsw_chevron_left_outline, onBack, size = if (settings) 48.dp else 40.dp, iconSize = 18.dp, tint = Dsh.colors.labelPrimary,
             contentDescription = androidx.compose.ui.res.stringResource(R.string.back))
         else Spacer(Modifier.width(8.dp))
-        Text(title, Modifier.weight(1f).padding(horizontal = 4.dp), style = DshType.base16m, color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f).padding(horizontal = 4.dp, vertical = if (settings) 4.dp else 0.dp),
+            style = DshType.base16m, color = Dsh.colors.labelPrimary, maxLines = if (settings) 2 else 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 }

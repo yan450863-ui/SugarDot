@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import java.net.URI
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * An MCP server the user added in 设置 → 扩展 → MCP 服务 (PLUGINS-DESIGN §11). The app owns these:
@@ -36,6 +37,8 @@ data class McpServer(
     val env: Map<String, String> = emptyMap(),
     val enabled: Boolean = true,
     val askBeforeCall: Boolean = false,
+    /** Present on entries created through the Agents Anywhere browser grant. Epoch milliseconds. */
+    val agentsAnywhereExpiresAt: Long? = null,
 ) {
     val local: Boolean get() = kind == KIND_NPM
     fun secretName(header: String) = "mcp:$id:$header"
@@ -134,15 +137,30 @@ object McpImport {
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 }
 
+internal object McpRemoteAddress {
+    enum class Issue { Invalid, LegacySse }
+
+    private fun parse(value: String?) = value?.trim()?.let { input ->
+        val uri = runCatching { URI(input) }.getOrNull() ?: return@let null
+        if (uri.rawAuthority.isNullOrBlank() || uri.rawUserInfo != null || uri.rawFragment != null) return@let null
+        input.toHttpUrlOrNull()
+    }
+
+    fun issue(value: String?): Issue? {
+        val url = parse(value) ?: return Issue.Invalid
+        return Issue.LegacySse.takeIf { url.pathSegments.lastOrNull { segment -> segment.isNotEmpty() }.equals("sse", ignoreCase = true) }
+    }
+
+    fun matchesSaved(saved: McpServer?, next: McpServer): Boolean =
+        saved != null && !saved.local && !next.local && parse(saved.url)?.let { it == parse(next.url) } == true
+}
+
 object McpRows {
     const val MODULE = "@deepseek-ai/dsh-mcp-client"
     /** Set by the engine (bundle-android main.mjs) to its own preload; stdio children need it like pnpm does (§6.1). */
     const val ENV_PRELOAD = "DSH_ANDROID_ENV_CJS"
-    /**
-     * The node launcher: `DSH_NODE_BIN`, else `libdshnode.so` in the app's native dir (both in the
-     * engine environment). A `!!js` expression, evaluated by the Loader when the row starts.
-     */
-    const val NODE_EXPR = "process.env.DSH_NODE_BIN || (process.env.DSH_NATIVE_DIR + '/libdshnode.so')"
+    /** Use the same Linux Node executable as this SDK process. */
+    const val NODE_EXPR = "(process.env.DSH_RUNTIME === 'linux' && process.env.DSH_NODE_BIN) || process.execPath"
     /** bundle-android's preload (restores TMPDIR / CA / TZ under AT_SECURE), next to the engine entry. */
     const val PRELOAD_EXPR = "process.env.$ENV_PRELOAD || process.argv[1].replace(/[^/]*\$/, 'android-env.cjs')"
 

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upd_local_title">Локальное обновление</string>
+    <string name="upd_app_title">Обновление приложения</string>
+    <string name="upd_local_pick">Выбрать APK обновления</string>
+    <string name="upd_local_ready">Обновить до %1$s</string>
+    <string name="upd_local_ready_body">Версия, подпись и архитектура проверены. Android запросит подтверждение. После установки откройте приложение снова.</string>
+    <string name="upd_local_picker_unavailable">Не удалось открыть системный выбор файлов.</string>
+    <string name="upd_local_read_failed">Не удалось прочитать выбранный файл. Выберите APK ещё раз.</string>
+    <string name="upd_local_space">Недостаточно места для подготовки и установки APK.</string>
+    <string name="upd_local_android">Для этого APK требуется Android API %1$d или выше.</string>
+    <string name="upd_local_architecture">Архитектура APK не совпадает. Выберите сборку для %1$s.</string>
+    <string name="upd_local_invalid">Не удалось проверить выбранный APK. Получите полную копию файла.</string>
+    <string name="upd_local_package">Выбранный APK принадлежит другому приложению (%1$s).</string>
+    <string name="upd_local_not_newer">Номер версии APK (%1$d) должен быть выше установленного (%2$d).</string>
+    <string name="upd_local_signer">Подпись APK не совпадает с подписью установленного приложения.</string>
+    <string name="upd_local_wait_task">Дождитесь завершения текущей задачи или остановите её перед установкой обновления.</string>
+</resources>

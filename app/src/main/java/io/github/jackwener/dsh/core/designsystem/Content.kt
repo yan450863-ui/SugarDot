@@ -3,13 +3,13 @@ package io.github.jackwener.dsh.core.designsystem
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.util.LruCache
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,19 +18,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,24 +42,37 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import com.mikepenz.markdown.compose.MarkdownSuccess
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.ReferenceLinkHandlerImpl
+import com.mikepenz.markdown.model.ImageTransformer
+import com.mikepenz.markdown.model.NoOpImageTransformerImpl
 import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.model.markdownPadding
+import com.mikepenz.markdown.model.rememberMarkdownState
 import io.github.jackwener.dsh.R
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -71,6 +87,29 @@ fun copyText(context: Context, text: String) {
     if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(context, R.string.copied, Toast.LENGTH_SHORT).show()
 }
 
+private data class MarkdownHeightKey(
+    val fingerprint: Long,
+    val textLength: Int,
+    val constraints: Constraints,
+    val density: Float,
+    val fontScale: Float,
+    val direction: LayoutDirection,
+    val compact: Boolean,
+    val breaks: Boolean,
+)
+
+// Reuse measurements after the entire conversation view is disposed. Keep no Markdown text here.
+private val markdownHeights = LruCache<MarkdownHeightKey, Int>(1024)
+
+/** A reply can load images through its checked workspace without enabling remote image requests. */
+val LocalDshMarkdownImages = androidx.compose.runtime.staticCompositionLocalOf<ImageTransformer> { NoOpImageTransformerImpl() }
+
+private fun markdownFingerprint(text: String): Long {
+    var hash = 0xcbf29ce484222325UL.toLong()
+    for (char in text) hash = (hash xor char.code.toLong()) * 0x100000001b3L
+    return hash
+}
+
 /**
  * dsh MarkdownText: 14/24 body, h1 21/30 … h4 14/24, R16 code blocks on the code-block fill,
  * inline code on the inline-code fill. [compact] is the thinking style (13/20 tertiary).
@@ -78,13 +117,27 @@ fun copyText(context: Context, text: String) {
  */
 @Composable
 fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = if (compact) Dsh.colors.labelTertiary else Dsh.colors.labelPrimary,
-                breaks: Boolean = false) {
+                breaks: Boolean = false, offlinePreview: Boolean = false) {
     val c = Dsh.colors
     val body = (if (compact) DshType.xs13 else DshType.body).copy(color = color)
     fun h(size: Int, line: Int, w: Int) = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(w))
     val code = DshType.mono12.copy(fontSize = 11.sp, lineHeight = 19.sp, color = c.labelPrimary)
+    val markdownState = rememberMarkdownState(
+        content = text,
+        retainState = true,
+        // The previous render can still resolve its links while a new version is parsed.
+        referenceLinkHandler = remember(text) { ReferenceLinkHandlerImpl() },
+    )
+    val density = LocalDensity.current
+    val fingerprint = remember(text) { markdownFingerprint(text) }
+    fun MeasureScope.heightKey(constraints: Constraints) = MarkdownHeightKey(
+        fingerprint, text.length, constraints, this.density, fontScale, layoutDirection, compact, breaks,
+    )
+    // A lazy row can be disposed while offscreen. Keep its height until Markdown is parsed again.
+    var lastHeight by rememberSaveable(compact, breaks, density.density, density.fontScale) { mutableIntStateOf(0) }
     Markdown(
-        text,
+        markdownState = markdownState,
+        imageTransformer = LocalDshMarkdownImages.current,
         colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = c.inlineCode, dividerColor = c.borderL2, tableBackground = c.bgModule),
         typography = markdownTypography(
             h1 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(21, 30, 700),
@@ -98,11 +151,30 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
         ),
         padding = markdownPadding(block = if (compact) 2.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = markdownAnnotator(markdownAnnotatorConfig(eolAsNewLine = breaks)),
-        components = markdownComponents(
+        components = if (offlinePreview) markdownComponents(
+            checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
+            table = { DshTable(it.content, it.node, it.typography.table) },
+            image = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
+            inlineImage = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
+        ) else markdownComponents(
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             table = { DshTable(it.content, it.node, it.typography.table) },
         ),
         modifier = modifier,
+        loading = { loadingModifier ->
+            Layout(content = {}, modifier = loadingModifier) { _, constraints ->
+                val height = markdownHeights.get(heightKey(constraints)) ?: lastHeight
+                layout(constraints.minWidth, constraints.constrainHeight(height)) {}
+            }
+        },
+        success = { state, components, successModifier ->
+            val measureHeight = if (state.content == text) Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                markdownHeights.put(heightKey(constraints), placeable.height)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            } else Modifier
+            MarkdownSuccess(state, components, successModifier.onSizeChanged { lastHeight = it.height }.then(measureHeight))
+        },
     )
 }
 
@@ -117,10 +189,7 @@ fun CodeCard(text: String, modifier: Modifier = Modifier, label: String? = null,
             IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text) }, size = 32.dp, iconSize = 14.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.copy))
         }
         if (header != null) Text(header, Modifier.padding(horizontal = 14.dp, vertical = 2.dp), style = DshType.mono11, color = c.labelPrimary)
-        SelectionContainer {
-            Text(text, Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())
-                .padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp), style = DshType.mono11, color = c.labelSecondary)
-        }
+        PlainTextViewport(text, maxHeight)
     }
 }
 
@@ -128,15 +197,33 @@ fun CodeCard(text: String, modifier: Modifier = Modifier, label: String? = null,
 @Composable
 fun InOutCard(sections: List<Pair<String, String>>, modifier: Modifier = Modifier) {
     val c = Dsh.colors
+    val context = LocalContext.current
     Column(modifier.fillMaxWidth().clip(Radius.lg).background(c.codeBlock).border(Hairline, c.borderL1, Radius.lg)) {
         sections.forEachIndexed { i, (label, text) ->
             if (i > 0) HDivider()
             Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                Text(label, Modifier.width(36.dp), style = DshType.mono11, color = c.labelCaption)
-                Spacer(Modifier.width(8.dp))
-                SelectionContainer {
-                    Text(text.ifBlank { "—" }, Modifier.heightIn(max = 150.dp).verticalScroll(rememberScrollState()), style = DshType.mono11, color = c.labelSecondary)
+                Column(Modifier.width(36.dp)) {
+                    Text(label, style = DshType.mono11, color = c.labelCaption)
+                    IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text) }, size = 28.dp, iconSize = 14.dp,
+                        tint = c.labelTertiary, contentDescription = stringResource(R.string.copy))
                 }
+                Spacer(Modifier.width(8.dp))
+                PlainTextViewport(text.ifBlank { "—" }, 150.dp, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlainTextViewport(text: String, maxHeight: Dp, modifier: Modifier = Modifier) {
+    val chunks = remember(text) { textChunks(text) }
+    val style = DshType.mono11
+    SelectionContainer(modifier.fillMaxWidth()) {
+        // Tool output may contain an arbitrarily long line. Never size the viewport to its intrinsic width.
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = maxHeight),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 12.dp)) {
+            itemsIndexed(chunks, key = { index, _ -> index }) { _, chunk ->
+                Text(chunk.removeSuffix("\r\n").removeSuffix("\n"), style = style, color = Dsh.colors.labelSecondary)
             }
         }
     }

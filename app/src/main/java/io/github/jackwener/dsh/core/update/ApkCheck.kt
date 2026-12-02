@@ -34,6 +34,8 @@ sealed interface ApkProblem {
 }
 
 object ApkCheck {
+    internal data class Archive(val info: PackageInfo, val signers: Signers)
+
     /**
      * The update may replace the installed app only when it is signed like it: the same signer
      * set, or (v3 key rotation) a single new signer whose lineage contains the installed one —
@@ -45,11 +47,11 @@ object ApkCheck {
             (installed.current.size == 1 && apk.current.size == 1 && installed.current.single() in apk.history))
 
     /** Pure part of [check]: what is wrong with an APK read as ([pkg], [code], [signers]); null = fine. */
-    fun verdict(pkg: String?, code: Long?, signers: Signers?, ownPackage: String, installedCode: Long, expectedCode: Long, installed: Signers): ApkProblem? = when {
+    fun verdict(pkg: String?, code: Long?, signers: Signers?, ownPackage: String, installedCode: Long, expectedCode: Long?, installed: Signers): ApkProblem? = when {
         pkg == null || code == null || signers == null -> ApkProblem.Unreadable
         pkg != ownPackage -> ApkProblem.OtherPackage(pkg)
         code <= installedCode -> ApkProblem.NotNewer(code, installedCode)
-        code != expectedCode -> ApkProblem.WrongVersion(code, expectedCode)
+        expectedCode != null && code != expectedCode -> ApkProblem.WrongVersion(code, expectedCode)
         !sameSigner(installed, signers) -> ApkProblem.OtherSigner
         else -> null
     }
@@ -64,13 +66,19 @@ object ApkCheck {
     /** Reads [apk] with the package parser and checks it against the running app (and the manifest's [expectedCode]). */
     fun check(context: Context, apk: File, expectedCode: Long): ApkProblem? {
         val installed = installed(context) ?: return ApkProblem.Unreadable
+        val archive = readArchive(context, apk) ?: return ApkProblem.Unreadable
+        return verdict(archive.info.packageName, archive.info.longVersionCode, archive.signers,
+            context.packageName, installedVersionCode(context), expectedCode, installed)
+    }
+
+    internal fun readArchive(context: Context, apk: File): Archive? {
         val pm = context.packageManager
-        val info = runCatching { pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) }.getOrNull()
+        val info = runCatching { pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES) }.getOrNull() ?: return null
         // Some builds leave signingInfo empty for archives; the legacy field still names the signer.
-        val signers = info?.let(Signers::of) ?: runCatching {
+        val signers = Signers.of(info) ?: runCatching {
             @Suppress("DEPRECATION") pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNATURES)?.signatures
         }.getOrNull()?.takeIf { it.isNotEmpty() }?.map(Signers::sha256)?.let { Signers(it.toSet(), if (it.size == 1) it else emptyList()) }
-        return verdict(info?.packageName, info?.longVersionCode, signers, context.packageName, installedVersionCode(context), expectedCode, installed)
+        return signers?.let { Archive(info, it) }
     }
 
     /** Before downloading: the manifest's signer is the installed one (a self-built or debug install is not). */

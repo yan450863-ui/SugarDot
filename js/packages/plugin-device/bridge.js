@@ -52,6 +52,10 @@ export class BridgePeer extends EventEmitter {
     return new BridgePeer(socket)
   }
 
+  static fromAbstractSocket(name) {
+    return new BridgePeer(net.createConnection({ path: '\0' + name }))
+  }
+
   get closed() { return this.#closed }
 
   /** Do not keep the event loop alive just for the bridge. */

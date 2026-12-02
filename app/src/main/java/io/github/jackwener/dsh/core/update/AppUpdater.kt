@@ -38,6 +38,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -87,7 +88,7 @@ data class LastCheck(val at: Long, val result: CheckResult)
  * / Obtainium: [UpdateManifest] from the first answering of its sources, at most one automatic
  * check a day (自动检查更新), a prompt with 更新 / 稍后 / 跳过此版本, a resumable download
  * ([ApkDownloader]) verified by SHA-256 and by package, versionCode and signer against the
- * installed app ([ApkCheck]), then a [PackageInstaller] session like [io.github.jackwener.dsh.core.platform.ShizukuInstaller]'s.
+ * installed app ([ApkCheck]), then a [PackageInstaller] session.
  * A successful install replaces (kills) this process; the next start cleans the download up.
  */
 @Singleton
@@ -105,6 +106,10 @@ class AppUpdater @Inject constructor(
     /** The prompt dialog is up (found by a check, or a download finished); 稍后 / closing hides it. */
     private val _prompt = MutableStateFlow(false)
     val prompt: StateFlow<Boolean> = _prompt.asStateFlow()
+    private val _localState = MutableStateFlow<LocalUpdateState>(LocalUpdateState.Idle)
+    val localState: StateFlow<LocalUpdateState> = _localState.asStateFlow()
+    private val _localPrompt = MutableStateFlow(false)
+    val localPrompt: StateFlow<Boolean> = _localPrompt.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     /** Blocking HTTP runs here, awaited from [scope]: a cancelled race returns at once instead of waiting out socket timeouts. */
@@ -113,11 +118,13 @@ class AppUpdater @Inject constructor(
     private val net by lazy { HttpUpdateNet(appUserAgent(BuildConfig.VERSION_NAME)) }
     private val downloader by lazy { ApkDownloader(net) }
     private val dir get() = File(context.cacheDir, "update")
+    private val localFile get() = File(context.cacheDir, "selected-update.apk")
     private var download: Job? = null
     private var host = WeakReference<Activity>(null)
     private var started = false
 
     val installedVersionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
+    val localOnly: Boolean get() = UpdateManifest.SOURCES.isEmpty()
 
     /** Process start (DshApp): restores a known update, cleans up after an install, and runs the daily check. */
     fun start() {
@@ -125,7 +132,12 @@ class AppUpdater @Inject constructor(
         started = true
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = onStatus(i)
-        }, IntentFilter(ACTION_STATUS), ContextCompat.RECEIVER_NOT_EXPORTED)
+        }, IntentFilter(if (localOnly) ACTION_LOCAL_STATUS else ACTION_STATUS), ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (localOnly) {
+            // A staged file belongs to the process that verified it. Clear it after a restart/update.
+            localFile.delete()
+            return
+        }
         _lastCheck.value = readLastCheck()
         restore()
         scope.launch {
@@ -157,7 +169,7 @@ class AppUpdater @Inject constructor(
     }
 
     /** 检查更新 (manual): also offers a version skipped before. */
-    fun checkNow() { scope.launch { check(manual = true) } }
+    fun checkNow() { if (!localOnly) scope.launch { check(manual = true) } }
 
     private suspend fun check(manual: Boolean) {
         if (_checking.value) return
@@ -272,6 +284,81 @@ class AppUpdater @Inject constructor(
     /** 取消: stops the transfer; the part stays, so 更新 later resumes it. */
     fun cancelDownload() { download?.cancel(); download = null }
 
+    // ── local update ──
+    fun selectLocalApk(uri: Uri) {
+        if (!localOnly || _localState.value is LocalUpdateState.Reading ||
+            _localState.value is LocalUpdateState.AwaitingPermission || _localState.value is LocalUpdateState.Installing) return
+        _localState.value = LocalUpdateState.Reading
+        _localPrompt.value = true
+        scope.launch {
+            _localState.value = withContext(Dispatchers.IO) {
+                try {
+                    localFile.delete()
+                    // Keep room for the system installer's second copy of the APK.
+                    val budget = (context.cacheDir.usableSpace - SPACE_MARGIN) / 2
+                    LocalApkUpdate.stage(context, uri, localFile, budget)
+                } catch (e: Exception) {
+                    localFile.delete()
+                    if (e is CancellationException) throw e
+                    LocalUpdateState.Failed((e as? LocalApkUpdate.Rejected)?.failure ?: LocalUpdateFailure.Read)
+                }
+            }
+        }
+    }
+
+    fun showLocalPrompt() { _localPrompt.value = true }
+    fun hideLocalPrompt() { _localPrompt.value = false }
+
+    fun discardLocalApk() {
+        if (_localState.value !is LocalUpdateState.Ready && _localState.value !is LocalUpdateState.Failed) return
+        localFile.delete()
+        _localState.value = LocalUpdateState.Idle
+        hideLocalPrompt()
+    }
+
+    fun installLocal(activity: Activity, requestPermission: (Intent) -> Unit) {
+        val cur = _localState.value as? LocalUpdateState.Ready ?: return
+        host = WeakReference(activity)
+        if (context.packageManager.canRequestPackageInstalls()) return commitLocal(cur.versionName)
+        _localState.value = LocalUpdateState.AwaitingPermission(cur.versionName)
+        val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
+        if (runCatching { requestPermission(intent) }.isFailure) {
+            failLocalInstall(LocalUpdateFailure.Install(PackageInstaller.STATUS_FAILURE_BLOCKED, null))
+        }
+    }
+
+    fun onLocalPermissionReturn(activity: Activity?) {
+        val awaiting = _localState.value as? LocalUpdateState.AwaitingPermission ?: return
+        if (activity != null) host = WeakReference(activity)
+        when {
+            !context.packageManager.canRequestPackageInstalls() -> failLocalInstall(LocalUpdateFailure.UnknownSourcesDenied)
+            agentBusy() -> {
+                _localState.value = LocalUpdateState.Ready(awaiting.versionName)
+                _localPrompt.value = true
+            }
+            else -> commitLocal(awaiting.versionName)
+        }
+    }
+
+    private fun commitLocal(versionName: String) {
+        val attempt = UUID.randomUUID().toString()
+        _localState.value = LocalUpdateState.Installing(versionName, attempt)
+        _localPrompt.value = true
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { writeAndCommit(localFile, localAttempt = attempt) } }
+                .onFailure {
+                    Log.w(TAG, "local install session failed", it)
+                    failLocalInstall(LocalUpdateFailure.Install(PackageInstaller.STATUS_FAILURE, it.message))
+                }
+        }
+    }
+
+    private fun failLocalInstall(failure: LocalUpdateFailure) {
+        localFile.delete()
+        _localState.value = LocalUpdateState.Failed(failure)
+        _localPrompt.value = true
+    }
+
     // ── install ──
     /** A conversation or automation run is in progress (installing ends it: the process is replaced). */
     fun agentBusy(): Boolean = runCatching { sessions.get().hasRunning() }.getOrDefault(false)
@@ -317,14 +404,16 @@ class AppUpdater @Inject constructor(
         }
     }
 
-    private fun writeAndCommit(file: File) {
+    private fun writeAndCommit(file: File, localAttempt: String? = null) {
         val installer = context.packageManager.packageInstaller
         installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
             setSize(file.length())
-            // An app updating itself may skip the confirmation on 12+ (the APK was verified above); the system still asks when it must.
-            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(
+                if (localAttempt != null) PackageInstaller.SessionParams.USER_ACTION_REQUIRED
+                else PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+            )
         }
         val id = installer.createSession(params)
         try {
@@ -332,7 +421,9 @@ class AppUpdater @Inject constructor(
                 file.inputStream().use { input ->
                     session.openWrite("base.apk", 0, file.length()).use { out -> input.copyTo(out, 1 shl 16); session.fsync(out) }
                 }
-                val status = Intent(ACTION_STATUS).setPackage(context.packageName)
+                val action = if (localAttempt != null) ACTION_LOCAL_STATUS else ACTION_STATUS
+                val status = Intent(action).setPackage(context.packageName)
+                if (localAttempt != null) status.putExtra(EXTRA_UPDATE_ATTEMPT, localAttempt)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
                 session.commit(PendingIntent.getBroadcast(context, id, status, flags).intentSender)
             }
@@ -346,15 +437,31 @@ class AppUpdater @Inject constructor(
         val status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
         Log.i(TAG, "install status $status ${message.orEmpty()}")
+        if (i.action == ACTION_LOCAL_STATUS) {
+            val installing = _localState.value as? LocalUpdateState.Installing ?: return
+            if (installing.attempt != i.getStringExtra(EXTRA_UPDATE_ATTEMPT)) return
+            when (status) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> if (!launchSystemConfirm(i)) {
+                    failLocalInstall(LocalUpdateFailure.Install(status, message))
+                }
+                PackageInstaller.STATUS_SUCCESS -> {
+                    localFile.delete()
+                    _localState.value = LocalUpdateState.Idle
+                    hideLocalPrompt()
+                }
+                PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                    _localState.value = LocalUpdateState.Ready(installing.versionName, cancelled = true)
+                    _localPrompt.value = true
+                }
+                else -> failLocalInstall(LocalUpdateFailure.Install(status, message))
+            }
+            return
+        }
         val m = _state.value.manifest ?: return
         val file = downloader.finalFile(dir, m.apk)
         when (status) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                val confirm = IntentCompat.getParcelableExtra(i, Intent.EXTRA_INTENT, Intent::class.java)
-                val a = host.get()?.takeUnless { it.isFinishing || it.isDestroyed }
-                val ok = confirm != null && (if (a != null) runCatching { a.startActivity(confirm) }.isSuccess
-                    else runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess)
-                if (!ok) _state.value = UpdateState.Failed(m, UpdateFailure.Install(status, message))
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> if (!launchSystemConfirm(i)) {
+                _state.value = UpdateState.Failed(m, UpdateFailure.Install(status, message))
             }
             // Usually never seen: the update replaces this process first.
             PackageInstaller.STATUS_SUCCESS -> _state.value = UpdateState.None
@@ -364,6 +471,15 @@ class AppUpdater @Inject constructor(
                 _state.value = UpdateState.Failed(m, UpdateFailure.Install(status, message))
             }
         }
+    }
+
+    private fun launchSystemConfirm(status: Intent): Boolean {
+        val confirm = IntentCompat.getParcelableExtra(status, Intent.EXTRA_INTENT, Intent::class.java) ?: return false
+        val activity = host.get()?.takeUnless { it.isFinishing || it.isDestroyed }
+        return runCatching {
+            if (activity != null) activity.startActivity(confirm)
+            else context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
     }
 
     // ── last check ──
@@ -398,6 +514,8 @@ class AppUpdater @Inject constructor(
     companion object {
         private const val TAG = "AppUpdater"
         private const val ACTION_STATUS = "io.github.jackwener.dsh.APP_UPDATE_STATUS"
+        private const val ACTION_LOCAL_STATUS = "io.github.jackwener.dsh.LOCAL_UPDATE_STATUS"
+        private const val EXTRA_UPDATE_ATTEMPT = "local_update_attempt"
         private const val KEY_MANIFEST = "manifest"
         private const val KEY_SKIPPED = "skipped_version_code"
         private const val KEY_SNOOZED = "snoozed_at"

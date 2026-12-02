@@ -8,6 +8,7 @@
 //       2. else the latest release's .tgz asset                         → https URL (tarball)
 //       3. else the codeload tarball of the commit, its package dir repacked → file: (github)
 //          refused when the package needs a build its tree lacks (needs-build)
+//   git+https://github.com/o/r.git#<commit>[&path:/<dir>] → codeload that exact commit (github)
 //   https://…/*.tgz | *.tar.gz                           → as is                     (tarball)
 //   https://…/*.zip, /abs/x.zip, /abs/dir               → repacked tgz in staging   (file)
 //   /abs/x.tgz                                           → file:/abs/x.tgz          (file)
@@ -26,6 +27,7 @@ export class SourceError extends Error {
 
 const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/
 const NPM_SPEC = /^((?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*)(?:@([^\s@/][^\s]*))?$/
+const PINNED_GITHUB = /^git\+https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)\/([A-Za-z0-9._-]+)\.git#([a-f0-9]{40})(?:&path:\/([A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*))?$/
 
 export const endpoints = (env = process.env) => ({
   api: (env.DSH_ANDROID_GITHUB_API || 'https://api.github.com').replace(/\/$/, ''),
@@ -43,10 +45,18 @@ export function parseNpmSpec(text) {
 
 /** GitHub owner/repo/ref/dir from a URL or shorthand, else undefined. */
 export function parseGithub(input) {
+  if (input.startsWith('git+')) {
+    const match = PINNED_GITHUB.exec(input)
+    if (match === null) return undefined
+    const [, owner, repo, ref, dir = ''] = match
+    const isDot = segment => segment === '.' || segment === '..'
+    if (isDot(repo) || dir.split('/').some(isDot)) return undefined
+    return { owner, repo, ref, dir, pinned: true }
+  }
   let m = /^(?:github:)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?(?:#(.+))?$/.exec(input)
   if (m !== null && !input.startsWith('@')) return { owner: m[1], repo: m[2], ref: m[3], dir: '' }
   let url
-  try { url = new URL(input.replace(/^git\+https:/, 'https:')) } catch { return undefined }
+  try { url = new URL(input) } catch { return undefined }
   if (!/^(www\.)?github\.com$/i.test(url.hostname)) return undefined
   const parts = url.pathname.split('/').filter(Boolean)
   if (parts.length < 2) return undefined
@@ -87,14 +97,15 @@ function stage(entries, staging, label) {
   const tgz = writeTgz(kept)
   mkdirSync(staging, { recursive: true })
   const digest = createHash('sha256').update(tgz).digest('hex').slice(0, 12)
-  const safe = manifest.name.replace(/^@/, '').replace(/\//g, '-')
-  const file = join(staging, `${safe}-${manifest.version ?? '0.0.0'}-${digest}.tgz`)
+  const safeName = manifest.name.replace(/^@/, '').replace(/[^A-Za-z0-9._~-]/g, '-').slice(0, 100)
+  const safeVersion = String(manifest.version ?? '0.0.0').replace(/[^A-Za-z0-9._+-]/g, '-').slice(0, 48)
+  const file = join(staging, `${safeName}-${safeVersion}-${digest}.tgz`)
   writeFileSync(file, tgz)
   return { file, manifest, label }
 }
 
 /** Refuse a source tree whose entry points are missing because it needs a build. */
-export function checkBuilt(entries, manifest) {
+export function checkBuilt(entries, manifest, { allowBundleWithoutEntry = false } = {}) {
   const has = rel => {
     const clean = rel.replace(/^\.\//, '')
     return entries.some(e => e.path === clean || e.path === `${clean}.js` || e.path === `${clean}/index.js`)
@@ -106,7 +117,13 @@ export function checkBuilt(entries, manifest) {
   }
   if (manifest.exports !== undefined) collect(typeof manifest.exports === 'object' && manifest.exports !== null && !Array.isArray(manifest.exports) && '.' in manifest.exports ? manifest.exports['.'] : manifest.exports)
   else if (typeof manifest.main === 'string') targets.push(manifest.main)
-  else targets.push('index.js')
+  else if (allowBundleWithoutEntry && manifest.dsh?.bundle !== undefined) {
+    const patch = manifest.dsh.bundle?.patch
+    const files = typeof patch === 'string' ? [patch] : patch
+    if (!Array.isArray(files) || !files.every(file => typeof file === 'string' && file !== '')) throw new SourceError('bad-archive')
+    const missing = files.filter(file => !entries.some(e => e.path === file.replace(/^\.\//, '')))
+    if (missing.length > 0) throw new SourceError('needs-build', { missing })
+  } else targets.push('index.js')
   const missing = targets.filter(t => !t.includes('*') && !has(t))
   if (missing.length > 0) throw new SourceError('needs-build', { missing })
 }
@@ -186,6 +203,7 @@ export async function resolveSource(input, options = {}) {
 
   const gh = githubOf(text)
   if (gh !== undefined) return resolveGithub(gh, { ...options, fetchImpl, staging, input: text })
+  if (/^git\+/i.test(text)) throw new SourceError('needs-git')
 
   const npm = parseNpmSpec(text)
   if (npm !== undefined) return { spec: text, kind: 'npm', display: npm.name, updatable: true }
@@ -208,6 +226,7 @@ function githubOf(text) {
 
 async function resolveGithub(gh, options) {
   const ep = endpoints(options.env)
+  if (gh.pinned) return stageGithubCommit(gh, options, ep, gh.ref)
   const fetchImpl = options.fetchImpl
   const repoKey = `${gh.owner}/${gh.repo}`.toLowerCase()
   const registry = (options.registry ?? 'https://registry.npmjs.org/').replace(/\/?$/, '/')
@@ -251,9 +270,13 @@ async function resolveGithub(gh, options) {
     } catch {}
   }
   if (manifest === undefined && reasons.length > 0 && reasons.every(r => !/HTTP 404/.test(r))) throw new SourceError('github-unreachable', { reason: reasons[0] })
-  // 3. the commit's source tree (codeload), its package directory repacked
+  return stageGithubCommit(gh, options, ep, at)
+}
+
+/** Download a GitHub source tree and repack its package without running a build. */
+async function stageGithubCommit(gh, options, ep, at) {
   let bytes
-  try { bytes = await fetchBytes(`${ep.codeload}/${gh.owner}/${gh.repo}/tar.gz/${encodeURIComponent(at)}`, { fetchImpl }) } catch (error) {
+  try { bytes = await fetchBytes(`${ep.codeload}/${gh.owner}/${gh.repo}/tar.gz/${encodeURIComponent(at)}`, { fetchImpl: options.fetchImpl }) } catch (error) {
     if (is404(error)) throw new SourceError('needs-git', { reason: 'repository not found or private' })
     throw new SourceError('github-unreachable', { reason: reasonText(error), ...error instanceof SourcesError ? { attempts: error.attempts } : {} })
   }
@@ -265,10 +288,12 @@ async function resolveGithub(gh, options) {
   const pkg = tree.find(e => e.path === 'package.json')
   if (pkg === undefined) {
     const root = packageRoot(tree)
-    if (root === undefined || root !== '') throw new SourceError('bad-archive', { reason: root === undefined ? 'no package.json' : `the package is in ${root}/; link that directory` })
+    throw new SourceError('bad-archive', { reason: root === undefined ? 'no package.json' : `the package is in ${root}/; link that directory` })
   }
-  const parsed = JSON.parse(pkg.data.toString('utf8'))
-  checkBuilt(tree, parsed)
+  let parsed
+  try { parsed = JSON.parse(pkg.data.toString('utf8')) } catch { throw new SourceError('bad-archive') }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SourceError('bad-archive')
+  checkBuilt(tree, parsed, { allowBundleWithoutEntry: gh.pinned === true })
   const staged = stage(tree, options.staging, `${gh.owner}/${gh.repo}`)
   return { spec: `file:${staged.file}`, kind: 'github', display: staged.manifest.name, updatable: false, repo: `https://github.com/${gh.owner}/${gh.repo}`, note: 'github source tree repacked' }
 }

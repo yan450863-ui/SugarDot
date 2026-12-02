@@ -12,9 +12,11 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.webkit.MimeTypeMap
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.workspace.WorkspaceFiles
 import java.io.File
 import java.io.FileNotFoundException
 import java.net.URLConnection
+import java.nio.file.Files
 
 /**
  * The agent's working directory ([Workspace]) as a storage root (#76): "DSH" in the system Files
@@ -24,7 +26,6 @@ import java.net.URLConnection
  * apps reach nothing the user did not pick.
  */
 class WorkspaceProvider : DocumentsProvider() {
-    private val home: File get() = Workspace.home(context!!).apply { mkdirs() }
     private val authority: String get() = Workspace.authority(context!!)
     private val main by lazy { Handler(Looper.getMainLooper()) }
 
@@ -33,15 +34,19 @@ class WorkspaceProvider : DocumentsProvider() {
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: ROOT_COLUMNS)
         val ctx = context!!
-        c.newRow().apply {
-            add(Root.COLUMN_ROOT_ID, Workspace.ROOT_ID)
-            add(Root.COLUMN_DOCUMENT_ID, Workspace.ROOT_ID)
-            add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_LOCAL_ONLY)
-            add(Root.COLUMN_TITLE, ctx.getString(R.string.app_name))
-            add(Root.COLUMN_SUMMARY, ctx.getString(R.string.workspace_root_summary))
-            add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
-            add(Root.COLUMN_MIME_TYPES, "*/*")
-            add(Root.COLUMN_AVAILABLE_BYTES, home.usableSpace)
+        for (rootId in listOf(Workspace.AGENT_ROOT_ID, Workspace.ROOT_ID)) {
+            val root = Workspace.directoryOf(ctx, rootId)?.apply { mkdirs() } ?: continue
+            if (!root.isDirectory) continue
+            c.newRow().apply {
+                add(Root.COLUMN_ROOT_ID, rootId)
+                add(Root.COLUMN_DOCUMENT_ID, rootId)
+                add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD or Root.FLAG_SUPPORTS_SEARCH or Root.FLAG_LOCAL_ONLY)
+                add(Root.COLUMN_TITLE, rootTitle(rootId))
+                add(Root.COLUMN_SUMMARY, ctx.getString(R.string.workspace_root_summary))
+                add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
+                add(Root.COLUMN_MIME_TYPES, "*/*")
+                add(Root.COLUMN_AVAILABLE_BYTES, root.usableSpace)
+            }
         }
         return c
     }
@@ -52,21 +57,22 @@ class WorkspaceProvider : DocumentsProvider() {
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         val dir = fileOf(parentDocumentId)
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        dir.listFiles()?.forEach { f -> Workspace.docIdOf(home, f)?.let { addFile(c, it, f) } }
+        dir.listFiles()?.forEach { f -> documentIdFor(parentDocumentId, f)?.let { addFile(c, it, f) } }
         c.setNotificationUri(context!!.contentResolver, DocumentsContract.buildChildDocumentsUri(authority, parentDocumentId))
         return c
     }
 
     override fun querySearchDocuments(rootId: String, query: String, projection: Array<out String>?): Cursor {
         val c = MatrixCursor(projection ?: DOCUMENT_COLUMNS)
-        home.walkTopDown().onEnter { Workspace.inside(home, it) }.drop(1)
+        val root = rootFor(rootId)
+        root.walkTopDown().onEnter { Workspace.inside(root, it) && !Files.isSymbolicLink(it.toPath()) }.drop(1)
             .filter { it.name.contains(query, ignoreCase = true) }.take(MAX_SEARCH_RESULTS)
-            .forEach { f -> Workspace.docIdOf(home, f)?.let { addFile(c, it, f) } }
+            .forEach { f -> documentIdFor(rootId, f)?.let { addFile(c, it, f) } }
         return c
     }
 
     override fun isChildDocument(parentDocumentId: String, documentId: String): Boolean =
-        documentId.startsWith("$parentDocumentId/") && Workspace.fileOf(home, documentId) != null
+        documentId.startsWith("$parentDocumentId/") && runCatching { fileOf(documentId) }.isSuccess
 
     override fun getDocumentType(documentId: String): String = mimeOf(fileOf(documentId))
 
@@ -86,22 +92,23 @@ class WorkspaceProvider : DocumentsProvider() {
         val ok = if (isDir) target.mkdir() else target.createNewFile()
         if (!ok) throw FileNotFoundException("could not create $displayName")
         notifyChildren(parentDocumentId)
-        return Workspace.docIdOf(home, target) ?: throw FileNotFoundException(displayName)
+        return documentIdFor(parentDocumentId, target) ?: throw FileNotFoundException(displayName)
     }
 
     override fun renameDocument(documentId: String, displayName: String): String {
         val file = fileOf(documentId)
-        if (documentId == Workspace.ROOT_ID) throw UnsupportedOperationException("the root cannot be renamed")
+        if (isRoot(documentId)) throw UnsupportedOperationException("the root cannot be renamed")
         val target = uniqueChild(file.parentFile!!, sanitize(displayName))
         if (!file.renameTo(target)) throw FileNotFoundException("could not rename $documentId")
         notifyParentOf(documentId)
-        return Workspace.docIdOf(home, target)!!
+        return documentIdFor(documentId, target)!!
     }
 
     override fun deleteDocument(documentId: String) {
         val file = fileOf(documentId)
-        if (documentId == Workspace.ROOT_ID) throw UnsupportedOperationException("the root cannot be deleted")
-        if (!file.deleteRecursively()) throw FileNotFoundException("could not delete $documentId")
+        if (isRoot(documentId)) throw UnsupportedOperationException("the root cannot be deleted")
+        val root = rootFor(documentId)
+        WorkspaceFiles.delete(root, file.relativeTo(root).invariantSeparatorsPath)
         revokeDocumentPermission(documentId)
         notifyParentOf(documentId)
     }
@@ -111,37 +118,69 @@ class WorkspaceProvider : DocumentsProvider() {
     override fun moveDocument(sourceDocumentId: String, sourceParentDocumentId: String, targetParentDocumentId: String): String {
         val file = fileOf(sourceDocumentId)
         val dir = fileOf(targetParentDocumentId)
-        if (sourceDocumentId == Workspace.ROOT_ID || targetParentDocumentId.startsWith("$sourceDocumentId/")) throw IllegalArgumentException("cannot move a folder into itself")
+        if (isRoot(sourceDocumentId) || targetParentDocumentId == sourceDocumentId || targetParentDocumentId.startsWith("$sourceDocumentId/")) {
+            throw IllegalArgumentException("cannot move a root or move a folder into itself")
+        }
         val target = uniqueChild(dir, file.name)
         if (!file.renameTo(target)) throw FileNotFoundException("could not move $sourceDocumentId")
         notifyChildren(sourceParentDocumentId); notifyChildren(targetParentDocumentId)
-        return Workspace.docIdOf(home, target)!!
+        return documentIdFor(targetParentDocumentId, target)!!
     }
 
     override fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String {
         val file = fileOf(sourceDocumentId)
         val dir = fileOf(targetParentDocumentId)
-        if (targetParentDocumentId == sourceDocumentId || targetParentDocumentId.startsWith("$sourceDocumentId/")) throw IllegalArgumentException("cannot copy a folder into itself")
+        if (isRoot(sourceDocumentId) || targetParentDocumentId == sourceDocumentId || targetParentDocumentId.startsWith("$sourceDocumentId/")) {
+            throw IllegalArgumentException("cannot copy a root or copy a folder into itself")
+        }
         val target = uniqueChild(dir, file.name)
-        if (!file.copyRecursively(target)) throw FileNotFoundException("could not copy $sourceDocumentId")
+        copyWithoutLinks(file, target)
         notifyChildren(targetParentDocumentId)
-        return Workspace.docIdOf(home, target)!!
+        return documentIdFor(targetParentDocumentId, target)!!
     }
 
+    private fun rootTitle(rootId: String): String = context!!.getString(R.string.app_name).let {
+        if (rootId == Workspace.AGENT_ROOT_ID) "$it · agent" else it
+    }
+
+    private fun isRoot(documentId: String): Boolean = documentId == Workspace.ROOT_ID || documentId == Workspace.AGENT_ROOT_ID
+
+    private fun rootFor(documentId: String): File = Workspace.directoryOf(context!!, documentId.substringBefore('/'))
+        ?.apply { mkdirs() }?.takeIf { it.isDirectory } ?: throw FileNotFoundException("no root for $documentId")
+
+    private fun documentIdFor(parentDocumentId: String, file: File): String? =
+        Workspace.docIdOf(rootFor(parentDocumentId), file, parentDocumentId.substringBefore('/'))
+
     private fun fileOf(docId: String): File =
-        Workspace.fileOf(home, docId)?.takeIf { it.exists() } ?: throw FileNotFoundException("no document $docId")
+        Workspace.fileOf(rootFor(docId), docId, docId.substringBefore('/'))?.takeIf { it.exists() }
+            ?: throw FileNotFoundException("no document $docId")
+
+    private fun copyWithoutLinks(source: File, target: File) {
+        if (Files.isSymbolicLink(source.toPath())) throw FileNotFoundException("cannot copy a symbolic link")
+        if (!source.isDirectory) {
+            source.copyTo(target)
+            return
+        }
+        source.walkTopDown().onEnter { !Files.isSymbolicLink(it.toPath()) }.forEach { child ->
+            if (!Files.isSymbolicLink(child.toPath())) {
+                val destination = File(target, child.relativeTo(source).path)
+                if (child.isDirectory) destination.mkdir() else child.copyTo(destination)
+            }
+        }
+    }
 
     private fun addFile(c: MatrixCursor, docId: String, f: File) {
         val dir = f.isDirectory
-        var flags = Document.FLAG_SUPPORTS_COPY
+        val root = isRoot(docId)
+        var flags = if (root) 0 else Document.FLAG_SUPPORTS_COPY
         if (f.canWrite()) {
             flags = flags or (if (dir) Document.FLAG_DIR_SUPPORTS_CREATE else Document.FLAG_SUPPORTS_WRITE)
-            if (docId != Workspace.ROOT_ID) flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME or
+            if (!root) flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME or
                 Document.FLAG_SUPPORTS_MOVE or Document.FLAG_SUPPORTS_REMOVE
         }
         c.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, docId)
-            add(Document.COLUMN_DISPLAY_NAME, if (docId == Workspace.ROOT_ID) context!!.getString(R.string.app_name) else f.name)
+            add(Document.COLUMN_DISPLAY_NAME, if (root) rootTitle(docId) else f.name)
             add(Document.COLUMN_MIME_TYPE, mimeOf(f))
             add(Document.COLUMN_SIZE, if (dir) null else f.length())
             add(Document.COLUMN_LAST_MODIFIED, f.lastModified())

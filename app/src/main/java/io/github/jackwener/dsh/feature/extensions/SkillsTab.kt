@@ -40,6 +40,7 @@ import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
+import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.extensions.ExtText
 import io.github.jackwener.dsh.core.extensions.SkillInfo
 import io.github.jackwener.dsh.core.extensions.SkillOrigin
@@ -50,12 +51,17 @@ fun SkillsTab(vm: ExtensionsViewModel) {
     val c = Dsh.colors
     val context = LocalContext.current
     val skills by vm.skills.skills.collectAsStateWithLifecycle()
+    val loading by vm.skills.loading.collectAsStateWithLifecycle()
+    val engine by vm.engineState.collectAsStateWithLifecycle()
     val error by vm.skills.error.collectAsStateWithLifecycle()
     var linkDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importSkillFile(it) } }
-    LaunchedEffect(Unit) { vm.skills.load() }
+    LaunchedEffect(engine) {
+        if (engine == EngineState.Ready || vm.skills.skills.value == null && vm.skills.error.value == null) vm.skills.load()
+    }
 
+    SoftwareSkillBookEntry()
     Text(stringResource(R.string.ext_skills_desc), Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
     SettingsCard {
         SettingsRow(stringResource(R.string.ext_skills_import_file), null, divider = false,
@@ -64,15 +70,19 @@ fun SkillsTab(vm: ExtensionsViewModel) {
         SettingsRow(stringResource(R.string.ext_skills_import_url), null, onClick = { linkDialog = true },
             leading = { DIcon(R.drawable.dsw_link_outline, size = 16.dp, tint = c.labelSecondary) })
     }
-    error?.let { Notice(ExtText.error(context, it), Tone.Warn) }
+    if (!loading) error?.let {
+        Notice(ExtText.error(context, it), Tone.Warn) {
+            DButton(stringResource(R.string.retry), vm.skills::load, size = BtnSize.Sm, variant = BtnVariant.Outline)
+        }
+    }
 
     val all = skills
     val mine = all.orEmpty().filter { it.editable }
     val others = all.orEmpty().filter { !it.editable }
     SettingsGroupTitle(stringResource(R.string.ext_skills_imported))
     SettingsCard {
-        if (all == null) Box(Modifier.padding(16.dp)) { Spinner(14.dp) }
-        else if (mine.isEmpty()) EmptyNote(stringResource(R.string.ext_skills_empty))
+        if (all == null && (loading || error == null)) Box(Modifier.padding(16.dp)) { Spinner(14.dp) }
+        else if (all != null && mine.isEmpty()) EmptyNote(stringResource(R.string.ext_skills_empty))
         mine.forEachIndexed { i, s ->
             SettingsRow(s.name, skillLine(s), divider = i > 0,
                 trailing = {

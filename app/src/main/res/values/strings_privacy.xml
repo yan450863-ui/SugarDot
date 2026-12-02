@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_title">隐私保护</string>
+    <string name="privacy_enabled">发送前脱敏</string>
+    <string name="privacy_enabled_description">发送模型或搜索请求前，在本机替换规则识别到的密钥、令牌和密码；普通回复与工具参数在本机还原。</string>
+    <string name="privacy_personal">个人信息</string>
+    <string name="privacy_personal_description">同时处理规则识别到的邮箱、手机号、身份证号和银行卡号。</string>
+    <string name="privacy_scope">适用于已接入的模型和搜索文本请求。规则可能遗漏或误判。思考内容中的占位文本会保留，以兼容签名校验。图片内文字、Shell 命令及插件自行发出的网络请求仍需单独处理。设置从下一次请求生效。</string>
+    <string name="privacy_loading">正在读取设置…</string>
+    <string name="privacy_saving">正在保存设置…</string>
+    <string name="privacy_read_error">无法读取隐私设置，请重试。已保存的配置将保留。</string>
+    <string name="privacy_write_error">隐私设置保存失败，当前选项尚未生效。</string>
+    <string name="privacy_reload">重新读取</string>
+    <string name="privacy_permission_on">脱敏已开</string>
+    <string name="privacy_permission_off">脱敏已关</string>
+    <string name="privacy_permission_help">发送模型或搜索文本请求前，糖点会在本机替换识别到的密钥、令牌和密码。邮箱、手机号等需另开「个人信息」；图片里的文字不处理。可在「设置 → 隐私保护」调整。</string>
+</resources>

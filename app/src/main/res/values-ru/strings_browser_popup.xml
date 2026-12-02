@@ -1,0 +1,5 @@
+<resources>
+    <string name="browser_popup_title">Всплывающее окно сайта</string>
+    <string name="browser_popup_waiting">Ожидание адреса сайта</string>
+    <string name="browser_popup_failed">Не удалось открыть содержимое во всплывающем окне.</string>
+</resources>

@@ -29,8 +29,7 @@
       "inputTokens": 16,
       "outputTokens": 40,
       "totalTokens": 120,
-      "cacheReadTokens": 64,
-      "cacheWriteTokens": 0
+      "cacheReadTokens": 64
     },
     "finish": "tool-calls",
     "replayFields": []

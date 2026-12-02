@@ -61,6 +61,46 @@ object EngineDiagnostics {
             .sortedByDescending { it.name }
             .map { f -> ExitRecord(f.name.removePrefix("exit-").removeSuffix(".txt").toLongOrNull() ?: f.lastModified(), f.useLines { it.firstOrNull() } ?: "", f) }
 
+    /** Read on explicit export only; never add UI exits to the engine's recovery history. */
+    @androidx.annotation.RequiresApi(30)
+    internal fun appExitReport(context: Context): String? = runCatching {
+        val main = context.packageName
+        val engine = "$main:engine"
+        val manager = context.getSystemService(ActivityManager::class.java)
+        val exits = manager.getHistoricalProcessExitReasons(main, 0, 32)
+        val mainExits = exits.filter { it.processName == main }.take(KEEP_EXITS)
+        val engineExits = exits.filter { it.processName == engine }.take(KEEP_EXITS)
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US)
+        val crash = mainExits.firstOrNull { it.reason == ApplicationExitInfo.REASON_CRASH }
+        buildString {
+            listOf(main to mainExits, engine to engineExits).forEach { (process, records) ->
+                appendLine(process)
+                if (records.isEmpty()) appendLine("  (no recorded exits)")
+                records.forEach { info ->
+                    appendLine("  ${time.format(Date(info.timestamp))}  ${reasonName(info.reason)} " +
+                        "(reason=${info.reason}, status=${info.status}, pid=${info.pid}, importance=${info.importance})")
+                    info.description?.takeIf { it.isNotBlank() }?.let { appendLine("    ${it.take(300)}") }
+                }
+            }
+            if (crash != null) {
+                appendLine("Main process Java crash (pid=${crash.pid}):")
+                val stack = mainCrashLog(crash.pid, main)
+                appendLine(stack.ifEmpty { "  (no matching crash stack available)" })
+            }
+        }
+    }.onFailure { Log.w(TAG, "app exit report unavailable", it) }.getOrNull()
+
+    private fun mainCrashLog(pid: Int, processName: String): String = runCatching {
+        val process = ProcessBuilder("logcat", "-b", "crash", "-d", "-t", "400", "-v", "threadtime", "AndroidRuntime:E", "*:S")
+            .redirectErrorStream(true).start()
+        val raw = process.inputStream.bufferedReader().use { it.readText() }
+        process.waitFor()
+        val crash = filterLogcatForPid(raw, pid, 400).substringAfterLast("FATAL EXCEPTION:", "")
+        val processHeader = "Process: $processName, PID: $pid"
+        if (crash.lineSequence().drop(1).firstOrNull()?.substringAfter("AndroidRuntime:")?.trim() != processHeader) ""
+        else ("FATAL EXCEPTION:$crash").lineSequence().take(48).joinToString("\n") { it.take(400) }
+    }.getOrDefault("")
+
     /**
      * Imports `:engine` exit reasons recorded by the system since the last call. Safe to call from
      * any thread. Returns how many of them were native crashes (SIGSEGV / SIGBUS / SIGILL: what a

@@ -1,0 +1,18 @@
+<resources>
+    <string name="beta_provider">Бета</string>
+    <string name="beta_effort">Рассуждение: по умолчанию</string>
+    <string name="beta_remove">Удалить бета-модуль</string>
+    <string name="beta_remove_confirm">Бета-модель станет недоступна. Существующие беседы сохранятся.</string>
+    <string name="beta_remove_failed">Не удалось удалить бета-модуль. Повторите попытку.</string>
+    <string name="beta_confirm">ОК</string>
+    <string name="beta_notice_title">Правила бета-версии SugarDot</string>
+    <string name="beta_notice_intro">Выберите %1$s в списке моделей поставщика «Бета». Доступны только текстовые сообщения, код приглашения не нужен. Модуль можно удалить в разделе «Настройки → Расширения».</string>
+    <string name="beta_notice_rules_title">Запрещённое использование</string>
+    <string name="beta_notice_rules">Не отправляйте запрещённый сексуальный, политически чувствительный контент или материалы об азартных играх и не просите менять SugarDot или его защиту. Сообщения, нарушающие правила, не передаются модели. Пять нарушений отключают бета-доступ для этой установки. Беседы сохраняются.</string>
+    <string name="beta_notice_privacy">Бета-сервис обрабатывает сообщение и связанные с ним фрагменты беседы. Не отправляйте ключи и конфиденциальные личные данные.</string>
+    <string name="beta_notice_continue">Понятно</string>
+    <string name="beta_blocked_title">Сообщение заблокировано</string>
+    <string name="beta_blocked_body">Сообщение нарушило правило бета-версии и не отправлено модели. После пяти нарушений доступ будет отключён.</string>
+    <string name="beta_revoked_title">Бета-доступ отключён</string>
+    <string name="beta_revoked_body">Для этой установки бета-модель недоступна. Беседы сохранены. Чтобы продолжить, выберите собственную модель.</string>
+</resources>

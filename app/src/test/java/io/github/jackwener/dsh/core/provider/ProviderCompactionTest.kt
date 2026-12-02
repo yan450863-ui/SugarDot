@@ -1,0 +1,118 @@
+package io.github.jackwener.dsh.core.provider
+
+import io.github.jackwener.dsh.core.engine.EngineRoute
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProviderCompactionTest {
+    @Test fun shrinkingWindowUpdatesAutomaticInputAndOutputAndPreservesManualPreference() {
+        val small = ModelLimits(contextWindow = 8192, detectedMaxTokens = 8192)
+        val auto = ThirdParty.resolve(small, null, null)
+        assertEquals(2048, auto.maxTokens)
+        assertEquals(6144L, auto.maxInputTokens)
+        val manual = small.copy(maxTokens = 16384)
+        assertEquals(4096L, ThirdParty.resolve(manual, null, null).maxInputTokens)
+        assertEquals(16384, ThirdParty.resolve(manual.copy(contextWindow = 65536), null, null).maxTokens)
+        val p = ProviderConfig("magpie-core-test", "custom", "Test", "http://dsh-magpie.internal/v1", listOf("m"), limits = mapOf("m" to small))
+        assertTrue(renderProfilePatch(listOf(p), false).contains("\"contextWindow\":8192,\"maxTokens\":2048,\"defaults\":{\"maxTokens\":2048}"))
+    }
+    @Test fun legacyProviderKeepsExistingCompaction() {
+        val provider = Json.decodeFromString(ProviderConfig.serializer(),
+            """{"id":"custom","preset":"custom","name":"Custom","baseUrl":"https://example.test/v1","models":["test"]}""")
+        assertNull(provider.compactionPercent)
+        val limits = provider.limitsOf("test")
+        assertEquals(80, limits.compactionPercent)
+        assertEquals(98_304L, limits.compactionThresholdTokens)
+        assertFalse(renderProfilePatch(listOf(provider), true).contains("thresholdRatio"))
+    }
+
+    @Test fun modelOverrideTakesPrecedenceAndKeepsOutputReservation() {
+        val model = ModelLimits(contextWindow = 100_000, maxTokens = 40_000, compactionPercent = 90)
+        val effective = ThirdParty.resolve(model, null, null, 60)
+        assertEquals(90, effective.compactionPercent)
+        assertEquals(47_500L, effective.compactionThresholdTokens)
+        assertEquals(LimitSource.MANUAL, effective.compactionSource)
+        assertEquals(60, ThirdParty.resolve(model.copy(compactionPercent = null), null, null, 60).compactionPercent)
+        assertEquals(80, ThirdParty.resolve(model.copy(compactionPercent = null), null, null).compactionPercent)
+    }
+
+    @Test fun thresholdBoundsKeepRetainedTailBelowTrigger() {
+        for (window in listOf(4096L, 8192L, 131_072L, 1_000_000L)) {
+            for (percent in listOf(-1, 20, 50, 95, 100)) {
+                val effective = ThirdParty.resolve(ModelLimits(contextWindow = window, maxTokens = Int.MAX_VALUE), null, null, percent)
+                assertTrue(effective.compactionPercent in 20..95)
+                val retained = ((effective.contextWindow - effective.maxTokens) * 0.16).toLong()
+                assertTrue(retained < effective.compactionThresholdTokens)
+                assertTrue(effective.compactionThresholdTokens <= effective.contextWindow - effective.maxTokens - effective.compactionHeadroom)
+            }
+        }
+    }
+
+    @Test fun generatedPolicyCarriesExactRatioAndHeadroom() {
+        val provider = ProviderConfig("custom", "custom", "Custom", "https://example.test/v1", listOf("first", "second"),
+            compactionPercent = 60, limits = mapOf("second" to ModelLimits(compactionPercent = 70)))
+        val patch = renderProfilePatch(listOf(provider), true)
+        assertTrue(patch.contains("\"model\":\"first\",\"headroomTokens\":16384,\"thresholdRatio\":0.6"))
+        assertTrue(patch.contains("\"model\":\"second\",\"headroomTokens\":16384,\"thresholdRatio\":0.7"))
+        assertFalse(ModelLimits(compactionPercent = 70).isEmpty)
+    }
+
+    @Test fun thresholdInputAcceptsBlankAndRejectsMalformedValues() {
+        assertNull(parseCompactionPercent("  ").getOrThrow())
+        assertEquals(60, parseCompactionPercent("60").getOrThrow())
+        listOf("19", "96", "0", "80.5", "80%", "abc").forEach { assertTrue(it, parseCompactionPercent(it).isFailure) }
+    }
+
+    @Test fun nativeDeepSeekPolicyWorksWithoutCustomProviders() {
+        val native = ProviderConfig("deepseek-native", "deepseek", "DeepSeek", "", emptyList(), compactionPercent = 55)
+        val patch = renderProfilePatch(emptyList(), true, nativeDeepSeek = native)
+        assertFalse(patch.contains("llm-service-lite"))
+        listOf("deepseek-official", "deepseek-account").forEach { route ->
+            DEEPSEEK_MODELS.forEach { (model, _) ->
+                assertTrue(patch.contains("{\"provider\":\"$route\",\"model\":\"$model\",\"thresholdRatio\":0.55}"))
+            }
+        }
+        assertFalse(patch.contains("headroomTokens"))
+        assertTrue(renderProfilePatch(emptyList(), true, nativeDeepSeek = native.copy(compactionPercent = null)).endsWith("[]\n"))
+    }
+
+    @Test fun nativeSummaryTargetAloneStillEmitsCompactionRow() {
+        val compaction = parseCompaction(renderProfilePatch(emptyList(), true,
+            compactionModel = EngineRoute("deepseek-account", "deepseek-flash", "")))
+        assertEquals("deepseek-account", compaction.getValue("summarizationProvider").jsonPrimitive.content)
+        assertEquals("deepseek-flash", compaction.getValue("summarizationModel").jsonPrimitive.content)
+        assertTrue(compaction.getValue("modelPolicies").jsonArray.isEmpty())
+    }
+
+    @Test fun summaryRouteCapsOutputWithoutChangingConversationThresholdOrHeadroom() {
+        val chat = ProviderConfig("chat", "custom", "Chat", "https://chat.example.test/v1", listOf("main"),
+            compactionPercent = 55)
+        val summary = ProviderConfig("summary", "custom", "Summary", "https://summary.example.test/v1", listOf("short"),
+            maxTokens = 4_096)
+        val compaction = parseCompaction(renderProfilePatch(listOf(chat, summary), true,
+            compactionModel = EngineRoute(summary.id, "short", "")))
+        assertEquals("summary", compaction.getValue("summarizationProvider").jsonPrimitive.content)
+        assertEquals("4096", compaction.getValue("maxTokens").jsonPrimitive.content)
+        val chatPolicy = compaction.getValue("modelPolicies").jsonArray.map { it.jsonObject }
+            .single { it.getValue("provider").jsonPrimitive.content == chat.id }
+        assertEquals("4096", chatPolicy.getValue("maxTokens").jsonPrimitive.content)
+        assertEquals("16384", chatPolicy.getValue("headroomTokens").jsonPrimitive.content)
+        assertEquals("0.55", chatPolicy.getValue("thresholdRatio").jsonPrimitive.content)
+
+        val default = parseCompaction(renderProfilePatch(listOf(chat, summary), true))
+        assertNull(default["summarizationProvider"])
+        assertNull(default["summarizationModel"])
+        assertNull(default["maxTokens"])
+    }
+
+    private fun parseCompaction(patch: String) = Json.parseToJsonElement(
+        patch.substringAfter("- id: compaction-basic\n  config: ").lineSequence().first(),
+    ).jsonObject
+}

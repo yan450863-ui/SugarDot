@@ -1,0 +1,5 @@
+<resources>
+    <string name="browser_popup_title">Website popup</string>
+    <string name="browser_popup_waiting">Waiting for the website address</string>
+    <string name="browser_popup_failed">The popup could not open this content.</string>
+</resources>

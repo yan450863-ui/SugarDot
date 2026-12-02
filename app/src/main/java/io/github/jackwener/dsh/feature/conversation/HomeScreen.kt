@@ -1,24 +1,27 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
@@ -30,19 +33,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -52,14 +59,31 @@ import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.Segmented
-import io.github.jackwener.dsh.core.designsystem.Tag
-import io.github.jackwener.dsh.core.designsystem.Tone
-import io.github.jackwener.dsh.core.designsystem.Whale
 import io.github.jackwener.dsh.core.session.Conversation
+import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.SessionLive
+import io.github.jackwener.dsh.feature.sessiondetails.ProjectPicker
 import io.github.jackwener.dsh.feature.trajectory.TrajectoryView
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Calendar
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.jackwener.dsh.core.designsystem.Fmt
+import io.github.jackwener.dsh.core.designsystem.SugarCandy
+import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
+import io.github.jackwener.dsh.core.designsystem.pressable
+import io.github.jackwener.dsh.core.session.RowStatus
 
 /**
  * The single home screen: the conversation, with the dsh sidebar as a modal drawer and a
@@ -70,9 +94,16 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val c = Dsh.colors
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
+    val temporary by vm.temporary.collectAsStateWithLifecycle()
+    val host by vm.workspace.collectAsStateWithLifecycle()
+    val hosts by vm.hosts.collectAsStateWithLifecycle()
+    val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
+    val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
     // Transient layers close before Back leaves home (BackHandlerAllowlistTest): the open drawer.
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     // Back in front with a conversation open (e.g. from the launcher after a background run): it is seen now.
@@ -86,41 +117,68 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         drawerState = drawer,
         scrimColor = c.scrim,
         drawerContent = {
-            ModalDrawerSheet(Modifier.width(300.dp), drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
+            ModalDrawerSheet(Modifier.widthIn(max = 326.dp).fillMaxWidth(.91f), drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                 drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) {
-                SessionDrawer(
-                    sessions, status, currentId,
-                    onNew = { vm.newSession(null); scope.launch { drawer.close() } },
-                    onOpen = { vm.open(it); scope.launch { drawer.close() } },
-                    onAutomation = { scope.launch { drawer.close() }; onAutomation() },
-                    onSettings = { section -> scope.launch { drawer.close() }; onSettings(section) },
-                    onClose = { scope.launch { drawer.close() } },
-                    onRename = vm::rename, onPin = vm::pin, onMute = vm::mute, onArchive = vm::archive, onDelete = vm::delete,
-                    workspace = {
-                        val ws by vm.workspace.collectAsStateWithLifecycle()
-                        val hosts by vm.hosts.collectAsStateWithLifecycle()
-                        val states by vm.remoteStates.collectAsStateWithLifecycle()
-                        WorkspaceSwitcher(ws, hosts, states, onSelect = { vm.setWorkspace(it) },
-                            onManage = { scope.launch { drawer.close() }; onSettings("Remote") })
-                    },
-                )
+                ProjectPicker(vm) { createProject, _, projectFeedback ->
+                    val local = host == null
+                    SessionDrawer(
+                        sessions, status, currentId,
+                        onNew = { vm.newSession(null); scope.launch { drawer.close() } },
+                        onOpenMain = if (local) ({ vm.openMainConversation(); scope.launch { drawer.close() } }) else null,
+                        onTemporary = if (local) ({ vm.openTemporary(); scope.launch { drawer.close() } }) else null,
+                        onOpen = { vm.open(it); scope.launch { drawer.close() } },
+                        onSettings = { section -> scope.launch { drawer.close() }; onSettings(section) },
+                        onClose = { scope.launch { drawer.close() } },
+                        onRename = vm::rename, onPin = vm::pin, onMute = vm::mute, onArchive = vm::archive, onDelete = vm::delete,
+                        projectIndex = projectIndex.takeIf { local },
+                        projectRepository = vm.workspaceRepository.takeIf { local },
+                        onNewInProject = { projectId ->
+                            if (projectId != null) vm.newSessionInProject(projectId) else vm.selectProject(null)
+                            scope.launch { drawer.close() }
+                        },
+                        onCreateProject = createProject.takeIf { local },
+                        projectFeedback = { if (local) projectFeedback() },
+                        workspaceId = host,
+                        hosts = hosts,
+                        remoteStates = remoteStates,
+                        onSwitchWorkspace = { vm.setWorkspace(it) },
+                        drawerOpen = drawer.isOpen,
+                    )
+                }
             }
         },
     ) {
-        ConversationPane(vm, onMenu = { scope.launch { drawer.open() } }, onSettings = onSettings, onAutomation = onAutomation)
+        if (temporary != null) androidx.compose.runtime.key(temporary) {
+            temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { drawer.open() } }) }
+        } else ConversationPane(vm, onMenu = {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            scope.launch { drawer.open() }
+        }, onSettings = onSettings, onAutomation = onAutomation)
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
     val c = Dsh.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val currentId by vm.currentId.collectAsStateWithLifecycle()
+    val mainConversation = MainConversation.isMain(currentId)
     val live by vm.live.collectAsStateWithLifecycle()
-    val conv by vm.conversation.collectAsStateWithLifecycle()
+    val projection by vm.conversationBySession.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val view by vm.view.collectAsStateWithLifecycle()
     val prefill by vm.prefill.collectAsStateWithLifecycle()
     val lineage by vm.lineage.collectAsStateWithLifecycle()
+    val artifacts by vm.workspaceArtifacts.collectAsStateWithLifecycle()
+    val engineState by vm.engineState.collectAsStateWithLifecycle()
+    val requestedFile by vm.requestedWorkspaceFile.collectAsStateWithLifecycle()
     val composer = rememberComposerState(live.sessionId)
+    composer.resolveWorkspace = { java.io.File(vm.ensureWorkspace(composer.sessionId).rootPath) }
+    val takePicture = rememberSugarPhotoCapture(draftFor(currentId), view == SessionView.Chat) {
+        vm.id.takeIf { vm.view.value == SessionView.Chat && vm.temporary.value == null }
+    }
     // 编辑 / 重试 / 从这里分叉 (#2): each makes a new conversation (dsh's fork), shown right away.
     val actions = remember(vm, composer) {
         MessageActions(
@@ -132,92 +190,270 @@ private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: 
     LaunchedEffect(prefill, live.sessionId) {
         if (live.sessionId == vm.id) prefill?.let { composer.text = it; vm.prefill.value = null }
     }
-    val empty = conv.isEmpty && !live.running
+    val streams = rememberSaveableStateHolder()
+    BackHandler(view != SessionView.Chat, onBack = vm::closeDetails)
+    if (view == SessionView.Details) {
+        io.github.jackwener.dsh.feature.sessiondetails.SessionDetailsView(vm, vm.workspaceRepository,
+            onBack = vm::closeDetails)
+        return
+    }
+    // The projection is built asynchronously. Feeding another session's rows to a restored list
+    // can clamp its saved scroll position before its own rows arrive.
+    val conv = projection?.second?.takeIf { projection?.first == currentId && live.sessionId == currentId }
+    val empty = conv?.isEmpty == true && !live.running
     // …and 轨迹, a view of the same session (not a page): Back returns to 对话.
-    BackHandler(view == SessionView.Trajectory) { vm.view.value = SessionView.Chat }
     // While the run waits on the user (approval / question / permission / takeover card) nothing is
     // happening, so stop the "working" animations: the UI settles to idle, which also lets
     // accessibility services and UI automation read the card's buttons.
     val waitingOnUser = live.approval != null || live.question != null || live.permission != null || live.takeover != null
-    CompositionLocalProvider(LocalReducedMotion provides (LocalReducedMotion.current || waitingOnUser)) {
-    Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(R.drawable.dsw_panel_left_outline, onMenu, size = 40.dp, iconSize = 18.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.open_sidebar))
-            Text(if (empty) "" else live.title.ifBlank { conv.turns.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull() ?: stringResource(R.string.new_session) },
-                Modifier.weight(1f).padding(horizontal = 4.dp), style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val reducedMotion = LocalReducedMotion.current
+    val composerOutsideTap = remember(composer) { ComposerOutsideTap() }
+    val modelPicker = remember(currentId, composer) { ModelPickerDock() }
+    val pickerAllowed = conv != null && view == SessionView.Chat && !waitingOnUser
+    val pickerOpen = pickerAllowed && modelPicker.open
+    val density = LocalDensity.current
+    val pickerHeight = with(density) { modelPicker.heightPx.toDp() }
+    val ime = WindowInsets.ime
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val navBars = WindowInsets.navigationBars
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val closeModelPicker = {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        modelPicker.dismiss()
+    }
+    val returnToEditor: () -> Unit = {
+        modelPicker.returnToEditor()
+        composer.focusRequest++
+    }
+    BackHandler(pickerOpen, onBack = closeModelPicker)
+    LaunchedEffect(pickerAllowed) {
+        if (!pickerAllowed && (modelPicker.open || modelPicker.returningToEditor)) closeModelPicker()
+    }
+    LaunchedEffect(modelPicker, modelPicker.returningToEditor, density) {
+        if (modelPicker.returningToEditor) {
+            // Keep the old IME space through the gap before the next keyboard finishes opening.
+            // A hardware keyboard (or a refused IME request) must not leave a blank area behind.
+            withTimeoutOrNull(750L) {
+                snapshotFlow {
+                    val target = imeTarget.getBottom(density)
+                    target > navBars.getBottom(density) && ime.getBottom(density) >= target
+                }.first { it }
+            }
+            modelPicker.finishReturn()
+        }
+    }
+    CompositionLocalProvider(
+        LocalReducedMotion provides (reducedMotion || waitingOnUser),
+        LocalComposerOutsideTap provides composerOutsideTap,
+        LocalModelPickerDock provides modelPicker,
+    ) {
+    Box(Modifier.fillMaxSize().chatBackground(empty).statusBarsPadding().navigationBarsPadding()
+        .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
+    val bottomSpace = when {
+        pickerOpen -> Modifier.padding(bottom = with(density) { modelPicker.reservedHeightPx.toDp() })
+        modelPicker.returningToEditor -> Modifier.windowInsetsPadding(
+            ime.union(navBars.add(WindowInsets(bottom = modelPicker.reservedHeightPx))),
+        )
+        else -> Modifier.imePadding()
+    }
+    Column(with(composerOutsideTap) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
+        val title = if (mainConversation) stringResource(R.string.main_conversation) else live.title.takeIf { live.sessionId == currentId && !empty }.orEmpty().ifBlank {
+            conv?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.sugar_new_conversation)
+        }
+        ChatTopBar(title, onMenu, { if (view == SessionView.Trajectory) vm.closeDetails() else vm.openDetails() }) {
             // Remote mode (#51): which computer this conversation runs on, and its link.
             val remote by vm.remote.collectAsStateWithLifecycle()
             remote?.let { RemoteBadge(it, onDisconnect = { vm.disconnectRemote() }, onHostSettings = { onSettings("Remote") }) }
-            // 对话 / 轨迹: one icon toggle instead of a segmented control, so the title keeps its room at 360 dp.
-            if (!empty) {
-                val traj = view == SessionView.Trajectory
-                IconBtn(if (traj) R.drawable.dsw_flat_list_outline else R.drawable.dsw_inspect_outline,
-                    { vm.view.value = if (traj) SessionView.Chat else SessionView.Trajectory }, size = 40.dp, iconSize = 18.dp,
-                    tint = if (traj) c.labelPrimary else c.labelSecondary,
-                    contentDescription = stringResource(if (traj) R.string.view_chat else R.string.view_trajectory))
+            if (live.hostId == null && live.sessionId == currentId) {
+                IconBtn(R.drawable.dsw_globe_outline, {
+                    context.startActivity(io.github.jackwener.dsh.feature.browser.BrowserActivity.intent(context, currentId))
+                }, size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.browser_title))
             }
-            // Nothing to leave on the empty home, so no 新会话 there.
-            if (!empty) IconBtn(R.drawable.dsw_new_chat_outline, { vm.newSession(null) }, size = 40.dp, iconSize = 18.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.new_session))
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
-        agentDisplay?.takeIf { live.running }?.let { AgentPreview(vm, it) }
+        agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
-        val streams = rememberSaveableStateHolder()
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            AnimatedContent(Triple(view, empty, live.sessionId), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "pane") { (v, isEmpty, sid) ->
-                when {
-                    v == SessionView.Trajectory -> TrajectoryView(vm)
-                    isEmpty -> EmptyHero(vm, composer, settings, live, conv, onAutomation, onSettings)
-                    // One list state per session, so positions never leak across sessions.
-                    else -> streams.SaveableStateProvider("chat/$sid") {
-                        ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) }, modifier = Modifier.fillMaxSize(),
-                            // A computer's stock dsh has no fork (android/session/fork, #51): no 编辑 / 重试 / 分叉 there.
-                            actions = actions.takeIf { live.hostId == null }, lineage = lineage, onOpenSession = vm::open)
-                    }
+            when {
+                conv == null -> Unit
+                view == SessionView.Trajectory -> TrajectoryView(vm)
+                empty -> EmptyHero(vm, onQuickStart = { text ->
+                    composer.text = text
+                    composer.focusRequest++
+                })
+                else -> streams.SaveableStateProvider("chat/$currentId") {
+                    ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) }, modifier = Modifier.fillMaxSize(),
+                        // Message versions create another session; the fixed main history stays one conversation.
+                        actions = actions.takeIf { live.hostId == null && !mainConversation }, lineage = lineage, onOpenSession = vm::open,
+                        artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
+                        showRunStatusInStream = false, runOutlineReducedMotion = reducedMotion)
                 }
             }
         }
-        if (!empty && view == SessionView.Chat) BottomDock(vm, composer, settings, live, conv, onAutomation, onSettings)
+        if (conv != null && view == SessionView.Chat) BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
+            engineState, agentDisplay != null)
         else if (view == SessionView.Trajectory) {
             // Trajectory has no composer: keep the run stoppable from here.
-            if (live.running) Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp), contentAlignment = Alignment.Center) {
+            if (live.running) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                 io.github.jackwener.dsh.core.designsystem.DButton(stringResource(R.string.stop_generating), { vm.stop() },
                     variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline, icon = R.drawable.dsw_stop_fill)
-            } else Spacer(Modifier.navigationBarsPadding())
+            }
+        }
+    }
+    if (pickerOpen) {
+        val current by vm.model.collectAsStateWithLifecycle()
+        val nativeAvailable by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
+        val modelPending by vm.modelChangePending.collectAsStateWithLifecycle()
+        ModelPickerBackdrop(composerOutsideTap, onEdit = returnToEditor, onDismiss = closeModelPicker)
+        SugarModelPicker(
+            current, settings, pickerHeight, nativeAvailable, modelPending,
+            onManage = { closeModelPicker(); onSettings("Model") },
+            onConfirm = { provider, model, effort, effortChanged ->
+                vm.confirmModelSelection(currentId, provider, model, effort, effortChanged)
+                if (modelPicker.reservedHeightPx > 0) returnToEditor() else closeModelPicker()
+            },
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+    }
+    }
+    }
+    requestedFile?.takeIf { it.sessionId == currentId && view == SessionView.Chat }?.let { file ->
+        io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
+            repository = vm.workspaceRepository,
+            sessionId = file.sessionId,
+            rootPath = file.rootPath,
+            relativePath = file.relativePath,
+            ensureReady = { vm.ensureWorkspace(file.sessionId) },
+            onDismiss = { vm.requestedWorkspaceFile.compareAndSet(file, null) },
+        )
+    }
+}
+
+/** 对照稿 v1 home: the mascot and greeting, the conversation to pick up again, and a few ways to start. */
+@Composable
+private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
+    val sessions by vm.sessions.collectAsStateWithLifecycle()
+    val status by vm.rowStatus.collectAsStateWithLifecycle()
+    val currentId by vm.currentId.collectAsStateWithLifecycle()
+    val recent = remember(sessions, currentId) {
+        sessions.filter { !MainConversation.isMain(it.id) && it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
+            .maxByOrNull { it.updatedAt }
+    }
+    var hour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
+    LifecycleResumeEffect(Unit) {
+        hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        onPauseOrDispose {}
+    }
+    val greeting = when (hour) {
+        in 0..4 -> R.string.sugar_greeting_night
+        in 5..10 -> R.string.sugar_greeting_morning
+        in 11..12 -> R.string.sugar_greeting_noon
+        in 13..17 -> R.string.sugar_greeting_afternoon
+        else -> R.string.sugar_greeting_evening
+    }
+    val prompt = when (greeting) {
+        R.string.sugar_greeting_night -> R.string.sugar_prompt_night
+        R.string.sugar_greeting_noon -> R.string.sugar_prompt_noon
+        else -> R.string.sugar_prompt_day
+    }
+    // Remote mode (#51): the new conversation runs on this computer.
+    val remote by vm.remote.collectAsStateWithLifecycle()
+    HomeHero(greeting, prompt, remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle,
+        onOpen = vm::open, onQuickStart = onQuickStart)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun HomeHero(
+    greeting: Int, prompt: Int, remoteHost: String?,
+    recent: io.github.jackwener.dsh.core.data.SessionEntity?, recentStatus: RowStatus,
+    onOpen: (String) -> Unit, onQuickStart: (String) -> Unit,
+) {
+    val c = Dsh.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val mascotSize = minOf(200.dp, (maxHeight * .45f).coerceAtLeast(100.dp))
+    Column(Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        HomeMascot(mascotSize)
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(greeting), style = DshType.l20.copy(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight(600)), color = c.labelPrimary, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(6.dp))
+        Text(stringResource(prompt), color = c.labelSecondary, style = DshType.s14, textAlign = TextAlign.Center)
+        remoteHost?.let { name ->
+            Text(stringResource(R.string.remote_hero, name), Modifier.padding(top = 8.dp), style = DshType.xs13, color = c.labelTertiary)
+        }
+        recent?.let { s ->
+            HomeSection(stringResource(R.string.sugar_home_continue))
+            val row = recentStatus
+            val candy = when (row) {
+                RowStatus.Running -> SugarCandy.Tool
+                RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
+                RowStatus.Idle -> SugarCandy.Done
+            }
+            val state = when (row) {
+                RowStatus.Running -> stringResource(R.string.reply_process_running)
+                RowStatus.Approval, RowStatus.Question -> stringResource(R.string.waiting_approval)
+                RowStatus.Idle -> null
+            }
+            val time = remember(s.updatedAt) { Fmt.relative(context, s.updatedAt) }
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(shape).background(c.floating.copy(alpha = .88f))
+                .pressable({ onOpen(s.id) }, shape).padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SugarCandyMark(candy, 22.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(s.title, style = DshType.s14m.copy(fontWeight = FontWeight(600)), color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(state, time).joinToString(" · "), style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
+                }
+                io.github.jackwener.dsh.core.designsystem.DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.labelTertiary)
+            }
+        }
+        HomeSection(stringResource(R.string.sugar_home_quick))
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                Triple(R.string.sugar_quick_files, R.string.sugar_quick_files_prompt, SugarCandy.File),
+                Triple(R.string.sugar_quick_research, R.string.sugar_quick_research_prompt, SugarCandy.Search),
+                Triple(R.string.sugar_quick_script, R.string.sugar_quick_script_prompt, SugarCandy.Tool),
+                Triple(R.string.sugar_quick_summary, R.string.sugar_quick_summary_prompt, SugarCandy.Context),
+            ).forEach { (label, prompt, candy) ->
+                val text = stringResource(prompt)
+                Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(c.floating.copy(alpha = .72f))
+                    .pressable({ onQuickStart(text) }, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SugarCandyMark(candy, 15.dp)
+                    Text(stringResource(label), style = DshType.xs13, color = c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
     }
 }
 
-/** dsh EmptyHero: centered whale + 探索未至之境 + 预览版 pill, composer below. No suggestion chips. */
 @Composable
-private fun EmptyHero(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation, onAutomation: () -> Unit, onSettings: (String?) -> Unit) {
-    val c = Dsh.colors
-    Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding().padding(horizontal = 8.dp).padding(bottom = 32.dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-            Whale(width = 34.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.hero_title), style = DshType.xl24.copy(fontSize = DshType.xl24.fontSize * 1.08f, fontWeight = androidx.compose.ui.text.font.FontWeight(500)),
-                color = c.labelPrimary, textAlign = TextAlign.Center)
-        }
-        // Remote mode (#51): the new conversation runs on this computer.
-        val remote by vm.remote.collectAsStateWithLifecycle()
-        remote?.host?.let { h ->
-            Text(stringResource(R.string.remote_hero, h.name), Modifier.padding(top = 8.dp), style = DshType.xs13, color = c.labelTertiary)
-        }
-        Spacer(Modifier.height(28.dp))
-        ComposerSlot(vm, composer, settings, live, conv, hero = true, onAutomation = onAutomation, onManageModes = { onSettings("Modes") })
-    }
+private fun HomeSection(title: String) {
+    Text(title, Modifier.fillMaxWidth().padding(start = 4.dp, top = 24.dp, bottom = 8.dp),
+        style = DshType.xxs12.copy(fontWeight = FontWeight(600)), color = Dsh.colors.labelTertiary)
 }
 
 /** Bottom dock: [todo dock | queue dock] above the composer slot (approval ▸ permission ▸ question ▸ composer). */
 @Composable
-private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation, onAutomation: () -> Unit, onSettings: (String?) -> Unit) {
-    Column(Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
+                       onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
+                       engineState: io.github.jackwener.dsh.core.engine.EngineState, agentScreenActive: Boolean) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
         QueueDock(live.queue, onEdit = { q -> vm.removeQueued(q.id); composer.text = q.text }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
-        Box(Modifier.padding(horizontal = 8.dp)) { ComposerSlot(vm, composer, settings, live, conv, hero = false, onAutomation = onAutomation, onManageModes = { onSettings("Modes") }) }
+        if (live.running) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+            RunningIndicator(live, conv.turns.lastOrNull(), engineState, agentScreenActive, docked = true)
+        }
+        Box(Modifier.padding(horizontal = 12.dp)) {
+            ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
+                sugarSettings = onSettings, onTakePicture = onTakePicture)
+        }
     }
 }
 
@@ -225,23 +461,25 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
 @Composable
 fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation, hero: Boolean,
                  onAutomation: (() -> Unit)? = null, showChips: Boolean = true, canSendEmpty: Boolean = false,
-                 prepare: (String) -> String = { it }, onManageModes: (() -> Unit)? = null,
-                 /** Bumped by a voice summon (assistant gesture, ball long-press): start listening. */
-                 listenRequest: Int = 0) {
+                 sugarSettings: ((String?) -> Unit)? = null,
+                 onTakePicture: (() -> Unit)? = null,
+                 honorDraftFocusRequests: Boolean = true,
+                 prepare: (String) -> String = { it }) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val modelChangePending by vm.modelChangePending.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
     val remote by vm.remote.collectAsStateWithLifecycle()
+    val nativeDeepSeekAvailable by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
     // 工作目录 (#76): a folder of the agent's workspace, picked in the system folder picker (the DSH root).
     val workingDirectory by vm.workingDirectory.collectAsStateWithLifecycle()
     val home = remember { io.github.jackwener.dsh.core.platform.Workspace.home(context) }
     val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        val dir = io.github.jackwener.dsh.core.platform.Workspace.fileOfUri(context, uri)?.takeIf { it.isDirectory }
+        val dir = runCatching { java.io.File(vm.workspaceRepository.folderPath(uri)) }.getOrNull()?.takeIf { it.isDirectory }
         if (dir == null) android.widget.Toast.makeText(context, R.string.workdir_outside, android.widget.Toast.LENGTH_LONG).show()
         else vm.setWorkingDirectory(dir.path) { ok -> if (!ok) android.widget.Toast.makeText(context, R.string.workdir_failed, android.widget.Toast.LENGTH_LONG).show() }
     }
-    val send = {
+    val send: () -> Unit = {
         val text = prepare(composer.outgoingText(context))
         val images = composer.images.map { it.mime to it.base64 }
         val editing = composer.editing
@@ -250,63 +488,58 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         if (editing != null) vm.resend(editing.messageId, io.github.jackwener.dsh.core.session.ForkKind.Edit, text, images, editing.attachments)
         else vm.send(text, images, now = settings.busySend == io.github.jackwener.dsh.core.data.BusySend.Steer)
     }
-    val voice = io.github.jackwener.dsh.feature.voice.rememberVoiceInput(composer) {
-        // Attachments still loading: leave the spoken text in the draft for a manual send.
-        if (composer.pending == 0 && !composer.isEmpty) send()
-    }
-    val cardShown = live.takeover != null || live.permission != null || live.approval != null || live.question != null
-    // A summon can land just before the panel switches to its recent session (a new composer, so a new
-    // VoiceInput): a request taken in the last moment is replayed on the new one.
-    var handled by remember { mutableIntStateOf(0) }
-    var handledAt by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(listenRequest, voice) {
-        val now = android.os.SystemClock.uptimeMillis()
-        val replay = listenRequest == handled && listenRequest > 0 && now - handledAt < 1500
-        if ((listenRequest > handled || replay) && !cardShown) { if (!replay) handledAt = now; handled = listenRequest; voice.start() }
-    }
     // Queued messages the run never sent (stopped / failed) come back into the composer.
     LaunchedEffect(live.sessionId, live.restoredDraft) {
         val draft = live.restoredDraft ?: return@LaunchedEffect
         composer.text = listOf(draft, composer.text).filter { it.isNotBlank() }.joinToString("\n\n")
         vm.consumeRestoredDraft()
     }
+    val modelNotice = live.model?.takeIf { model.fellBack }?.let {
+        stringResource(R.string.session_model_gone, modelLabel(it.model), modelLabel(model.choice.model))
+    }
+    val actions = ComposerActions(
+        onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
+        onTrajectory = if (conv.isEmpty) null else ({ vm.view.value = SessionView.Trajectory }),
+        onAutomation = onAutomation,
+        onWorkingDirectory = if (remote != null) null else ({
+            val ws = io.github.jackwener.dsh.core.platform.Workspace
+            val selectedPath = workingDirectory ?: vm.workspaceRepository.rootDirectory().path
+            val sharedRoot = android.os.Environment.getExternalStorageDirectory().path
+            val start = if (selectedPath.startsWith("$sharedRoot/")) android.provider.DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", "primary:" + selectedPath.removePrefix("$sharedRoot/"))
+            else ws.documentUri(context, java.io.File(selectedPath))
+            runCatching { pickFolder.launch(start ?: ws.rootDocumentUri(context)) }
+                .onFailure { android.widget.Toast.makeText(context, R.string.workspace_no_files_app, android.widget.Toast.LENGTH_LONG).show() }
+        }),
+        workingDirectory = workingDirectory?.takeIf { remote == null }?.let { io.github.jackwener.dsh.core.platform.Workspace.displayPath(home.path, it) },
+    )
     when {
         live.takeover != null -> TakeoverCard(live.takeover) { vm.answerTakeover(live.takeover.requestKey, it) }
         live.permission != null -> PermissionCard(live.permission) { vm.answerPermission(live.permission.requestKey, it) }
         live.approval != null -> ApprovalCard(live.approval) { vm.approve(live.approval, it) }
         live.question != null -> QuestionCard(live.question, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
+        sugarSettings != null && onTakePicture != null -> SugarComposer(
+            composer, live.preset, vm::setPreset, model.choice, conv.contextTokens,
+            onSend = send, onStop = { vm.stop() }, running = live.running,
+            onPlugins = { sugarSettings("Extensions") },
+            onTakePicture = onTakePicture, actions = actions,
+            modelNotice = modelNotice, remoteLabel = remote?.label,
+            nativeDeepSeekAvailable = nativeDeepSeekAvailable,
+        )
         else -> Composer(
-            composer, live.running, live.preset, vm::setPreset, model.choice, settings.providers, model.effort, vm::setModel, vm::setEffort, conv.contextTokens,
-            onSend = { voice.cancel(); send() },
+            composer, live.running, live.preset, vm::setPreset, model.choice, settings.providers, vm::setModel, conv.contextTokens,
+            onSend = send,
             onStop = { vm.stop() },
-            reasoning = model.reasoning(settings.reasoningCatalog), reasoningChoice = model.reasoningChoice, onReasoning = vm::setReasoning,
             // #53: this conversation's own model is gone; the next message runs on the default.
-            modelNotice = live.model?.takeIf { model.fellBack }?.let { stringResource(R.string.session_model_gone, modelLabel(it.model), modelLabel(model.choice.model)) },
+            modelNotice = modelNotice,
             hero = hero,
-            actions = ComposerActions(
-                onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
-                onTrajectory = if (conv.isEmpty) null else ({ vm.view.value = SessionView.Trajectory }),
-                onAutomation = onAutomation,
-                // The folder picker browses this phone; a remote conversation starts in its host's directory (#51).
-                onWorkingDirectory = if (remote != null) null else ({
-                    val ws = io.github.jackwener.dsh.core.platform.Workspace
-                    val start = ws.docIdOf(home, java.io.File(workingDirectory ?: home.path))?.let { android.provider.DocumentsContract.buildDocumentUri(ws.authority(context), it) }
-                    runCatching { pickFolder.launch(start ?: ws.rootDocumentUri(context)) }
-                        .onFailure { android.widget.Toast.makeText(context, R.string.workspace_no_files_app, android.widget.Toast.LENGTH_LONG).show() }
-                }),
-                workingDirectory = workingDirectory?.takeIf { remote == null }?.let { io.github.jackwener.dsh.core.platform.Workspace.displayPath(home.path, it) },
-            ),
+            actions = actions,
             showChips = showChips,
             canSendEmpty = canSendEmpty,
             modelChangePending = modelChangePending,
-            // A computer's dsh (#51) has no session modes (plugin-mode is the phone engine's).
-            mode = if (remote == null) settings.mode(live.modeId) else null,
-            modes = settings.allModes,
-            modeLocked = !live.modeChangeable,
-            onMode = vm::setMode,
-            onManageModes = onManageModes,
-            voice = voice,
             remoteLabel = remote?.label,
+            nativeDeepSeekAvailable = nativeDeepSeekAvailable,
+            honorDraftFocusRequests = honorDraftFocusRequests,
         )
     }
 }

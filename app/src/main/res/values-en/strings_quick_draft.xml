@@ -1,0 +1,29 @@
+<resources>
+    <string name="quick_draft_target">Target chat</string>
+    <string name="quick_draft_new_chat">New chat</string>
+    <string name="quick_draft_translate">Translate</string>
+    <string name="quick_draft_extract">Extract text</string>
+    <string name="quick_draft_ask_screen">Ask about screen</string>
+    <string name="quick_draft_summary">Summarize</string>
+    <string name="quick_draft_translate_image">Translate the text in this image and keep its paragraph structure.</string>
+    <string name="quick_draft_extract_text">Extract the visible text from this image, keeping its order and line breaks.</string>
+    <string name="quick_draft_translate_pdf">Translate the attached document and keep its paragraph structure.</string>
+    <string name="quick_draft_summary_pdf">Summarize the attached document and list its main points.</string>
+    <string name="quick_draft_summary_link">Summarize the main points at this link.</string>
+    <string name="quick_draft_image_preview">Preview image</string>
+    <string name="quick_draft_reshoot">Retake</string>
+    <string name="quick_draft_question">Enter a question</string>
+    <string name="quick_draft_upload_model">Sending shares this content with %1$s.</string>
+    <string name="quick_draft_vision_required">This model cannot process images. Remove the images or return and switch models.</string>
+    <string name="quick_draft_send">Send</string>
+    <string name="quick_draft_preparing">Preparing…</string>
+    <string name="quick_draft_finish_first">Send or cancel this draft before sharing again.</string>
+    <string name="quick_draft_import_failed">Could not read or save the attachment. Check permissions, file size, and available storage.</string>
+    <string name="quick_draft_view_attachment">Please review the attachment.</string>
+    <string name="quick_capture_unsupported">This Android version cannot capture from the quick panel. Use the system screenshot and share it.</string>
+    <string name="quick_capture_protected">This app blocks screenshots. Your draft is still available.</string>
+    <string name="quick_capture_failed">No new foreground frame was captured. You can use the system screenshot and share it.</string>
+    <string name="quick_capture_no_source">Could not verify the original app window. Reopen the panel from that app, or share a system screenshot.</string>
+    <string name="quick_capture_obscured">The original app window is covered. Close the keyboard or other floating windows and try again, or share a system screenshot.</string>
+    <string name="quick_capture_previous">%1$s Your draft still contains the previous screenshot.</string>
+</resources>

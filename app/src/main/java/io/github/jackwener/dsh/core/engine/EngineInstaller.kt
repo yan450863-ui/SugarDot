@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.core.engine
 
 import android.content.Context
-import android.system.Os
 import java.io.File
 import java.util.zip.ZipInputStream
 
@@ -28,21 +27,6 @@ object EngineInstaller {
             }
             marker.writeText(sha)
         }
-        linkTools(context)
         return dir
-    }
-
-    /** files/bin holds symlinks to executables shipped as lib*.so (the only exec-allowed location). */
-    private fun linkTools(context: Context) {
-        val bin = File(context.filesDir, "bin").apply { mkdirs() }
-        val nativeDir = context.applicationInfo.nativeLibraryDir
-        mapOf("rg" to "librg.so", "node" to "libdshnode.so").forEach { (name, lib) ->
-            val link = File(bin, name)
-            val target = File(nativeDir, lib)
-            if (!target.exists()) return@forEach
-            runCatching { if (Os.readlink(link.path) == target.path) return@forEach }
-            link.delete()
-            Os.symlink(target.path, link.path)
-        }
     }
 }

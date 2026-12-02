@@ -19,6 +19,7 @@ import io.github.jackwener.dsh.R
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.util.UUID
 
 /**
  * Third-party model providers (OpenAI-compatible Chat Completions or OpenAI Responses endpoints, #59),
@@ -61,6 +62,8 @@ data class ProviderPreset(
  * docs.ollama.com/api/openai-compatibility, LM Studio lmstudio.ai/docs/developer/openai-compat.
  */
 val PRESETS = listOf(
+    ProviderPreset(CUSTOM, "自定义（OpenAI 兼容）", "", keyOptional = true, editableUrl = true, responses = true),
+    ProviderPreset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", keysUrl = "https://platform.deepseek.com/api_keys"),
     ProviderPreset("openai", "OpenAI", "https://api.openai.com/v1", listOf("gpt-5"), keysUrl = "https://platform.openai.com/api-keys", family = listOf("gpt-", "o1", "o3", "o4", "chatgpt"), responses = true),
     ProviderPreset("anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", listOf("claude-sonnet-5", "claude-opus-5"), keysUrl = "https://console.anthropic.com/settings/keys", family = listOf("claude")),
     ProviderPreset("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", listOf("gemini-3.5-flash"), keysUrl = "https://aistudio.google.com/apikey", family = listOf("gemini")),
@@ -80,7 +83,6 @@ val PRESETS = listOf(
     // On the user's computer: the phone reaches it at the computer's LAN IP (the editor's localhost warning says so).
     ProviderPreset("ollama", "Ollama", "http://localhost:11434/v1", keyOptional = true, editableUrl = true, localHint = R.string.prov_hint_ollama, responses = true),
     ProviderPreset("lmstudio", "LM Studio", "http://localhost:1234/v1", keyOptional = true, editableUrl = true, localHint = R.string.prov_hint_lmstudio, responses = true),
-    ProviderPreset(CUSTOM, "自定义（OpenAI 兼容）", "", keyOptional = true, editableUrl = true, responses = true),
 )
 
 const val CUSTOM = "custom"
@@ -132,6 +134,10 @@ data class ProviderConfig(
     val sessionHeader: String? = null,
     /** Wire protocol: [API_CHAT] (default) or [API_RESPONSES] (#59); anything else reads as [API_CHAT]. */
     val api: String = API_CHAT,
+    val credentials: List<ProviderCredential> = emptyList(),
+    val selectedCredentialId: String? = null,
+    val compactionPercent: Int? = null,
+    val modelNames: Map<String, String> = emptyMap(),
 ) {
     /** The engine's `interfaceType` for this route. */
     val interfaceType: String get() = if (api == API_RESPONSES) API_RESPONSES else API_CHAT
@@ -240,11 +246,11 @@ fun appRequestHeaders(resolved: Map<String, String>, sessionHeader: String?, use
 
 fun keyEnvOf(routeId: String) = "DSH_ANDROID_KEY_" + routeId.uppercase().map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
 
-/** A fresh route id for [preset] that no existing provider (or DeepSeek) owns. */
+/** A lasting route id for [preset], so a deleted provider's statistics cannot attach to a new one. */
 fun newRouteId(preset: String, existing: Collection<String>): String {
-    val base = preset.lowercase().filter { it.isLetterOrDigit() || it == '-' }.ifEmpty { CUSTOM }.let { if (it.startsWith("deepseek")) "x-$it" else it }
-    if (base !in existing) return base
-    return generateSequence(2) { it + 1 }.map { "$base-$it" }.first { it !in existing }
+    val slug = preset.lowercase().filter { it in 'a'..'z' || it in '0'..'9' || it == '-' }.trim('-').take(40).ifEmpty { CUSTOM }
+    val base = if (slug.startsWith("deepseek")) "x-$slug" else slug
+    return generateSequence { "$base-${UUID.randomUUID().toString().replace("-", "")}" }.first { it !in existing }
 }
 
 /** One model's limits as stored: user overrides and the values the endpoint's `/models` reported. */
@@ -260,9 +266,17 @@ data class ModelLimits(
     val detectedImages: Boolean? = null,
     /** The user's 推理控制 declaration for this model (null = automatic: the engine's family table; see ModelReasoning). */
     val reasoning: ReasoningDecl? = null,
+    val compactionPercent: Int? = null,
+    val requestProtocol: ModelRequestProtocol? = null,
 ) {
     val isEmpty get() = contextWindow == null && maxTokens == null && detectedContextWindow == null && detectedMaxTokens == null &&
-        images == null && detectedImages == null && reasoning == null
+        images == null && detectedImages == null && reasoning == null && compactionPercent == null && requestProtocol == null
+}
+
+@Serializable
+enum class ModelRequestProtocol(val wireName: String, val label: String) {
+    CHAT("chat", "Chat Completions"),
+    RESPONSES("responses", "Responses"),
 }
 
 /** Where an effective limit came from (shown next to the value). */
@@ -276,7 +290,15 @@ data class EffectiveLimits(
     val maxTokensSource: LimitSource,
     /** compaction-basic `headroomTokens`: dsh compacts at min(80 % window, window − maxTokens − headroom). */
     val compactionHeadroom: Int,
-)
+    val compactionPercent: Int = 80,
+    val compactionSource: LimitSource = LimitSource.DEFAULT,
+) {
+    val maxInputTokens: Long get() = contextWindow - maxTokens
+    val compactionThresholdTokens: Long get() = minOf(
+        contextWindow * compactionPercent / 100,
+        maxInputTokens - compactionHeadroom,
+    )
+}
 
 /** Defaults and sanity bounds for third-party models (no per-model matrices; see ARCHITECTURE). */
 object ThirdParty {
@@ -293,6 +315,9 @@ object ThirdParty {
     const val MIN_CONTEXT_WINDOW = 4_096L
     const val MAX_CONTEXT_WINDOW = 10_000_000L
     const val MIN_MAX_TOKENS = 256
+    const val DEFAULT_COMPACTION_PERCENT = 80
+    const val MIN_COMPACTION_PERCENT = 20
+    const val MAX_COMPACTION_PERCENT = 95
 
     /**
      * Resolve one model's limits. Precedence: per-model override, provider-level override, the
@@ -301,7 +326,7 @@ object ThirdParty {
      * `max_completion_tokens` is the model's ceiling, not a good per-request ask, and a big cap
      * pulls the compaction threshold window − maxTokens − headroom down).
      */
-    fun resolve(model: ModelLimits?, providerWindow: Long?, providerMaxTokens: Int?): EffectiveLimits {
+    fun resolve(model: ModelLimits?, providerWindow: Long?, providerMaxTokens: Int?, providerCompactionPercent: Int? = null): EffectiveLimits {
         val (rawCtx, ctxSrc) = when {
             model?.contextWindow != null -> model.contextWindow to LimitSource.MANUAL
             providerWindow != null -> providerWindow to LimitSource.MANUAL
@@ -317,11 +342,22 @@ object ThirdParty {
         }
         val cap = (if (maxSrc == LimitSource.MANUAL) ctx / 2 else ctx / 4).toInt()
         val max = rawMax.coerceIn(MIN_MAX_TOKENS, cap)
-        return EffectiveLimits(ctx, ctxSrc, max, maxSrc, minOf(COMPACTION_HEADROOM.toLong(), ctx / 8).toInt())
+        val requestedPercent = model?.compactionPercent ?: providerCompactionPercent
+        val percent = (requestedPercent ?: DEFAULT_COMPACTION_PERCENT).coerceIn(MIN_COMPACTION_PERCENT, MAX_COMPACTION_PERCENT)
+        val compactionSource = if (requestedPercent == null) LimitSource.DEFAULT else LimitSource.MANUAL
+        return EffectiveLimits(ctx, ctxSrc, max, maxSrc, minOf(COMPACTION_HEADROOM.toLong(), ctx / 8).toInt(), percent, compactionSource)
     }
 }
 
-fun ProviderConfig.limitsOf(model: String): EffectiveLimits = ThirdParty.resolve(limits[model], contextWindow, maxTokens)
+fun ProviderConfig.limitsOf(model: String): EffectiveLimits = ThirdParty.resolve(limits[model], contextWindow, maxTokens, compactionPercent)
+
+fun parseCompactionPercent(text: String): Result<Int?> = runCatching {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return@runCatching null
+    val percent = trimmed.toIntOrNull()
+    require(percent != null && percent in ThirdParty.MIN_COMPACTION_PERCENT..ThirdParty.MAX_COMPACTION_PERCENT)
+    percent
+}
 
 /** Whether [model] gets images (the engine declaration in [renderProfilePatch]; the composer's notice). */
 fun ProviderConfig.acceptsImages(model: String): Boolean = ModelVision.resolve(model, limits[model]).first
@@ -365,14 +401,18 @@ fun resolveChoice(provider: String, model: String, providers: List<ProviderConfi
  * @param defaultModel the default model route (#53): dsh-base's `agent-default-model` row, which
  *   plugins read for the sessions they create themselves (heartbeat, chat bots). Conversations the
  *   app runs get their own route per session (`android/session/model`).
+ * @param compactionModel summary route only; trigger and retained tail still follow the session model.
  */
 fun renderProfilePatch(providers: List<ProviderConfig>, webSearch: Boolean, userAgent: String? = null,
-                       defaultModel: io.github.jackwener.dsh.core.engine.EngineRoute? = null): String {
+                       defaultModel: io.github.jackwener.dsh.core.engine.EngineRoute? = null,
+                       nativeDeepSeek: ProviderConfig? = null,
+                       compactionModel: io.github.jackwener.dsh.core.engine.EngineRoute? = null): String {
     val active = providers.filter { it.enabled && it.models.isNotEmpty() && it.baseUrl.isNotBlank() }
+    val nativePercent = nativeDeepSeek?.compactionPercent?.coerceIn(ThirdParty.MIN_COMPACTION_PERCENT, ThirdParty.MAX_COMPACTION_PERCENT)
     val json = Json { prettyPrint = false }
     val sb = StringBuilder()
     sb.append("# Generated by DSH-Android (设置 → 模型服务). Rewritten before every engine start; edits here are lost.\n")
-    if (active.isEmpty() && webSearch && defaultModel == null) return sb.append("[]\n").toString()
+    if (active.isEmpty() && webSearch && defaultModel == null && nativePercent == null && compactionModel == null) return sb.append("[]\n").toString()
     if (active.isNotEmpty()) {
         val providersJson = buildJsonObject {
             putJsonObject("providers") {
@@ -414,9 +454,37 @@ fun renderProfilePatch(providers: List<ProviderConfig>, webSearch: Boolean, user
             }
         }
         sb.append("- id: llm-service-lite\n  config: ").append(json.encodeToString(JsonObject.serializer(), providersJson)).append('\n')
+    }
+    if (active.isNotEmpty() || nativePercent != null || compactionModel != null) {
+        // dsh normally sizes summary output from the conversation policy's headroom. Keep that
+        // bound, but also respect a dedicated summary model's configured output capacity.
+        val summaryOutputCap = compactionModel?.let { route ->
+            active.firstOrNull { it.id == route.provider }?.limitsOf(route.model)?.maxTokens
+        }
         val compaction = buildJsonObject {
+            if (compactionModel != null) {
+                put("summarizationProvider", compactionModel.provider)
+                put("summarizationModel", compactionModel.model)
+            }
+            if (summaryOutputCap != null) put("maxTokens", minOf(65_536, summaryOutputCap))
             putJsonArray("modelPolicies") {
-                active.forEach { p -> p.models.forEach { m -> addJsonObject { put("provider", p.id); put("model", m); put("headroomTokens", p.limitsOf(m).compactionHeadroom) } } }
+                active.forEach { p -> p.models.forEach { m -> addJsonObject {
+                    val limits = p.limitsOf(m)
+                    put("provider", p.id)
+                    put("model", m)
+                    put("headroomTokens", limits.compactionHeadroom)
+                    if (limits.compactionSource == LimitSource.MANUAL) put("thresholdRatio", limits.compactionPercent / 100.0)
+                    if (summaryOutputCap != null) put("maxTokens", minOf(limits.compactionHeadroom, summaryOutputCap))
+                } } }
+                if (nativePercent != null) {
+                    listOf("deepseek-official", "deepseek-account").forEach { route ->
+                        DEEPSEEK_MODELS.forEach { (model, _) -> addJsonObject {
+                            put("provider", route)
+                            put("model", model)
+                            put("thresholdRatio", nativePercent / 100.0)
+                        } }
+                    }
+                }
             }
         }
         sb.append("- id: compaction-basic\n  config: ").append(json.encodeToString(JsonObject.serializer(), compaction)).append('\n')

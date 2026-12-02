@@ -29,18 +29,18 @@ const sse = frames => (_req, res) => {
   res.end('data: [DONE]\n\n')
 }
 
-function adapterFor(baseURL) {
-  const profiles = resolveProfiles({ t: { interfaceType: 'openai-chat-completions', baseURL, apiKey: 'sk-test', includeUsage: true, models: [{ id: 'm' }] } })
+function adapterFor(baseURL, model = 'm') {
+  const profiles = resolveProfiles({ t: { interfaceType: 'openai-chat-completions', baseURL, apiKey: 'sk-test', includeUsage: true, models: [{ id: model }] } })
   const limiter = new ConcurrencyLimiter(1)
   return { profile: profiles.get('t'), adapter: new OwcProfilesAdapter({ profiles: () => profiles, limiter: () => limiter, resolveApiKey: async p => p.apiKey }) }
 }
 
 /** Runs one turn; resolves `{ chunks }` or `{ error, chunks }`. */
-async function turn(baseURL) {
-  const { adapter } = adapterFor(baseURL)
+async function turn(baseURL, model = 'm') {
+  const { adapter } = adapterFor(baseURL, model)
   const chunks = []
   try {
-    for await (const c of adapter.stream({ provider: 't', model: 'm', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })) chunks.push(c)
+    for await (const c of adapter.stream({ provider: 't', model, messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] })) chunks.push(c)
     return { chunks }
   } catch (error) { return { error, chunks } }
 }
@@ -58,9 +58,39 @@ test('#20/#28: usage:null on every content frame, real usage on the last; error:
     assert.equal(error, undefined, error?.stack)
     assert.equal(chunks.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'OK')
     const usage = chunks.find(c => c.type === 'usage')?.usage
-    assert.deepEqual(usage, { inputTokens: 12, outputTokens: 2, totalTokens: 14, cacheReadTokens: 0, cacheWriteTokens: 0 })
+    assert.deepEqual(usage, { inputTokens: 12, outputTokens: 2, totalTokens: 14 })
     assert.deepEqual(chunks.at(-1), { type: 'finish', reason: { kind: 'stop' } })
   } finally { await s.close() }
+})
+
+test('cache counters preserve known values and report each request once', async () => {
+  const prompt = { prompt_tokens: 1000, completion_tokens: 10 }
+  const cases = [
+    { name: 'DeepSeek via a gateway', model: 'dsh/deepseek-chat', counters: { prompt_tokens_details: { cached_tokens: 0 }, prompt_cache_hit_tokens: 384 }, cached: 384 },
+    { name: 'DeepSeek counters under an alias', model: 'my-model', counters: { prompt_tokens_details: { cached_tokens: 0 }, prompt_cache_hit_tokens: 384, prompt_cache_miss_tokens: 616 }, cached: 384 },
+    { name: 'OpenAI explicit zero', model: 'gpt-4.1', counters: { prompt_tokens_details: { cached_tokens: 0 }, prompt_cache_hit_tokens: 384 }, cached: 0 },
+    { name: 'Moonshot explicit zero', model: 'kimi-k2-thinking', counters: { prompt_tokens_details: { cached_tokens: 384 }, cached_tokens: 0 }, cached: 0 },
+    { name: 'missing counters', model: 'gpt-4.1', counters: {}, cached: undefined },
+    { name: 'Magpie normalized reads and writes', model: 'claude-sonnet', counters: { prompt_tokens_details: { cached_tokens: 384, cache_write_tokens: 128 } }, cached: 384, written: 128 },
+    { name: 'Magpie reports writes only', model: 'claude-sonnet', counters: { prompt_tokens_details: { cache_write_tokens: 128 } }, written: 128 },
+    { name: 'Magpie explicit zero', model: 'claude-sonnet', counters: { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } }, cached: 0, written: 0 },
+    { name: 'Magpie marks its counters unknown', model: 'claude-sonnet', counters: { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, magpie_cache_unknown: true } },
+  ]
+  for (const { name, model, counters, cached, written } of cases) {
+    const usage = { ...prompt, ...counters }
+    const s = await serve(sse([
+      { choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }], usage },
+      { choices: [], usage },
+    ]))
+    try {
+      const { error, chunks } = await turn(`${s.origin}/v1`, model)
+      assert.equal(error, undefined, name)
+      const expected = { inputTokens: 1000 - (cached ?? 0) - (written ?? 0), outputTokens: 10, totalTokens: 1010 }
+      if (cached !== undefined) expected.cacheReadTokens = cached
+      if (written !== undefined) expected.cacheWriteTokens = written
+      assert.deepEqual(chunks.filter(c => c.type === 'usage').map(c => c.usage), [expected], name)
+    } finally { await s.close() }
+  }
 })
 
 test('usage omitted entirely or non-object: no usage chunk, turn still succeeds', async () => {
@@ -190,7 +220,7 @@ test('#59: openai-responses route as the app writes it: POST /v1/responses, flat
     assert.equal('messages' in req.body || 'stream_options' in req.body, false)
     assert.equal(chunks.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'OK')
     assert.ok(chunks.some(c => c.type === 'tool-call-delta' && c.name === 'read'), JSON.stringify(chunks))
-    assert.deepEqual(chunks.find(c => c.type === 'usage')?.usage, { inputTokens: 12, outputTokens: 3, totalTokens: 15, cacheReadTokens: 0, cacheWriteTokens: 0 })
+    assert.deepEqual(chunks.find(c => c.type === 'usage')?.usage, { inputTokens: 12, outputTokens: 3, totalTokens: 15 })
     assert.equal(chunks.at(-1).type, 'finish')
 
     assert.deepEqual((await run('my-gateway/reasoner', 'low')).req.body.reasoning, { effort: 'low', summary: 'auto' })
@@ -261,6 +291,17 @@ test('#84: openai-responses reasoning model: encrypted reasoning asked for, kept
       source: { ...assistant.source, replayState: { ...assistant.source.replayState, blocks: [{ type: 'tool-call', itemId: 'fc_1' }] } } }
     const legacy = (await run('gpt-5.5', [user, old, result])).body.input.slice(1)
     assert.deepEqual(legacy.map(i => [i.type, i.id, i.call_id]), [['function_call', undefined, 'call_1'], ['function_call_output', undefined, 'call_1']])
+
+    // Switching models in the same conversation keeps the tool exchange and
+    // subsequent user message, without the previous model's private state.
+    const next = { role: 'user', content: [{ type: 'text', text: 'Continue with that result.' }] }
+    const switched = (await run('my-gateway/plain', [user, assistant, result, next])).body
+    assert.equal(switched.model, 'my-gateway/plain')
+    assert.equal('previous_response_id' in switched, false)
+    assert.deepEqual(switched.input.slice(1, -1).map(i => [i.type, i.id, i.call_id]), [
+      ['function_call', undefined, 'call_1'], ['function_call_output', undefined, 'call_1'],
+    ])
+    assert.equal(switched.input.at(-1).content[0].text, 'Continue with that result.')
 
     // Not an OpenAI reasoning family: no include.
     assert.equal('include' in (await run('my-gateway/plain', [user])).body, false)

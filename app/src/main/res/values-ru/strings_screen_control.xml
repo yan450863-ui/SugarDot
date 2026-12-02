@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_control_active">Управление экраном · Смахните вверх для остановки</string>
+    <string name="screen_control_background">Управление фоновым экраном · Смахните вверх для остановки</string>
+    <string name="screen_control_danger">Опасное действие · Смахните вверх для остановки</string>
+    <string name="screen_control_waiting">Ждём ваших действий · Смахните вверх для остановки</string>
+    <string name="screen_control_stopping">Останавливаем</string>
+    <string name="screen_control_ended">Управление экраном завершено</string>
+    <string name="screen_control_stop_unconfirmed">Остановка не подтверждена · Смахните вверх для повтора</string>
+</resources>

@@ -1,3 +1,6 @@
+import { reflectionPrompt, MAX_NOTES } from '../prompts/tasks.js'
+export { reflectionPrompt, MAX_NOTES } from '../prompts/tasks.js'
+
 // App 经验库, engine side: after a turn that operated an app, tell the app the turn ended
 // (`experience/turn`, it records tap routes and decides whether to reflect), then — only for a
 // turn that ended normally — run ONE short tool-free model call over a compact trace of the turn
@@ -6,7 +9,7 @@
 
 /** Trace budget (characters) for the reflection prompt; the oldest lines go first. */
 export const TRACE_LIMIT = 3000
-export const MAX_NOTES = 3
+
 const KINDS = new Set(['entry', 'trap', 'fact'])
 const REFLECT_TIMEOUT_MS = 60_000
 const MAX_OUTPUT_TOKENS = 1500
@@ -55,18 +58,6 @@ export class Trace {
     while (this.size > TRACE_LIMIT && this.lines.length > 1) this.size -= this.lines.shift().length + 1
   }
   text() { return this.lines.join('\n') }
-}
-
-/** The reflection request: a system prompt and the trace as the user message. */
-export function reflectionPrompt({ label, pkg, trace }) {
-  const system = `You review one finished task that an assistant did by operating the Android app ${label} (${pkg}) on a phone, and pick out at most ${MAX_NOTES} UI facts worth remembering for next time.
-Keep only facts about the app's interface that would hold for any user and any task:
-- entry: a non-obvious place where a feature lives (e.g. "退款在「订单详情」底部「申请售后」里，不在订单列表").
-- trap: something that misled or failed before the right way was found (e.g. "首页「+」是发布，不是添加好友").
-- fact: another stable fact about the UI.
-Never include personal data, names, message or post contents, numbers, prices, or anything specific to this task. Skip the obvious. One sentence each, at most 120 characters, in the language of the app's UI. Fewer is better; none is fine.
-Answer with JSON only: {"notes":[{"kind":"entry|trap|fact","text":"..."}]}`
-  return { system, text: `Steps of the task (tool → result), oldest first:\n${trace}` }
 }
 
 /** The notes in a reflection answer (JSON, possibly fenced or with text around it); invalid entries are dropped. */

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_copy_files">Copy files</string>
+    <string name="approval_from_path">From: %1$s</string>
+    <string name="approval_to_path">To: %1$s</string>
+    <string name="approval_run_command">Run a command</string>
+    <string name="approval_show_details">View original operation</string>
+    <string name="approval_hide_details">Hide original operation</string>
+    <string name="approval_allow_session">Allow in chat</string>
+</resources>

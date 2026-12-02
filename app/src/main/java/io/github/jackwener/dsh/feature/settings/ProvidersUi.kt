@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.feature.settings
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -15,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -42,10 +42,6 @@ import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DSwitch
-import io.github.jackwener.dsh.core.designsystem.DMenu
-import io.github.jackwener.dsh.core.provider.ReasoningLevel
-import io.github.jackwener.dsh.core.session.SessionTitles
-import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.FilterPill
@@ -85,6 +81,7 @@ import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.provider.NetDiagnose
 import io.github.jackwener.dsh.core.provider.NetDiagnosis
 import io.github.jackwener.dsh.core.provider.PRESETS
+import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.provider.ProviderPreset
 import io.github.jackwener.dsh.core.provider.RemoteModel
@@ -93,7 +90,10 @@ import io.github.jackwener.dsh.core.provider.parseTokenInput
 import io.github.jackwener.dsh.core.provider.refreshOffered
 import io.github.jackwener.dsh.core.provider.newRouteId
 import io.github.jackwener.dsh.core.provider.presetOf
+import io.github.jackwener.dsh.core.provider.activeCredential
+import io.github.jackwener.dsh.core.provider.parseCompactionPercent
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 /** Sub-page target of the 模型服务 page: [NEW_PROVIDER] or a provider's route id. */
 const val NEW_PROVIDER = "\u0000new"
@@ -120,14 +120,16 @@ private fun chevron() = DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp
 
 /** 第三方服务商: one row per provider (switch = shown in the picker), then 添加服务商. */
 @Composable
-fun ProvidersCard(vm: SettingsViewModel, onOpen: (String) -> Unit) {
+fun ProvidersCard(vm: SettingsViewModel, onOpen: (String) -> Unit, legacyOnly: Boolean = false) {
     val c = Dsh.colors
     val s by vm.settings.collectAsStateWithLifecycle()
-    SettingsGroupTitle(stringResource(R.string.prov_group))
-    Text(stringResource(R.string.prov_group_desc), Modifier.padding(start = 4.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
+    val account by vm.account.state.collectAsStateWithLifecycle()
+    val hasKey by vm.hasKeyFlow.collectAsStateWithLifecycle()
+    val providers = if (legacyOnly) s.providers.filterNot { it.preset == MAGPIE_PRESET } else s.providers
+    SettingsGroupTitle(stringResource(R.string.provider_unified_list))
     val check by vm.modelCheck.collectAsStateWithLifecycle()
     SettingsCard {
-        s.providers.forEachIndexed { i, p ->
+        providers.forEachIndexed { i, p ->
             SettingsRow(p.name, stringResource(R.string.prov_models_count, p.models.size) + " · " + (Uri.parse(p.baseUrl).host ?: p.baseUrl),
                 onClick = { onOpen(p.id) }, divider = i > 0,
                 trailing = { DSwitch(p.enabled, { vm.setProviderEnabled(p, it) }) })
@@ -143,7 +145,17 @@ fun ProvidersCard(vm: SettingsViewModel, onOpen: (String) -> Unit) {
                 mine?.message?.let { CheckMessage(it, mine.ok) }
             }
         }
-        SettingsRow(stringResource(R.string.prov_add), onClick = { onOpen(NEW_PROVIDER) }, divider = s.providers.isNotEmpty(), titleColor = c.link,
+        if (s.deepSeekProvider != null || hasKey || account.signedIn) {
+            val accountMode = when (s.deepSeekAuth) {
+                "account" -> true
+                "key" -> false
+                else -> !hasKey && account.signedIn
+            }
+            SettingsRow("DeepSeek", stringResource(if (accountMode)
+                R.string.provider_unified_account else R.string.api_key_label), onClick = { onOpen(io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK) },
+                divider = providers.isNotEmpty(), trailing = { chevron() })
+        }
+        if (!legacyOnly) SettingsRow(stringResource(R.string.prov_add), onClick = { onOpen(NEW_PROVIDER) }, divider = providers.isNotEmpty(), titleColor = c.link,
             leading = { DIcon(R.drawable.dsw_plus_outline, size = 16.dp, tint = c.link) })
     }
 }
@@ -159,118 +171,76 @@ private fun CheckMessage(text: String, ok: Boolean) {
  * composer): DeepSeek models, then each enabled provider's models; the effort of the selected model.
  */
 @Composable
-fun DefaultModelCard(vm: SettingsViewModel) {
+internal fun DefaultModelCard(vm: SettingsViewModel, nativeDeepSeekAvailable: Boolean) {
     val c = Dsh.colors
     val s by vm.settings.collectAsStateWithLifecycle()
-    val choice = s.choice
-    SettingsGroupTitle(stringResource(R.string.set_default_model))
-    val enabled = s.providers.filter { it.enabled }
+    val selected = s.choice
+    val effective = if (s.followLastConversationModel) io.github.jackwener.dsh.core.session.SessionModels.lastChoice(s) else null
+    val choice = effective?.let { io.github.jackwener.dsh.core.session.SessionModels.resolve(it, s).choice } ?: selected
+    val enabled = s.providers.filter { it.enabled && it.models.isNotEmpty() }
+    val nativeModels = DEEPSEEK_MODELS.takeIf { nativeDeepSeekAvailable }.orEmpty()
     // A long list gets a search field (model id, display name, provider); the selected model stays listed.
-    val searchable = ModelSearch.shown(DEEPSEEK_MODELS.size + enabled.sumOf { it.models.size })
+    val searchable = ModelSearch.shown(nativeModels.size + enabled.sumOf { it.models.size })
     var query by remember { mutableStateOf("") }
     val q = if (searchable) query else ""
-    if (searchable) DInput(query, { query = it }, Modifier.padding(bottom = 8.dp), placeholder = stringResource(R.string.search_models), minHeight = 36.dp)
     SettingsCard {
-        val deepseek = DEEPSEEK_MODELS.filter { (id, label) -> ModelSearch.matches(q, id, label, "DeepSeek") || (choice.isDeepSeek && choice.model == id) }
-        deepseek.forEachIndexed { i, (id, label) ->
-            SettingsRow(label, stringResource(if (id == "deepseek-flash") R.string.model_flash_desc else R.string.model_pro_desc),
-                onClick = { vm.setModel("", id) }, divider = i > 0,
-                trailing = { if (choice.isDeepSeek && choice.model == id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
+        SettingsRow(stringResource(R.string.function_model_follow_last), onClick = { vm.followLastModel() }, divider = false,
+            trailing = {
+                if (s.followLastConversationModel) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
+            })
+        if (searchable) DInput(query, { query = it }, Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+            placeholder = stringResource(R.string.search_models), minHeight = 36.dp)
+        if (nativeModels.isEmpty() && enabled.isEmpty()) {
+            SettingsRow(stringResource(R.string.search_models_none))
+            return@SettingsCard
         }
+        val deepseek = nativeModels.filter { (id, label) -> ModelSearch.matches(q, id, label, "DeepSeek") || (choice.isDeepSeek && choice.model == id) }
         val check by vm.modelCheck.collectAsStateWithLifecycle()
         enabled.forEach { p ->
-            p.models.filter { m -> ModelSearch.matches(q, m, p.name) || (choice.provider?.id == p.id && choice.model == m) }.forEach { m ->
+            val providerName = if (p.id == io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER)
+                stringResource(R.string.magpie_groups) else p.name
+            p.models.filter { m -> ModelSearch.matches(q, m, p.modelNames[m] ?: m, providerName) || (choice.provider?.id == p.id && choice.model == m) }.forEach { m ->
                 val mine = check?.takeIf { it.provider == p.id && it.model == m }
                 // Picking an untested model tests it first (ModelVerify.kt); a verified one switches at once.
-                SettingsRow(m, p.name, onClick = { vm.checkModel(p, m, select = true) },
+                SettingsRow(p.modelNames[m] ?: m, providerName, onClick = {
+                    if (p.preset == MAGPIE_PRESET || p.id == io.github.jackwener.dsh.core.extensions.BETA_PROVIDER) vm.setModel(p.id, m)
+                    else vm.checkModel(p, m, select = true)
+                },
                     trailing = {
                         if (mine?.busy == true) Spinner(14.dp)
-                        else if (choice.provider?.id == p.id && choice.model == m) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
+                        else if (!s.followLastConversationModel && selected.provider?.id == p.id && selected.model == m) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
                     })
                 mine?.message?.let { CheckMessage(it, mine.ok) }
             }
         }
-        if (choice.isDeepSeek) SettingsRow(stringResource(R.string.effort), stringResource(R.string.effort_desc), stacked = true) {
+        deepseek.forEachIndexed { index, (id, label) ->
+            SettingsRow(label, "DeepSeek", onClick = { vm.setModel("", id) }, divider = enabled.isNotEmpty() || index > 0,
+                trailing = { if (!s.followLastConversationModel && selected.isDeepSeek && selected.model == id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
+        }
+        if (choice.isDeepSeek && nativeDeepSeekAvailable) SettingsRow(stringResource(R.string.effort), stringResource(R.string.effort_desc), stacked = true) {
             Segmented(Effort.entries.map { it.label }, s.effort.ordinal, { vm.setEffort(Effort.entries[it]) })
-        } else {
+        } else if (!choice.isDeepSeek) {
             // The levels the engine reported for the model (#46); 默认 = none sent.
-            val levels = s.reasoning?.levels.orEmpty()
             val p = choice.provider
+            val levels = p?.let { ReasoningLevels.of(it, choice.model, s.reasoningCatalog) }?.levels.orEmpty()
             if (levels.isEmpty() || p == null) SettingsRow(stringResource(R.string.effort), stringResource(R.string.prov_model_desc))
             else SettingsRow(stringResource(R.string.effort), stringResource(R.string.effort_desc), stacked = true) {
-                val chosen = s.reasoningEffort
+                val chosen = s.reasoningChoices[ReasoningLevels.key(p.id, choice.model)]
                 Segmented(listOf(stringResource(R.string.effort_default)) + levels.map { it.name },
-                    if (chosen == null) 0 else levels.indexOfFirst { it.id == chosen } + 1,
+                    levels.indexOfFirst { it.id == chosen } + 1,
                     { i -> vm.setReasoningChoice(p.id, choice.model, if (i == 0) null else levels[i - 1].id) })
             }
         }
     }
 }
 
-/**
- * 对话标题 (#89): 自动生成对话标题, 标题模型 (跟随对话模型, or one configured model; a light one saves
- * tokens) and its 推理等级. The engine names a conversation once its first reply is done (SessionTitles).
- */
-@Composable
-fun TitleCard(vm: SettingsViewModel) {
-    val c = Dsh.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    SettingsGroupTitle(stringResource(R.string.title_group))
-    SettingsCard {
-        SettingsRow(stringResource(R.string.title_auto), stringResource(R.string.title_auto_desc), divider = false,
-            trailing = { DSwitch(s.autoTitle, vm::setAutoTitle) })
-        if (s.autoTitle) {
-            val pinned = SessionTitles.pinned(s)
-            val label = when {
-                pinned == null -> stringResource(R.string.title_model_follow)
-                pinned.isDeepSeek -> DEEPSEEK_MODELS.firstOrNull { it.first == pinned.model }?.second ?: pinned.model
-                else -> "${pinned.model} · ${s.providers.firstOrNull { it.id == pinned.provider }?.name ?: pinned.provider}"
-            }
-            var open by remember { mutableStateOf(false) }
-            Box {
-                SettingsRow(stringResource(R.string.title_model), label, onClick = { open = true },
-                    trailing = { DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp, tint = c.labelTertiary) })
-                DMenu(open, { open = false }) {
-                    MenuItem(stringResource(R.string.title_model_follow), { open = false; vm.setTitleModel(null, null) }, selected = pinned == null)
-                    DEEPSEEK_MODELS.forEach { (id, name) ->
-                        MenuItem(name, { open = false; vm.setTitleModel("", id) }, description = "DeepSeek", selected = pinned?.isDeepSeek == true && pinned.model == id)
-                    }
-                    s.providers.filter { it.enabled }.forEach { p ->
-                        p.models.forEach { m ->
-                            MenuItem(m, { open = false; vm.setTitleModel(p.id, m) }, description = p.name, selected = pinned?.provider == p.id && pinned.model == m)
-                        }
-                    }
-                }
-            }
-            // 推理等级: 自动 (the lowest level, off where the model can), 跟随对话 while following, or one level of the configured model.
-            val effort = SessionTitles.effort(s)
-            val levels = listOf(ReasoningLevel(SessionTitles.LOWEST, "")) + SessionTitles.levels(s)
-            var openEffort by remember { mutableStateOf(false) }
-            Box {
-                SettingsRow(stringResource(R.string.title_effort), titleEffortName(effort, levels.firstOrNull { it.id == effort }?.name ?: effort),
-                    onClick = { openEffort = true },
-                    trailing = { DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp, tint = c.labelTertiary) })
-                DMenu(openEffort, { openEffort = false }) {
-                    levels.forEach { l ->
-                        MenuItem(titleEffortName(l.id, l.name), { openEffort = false; vm.setTitleEffort(l.id.takeUnless { it == SessionTitles.LOWEST }) }, selected = l.id == effort)
-                    }
-                }
-            }
-            Text(stringResource(R.string.title_model_hint), Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = DshType.xxs12, color = c.labelTertiary)
-        }
-    }
-}
-
-@Composable
-private fun titleEffortName(id: String, name: String): String = when (id) {
-    SessionTitles.LOWEST -> stringResource(R.string.title_effort_lowest)
-    SessionTitles.CONVERSATION -> stringResource(R.string.title_effort_conversation)
-    else -> name
-}
-
 /** Add (preset list → [onPreset] opens the editor for it) or edit one provider ([presetId]: the new provider's preset). */
 @Composable
 fun ProviderPage(vm: SettingsViewModel, target: String, presetId: String?, onPreset: (String) -> Unit, onDone: () -> Unit) {
+    if (target == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || presetId == "deepseek") {
+        DeepSeekProviderPage(vm)
+        return
+    }
     val s by vm.settings.collectAsStateWithLifecycle()
     val existing = s.providers.firstOrNull { it.id == target }
     val preset = presetOf(presetId ?: existing?.preset)
@@ -298,7 +268,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     val s by vm.settings.collectAsStateWithLifecycle()
     var name by rememberSaveable { mutableStateOf(existing?.name ?: defaultName) }
     var baseUrl by rememberSaveable { mutableStateOf(existing?.baseUrl ?: preset.baseUrl) }
-    var key by rememberSaveable { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
     val selected = remember { mutableStateListOf<String>().apply { addAll(existing?.models ?: preset.models) } }
     val offered = remember { mutableStateListOf<String>().apply { addAll(existing?.models ?: preset.models) } }
     var typed by rememberSaveable { mutableStateOf("") }
@@ -309,6 +279,12 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     // Limits: provider-level text, per-model override text (window, max output), and /models values.
     var ctxText by rememberSaveable { mutableStateOf(existing?.contextWindow?.toString().orEmpty()) }
     var maxText by rememberSaveable { mutableStateOf(existing?.maxTokens?.toString().orEmpty()) }
+    var compactionText by rememberSaveable { mutableStateOf(existing?.compactionPercent?.toString().orEmpty()) }
+    val compactionOverrides = remember {
+        mutableStateMapOf<String, String>().apply {
+            existing?.limits?.forEach { (model, limits) -> limits.compactionPercent?.let { put(model, it.toString()) } }
+        }
+    }
     val overrides = remember {
         mutableStateMapOf<String, Pair<String, String>>().apply {
             existing?.limits?.forEach { (m, l) -> if (l.contextWindow != null || l.maxTokens != null) put(m, (l.contextWindow?.toString().orEmpty()) to (l.maxTokens?.toString().orEmpty())) }
@@ -327,11 +303,15 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     fun stored(m: String, withOverride: Boolean = true): ModelLimits {
         val o = overrides[m].takeIf { withOverride }
         val d = detected[m]
-        return ModelLimits(o?.first?.let(::tokensOrNull), o?.second?.let(::tokensOrNull)?.toIntSat(), d?.contextWindow, d?.maxTokens,
-            images = imageOverrides[m].takeIf { withOverride }, detectedImages = d?.images, reasoning = reasoningDecls[m].takeIf { withOverride })
+        return (existing?.limits?.get(m) ?: ModelLimits()).copy(
+            contextWindow = o?.first?.let(::tokensOrNull), maxTokens = o?.second?.let(::tokensOrNull)?.toIntSat(),
+            detectedContextWindow = d?.contextWindow, detectedMaxTokens = d?.maxTokens,
+            images = imageOverrides[m].takeIf { withOverride }, detectedImages = d?.images,
+            reasoning = reasoningDecls[m].takeIf { withOverride },
+            compactionPercent = compactionOverrides[m]?.takeIf { withOverride }?.let { parseCompactionPercent(it).getOrNull() })
     }
     fun live(m: String, withOverride: Boolean = true): EffectiveLimits =
-        ThirdParty.resolve(stored(m, withOverride), tokensOrNull(ctxText), tokensOrNull(maxText)?.toIntSat())
+        ThirdParty.resolve(stored(m, withOverride), tokensOrNull(ctxText), tokensOrNull(maxText)?.toIntSat(), parseCompactionPercent(compactionText).getOrNull())
     var fetchState by remember { mutableStateOf<String?>(null) } // null | "busy" | message
     var fetchOk by remember { mutableStateOf(false) }
     var fetchNet by remember { mutableStateOf<NetDiagnosis?>(null) }
@@ -347,6 +327,9 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     // A model that passed 测试 and becomes the main model on 保存 (a new provider, or the current main route).
     var pendingMain by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var credentialsBusy by remember { mutableStateOf(false) }
+    var saveError by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
     val current = existing
     val needsKey = !preset.keyOptional && current?.hasKey != true
     // 高级设置: extra request headers and the per-conversation session header (js patch 18).
@@ -357,6 +340,40 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     fun headersValid() = headerRows.all { r -> r.name.isBlank() || (isUsableHeaderName(r.name.trim()) && isUsableHeaderValue(r.value)) } &&
         (sessionHeader.isBlank() || isUsableHeaderName(sessionHeader.trim()))
 
+    LaunchedEffect(current?.selectedCredentialId, current?.hasKey, current?.activeCredential?.revision) {
+        if (current == null) return@LaunchedEffect
+        key = ""
+        verified.clear()
+        verified.addAll(current.verified)
+        verifiedFor = endpointKey(current.api, current.baseUrl, "")
+        pendingMain = null
+        result = null
+        fetchState = null
+        fetchOk = false
+        fetchNet = null
+        missing.clear()
+    }
+    LaunchedEffect(current?.activeCredential?.models, current?.activeCredential?.listed) {
+        val credential = current?.activeCredential
+        if (current != null && credential?.listed == true) {
+            val listing = refreshOffered(offered.toList(), credential.models, selected.toList() + manual)
+            offered.clear()
+            offered.addAll(listing.offered)
+            missing.clear()
+            missing.addAll(listing.missing)
+            current.limits.forEach { (model, limits) ->
+                detected[model] = RemoteModel(model, limits.detectedContextWindow, limits.detectedMaxTokens, images = limits.detectedImages)
+            }
+        }
+    }
+    LaunchedEffect(current?.verified) {
+        if (current != null && key.isBlank()) {
+            verified.clear()
+            verified.addAll(current.verified)
+            verifiedFor = endpointKey(current.api, current.baseUrl, "")
+        }
+    }
+
     /**
      * Removes one model from this provider (#64) with everything kept for it: its overrides, listing
      * values and test state. Applied on 保存 like any edit; a later listing offers it again unchecked.
@@ -364,6 +381,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     fun forget(m: String) {
         offered.remove(m); selected.remove(m); manual.remove(m); missing.remove(m)
         overrides.remove(m); imageOverrides.remove(m); reasoningDecls.remove(m); detected.remove(m); verified.remove(m)
+        compactionOverrides.remove(m)
         if (editing == m) editing = null
         if (pendingMain == m) pendingMain = null
     }
@@ -425,6 +443,8 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
 
     /** 保存 without testing (#59): the editor as it stands; models keep their test state only for an unchanged endpoint. */
     fun save() {
+        if (saving || credentialsBusy) return
+        saving = true
         baseUrl = normalizeBaseUrl(baseUrl)
         val id = current?.id ?: newRouteId(preset.id, s.providers.map { it.id })
         // Keep the user's order of discovery, checked ones only.
@@ -432,20 +452,33 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
         val ok = verifiedOnSave(models, verified.toList(), verifiedFor.orEmpty(), endpointKey(api, baseUrl, key))
         val limits = models.associateWith { stored(it) }.filterValues { !it.isEmpty }
         scope.launch {
-            vm.saveEdited(ProviderConfig(id, preset.id, name.trim().ifEmpty { defaultName }, baseUrl, models,
-                enabled = current?.enabled ?: true, hasKey = current?.hasKey ?: false,
+            val configured = (current ?: ProviderConfig(id, preset.id, defaultName, baseUrl, emptyList())).copy(
+                name = name.trim().ifEmpty { defaultName }, baseUrl = baseUrl, models = models,
                 contextWindow = tokensOrNull(ctxText), maxTokens = tokensOrNull(maxText)?.toIntSat(), limits = limits, verified = ok,
-                sessionHeader = sessionHeaderOrNull(), api = api), key, pendingMain?.takeIf { it in ok }, headerRows.toList())
-            onDone()
+                compactionPercent = parseCompactionPercent(compactionText).getOrNull(),
+                sessionHeader = sessionHeaderOrNull(), api = api)
+            saveError = null
+            try {
+                vm.saveEdited(configured, key, pendingMain?.takeIf { it in ok }, headerRows.toList())
+                key = ""
+                onDone()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                saveError = failure.message ?: context.getString(R.string.provider_keys_failed)
+            } finally {
+                saving = false
+            }
         }
     }
 
     /** The editor's input problem, if any (shared by 测试 and 保存). */
-    fun inputError(): Int? = when {
+    fun inputError(requireCredential: Boolean = true): Int? = when {
         !isHttpUrl(baseUrl) -> R.string.prov_err_url
         !headersValid() -> R.string.prov_err_header
-        needsKey && key.isBlank() -> R.string.prov_err_key
+        requireCredential && needsKey && key.isBlank() -> R.string.prov_err_key
         (listOf(ctxText, maxText) + overrides.values.flatMap { listOf(it.first, it.second) }).any { parseTokenInput(it).isFailure } -> R.string.prov_err_limits
+        (listOf(compactionText) + compactionOverrides.values).any { parseCompactionPercent(it).isFailure } -> R.string.provider_context_percent_invalid
         else -> null
     }
 
@@ -467,8 +500,11 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
             // Warn, but allow saving: something may really listen on the phone (e.g. Termux).
             if (NetDiagnose.isOnDeviceAddress(baseUrl)) Text(stringResource(R.string.prov_local_warning), style = DshType.xxs12, color = c.amber)
             preset.localHint?.let { Text(stringResource(it), style = DshType.xxs12, color = c.labelTertiary) }
-            Text(stringResource(if (preset.keyOptional) R.string.prov_key_optional else R.string.api_key_label), style = DshType.xs13m, color = c.labelSecondary)
-            DInput(key, { key = it }, placeholder = if (existing?.hasKey == true) stringResource(R.string.prov_key_saved) else "sk-…", secret = true, keyboardType = KeyboardType.Password)
+            if (current == null) {
+                Text(stringResource(if (preset.keyOptional) R.string.prov_key_optional else R.string.api_key_label), style = DshType.xs13m, color = c.labelSecondary)
+                DInput(key, { key = it }, placeholder = "sk-…", secret = true, keyboardType = KeyboardType.Password)
+                Text(stringResource(R.string.provider_key_initial_hint), style = DshType.xxs12, color = c.labelTertiary)
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val keysUrl = preset.keysUrl
                 if (keysUrl != null) Text(stringResource(R.string.prov_get_key), Modifier.weight(1f).clip(Radius.sm).clickable {
@@ -486,7 +522,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
                             fetchState = if (fetchNet != null) NET_FAILURE else context.getString(R.string.prov_fetch_failed, t.message ?: t.javaClass.simpleName)
                         }
                     }
-                }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = fetchState != "busy" && baseUrl.isNotBlank())
+                }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !saving && !credentialsBusy && testing == null && fetchState != "busy" && baseUrl.isNotBlank())
             }
             when (val f = fetchState) {
                 null -> {}
@@ -511,6 +547,8 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
                 }
             }
             Text(stringResource(R.string.prov_limits_hint, ThirdParty.DEFAULT_CONTEXT_WINDOW, ThirdParty.DEFAULT_MAX_TOKENS), style = DshType.xxs12, color = c.labelTertiary)
+            ProviderContextEditor(compactionText, { compactionText = it },
+                ThirdParty.resolve(null, tokensOrNull(ctxText), tokensOrNull(maxText)?.toIntSat(), parseCompactionPercent(compactionText).getOrNull()))
             Row(Modifier.fillMaxWidth().clip(Radius.sm).clickable { advanced = !advanced }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.prov_advanced), Modifier.weight(1f), style = DshType.xs13m, color = c.labelSecondary)
                 DIcon(if (advanced) R.drawable.dsw_chevron_up_outline else R.drawable.dsw_chevron_down_outline, size = 14.dp, tint = c.labelTertiary)
@@ -536,6 +574,18 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
         }
     }
 
+    if (current != null) {
+        val savedEndpoint = normalizeBaseUrl(baseUrl) == normalizeBaseUrl(current.baseUrl) && api == current.api &&
+            headerRows.toList() == headerRowsOf(current) && sessionHeaderOrNull() == current.sessionHeader
+        if (!savedEndpoint) Text(stringResource(R.string.provider_keys_save_endpoint),
+            Modifier.padding(top = 12.dp), style = DshType.xxs12, color = c.labelTertiary)
+        ProviderCredentialsCard(vm, current, onChanged = {
+            result = null
+            pendingMain = null
+            fetchState = null
+        }, enabled = !saving && savedEndpoint && testing == null && fetchState != "busy", onBusyChange = { credentialsBusy = it })
+    }
+
     SettingsGroupTitle(stringResource(R.string.model))
     Text(stringResource(R.string.prov_models_desc), Modifier.padding(start = 4.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
     // A long listing (an aggregator's /models) gets a search field over the model ids.
@@ -552,12 +602,14 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
             val line = stringResource(R.string.prov_limits_line, Fmt.tokens(l.contextWindow), stringResource(limitSourceLabel(l.contextSource)),
                 Fmt.tokens(l.maxTokens.toLong()), stringResource(limitSourceLabel(l.maxTokensSource))) + " · " +
                 stringResource(R.string.prov_images_line, stringResource(if (images) R.string.prov_images_on else R.string.prov_images_off), stringResource(if (imagesSrc == LimitSource.DEFAULT) R.string.prov_images_by_name else limitSourceLabel(imagesSrc)))
-            SettingsRow(m, if (m in missing) stringResource(R.string.prov_model_missing) + " · " + line else line,
+            val credentialMissing = current?.activeCredential?.let { it.listed && m !in it.models } == true
+            SettingsRow(m, if (credentialMissing) stringResource(R.string.provider_key_model_unlisted) + " · " + line
+                else if (m in missing) stringResource(R.string.prov_model_missing) + " · " + line else line,
                 onClick = { if (on) selected.remove(m) else selected.add(m) }, divider = i > 0,
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBtn(R.drawable.dsw_edit_outline, { editing = if (editing == m) null else m }, size = 32.dp, iconSize = 14.dp,
-                            tint = if (m in overrides || m in imageOverrides || m in reasoningDecls) c.link else c.labelTertiary, contentDescription = stringResource(R.string.prov_model_limits))
+                            tint = if (m in overrides || m in imageOverrides || m in reasoningDecls || m in compactionOverrides) c.link else c.labelTertiary, contentDescription = stringResource(R.string.prov_model_limits))
                         IconBtn(R.drawable.dsw_trash_outline, { forget(m) }, size = 32.dp, iconSize = 14.dp, tint = c.labelTertiary,
                             contentDescription = stringResource(R.string.prov_model_remove))
                         DCheckbox(on, { if (it) selected.add(m) else selected.remove(m) })
@@ -579,6 +631,9 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
                         }
                     }
                     Text(stringResource(R.string.prov_model_limits_hint), style = DshType.xxs12, color = c.labelTertiary)
+                    ProviderContextEditor(compactionOverrides[m].orEmpty(), { value ->
+                        if (value.isBlank()) compactionOverrides.remove(m) else compactionOverrides[m] = value
+                    }, live(m), inheritedPercent = parseCompactionPercent(compactionText).getOrNull() ?: ThirdParty.DEFAULT_COMPACTION_PERCENT, perModel = true)
                     // 图片输入: 自动 (listing / name) · 支持 · 不支持. A text-only model gets a placeholder instead of the image.
                     val auto = ModelVision.resolve(m, stored(m, withOverride = false)).first
                     Text(stringResource(R.string.prov_images), style = DshType.xxs12, color = c.labelSecondary)
@@ -605,6 +660,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
         DButton(stringResource(R.string.delete), { confirmDelete = false; vm.deleteProvider(current); onDone() }, variant = BtnVariant.Danger)
     }) { Text(stringResource(R.string.prov_delete_confirm, current.name), style = DshType.s14) }
     error?.let { Text(stringResource(it), Modifier.padding(start = 4.dp, top = 12.dp), style = DshType.xs13, color = c.error) }
+    saveError?.let { Text(it, Modifier.padding(start = 4.dp, top = 12.dp), style = DshType.xs13, color = c.error) }
     testing?.let { t ->
         Row(Modifier.padding(start = 4.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Spinner(12.dp); Text(t, style = DshType.xs13, color = c.labelTertiary)
@@ -612,17 +668,17 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     }
     result?.let { (ok, text) -> Text(text, Modifier.padding(start = 4.dp, top = 12.dp), style = DshType.xs13, color = if (ok) c.labelSecondary else c.error) }
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-        if (current != null) DButton(stringResource(R.string.prov_delete), { confirmDelete = true }, variant = BtnVariant.Danger, size = BtnSize.Sm)
+        if (current != null) DButton(stringResource(R.string.prov_delete), { confirmDelete = true }, variant = BtnVariant.Danger, size = BtnSize.Sm, enabled = !saving && !credentialsBusy && testing == null)
         Spacer(Modifier.weight(1f))
-        DButton(stringResource(R.string.cancel), onDone, variant = BtnVariant.Outline, size = BtnSize.Sm)
+        DButton(stringResource(R.string.cancel), onDone, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !saving)
         DButton(stringResource(R.string.prov_test), {
             error = inputError()
             if (error == null) scope.launch { runTest() }
-        }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = testing == null)
+        }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !saving && !credentialsBusy && testing == null && fetchState != "busy")
         DButton(stringResource(R.string.prov_save), {
-            error = inputError() ?: R.string.prov_err_no_model.takeIf { offered.none { it in selected } }
+            error = inputError(requireCredential = current == null) ?: R.string.prov_err_no_model.takeIf { offered.none { it in selected } }
             if (error == null) save()
-        }, size = BtnSize.Sm, enabled = testing == null)
+        }, size = BtnSize.Sm, enabled = !saving && !credentialsBusy && testing == null && fetchState != "busy")
     }
 }
 

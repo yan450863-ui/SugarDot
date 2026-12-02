@@ -95,21 +95,27 @@ class LocalizedDecodingTest {
 
     @Test fun `market search answers its error as a UserError`() = runBlocking {
         val engine = FakeExtEngine()
-        engine.on(ExtMethods.MARKET_SEARCH, """{"error":{"code":"index-unreachable","message":"连不上插件索引。试过：cdn.jsdelivr.net（连接超时）。","actions":["retry"],
-            "params":{"attempts":[{"host":"cdn.jsdelivr.net","reason":"timeout"}]}}}""")
-        try { ExtensionsClient(engine).marketSearch(MarketIndex.CURATED_URL, ""); fail("expected ExtException") } catch (e: ExtException) {
+        engine.on(ExtMethods.MARKET_SEARCH, """{"error":{"code":"index-unreachable","message":"连不上插件索引。试过：plugin.dshdesk.com（连接超时）。","actions":["retry"],
+            "params":{"attempts":[{"host":"plugin.dshdesk.com","reason":"timeout"}]}}}""")
+        try { ExtensionsClient(engine).marketSearch(MarketIndex.DEFAULT_URL, ""); fail("expected ExtException") } catch (e: ExtException) {
             assertEquals("index-unreachable", e.error.code)
             assertEquals(listOf(UserError.RETRY), e.error.actions)
         }
     }
 
-    @Test fun `curated index URL moved and legacy lists migrate`() {
-        assertEquals("https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json", MarketIndex.CURATED_URL)
-        val old = MarketIndex.LEGACY_CURATED_URLS.single()
-        assertTrue(old.contains("DeepseekHarness-Android"))
-        assertTrue(MarketIndex.isCurated(old)); assertTrue(MarketIndex.isCurated(MarketIndex.CURATED_URL)); assertFalse(MarketIndex.isCurated("https://x/i.json"))
-        assertEquals(listOf("https://x/i.json", MarketIndex.CURATED_URL), MarketIndex.migrateIndexes(listOf("https://x/i.json", old, MarketIndex.CURATED_URL)))
-        assertEquals(listOf(MarketIndex.CURATED_URL), MarketIndex.migrateIndexes(listOf(old)))
+    @Test fun `default index is DSH Desk and both old defaults migrate`() {
+        val desk = "https://plugin.dshdesk.com/data/plugin-index.json"
+        val old = "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json"
+        val older = "https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json"
+        val personal = "https://example.test/index.json"
+        assertEquals(desk, MarketIndex.DEFAULT_URL)
+        assertTrue(MarketIndex.isDefault(desk))
+        assertFalse(MarketIndex.isDefault(old))
+        assertEquals(listOf(desk), MarketIndex.migrateIndexes(listOf(old)))
+        assertEquals(listOf(desk), MarketIndex.migrateIndexes(listOf(older)))
+        assertEquals(listOf(personal, desk), MarketIndex.migrateIndexes(listOf(personal, old, desk, older)))
+        assertEquals(listOf(personal), MarketIndex.migrateIndexes(listOf(personal)))
+        assertTrue(MarketIndex.migrateIndexes(emptyList()).isEmpty())
     }
 
     @Test fun `engine node options lengthen the happy-eyeballs attempt timeout`() {
@@ -125,5 +131,14 @@ class LocalizedDecodingTest {
         assertFalse(t.contains("abcdefghijkl")); assertFalse(t.contains("192.168.1.5"))
         assertTrue(DiagnosticsExport.text("r", null).endsWith("(no engine log)\n"))
         assertTrue(DiagnosticsExport.fileName(0).matches(Regex("dsh-diagnostics-\\d{8}-\\d{6}\\.txt")))
+    }
+
+    @Test fun `diagnostics export identifies both processes and redacts exit details`() {
+        val exits = "com.example.app\n  CRASH (Java)\n  password=example-secret\ncom.example.app:engine\n  SIGNALED"
+        val report = DiagnosticsExport.text("version: 2.0", null, exits)
+        assertTrue(report.contains("== Android process exits ==\ncom.example.app\n  CRASH (Java)"))
+        assertTrue(report.contains("com.example.app:engine\n  SIGNALED"))
+        assertTrue(report.contains("password=<redacted>"))
+        assertFalse(report.contains("example-secret"))
     }
 }

@@ -13,7 +13,7 @@ DeepSeek Harness (dsh) **0.2.2-rc.5**, installed unmodified from npm and customi
 | `packages/plugin-extensions/` | plugins, skills, MCP servers: the phone gate around dsh's plugin manager and the `android/ext/*` SDK methods ([`../docs/PLUGINS-CONTRACT.md`](../docs/PLUGINS-CONTRACT.md)); `boot.js` is main.mjs's pre-boot bookkeeping |
 | `packages/plugin-device/` | capability bridge client (`DSH_BRIDGE_FD`) → dynamic dsh tools |
 | `packages/plugin-guard/` | hardline shell floor, approval policy, budgets, phone system prompt, long-task continuation and turn-end reasons (`continuation.js`, ENGINE-CONTRACT §2.7); automatic conversation titles (`session-title.js`, its own row `android-session-title`, #89); edit / retry / fork (`session-fork.js`, `android/session/fork`, #2) |
-| `packages/plugin-mode/` | session modes: per-conversation tool restriction, skills switch, mode prompt section (`android/session/mode`, ENGINE-CONTRACT §2.5); deferred tools: catalog section + `load_tools` (`deferred.js`, §2.5.1) |
+| `packages/plugin-deferred-tools/` | on-demand tool catalog, `load_tools`, and restoration of loaded tools when a conversation resumes (ENGINE-CONTRACT §2.5) |
 | `packages/plugin-account/` | DeepSeek account login: loopback OAuth callback server + `account/*` SDK methods |
 | `packages/llm-service-lite/` | vendored `@snnh/dsh-llm-service-lite` 0.2.1 (MIT, snnh): third-party OpenAI-compatible model routes; built `lib/index.js` copied verbatim from the npm tarball (provenance in its `package.json` `//vendored`), Web client dropped. Upgrade = replace `lib/index.js` + note; changes go in `patches/` (14, 16, 17, 18, 22, 23, 24); upstreaming notes in [`patches/UPSTREAM.md`](patches/UPSTREAM.md) |
 | `patches/*.patch` | unified diffs against `node_modules/`, applied in order with `patch -p1` (dry-run first) |
@@ -21,10 +21,10 @@ DeepSeek Harness (dsh) **0.2.2-rc.5**, installed unmodified from npm and customi
 | `scripts/unreachable.mjs` | lists packages reachable only through given deps (used to prune pi-ai's provider SDKs) |
 | `scripts/make-zip.py` | deterministic zip (sorted, fixed mtimes, rejects symlinks) |
 | `scripts/bench-cold-start.mjs` | host cold-start benchmark (spawn → `initialize`) |
-| `scripts/measure-prompt.mjs` | first-request size per session mode ("Hi"): system sections and tools by group, through a capture server on `DEEPSEEK_BASE_URL`; `--live` forwards to DeepSeek and adds provider token counts. Input: the app's `capability/list` (`DSH_CAPABILITY_DUMP=<file> ./gradlew testDebugUnitTest --tests '*CapabilityListTest*'`) |
+| `scripts/measure-prompt.mjs` | first-request size by approval policy. A capture server on `DEEPSEEK_BASE_URL` collects the system sections and tools by group. `--live` forwards to DeepSeek to measure token counts. Input is the app's `capability/list` (`DSH_CAPABILITY_DUMP=<file> ./gradlew testDebugUnitTest --tests '*CapabilityListTest*'`) |
 | `test/hardline.test.mjs` | hardline unit tests: `node --test js/test/hardline.test.mjs` |
 | `test/prompt.test.mjs` | system prompt section tests: `node --test js/test/prompt.test.mjs` |
-| `test/mode.test.mjs` | plugin-mode unit tests (categories, payload validation, restriction / guard / record on a fake context; deferred tools: catalog, `load_tools`, loaded set across subagents and resume, stable prompt): `node --test js/test/mode.test.mjs` |
+| `test/deferred-tools.test.mjs` | tool catalog, `load_tools`, subagent sharing, old session resume and prompt stability. Run with `node --test js/test/deferred-tools.test.mjs`. |
 | `test/provider-network.test.mjs` | patches 14/15/24 (a refused proxy falls back to a direct connection and is named in the cause, #75) against a built stage tree: `DSH_STAGE_NM=<WORK_DIR>/stage/node_modules node --test js/test/provider-network.test.mjs` |
 | `test/provider-protocol.test.mjs` | patch 16 end to end: the real adapter against synthetic `node:http` SSE servers (`usage: null` frames, malformed JSON, bare-origin 404, refused port); an `openai-responses` route as the app writes it (#59: `/v1/responses`, flat tools, `reasoning.effort` per level, text + tool call + usage, `includeUsage` refused there); #84 (patch 23): an OpenAI reasoning model asks for `reasoning.encrypted_content`, keeps an empty-summary reasoning item and hands it back verbatim, old history without its reasoning item goes out without item ids; same `DSH_STAGE_NM` |
 | `test/provider-headers.test.mjs` | patch 18 route headers against a fake OpenCode-Go-like server that refuses a chat without `x-opencode-session`: session id stable across two turns of a session, different across sessions / routes, fresh without a session and for listings; static / secret (`headerEnv`) headers; User-Agent token; same `DSH_STAGE_NM` |
@@ -41,7 +41,7 @@ DeepSeek Harness (dsh) **0.2.2-rc.5**, installed unmodified from npm and customi
 | `test/working-directory-engine.test.mjs` | #76 on a built stage: `session/working-directory/set` before a new conversation's first `session/prompt` (what the app's 工作目录 does): the first request's system prompt names the folder, the `working-directory/change` record precedes the turn and dsh's notice (`source.kind: working-directory`) is inside it, a resumed session keeps the folder, a missing folder is refused; same `DSH_STAGE_NM` |
 | `test/guard-ask.test.mjs` | plugin-guard's per-plugin ask-before-call |
 | `test/session-model.test.mjs` | plugin-guard `session-model.js` (#53): `android/session/model` payload validation, installed on the root agent at creation or in place while live (never on subagents or other sessions), `null` forgets, a refused route / level changes nothing: `node --test js/test/session-model.test.mjs` |
-| `test/host-e2e.mjs` | host end-to-end run of the built `engine.zip` with a fake bridge; phase H checks deferred tool loading on the wire (capture proxy in front of DeepSeek); phase X installs real plugins from npm |
+| `test/host-e2e.mjs` | host end-to-end run of the built `engine.zip` with a fake bridge. Phase G checks the removed mode method and retained approval settings. Phase H checks deferred tool loading through DeepSeek. Phase X installs plugins from npm. |
 | `test/host-ac8-resume.mjs` | host repro of engine kill + `session/resume` + continuation |
 | `test/session-open-engine.test.mjs` | #57 on a built stage: a session an earlier engine process opened is refused by `session/prompt` with `session "<id>" already exists` (the exact text the app's `SessionOpen` matches); `session/resume` + prompt continues it with its history; `DSH_STAGE_NM` as below |
 | `test/continuation.test.mjs` | plugin-guard `continuation.js` (#37): when a text-only stop is continued (open todos, "will continue" claims), questions, no-progress and cap stops, the outcome record: `node --test js/test/continuation.test.mjs` |
@@ -93,7 +93,7 @@ Zip layout (= `ENGINE_DIR` on the device):
 package.json  package-lock.json  engine-version.txt
 node_modules/@dsh-android/bundle-android/main.mjs  ← entry point (dsh's lib/bin.js + plugin bookkeeping)
 node_modules/pnpm/bin/pnpm.mjs                     ← run by dsh's plugin manager on the node launcher
-node_modules/@dsh-android/{bundle-android,plugin-device,plugin-guard,plugin-mode,plugin-account,plugin-extensions}/
+node_modules/@dsh-android/{bundle-android,plugin-device,plugin-guard,plugin-deferred-tools,plugin-account,plugin-extensions}/
 node_modules/…                                  ← flat npm tree
 ```
 
@@ -119,7 +119,7 @@ Patch 07 adds `android` to dsh's shipped profile templates, so `--profile androi
      `schedule`, `tool-schedule` (the app's rules are the automations), `connection`, `file-upload`, `workspace`,
      `file-reference-local`, `present`, `deliverable-file-references` (desktop-host rows; `connection` would also serve
      its browser `/api` on android-account's loopback server), `tmux-context` (otel + pi-ai halve boot-time modules);
-   - inserted rows: `android-extensions`, `android-device`, `android-guard`, `android-mode`, `android-session-title`, `translator` +
+   - inserted rows: `android-extensions`, `android-device`, `android-guard`, `android-deferred-tools`, `android-session-title`, `translator` +
      `android-translate` (reasoning translation on demand, #15), `android-account`, `llm-service-lite`.
    - Model default stays dsh-base's `deepseek-official` / `deepseek-flash`.
 
@@ -217,7 +217,7 @@ silently skipping. All patches are inert on desktop Linux unless the correspondi
 | `06-ripgrep-from-path` | `dsh-util-ripgrep` | `@vscode/ripgrep` has no android build: use `DSH_RG_PATH`, else `rg` from `PATH` (`files/bin/rg → librg.so`). |
 | `07-android-profile-template` | `dsh-official-bundles` | adds `android` to the shipped profile templates. |
 | `09-sharp-wasm-android` | `sharp` | no bionic libvips: on `android-*` sharp loads its WebAssembly build. Attachments (tool images, prompt images) need it. |
-| `10-sdk-extension-methods` | `dsh-sdk-jsonrpc-server` | unknown SDK methods resolve through an optional `sdkExtensions` service or a `sdk-extensions/resolve` listener (works before `initialize`); plugins emit SDK notifications with `ctx.emit('sdk-extensions/notify', method, params)`. Used by plugin-account, plugin-guard and plugin-mode. Re-check on every dsh bump. |
+| `10-sdk-extension-methods` | `dsh-sdk-jsonrpc-server` | SDK extension methods resolve through the optional `sdkExtensions` service or `sdk-extensions/resolve` listeners before `initialize`. Plugins emit SDK notifications with `ctx.emit('sdk-extensions/notify', method, params)`. Re-check on each dsh upgrade. |
 | `11-sdk-prompt-time-zone` | `dsh-sdk-jsonrpc-server` | SDK prompts carried no time zone, so `dsh-time-context` reported "time zone unavailable". Prompts now carry `clientTimeZone` from `session/prompt`, else the process `TZ`. |
 | `14-llm-lite-transport-cause` | `@snnh/dsh-llm-service-lite` (vendored) | a fetch failure surfaced as a bare `provider transport failed`: the cause chain does not reach the app. The message now carries the root cause and the target, e.g. `…: ECONNREFUSED 192.168.1.5:8080 (connection refused)` (undici's `cause` / `AggregateError` attempts, TLS codes; URLs reduced to their origin, never the key). Code stays `TRANSPORT` for any fetch `TypeError`; bare-code throws also count `EHOSTUNREACH`/`ENETUNREACH`/`UND_ERR_HEADERS_TIMEOUT`/…, not `ENOTFOUND`. Exports `classifyTransport` / `describeTransportCause` for the unit test. The app maps the code to a hint (`NetDiagnose`). |
 | `15-http-proxy-exclusion-globs` | `dsh-http-proxy` | `NO_PROXY` entries with a `*` other than a leading `*.` match as a whole-host glob, so Android exclusion lists (`192.168.*`, `10.*`) bypass the proxy as they do for `HttpURLConnection`. |

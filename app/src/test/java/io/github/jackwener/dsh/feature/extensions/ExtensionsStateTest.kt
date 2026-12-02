@@ -1,9 +1,11 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import com.sun.net.httpserver.HttpServer
 import io.github.jackwener.dsh.core.extensions.ExtMethods
 import io.github.jackwener.dsh.core.extensions.ExtensionsClient
 import io.github.jackwener.dsh.core.extensions.FakeExtEngine
 import io.github.jackwener.dsh.core.extensions.FormField
+import io.github.jackwener.dsh.core.extensions.MarketCatalog
 import io.github.jackwener.dsh.core.extensions.eventually
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,10 +17,19 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.net.InetSocketAddress
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class ExtensionsStateTest {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @get:Rule val tmp = TemporaryFolder()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private val engine = FakeExtEngine()
     private val client = ExtensionsClient(engine)
 
@@ -137,27 +148,82 @@ class ExtensionsStateTest {
         assertEquals("bad-archive", s.import.value!!.error!!.code)
     }
 
+    @Test fun `skill catalog failure ends loading and retry shows the installed skills`() = runBlocking {
+        engine.on(ExtMethods.SKILLS_LIST, """{"error":{"code":"error","message":"The catalog is unavailable"}}""")
+        val s = SkillsState(client, scope)
+        s.load()
+        eventually { !s.loading.value && s.error.value != null }
+        assertEquals(null, s.skills.value)
+        assertEquals("The catalog is unavailable", s.error.value!!.message)
+
+        engine.on(ExtMethods.SKILLS_LIST, """{"skills":[{"name":"pdf","source":"imported"}]}""")
+        s.load()
+        eventually { !s.loading.value && s.skills.value != null }
+        assertEquals("pdf", s.skills.value!!.single().name)
+        assertEquals(null, s.error.value)
+    }
+
     // ---- market ----
 
-    @Test fun `discover lists every configured index and de-duplicates by name`() = runBlocking {
-        engine.on(ExtMethods.MARKET_INDEXES, """{"indexes":[{"url":"u1","title":"A"},{"url":"u2","title":"B","error":"offline"}]}""")
-        engine.on(ExtMethods.MARKET_SEARCH) { p ->
-            val url = (p["url"] as JsonPrimitive).content
-            kotlinx.serialization.json.Json.parseToJsonElement(if (url == "u1") """{"url":"u1","entries":[{"name":"x"},{"name":"y"}]}""" else """{"url":"u2","entries":[{"name":"y"},{"name":"z"}]}""")
+    @Test fun `discover can search cached results before refresh and preserves them on failure`() = runBlocking {
+        val releaseRefresh = CountDownLatch(1)
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/index.json") { exchange ->
+            exchange.use {
+                if (requests.incrementAndGet() == 1) {
+                    val bytes = index("dsh-example", "dsh-utilities").toByteArray()
+                    it.sendResponseHeaders(200, bytes.size.toLong())
+                    it.responseBody.write(bytes)
+                } else {
+                    releaseRefresh.await(5, TimeUnit.SECONDS)
+                    it.sendResponseHeaders(503, -1)
+                }
+            }
         }
-        val m = MarketState(client, scope)
-        m.load()
-        eventually { !m.state.value.loading && m.state.value.results.size == 2 }
-        assertEquals(listOf("u1" to "x", "u1" to "y", "u2" to "z"), m.state.value.entries.map { it.first to it.second.name })
-        m.query("网页")
-        eventually { engine.calls.any { it.first == ExtMethods.MARKET_SEARCH && (it.second["text"] as? JsonPrimitive)?.content == "网页" } }
+        server.start()
+        try {
+            val url = "http://127.0.0.1:${server.address.port}/index.json"
+            marketSettings.writeText("""{"marketIndexes":["$url"]}""")
+            catalog(1_000_000).refresh(url)
+            val m = MarketState(catalog(2_000_000), client, scope)
+            m.open()
+            eventually { m.state.value.loading && m.state.value.entries.size == 2 && requests.get() == 2 }
+            assertEquals(listOf(url to "dsh-example", url to "dsh-utilities"), m.state.value.entries.map { it.first to it.second.name })
+            m.query("utilities")
+            eventually { m.state.value.entries.map { it.second.name } == listOf("dsh-utilities") }
+            assertTrue(m.state.value.loading)
+
+            releaseRefresh.countDown()
+            eventually { !m.state.value.loading && m.state.value.errors.containsKey(url) }
+            assertEquals("index-unreachable", m.state.value.errors[url]?.code)
+            assertEquals(listOf("dsh-utilities"), m.state.value.entries.map { it.second.name })
+            assertTrue(engine.calls.isEmpty())
+        } finally {
+            releaseRefresh.countDown()
+            server.stop(0)
+        }
     }
 
     @Test fun `editing indexes writes the whole list`() = runBlocking {
-        engine.on(ExtMethods.MARKET_INDEXES, """{"indexes":[]}""")
+        marketSettings.writeText("""{"marketIndexes":[]}""")
         engine.on(ExtMethods.MARKET_SET_INDEXES, """{"indexes":[]}""")
-        val m = MarketState(client, scope)
+        val m = MarketState(catalog(1_000_000), client, scope)
         assertEquals(null, m.setIndexes(listOf(" https://a/index.json ", "https://a/index.json", "")))
         assertEquals("""["https://a/index.json"]""", engine.last(ExtMethods.MARKET_SET_INDEXES)["urls"].toString())
+        eventually { m.state.value.initialized && !m.state.value.loading }
+        assertTrue(m.state.value.indexes.isEmpty())
+        assertEquals(1, engine.calls.size)
+    }
+
+    private val marketSettings get() = File(tmp.root, "extensions-state.json")
+
+    private fun catalog(now: Long) = MarketCatalog(marketSettings, File(tmp.root, "market-indexes"), { index().byteInputStream() }, { now })
+
+    private fun index(vararg names: String): String {
+        val entries = names.joinToString(",") { name ->
+            """{"name":"$name","versions":[{"version":"1.0.0","publishTimestamp":1,"source":{"type":"npm"}}]}"""
+        }
+        return """{"format":1,"title":"Catalog","plugins":[$entries]}"""
     }
 }

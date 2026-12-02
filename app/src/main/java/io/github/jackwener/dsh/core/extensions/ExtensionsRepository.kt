@@ -9,14 +9,18 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.data.SecretStore
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.engine.EngineManager
+import io.github.jackwener.dsh.core.engine.JsonRpcPeer
 import io.github.jackwener.dsh.core.engine.RpcJson
 import io.github.jackwener.dsh.core.session.SessionStore
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import java.io.File
 import javax.inject.Inject
@@ -25,7 +29,7 @@ import javax.inject.Singleton
 /**
  * 设置 → 扩展's single entry point: [store] for plugins (engine-backed), plus what the app itself
  * owns — MCP servers (settings + SecretStore → the engine's settings layer), the 插件下载源 setting,
- * and files the user picks or shares (copied into `cache/ext-staging/`, where the engine reads them).
+ * and files the user picks or shares (copied into the Linux engine's mounted temporary directory).
  */
 @Singleton
 class ExtensionsRepository @Inject constructor(
@@ -37,8 +41,21 @@ class ExtensionsRepository @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e(TAG, "extensions task failed", e) })
 
-    /** Every call goes to the running engine, starting it when needed (the 扩展 page asks the engine, not a copy). */
-    val client = ExtensionsClient { method, params -> engine.control().request(method, params) }
+    private var connecting: Deferred<JsonRpcPeer>? = null
+
+    @Synchronized
+    private fun connect(): Deferred<JsonRpcPeer> = connecting?.takeUnless { it.isCompleted }
+        ?: scope.async { engine.control() }.also { connecting = it }
+
+    /** A UI deadline must not cancel another caller's engine startup. Read-only requests can also time out independently. */
+    val client = ExtensionsClient { method, params ->
+        val peer = withTimeoutOrNull(CONNECT_MS) { connect().await() }
+            ?: throw ExtException(UserError(ExtCodes.ENGINE_START_TIMEOUT))
+        if (method in LOCAL_READS) {
+            withTimeoutOrNull(LOCAL_READ_MS) { peer.request(method, params) }
+                ?: throw ExtException(UserError(ExtCodes.REPLY_TIMEOUT))
+        } else peer.request(method, params)
+    }
 
     val store = ExtensionsStore(client, object : ExtHost {
         override fun busy() = sessions.get().hasEngineRuns()
@@ -94,12 +111,12 @@ class ExtensionsRepository @Inject constructor(
     // ---- files picked through SAF or shared to DSH ----
 
     /**
-     * Copies [uri] into `cache/ext-staging/` (readable by the `:engine` process, same uid) and
+     * Copies [uri] under `cache/tmp/`, which the Linux engine mounts at the same absolute path, and
      * returns the absolute path to pass as `input`. Keeps the original file name so the engine can
      * tell `.tgz` from `.zip` / `.md`.
      */
     suspend fun stage(uri: Uri): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "ext-staging").apply { mkdirs() }
+        val dir = File(context.cacheDir, "tmp/ext-staging").apply { mkdirs() }
         val name = displayName(uri)?.let(::safeFileName) ?: "upload-${System.currentTimeMillis()}"
         val out = File(dir, name)
         context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }
@@ -119,7 +136,14 @@ class ExtensionsRepository @Inject constructor(
 
     /** Test before saving: connects once in the engine with the real header values. */
     suspend fun testMcp(server: McpServer, headerValues: Map<String, String>): McpTestResult = try {
-        client.mcpTest(McpRows.testConfig(server) { h -> headerValues[h] ?: secrets.read(server.secretName(h)) })
+        val config = withContext(Dispatchers.IO) {
+            val old = servers().firstOrNull { it.id == server.id }
+            val keep = McpRemoteAddress.matchesSaved(old, server)
+            McpRows.testConfig(server) { h ->
+                headerValues[h] ?: if (keep && h in old?.headerNames.orEmpty()) secrets.read(server.secretName(h)) else null
+            }
+        }
+        client.mcpTest(config)
     } catch (e: ExtException) {
         McpTestResult(ok = false, error = e.error)
     }
@@ -128,8 +152,9 @@ class ExtensionsRepository @Inject constructor(
     suspend fun saveMcp(server: McpServer, headerValues: Map<String, String>) {
         withContext(Dispatchers.IO) {
             val old = servers().firstOrNull { it.id == server.id }
-            old?.headerNames?.filter { it !in server.headerNames }?.forEach { secrets.clear(old.secretName(it)) }
-            headerValues.forEach { (h, v) -> if (v.isNotEmpty()) secrets.write(server.secretName(h), v) }
+            val keep = McpRemoteAddress.matchesSaved(old, server)
+            old?.headerNames?.filter { !keep || it !in server.headerNames }?.forEach { secrets.clear(old.secretName(it)) }
+            headerValues.forEach { (h, v) -> if (h in server.headerNames && v.isNotEmpty()) secrets.write(server.secretName(h), v) }
         }
         settings.saveMcpServer(server)
         store.scheduleRestart()
@@ -186,6 +211,10 @@ class ExtensionsRepository @Inject constructor(
 
     companion object {
         private const val TAG = "Extensions"
+        private const val CONNECT_MS = 25_000L
+        private const val LOCAL_READ_MS = 12_000L
+        private val LOCAL_READS = setOf(ExtMethods.LIST, ExtMethods.SKILLS_LIST, ExtMethods.MCP_STATUS,
+            ExtMethods.DETAIL, ExtMethods.CONFIG_GET, ExtMethods.LOG, ExtMethods.MARKET_INDEXES)
 
         /** A staging file name: the picked name without path separators or control characters. */
         fun safeFileName(name: String): String =

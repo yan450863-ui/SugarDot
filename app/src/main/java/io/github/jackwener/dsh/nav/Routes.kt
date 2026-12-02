@@ -4,6 +4,8 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.toRoute
+import io.github.jackwener.dsh.feature.settings.FunctionModelGroup
+import io.github.jackwener.dsh.feature.settings.MagpiePageKind
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import kotlinx.serialization.Serializable
 
@@ -41,13 +43,13 @@ sealed interface Route
 /** The settings section index (the settings graph's start). */
 @Serializable data object SettingsRoute : Route
 /** One section (a [SettingsSection] name). */
-@Serializable data class SectionRoute(val section: String) : Route {
-    constructor(s: SettingsSection) : this(s.name)
+@Serializable data class SectionRoute(val section: String, val function: String? = null) : Route {
+    constructor(s: SettingsSection, function: String? = null) : this(s.name, function)
 }
 /** 模型服务 → an existing provider ([id]), the preset picker (both null), or a new provider from [preset] (opened from the picker). */
 @Serializable data class ProviderRoute(val id: String? = null, val preset: String? = null) : Route
-/** 会话模式 → a mode, or a new one (null). */
-@Serializable data class ModeRoute(val id: String? = null) : Route
+
+@Serializable data class MagpieRoute(val page: String, val providerId: String? = null, val keyId: String? = null) : Route
 /** 远程主机 → a host ([id]) or a new one (null). */
 @Serializable data class RemoteHostRoute(val id: String? = null) : Route
 /** 扩展 → an installed plugin. */
@@ -66,7 +68,11 @@ sealed interface Route
 @Serializable data object NotifAppsRoute : Route
 
 /** 设置 at [section] (a SettingsSection name; blank / unknown = the index). */
-fun settingsRoute(section: String?): Route = SettingsSection.of(section)?.let { SectionRoute(it) } ?: SettingsRoute
+fun settingsRoute(section: String?): Route = when (val page = SettingsSection.of(section)) {
+    SettingsSection.WebSearch -> SectionRoute(SettingsSection.FunctionModels, FunctionModelGroup.Search.name)
+    null -> SettingsRoute
+    else -> SectionRoute(page)
+}
 
 private fun NavController.has(entry: (NavBackStackEntry) -> Boolean) = currentBackStack.value.any(entry)
 
@@ -100,12 +106,14 @@ fun NavController.toHome() { popBackStack(HomeRoute, inclusive = false) }
 /** Back to the settings section a sub-page belongs to (provider 完成 from picker → editor, the install sheet's MCP button). */
 fun NavController.toSection() { popBackStack<SectionRoute>(inclusive = false) }
 
-/** 复制 on a mode page: the copy replaces it (Back still lands on 会话模式). */
-fun NavController.replaceMode(id: String) = navigate(ModeRoute(id)) { popUpTo<ModeRoute> { inclusive = true } }
-
 /** Up one level from [entry]: the toolbar arrow and in-page 完成 / 取消; a no-op once [entry] is no longer on top. */
 fun NavController.up(entry: NavBackStackEntry) {
     if (currentBackStackEntry?.id == entry.id) popBackStack()
+}
+
+internal fun NavController.finishMagpieProviderRemoval(entry: NavBackStackEntry) {
+    if (currentBackStackEntry?.id != entry.id) return
+    if (!popBackStack(MagpieRoute(MagpiePageKind.Providers.name), inclusive = false)) up(entry)
 }
 
 /** First run: onboarding replaces home as the root (Back there leaves the app); home stays the graph's start. */

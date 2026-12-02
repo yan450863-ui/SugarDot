@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="set_function_models">功能模型</string>
+    <string name="function_model_follow_last">跟随上次选择</string>
+    <string name="function_models_link">前往功能模型</string>
+    <string name="function_compaction">上下文压缩</string>
+    <string name="function_compaction_model">压缩摘要模型</string>
+    <string name="function_model_configured">已选：%1$s</string>
+    <string name="function_model_unavailable">所选模型不可用 · 跟随对话</string>
+    <string name="function_compaction_hint">指定模型会收到需压缩的对话历史，可能包含图片、项目指令和工具定义。请选择能处理这些内容、上下文足够的模型。配置或密钥不可用时跟随对话；指定模型请求失败时保留原历史，不改投其他供应商。</string>
+    <string name="function_search_auto_fallback">自动 · 备用 %1$s</string>
+</resources>

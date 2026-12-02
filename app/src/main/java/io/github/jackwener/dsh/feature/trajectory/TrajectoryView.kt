@@ -218,7 +218,11 @@ private fun turnSummary(context: android.content.Context, turn: TrajTurn): Strin
         turn.end?.let { context.getString(R.string.traj_turn_took, Fmt.duration(context, it - turn.start)) },
         context.getString(R.string.traj_turn_calls, turn.toolCalls),
         turn.usage.takeIf { !it.isEmpty }?.let { "${Fmt.tokens(it.total)} tok" },
-        turn.usage.cacheHitRate?.let { context.getString(R.string.usage_cache_hit_short, Fmt.percent(it)) },
+        turn.usage.takeIf { !it.isEmpty }?.let { usage ->
+            val rate = usage.cacheHitRate?.let(Fmt::percent) ?: context.getString(R.string.reply_usage_unknown)
+            context.getString(R.string.usage_cache_hit_short,
+                if (usage.cachePartial) context.getString(R.string.reply_usage_partial_short, rate) else rate)
+        },
         turn.firstOutputMs?.let { context.getString(R.string.traj_turn_first, Fmt.shortDuration(it)) },
     ).joinToString(" · ")
 }

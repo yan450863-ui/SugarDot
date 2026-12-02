@@ -60,6 +60,24 @@ class InstallSourceTest {
         }
     }
 
+    @Test fun `market links preserve the pinned GitHub commit and package directory`() {
+        val sha = "0123456789abcdef0123456789abcdef01234567"
+        val root = "git+https://github.com/Some-Owner/plugin.git#$sha"
+        val packageLink = "$root&path:/packages/@org/agent+phone"
+        assertEquals(InstallInput(SourceKind.Github, root), c(root))
+        assertEquals(InstallInput(SourceKind.Github, packageLink), c("dsh plugin add $packageLink"))
+        for (invalid in listOf(
+            "$root&path:/packages/../other",
+            "$root&path:/packages/%2E%2E/other",
+            "$root&path:/packages//agent",
+            "$root&path:/agent&branch=main",
+            root.replace("#$sha", "#main"),
+            root.replace("github.com", "github.com.example.org"),
+            root.replace("github.com", "user@github.com"),
+            root.replace(".git#", ".git?x=1#"),
+        )) assertEquals(invalid, SourceKind.Rejected, c(invalid).kind)
+    }
+
     @Test fun `pasted install commands are unwrapped`() {
         assertEquals("ds-bot", c("npm i ds-bot").spec)
         assertEquals("ds-bot@1", c("pnpm add ds-bot@1").spec)

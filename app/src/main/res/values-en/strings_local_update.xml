@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upd_local_title">Local update</string>
+    <string name="upd_app_title">App updates</string>
+    <string name="upd_local_pick">Choose update APK</string>
+    <string name="upd_local_ready">Update to %1$s</string>
+    <string name="upd_local_ready_body">The version, signature, and architecture passed verification. Android will ask you to confirm. Reopen the app after installation.</string>
+    <string name="upd_local_picker_unavailable">Could not open the system file picker.</string>
+    <string name="upd_local_read_failed">Could not read the selected file. Choose the APK again.</string>
+    <string name="upd_local_space">There is not enough storage to stage and install the APK.</string>
+    <string name="upd_local_android">This APK requires Android API %1$d or later.</string>
+    <string name="upd_local_architecture">The APK architecture does not match. Choose the %1$s build.</string>
+    <string name="upd_local_invalid">The selected APK could not be verified. Get a complete copy of the APK.</string>
+    <string name="upd_local_package">The selected APK belongs to a different app (%1$s).</string>
+    <string name="upd_local_not_newer">The APK version code (%1$d) must be greater than the installed version code (%2$d).</string>
+    <string name="upd_local_signer">The APK signature does not match the installed app.</string>
+    <string name="upd_local_wait_task">Wait for the current task to finish or stop it before installing the update.</string>
+</resources>

@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
-import android.system.Os
 import android.util.Base64
 import android.util.Log
 import java.io.File
@@ -13,34 +12,23 @@ import java.security.MessageDigest
 import java.security.cert.X509Certificate
 
 /**
- * The single place where the `:engine` process environment is assembled before `node::Start`.
+ * Builds the Debian child process environment used by [LinuxEngineLauncher].
  *
- * The app's Bundle (EngineManager.environment) is applied first; then the runtime-provisioned
- * variables below. Bundle keys are plain setenv calls and overwrite each other, so anything that
- * must *combine* (NODE_OPTIONS) is merged here, never set twice.
+ * The app's Bundle is combined with Debian defaults and runtime values before the child is launched.
  *  - NODE_EXTRA_CA_CERTS: the Android trust store exported as PEM ([CaBundle]).
  *  - NODE_COMPILE_CACHE: V8 code cache for every loaded module (Node ≥ 22.1), in cacheDir so the
  *    system may reclaim it; Node keys entries by file content and Node version, so engine updates
  *    simply miss and repopulate.
  *  - NODE_OPTIONS: app options + [RUNTIME_NODE_OPTIONS], de-duplicated by flag name.
  *  - HTTP(S)_PROXY / NO_PROXY: Android's proxy for the default network ([EngineProxy]), read once
- *    per engine start (EngineManager restarts an idle engine when it changes); with one, argv also
- *    gets `--use-env-proxy`.
- * Flags Node refuses in NODE_OPTIONS (--expose-internals) go in argv: [NODE_ARGV].
+ *    per engine start (EngineManager restarts an idle engine when it changes).
  */
 object EngineRuntimeEnv {
     private const val TAG = "EngineRuntimeEnv"
 
-    /** argv flags before the entry script. --expose-internals replaces the require-builtin native addon (js patch 02). */
-    val NODE_ARGV = listOf("--expose-internals")
-
-    /** Preload that restores env-driven Node behaviour Android's AT_SECURE disables (see the file's header). */
-    const val PRELOAD = "node_modules/@dsh-android/bundle-android/android-env.cjs"
-
     /**
      * Extra Node options (#66): 兼容模式's `--jitless` and the user's 引擎启动参数 (设置 → 关于),
-     * composed by Settings.engineExtraNodeOptions. Carried in the engine env Bundle so the same
-     * string reaches both NODE_OPTIONS and the argv copy that survives AT_SECURE.
+     * composed by Settings.engineExtraNodeOptions and merged into NODE_OPTIONS.
      */
     const val EXTRA_OPTIONS_ENV = "DSH_ENGINE_NODE_OPTIONS"
 
@@ -82,24 +70,7 @@ object EngineRuntimeEnv {
     fun rejectedNodeOptions(raw: String?): List<String> = tokens(raw).filterNot(::accepted).distinct()
 
     /**
-     * Full Node argv before the entry script. Zygote-forked processes run with AT_SECURE=1, so
-     * Node ignores NODE_OPTIONS (and TMPDIR, NODE_COMPILE_CACHE, NODE_EXTRA_CA_CERTS — restored by
-     * [PRELOAD]); the composed NODE_OPTIONS are therefore passed as argv flags as well.
-     */
-    fun nodeArgv(engineDir: File, env: Bundle): List<String> {
-        val options = mergeNodeOptions(
-            env.getString("NODE_OPTIONS"),
-            RUNTIME_NODE_OPTIONS + parseExtraNodeOptions(env.getString(EXTRA_OPTIONS_ENV)),
-        ).split(' ').filter { it.isNotBlank() }
-        val preload = File(engineDir, PRELOAD).takeIf { it.exists() }?.let { listOf("--require", it.path) } ?: emptyList()
-        return NODE_ARGV + options + (if (proxyApplied) listOf("--use-env-proxy") else emptyList()) + preload
-    }
-
-    /** [apply] exported a proxy; read by [nodeArgv] in the same (engine) process. */
-    @Volatile private var proxyApplied = false
-
-    /**
-     * Options appended to the app's NODE_OPTIONS (engine argv and every child node, e.g. pnpm).
+     * Options appended to NODE_OPTIONS for the Linux engine and child Node processes such as pnpm.
      *
      * Happy-eyeballs attempt timeout: with several addresses for a host, Node's `net.connect`
      * gives each but the last 250 ms (the default) and then *closes* it and moves on; it does not
@@ -112,9 +83,10 @@ object EngineRuntimeEnv {
      */
     internal val RUNTIME_NODE_OPTIONS = listOf("--network-family-autoselection-attempt-timeout=1500")
 
-    fun apply(context: Context, env: Bundle) {
+    fun linuxVariables(context: Context, env: Bundle, node: String, bridgeName: String): Map<String, String> {
         val vars = LinkedHashMap<String, String>()
         env.keySet().forEach { if (it != EXTRA_OPTIONS_ENV) vars[it] = env.getString(it) ?: "" }
+        vars += io.github.jackwener.dsh.core.privacy.PrivacyRepository.environment(context)
         CaBundle.export(context)?.let { vars["NODE_EXTRA_CA_CERTS"] = it.path }
         vars["NODE_COMPILE_CACHE"] = File(context.cacheDir, "node-compile-cache").apply { mkdirs() }.path
         mergeNodeOptions(vars["NODE_OPTIONS"], RUNTIME_NODE_OPTIONS + parseExtraNodeOptions(env.getString(EXTRA_OPTIONS_ENV)))
@@ -122,10 +94,21 @@ object EngineRuntimeEnv {
         val proxy = systemProxy(context)
         Log.i(TAG, proxy?.let { "engine proxy ${it.host}:${it.port}, ${it.exclusions.size} exclusions" } ?: "no engine proxy (none, or PAC, which Node cannot evaluate)")
         val proxyEnv = EngineProxy.env(proxy)
-        EngineProxy.ENV_NAMES.forEach { if (it !in proxyEnv) runCatching { Os.unsetenv(it) } }
         vars += proxyEnv
-        proxyApplied = proxyEnv.isNotEmpty()
-        vars.forEach { (k, v) -> Os.setenv(k, v, true) }
+        removeLegacyInputs(vars)
+        vars["DSH_NODE_BIN"] = node
+        vars["DSH_BRIDGE_SOCKET"] = bridgeName
+        vars["DSH_RUNTIME"] = "linux"
+        vars["SHELL"] = "/bin/bash"
+        vars["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        vars["LANG"] = "C.UTF-8"
+        if (proxyEnv.isNotEmpty()) vars["NODE_USE_ENV_PROXY"] = "1"
+        return vars
+    }
+
+    private fun removeLegacyInputs(vars: MutableMap<String, String>) {
+        vars.remove("DSH_NATIVE_DIR")
+        vars.remove("DSH_BRIDGE_FD")
     }
 
     /**

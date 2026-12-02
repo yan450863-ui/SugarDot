@@ -52,6 +52,14 @@ test('no second nudge without progress; at most CONTINUE_LIMIT nudges', () => {
   assert.equal(assessStop(many, { limit: CONTINUE_LIMIT + 1 }).continue, true)
 })
 
+test('failed calls alone after a nudge do not trigger another nudge', () => {
+  const dispatch = id => ({ type: 'tool/call', data: { callId: id } })
+  const result = (id, isError) => ({ type: 'tool/result', data: { message: { toolCallId: id, isError } } })
+  const prefix = [start, todos('pending'), say('first stop'), nudge, dispatch('failed'), result('failed', true)]
+  assert.equal(assessStop([...prefix, say('still blocked')]).reason, 'pending_work')
+  assert.equal(assessStop([...prefix, dispatch('worked'), result('worked', false), say('one step done')]).continue, true)
+})
+
 test('turn-stopping injects the nudge into the root agent or records the outcome; subagents are left alone', async () => {
   const handlers = new Map()
   const ctx = { on: (name, fn) => handlers.set(name, fn) }

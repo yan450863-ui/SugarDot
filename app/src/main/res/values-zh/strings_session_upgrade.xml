@@ -1,0 +1,10 @@
+<resources>
+    <string name="auto_resume_paused">自启动已关闭，打开对话后可以继续。</string>
+    <string name="developer_tools_title">开发辅助</string>
+    <string name="developer_skills_hint">工作区诊断、文件访问错误和浏览器快照</string>
+    <string name="developer_skills_body">按路径、文件类型和访问授权排查失败。归还浏览器后重新读取快照。会话详情可导出仅含事件名称、时间和耗时的诊断文件。</string>
+    <string name="system_presets_title">系统指令</string>
+    <string name="auto_start_app">允许应用自启动</string>
+    <string name="auto_start_detail">开机或更新后恢复已启用的规则和服务。</string>
+    <string name="auto_start_unknown">未确认系统自启动授权，已阻止自动启动。</string>
+</resources>

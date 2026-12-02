@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="software_skill_book_title">DSH software skillbook</string>
+    <string name="software_skill_book_count">%1$d built-in skills, loaded on demand</string>
+    <string name="software_skill_switch">Enable %1$s</string>
+    <string name="software_skill_recent_title">Recent skill loads</string>
+    <string name="software_skill_recent_empty">No skills have been loaded yet.</string>
+    <string name="software_skill_troubleshooting_title">Troubleshooting and retries</string>
+    <string name="software_skill_troubleshooting_trigger">A tool fails, has no effect or leaves an unknown outcome</string>
+    <string name="software_skill_troubleshooting_body">Do one focused check. Retry once after identifying a specific correction or confirming recovery. Stop that path if the problem persists. Verify the receipt of an uncertain send, submission or write. If it succeeded or remains uncertain, do not repeat it.</string>
+    <string name="software_skill_reason_invalid_args">Tool inputs need checking</string>
+    <string name="software_skill_reason_unknown">Action outcome needs verification</string>
+    <string name="software_skill_reason_no_progress">The action made no progress</string>
+    <string name="software_skill_reason_tool_timeout">The tool timed out</string>
+    <string name="software_skill_download_title">Browser download handoff</string>
+    <string name="software_skill_download_trigger">The built-in browser encounters an unsupported download</string>
+    <string name="software_skill_download_body">Stop waiting and explain that the attachment was not saved. Offer to open it in the system browser only if a safe link is available. When sign-in is required, ask the user to take over.</string>
+    <string name="software_skill_network_title">Browser network diagnostics</string>
+    <string name="software_skill_network_trigger">A browser connection fails or navigation times out</string>
+    <string name="software_skill_network_body">Check the page once to distinguish pending navigation from a connection failure. Wait again only when there is new evidence. Retry a read once after confirming recovery. Verify uncertain clicks and submissions first.</string>
+    <string name="software_skill_export_title">Project file export</string>
+    <string name="software_skill_export_trigger">First file export or move, or missing export folder access</string>
+    <string name="software_skill_export_body">Distinguish the file in the app from its copy in a phone folder. Ask the user to choose a folder when access is missing. Report only the confirmed destination and respect Android permissions.</string>
+    <string name="software_skill_handoff_title">User handoff</string>
+    <string name="software_skill_handoff_trigger">A phone tool reports sign-in, verification or a permission issue</string>
+    <string name="software_skill_handoff_body">Hand control back for sign-in, verification or approval. Use trusted diagnostics to distinguish missing system permission, missing user approval and a hardline block before execution. Say when the cause is unknown. Stop after a refusal or hardline block. If the outcome is unclear, check it before deciding whether to retry.</string>
+    <string name="software_skill_reason_download">The browser reported an unsupported download</string>
+    <string name="software_skill_reason_timeout">Browser navigation timed out</string>
+    <string name="software_skill_reason_export">Export folder access is missing</string>
+    <string name="software_skill_reason_before_export">First completed file export or move</string>
+</resources>

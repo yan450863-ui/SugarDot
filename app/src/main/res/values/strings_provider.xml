@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_keys_title">API 密钥</string>
+    <string name="provider_key_default_name">默认密钥</string>
+    <string name="provider_key_current">当前使用</string>
+    <string name="provider_key_use">设为当前</string>
+    <string name="provider_key_edit">编辑密钥</string>
+    <string name="provider_key_add">添加密钥</string>
+    <string name="provider_key_delete">删除密钥</string>
+    <string name="provider_key_delete_confirm">删除“%1$s”？该密钥将从本机移除。</string>
+    <string name="provider_key_name">密钥名称</string>
+    <string name="provider_key_name_hint">个人账号、工作账号…</string>
+    <string name="provider_key_missing">密钥不可用，请重新填写</string>
+    <string name="provider_key_models">已获取 %1$d 个模型</string>
+    <string name="provider_key_models_refreshed">此密钥可访问 %1$d 个模型</string>
+    <string name="provider_keys_select_required">请选择一把已启用的密钥。</string>
+    <string name="provider_keys_failed">密钥操作失败，请重试</string>
+    <string name="provider_key_initial_hint">保存供应商后可添加和管理多把密钥。</string>
+    <string name="provider_key_model_unlisted">当前密钥的模型列表中未包含此模型</string>
+    <string name="provider_keys_save_endpoint">保存接口配置后可管理密钥。</string>
+</resources>

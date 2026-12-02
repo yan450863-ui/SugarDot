@@ -15,6 +15,11 @@
 //  4. a crash recorder and the boot journal (`ready` once the tree is up).
 // Extra argv after this script reaches the booted app unchanged (like bin.js's inner args).
 import { installCrashRecorder, markBoot, prepareBoot } from '@dsh-android/plugin-extensions/boot.js'
+import { privacyFetch } from './privacy-fetch.mjs'
+import { defaults } from '../prompts/defaults.js'
+
+process.env.DSH_ANDROID_PERSONA = defaults.persona
+globalThis[Symbol.for('dsh.android.privacyFetch')] = privacyFetch
 
 const boot = prepareBoot(process.env)
 // What the app's overlay rows and plugins may reference (`!!js process.env.…`): the node

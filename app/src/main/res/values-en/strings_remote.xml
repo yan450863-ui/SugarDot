@@ -3,7 +3,7 @@
 <resources>
     <string name="set_remote">Remote hosts</string>
     <string name="remote_intro">Connect to your computer or server over SSH and use the dsh installed there (0.2.2 or later): conversations, trajectories and approvals stay on the phone, while commands and file work happen on the computer. The computer needs a running sshd and must be able to run dsh (Linux / macOS).</string>
-    <string name="remote_scope_note">Remote conversations have no phone capabilities (screen, notifications, SMS, file attachments…) and no session modes; the model comes from the computer\'s dsh, and images are sent along with messages. After a network drop or switch the app reconnects and continues the task.</string>
+    <string name="remote_scope_note">Remote conversations have no phone capabilities (screen, notifications, SMS, file attachments…); the model comes from the computer\'s dsh, and images are sent along with messages. After a network drop or switch the app reconnects and continues the task.</string>
     <string name="remote_workspace">Workspace</string>
     <string name="remote_this_phone">This phone</string>
     <string name="remote_this_phone_desc">Runs on the phone and can operate it</string>
@@ -56,7 +56,7 @@
     <string name="remote_hostkey_none_desc">The first Test connection shows the computer\'s SHA256 fingerprint; nothing connects until you confirm it</string>
     <string name="remote_test">Test connection</string>
     <string name="remote_testing">Connecting and starting dsh…</string>
-    <string name="remote_test_ok">Connected; dsh started in %1$s</string>
+    <string name="remote_test_ok">Test passed: dsh can start in %1$s. Save this host, select it as your workspace, then send a message to connect.</string>
     <string name="remote_invalid_host">Enter a valid host</string>
     <string name="remote_invalid_port">The port must be 1–65535</string>
     <string name="remote_invalid_user">Enter a user name</string>

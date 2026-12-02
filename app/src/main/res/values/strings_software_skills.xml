@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="software_skill_book_title">DSH 软件技能书</string>
+    <string name="software_skill_book_count">%1$d 条内置技能，按需加载</string>
+    <string name="software_skill_switch">启用%1$s</string>
+    <string name="software_skill_recent_title">最近加载记录</string>
+    <string name="software_skill_recent_empty">还没有加载记录。</string>
+    <string name="software_skill_troubleshooting_title">故障判断与重试</string>
+    <string name="software_skill_troubleshooting_trigger">工具失败、操作无效或结果不明</string>
+    <string name="software_skill_troubleshooting_body">先用一次针对性检查确认当前状态。只有找到明确修正项或确认临时故障已解除，才试一次。同样的问题还在就停止这条路径。发送、提交或写入结果不明时先查回执，已成功或仍无法确认时不重复执行。</string>
+    <string name="software_skill_reason_invalid_args">工具参数需要核对</string>
+    <string name="software_skill_reason_unknown">操作结果需要核实</string>
+    <string name="software_skill_reason_no_progress">操作未取得进展</string>
+    <string name="software_skill_reason_tool_timeout">工具执行超时</string>
+    <string name="software_skill_download_title">浏览器下载交接</string>
+    <string name="software_skill_download_trigger">内置浏览器遇到不支持的下载</string>
+    <string name="software_skill_download_body">停止等待，说明内置浏览器未保存附件。仅在有安全链接时提供系统浏览器入口；需要登录时请用户接手。</string>
+    <string name="software_skill_network_title">浏览器网络诊断</string>
+    <string name="software_skill_network_trigger">浏览器连接失败或导航超时</string>
+    <string name="software_skill_network_body">检查一次页面状态，区分仍在加载和连接失败。相同条件再次等待前须有新证据。只有确认连接恢复才重试一次读取。点击或提交结果未知时先核验。</string>
+    <string name="software_skill_export_title">项目文件导出</string>
+    <string name="software_skill_export_trigger">首次导出或移动文件，或导出目录未授权</string>
+    <string name="software_skill_export_body">区分应用内文件与手机文件夹中的副本。缺授权时请用户选择导出目录；只报告实际保存的位置，不绕过系统授权。</string>
+    <string name="software_skill_handoff_title">需要用户接手</string>
+    <string name="software_skill_handoff_trigger">手机工具返回需要登录、验证或权限受限等结果</string>
+    <string name="software_skill_handoff_body">需要登录、验证或用户确认时交还控制。根据可信的工具或应用诊断区分系统权限不足、未获用户批准和执行前硬性拦截。原因不明就如实说明。遇到拒绝或硬性拦截时停止。结果不明时先核实，再决定是否重试。</string>
+    <string name="software_skill_reason_download">浏览器返回不支持下载</string>
+    <string name="software_skill_reason_timeout">浏览器导航超时</string>
+    <string name="software_skill_reason_export">导出目录未授权</string>
+    <string name="software_skill_reason_before_export">首次完成文件导出或移动</string>
+</resources>

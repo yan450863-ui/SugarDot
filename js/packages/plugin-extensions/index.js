@@ -10,7 +10,7 @@
 //  - status per plugin (Loader state, waiting services, suspension, compatibility), updates,
 //    config forms (Schemastery → JSON Schema; edits through config-editor, applied live);
 //  - "ask before call" per plugin / MCP server, the `extensions` tool category (androidExtensions
-//    service read by plugin-mode and plugin-guard), notices after a crash or safe mode;
+//    service read by deferred tools and plugin-guard), notices after a crash or safe mode;
 //  - skill import and MCP helpers.
 // Every operation returns plain JSON; failures are UserError objects (errors.js), never throws
 // for an expected refusal.
@@ -134,7 +134,7 @@ export function apply(ctx) {
   const save = () => writeState(state, p)
   /** Safe mode ends with the last plugin it paused (resumed, re-enabled, removed); see boot.js. */
   const settle = () => { if (settleSafeMode(state, installedOf(readManifest(p)))) save() }
-  // The curated index moved with the repository (DeepseekHarness-Android → DSH-Android).
+  // Replace the former bundled sources in saved configurations before the market first loads.
   {
     const migrated = migrateIndexes(state.marketIndexes)
     if (migrated.changed) { state.marketIndexes = migrated.urls; try { save() } catch {} }
@@ -502,8 +502,12 @@ export function apply(ctx) {
     const services = state.webOnly[entry?.name]?.services ?? KNOWN_WEB_ONLY[entry?.name]
     return Array.isArray(services) && services.length > 0 ? { ...entry, webOnly: { services, labels: labelsOf(services) } } : entry
   }
-  /** dsh's skill catalog (name, path, source), or [] while it cannot be read. */
-  const listedSkills = async () => { try { return await ctx.get('skills')?.list({}) ?? [] } catch { return [] } }
+  /** An unreadable catalog is different from one with no skills. */
+  const listedSkills = async () => {
+    const catalog = ctx.get('skills')
+    if (catalog === undefined) throw new Error('The local skill catalog is not ready')
+    return await catalog.list({})
+  }
   /** The directory of a skill in an `.agents/skills/` root inside the app's HOME (the user's own installs), else undefined. */
   const agentsSkillDir = path => {
     const home = process.env.HOME
@@ -781,8 +785,16 @@ export function apply(ctx) {
     // A failed read answers `{error: UserError}` (index-unreachable names the sources tried).
     'android/ext/market/search': async params => {
       const url = need(params, 'url')
+      const text = params.query ?? params.text ?? ''
       try {
-        const result = await (await market()).search(url, { text: params.query ?? params.text ?? '', offset: params.offset ?? 0, limit: params.limit ?? 30, ...params.refresh ? { refresh: true } : {}, ...params.category ? { category: params.category } : {}, ...params.sort ? { sort: params.sort } : {} })
+        const result = await (await market()).search(url, {
+          text,
+          sort: params.sort ?? { kind: text.trim() === '' ? 'index' : 'relevance' },
+          offset: params.offset ?? 0,
+          limit: params.limit ?? 30,
+          refresh: params.refresh === true,
+          category: params.category || undefined,
+        })
         return Array.isArray(result?.entries) ? { ...result, entries: result.entries.map(withWebOnly) } : result
       } catch (error) { return { error: marketError(error, url) } }
     },
@@ -792,14 +804,16 @@ export function apply(ctx) {
     },
     // skills
     'android/ext/skills/list': async () => {
-      const items = (await listedSkills()).map(s => {
-        const path = s.path ?? ''
-        const imported = path.startsWith(p.skills + '/')
-        let scripts = []
-        try { if (imported) scripts = skillScripts(join(p.skills, s.name)) } catch {}
-        return { name: s.name, description: localizedString(s.description), scripts, source: imported ? 'imported' : path.includes('/node_modules/') ? 'plugin' : path.includes('/.agents/skills/') ? 'agents' : s.source ?? s.provider ?? 'builtin', enabled: true, removable: imported || agentsSkillDir(path) !== undefined, ...path ? { path } : {} }
-      })
-      return { skills: [...items, ...(await skills()).disabled()] }
+      try {
+        const items = (await listedSkills()).map(s => {
+          const path = s.path ?? ''
+          const imported = path.startsWith(p.skills + '/')
+          let scripts = []
+          try { if (imported) scripts = skillScripts(join(p.skills, s.name)) } catch {}
+          return { name: s.name, description: localizedString(s.description), scripts, source: imported ? 'imported' : path.includes('/node_modules/') ? 'plugin' : path.includes('/.agents/skills/') ? 'agents' : s.source ?? s.provider ?? 'builtin', enabled: true, removable: imported || agentsSkillDir(path) !== undefined, ...path ? { path } : {} }
+        })
+        return { skills: [...items, ...(await skills()).disabled()] }
+      } catch (error) { return { error: skillError(error) } }
     },
     'android/ext/skills/preview': async params => { try { return await (await skills()).preview(need(params, 'input')) } catch (error) { return { error: skillError(error) } } },
     'android/ext/skills/import': async params => { try { return (await skills()).import(need(params, 'previewId'), params.names ?? [], params.overwrite ?? []) } catch (error) { return { error: skillError(error) } } },

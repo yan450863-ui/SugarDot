@@ -8,34 +8,55 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.account.AccountRepository
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.data.SecretStore
 import io.github.jackwener.dsh.core.data.SettingsRepository
+import io.github.jackwener.dsh.core.image.ImageGatewayStatus
+import io.github.jackwener.dsh.core.image.ImageRoutingRepository
+import io.github.jackwener.dsh.core.image.imageRoutingPayload
+import io.github.jackwener.dsh.core.platform.AppVisibility
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.provider.renderProfilePatch
+import io.github.jackwener.dsh.core.search.SearchEngineInputs
+import io.github.jackwener.dsh.core.search.SearchSettings
+import io.github.jackwener.dsh.core.session.SessionCompaction
 import io.github.jackwener.dsh.core.session.SessionModel
 import io.github.jackwener.dsh.core.session.SessionModels
 import io.github.jackwener.dsh.core.session.SessionStore
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -55,7 +76,7 @@ sealed interface EngineState {
 
 /** Neither a DeepSeek API key nor a DeepSeek account login: the engine is up, but no model route can authenticate. */
 class NoCredentialsException : Exception("No DeepSeek API key and not signed in to a DeepSeek account")
-class EngineStartException(message: String, val log: String?, cause: Throwable) : Exception(message, cause)
+class EngineStartException(message: String, val log: String?, cause: Throwable, internal val retryInMs: Long? = null) : Exception(message, cause)
 /** Android refused to start the engine's foreground service from the background (Android 12+). */
 class EngineBackgroundStartException(cause: Throwable) : Exception("foreground service start not allowed from the background", cause)
 
@@ -72,7 +93,7 @@ data class EngineRoute(val provider: String, val model: String, val effort: Stri
 class RouteUnavailableException(message: String) : Exception(message)
 
 /**
- * Owns the `:engine` process from the app side: starts it on demand, wires the SDK and capability
+ * Owns the `:engine` process from the app side: prewarms it in the foreground, wires the SDK and capability
  * channels, and shuts it down after idling. See docs/ENGINE-CONTRACT.md.
  *
  * Credentials: an API key (passed as `DEEPSEEK_API_KEY` at process start) or a DeepSeek account
@@ -94,6 +115,9 @@ class EngineManager @Inject constructor(
     private val capabilities: Lazy<CapabilityHub>,
     private val sessions: Lazy<SessionStore>,
     private val account: Lazy<AccountRepository>,
+    private val searchSettings: io.github.jackwener.dsh.core.search.SearchRepository,
+    private val imageRouting: ImageRoutingRepository,
+    private val magpie: io.github.jackwener.dsh.core.magpie.MagpieGateway,
 ) : SdkEngine {
     override val androidExtensions get() = true
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e(TAG, "engine task crashed", e) })
@@ -104,7 +128,9 @@ class EngineManager @Inject constructor(
     private var sdk: JsonRpcPeer? = null
     private var bridge: JsonRpcPeer? = null
     private var connection: ServiceConnection? = null
-    private var idleJob: Job? = null
+    @Volatile private var idleJob: Job? = null
+    private val warmUpLock = Any()
+    private var warmUpJob: Job? = null
     var startupMillis: Long = 0; private set
 
     /** Incremented on every engine start; sessions must be resumed once per generation. */
@@ -138,51 +164,142 @@ class EngineManager @Inject constructor(
     /** Backoff + circuit breaker for unexpected engine exits (see RestartPolicy). */
     val restarts = RestartPolicy()
 
-    /** The DeepSeek route: the account only without an API key (dsh's `initializeDefaultModel` precedence). */
-    private fun deepSeekRoute(hasKey: Boolean) = if (!hasKey && account.get().signedIn) "deepseek-account" else "deepseek-official"
+    internal val nativeDeepSeekAvailable = kotlinx.coroutines.flow.flowOf(false)
 
     /** The default model's route (`initialize`; conversations send their own, [sessionRoute]). */
-    private fun wantedRoute(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean): EngineRoute =
-        SessionModels.route(SessionModels.default(st), st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(hasKey))
+    private fun wantedRoute(st: io.github.jackwener.dsh.core.data.Settings): EngineRoute =
+        SessionModels.route(SessionModels.default(st), st, engineReasoning ?: st.reasoningCatalog, "")
+
+    private fun configuredRoutes(st: io.github.jackwener.dsh.core.data.Settings) = st.providers.filter {
+        it.enabled && ((it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET && it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API) ||
+            (it.id == io.github.jackwener.dsh.core.extensions.BETA_PROVIDER && it.baseUrl == io.github.jackwener.dsh.core.extensions.BETA_API))
+    }
+
+    private fun canRun(st: io.github.jackwener.dsh.core.data.Settings, route: EngineRoute) =
+        configuredRoutes(st).any { it.id == route.provider && route.model in it.models }
+
+    private val unavailable = EngineRoute("magpie-unavailable", "dsh-no-model-configured", "")
+
+    private fun controlRoute(st: io.github.jackwener.dsh.core.data.Settings): EngineRoute =
+        wantedRoute(st).takeIf { canRun(st, it) } ?: unavailable
 
     /** The engine route of one conversation's model (#53; an available one, see SessionModels.resolve). */
     suspend fun sessionRoute(m: SessionModel): EngineRoute {
         val st = settings.current()
-        return SessionModels.route(m, st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(secrets.read() != null))
+        val route = SessionModels.route(m, st, engineReasoning ?: st.reasoningCatalog, "")
+        return route.takeIf { canRun(st, it) } ?: unavailable
     }
 
-    /** web_search needs a DeepSeek credential: the API key, or the account while on the account route. */
-    private fun webSearch(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean) = hasKey || st.choice.isDeepSeek
-
-    private fun profilePatch(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean) = io.github.jackwener.dsh.core.extensions.appendPatchRows(
-        renderProfilePatch(st.providers, webSearch(st, hasKey), io.github.jackwener.dsh.core.provider.appProductToken(io.github.jackwener.dsh.BuildConfig.VERSION_NAME),
-            // Plugins' own sessions take the default (the stored levels: the patch must not depend on what this process reported).
-            defaultModel = SessionModels.route(SessionModels.default(st), st, st.reasoningCatalog, deepSeekRoute(hasKey))),
-        io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.patchRows(st.mcpServers, File(context.filesDir, "dsh-home").path) +
-            // 自动生成对话标题 / 标题模型 (#89).
-            io.github.jackwener.dsh.core.session.SessionTitles.patchRow(st,
-                io.github.jackwener.dsh.core.session.SessionTitles.pinned(st)?.let { SessionModels.route(it, st, st.reasoningCatalog, deepSeekRoute(hasKey)) }))
+    private fun profilePatch(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): String {
+        val compaction = st.compactionModel?.let {
+            SessionCompaction.pinned(st)?.let { EngineRoute(it.provider, it.model, "") } ?: unavailable
+        }
+        val placeholder = io.github.jackwener.dsh.core.provider.ProviderConfig(unavailable.provider,
+            io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET, "Model service unavailable",
+            io.github.jackwener.dsh.core.magpie.MAGPIE_API, listOf(unavailable.model))
+        return io.github.jackwener.dsh.core.extensions.appendPatchRows(
+            renderProfilePatch(configuredRoutes(st) + placeholder, search.enabled, io.github.jackwener.dsh.core.provider.appProductToken(io.github.jackwener.dsh.BuildConfig.VERSION_NAME),
+                // Plugins' own sessions take the default (stored levels, independent of the process's catalog).
+                defaultModel = controlRoute(st),
+                compactionModel = compaction),
+            io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.patchRows(st.mcpServers, File(context.filesDir, "dsh-home").path) +
+                SearchEngineInputs.patchRows(search) +
+                // 自动生成对话标题 / 标题模型 (#89).
+                io.github.jackwener.dsh.core.session.SessionTitles.patchRow(st,
+                    st.titleModel?.let { io.github.jackwener.dsh.core.session.SessionTitles.pinned(st)
+                        ?.let { SessionModels.route(it, st, st.reasoningCatalog, "") } ?: unavailable }))
+    }
 
     /** Provider keys and secret header values, plus the extensions' environment (plugin registries, MCP header secrets): env var name → value. */
     private fun providerKeys(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
-        val enabled = st.providers.filter { it.enabled }
-        val keys = enabled.filter { it.hasKey }.mapNotNull { p -> secrets.read(p.secretName)?.let { p.keyEnv to it } }
-        val headers = enabled.flatMap { p -> p.headers.filter { it.secret }.mapNotNull { h -> secrets.read(p.headerSecretName(h.name))?.let { p.headerEnv(h.name) to it } } }
-        return (keys + headers).toMap() + io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
+        return magpie.environment() + settings.betaEnvironment() +
+            io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
     }
 
     /** What a running process has baked in at start: the patch layer and the provider keys (hashed, never stored). */
-    private fun profileFingerprint(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean): String {
+    private suspend fun profileFingerprint(st: io.github.jackwener.dsh.core.data.Settings): String {
+        val search = searchSettings.engineInputs()
+        val environment = providerKeys(st) + search.environment
+        return profileFingerprint(profilePatch(st, search.settings), environment)
+    }
+
+    private fun profileFingerprint(patch: String, keys: Map<String, String>): String {
         val md = java.security.MessageDigest.getInstance("SHA-256")
-        md.update(profilePatch(st, hasKey).toByteArray())
-        providerKeys(st).toSortedMap().forEach { (k, v) -> md.update("$k=$v\n".toByteArray()) }
+        md.update(patch.toByteArray())
+        keys.toSortedMap().forEach { (k, v) -> md.update("$k=$v\n".toByteArray()) }
         return md.digest().joinToString("") { "%02x".format(it) }
     }
     @Volatile private var activeFingerprint: String? = null
     /** Reasoning levels the running engine reported (null until it answers); [wantedRoute] prefers them to the stored copy. */
     @Volatile private var engineReasoning: Map<String, io.github.jackwener.dsh.core.provider.ModelReasoning>? = null
-    /** A third-party route that failed to initialize in this generation, and why. */
-    @Volatile private var failedRoute: Pair<EngineRoute, String>? = null
+
+    private var appliedImageRouting: Pair<ByteArray, Long>? = null
+
+    init {
+        scope.launch(Dispatchers.Main.immediate) {
+            ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    cancelIdleShutdown()
+                    warmUp()
+                }
+                override fun onStop(owner: LifecycleOwner) { scheduleIdleShutdown() }
+            })
+        }
+        scope.launch {
+            val providers = settings.settings.map { it.providers }.distinctUntilChanged()
+            combine(imageRouting.settings, imageRouting.gatewayRevision, providers, magpie.imageChanges) { _, _, _, _ -> Unit }.collect {
+                mutex.withLock {
+                    val config = imageRouting.settings.value
+                    val peer = sdk?.takeIf { _state.value == EngineState.Ready }
+                    if (peer != null) {
+                        syncImageRouting { peer.request("android/image/configure", it) }
+                        if (config.gatewayEnabled) cancelIdleShutdown() else scheduleIdleShutdown()
+                    } else if (config.gatewayEnabled && !restarts.open && mayStartAutomatically() &&
+                        withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
+                        try {
+                            val st = settings.current()
+                            startLocked(st)
+                        } catch (cancel: kotlinx.coroutines.CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            imageRouting.reportGateway(true, ImageGatewayStatus.Unavailable)
+                        }
+                    } else if (!config.gatewayEnabled) {
+                        imageRouting.reportGateway(false, ImageGatewayStatus.Off)
+                    } else {
+                        imageRouting.reportGateway(true, ImageGatewayStatus.Unavailable)
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun syncImageRouting(send: suspend (JsonObject) -> JsonElement) {
+        val config = imageRouting.settings.value
+        val revision = imageRouting.gatewayRevision.value
+        try {
+            val imageSettings = magpie.imageRouting(config)
+            val payload = imageRoutingPayload(imageSettings, listOf(magpie.imageProvider()), { null }, { null },
+                if (config.gatewayEnabled) imageRouting.gatewayKey() else null)
+            val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray())
+            if (appliedImageRouting?.let { (previous, previousRevision) -> previous.contentEquals(digest) && previousRevision == revision } == true) return
+            val reply = withTimeoutOrNull(5_000) { send(payload) } as? JsonObject
+            val listening = (reply?.get("gatewayListening") as? JsonPrimitive)?.booleanOrNull
+            val status = when {
+                listening == true && config.gatewayEnabled -> ImageGatewayStatus.Listening
+                listening == false && !config.gatewayEnabled -> ImageGatewayStatus.Off
+                else -> ImageGatewayStatus.Unavailable
+            }
+            appliedImageRouting = if (status == ImageGatewayStatus.Unavailable) null else digest to revision
+            imageRouting.reportGateway(config.gatewayEnabled, status)
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            appliedImageRouting = null
+            imageRouting.reportGateway(config.gatewayEnabled, ImageGatewayStatus.Unavailable)
+            Log.w(TAG, "image routing configuration could not be sent")
+        }
+    }
 
     /**
      * Returns a ready SDK peer for prompts, starting the engine if needed. The route is
@@ -203,12 +320,18 @@ class EngineManager @Inject constructor(
      * the credential / failed-route checks apply to that route, not to the default.
      */
     suspend fun sdk(route: EngineRoute?): JsonRpcPeer = mutex.withLock {
+        settings.ensureModelService()
         val st = settings.current()
-        val hasKey = secrets.read() != null
+        val requested = route ?: wantedRoute(st)
+        if (!canRun(st, requested)) throw RouteUnavailableException(context.getString(io.github.jackwener.dsh.R.string.function_model_unavailable))
         val peer = sdk?.takeIf { _state.value == EngineState.Ready }?.let { peer ->
-            val want = wantedRoute(st, hasKey)
+            val want = controlRoute(st)
             when {
-                sessions.get().hasEngineRuns() -> peer
+                sessions.get().hasEngineRuns() -> {
+                    if (profileFingerprint(st) != activeFingerprint)
+                        throw RouteUnavailableException(context.getString(io.github.jackwener.dsh.R.string.provider_unified_pending))
+                    peer
+                }
                 // The device time zone changed since start: a new process picks it up (when idle, like a route change).
                 TimeZone.getDefault().id != startedTz -> { Log.i(TAG, "time zone changed: restarting engine"); shutdownLocked(); null }
                 // The app language changed (设置 → 语言, or the system's per-app language): same, when idle.
@@ -218,38 +341,63 @@ class EngineManager @Inject constructor(
                 // 兼容模式 / 引擎启动参数 changed (#66): Node reads its options at start.
                 st.engineExtraNodeOptions != startedNodeOptions -> { Log.i(TAG, "node options changed: restarting engine"); shutdownLocked(); null }
                 // Providers / keys / web search changed: only a new process reads them.
-                profileFingerprint(st, hasKey) != activeFingerprint -> { Log.i(TAG, "model providers changed: restarting engine"); shutdownLocked(); null }
+                profileFingerprint(st) != activeFingerprint -> { Log.i(TAG, "model providers changed: restarting engine"); shutdownLocked(); null }
                 want == activeRoute -> peer
-                // This process already failed that route with the same configuration: report it (below) without churning.
-                want == failedRoute?.first -> peer
                 !sessionsOpened -> runCatching { initialize(peer, want); peer }.getOrElse {
                     Log.w(TAG, "re-initialize failed; restarting", it); shutdownLocked(); null
                 }
                 else -> { Log.i(TAG, "route changed: restarting engine"); shutdownLocked(); null }
             }
-        } ?: startLocked(st, hasKey)
-        val want = wantedRoute(st, hasKey)
-        val deepSeek = route?.isDeepSeek ?: st.choice.isDeepSeek
-        // The default route failed `initialize` (the engine runs on DeepSeek): prompts that need it say why.
-        val unavailable = if (route == null) want != activeRoute && !deepSeek else route == failedRoute?.first
-        if (unavailable && !sessions.get().hasEngineRuns()) {
-            val target = route ?: want
-            throw RouteUnavailableException("${st.providers.firstOrNull { it.id == target.provider }?.name ?: target.provider} / ${target.model}: ${failedRoute?.second ?: "unavailable"}")
-        }
-        if (deepSeek && !hasKey && !account.get().signedIn) throw NoCredentialsException()
+        } ?: startLocked(st)
+        syncImageRouting { peer.request("android/image/configure", it) }
         peer
     }
 
     /** A ready peer for control traffic (account login, profile); never restarts a running engine. */
     suspend fun control(): JsonRpcPeer = mutex.withLock {
-        sdk?.takeIf { _state.value == EngineState.Ready } ?: startLocked(settings.current(), secrets.read() != null)
+        val st = settings.current()
+        sdk?.takeIf { _state.value == EngineState.Ready } ?: startLocked(st)
+    }
+
+    /** App scope: opening a quick panel, importing dependencies, or recreating an activity can't strand boot. */
+    fun warmUp(delayBeforeMs: Long = 0): Unit = synchronized(warmUpLock) {
+        if (warmUpJob?.isCompleted == false) return@synchronized
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            if (delayBeforeMs > 0) delay(delayBeforeMs)
+            for (attempt in 0 until RestartPolicy.MAX_FAILURES) {
+                if (!withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground } || restarts.open) return@launch
+                if (!withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) return@launch
+                val retry = mutex.withLock {
+                    if (!EngineKeepAlive.mayWarmUp(_state.value, restarts.open,
+                            withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground })) return@withLock null
+                    val st = settings.current()
+                    Log.i(TAG, "foreground warm-up: starting the engine (attempt ${attempt + 1})")
+                    try {
+                        startLocked(st)
+                        scheduleIdleShutdown()
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: EngineBackgroundStartException) {
+                        // ProcessLifecycleOwner's foreground window can briefly outlast Activity visibility.
+                        RestartPolicy.BASE_DELAY_MS
+                    } catch (e: EngineStartException) {
+                        Log.w(TAG, "foreground warm-up failed", e)
+                        e.retryInMs
+                    }
+                } ?: return@launch
+                delay(retry)
+            }
+        }
+        warmUpJob = job
+        job.start()
     }
 
     /** SessionStore is about to open (create/resume) an SDK session in the current generation. */
     override fun markSessionOpened() { sessionsOpened = true }
 
     private suspend fun initialize(peer: JsonRpcPeer, route: EngineRoute) {
-        withTimeout(90_000) {
+        withTimeout(INITIALIZE_MS) {
             peer.request("initialize", buildJsonObject {
                 put("cwd", File(context.filesDir, "home").path)
                 put("provider", route.provider)
@@ -264,30 +412,39 @@ class EngineManager @Inject constructor(
     }
 
     /**
-     * Ask the engine for every third-party model's reasoning levels (`android/models/reasoning`,
-     * plugin-guard; #46) and store them: the composer lists them, and [wantedRoute] sends a saved
+     * Ask the ready engine for third-party model reasoning levels, then update settings. [wantedRoute] sends a saved
      * level only while the model offers it. Unanswered (timeout, error) keeps the stored catalog.
      */
     private suspend fun refreshReasoning(peer: JsonRpcPeer, st: io.github.jackwener.dsh.core.data.Settings) {
         val routes = st.providers.filter { it.enabled && it.models.isNotEmpty() && it.baseUrl.isNotBlank() }.flatMap { p -> p.models.map { p to it } }
         if (routes.isEmpty()) return
         val result = runCatching {
-            withTimeout(30_000) {
+            withTimeout(10_000) {
                 peer.request("android/models/reasoning", buildJsonObject {
                     putJsonArray("models") { routes.forEach { (p, m) -> addJsonObject { put("provider", p.id); put("model", m) } } }
                 })
             }
         }.onFailure { Log.w(TAG, "android/models/reasoning unavailable", it) }.getOrNull() ?: return
         val catalog = ReasoningLevels.parse(result) { provider, model -> st.providers.firstOrNull { it.id == provider }?.limits?.get(model)?.reasoning }
-        engineReasoning = catalog
-        runCatching { settings.setReasoningCatalog(catalog) }.onFailure { Log.w(TAG, "could not store reasoning levels", it) }
+        mutex.withLock {
+            if (sdk !== peer || _state.value != EngineState.Ready) return@withLock
+            val current = settings.current()
+            if (st.providers != current.providers) return@withLock
+            engineReasoning = catalog
+            if (current.reasoningCatalog != catalog) runCatching { settings.setReasoningCatalog(catalog) }
+                .onFailure { Log.w(TAG, "could not store reasoning levels", it) }
+        }
     }
 
-    private suspend fun startLocked(st: io.github.jackwener.dsh.core.data.Settings, hasKey: Boolean): JsonRpcPeer {
-        _state.value = EngineState.Starting
+    private suspend fun startLocked(st: io.github.jackwener.dsh.core.data.Settings): JsonRpcPeer {
         val t0 = System.currentTimeMillis()
-        val gen = generation + 1
+        // Reserve the generation even if install, binding, or initialization fails.
+        val gen = maxOf(generation, retiredGeneration) + 1
+        generation = gen
+        _state.value = EngineState.Starting
         try {
+            settings.ensureModelService()
+            val current = settings.current()
             var service = bind(gen, st.engineKeepAlive)
             if (runCatching { service.isRunning() }.getOrDefault(false)) {
                 // A previous :main died while :engine survived; Node runs once per process, so replace it.
@@ -300,9 +457,14 @@ class EngineManager @Inject constructor(
                 service = bind(gen, st.engineKeepAlive)
             }
             val tBound = System.currentTimeMillis()
-            val fingerprint = profileFingerprint(st, hasKey)
-            withContext(Dispatchers.IO) { writeProfilePatch(profilePatch(st, hasKey)) }
-            val handles = withContext(Dispatchers.IO) { service.start(environment(secrets.read(), providerKeys(st), st.engineExtraNodeOptions)) }
+            val search = searchSettings.engineInputs()
+            val keys = providerKeys(current) + search.environment
+            val patch = profilePatch(current, search.settings)
+            val fingerprint = profileFingerprint(patch, keys)
+            val handles = withContext(Dispatchers.IO) {
+                writeProfilePatch(patch)
+                service.start(environment(keys, st.engineExtraNodeOptions))
+            }
             val sdkIn = ParcelFileDescriptor.AutoCloseOutputStream(handles.pfd("sdk_in"))
             val sdkOut = ParcelFileDescriptor.AutoCloseInputStream(handles.pfd("sdk_out"))
             val bridgeFd = handles.pfd("bridge")
@@ -317,50 +479,50 @@ class EngineManager @Inject constructor(
                 onRequest = { m, p -> capabilities.get().onBridgeRequest(m, p) },
                 onNotification = { m, p -> if (m == "budget/exceeded") sessions.get().onBudgetExceeded(p) else capabilities.get().onBridgeNotification(m, p) },
                 onClosed = {})
+            sdk = peer; bridge = bridgePeer
+            capabilities.get().attach(bridgePeer)
             peer.start(); bridgePeer.start()
             sessionsOpened = false
-            // The account decides the route when there is no key; read it before `initialize`.
-            runCatching { withTimeout(90_000) { peer.request("account/state") } }
-                .onSuccess { account.get().onEngineView(it) }
-                .onFailure { Log.w(TAG, "account/state unavailable", it) }
-            // Before `initialize`: the route's reasoning level must be one this engine accepts.
+            // Use the stored account state and model metadata to initialize. Refresh both after startup.
             engineReasoning = null
-            refreshReasoning(peer, st)
             val tBooted = System.currentTimeMillis()
-            val want = wantedRoute(st, hasKey)
-            failedRoute = null
-            try {
-                initialize(peer, want)
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException || st.choice.isDeepSeek) throw e
-                // A broken third-party route must not take the engine (account login, DeepSeek) down.
-                Log.w(TAG, "third-party route ${want.provider}/${want.model} failed; falling back to DeepSeek", e)
-                failedRoute = want to (e.message ?: e.javaClass.simpleName)
-                initialize(peer, EngineRoute(deepSeekRoute(hasKey), io.github.jackwener.dsh.core.provider.DEFAULT_DEEPSEEK_MODEL, st.effort.id))
-            }
+            initialize(peer, controlRoute(current))
             activeFingerprint = fingerprint
-            sdk = peer; bridge = bridgePeer
-            generation = gen
-            capabilities.get().attach(bridgePeer)
             bridgePeer.notify("budget/update", buildJsonObject {
                 if (st.sessionTokenLimit > 0) put("sessionTokenLimit", st.sessionTokenLimit)
                 if (st.dailyTokenLimit > 0) put("dailyTokenLimit", st.dailyTokenLimit)
             })
             startupMillis = System.currentTimeMillis() - t0
-            _state.value = EngineState.Ready
-            // bind = :engine process + service up (Android); boot = Node + dsh until account/state answers.
-            Log.i(TAG, "engine gen $gen ready in ${startupMillis}ms (bind ${tBound - t0}, boot ${tBooted - tBound}, initialize ${System.currentTimeMillis() - tBooted})")
+            synchronized(this) {
+                check(death?.isCompleted != true && !peer.closed.isCompleted && !bridgePeer.closed.isCompleted) {
+                    "engine disconnected during startup"
+                }
+                _state.value = EngineState.Ready
+            }
+            Log.i(TAG, "engine gen $gen ready in ${startupMillis}ms (bind ${tBound - t0}, process launch ${tBooted - tBound}, initialize ${System.currentTimeMillis() - tBooted})")
+            scope.launch {
+                val view = runCatching { withTimeout(5_000) { peer.request("account/state") } }
+                    .onFailure { Log.w(TAG, "account/state unavailable", it) }.getOrNull()
+                if (view != null) mutex.withLock {
+                    if (sdk === peer && _state.value == EngineState.Ready) account.get().onEngineView(view)
+                }
+            }
+            scope.launch { refreshReasoning(peer, current) }
+            scope.launch { mutex.withLock { if (sdk === peer) syncImageRouting { peer.request("android/image/configure", it) } } }
             scope.launch { delay(RestartPolicy.STABLE_MS); if (generation == gen && sdk === peer) restarts.recordHealthy() }
             return peer
         } catch (e: Exception) {
             Log.e(TAG, "engine start failed", e)
             if (e is EngineBackgroundStartException) { teardown(gen); throw e }
-            restarts.recordFailure()
-            val detail = engineLogTail()
-            teardown(gen)
-            killEngineProcess()
+            // Cancelled callers leave no half-started peer and do not open the crash breaker.
+            if (e is CancellationException && e !is TimeoutCancellationException) {
+                withContext(NonCancellable) { teardown(gen); killEngineProcess() }
+                throw e
+            }
+            val retryInMs = restarts.recordFailure()
+            val detail = withContext(NonCancellable) { engineLogTail().also { teardown(gen); killEngineProcess() } }
             _state.value = EngineState.Failed(listOfNotNull(e.message ?: e.javaClass.simpleName, detail).joinToString("\n"))
-            throw EngineStartException(e.message ?: e.javaClass.simpleName, detail, e)
+            throw EngineStartException(e.message ?: e.javaClass.simpleName, detail, e, retryInMs)
         }
     }
 
@@ -368,13 +530,19 @@ class EngineManager @Inject constructor(
         EngineDiagnostics.logTail(context, 600)
     }.getOrNull()
 
-    /** Called when there is no running work; stops the engine after [IDLE_MS] (never with 引擎常驻). */
+    /** Give an idle engine [IDLE_MS] in the background; ProcessLifecycleOwner restarts the timer on exit. */
     override fun scheduleIdleShutdown() {
-        idleJob?.cancel()
+        cancelIdleShutdown()
+        if (AppVisibility.isForeground) return
         idleJob = scope.launch {
             delay(IDLE_MS)
-            if (!EngineKeepAlive.mayStopWhenIdle(settings.current().engineKeepAlive, sessions.get().hasRunning(null), account.get().busy)) return@launch
-            stop()
+            mutex.withLock {
+                if (_state.value != EngineState.Ready || imageRouting.settings.value.gatewayEnabled) return@withLock
+                if (!EngineKeepAlive.mayStopWhenIdle(settings.current().engineKeepAlive, sessions.get().hasRunning(null),
+                        account.get().busy, AppVisibility.isForeground)) return@withLock
+                Log.i(TAG, "background idle: stopping the engine")
+                shutdownLocked()
+            }
         }
     }
 
@@ -388,7 +556,8 @@ class EngineManager @Inject constructor(
         scope.launch {
             val s = _state.value
             if (s != EngineState.Stopped && s !is EngineState.Failed) return@launch
-            if (!settings.current().engineKeepAlive || restarts.open) {
+            if (!mayStartAutomatically() || (!settings.current().engineKeepAlive && !imageRouting.settings.value.gatewayEnabled) || restarts.open ||
+                !withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
                 // Under the lock: a start in progress must not lose its service.
                 if (restored) mutex.withLock { if (_state.value == EngineState.Stopped && connection == null) context.stopService(Intent(context, EngineService::class.java)) }
                 return@launch
@@ -396,6 +565,10 @@ class EngineManager @Inject constructor(
             Log.i(TAG, "keep-alive: starting the engine")
             runCatching { control() }.onFailure { Log.w(TAG, "keep-alive start failed", it) }
         }
+    }
+
+    private suspend fun mayStartAutomatically() = withContext(Dispatchers.Main.immediate) {
+        AppVisibility.isForeground || io.github.jackwener.dsh.core.platform.AutoStart.allowed(context)
     }
 
     /** The 引擎常驻 switch: on starts the engine now; off lets it stop after the usual idle time. */
@@ -407,7 +580,28 @@ class EngineManager @Inject constructor(
     override fun cancelIdleShutdown() { idleJob?.cancel() }
 
     /** Hard stop: the SDK has no cancel method, so stopping a turn means stopping the process. */
-    override suspend fun stop() { mutex.withLock { shutdownLocked() }; keepAlive() }
+    override suspend fun stop() { mutex.withLock { shutdownLocked() }; keepAlive(); warmUp() }
+
+    /** Doctor's explicit restart can try once even after automatic recovery hit the crash limit. */
+    fun restartInForeground() {
+        if (!restarts.open) { warmUp(); return }
+        scope.launch {
+            if (!withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) return@launch
+            mutex.withLock {
+                if (!EngineKeepAlive.mayWarmUp(_state.value, breakerOpen = false,
+                        foreground = withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground })) return@withLock
+                try {
+                    val st = settings.current()
+                    startLocked(st)
+                    scheduleIdleShutdown()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "explicit engine restart failed", e)
+                }
+            }
+        }
+    }
 
     /** Asks Node to exit and waits for the `:engine` process to die so the next start gets a fresh one. */
     private suspend fun shutdownLocked() {
@@ -441,7 +635,7 @@ class EngineManager @Inject constructor(
         val retryInMs: Long?
         synchronized(this) {
             peer = sdk ?: return
-            if (gen != generation || gen == expectedExit) return
+            if (gen != generation || gen == expectedExit || _state.value != EngineState.Ready) return
             Log.w(TAG, "engine gen $gen channel closed")
             teardown(gen)
             retryInMs = restarts.recordFailure()
@@ -451,8 +645,8 @@ class EngineManager @Inject constructor(
             // (events the process wrote before it died) reach SessionStore before the loss does.
             withTimeoutOrNull(2_000) { peer.closed.await() }
             sessions.get().onEngineLost(gen, retryInMs)
-            // 引擎常驻: come back after the same backoff even when no conversation was running.
-            if (retryInMs != null) scope.launch { delay(retryInMs); keepAlive() }
+            // Foreground prewarming also recovers an idle engine when persistent service is disabled.
+            if (retryInMs != null) scope.launch { delay(retryInMs); warmUp(); keepAlive() }
             delay(2_000) // let the system record the exit reason
             noteNativeCrashes(EngineDiagnostics.collectExitInfo(context))
         }
@@ -485,6 +679,9 @@ class EngineManager @Inject constructor(
         val cause = EngineCallCancelled("engine generation $retire ended")
         sdk?.cancelRequests(cause); bridge?.cancelRequests(cause)
         sdk = null; bridge = null
+        appliedImageRouting = null
+        imageRouting.reportGateway(true, ImageGatewayStatus.Unavailable)
+        imageRouting.reportGateway(false, ImageGatewayStatus.Off)
         activeRoute = null
         account.get().onEngineStopped()
         capabilities.get().detach()
@@ -499,10 +696,19 @@ class EngineManager @Inject constructor(
         val died = CompletableDeferred<Unit>().also { death = it }
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder) {
-                binder.linkToDeath({ died.complete(Unit); onEngineGone(gen) }, 0)
-                deferred.complete(IEngineService.Stub.asInterface(binder))
+                runCatching { binder.linkToDeath({ died.complete(Unit); onEngineGone(gen) }, 0) }
+                    .onSuccess { deferred.complete(IEngineService.Stub.asInterface(binder)) }
+                    .onFailure { died.complete(Unit); deferred.completeExceptionally(it) }
             }
             override fun onServiceDisconnected(name: ComponentName?) { died.complete(Unit); onEngineGone(gen) }
+            override fun onBindingDied(name: ComponentName?) {
+                died.complete(Unit)
+                deferred.completeExceptionally(IllegalStateException("engine binding died"))
+                onEngineGone(gen)
+            }
+            override fun onNullBinding(name: ComponentName?) {
+                deferred.completeExceptionally(IllegalStateException("engine service has no binder"))
+            }
         }
         val intent = Intent(context, EngineService::class.java)
         try {
@@ -540,7 +746,7 @@ class EngineManager @Inject constructor(
         check(tmp.renameTo(f)) { "could not write ${f.path}" }
     }
 
-    private fun environment(apiKey: String?, providerKeys: Map<String, String>, extraNodeOptions: String) = Bundle().apply {
+    private fun environment(providerKeys: Map<String, String>, extraNodeOptions: String) = Bundle().apply {
         startedNodeOptions = extraNodeOptions
         startedTz = TimeZone.getDefault().id
         startedLocale = Locale.getDefault().toLanguageTag()
@@ -549,12 +755,8 @@ class EngineManager @Inject constructor(
         putString("DSH_HOME", File(files, "dsh-home").path)
         putString("HOME", File(files, "home").path)
         putString("TMPDIR", File(context.cacheDir, "tmp").path)
-        putString("SHELL", "/system/bin/sh")
-        putString("PATH", "${File(files, "bin").path}:/system/bin:/system/xbin")
-        putString("DSH_NATIVE_DIR", context.applicationInfo.nativeLibraryDir)
-        // The node launcher for engine children: bundled pnpm, npm stdio MCP servers (PLUGINS-CONTRACT §1).
-        putString("DSH_NODE_BIN", File(context.applicationInfo.nativeLibraryDir, "libdshnode.so").path)
-        apiKey?.let { putString("DEEPSEEK_API_KEY", it) }
+        // LinuxEngineLauncher supplies Debian's node, shell, PATH and capability socket.
+        putString("DSH_MAGPIE_ONLY", "1")
         providerKeys.forEach { (env, key) -> putString(env, key) }
         putString("DSH_ANDROID_PACKAGE", context.packageName)
         putString("DSH_ANDROID_LOCALE", startedLocale)
@@ -576,6 +778,7 @@ class EngineManager @Inject constructor(
     private companion object {
         const val TAG = "EngineManager"
         const val IDLE_MS = 5 * 60_000L
+        const val INITIALIZE_MS = 45_000L
         /** Native crashes within RestartPolicy.WINDOW_MS that turn 兼容模式 on (#66: they come in bursts of 2–3 at a start). */
         const val JIT_CRASHES = 2
     }

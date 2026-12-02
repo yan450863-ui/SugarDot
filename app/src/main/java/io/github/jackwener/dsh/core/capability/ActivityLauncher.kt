@@ -41,8 +41,8 @@ class ActivityLauncher @Inject constructor(
     private suspend fun start(intent: Intent, displayId: Int? = null, expect: String? = null): String {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (displayId == null && (mayStartFromBackground() || !shizuku.available())) {
-            if (!mayStartFromBackground()) throw LaunchBlocked("Android does not let DSH open other apps while it is in the background " +
-                "(no overlay permission, accessibility service or shell access). Ask the user to open it, or to enable DSH's accessibility service.")
+            if (!mayStartFromBackground()) throw LaunchBlocked("Android does not let SugarDot open other apps while it is in the background " +
+                "(no overlay permission, accessibility service or shell access). Ask the user to open it, or to enable SugarDot's accessibility service.")
             try { context.startActivity(intent) }
             catch (e: ActivityNotFoundException) { throw InvalidArgsException("No app can handle this: ${e.message}") }
             catch (e: SecurityException) { if (!shizuku.available()) throw e; return viaShell(intent, null, expect) }
@@ -105,7 +105,7 @@ class ActivityLauncher @Inject constructor(
                 "The user took the app over from the agent screen and is using it on their own screen. Do not operate it; wait for their message or ask them.")
             if (expect != null && agent.inUseOnMain(expect)) return ToolResult.error("app_in_use",
                 "The user is using $name ($expect) on their screen right now, so it was not opened on the agent screen (that would take it away from them). " +
-                    "Wait and try again later, ask the user, or pass screen: \"main\" to work on their screen.")
+                    "Explain what happened and ask the user to switch away, or get their agreement before taking control on screen: \"main\".")
             launchResult("$verb${name?.let { " $it" } ?: ""} on the agent screen (the user's screen is not affected): ", intent, t.displayId, expect)
                 .also { if (it.ok && mute) agent.mute(call.sessionId, expect) }
         } else launchResult("$verb${name?.let { " $it" } ?: ""} on the user's screen: ", intent, expect = expect)

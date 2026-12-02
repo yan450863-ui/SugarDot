@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="routing_title">Routing</string>
+    <string name="routing_summary">Image generation, balances, and local API</string>
+    <string name="routing_image">Image generation</string>
+    <string name="routing_balance">Balances and quotas</string>
+    <string name="routing_provider">Provider</string>
+    <string name="routing_no_providers">No providers yet</string>
+    <string name="routing_default">Default image model</string>
+    <string name="routing_default_none">No default model</string>
+    <string name="routing_default_unavailable">Default model unavailable: %1$s</string>
+    <string name="routing_image_url">Image Base URL (blank uses provider URL)</string>
+    <string name="routing_image_ids">Image model IDs (one per line)</string>
+    <string name="routing_image_ids_hint">Enter the upstream model ID</string>
+    <string name="routing_image_candidates">Existing models</string>
+    <string name="routing_select_model">Select model</string>
+    <string name="routing_provider_disabled">This provider is currently disabled.</string>
+    <string name="routing_provider_key_missing">Select an enabled key for this provider in Model services.</string>
+    <string name="routing_invalid_url">Enter a valid HTTPS or local network address.</string>
+    <string name="routing_invalid_models">Enter up to 32 model IDs. Each ID must be 256 characters or fewer and have no spaces.</string>
+    <string name="routing_image_origin_title">Change image endpoint</string>
+    <string name="routing_image_origin_note">Image requests will go to %1$s with the selected provider key and request headers. Confirm that you trust this endpoint.</string>
+    <string name="routing_save_failed">Could not save. Check the address and model configuration, then retry.</string>
+    <string name="routing_gateway">Local image API</string>
+    <string name="routing_gateway_enable">Enable local API</string>
+    <string name="routing_gateway_local">This device only, with a separate API key.</string>
+    <string name="routing_gateway_starting">Starting</string>
+    <string name="routing_gateway_running">Listening</string>
+    <string name="routing_gateway_stopping">Stopping</string>
+    <string name="routing_gateway_unavailable">API status could not be confirmed</string>
+    <string name="routing_gateway_address">OpenAI Images Base URL</string>
+    <string name="routing_gateway_key">Local API key</string>
+    <string name="routing_gateway_rotate">Replace key</string>
+    <string name="routing_gateway_rotate_note">Update the key in your clients after replacing it.</string>
+</resources>

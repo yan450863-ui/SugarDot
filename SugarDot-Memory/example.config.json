@@ -1,0 +1,7 @@
+{
+  "profile": {"context_limit": 128000},
+  "archive": {"high_percent": 90, "low_percent": 40, "schedule": "realtime"},
+  "chat": {"mode": "mock"},
+  "memory": {"mode": "disabled"},
+  "embedding": {"mode": "disabled"}
+}

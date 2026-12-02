@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_export_copy">Экспорт на телефон</string>
+    <string name="agent_export_folder">Папка экспорта на телефоне</string>
+    <string name="agent_export_folder_hint">Выберите папку во внутренней памяти, например папку для файлов Sugar внутри Documents. Также можно выбрать Agent.</string>
+    <string name="agent_export_current_folder">Текущая папка экспорта: %1$s</string>
+    <string name="agent_export_picker">Выбрать папку</string>
+    <string name="agent_export_create">Выбрать место для создания Agent</string>
+    <string name="agent_export_not_authorized">Нет доступа</string>
+    <string name="agent_export_revoke">Отозвать доступ к папке экспорта</string>
+    <string name="app_authorization">Разрешения приложения</string>
+    <string name="app_authorization_storage">Доступ к файлам</string>
+    <string name="app_authorization_permissions">Настройки разрешений</string>
+    <string name="app_authorization_scope">Папка экспорта доступна всем локальным чатам. Правила подтверждения не расширяют разрешения Android.</string>
+    <string name="app_authorization_model">Разрешения модели</string>
+    <string name="agent_export_picker_unavailable">Не удалось открыть системное окно выбора папки</string>
+    <string name="agent_export_authorized">Папка экспорта: %1$s</string>
+    <string name="agent_export_saved">Сохранено во внутренней памяти: %1$s</string>
+    <string name="agent_export_failed">Не удалось экспортировать на телефон</string>
+</resources>

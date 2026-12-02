@@ -1,0 +1,11 @@
+<resources>
+    <string name="chat_folders_title">Chat folders</string>
+    <string name="chat_folders_internal">Default internal folder</string>
+    <string name="chat_folders_external">Default external folder</string>
+    <string name="chat_folders_external_path">Export to %1$s</string>
+    <string name="settings_group_chat">Chat</string>
+    <string name="settings_group_tools">Tools and feedback</string>
+    <string name="settings_group_appearance">Appearance</string>
+    <string name="settings_group_advanced">Advanced</string>
+    <string name="chat_folders_unavailable">Cannot create the folders. Check storage space and files with the same name.</string>
+</resources>

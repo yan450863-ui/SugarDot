@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -13,32 +14,95 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.RequiresApi
+import dagger.hilt.android.AndroidEntryPoint
+import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.Frame
 import io.github.jackwener.dsh.core.capability.UiElement
 import io.github.jackwener.dsh.core.capability.WheelItem
 import io.github.jackwener.dsh.core.capability.WheelPlan
+import io.github.jackwener.dsh.core.data.SettingsRepository
+import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.core.trigger.TriggerEvents
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 import kotlin.coroutines.resume
+import javax.inject.Inject
 
 /**
  * Screen reading and input. Also reports foreground-app changes for "app opened" automations
  * and for the quick panel's "current page" context.
  */
+@AndroidEntryPoint
 class DshAccessibilityService : AccessibilityService() {
+    @Inject lateinit var controlStore: SessionStore
+    @Inject lateinit var controlHub: CapabilityHub
+    @Inject lateinit var controlSettings: SettingsRepository
+    private var controlOverlay: ScreenControlOverlay? = null
+    internal val showsControlOverlay: Boolean get() = controlOverlay != null
+
+    internal suspend fun <T> withoutControlOverlay(block: suspend () -> T): T {
+        val overlay = controlOverlay ?: return block()
+        return overlay.withoutOverlay(block)
+    }
 
     /** One shared thread for screenshot callbacks (a new executor per capture leaked a thread each time). */
     private val shotExecutor = Executors.newSingleThreadExecutor()
+    private val quickWindowExecutor = Executors.newSingleThreadExecutor()
+    private val quickScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var quickSourceUpdate: Job? = null
 
-    override fun onServiceConnected() { instance = this }
-    override fun onUnbind(intent: android.content.Intent?): Boolean { instance = null; return super.onUnbind(intent) }
-    override fun onDestroy() { if (instance === this) instance = null; shotExecutor.shutdown(); super.onDestroy() }
+    internal data class QuickSource(val windowId: Int, val packageName: String)
+    private data class TimedQuickSource(val source: QuickSource?, val observedAt: Long)
+    private var foregroundQuickSource: TimedQuickSource? = null
+    private var explicitQuickSource: Pair<String, TimedQuickSource>? = null
+
+    override fun onServiceConnected() {
+        instance = this
+        controlOverlay?.close()
+        controlOverlay = ScreenControlOverlay(this, quickScope, controlStore, controlHub, controlSettings)
+        FloatingBallService.onControlOverlayChanged()
+        if (Build.VERSION.SDK_INT >= 30) updateQuickSource()
+    }
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        instance = null
+        closeControlOverlay()
+        quickSourceUpdate?.cancel()
+        foregroundQuickSource = null
+        explicitQuickSource = null
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        closeControlOverlay()
+        quickScope.cancel()
+        quickWindowExecutor.shutdown()
+        shotExecutor.shutdown()
+        super.onDestroy()
+    }
+
+    private fun closeControlOverlay() {
+        val overlay = controlOverlay ?: return
+        controlOverlay = null
+        overlay.close()
+        FloatingBallService.onControlOverlayChanged()
+    }
     override fun onInterrupt() {}
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (Build.VERSION.SDK_INT >= 30 && (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) updateQuickSource()
         // A click on the user's own screen: what opens there next is the user's doing (AgentScreen.pullBack).
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             val pkg = event.packageName?.toString()
@@ -56,6 +120,83 @@ class DshAccessibilityService : AccessibilityService() {
         _foreground.value = pkg
         TriggerEvents.appOpened(pkg)
     }
+
+    @RequiresApi(30)
+    private suspend fun quickSourceAtFocus(): QuickSource? = readQuickWindows { windows ->
+        quickForegroundWindow(windows)?.let(::quickSourceOf)
+    }
+
+    internal fun quickForegroundWindow(windows: List<AccessibilityWindowInfo>): AccessibilityWindowInfo? =
+        windows.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
+            ?: windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive }.maxByOrNull { it.layer }
+
+    @RequiresApi(30)
+    private fun updateQuickSource() {
+        quickSourceUpdate?.cancel()
+        val observedAt = SystemClock.elapsedRealtime()
+        quickSourceUpdate = quickScope.launch {
+            val source = quickSourceAtFocus()
+            // QuickActivity's focus is expected; keep the previous external identity during launch.
+            if (source?.packageName != packageName) foregroundQuickSource = TimedQuickSource(source, observedAt)
+        }
+    }
+
+    /** Only the launch carrying this one-shot token may use the floating ball's source. */
+    internal suspend fun markQuickPanelLaunch(): String {
+        val token = UUID.randomUUID().toString()
+        val observedAt = SystemClock.elapsedRealtime()
+        val source = if (Build.VERSION.SDK_INT >= 30) readQuickWindows { windows ->
+            val app = quickForegroundWindow(windows) ?: return@readQuickWindows null
+            val remembered = foregroundQuickSource
+            quickSourceOf(app) ?: remembered?.source?.takeIf {
+                it.windowId == app.id && observedAt - remembered.observedAt in 0..500
+            }
+        } else null
+        explicitQuickSource = token to TimedQuickSource(source?.takeUnless { it.packageName == packageName }, observedAt)
+        return token
+    }
+
+    internal fun consumeQuickPanelSource(token: String?): QuickSource? {
+        val now = SystemClock.elapsedRealtime()
+        if (token != null) {
+            val explicit = explicitQuickSource?.takeIf { it.first == token }?.second ?: return null
+            explicitQuickSource = null
+            return explicit.source.takeIf { now - explicit.observedAt <= 2_000 }
+        }
+        val recent = foregroundQuickSource ?: return null
+        return recent.source.takeIf { now - recent.observedAt <= 2_000 }
+    }
+
+    @RequiresApi(30)
+    internal suspend fun isQuickSourceFocused(source: QuickSource): Boolean = quickSourceAtFocus() == source
+
+    internal fun quickSourceOf(window: AccessibilityWindowInfo): QuickSource? {
+        if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) return null
+        val root = if (Build.VERSION.SDK_INT >= 33) window.getRoot(0) else window.root
+        val pkg = root?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return null
+        return QuickSource(window.id, pkg)
+    }
+
+    /** Root lookups can block in Android IPC. Keep them off the UI thread and stop awaiting promptly. */
+    @RequiresApi(30)
+    internal suspend fun <T> readQuickWindows(read: (List<AccessibilityWindowInfo>) -> T): T? =
+        withTimeoutOrNull(250L) {
+            suspendCancellableCoroutine { continuation ->
+                try {
+                    val task = quickWindowExecutor.submit {
+                        if (continuation.isActive) {
+                            val result = runCatching {
+                                read(windowsOnAllDisplays.get(Display.DEFAULT_DISPLAY).orEmpty())
+                            }.getOrNull()
+                            continuation.resume(result)
+                        }
+                    }
+                    continuation.invokeOnCancellation { task.cancel(false) }
+                } catch (_: RejectedExecutionException) {
+                    continuation.resume(null)
+                }
+            }
+        }
 
     /** The event's display is API 33+; before that, a click counts as the user's when its app has a window on the main screen. */
     private fun clickedOnMain(event: AccessibilityEvent, pkg: String?): Boolean = when {
@@ -197,7 +338,7 @@ class DshAccessibilityService : AccessibilityService() {
     suspend fun screenshot(displayId: Int = Display.DEFAULT_DISPLAY): Bitmap? = capture(displayId).bitmap
 
     /** Screenshot plus the failure code (ERROR_TAKE_SCREENSHOT_SECURE_WINDOW = FLAG_SECURE on Android 14+). */
-    class Capture(val bitmap: Bitmap?, val errorCode: Int?)
+    class Capture(val bitmap: Bitmap?, val errorCode: Int?, val uptimeMillis: Long? = null)
 
     suspend fun capture(displayId: Int = Display.DEFAULT_DISPLAY): Capture {
         if (Build.VERSION.SDK_INT < 30) return Capture(null, null)
@@ -206,18 +347,33 @@ class DshAccessibilityService : AccessibilityService() {
         return shot(displayId)
     }
 
+    @RequiresApi(34)
+    internal suspend fun captureWindow(windowId: Int): Capture = shot(windowId, window = true)
+
     @RequiresApi(30)
-    private suspend fun shot(displayId: Int): Capture =
+    internal suspend fun captureDisplayWithOverlaysHidden(): Capture = shot(Display.DEFAULT_DISPLAY)
+
+    @RequiresApi(30)
+    private suspend fun shot(id: Int, window: Boolean = false): Capture =
         suspendCancellableCoroutine { cont ->
-            takeScreenshot(displayId, shotExecutor, object : TakeScreenshotCallback {
+            val callback = object : TakeScreenshotCallback {
                 override fun onSuccess(result: ScreenshotResult) {
-                    val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
-                    val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                    result.hardwareBuffer.close()
-                    if (cont.isActive) cont.resume(Capture(bmp, null))
+                    val bmp = result.hardwareBuffer.use { buffer ->
+                        if (!cont.isActive) return@use null
+                        runCatching {
+                            Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.let { hardware ->
+                                try { hardware.copy(Bitmap.Config.ARGB_8888, false) }
+                                finally { hardware.recycle() }
+                            }
+                        }.getOrNull()
+                    }
+                    if (cont.isActive) cont.resume(Capture(bmp, null, result.timestamp)) { _, value, _ -> value.bitmap?.recycle() }
+                    else bmp?.recycle()
                 }
                 override fun onFailure(errorCode: Int) { if (cont.isActive) cont.resume(Capture(null, errorCode)) }
-            })
+            }
+            if (window && Build.VERSION.SDK_INT >= 34) takeScreenshotOfWindow(id, shotExecutor, callback)
+            else takeScreenshot(id, shotExecutor, callback)
         }
 
     /** The app in front of [displayId], from its window list only (no tree walk). */

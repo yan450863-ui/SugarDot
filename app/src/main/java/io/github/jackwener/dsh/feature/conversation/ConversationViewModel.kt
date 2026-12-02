@@ -9,7 +9,6 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.jackwener.dsh.core.capability.AgentScreen
-import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.data.SettingsRepository
@@ -18,10 +17,12 @@ import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.session.ApprovalOutcome
 import io.github.jackwener.dsh.core.session.Conversation
+import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.PendingApproval
 import io.github.jackwener.dsh.core.session.PendingQuestion
 import io.github.jackwener.dsh.core.session.Projector
 import io.github.jackwener.dsh.core.session.ResolvedModel
+import io.github.jackwener.dsh.core.session.SessionModel
 import io.github.jackwener.dsh.core.session.SessionModels
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.session.SessionLive
@@ -30,6 +31,7 @@ import io.github.jackwener.dsh.core.session.TakeoverAnswer
 import io.github.jackwener.dsh.core.session.Trajectory
 import io.github.jackwener.dsh.core.session.TurnError
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -49,13 +51,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
+import kotlinx.serialization.json.*
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Which representation of the session the top-bar toggle shows. */
-enum class SessionView { Chat, Trajectory }
+enum class SessionView { Chat, Trajectory, Details }
 
 /**
  * One conversation: live state, its projections (conversation + trajectory, both derived from
@@ -65,7 +70,7 @@ enum class SessionView { Chat, Trajectory }
 @OptIn(ExperimentalCoroutinesApi::class)
 open class ConversationController(
     protected val store: SessionStore,
-    private val engine: EngineManager,
+    protected val engine: EngineManager,
     private val settingsRepo: SettingsRepository,
     protected val remoteHosts: RemoteHostStore,
     protected val remotes: RemoteEngines,
@@ -73,9 +78,106 @@ open class ConversationController(
     private val sessionId = MutableStateFlow(store.newSessionId())
     val id: String get() = sessionId.value
     val currentId: StateFlow<String> = sessionId
+    val workspaceRepository = store.workspaces
+    val conversationInstructions = store.conversationInstructions
+    val workspaceChangeRepository = store.workspaceChanges
+    val currentWorkspace = combine(currentId, workspaceRepository.state) { current, index -> index.bindings[current] }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    internal val workspaceArtifacts = combine(currentWorkspace, workspaceChangeRepository.revision) { binding, _ -> binding }
+        .mapLatest { binding ->
+            binding?.let { workspace ->
+                val sets = workspaceChangeRepository.history(workspace.sessionId)
+                val byTurn = sets.asReversed().asSequence().filter { change -> change.rootPath == workspace.rootPath }
+                    .mapNotNull { change -> change.turnEndedAt?.let { end -> end to change } }.toMap()
+                WorkspaceArtifacts(workspace.sessionId, workspace.rootPath, byTurn) { path ->
+                    openWorkspaceFile(workspace.sessionId, workspace.rootPath, path)
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val mutableDetailsTab = MutableStateFlow(2)
+    val detailsTab: StateFlow<Int> = mutableDetailsTab
+    internal data class TurnReview(val sessionId: String, val turnKey: String)
+    private val mutableTurnReview = MutableStateFlow<TurnReview?>(null)
+    internal val turnReview: StateFlow<TurnReview?> = mutableTurnReview
+    data class RequestedWorkspaceFile(val sessionId: String, val rootPath: String, val relativePath: String)
+    val requestedWorkspaceFile = MutableStateFlow<RequestedWorkspaceFile?>(null)
+    val workspaceDetails = MutableStateFlow<kotlinx.serialization.json.JsonObject?>(null)
+    val workspaceError = MutableStateFlow<String?>(null)
+    private val preparations = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Result<Unit>>>()
+    val preparingWorkspaces = MutableStateFlow<Set<String>>(emptySet())
+
+    protected fun prepareWorkspace(targetId: String, action: suspend () -> Unit) {
+        val previous = preparations[targetId]
+        val pending = viewModelScope.async(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            previous?.await()
+            try {
+                runCatching { action() }.also { result ->
+                    if (id == targetId) workspaceError.value = result.exceptionOrNull()?.message
+                }
+            } finally { preparingWorkspaces.value = preparingWorkspaces.value - targetId }
+        }
+        preparations[targetId] = pending
+        preparingWorkspaces.value = preparingWorkspaces.value + targetId
+        pending.start()
+    }
+
+    suspend fun awaitWorkspace(targetId: String = id) {
+        while (true) {
+            val pending = preparations[targetId] ?: return
+            val result = pending.await()
+            if (preparations[targetId] === pending) { result.getOrThrow(); return }
+        }
+    }
+
+    fun refreshWorkspaceDetails(stepId: String? = null) = viewModelScope.launch {
+        val requested = id
+        val result = runCatching { store.workspaceDetails(requested, stepId) }
+        if (id == requested) {
+            workspaceDetails.value = result.getOrNull()
+            workspaceError.value = result.exceptionOrNull()?.message
+        }
+    }
+
+    fun openDetails(tab: Int = 2) = showDetails(tab)
+
+    internal fun openTurnReview(targetId: String, turnKey: String) {
+        if (id == targetId) showDetails(1, TurnReview(targetId, turnKey))
+    }
+
+    private fun showDetails(tab: Int, review: TurnReview? = null) {
+        requestedWorkspaceFile.value = null
+        mutableTurnReview.value = review
+        mutableDetailsTab.value = tab
+        view.value = SessionView.Details
+        refreshWorkspaceDetails()
+    }
+
+    internal fun selectDetailsTab(tab: Int) {
+        mutableTurnReview.value = null
+        mutableDetailsTab.value = tab
+    }
+
+    internal fun closeDetails() {
+        mutableTurnReview.value = null
+        view.value = SessionView.Chat
+    }
+
+    fun openWorkspaceFile(targetId: String, rootPath: String, relativePath: String) {
+        if (id != targetId || workspaceRepository.binding(targetId)?.rootPath != rootPath) return
+        requestedWorkspaceFile.value = RequestedWorkspaceFile(targetId, rootPath, relativePath)
+    }
+
+    suspend fun ensureWorkspace(targetId: String = id): io.github.jackwener.dsh.core.workspace.WorkspaceBinding {
+        awaitWorkspace(targetId)
+        val target = store.state(targetId).value
+        check(target.hostId == null) { "远程会话使用主机上的工作目录" }
+        val legacy = if (target.events.any { it.seq >= 0 }) Projector.conversation(target.events, false).cwd else null
+        return workspaceRepository.ensure(targetId, legacy)
+    }
 
     val engineState: StateFlow<EngineState> = engine.state
     val settings: StateFlow<Settings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+    internal val nativeDeepSeekAvailable = engine.nativeDeepSeekAvailable
 
     val live: StateFlow<SessionLive> = sessionId.flatMapLatest { id -> flow { emitAll(store.state(id)) } }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SessionLive(sessionId.value))
@@ -85,7 +187,9 @@ open class ConversationController(
      * before #53); [ResolvedModel.fellBack] when its own is no longer available. The composer's chip
      * shows and changes this, never the default.
      */
-    val model: StateFlow<ResolvedModel> = combine(live, settings) { l, st -> SessionModels.resolve(l.model, st) }
+    val model: StateFlow<ResolvedModel> = combine(live, settings) { l, st ->
+        SessionModels.resolveConversation(l, st)
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, SessionModels.resolve(null, Settings()))
 
     /**
@@ -95,11 +199,23 @@ open class ConversationController(
     val modelChangePending: StateFlow<Boolean> = live.map { it.running }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
-    val conversation: StateFlow<Conversation> = live
-        .distinctUntilChangedBy { Triple(it.sessionId, it.events.size, it.running) }
-        .conflate()
-        .map { Projector.conversation(it.events, it.running) }
+    internal val conversationBySession: StateFlow<Pair<String, Conversation>?> = flow {
+        var previous: SessionLive? = null
+        var conversation = Conversation()
+        live.collect { state ->
+            val old = previous
+            if (old?.sessionId != state.sessionId || old.events !== state.events || old.running != state.running) {
+                conversation = Projector.conversation(state.events, state.running)
+            } else if (old.assistantPreview == state.assistantPreview) return@collect
+            previous = state
+            emit(state.sessionId to Projector.withAssistantPreview(conversation, state.assistantPreview))
+        }
+    }
         .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val conversation: StateFlow<Conversation> = conversationBySession
+        .map { it?.second ?: Conversation() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, Conversation())
 
     /** Remote mode (#51): the computer this conversation runs on and its link, or null (this phone). */
@@ -118,7 +234,7 @@ open class ConversationController(
     val trajectory: StateFlow<Trajectory?> = combine(view, live.distinctUntilChangedBy { Triple(it.sessionId, it.events.size, it.running) }) { v, l -> v to l }
         .conflate()
         .flatMapLatest { (v, l) ->
-            if (v != SessionView.Trajectory) flowOf<Trajectory?>(null)
+            if (v == SessionView.Chat) flowOf<Trajectory?>(null)
             else flow<Trajectory?> { emit(Projector.trajectory(l.events, store.childEvents(l.sessionId), l.running)) }
         }
         .flowOn(Dispatchers.Default)
@@ -133,19 +249,31 @@ open class ConversationController(
 
     open fun open(id: String) {
         sessionId.value = id
-        view.value = SessionView.Chat
+        requestedWorkspaceFile.value = null
+        closeDetails()
+        workspaceDetails.value = null
         store.setViewing(this, id)
     }
 
     open fun newSession() {
         sessionId.value = store.newSessionId()
-        view.value = SessionView.Chat
+        requestedWorkspaceFile.value = null
+        closeDetails()
+        workspaceDetails.value = null
         store.setViewing(this, sessionId.value)
     }
 
     /** The session's preset is the store's own; [live] can still be the previous session's right after open/newSession. */
     fun send(text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false) = viewModelScope.launch {
-        store.send(sessionId.value, text, images, now = now)
+        val requested = sessionId.value
+        runCatching {
+            awaitWorkspace(requested)
+            store.send(requested, text, images, now = now)
+        }.onFailure {
+            workspaceError.value = it.message
+            val draft = draftFor(requested)
+            draft.text = listOf(text, draft.text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
+        }
     }
 
     /** The composer took [SessionLive.restoredDraft] (queued messages handed back after a stop or failure). */
@@ -173,30 +301,53 @@ open class ConversationController(
     fun removeQueued(id: String) = store.removeQueued(sessionId.value, id)
     fun sendQueuedNow(id: String) = viewModelScope.launch { store.sendQueuedNow(sessionId.value, id) }
     fun setPreset(p: PermissionPreset) = viewModelScope.launch { store.setPreset(sessionId.value, p) }
-    /** Only before the conversation's first message; the store refuses it afterwards. */
-    fun setMode(modeId: String) = viewModelScope.launch { store.setMode(sessionId.value, modeId) }
     /** This conversation's model ([provider] "" = DeepSeek); the default (设置 → 模型服务) stays as it is. */
     fun setModel(provider: String, m: String) = viewModelScope.launch {
-        store.setModel(sessionId.value, SessionModels.pick(model.value.selection, provider, m, settings.value))
+        val id = sessionId.value
+        val live = store.state(id).value
+        val picked = SessionModel(provider, m)
+        val st = settings.value
+        if (sessionId.value != id || !SessionModels.available(picked, st)) return@launch
+        val current = SessionModels.resolveConversation(live, st).selection
+        if (current.provider != provider || current.model != m) store.setModel(id, picked)
+        if (SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, m)
     }
-    /** This conversation's DeepSeek 推理等级. */
-    fun setEffort(e: Effort) = viewModelScope.launch {
-        val cur = model.value.selection
-        if (cur.isDeepSeek) store.setModel(sessionId.value, cur.copy(effort = e.id))
-    }
-    /** 推理强度 of this conversation's third-party model ([level] null = its default). */
-    fun setReasoning(level: String?) = viewModelScope.launch {
-        val cur = model.value.selection
-        if (!cur.isDeepSeek) store.setModel(sessionId.value, cur.copy(effort = level))
+
+    internal fun confirmModelSelection(id: String, provider: String, model: String, level: String?, effortChanged: Boolean) = viewModelScope.launch {
+        if (sessionId.value != id) return@launch
+        val st = settings.value
+        val live = store.state(id).value
+        if (sessionId.value != id) return@launch
+        val saved = live.model
+        val resolved = SessionModels.resolveConversation(live, st)
+        val current = resolved.selection
+        val sameModel = current.provider == provider && current.model == model
+        val picked = SessionModel(provider, model)
+        if (!SessionModels.available(picked, st)) return@launch
+        if (sameModel && !effortChanged) {
+            if (SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
+            return@launch
+        }
+        val supportedLevel = effortChanged && level != null && provider != io.github.jackwener.dsh.core.extensions.BETA_PROVIDER &&
+            if (picked.isDeepSeek) io.github.jackwener.dsh.core.data.Effort.entries.any { it.id == level }
+            else SessionModels.resolve(picked, st).reasoning(st.reasoningCatalog)?.level(level) != null
+        val followsFixedDefault = sameModel && resolved.followsDefault && !SessionModels.prefersLastModel(live, st)
+        val next = when {
+            supportedLevel -> picked.withReasoningOverride(level, followsDefault = followsFixedDefault)
+            followsFixedDefault -> picked.withReasoningOverride(null, followsDefault = true)
+            else -> picked
+        }
+        if (next != saved) store.setModel(id, next)
+        if (!sameModel && SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
     }
 
     /** The screen is in front again: its session counts as seen (unread dot, notification). */
     fun markSeen() = store.setViewing(this, id)
 
-    fun inspect(callId: String) { view.value = SessionView.Trajectory; focusRecord.value = "k$callId" }
+    fun inspect(callId: String) { openDetails(0); focusRecord.value = "k$callId" }
 
     /** The conversation's working directory (#76): chosen for its first message, else its own; null = home. */
-    val workingDirectory: StateFlow<String?> = combine(currentId, conversation, store.pendingWorkingDirectories) { id, c, p -> p[id] ?: c.cwd }
+    val workingDirectory: StateFlow<String?> = combine(currentId, conversation, store.pendingWorkingDirectories, workspaceRepository.state) { id, c, p, index -> p[id] ?: c.cwd ?: index.bindings[id]?.rootPath }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     fun setWorkingDirectory(path: String, onDone: (Boolean) -> Unit) = viewModelScope.launch { onDone(store.setWorkingDirectory(sessionId.value, path).isSuccess) }
 
@@ -217,14 +368,124 @@ class HomeViewModel @Inject constructor(
     val hosts: StateFlow<List<RemoteHost>> = remoteHosts.hosts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val remoteStates: StateFlow<Map<String, RemoteState>> = remotes.states
 
+    private val activeTemporary = MutableStateFlow<TemporaryChat?>(null)
+    internal val temporary: StateFlow<TemporaryChat?> = activeTemporary
+    private var temporaryRequest: kotlinx.coroutines.Job? = null
+
+    private fun leaveTemporary() {
+        temporaryRequest?.cancel()
+        temporaryRequest = null
+        activeTemporary.value = null
+    }
+
+    internal fun sendTemporary(chat: TemporaryChat) {
+        if (activeTemporary.value !== chat || chat.busy || chat.input.isBlank()) return
+        val question = chat.input.trim()
+        chat.input = ""
+        chat.error = ""
+        chat.busy = true
+        chat.messages.add("user" to question)
+        temporaryRequest = viewModelScope.launch {
+            try {
+                val reply = temporaryReply(java.util.UUID.randomUUID().toString(), chat.messages.toList(), chat.instruction)
+                if (activeTemporary.value === chat) chat.messages.add("assistant" to reply)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) {
+                chat.messages.removeAt(chat.messages.lastIndex)
+                if (chat.input.isBlank()) chat.input = question
+                chat.error = e.localizedMessage.orEmpty()
+            } finally { chat.busy = false }
+        }
+    }
+    suspend fun gitDiff(target: String): JsonObject {
+        val binding = ensureWorkspace(target)
+        val peer = engine.control()
+        peer.request("android/workspace/bind", buildJsonObject {
+            put("sessionId", target); put("rootPath", workspaceRepository.pathForLinux(binding.rootPath))
+        })
+        return peer.request("android/workspace/git-diff", buildJsonObject { put("sessionId", target) }).jsonObject
+    }
+    fun openTemporary() {
+        leaveTemporary()
+        activeTemporary.value = TemporaryChat()
+        closeDetails()
+    }
+    suspend fun temporaryReply(requestId: String, messages: List<Pair<String, String>>, instruction: String): String {
+        val route = engine.sessionRoute(SessionModels.default(settings.value))
+        val peer = engine.sdk(route)
+        return try {
+            peer.request("android/temporary/reply", buildJsonObject {
+                put("id", requestId); put("provider", route.provider); put("model", route.model)
+                if (route.effort.isNotEmpty()) put("reasoningEffort", route.effort)
+                put("instruction", instruction)
+                putJsonArray("messages") { messages.forEach { (role, text) -> addJsonObject { put("role", role); put("text", text) } } }
+            }).jsonObject.getValue("text").jsonPrimitive.content
+        } finally {
+            if (!kotlinx.coroutines.currentCoroutineContext().isActive) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    kotlinx.coroutines.withTimeoutOrNull(2000) { runCatching { peer.request("android/temporary/cancel", buildJsonObject { put("id", requestId) }) } }
+                }
+            }
+        }
+    }
+
     init {
-        viewModelScope.launch { store.setHost(id, remoteHosts.workspace.first()) }
+        val initial = id
+        val selected = workspaceRepository.state.value.selectedProjectId
+        prepareWorkspace(initial) {
+            val host = remoteHosts.workspace.first()
+            store.setHost(initial, host)
+            if (host == null && selected != null) store.selectProject(initial, selected)
+        }
     }
 
     override fun newSession() {
+        leaveTemporary()
         super.newSession()
         val id = this.id
-        viewModelScope.launch { store.setHost(id, remoteHosts.workspace.first()) }
+        val selected = workspaceRepository.state.value.selectedProjectId
+        prepareWorkspace(id) {
+            val host = remoteHosts.workspace.first()
+            store.setHost(id, host)
+            if (host == null && selected != null) store.selectProject(id, selected)
+        }
+    }
+
+    fun selectProject(projectId: String?) {
+        leaveTemporary()
+        if (MainConversation.isMain(id) || live.value.exists || live.value.running) super.newSession()
+        val target = id
+        prepareWorkspace(target) {
+            workspaceRepository.setSelectedProject(projectId)
+            store.setHost(target, null)
+            store.selectProject(target, projectId)
+        }
+    }
+
+    fun newSessionInProject(projectId: String) {
+        leaveTemporary()
+        super.newSession()
+        val target = id
+        prepareWorkspace(target) {
+            store.setHost(target, null)
+            store.selectProject(target, projectId)
+            if (id == target) workspaceRepository.setSelectedProject(projectId)
+        }
+    }
+
+    override fun open(id: String) {
+        leaveTemporary()
+        super.open(id)
+        prepareWorkspace(id) {
+            store.state(id)
+            if (MainConversation.isMain(id)) workspaceRepository.ensure(id)
+            else if (this.id == id) workspaceRepository.setSelectedProject(workspaceRepository.binding(id)?.projectId)
+        }
+    }
+
+    fun openMainConversation() {
+        prefill.value = null
+        open(MainConversation.ID)
     }
 
     /** Switches the workspace; the screen moves to a new conversation there. */
@@ -247,7 +508,9 @@ class HomeViewModel @Inject constructor(
     fun takeOverAgentScreen(onDone: (Boolean) -> Unit) = viewModelScope.launch { onDone(agentScreen.handToUser(id, byUser = true) != null) }
 
     /** The workspace's conversations (#51): this phone's, or one computer's. */
-    val sessions: StateFlow<List<SessionEntity>> = combine(store.conversations, remoteHosts.workspace) { rows, ws -> rows.filter { it.hostId == ws } }
+    val sessions: StateFlow<List<SessionEntity>> = combine(store.conversations, remoteHosts.workspace) { rows, ws ->
+        rows.filter { it.hostId == ws }
+    }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val rowStatus: StateFlow<Map<String, RowStatus>> = store.status
 
@@ -260,10 +523,12 @@ class HomeViewModel @Inject constructor(
     fun pin(id: String, pinned: Boolean) = viewModelScope.launch { store.setPinned(id, pinned) }
     fun mute(id: String, muted: Boolean) = viewModelScope.launch { store.setMuted(id, muted) }
     fun archive(id: String, archived: Boolean) = viewModelScope.launch {
+        if (MainConversation.isMain(id)) return@launch
         store.setArchived(id, archived)
         if (archived && id == this@HomeViewModel.id) newSession()
     }
     fun delete(id: String) = viewModelScope.launch {
+        if (MainConversation.isMain(id)) return@launch
         store.delete(id)
         if (id == this@HomeViewModel.id) newSession()
     }

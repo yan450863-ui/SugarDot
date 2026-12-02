@@ -100,6 +100,20 @@ val LightDsh = DshColors(
     kindSystem = Color(0xFFADB2B8), kindTools = Color(0xFFA78BFA), kindMessages = Color(0xFF4D93F8),
 )
 
+internal val SugarDsh = LightDsh.copy(
+    labelPrimary = Color(0xFF14161C), labelSecondary = Color(0xFF5B6173), labelTertiary = Color(0xFF5E636B),
+    labelCaption = Color(0xFF5E636B), link = Color(0xFF1673FF),
+    bgBase = Color(0xFFF7F9FF), bgLayer1 = Color(0xFFF0F3FB), bgLayer2 = Color(0xFFEDF1FA), bgLayer3 = Color(0xFFE9EEF8),
+    sidebar = Color(0xFFF0F3FB), sidebarActive = Color(0xFFE1EAFF), bubble = Color(0xFFE1EAFF),
+    selector = Color(0xFFEDF1FA), buttonPrimaryDimmed = Color(0xFFE4E8F2), brandPrimary = Color(0xFF1673FF),
+    businessTertiary = Color(0xFFE1EAFF),
+    business = Color(0xFF1673FF), info = Color(0xFF1673FF), idle = Color(0xFFBAC3D5), inlineCode = Color.White,
+    success = Color(0xFF14996A), warn = Color(0xFF865D20), warnLabel = Color(0xFF865D20), error = Color(0xFFD93A2B),
+)
+
+/** Flat rows and compact typography are specific to the Settings screens. */
+internal val LocalSugarSettings = staticCompositionLocalOf { false }
+
 val DarkDsh = DshColors(
     isDark = true,
     labelPrimary = Color(0xFFF9FAFB), labelSecondary = Color(0xFFCFD3D6), labelTertiary = Color(0xFFADB2B8), labelCaption = Color(0xFF81858C),

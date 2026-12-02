@@ -52,7 +52,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -62,18 +61,17 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
 import io.github.jackwener.dsh.core.provider.ModelChoice
 import io.github.jackwener.dsh.core.provider.ModelSearch
 import io.github.jackwener.dsh.core.session.TodoDockMode
 import io.github.jackwener.dsh.core.session.todoDockMode
-import io.github.jackwener.dsh.core.provider.ModelReasoning
 import io.github.jackwener.dsh.core.provider.ProviderConfig
-import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
@@ -87,11 +85,9 @@ import io.github.jackwener.dsh.core.designsystem.MenuDivider
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.MenuSectionTitle
 import io.github.jackwener.dsh.core.designsystem.Radius
-import io.github.jackwener.dsh.core.designsystem.RiskConfirmDialog
 import io.github.jackwener.dsh.core.designsystem.elevated
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.model.PermissionPreset
-import io.github.jackwener.dsh.core.model.SessionMode
 import io.github.jackwener.dsh.core.session.QueuedMessage
 import io.github.jackwener.dsh.core.session.TodoItem
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +102,7 @@ data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitm
 data class FileAttachment(val name: String, val path: String, val size: Long)
 
 const val MAX_IMAGES = 4
+internal const val COMPOSER_IMAGE_MAX_EDGE = 1600
 
 /**
  * 编辑 (#2): the message being edited, by its dsh id; its text is the draft. [attachments]: the original's
@@ -114,13 +111,17 @@ const val MAX_IMAGES = 4
 data class EditTarget(val messageId: String, val attachments: List<kotlinx.serialization.json.JsonObject>)
 
 @Stable
-class ComposerState {
-    var text by mutableStateOf("")
+class ComposerState(val sessionId: String = "") {
+    var resolveWorkspace: (suspend () -> File)? = null
+    var editorValue by mutableStateOf(TextFieldValue())
+    var text: String
+        get() = editorValue.text
+        set(value) { if (editorValue.text != value) editorValue = TextFieldValue(value, TextRange(value.length)) }
     val images = mutableStateListOf<ImageAttachment>()
     val files = mutableStateListOf<FileAttachment>()
     /** Picked attachments still decoding / copying; Send waits for them. */
     var pending by mutableStateOf(0)
-    /** Editing a sent message (#2): Send makes a new version of the conversation instead of a new message. */
+    /** Editing a sent message: resending replaces its turn and the replies after it. */
     var editing by mutableStateOf<EditTarget?>(null)
     /** Bumped to put the cursor in the editor with the keyboard up (编辑). */
     var focusRequest by mutableStateOf(0)
@@ -144,7 +145,7 @@ class ComposerState {
 /** Drafts per session for the life of the process (session switch, rotation, theme/locale change, panel → app). */
 private object Drafts {
     private val map = HashMap<String, ComposerState>()
-    fun of(key: String) = map.getOrPut(key) { ComposerState() }
+    fun of(key: String) = map.getOrPut(key) { ComposerState(key) }
 }
 
 /** The composer draft for [key] (a session id); the text also survives process death via saved state. */
@@ -217,7 +218,7 @@ data class ComposerActions(
 
 /**
  * dsh InputBar: R28 card on the input-major fill with the soft elevation; editor on top,
- * toolbar below: [+] [permission chip] [mode chip] … [context ring] [model chip] [send/stop 34].
+ * toolbar below: [+] [action policy] … [context ring] [model chip] [send/stop 34].
  */
 @Composable
 fun Composer(
@@ -228,10 +229,8 @@ fun Composer(
     model: ModelChoice,
     /** Third-party providers; their enabled models are listed under the provider's name. */
     providers: List<ProviderConfig>,
-    effort: Effort,
     /** (provider route id or "" for DeepSeek, model id). */
     onModel: (String, String) -> Unit,
-    onEffort: (Effort) -> Unit,
     contextTokens: Long,
     onSend: () -> Unit,
     onStop: () -> Unit,
@@ -242,22 +241,8 @@ fun Composer(
     showChips: Boolean = true,
     /** Send is allowed with an empty draft (e.g. the quick panel carries shared content). */
     canSendEmpty: Boolean = false,
-    /** The conversation runs: a model/effort change applies from its next step (ConversationController.modelChangePending). */
+    /** The conversation runs: a model change applies from its next step. */
     modelChangePending: Boolean = running,
-    /** The conversation's session mode (null hides the mode chip) and the modes it can switch to. */
-    mode: SessionMode? = null,
-    modes: List<SessionMode> = emptyList(),
-    /** The conversation has started: the mode is shown but cannot change. */
-    modeLocked: Boolean = false,
-    onMode: (String) -> Unit = {},
-    onManageModes: (() -> Unit)? = null,
-    /** Speech input (mic button + status line); null hides it. */
-    voice: io.github.jackwener.dsh.feature.voice.VoiceInput? = null,
-    /** The selected third-party model's levels as the engine reported them (null / empty: no 推理强度 section). */
-    reasoning: ModelReasoning? = null,
-    /** Its saved level (null = the model's default); a level it no longer offers shows as 默认. */
-    reasoningChoice: String? = null,
-    onReasoning: (String?) -> Unit = {},
     /** A line about the conversation's model shown above the editor (its own model is gone, #53); null = none. */
     modelNotice: String? = null,
     /**
@@ -265,28 +250,26 @@ fun Composer(
      * is the host's, so the chip only shows it; files on the phone cannot be referenced there (images are sent).
      */
     remoteLabel: String? = null,
+    nativeDeepSeekAvailable: Boolean,
+    honorDraftFocusRequests: Boolean = true,
 ) {
     val c = Dsh.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var plusOpen by remember { mutableStateOf(false) }
-    var presetOpen by remember { mutableStateOf(false) }
     var modelOpen by remember { mutableStateOf(false) }
     var modelQuery by remember { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(modelOpen) { if (!modelOpen) modelQuery = "" }
-    var modeOpen by remember { mutableStateOf(false) }
-    var confirmFull by remember { mutableStateOf(false) }
+    var approvalOpen by remember(state) { mutableStateOf(false) }
     val settled = rememberSettled()
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val toKeyboard = { runCatching { focus.requestFocus() }; keyboard?.show(); Unit }
-    // Speech found no recognizer: fall back to typing.
-    val noRecognizer = (voice?.state as? io.github.jackwener.dsh.feature.voice.VoiceState.Failed)?.error == io.github.jackwener.dsh.feature.voice.VoiceError.NoRecognizer
-    androidx.compose.runtime.LaunchedEffect(noRecognizer) { if (noRecognizer) toKeyboard() }
-    androidx.compose.runtime.LaunchedEffect(state.focusRequest) { if (state.focusRequest > 0) toKeyboard() }
-    androidx.compose.runtime.DisposableEffect(voice) { onDispose { voice?.cancel() } }
-    // A preset change from elsewhere (session switch, approval) drops any half-finished choice.
-    androidx.compose.runtime.LaunchedEffect(preset) { presetOpen = false; confirmFull = false }
+    androidx.compose.runtime.LaunchedEffect(state.focusRequest, honorDraftFocusRequests) {
+        if (honorDraftFocusRequests && state.focusRequest > 0) {
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
+    }
 
     val pickImages = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
         scope.launch { addImages(context, state, uris) }
@@ -302,9 +285,7 @@ fun Composer(
         })
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, add = true) { pickFile.launch(arrayOf("*/*")) })
         if (showChips) {
-            add(ComposerCommand("permission", stringResource(R.string.cmd_permission), R.drawable.dsw_shield_outline, stringResource(R.string.cmd_permission_desc)) { presetOpen = true })
-            if (mode != null) add(ComposerCommand("mode", stringResource(R.string.mode_menu_title), ModeUi.icon(mode),
-                if (modeLocked) stringResource(R.string.mode_locked) else stringResource(R.string.mode_menu_hint)) { modeOpen = true })
+            add(ComposerCommand("approval", stringResource(R.string.session_approval), PresetUi.icon(preset)) { approvalOpen = true })
             if (remoteLabel == null) add(ComposerCommand("model", stringResource(R.string.cmd_model), R.drawable.dsw_data_outline, stringResource(R.string.cmd_model_desc)) { modelOpen = true })
         }
         actions.onNewSession?.let { add(ComposerCommand("new", stringResource(R.string.new_session), R.drawable.dsw_new_chat_outline, run = it)) }
@@ -358,10 +339,7 @@ fun Composer(
             Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = DshType.xxs12, color = c.amber)
         BasicTextField(
             state.text,
-            { v ->
-                if (voice?.active == true) voice.onUserEdit()
-                state.text = v
-            },
+            { state.text = it },
             Modifier.fillMaxWidth().heightIn(min = if (hero) 52.dp else 36.dp, max = 216.dp).padding(start = 14.dp, end = 8.dp, top = 4.dp).focusRequester(focus),
             textStyle = DshType.base16.copy(color = c.labelPrimary),
             cursorBrush = SolidColor(c.business),
@@ -373,7 +351,6 @@ fun Composer(
                 }
             },
         )
-        if (voice != null) io.github.jackwener.dsh.feature.voice.VoiceStrip(voice, toKeyboard)
         Spacer(Modifier.height(10.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         // dsh control-row layout: below ~460 px the permission chip drops its label.
@@ -391,125 +368,79 @@ fun Composer(
                     }
                 }
             }
-            if (showChips) Box {
-                // Full access is marked by the warn tone; on narrow screens every mode is icon-only.
-                val full = preset == PermissionPreset.Full
-                Chip(PresetUi.icon(preset), if (narrow) null else stringResource(PresetUi.label(preset)), { if (settled()) presetOpen = true },
-                    description = stringResource(R.string.permission_chip_desc, stringResource(PresetUi.label(preset))),
-                    tint = if (full) c.warnLabel else c.labelSecondary, background = if (full) c.warnTertiary else Color.Transparent)
-                DMenu(presetOpen, { presetOpen = false }) {
-                    PermissionPreset.entries.forEach { p ->
-                        MenuItem(stringResource(PresetUi.label(p)), {
-                            presetOpen = false
-                            if (p == PermissionPreset.Full && preset != PermissionPreset.Full) confirmFull = true else onPreset(p)
-                        }, PresetUi.icon(p), stringResource(PresetUi.desc(p)), selected = p == preset)
-                    }
-                }
+            if (showChips) androidx.compose.runtime.key(state) {
+                ApprovalChip(preset, narrow, onPreset, approvalOpen, { approvalOpen = it }, settled)
             }
-            if (showChips && mode != null) ModeChip(mode, modes, modeLocked, narrow, onMode, onManageModes, modeOpen, { modeOpen = it }, settled)
             // The context ring and model chip take only the space left, so Send always stays on screen.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
             if (showChips && remoteLabel != null) Text(remoteLabel, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), style = DshType.xs13m,
                 color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showChips && remoteLabel == null && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource)
             if (showChips && remoteLabel == null) Box(Modifier.weight(1f, fill = false)) {
-                // Third-party models: the levels the engine reports for them (#46); the chip names the level in effect.
-                val defaultLabel = stringResource(R.string.effort_default)
-                val reasoningMenu = if (model.isDeepSeek) null else ReasoningLevels.menu(reasoning, reasoningChoice, defaultLabel)
-                val effortLabel = if (model.isDeepSeek) effort.label
-                    else reasoning?.let { r -> r.level(ReasoningLevels.effective(r, reasoningChoice) ?: r.default)?.name }.orEmpty()
-                val modelDesc = stringResource(R.string.model_chip_desc, modelLabel(model.model), effortLabel)
+                val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
+                val chipModel = if (modelUnavailable) stringResource(R.string.sugar_select_model) else modelLabel(model.model).removePrefix("DeepSeek-")
                 Row(Modifier.heightIn(min = 28.dp).widthIn(max = 200.dp).clip(Radius.sm).pressable({ if (settled()) modelOpen = true }, Radius.sm)
-                    .semantics(mergeDescendants = true) { contentDescription = modelDesc }.padding(start = 6.dp, end = 2.dp),
+                    .semantics(mergeDescendants = true) { contentDescription = chipModel }.padding(start = 6.dp, end = 2.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(modelLabel(model.model).removePrefix("DeepSeek-"), Modifier.weight(1f, fill = false), style = DshType.xs13m, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (effortLabel.isNotEmpty()) {
-                        Spacer(Modifier.width(4.dp))
-                        Text(effortLabel, style = DshType.xs13m, color = c.labelCaption, maxLines = 1)
-                    }
+                    Text(chipModel, Modifier.weight(1f, fill = false), style = DshType.xs13m, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Chevron(Modifier.padding(start = 2.dp), size = 12.dp)
                 }
                 DMenu(modelOpen, { modelOpen = false }) {
                     val listed = providers.filter { it.enabled && it.models.isNotEmpty() }
+                    val nativeModels = Models.takeIf { nativeDeepSeekAvailable }.orEmpty()
                     // A long list (many third-party models) gets a search field: model id, display name or provider.
-                    val searchable = ModelSearch.shown(Models.size + listed.sumOf { it.models.size })
+                    val searchable = ModelSearch.shown(nativeModels.size + listed.sumOf { it.models.size })
                     if (searchable) DInput(modelQuery, { modelQuery = it }, Modifier.padding(horizontal = 8.dp, vertical = 4.dp).width(232.dp),
                         placeholder = stringResource(R.string.search_models), minHeight = 34.dp)
                     val q = if (searchable) modelQuery else ""
-                    val deepseek = Models.filter { (id, label) -> ModelSearch.matches(q, id, label, "DeepSeek") }
+                    val deepseek = nativeModels.filter { (id, label) -> ModelSearch.matches(q, id, label, "DeepSeek") }
                     val shown = listed.map { p -> p to p.models.filter { m -> ModelSearch.matches(q, m, p.name) } }.filter { it.second.isNotEmpty() }
-                    if (deepseek.isNotEmpty()) MenuSectionTitle("DeepSeek")
-                    deepseek.forEach { (id, label) -> MenuItem(label, { modelOpen = false; onModel("", id) }, R.drawable.dsw_data_outline, selected = model.isDeepSeek && id == model.model) }
                     shown.forEachIndexed { i, (p, models) ->
-                        if (deepseek.isNotEmpty() || i > 0) MenuDivider()
+                        if (i > 0) MenuDivider()
                         MenuSectionTitle(p.name)
                         models.forEach { m -> MenuItem(m, { modelOpen = false; onModel(p.id, m) }, R.drawable.dsw_data_outline, selected = model.provider?.id == p.id && model.model == m) }
                     }
+                    if (deepseek.isNotEmpty()) {
+                        if (shown.isNotEmpty()) MenuDivider()
+                        MenuSectionTitle("DeepSeek")
+                        deepseek.forEach { (id, label) -> MenuItem(label, { modelOpen = false; onModel("", id) }, R.drawable.dsw_data_outline, selected = model.isDeepSeek && id == model.model) }
+                    }
                     if (deepseek.isEmpty() && shown.isEmpty()) MenuItem(stringResource(R.string.search_models_none), {}, enabled = false)
-                    if (model.isDeepSeek) {
-                        MenuDivider()
-                        MenuSectionTitle(stringResource(R.string.effort))
-                        Effort.entries.forEach { e -> MenuItem(e.label, { modelOpen = false; onEffort(e) }, null, stringResource(effortDesc(e)), selected = e == effort) }
-                    }
-                    if (reasoningMenu != null) {
-                        MenuDivider()
-                        MenuSectionTitle(stringResource(R.string.effort))
-                        reasoningMenu.forEach { e ->
-                            val desc = when {
-                                e.id == null -> stringResource(R.string.effort_default_desc)
-                                e.isDefault -> stringResource(R.string.effort_is_default)
-                                else -> null
-                            }
-                            MenuItem(e.name, { modelOpen = false; onReasoning(e.id) }, null, desc, selected = e.selected)
-                        }
-                    }
                     // #53: the chip is this conversation's; the default lives in 设置 → 模型服务.
                     Text(stringResource(if (modelChangePending) R.string.model_applies_next else R.string.model_this_session), Modifier.padding(8.dp).widthIn(max = 240.dp),
                         style = DshType.xxs12, color = c.labelCaption)
                 }
             }
             }
-            if (voice != null) io.github.jackwener.dsh.feature.voice.MicButton(voice)
             SendButton(running, state.isEmpty && !canSendEmpty, {
                 if (state.pending > 0) android.widget.Toast.makeText(context, R.string.attachments_loading, android.widget.Toast.LENGTH_SHORT).show()
                 else onSend()
-            }, onStop)
+            }, onStop, editingMessage = state.editing != null)
         }
         }
     }
-    if (confirmFull) RiskConfirmDialog(
-        stringResource(R.string.full_confirm_title), stringResource(R.string.full_confirm_body), stringResource(R.string.full_confirm_check),
-        stringResource(R.string.full_confirm_ok), stringResource(R.string.cancel),
-        onConfirm = { confirmFull = false; onPreset(PermissionPreset.Full) }, onDismiss = { confirmFull = false },
-    )
 }
 
-/** Above the editor while a sent message is edited (#2): what Send does now, cancel, and the original's attachments. */
+/** The editing label, cancel action and removable attachments. */
 @Composable
-private fun EditStrip(e: EditTarget, onCancel: () -> Unit, onDropAttachments: () -> Unit) {
+internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onDropAttachments: () -> Unit) {
     val c = Dsh.colors
     Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_edit_outline, size = 14.dp, tint = c.labelSecondary)
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.edit_banner), style = DshType.xs13m, color = c.labelPrimary, maxLines = 1)
-            Text(stringResource(R.string.edit_banner_hint), style = DshType.xxs12, color = c.labelTertiary, maxLines = 2)
-        }
+        Text(stringResource(R.string.edit_banner), Modifier.weight(1f),
+            style = DshType.xs13m, color = c.labelPrimary, maxLines = 1)
         IconBtn(R.drawable.dsw_close_outline, onCancel, size = 36.dp, iconSize = 12.dp, contentDescription = stringResource(R.string.edit_cancel))
     }
     if (e.attachments.isNotEmpty()) Row(Modifier.padding(start = 10.dp, top = 4.dp, bottom = 2.dp).height(32.dp).clip(Radius.md).background(c.selector).padding(start = 10.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_paperclip_outline, size = 14.dp, tint = c.labelSecondary)
         Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.edit_kept, e.attachments.size), style = DshType.xxs12m, color = c.labelPrimary, maxLines = 1)
+        Text(stringResource(R.string.edit_attachments, e.attachments.size), style = DshType.xxs12m, color = c.labelPrimary, maxLines = 1)
         IconBtn(R.drawable.dsw_close_outline, onDropAttachments, size = 28.dp, iconSize = 10.dp, contentDescription = stringResource(R.string.remove_attachment))
     }
 }
 
-private fun effortDesc(e: Effort) = when (e) {
-    Effort.Off -> R.string.effort_off_desc; Effort.Low -> R.string.effort_low_desc
-    Effort.High -> R.string.effort_high_desc; Effort.Max -> R.string.effort_max_desc
-}
 
 /** Composer chip: height 28, R8, 13/20 weight 500 secondary, 14 dp icon + chevron. */
 @Composable
@@ -525,17 +456,22 @@ private fun Chip(@DrawableRes icon: Int, label: String?, onClick: () -> Unit, de
     }
 }
 
-/** 34 dp blue circle: up arrow to send, rounded square to stop (dsh Send/Stop). */
+/** 34 dp blue circle for sending, resending an edit or stopping. */
 @Composable
-fun SendButton(running: Boolean, empty: Boolean, onSend: () -> Unit, onStop: () -> Unit) {
+fun SendButton(running: Boolean, empty: Boolean, onSend: () -> Unit, onStop: () -> Unit, editingMessage: Boolean = false) {
     val c = Dsh.colors
-    val stop = running && empty
-    val enabled = stop || !empty
-    val label = stringResource(if (stop) R.string.stop_generating else R.string.send_message)
+    val stop = running && empty && !editingMessage
+    val enabled = stop || !empty && !(running && editingMessage)
+    val label = stringResource(when {
+        stop -> R.string.stop_generating
+        editingMessage -> R.string.edit_resend
+        else -> R.string.send_message
+    })
     Box(Modifier.size(34.dp).alpha(if (enabled) 1f else 0.4f).clip(CircleShape).background(c.info)
         .pressable({ if (stop) onStop() else if (!empty) onSend() }, CircleShape, enabled)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.size(16.dp)) {
+        if (editingMessage) DIcon(R.drawable.sugar_resend, size = 20.dp, tint = Color.White)
+        else Canvas(Modifier.size(16.dp)) {
             if (stop) {
                 drawRoundRect(Color.White, topLeft = Offset(3.dp.toPx(), 3.dp.toPx()), size = Size(10.dp.toPx(), 10.dp.toPx()), cornerRadius = CornerRadius(3.dp.toPx()))
             } else {
@@ -553,18 +489,13 @@ fun SendButton(running: Boolean, empty: Boolean, onSend: () -> Unit, onStop: () 
 fun ContextRing(tokens: Long, window: Long, source: io.github.jackwener.dsh.core.provider.LimitSource? = null) {
     val c = Dsh.colors
     var open by remember { mutableStateOf(false) }
-    val frac = (tokens.toFloat() / window).coerceIn(0f, 1f)
+    val frac = (tokens.toFloat() / window.coerceAtLeast(1)).coerceIn(0f, 1f)
     val pct = (frac * 100).toInt().coerceAtLeast(if (tokens > 0) 1 else 0)
+    val description = stringResource(R.string.sugar_context_percent, pct)
     Box {
-        Row(Modifier.height(28.dp).clip(Radius.sm).pressable({ open = true }, Radius.sm).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Canvas(Modifier.size(14.dp)) {
-                val sw = 2.dp.toPx(); val r = 5.5.dp.toPx()
-                val tl = Offset(center.x - r, center.y - r); val sz = Size(r * 2, r * 2)
-                drawArc(c.borderL3, 0f, 360f, false, tl, sz, style = Stroke(sw))
-                drawArc(c.labelTertiary, -90f, 360f * frac, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Round))
-            }
-            Spacer(Modifier.width(4.dp))
-            Text("$pct%", style = DshType.xs13, color = c.labelTertiary)
+        Box(Modifier.size(36.dp).pressable({ open = true }, CircleShape).semantics { contentDescription = description },
+            contentAlignment = Alignment.Center) {
+            SugarContextRing(frac, pct)
         }
         DMenu(open, { open = false }) {
             Column(Modifier.width(240.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -669,8 +600,18 @@ suspend fun addImages(context: Context, state: ComposerState, uris: List<Uri>) {
 /** Copies a picked/shared document into the agent's home and adds it as a file chip. */
 suspend fun addFile(context: Context, state: ComposerState, uri: Uri) {
     state.pending += 1
-    val f = withContext(Dispatchers.IO) { importFile(context, uri) }
-    state.pending -= 1
+    val f = try {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val repository = dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext,
+                    io.github.jackwener.dsh.core.workspace.WorkspaceEntryPoint::class.java).workspaces()
+                require(state.sessionId.isNotBlank()) { "请选择一个对话后导入文件" }
+                val directory = state.resolveWorkspace?.invoke() ?: File(repository.ensure(state.sessionId).rootPath)
+                val imported = io.github.jackwener.dsh.core.workspace.WorkspaceFiles.importUri(context, directory, uri, "attachments")
+                FileAttachment(imported.name, File(directory, imported.relativePath).path, imported.size)
+            }.getOrNull()
+        }
+    } finally { state.pending -= 1 }
     if (f != null) state.files += f
     else android.widget.Toast.makeText(context, R.string.file_import_failed, android.widget.Toast.LENGTH_SHORT).show()
 }
@@ -680,7 +621,7 @@ private suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = wi
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
         var sample = 1
-        while (maxOf(opts.outWidth, opts.outHeight) / sample > 1600) sample *= 2
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > COMPOSER_IMAGE_MAX_EDGE) sample *= 2
         val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return@runCatching null
         encodeImage(bmp)
     }.getOrNull()
@@ -688,44 +629,32 @@ private suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = wi
 
 private fun encodeImage(bmp: Bitmap): ImageAttachment {
     val out = ByteArrayOutputStream()
-    bmp.compress(Bitmap.CompressFormat.JPEG, 85, out)
-    val thumb = Bitmap.createScaledBitmap(bmp, 128, (128f * bmp.height / bmp.width).toInt().coerceAtLeast(1), true)
+    check(bmp.compress(Bitmap.CompressFormat.JPEG, 85, out))
+    val thumbScale = 128f / maxOf(bmp.width, bmp.height)
+    val thumb = if (thumbScale < 1f) Bitmap.createScaledBitmap(
+        bmp, (bmp.width * thumbScale).toInt().coerceAtLeast(1), (bmp.height * thumbScale).toInt().coerceAtLeast(1), true,
+    ) else bmp
     return ImageAttachment("image/jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), thumb)
 }
 
-/** Adds an in-memory image (a screenshot), scaled down like picked images. */
-suspend fun addBitmap(state: ComposerState, bmp: Bitmap) {
-    if (state.images.size + state.pending >= MAX_IMAGES) return
+/** Adds an in-memory image. [canAttach] is checked just before committing to the draft. */
+suspend fun addBitmap(state: ComposerState, bmp: Bitmap, canAttach: () -> Boolean = { true }): Boolean {
+    if (state.images.size + state.pending >= MAX_IMAGES) return false
     state.pending += 1
-    val img = withContext(Dispatchers.Default) {
-        runCatching {
-            val scale = 1600f / maxOf(bmp.width, bmp.height)
-            encodeImage(if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true) else bmp)
-        }.getOrNull()
+    try {
+        val img = withContext(Dispatchers.Default) {
+            runCatching {
+                val scale = COMPOSER_IMAGE_MAX_EDGE.toFloat() / maxOf(bmp.width, bmp.height)
+                encodeImage(if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp)
+            }.getOrNull()
+        } ?: return false
+        if (!canAttach()) return false
+        state.images += img
+        return true
+    } finally {
+        state.pending -= 1
     }
-    state.pending -= 1
-    if (img != null) state.images += img
 }
-
-/** Copies a picked document into the agent's home so dsh's file tools can read it (one already there is used as is). */
-private fun importFile(context: Context, uri: Uri): FileAttachment? = runCatching {
-    // Picked from the agent's own folder (the DSH root, #76): referenced in place, no copy to go stale.
-    io.github.jackwener.dsh.core.platform.Workspace.fileOfUri(context, uri)?.takeIf { it.isFile }?.let { return@runCatching FileAttachment(it.name, it.path, it.length()) }
-    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-        ?: "file_${System.currentTimeMillis()}"
-    val dir = File(context.filesDir, "home/attachments").apply { mkdirs() }
-    val safe = name.replace('/', '_')
-    // Never overwrite an earlier attachment with the same name: report.pdf, report (1).pdf, …
-    var dest = File(dir, safe)
-    var n = 1
-    while (dest.exists()) {
-        val dot = safe.lastIndexOf('.').takeIf { it > 0 } ?: safe.length
-        dest = File(dir, safe.substring(0, dot) + " ($n)" + safe.substring(dot)); n++
-    }
-    val input = context.contentResolver.openInputStream(uri) ?: return@runCatching null
-    input.use { i -> dest.outputStream().use { i.copyTo(it) } }
-    FileAttachment(name, dest.path, dest.length())
-}.getOrNull()
 
 /** Swallows taps until [settled] (see [rememberSettled]) so a card that just slid into place can't be hit by accident. */
 fun Modifier.ignoreTapsUntil(settled: () -> Boolean): Modifier = pointerInput(Unit) {

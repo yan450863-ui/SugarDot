@@ -60,11 +60,12 @@ class ToolResult(
     fun withOutcome(o: ActionOutcome?, screen: Int? = this.screen) = ToolResult(ok, content, errorCode, errorMessage, o, screen)
 
     /** Adds a paragraph to the model-facing text (the error message too, for failed calls). */
-    fun appendText(text: String): ToolResult {
+    fun appendText(text: String, includeInError: Boolean = true): ToolResult {
         val i = content.indexOfLast { it is Content.Text }
         val next = if (i < 0) listOf(Content.Text(text)) + content
             else content.toMutableList().also { it[i] = Content.Text((it[i] as Content.Text).text + "\n\n" + text) }
-        return ToolResult(ok, next, errorCode, errorMessage?.let { "$it\n\n$text" }, outcome, screen)
+        val message = if (includeInError) errorMessage?.let { "$it\n\n$text" } else errorMessage
+        return ToolResult(ok, next, errorCode, message, outcome, screen)
     }
 
     /** Puts a line before the model-facing text (e.g. which screen the call used). */
@@ -105,7 +106,16 @@ class CallContext(
     /** Runs a user-facing wait, recording what it waits for (cleared when it ends or is cancelled). */
     suspend fun <T> waitFor(what: String, block: suspend () -> T): T {
         waitingFor = what
-        try { return block() } finally { waitingFor = null }
+        try {
+            val result = block()
+            waitingFor = null
+            return result
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            waitingFor = null
+            throw error
+        }
     }
 }
 

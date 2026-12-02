@@ -88,10 +88,8 @@ class UpdateManifestTest {
         assertTrue(m.notes.keys.containsAll(listOf("zh", "en")))
     }
 
-    @Test fun sourcesStartWithTheReleaseAssetAndAreHttps() {
-        assertEquals("https://github.com/jackwener/DSH-Android/releases/latest/download/update.json", UpdateManifest.SOURCES.first())
-        assertTrue(UpdateManifest.SOURCES.all { it.startsWith("https://") })
-        assertTrue(UpdateManifest.SOURCES.any { it.startsWith("https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/update/latest.json") })
+    @Test fun upstreamApkFeedsAreNotConfiguredForTheLinuxApp() {
+        assertTrue(UpdateManifest.SOURCES.isEmpty())
     }
 
     @Test fun policyChecksOncePerDay() {

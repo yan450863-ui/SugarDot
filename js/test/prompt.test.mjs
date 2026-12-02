@@ -9,6 +9,20 @@ const guide = { name: 'app_guide', group: 'apps', risk: 'read', needsUnlock: fal
 const note = { name: 'app_note', group: 'apps', risk: 'read', needsUnlock: false }
 const alarm = { name: 'alarm_set', group: 'system', risk: 'write', needsUnlock: false }
 
+test('Linux runtime describes the Debian shell while keeping device tool guidance', context => {
+  const previous = process.env.DSH_RUNTIME
+  context.after(() => {
+    if (previous === undefined) delete process.env.DSH_RUNTIME
+    else process.env.DSH_RUNTIME = previous
+  })
+  process.env.DSH_RUNTIME = 'linux'
+  const text = systemPromptSection('zh-CN', [screen, alarm])
+  assert.ok(text.includes('GNU Bash inside a Debian user-space environment'))
+  assert.ok(text.includes('Operating apps on screen'))
+  assert.ok(!text.includes('toybox utilities'))
+  assert.ok(!systemPromptSection('zh-CN', [screen], { shell: false }).includes('GNU Bash'))
+})
+
 test('screen operation section only when screen tools are registered', () => {
   const withScreen = systemPromptSection('zh-CN', [screen, launch, guide, alarm])
   for (const s of ['background screen', 'screen: "main"', 'hand_to_user(reason, kind)', 'loop-guard', 'pacing', 'app_launch / app_open_link', 'app_guide(app)'])
@@ -47,10 +61,55 @@ test('picker guidance only when screen_set_wheel is registered', () => {
   assert.ok(!screenSection([screen]).includes('screen_set_wheel'))
 })
 
-test('long tasks: no "next round" claims, progress kept with todo_write (#37)', () => {
+test('long tasks track progress and verify uncertain actions before retrying', () => {
   const text = systemPromptSection('zh-CN', [screen])
-  for (const s of ['keep calling tools until the task is done', 'there is no automatic next round', 'todo_write', 'does not repeat actions', 'what remains'])
+  for (const s of ['todo_write', 'A retry needs a specific correction', 'verify its outcome before repeating it', 'report any remaining blocker'])
     assert.ok(text.includes(s), s)
+})
+
+test('completion guidance asks for verified artifacts and actual project check results', () => {
+  const text = systemPromptSection('zh-CN', [], { shell: false })
+  assert.match(text, /Verify each finished file exists before linking to it\. Use a relative Markdown path/)
+  assert.match(text, /In the final reply, link only the files you want the user to open/)
+  assert.match(text, /smallest relevant check provided by the project and run it if authorized/)
+  assert.match(text, /exact command, its result, and any limits on what it verified/)
+  assert.match(text, /If no check ran, say why\. Do not infer that tests passed/)
+})
+
+test('public Agent file placement requires an explicit user request and describes copy and move separately', () => {
+  const copy = { name: 'file_export_to_agent', group: 'files', risk: 'write' }
+  const move = { name: 'file_move_to_agent', group: 'files', risk: 'dangerous' }
+  const text = systemPromptSection('zh-CN', [copy, move])
+  assert.match(text, /explicitly asks to place a named workspace file outside the app, use the export folder the user authorized/)
+  assert.match(text, /Agent is only a suggested folder name/)
+  assert.match(text, /Settings → Chat folders → Default external folder/)
+  assert.match(text, /pass it as destination to verify it matches the authorized folder; never silently substitute/)
+  assert.match(text, /file_export_to_agent\(path\) to export a copy and keep the original/)
+  assert.match(text, /file_move_to_agent\(path\) only for an explicit move/)
+  assert.match(text, /never export merely to link a file in chat/)
+  assert.match(text, /do not use shell or other shared storage tools as a fallback/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', [copy]), /file_move_to_agent/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', [copy, move], { deviceTools: false }), /file_export_to_agent/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', []), /use the export folder the user authorized/)
+})
+
+test('build or conversion preflight uses the available shell without expanding its permissions', () => {
+  const text = systemPromptSection('zh-CN', [], { deviceTools: false })
+  assert.match(text, /Before building or converting, read the relevant project docs, manifest, or instructions for the exact task/)
+  assert.match(text, /intended working directory, use the existing bash tool and approvals for short, read-only probes/)
+  assert.match(text, /wrappers that may download dependencies, even for a version check/)
+  assert.match(text, /Don't install packages, access the network, or modify the environment during preflight/)
+  assert.match(text, /get approval before installing or fetching anything/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', [], { shell: false }), /Before building or converting/)
+})
+
+test('preflight distinguishes blockers from build results and avoids redoing confirmed work on resume', () => {
+  const text = systemPromptSection('zh-CN', [])
+  assert.match(text, /satisfied, missing, version mismatch, and unknown/)
+  assert.match(text, /affected step, and next action\. Continue unaffected work/)
+  assert.match(text, /Preflight passing is not build or conversion success; verify the actual operation and its output separately/)
+  assert.match(text, /continuing the same task, inspect existing outputs and command results before retrying/)
+  assert.match(text, /Don't repeat confirmed work\. Recheck dependencies if the environment, working directory, or requirements changed/)
 })
 
 test('math is asked for as plain text: the app renders Markdown but not LaTeX (#85)', () => {

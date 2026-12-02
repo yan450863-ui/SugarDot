@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="provider_keys_title">API keys</string>
+    <string name="provider_key_default_name">Default key</string>
+    <string name="provider_key_current">In use</string>
+    <string name="provider_key_use">Use this key</string>
+    <string name="provider_key_edit">Edit key</string>
+    <string name="provider_key_add">Add key</string>
+    <string name="provider_key_delete">Delete key</string>
+    <string name="provider_key_delete_confirm">Delete “%1$s”? This key will be removed from this device.</string>
+    <string name="provider_key_name">Key name</string>
+    <string name="provider_key_name_hint">Personal account, work account…</string>
+    <string name="provider_key_missing">Key unavailable. Enter it again.</string>
+    <string name="provider_key_models">%1$d models fetched</string>
+    <string name="provider_key_models_refreshed">This key can access %1$d models</string>
+    <string name="provider_keys_select_required">Select an enabled key.</string>
+    <string name="provider_keys_failed">Could not update the key. Try again.</string>
+    <string name="provider_key_initial_hint">Save the provider to add and manage more keys.</string>
+    <string name="provider_key_model_unlisted">This model was not listed for the current key</string>
+    <string name="provider_keys_save_endpoint">Save the endpoint settings to manage keys.</string>
+</resources>

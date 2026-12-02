@@ -8,8 +8,8 @@ import kotlinx.serialization.json.JsonObject
  * fork (`android/session/fork`, ENGINE-CONTRACT §2): a new session seeded with a prefix of the
  * source's log, the source left as it is. dsh has no session tree, so the new one is a conversation
  * of its own that remembers its source. [Edit] and [Retry] cut before a message and send it again
- * (changed or as it was): they stand in for the source in the session list ([Forks.listed]), like a
- * new version of the same conversation. [Fork] keeps everything up to the end of a turn and starts a
+ * (changed or as it was): an accepted edit deletes its source from the app; a retry stands in for
+ * its source in the session list ([Forks.listed]). [Fork] keeps everything up to the end of a turn and starts a
  * second conversation next to the first.
  */
 enum class ForkKind(val id: String) {

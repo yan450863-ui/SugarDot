@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sugar_photo_title">编辑照片</string>
+    <string name="sugar_photo_cancel">取消</string>
+    <string name="sugar_photo_done">完成</string>
+    <string name="sugar_photo_saving">正在合成…</string>
+    <string name="sugar_photo_undo">撤销</string>
+    <string name="sugar_photo_canvas">照片画布</string>
+    <string name="sugar_photo_crop">裁剪</string>
+    <string name="sugar_photo_draw">涂鸦</string>
+    <string name="sugar_photo_mosaic">马赛克</string>
+    <string name="sugar_photo_text">文字</string>
+    <string name="sugar_photo_crop_reset">重置裁剪框</string>
+    <string name="sugar_photo_crop_apply">应用裁剪</string>
+    <string name="sugar_photo_pen_width">笔粗</string>
+    <string name="sugar_photo_block_size">块大小</string>
+    <string name="sugar_photo_text_size">字号</string>
+    <string name="sugar_photo_size_px">%1$d 像素</string>
+    <string name="sugar_photo_text_label">输入文字</string>
+    <string name="sugar_photo_text_place">添加文字</string>
+    <string name="sugar_photo_read_failed">无法读取拍摄的照片，请重新拍摄。</string>
+    <string name="sugar_photo_save_failed">无法将照片添加到草稿，请重试。</string>
+</resources>

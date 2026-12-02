@@ -1,0 +1,11 @@
+<resources>
+    <string name="provider_context_compact_at">自动压缩阈值（%）</string>
+    <string name="provider_context_percent_inherited">继承 %1$d%%</string>
+    <string name="provider_context_percent_invalid">请输入 20–95 的整数，或留空继承。</string>
+    <string name="provider_context_provider_hint">应用于该供应商的模型，单个模型可覆盖。</string>
+    <string name="provider_context_model_hint">留空使用供应商设置。</string>
+    <string name="provider_context_effective">上下文 %1$s（%2$s）· 可用输入 %5$s · 生效输出 %3$s（%4$s）</string>
+    <string name="provider_context_threshold">当前约在 %1$s Token 触发压缩。设定比例为 %2$d%%，实际阈值还会预留输出和摘要空间。</string>
+    <string name="provider_context_native_window">上下文窗口和输出上限由 DeepSeek 官方模型配置提供。</string>
+    <string name="provider_context_native_hint">应用于 DeepSeek 的账号与 API Key 接入。实际压缩时机还取决于模型窗口、预留输出和摘要空间。</string>
+</resources>

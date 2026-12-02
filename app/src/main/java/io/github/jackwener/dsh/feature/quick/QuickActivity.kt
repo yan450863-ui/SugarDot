@@ -2,9 +2,12 @@ package io.github.jackwener.dsh.feature.quick
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowInsets
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -26,7 +29,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,22 +40,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.MainActivity
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SettingsRepository
-import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.Chevron
+import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshTheme
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
-import io.github.jackwener.dsh.core.designsystem.Whale
+import io.github.jackwener.dsh.core.designsystem.SugarMark
 import io.github.jackwener.dsh.core.designsystem.elevated
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.PanelSession
@@ -59,12 +69,12 @@ import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.feature.conversation.ChatStream
 import io.github.jackwener.dsh.feature.conversation.ComposerSlot
 import io.github.jackwener.dsh.feature.conversation.QuickViewModel
-import io.github.jackwener.dsh.feature.conversation.addFile
 import io.github.jackwener.dsh.feature.conversation.addBitmap
 import io.github.jackwener.dsh.feature.conversation.addImages
 import io.github.jackwener.dsh.feature.conversation.draftFor
 import io.github.jackwener.dsh.feature.conversation.rememberComposerState
-import kotlinx.coroutines.flow.first
+import io.github.jackwener.dsh.service.DshAccessibilityService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -75,81 +85,125 @@ import javax.inject.Inject
  *
  * singleInstance: a summon while the panel is alive arrives in [onNewIntent]. A plain summon
  * keeps (or, after a dismiss, reopens) the recent panel session, so the run started here stays
- * visible; a share or RUN_TASK starts a fresh one. Intents are handled once — never again on
- * rotation (the ViewModel survives).
+ * visible. Android shares go to a separate draft, under a user-selected target.
  */
 @AndroidEntryPoint
 class QuickActivity : ComponentActivity() {
     @Inject lateinit var settingsRepo: SettingsRepository
     @Inject lateinit var store: SessionStore
+    @Inject lateinit var beta: io.github.jackwener.dsh.core.extensions.BetaAccess
     private val vm: QuickViewModel by viewModels()
-    private var useContext by mutableStateOf(false)
-    /** Bumped when a summon asks to start listening (not saved: a rotation does not listen again). */
-    private var listenRequest by mutableIntStateOf(0)
+    private val incoming: QuickDraftState by viewModels()
+    private val receipts by lazy { io.github.jackwener.dsh.core.capability.OperationReceipts(applicationContext) }
+    private var capturing by mutableStateOf(false)
+    private var captureSource: DshAccessibilityService.QuickSource? = null
+    private var floatingPanelReopens by mutableIntStateOf(0)
 
     /** Android 10–12: the in-app language (AppLanguage); 13+ does it itself. */
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(io.github.jackwener.dsh.core.platform.AppLanguage.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val fresh = savedInstanceState == null
-        // RUN_TASK comes from another app: never attach what is on screen to its task.
-        if (fresh) captureContext(intent)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        captureSource = sourceFor(intent)
         if (fresh) {
-            useContext = ScreenContext.text != null
-            val reopened = !isShareOrTask(intent) && (intent.hasExtra(EXTRA_SESSION) || reopenRecent())
-            handleIntent(intent, freshPanel = true, reopened)
-        } else useContext = ScreenContext.text != null && savedInstanceState.getBoolean(STATE_USE_CONTEXT, false)
+            if (!intent.hasExtra(EXTRA_SESSION) && intent.action != ACTION_RUN_TASK) reopenRecent()
+            handleIntent(intent, freshPanel = true)
+            lifecycleScope.launch {
+                if (receipts.latest("quick_draft")?.status == io.github.jackwener.dsh.core.capability.ReceiptStatus.Unknown) {
+                    Toast.makeText(this@QuickActivity, R.string.quick_draft_result_unknown, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         setContent {
             val loaded by settingsRepo.settings.collectAsStateWithLifecycle(null)
             // Wait for the stored theme: no one-frame flash of the default theme.
             val settings = loaded ?: return@setContent
             DshTheme(settings.theme) {
+                io.github.jackwener.dsh.feature.extensions.BetaNotice(beta, showWelcome = false)
                 val c = Dsh.colors
                 val live by vm.live.collectAsStateWithLifecycle()
                 val conv by vm.conversation.collectAsStateWithLifecycle()
+                val currentId by vm.currentId.collectAsStateWithLifecycle()
+                val rows by store.conversations.collectAsStateWithLifecycle(initialValue = emptyList())
+                val model by vm.model.collectAsStateWithLifecycle()
                 val composer = rememberComposerState(live.sessionId)
                 val list = rememberLazyListState()
+                val review = incoming.active
+                var chooseTarget by remember { mutableStateOf(false) }
+                val focusManager = LocalFocusManager.current
+                val keyboard = LocalSoftwareKeyboardController.current
+                LaunchedEffect(floatingPanelReopens) {
+                    if (floatingPanelReopens > 0) {
+                        focusManager.clearFocus(force = true)
+                        keyboard?.hide()
+                    }
+                }
+                val target = rows.firstOrNull { it.id == currentId }
+                val targetLabel = target?.title?.takeUnless(String::isBlank) ?: live.title.takeIf { live.sessionId == currentId && it.isNotBlank() }
+                    ?: stringResource(R.string.quick_draft_new_chat)
+                BackHandler(review != null || capturing) {
+                    if (!capturing && review?.busy == false) cancelDraft(review)
+                }
                 // A tap on the dim area dismisses, unless that would drop a draft or hide a run in progress.
-                val dismissable = composer.isEmpty && !live.running
+                val dismissable = review == null && !capturing && composer.isEmpty && !live.running
                 Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { if (dismissable) finish() }
                     .statusBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-                    Column(
+                    if (!capturing) Column(
                         Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(8.dp)
                             .elevated(Radius.panel, c.borderL2, 12.dp).clip(Radius.panel).background(c.bgBase)
                             .clickable(remember { MutableInteractionSource() }, null) {}.padding(bottom = 8.dp),
                     ) {
                         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Whale(width = 20.dp)
+                            SugarMark(width = 20.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text(live.title.ifBlank { stringResource(R.string.app_name) }, Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            // A continued conversation is one tap from a fresh one (not while it runs: #39).
-                            if (!conv.isEmpty && !live.running) IconBtn(R.drawable.dsw_new_chat_outline, { vm.newSession() }, size = 40.dp, contentDescription = stringResource(R.string.new_session))
-                            IconBtn(R.drawable.dsw_right_up_outline, { open(vm.id) }, size = 40.dp, contentDescription = stringResource(R.string.open_in_app))
-                            IconBtn(R.drawable.dsw_close_outline, { finish() }, size = 40.dp, contentDescription = stringResource(R.string.close))
+                            Box(Modifier.weight(1f)) {
+                                Row(
+                                    Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                                        .background(c.selector, CircleShape)
+                                        .pressable({ chooseTarget = true }, CircleShape, review?.busy != true)
+                                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(stringResource(R.string.quick_draft_target), style = DshType.xxs12,
+                                            color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(targetLabel, style = DshType.s14m, color = c.labelPrimary,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Chevron(open = chooseTarget, size = 16.dp, tint = c.labelSecondary)
+                                }
+                                DMenu(chooseTarget, { chooseTarget = false }) {
+                                    MenuItem(stringResource(R.string.quick_draft_new_chat), { chooseTarget = false; vm.newSession() }, icon = R.drawable.dsw_new_chat_outline)
+                                    rows.asSequence().filter { !it.archived && it.hostId == null }.take(30).forEach { row ->
+                                        MenuItem(row.title.ifBlank { stringResource(R.string.quick_draft_new_chat) },
+                                            { chooseTarget = false; vm.open(row.id) }, selected = row.id == currentId)
+                                    }
+                                }
+                            }
+                            if (review == null) IconBtn(R.drawable.dsw_right_up_outline, { open(vm.id) }, size = 40.dp, contentDescription = stringResource(R.string.open_in_app))
+                            IconBtn(R.drawable.dsw_close_outline, { if (review == null) finish() else if (!review.busy) cancelDraft(review) }, size = 40.dp, contentDescription = stringResource(R.string.close))
                         }
-                        if (useContext && ScreenContext.packageName != null) Row(Modifier.padding(horizontal = 16.dp, vertical = 2.dp).clip(Radius.sm).background(c.selector)
-                            .pressable({ useContext = false }, Radius.sm).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = c.labelSecondary)
-                            Text(stringResource(R.string.current_page, appLabel(ScreenContext.packageName!!)), style = DshType.xxs12, color = c.labelSecondary)
-                            DIcon(R.drawable.dsw_close_outline, size = 10.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.remove_attachment))
+                        if (review != null) {
+                            QuickDraftPanel(review, model.choice.model, model.choice.acceptsImages,
+                                sendEnabled = live.sessionId == currentId && !live.running && live.hostId == null,
+                                onSend = { sendDraft(review) }, onCancel = { cancelDraft(review) },
+                                onCapture = { captureDraft(review, null) })
+                        } else if (!live.running) {
+                            ScreenDraftActions { prompt -> captureDraft(null, prompt) }
                         }
-                        if (!conv.isEmpty || live.running) {
+                        if (review == null && (!conv.isEmpty || live.running)) {
                             // weight(fill = false): the stream gives way first, so the composer / approval buttons stay on screen.
                             ChatStream(conv, live, settings.workDetails, list, onInspect = { open(vm.id) }, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { openSettings(it) },
                                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp), compact = true)
                         }
-                        Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                            ComposerSlot(vm, composer, settings, live, conv, hero = false, prepare = { text ->
+                        if (review == null) Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                            ComposerSlot(vm, composer, settings, live, conv, hero = false, honorDraftFocusRequests = false) { text ->
                                 PanelSession.remember(this@QuickActivity, vm.id)
-                                val ctx = if (useContext && ScreenContext.text != null)
-                                    "[The user summoned you while looking at ${ScreenContext.packageName}. Screen content:]\n${ScreenContext.text}\n" else ""
-                                useContext = false
-                                if (ctx.isBlank()) text else "$ctx\n$text"
-                            }, listenRequest = listenRequest)
+                                text
+                            }
                         }
                     }
                 }
@@ -159,15 +213,12 @@ class QuickActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == ACTION_RETURN_FROM_CAPTURE) return
+        captureSource = sourceFor(intent)
+        if (capturing) return
+        if (intent.action == ACTION_FLOATING_PANEL) floatingPanelReopens++
         setIntent(intent)
-        captureContext(intent)
-        useContext = ScreenContext.text != null
-        handleIntent(intent, freshPanel = false, reopened = true)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_USE_CONTEXT, useContext)
+        handleIntent(intent, freshPanel = false)
     }
 
     override fun onStop() {
@@ -175,11 +226,11 @@ class QuickActivity : ComponentActivity() {
         PanelSession.touch(this, vm.id)
     }
 
-    private fun isShareOrTask(i: Intent) = i.action == Intent.ACTION_SEND || i.action == Intent.ACTION_SEND_MULTIPLE || i.action == ACTION_RUN_TASK
-
-    private fun captureContext(i: Intent) {
-        // A double tap on the floating ball captured the screen itself, before the ball was shown again.
-        if (!i.getBooleanExtra(EXTRA_FROM_ASSIST, false) && !i.getBooleanExtra(EXTRA_SCREEN, false) && i.action != ACTION_RUN_TASK) ScreenContext.captureFromAccessibility()
+    private fun sourceFor(intent: Intent): DshAccessibilityService.QuickSource? {
+        val token = if (intent.action == ACTION_FLOATING_PANEL) {
+            intent.getStringExtra(EXTRA_CAPTURE_SOURCE_TOKEN) ?: return null
+        } else null
+        return DshAccessibilityService.instance?.consumeQuickPanelSource(token)?.copy()
     }
 
     /**
@@ -193,36 +244,19 @@ class QuickActivity : ComponentActivity() {
         return true
     }
 
-    /**
-     * Floating-ball double tap: the screenshot goes into the composer of the most recent conversation
-     * (the panel's own, else one used in the last 10 minutes, else a new one); the screen text rides
-     * along as the 当前页面 chip.
-     */
-    private fun attachScreen(reopened: Boolean) {
-        val shot = ScreenContext.takeShot()
-        lifecycleScope.launch {
-            if (!reopened && draftFor(vm.id).isEmpty) store.conversations.first().filter { !it.archived }.maxByOrNull { it.updatedAt }
-                ?.takeIf { System.currentTimeMillis() - it.updatedAt < PanelSession.RECENT_MS }?.let { vm.open(it.id) }
-            shot?.let { addBitmap(draftFor(vm.id), it) }
-        }
-    }
-
     /** A share or RUN_TASK goes to a fresh session unless the current one is still untouched. */
     private fun freshSessionIfUsed() {
         if (vm.live.value.running || vm.live.value.events.isNotEmpty() || !draftFor(vm.id).isEmpty) vm.newSession()
     }
 
-    private fun handleIntent(i: Intent, freshPanel: Boolean, reopened: Boolean) {
+    private fun handleIntent(i: Intent, freshPanel: Boolean) {
         // The floating ball / capsule during a run started here: exactly that conversation (#39).
-        i.getStringExtra(EXTRA_SESSION)?.let { id -> if (id != vm.id) vm.open(id); return }
-        if (i.getBooleanExtra(EXTRA_VOICE, false)) listenRequest++
-        else if (i.getBooleanExtra(EXTRA_FROM_ASSIST, false)) lifecycleScope.launch { if (settingsRepo.current().voiceOnAssist) listenRequest++ }
-        if (i.getBooleanExtra(EXTRA_SCREEN, false)) return attachScreen(reopened)
+        i.getStringExtra(EXTRA_SESSION)?.let { id -> if (id != vm.id && incoming.active == null) vm.open(id); return }
         if (i.action == ACTION_RUN_TASK) {
             val task = i.getStringExtra(EXTRA_TASK)?.takeIf { it.isNotBlank() } ?: return
             lifecycleScope.launch {
                 // 允许其他 App 调用 (Settings → General → entry points) is off by default.
-                if (settingsRepo.current().allowExternalApps) { freshSessionIfUsed(); vm.send(task) }
+                if (settingsRepo.current().allowExternalApps && incoming.active == null) { freshSessionIfUsed(); vm.send(task) }
                 else {
                     Toast.makeText(applicationContext, getString(R.string.external_refused, callerLabel()), Toast.LENGTH_LONG).show()
                     if (freshPanel) finish()
@@ -230,21 +264,187 @@ class QuickActivity : ComponentActivity() {
             }
             return
         }
-        if (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return
-        // Shared content goes into the composer, where the user sees it and can edit or remove it.
-        freshSessionIfUsed()
-        val draft = draftFor(vm.id)
-        val text = listOfNotNull(i.getStringExtra(Intent.EXTRA_SUBJECT), i.getStringExtra(Intent.EXTRA_TEXT)).distinct().joinToString("\n")
-        if (text.isNotBlank()) draft.text = (draft.text + (if (draft.text.isBlank()) "" else "\n") + text).trim()
-        @Suppress("DEPRECATION")
-        val uris: List<Uri> = if (i.action == Intent.ACTION_SEND) listOfNotNull(i.getParcelableExtra(Intent.EXTRA_STREAM))
-            else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
-        if (uris.isEmpty()) return
-        val (images, files) = uris.partition { (contentResolver.getType(it) ?: i.type ?: "").startsWith("image/") }
-        // Content URIs are only readable while we hold the grant: decode / copy them now.
+        val input = runCatching { i.sharedDraftInput(packageName) }.getOrElse {
+            Toast.makeText(this, R.string.quick_draft_import_failed, Toast.LENGTH_SHORT).show()
+            return
+        } ?: return
+        if (incoming.active != null || capturing) {
+            Toast.makeText(this, R.string.quick_draft_finish_first, Toast.LENGTH_SHORT).show()
+            return
+        }
+        incoming.accept(input, vm.id)
+        val draft = incoming.active ?: return
+        val share = incoming.takeShare() ?: return
+        draft.busy = true
+        draft.composer.text = share.text
+        val context = applicationContext
+        incoming.viewModelScope.launch {
+            try {
+                val (images, files) = share.uris.partition { uri ->
+                    (runCatching { context.contentResolver.getType(uri) }.getOrNull() ?: share.mime).orEmpty().startsWith("image/")
+                }
+                draft.staged += stageAttachments(context, files)
+                if (images.isNotEmpty()) addImages(context, draft.composer, images)
+                if (draft.composer.images.size != images.size) draft.error = R.string.quick_draft_import_failed
+                draft.kind = when {
+                    images.isNotEmpty() -> QuickDraftKind.Image
+                    else -> draftKind(share.mime, draft.staged.firstOrNull()?.name.orEmpty(), share.text)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                draft.error = R.string.quick_draft_import_failed
+            } finally {
+                draft.composer.pending = 0
+                draft.busy = false
+            }
+        }
+    }
+
+    private fun cancelDraft(draft: QuickDraft) {
+        incoming.clear()
+        if (vm.id != draft.originalTarget) vm.open(draft.originalTarget)
+    }
+
+    private fun sendDraft(draft: QuickDraft) {
+        val target = vm.id
+        if (draft.busy || !draft.hasContent) return
+        draft.busy = true
+        draft.error = null
         lifecycleScope.launch {
-            if (images.isNotEmpty()) addImages(this@QuickActivity, draft, images)
-            files.forEach { addFile(this@QuickActivity, draft, it) }
+            try {
+                val kind = "quick_draft"
+                val completed = io.github.jackwener.dsh.core.capability.ReceiptStatus.Completed
+                val unknown = io.github.jackwener.dsh.core.capability.ReceiptStatus.Unknown
+                when (receipts.read(kind, target, draft.receiptId)?.status) {
+                    completed -> { incoming.clear(); return@launch }
+                    unknown -> { draft.error = R.string.quick_draft_result_unknown; return@launch }
+                    else -> Unit
+                }
+                val live = store.state(target).value
+                if (target != vm.id || live.running || live.hostId != null) return@launch
+                val root = if (draft.staged.isEmpty()) null else java.io.File(vm.ensureWorkspace(target).rootPath)
+                receipts.write(kind, target, draft.receiptId, unknown, latest = true)
+                val text = prepareQuickSend(applicationContext, root, draft.composer.text, draft.staged.toList())
+                val images = draft.composer.images.map { it.mime to it.base64 }
+                val outgoing = text.ifBlank { getString(R.string.quick_draft_view_attachment) }
+                PanelSession.remember(this@QuickActivity, target)
+                if (store.prompt(target, outgoing, images = images)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        receipts.write(kind, target, draft.receiptId, completed, latest = true)
+                    }
+                    incoming.clear()
+                } else {
+                    draft.error = R.string.quick_draft_result_unknown
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                draft.error = R.string.quick_draft_import_failed
+            } finally { draft.busy = false }
+        }
+    }
+
+    private fun captureDraft(previous: QuickDraft?, prompt: String?) {
+        if (capturing || previous?.busy == true) return
+        val a11y = DshAccessibilityService.instance
+        val problem = when {
+            Build.VERSION.SDK_INT < 30 -> R.string.quick_capture_unsupported
+            a11y == null -> R.string.ball_screen_needs_a11y
+            else -> null
+        }
+        if (problem != null || a11y == null) {
+            Toast.makeText(this, problem ?: R.string.quick_capture_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        capturing = true
+        val target = vm.id
+        lifecycleScope.launch {
+            fun reportFailure(warning: Int) {
+                val message = getString(warning)
+                val text = if (previous?.composer?.images?.isNotEmpty() == true)
+                    getString(R.string.quick_capture_previous, message) else message
+                Toast.makeText(this@QuickActivity, text, Toast.LENGTH_SHORT).show()
+            }
+            val source = captureSource
+            var moved = false
+            try {
+                if (source == null) {
+                    reportFailure(R.string.quick_capture_no_source)
+                    return@launch
+                }
+                val decor = window.decorView
+                val systemBars = captureSystemBars()
+                val keyboard = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                keyboard?.hideSoftInputFromWindow(decor.windowToken, 0)
+                moved = moveTaskToBack(true)
+                if (!moved) {
+                    reportFailure(R.string.quick_capture_failed)
+                    return@launch
+                }
+                val image = when (val capture = captureBehindPanel(a11y, source, systemBars)) {
+                    is QuickCapture.Image -> capture.bitmap
+                    is QuickCapture.Failure -> {
+                        reportFailure(when (capture) {
+                            QuickCapture.Failure.NO_SOURCE -> R.string.quick_capture_no_source
+                            QuickCapture.Failure.OBSCURED -> R.string.quick_capture_obscured
+                            QuickCapture.Failure.PROTECTED -> R.string.quick_capture_protected
+                            QuickCapture.Failure.NO_FRAME -> R.string.quick_capture_failed
+                        })
+                        return@launch
+                    }
+                }
+                val converted = io.github.jackwener.dsh.feature.conversation.ComposerState()
+                try { addBitmap(converted, image) }
+                finally { if (converted.images.none { it.thumb === image }) image.recycle() }
+                val attachment = converted.images.firstOrNull() ?: run {
+                    reportFailure(R.string.quick_capture_failed)
+                    return@launch
+                }
+                if (vm.id != target || incoming.active !== previous || captureSource !== source) {
+                    attachment.thumb.recycle()
+                    return@launch
+                }
+                val draft = previous ?: incoming.showScreen(target)
+                draft.composer.images.clear()
+                draft.composer.images += attachment
+                if (previous == null && prompt != null) {
+                    draft.composer.text = prompt
+                    draft.preset = prompt
+                }
+                draft.error = null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                reportFailure(R.string.quick_capture_failed)
+            } finally {
+                try {
+                    // Let a deliberate app switch stand. Return only over the original app.
+                    if (moved && source != null && canReturnFromCapture(source) &&
+                        a11y.isQuickSourceFocused(source) && canReturnFromCapture(source)) {
+                        io.github.jackwener.dsh.core.platform.ActivityStarts.start(a11y,
+                            Intent(this@QuickActivity, QuickActivity::class.java).setAction(ACTION_RETURN_FROM_CAPTURE))
+                    }
+                } finally {
+                    capturing = false
+                }
+            }
+        }
+    }
+
+    private fun canReturnFromCapture(source: DshAccessibilityService.QuickSource) =
+        !isFinishing && !isDestroyed && captureSource === source
+
+    @androidx.annotation.RequiresApi(30)
+    private fun captureSystemBars(): List<Rect> {
+        val inset = window.decorView.rootWindowInsets?.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars())
+            ?: return emptyList()
+        val bounds = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds
+        return buildList {
+            if (inset.top > 0) add(Rect(bounds.left, bounds.top, bounds.right, bounds.top + inset.top))
+            if (inset.bottom > 0) add(Rect(bounds.left, bounds.bottom - inset.bottom, bounds.right, bounds.bottom))
+            if (inset.left > 0) add(Rect(bounds.left, bounds.top, bounds.left + inset.left, bounds.bottom))
+            if (inset.right > 0) add(Rect(bounds.right - inset.right, bounds.top, bounds.right, bounds.bottom))
         }
     }
 
@@ -263,19 +463,14 @@ class QuickActivity : ComponentActivity() {
 
     private fun appLabel(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }.getOrDefault(pkg)
 
-    override fun onDestroy() { if (isFinishing) ScreenContext.clear(); super.onDestroy() }
-
     companion object {
-        const val EXTRA_FROM_ASSIST = "from_assist"
-        /** Set by the floating ball's double tap: ScreenContext holds a fresh screenshot and screen text. */
-        const val EXTRA_SCREEN = "screen"
-        /** Open listening (floating ball long-press). */
-        const val EXTRA_VOICE = "voice"
+        private const val ACTION_RETURN_FROM_CAPTURE = "io.github.jackwener.dsh.action.RETURN_FROM_CAPTURE"
+        internal const val ACTION_FLOATING_PANEL = "io.github.jackwener.dsh.action.FLOATING_PANEL"
+        internal const val EXTRA_CAPTURE_SOURCE_TOKEN = "capture_source_token"
         const val ACTION_RUN_TASK = "io.github.jackwener.dsh.RUN_TASK"
         const val EXTRA_TASK = "task"
         /** Open this panel conversation (the floating ball while a run started here goes on). */
         const val EXTRA_SESSION = "session"
-        private const val STATE_USE_CONTEXT = "use_context"
 
         /** The conversation last used in the panel (a run started there reopens in the panel, not the app). */
         fun panelSession(context: Context): String? = PanelSession.last(context)

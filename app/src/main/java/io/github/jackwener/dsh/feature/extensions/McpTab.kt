@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
@@ -46,64 +46,83 @@ import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.StateDot
-import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.extensions.ExtException
 import io.github.jackwener.dsh.core.extensions.ExtText
 import io.github.jackwener.dsh.core.extensions.InstallSource
 import io.github.jackwener.dsh.core.extensions.McpCandidate
 import io.github.jackwener.dsh.core.extensions.McpImport
+import io.github.jackwener.dsh.core.extensions.McpRemoteAddress
 import io.github.jackwener.dsh.core.extensions.McpServer
 import io.github.jackwener.dsh.core.extensions.McpServerStatus
 import io.github.jackwener.dsh.core.extensions.McpTestResult
 import io.github.jackwener.dsh.core.extensions.UserError
+import io.github.jackwener.dsh.feature.settings.SettingsDisclosure
+import io.github.jackwener.dsh.feature.settings.SettingsDisclosureHeader
+import io.github.jackwener.dsh.feature.settings.SettingsField
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** MCP 服务 (§11): the user's servers with live status, and the three ways to add one. */
+/** MCP 服务 (§11): saved servers and connection methods. */
 @Composable
 fun McpTab(vm: ExtensionsViewModel, open: (io.github.jackwener.dsh.nav.Route) -> Unit) {
     val c = Dsh.colors
     val s by vm.settings.collectAsStateWithLifecycle()
     val status by vm.mcpStatus.collectAsStateWithLifecycle()
     var paste by remember { mutableStateOf(false) }
-    LaunchedEffect(s.mcpServers.size) { vm.loadMcpStatus() }
-
-    Text(stringResource(R.string.ext_mcp_desc), Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
-    SettingsCard {
-        SettingsRow(stringResource(R.string.ext_mcp_add_form), null, divider = false, onClick = { open(io.github.jackwener.dsh.nav.McpRoute()) },
-            leading = { DIcon(R.drawable.dsw_link_outline, size = 16.dp, tint = c.labelSecondary) })
-        SettingsRow(stringResource(R.string.ext_mcp_add_json), null, onClick = { paste = true },
-            leading = { DIcon(R.drawable.dsw_code_outline, size = 16.dp, tint = c.labelSecondary) })
-        SettingsRow(stringResource(R.string.ext_mcp_add_npm), null, onClick = { open(io.github.jackwener.dsh.nav.McpRoute(npm = true)) },
-            leading = { DIcon(R.drawable.dsw_download_outline, size = 16.dp, tint = c.labelSecondary) })
+    var connectAnywhere by rememberSaveable { mutableStateOf(false) }
+    var connectMagpie by rememberSaveable { mutableStateOf(false) }
+    val engine by vm.engineState.collectAsStateWithLifecycle()
+    LaunchedEffect(s.mcpServers, engine) {
+        if (s.mcpServers.isNotEmpty() && engine == io.github.jackwener.dsh.core.engine.EngineState.Ready) vm.loadMcpStatus()
     }
-    SettingsGroupTitle(stringResource(R.string.ext_tab_mcp))
-    SettingsCard {
-        if (s.mcpServers.isEmpty()) EmptyNote(stringResource(R.string.ext_mcp_empty))
-        s.mcpServers.forEachIndexed { i, m ->
+
+    if (s.mcpServers.isEmpty()) EmptyNote(stringResource(R.string.ext_mcp_empty)) else {
+        SettingsGroupTitle(stringResource(R.string.ext_mcp_saved_servers))
+        SettingsCard { s.mcpServers.forEachIndexed { i, m ->
             val st = status?.servers?.firstOrNull { it.server == m.id }
             SettingsRow(m.name, listOf(stringResource(if (m.local) R.string.ext_mcp_kind_npm else R.string.ext_mcp_kind_remote), mcpStateText(m, st)).joinToString(" · "),
                 divider = i > 0, onClick = { open(io.github.jackwener.dsh.nav.McpRoute(m.id)) },
                 leading = { StateDot(mcpDot(m, st)) },
                 trailing = { McpSwitch(vm, m) })
-        }
+        } }
     }
     if (s.mcpServers.any { it.local }) Text(stringResource(R.string.ext_mcp_local_note, McpServer.MAX_LOCAL_ENABLED), Modifier.padding(start = 4.dp, top = 6.dp),
         style = DshType.xxs12, color = c.labelTertiary)
+    SettingsGroupTitle(stringResource(R.string.ext_mcp_new))
+    SettingsCard {
+        SettingsRow(stringResource(R.string.ext_mcp_magpie_add), onClick = { connectMagpie = true },
+            leading = { DIcon(R.drawable.dsw_link_outline, size = 18.dp, tint = c.labelSecondary) },
+            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
+        SettingsRow(stringResource(R.string.aa_add), onClick = { connectAnywhere = true },
+            leading = { DIcon(R.drawable.dsw_workspace_tree_outline, size = 18.dp, tint = c.labelSecondary) },
+            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
+        SettingsDisclosure(R.string.ext_mcp_other_add, stringResource(R.string.ext_mcp_other_add), icon = R.drawable.dsw_plus_outline) { close ->
+            SettingsRow(stringResource(R.string.ext_mcp_add_form), onClick = { close(); open(io.github.jackwener.dsh.nav.McpRoute()) })
+            SettingsRow(stringResource(R.string.ext_mcp_add_json), onClick = { close(); paste = true })
+            SettingsRow(stringResource(R.string.ext_mcp_add_npm), onClick = { close(); open(io.github.jackwener.dsh.nav.McpRoute(npm = true)) })
+        }
+    }
     if (paste) PasteJsonDialog(vm) { paste = false }
+    if (connectMagpie) MagpieMcpDialog(vm) { connectMagpie = false }
+    if (connectAnywhere) AgentsAnywhereDialog(vm.agentsAnywhere) {
+        connectAnywhere = false
+        vm.loadMcpStatus()
+    }
 }
 
 @Composable
-private fun McpSwitch(vm: ExtensionsViewModel, m: McpServer) {
+internal fun McpSwitch(vm: ExtensionsViewModel, m: McpServer, enabled: Boolean = true) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val limit = stringResource(R.string.ext_mcp_local_limit, McpServer.MAX_LOCAL_ENABLED)
-    DSwitch(m.enabled, { on -> scope.launch { if (!vm.setMcpEnabled(m.id, on)) android.widget.Toast.makeText(context, limit, android.widget.Toast.LENGTH_LONG).show() } })
+    DSwitch(m.enabled, { on -> scope.launch { if (!vm.setMcpEnabled(m.id, on)) android.widget.Toast.makeText(context, limit, android.widget.Toast.LENGTH_LONG).show() } }, enabled = enabled)
 }
 
 @Composable
-private fun mcpStateText(m: McpServer, st: McpServerStatus?): String = when {
+internal fun mcpStateText(m: McpServer, st: McpServerStatus?): String = when {
     !m.enabled -> stringResource(R.string.ext_mcp_state_off)
+    m.agentsAnywhereExpiresAt != null && m.agentsAnywhereExpiresAt <= System.currentTimeMillis() -> stringResource(R.string.aa_access_expired)
     st == null -> stringResource(R.string.ext_status_pending)
     st.state == "connected" -> stringResource(R.string.ext_mcp_state_connected, st.toolNames.size)
     st.state == "failed" -> stringResource(R.string.ext_mcp_state_failed) + (st.errorText?.let { " · $it" } ?: "")
@@ -118,7 +137,9 @@ private fun mcpDot(m: McpServer, st: McpServerStatus?) = when {
     else -> DotKind.Info
 }
 
-/** Add ([serverId] null; [npmNew] opens on the npm kind) or edit one server; remote servers are tested before saving. */
+private val McpHeaderName = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+/** Add or edit a server. The connection test does not persist draft changes. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun McpEditorPage(vm: ExtensionsViewModel, serverId: String?, npmNew: Boolean, onDone: () -> Unit) {
@@ -129,15 +150,22 @@ fun McpEditorPage(vm: ExtensionsViewModel, serverId: String?, npmNew: Boolean, o
     val status by vm.mcpStatus.collectAsStateWithLifecycle()
     val existing = serverId?.let { s.mcpServers.firstOrNull { m -> m.id == it } }
     if (serverId != null && existing == null) { LaunchedEffect(Unit) { onDone() }; return }
+    if (existing?.agentsAnywhereExpiresAt != null) {
+        AgentsAnywhereEditor(vm, existing, status?.servers?.firstOrNull { it.server == existing.id }, onDone)
+        return
+    }
     var kind by rememberSaveable { mutableStateOf(existing?.kind ?: if (npmNew) McpServer.KIND_NPM else McpServer.KIND_REMOTE) }
     var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
-    var url by rememberSaveable { mutableStateOf(existing?.url.orEmpty()) }
+    var url by remember { mutableStateOf(existing?.url.orEmpty()) }
     var pkg by rememberSaveable { mutableStateOf(existing?.`package`.orEmpty()) }
     var args by rememberSaveable { mutableStateOf(existing?.args?.joinToString("\n").orEmpty()) }
     val headers = remember { mutableStateListOf<Pair<String, String>>().apply { existing?.headerNames?.forEach { add(it to "") } } }
-    var busy by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<Int?>(null) }
+    val busy = pending != null
     var test by remember { mutableStateOf<McpTestResult?>(null) }
     var error by remember { mutableStateOf<UserError?>(null) }
+    var operationFailed by remember { mutableStateOf(false) }
+    var checkedFields by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     fun draft(): McpServer {
@@ -148,44 +176,81 @@ fun McpEditorPage(vm: ExtensionsViewModel, serverId: String?, npmNew: Boolean, o
         else base.copy(name = name.ifBlank { id }, kind = kind, url = url.trim(), headerNames = headers.map { it.first.trim() }.filter { it.isNotEmpty() }.distinct())
     }
     val headerValues = { headers.filter { it.first.isNotBlank() && it.second.isNotEmpty() }.associate { it.first.trim() to it.second } }
+    val remote = kind == McpServer.KIND_REMOTE
+    val addressIssue = McpRemoteAddress.issue(url)
+    val keepHeaders = McpRemoteAddress.matchesSaved(existing, draft())
+    val headerNames = headers.map { it.first.trim() }
+    val headersIssue = when {
+        headerNames.any { !McpHeaderName.matches(it) } || headerNames.distinctBy { it.lowercase() }.size != headerNames.size ||
+            headers.any { (_, value) -> value.any { it !in ' '..'~' && it != '\t' } } -> R.string.ext_mcp_header_invalid
+        headers.any { (header, value) -> value.isBlank() && !(keepHeaders && header.trim() in existing?.headerNames.orEmpty()) } ->
+            if (existing != null && !keepHeaders) R.string.ext_mcp_header_reenter else R.string.ext_mcp_header_invalid
+        else -> null
+    }
+    fun invalidateTest() { test = null; operationFailed = false }
+    fun act(message: Int, body: suspend () -> Unit) {
+        if (busy) return
+        pending = message
+        operationFailed = false
+        error = null
+        scope.launch {
+            try { body() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { operationFailed = true }
+            finally { pending = null }
+        }
+    }
+    fun submitRemote(save: Boolean) {
+        checkedFields = true
+        if (addressIssue != null || headersIssue != null || busy) return
+        val server = draft()
+        val values = headerValues().filterValues { it.isNotBlank() }
+        act(if (save) R.string.system_preset_saving else R.string.ext_mcp_testing) {
+            if (save) { vm.saveRemoteMcp(server, values); onDone() }
+            else { test = null; test = vm.testMcp(server, values) }
+        }
+    }
 
     Spacer(Modifier.height(8.dp))
-    if (existing == null) Segmented(listOf(stringResource(R.string.ext_mcp_kind_remote), stringResource(R.string.ext_mcp_add_npm)),
-        if (kind == McpServer.KIND_NPM) 1 else 0, { kind = if (it == 1) McpServer.KIND_NPM else McpServer.KIND_REMOTE; test = null; error = null })
-    SettingsCard(Modifier.padding(top = 12.dp)) {
-        SettingsRow(stringResource(R.string.ext_mcp_name), stringResource(R.string.ext_mcp_name_hint), divider = false, stacked = true) {
-            DInput(name, { name = it.take(40) }, placeholder = "github")
-        }
-        if (kind == McpServer.KIND_REMOTE) {
-            SettingsRow(stringResource(R.string.ext_mcp_url), null, stacked = true) {
-                DInput(url, { url = it.trim(); test = null }, placeholder = "https://example.com/mcp", keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
-                // SSE-only endpoints are refused before anything is saved.
-                if (url.isNotBlank()) (McpImport.classify("x", kotlinx.serialization.json.buildJsonObject { put("url", kotlinx.serialization.json.JsonPrimitive(url)) }) as? McpCandidate.Unsupported)?.let {
-                    Text(stringResource(R.string.err_mcp_sse_only), Modifier.padding(top = 4.dp), style = DshType.xxs12, color = c.warnLabel)
-                }
+    if (existing == null) Segmented(listOf(stringResource(R.string.ext_mcp_kind_remote), stringResource(R.string.ext_mcp_kind_npm)),
+        if (remote) 0 else 1, {
+            if (!busy) { kind = if (it == 1) McpServer.KIND_NPM else McpServer.KIND_REMOTE; invalidateTest(); error = null }
+        })
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsField(name, { name = it.take(40) }, stringResource(R.string.ext_mcp_name), enabled = !busy)
+        if (remote) {
+            SettingsField(url, { url = it; invalidateTest() }, stringResource(R.string.ext_mcp_url), enabled = !busy,
+                keyboardType = KeyboardType.Uri, isError = checkedFields && addressIssue != null)
+            if (checkedFields && addressIssue != null) {
+                Text(stringResource(if (addressIssue == McpRemoteAddress.Issue.LegacySse) R.string.err_mcp_sse_only else R.string.ext_mcp_address_invalid),
+                    style = DshType.xxs12, color = c.error)
             }
-            SettingsRow(stringResource(R.string.ext_mcp_headers), stringResource(R.string.ext_mcp_secret_note), stacked = true) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            var showHeaders by rememberSaveable { mutableStateOf(false) }
+            val summary = if (checkedFields && headersIssue != null) stringResource(headersIssue)
+                else stringResource(R.string.ext_mcp_header_count, headers.size)
+            SettingsDisclosureHeader(stringResource(R.string.ext_mcp_headers), summary,
+                showHeaders, enabled = !busy) { showHeaders = !showHeaders }
+            if (showHeaders) {
+                Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     headers.forEachIndexed { i, (h, v) ->
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.weight(0.4f)) { DInput(h, { headers[i] = it.trim() to v }, placeholder = "Authorization") }
-                            Box(Modifier.weight(0.6f)) {
-                                DInput(v, { headers[i] = h to it }, placeholder = if (existing?.headerNames?.contains(h) == true) stringResource(R.string.ext_mcp_header_keep) else "Bearer …", secret = true)
-                            }
-                            IconBtn(R.drawable.dsw_close_outline, { headers.removeAt(i) }, size = 32.dp)
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SettingsField(h, { headers[i] = it to v; invalidateTest() }, stringResource(R.string.ext_mcp_header_label),
+                                Modifier.weight(1f), enabled = !busy)
+                            IconBtn(R.drawable.dsw_close_outline, { if (!busy) { headers.removeAt(i); invalidateTest() } },
+                                size = 48.dp, contentDescription = stringResource(R.string.delete), enabled = !busy)
                         }
+                        SettingsField(v, { headers[i] = h to it; invalidateTest() },
+                            stringResource(if (keepHeaders && h in existing?.headerNames.orEmpty()) R.string.ext_mcp_header_saved else R.string.ext_mcp_header_value_label),
+                            enabled = !busy, secret = true)
                     }
-                    DButton(stringResource(R.string.ext_mcp_header_add), { headers.add("Authorization" to "") }, variant = BtnVariant.Ghost, size = BtnSize.Sm, icon = R.drawable.dsw_plus_outline)
+                    DButton(stringResource(R.string.ext_mcp_header_add), { headers.add("" to ""); invalidateTest() },
+                        variant = BtnVariant.Ghost, size = BtnSize.Sm, icon = R.drawable.dsw_plus_outline, enabled = !busy)
                 }
             }
         } else {
-            SettingsRow(stringResource(R.string.ext_mcp_package), stringResource(R.string.ext_mcp_local_note, McpServer.MAX_LOCAL_ENABLED), stacked = true) {
-                if (existing == null) DInput(pkg, { pkg = it.trim() }, placeholder = stringResource(R.string.ext_mcp_package_hint))
-                else Text(pkg, style = DshType.mono12, color = c.labelSecondary)
-            }
-            SettingsRow(stringResource(R.string.ext_mcp_args), null, stacked = true) {
-                DInput(args, { args = it }, singleLine = false, minHeight = 64.dp)
-            }
+            if (existing == null) SettingsField(pkg, { pkg = it }, stringResource(R.string.ext_mcp_package), enabled = !busy)
+            else SettingsRow(stringResource(R.string.ext_mcp_package), pkg, divider = false)
+            SettingsField(args, { args = it }, stringResource(R.string.ext_mcp_args), enabled = !busy, minLines = 2, maxLines = 5)
         }
     }
 
@@ -194,12 +259,14 @@ fun McpEditorPage(vm: ExtensionsViewModel, serverId: String?, npmNew: Boolean, o
         val st = status?.servers?.firstOrNull { it.server == existing.id }
         SettingsCard(Modifier.padding(top = 12.dp)) {
             SettingsRow(stringResource(R.string.ext_enable), mcpStateText(existing, st), divider = false, leading = { StateDot(mcpDot(existing, st)) },
-                trailing = { McpSwitch(vm, existing) })
+                trailing = { McpSwitch(vm, existing, enabled = !busy) })
             SettingsRow(stringResource(R.string.ext_ask_before_call), stringResource(R.string.ext_ask_before_call_desc),
-                trailing = { DSwitch(existing.askBeforeCall, { vm.setMcpAsk(existing.id, it) }) })
-            if (st != null && st.toolNames.isNotEmpty()) SettingsRow(stringResource(R.string.ext_tools), null, stacked = true) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    st.toolNames.forEach { Tag("mcp__${existing.id}__$it", Tone.Neutral, mono = true) }
+                trailing = { DSwitch(existing.askBeforeCall, { vm.setMcpAsk(existing.id, it) }, enabled = !busy) })
+            if (st != null && st.toolNames.isNotEmpty()) {
+                var showTools by rememberSaveable { mutableStateOf(false) }
+                SettingsDisclosureHeader(stringResource(R.string.ext_tools), st.toolNames.size.toString(), showTools) { showTools = !showTools }
+                if (showTools) st.toolNames.forEach { tool ->
+                    SettingsRow(tool.removePrefix("mcp__${existing.id}__"), divider = false)
                 }
             }
         }
@@ -207,45 +274,42 @@ fun McpEditorPage(vm: ExtensionsViewModel, serverId: String?, npmNew: Boolean, o
 
     // Test result / error, in place.
     test?.let { t ->
-        if (t.ok) Notice(stringResource(R.string.ext_mcp_test_ok, t.tools.size), Tone.Success)
-        else Notice(t.error?.let { ExtText.error(context, it) } ?: stringResource(R.string.ext_mcp_state_failed), Tone.Warn)
+        if (t.ok && t.tools.isEmpty()) Notice(stringResource(R.string.ext_mcp_no_tools), Tone.Warn)
+        else if (t.ok) Notice(stringResource(R.string.ext_mcp_test_ok, t.tools.size), Tone.Success)
+        else Notice(stringResource(if (t.error?.code == "mcp-auth") R.string.err_mcp_auth else R.string.ext_mcp_state_failed), Tone.Warn)
     }
     error?.let { Notice(ExtText.error(context, it), Tone.Warn) }
+    pending?.let { Notice(stringResource(it), Tone.Info, busy = true) }
+    if (operationFailed) Notice(stringResource(R.string.ext_mcp_action_failed), Tone.Error)
 
-    Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-        if (busy) { Spinner(14.dp); Spacer(Modifier.width(4.dp)) }
-        if (existing != null) DButton(stringResource(R.string.delete), { confirmDelete = true }, variant = BtnVariant.Danger, size = BtnSize.Sm)
-        if (kind == McpServer.KIND_REMOTE) {
-            val sse = url.trimEnd('/').endsWith("/sse")
-            val valid = url.startsWith("https://") || url.startsWith("http://")
-            if (test?.ok == false) DButton(stringResource(R.string.ext_mcp_save_anyway), { vm.saveRemoteMcp(draft(), headerValues()); onDone() }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-            DButton(stringResource(R.string.ext_mcp_test_save), {
-                busy = true; test = null
-                scope.launch {
-                    val d = draft()
-                    val r = vm.testMcp(d, headerValues())
-                    busy = false; test = r
-                    if (r.ok) { vm.saveRemoteMcp(d, headerValues()); onDone() }
-                }
-            }, size = BtnSize.Sm, enabled = valid && !sse && !busy)
+    FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (existing != null) DButton(stringResource(R.string.delete), { confirmDelete = true }, variant = BtnVariant.Danger, size = BtnSize.Sm, enabled = !busy)
+        if (remote) {
+            DButton(stringResource(R.string.ext_mcp_magpie_test), { submitRemote(false) },
+                variant = if (test == null) BtnVariant.Primary else BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy && url.isNotBlank())
+            test?.let { result ->
+                DButton(stringResource(if (result.ok) R.string.save else R.string.ext_mcp_save_anyway), { submitRemote(true) },
+                    variant = if (result.ok) BtnVariant.Primary else BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy)
+            }
         } else if (existing == null) {
             DButton(stringResource(R.string.ext_mcp_install_save), {
-                busy = true; error = null
-                scope.launch {
+                act(R.string.loading) {
                     val r = vm.addNpmMcp(draft())
-                    busy = false
                     r.onSuccess { onDone() }.onFailure { e -> error = (e as? ExtException)?.error ?: UserError("pnpm-failed", e.message.orEmpty()) }
                 }
             }, size = BtnSize.Sm, enabled = InstallSource.npmSpec(pkg.trim()) != null && !busy)
         } else {
-            DButton(stringResource(R.string.save), { vm.saveRemoteMcp(draft(), emptyMap()); onDone() }, size = BtnSize.Sm)
+            DButton(stringResource(R.string.save), { act(R.string.system_preset_saving) { vm.saveRemoteMcp(draft(), emptyMap()); onDone() } }, size = BtnSize.Sm, enabled = !busy)
         }
     }
-    if (busy && kind == McpServer.KIND_NPM) Text(stringResource(R.string.ext_mcp_installing, pkg), Modifier.padding(top = 6.dp), style = DshType.xxs12, color = c.labelTertiary)
 
     if (confirmDelete && existing != null) DDialog({ confirmDelete = false }, stringResource(R.string.delete), buttons = {
         DButton(stringResource(R.string.cancel), { confirmDelete = false }, variant = BtnVariant.Outline)
-        DButton(stringResource(R.string.delete), { confirmDelete = false; vm.removeMcp(existing.id); onDone() }, variant = BtnVariant.Danger)
+        DButton(stringResource(R.string.delete), {
+            confirmDelete = false
+            act(R.string.loading) { vm.deleteEditedMcp(existing.id); onDone() }
+        }, variant = BtnVariant.Danger)
     }) { Text(stringResource(R.string.ext_mcp_remove_confirm, existing.name), style = DshType.s14, color = c.labelSecondary) }
 }
 

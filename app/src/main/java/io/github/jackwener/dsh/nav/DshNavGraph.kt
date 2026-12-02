@@ -18,6 +18,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.navigation
 import androidx.navigation.toRoute
+import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.feature.account.LocalAccount
 import io.github.jackwener.dsh.feature.account.PlatformWebScreen
@@ -29,7 +30,7 @@ import io.github.jackwener.dsh.feature.extensions.ExtensionsSubPage
 import io.github.jackwener.dsh.feature.extensions.extensionsPageTitle
 import io.github.jackwener.dsh.feature.settings.AppNotesScreen
 import io.github.jackwener.dsh.feature.settings.EnhanceStep
-import io.github.jackwener.dsh.feature.settings.ModeScreen
+import io.github.jackwener.dsh.feature.settings.MagpiePage
 import io.github.jackwener.dsh.feature.settings.NotificationAppsScreen
 import io.github.jackwener.dsh.feature.settings.Onboarding
 import io.github.jackwener.dsh.feature.settings.ProviderScreen
@@ -63,15 +64,18 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
     navigation<SettingsGraph>(startDestination = SettingsRoute) {
         composable<SettingsRoute> { e -> InSettings(nav, e) { SettingsIndexScreen(onBack = { nav.up(e) }, open = open) } }
         composable<SectionRoute> { e ->
-            val section = SettingsSection.of(e.toRoute<SectionRoute>().section)
-            InSettings(nav, e) { top -> if (section != null) SettingsSectionScreen(section, onBack = { nav.up(e) }, open = open, onTop = top) }
+            val route = e.toRoute<SectionRoute>()
+            val section = SettingsSection.of(route.section)
+            InSettings(nav, e) { top -> if (section != null) SettingsSectionScreen(section, home(), onBack = { nav.up(e) }, open = open, onTop = top, function = route.function) }
         }
         composable<ProviderRoute> { e ->
-            // 完成 / 删除 / 取消 return to 模型服务, also from a new provider's editor (picker → editor).
-            InSettings(nav, e) { ProviderScreen(e.toRoute(), onBack = { nav.up(e) }, open = open, onDone = { nav.toSection() }) }
+            InSettings(nav, e) { SettingsSectionScreen(SettingsSection.Model, home(), onBack = { nav.up(e) }, open = open) }
         }
-        composable<ModeRoute> { e ->
-            InSettings(nav, e) { ModeScreen(e.toRoute(), onBack = { nav.up(e) }, onReplace = { nav.replaceMode(it) }) }
+        composable<MagpieRoute> { entry ->
+            InSettings(nav, entry) { top ->
+                if (BuildConfig.HAS_MAGPIE) MagpiePage(entry.toRoute(), { nav.up(entry) }, open,
+                    onProviderRemoved = { nav.finishMagpieProviderRemoval(entry) }, onTop = top)
+            }
         }
         composable<RemoteHostRoute> { e -> InSettings(nav, e) { io.github.jackwener.dsh.feature.settings.RemoteHostScreen(e.toRoute<RemoteHostRoute>().id, onBack = { nav.up(e) }) } }
         composable<PluginRoute> { e -> ExtensionsPage(nav, e, e.toRoute<PluginRoute>()) }
@@ -89,7 +93,9 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
 private fun OnboardingPage(nav: NavHostController, e: NavBackStackEntry, keyStep: Boolean) {
     val context = LocalContext.current
     Onboarding(showKey = keyStep, onShowKey = { show -> if (show && !keyStep) nav.navigate(OnboardingKeyRoute) { launchSingleTop = true } else if (!show && keyStep) nav.up(e) },
-        onThirdParty = { nav.finishOnboarding(SectionRoute(SettingsSection.Model)) },
+        onThirdParty = {
+            nav.finishOnboarding(SectionRoute(SettingsSection.Model))
+        },
         // Optional 增强能力 step (Shizuku) unless it is already set up.
         onDone = { nav.finishOnboarding(if (shellAccessOf(context).refresh().ready) HomeRoute else EnhanceRoute) })
 }

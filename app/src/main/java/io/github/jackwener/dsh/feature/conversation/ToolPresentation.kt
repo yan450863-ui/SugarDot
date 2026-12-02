@@ -89,7 +89,7 @@ object ToolPresentation {
         "hand_to_user" -> ToolInfo(R.drawable.dsw_user_outline, R.string.tool_hand_to_user, Activity.Other, BodyKind.Text)
         "schedule_create", "schedule_update", "schedule_delete", "schedule_list" -> ToolInfo(R.drawable.dsw_clock_outline, R.string.tool_schedule, Activity.Rules, BodyKind.InOut)
         "skill" -> ToolInfo(R.drawable.dsw_skill_outline, R.string.tool_skill, Activity.Other, BodyKind.InOut)
-        // Deferred tool loading (engine plugin-mode, issue #36): activates tool definitions on demand.
+        // Activates tool definitions on demand (issue #36).
         "load_tools" -> ToolInfo(R.drawable.dsw_apps_add_outline, R.string.tool_load_tools, Activity.Other, BodyKind.InOut)
         else -> if ("agent" in name || name == "send_message" || name.startsWith("team_task_"))
             ToolInfo(R.drawable.dsw_users_outline, R.string.tool_subagent, Activity.Subagent, BodyKind.InOut)
@@ -146,6 +146,14 @@ object ToolPresentation {
     }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+    /** Keep long commands intact in the scrolling status line, leaving the history summary compact. */
+    fun runningSummary(context: Context, t: Block.Tool): String? {
+        val command = if (t.name in setOf("bash", "pwsh", "shell", "adb_shell", "termux_run")) t.args?.str("command") else null
+        if (command == null) return summary(context, t)?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val singleLine = command.trim().replace(Regex("\\R"), " ↵ ")
+        return if (singleLine.length > 4096) singleLine.take(4096) + "…" else singleLine
+    }
 
     /** One-line row summary built from the call arguments (path, command, query, target...). */
     fun summary(context: Context, t: Block.Tool): String? {

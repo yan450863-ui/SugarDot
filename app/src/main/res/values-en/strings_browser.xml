@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_title">Browser</string>
+    <string name="browser_address">Address</string>
+    <string name="browser_address_hint">Enter a URL</string>
+    <string name="browser_go">Open</string>
+    <string name="browser_back">Back on page</string>
+    <string name="browser_forward">Forward</string>
+    <string name="browser_reload">Reload page</string>
+    <string name="browser_close">Back to chat</string>
+    <string name="browser_options">Browser settings</string>
+    <string name="browser_take_over">Take control</string>
+    <string name="browser_resume_agent">Return control</string>
+    <string name="browser_agent_active">Watching · Read-only</string>
+    <string name="browser_frame_loading">Displaying the page…</string>
+    <string name="browser_frame_pending">Still waiting for the page to appear.</string>
+    <string name="browser_manual_active">Manual control</string>
+    <string name="browser_manual_hint">AI actions are paused.</string>
+    <string name="browser_empty_title">Waiting for a page</string>
+    <string name="browser_empty_hint">Pages opened by AI will appear here.</string>
+    <string name="browser_shared_data">Share browsing data</string>
+    <string name="browser_shared_on">All sessions share sign-ins, cookies, and website storage.</string>
+    <string name="browser_shared_off">This session has its own sign-ins, cookies, and website storage.</string>
+    <string name="browser_data_global">Shared data</string>
+    <string name="browser_data_session">Separate data</string>
+    <string name="browser_switch_data_body">Each conversation has its own pages and history. After switching, the browser waits for a page to be opened again.</string>
+    <string name="browser_clear_data">Clear browsing data</string>
+    <string name="browser_clear_data_title">Clear this browsing data?</string>
+    <string name="browser_clear_shared_body">This clears cookies, website storage, and sign-ins from the shared browser. Every session using shared data is affected.</string>
+    <string name="browser_clear_session_body">This clears cookies, website storage, and sign-ins from this session’s browser.</string>
+    <string name="browser_clear_confirm">Clear</string>
+    <string name="browser_cancel">Cancel</string>
+    <string name="browser_done">Done</string>
+    <string name="browser_working">Working…</string>
+    <string name="browser_retry">Retry</string>
+    <string name="browser_unavailable">Separate browsing data is not supported on this device yet. Update Android System WebView and try again.</string>
+    <string name="browser_error">Browser error</string>
+    <string name="browser_download_unsupported">This attachment was not saved. Try downloading it from the original page in your system browser.</string>
+    <string name="browser_download_handoff">This attachment was not saved. You can try the attachment link in your system browser.</string>
+    <string name="browser_download_available">Public attachment found. Return to the chat to approve saving it.</string>
+    <string name="browser_download_approval">Download this attachment to the private workspace for this chat?\nSource: %1$s\nSave as: %2$s\nType: %3$s · Size: %4$s</string>
+    <string name="browser_download_unknown">Unknown</string>
+    <string name="browser_expand">Expand browser</string>
+    <string name="browser_shrink">Restore browser popup</string>
+</resources>

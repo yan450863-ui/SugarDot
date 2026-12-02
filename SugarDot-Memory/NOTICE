@@ -1,0 +1,7 @@
+SugarDot Memory
+
+SugarDot Memory is distributed under Apache-2.0. See LICENSE.
+The Windows release includes bundled SQLite with FTS5, which SQLite
+places in the public domain, and Rust code from the packages recorded
+in Cargo.lock. The release includes dependency license notices under
+third-party/.

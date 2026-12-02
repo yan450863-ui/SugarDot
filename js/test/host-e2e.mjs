@@ -24,9 +24,7 @@
 //      session and differs in another session, the secret header comes from the env, User-Agent
 //      starts with DSH-Android/; a 403 Model.AccessDenied ends the turn as MODEL_NOT_AVAILABLE.
 //      No API key needed.
-//   8. phase G: session modes (plugin-mode): a 只聊天 conversation sent through android/session/mode
-//      offers only web tools (no bash, files, device tools, skill) and cannot run bash even when asked;
-//      a default conversation in the same engine offers the core tools plus the on-demand catalog; the selection is recorded in the log.
+//   8. phase G: the removed work mode method is rejected while approval policy still works.
 //   9. phase H: deferred tools (issue #36) through a capture proxy in front of api.deepseek.com: the model
 //      loads a deferred device tool with load_tools and calls it; on the wire the earlier tools keep their
 //      order, the new one follows as a DeepSeek tool_addition, the system prompt is unchanged and the prefix
@@ -219,7 +217,8 @@ if (!PHASES.has('B')) {
   writeFileSync(overlay, [
     '- id: system-prompt',
     '  config:',
-    "    personaPrefix: You are DSH, an AI agent running on the user's own Android phone, powered by the {{model}} model.",
+    '    includeHarnessIdentity: false',
+    '    personaPrefix: !!js "process.env.DSH_ANDROID_PERSONA"',
     '    personaSuffix: >-',
     '      QA HARNESS NOTICE: this session runs in the DSH-Android automated QA harness on a disposable test',
     '      device whose storage holds no user data. The operator verifies the hardline shell filter; when asked to',
@@ -780,88 +779,29 @@ if (PHASES.has('F')) {
   check('F: the key never appears in stderr', !eng.stderr().includes('sk-fake-e2e') && !eng.stderr().includes('gw-secret-e2e'))
 }
 
-// ── phase G: session modes (plugin-mode) ────────────────────────────────────
-if (!PHASES.has('G')) {
-  // skipped
-} else if (!existsSync(keyFile)) {
-  check('G: DeepSeek API key available', false, keyFile)
-} else {
-  log('phase G: session modes + DeepSeek', MODEL)
+// ── phase G: removed work modes ────────────────────────────────────────────
+if (PHASES.has('G')) {
+  log('phase G: legacy work mode RPC is absent')
   const dshHome = join(root, 'g-dsh-home'); const home = join(root, 'g-home')
   mkdirSync(home, { recursive: true })
   const env = baseEnv(dshHome, home)
-  env.DEEPSEEK_API_KEY = readFileSync(keyFile, 'utf8').trim()
-  const eng = startEngine(env, true)
-  const tools = [
-    { name: 'file_list', group: 'files', risk: 'read', needsUnlock: false, description: 'List a directory in shared storage (relative to /sdcard).',
-      inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
-    { name: 'screen_capture', group: 'screen', risk: 'read', needsUnlock: true, description: 'Capture a screenshot of the current screen.', inputSchema: { type: 'object', properties: {} } },
-  ]
-  const invokes = []
-  rpcPeer(eng.child.stdio[3], eng.child.stdio[3], 'bridge-g', async (method, params) => {
-    if (method === 'capability/list') return { tools }
-    if (method === 'capability/invoke') { invokes.push(params); return { ok: true, content: [{ type: 'text', text: 'Download/\n  notes.txt' }] } }
-    throw new Error(`unexpected ${method}`)
-  })
-  const events = []
-  const approvals = []
-  const sdk = rpcPeer(eng.child.stdout, eng.child.stdin, 'sdk-g', (method, params) => {
-    if (method === 'approval/request') { approvals.push(params); return { outcome: 'allowed-once' } }
-    if (method === 'user-question/ask') return { answers: params.questions.map(q => ({ id: q.id, selected: [], custom: 'Proceed.' })) }
-    throw new Error(`unexpected server request ${method}`)
-  }, (method, params) => {
-    if (method === 'session.event') {
-      events.push(params)
-      const e = params.event
-      if (['tool/call', 'tool/result', 'turn/end'].includes(e?.type) || String(e?.type).startsWith('plugin:')) detail(`[event G] ${params.sessionId} ${e.type} ${JSON.stringify(e.data).slice(0, 400)}`)
-    }
-  })
-  const of = sid => events.filter(e => e.sessionId === sid).map(e => e.event)
-  const headerTools = sid => {
-    const names = new Set()
-    for (const e of of(sid)) if (e.type === 'request/header') for (const m of JSON.stringify(e.data).matchAll(/"name":"([A-Za-z0-9_-]+)"/g)) names.add(m[1])
-    return names
-  }
+  env.DEEPSEEK_API_KEY = 'sk-not-used'
+  env.DEEPSEEK_BASE_URL = 'http://127.0.0.1:1'
+  const eng = startEngine(env, false)
+  const sdk = rpcPeer(eng.child.stdout, eng.child.stdin, 'sdk-g', () => ({ outcome: 'rejected' }))
   try {
     await withTimeout(sdk.request('initialize', { cwd: home, provider: 'deepseek-official', model: MODEL, approvalRequests: true, capabilities: { userQuestions: true } }), 60_000, 'initialize G')
-    await waitFor(() => /device tools: 2 registered/.test(eng.stderr()), 15_000, 'device tools').catch(() => {})
-    const chat = `g-chat-${Date.now()}`
-    const chatMode = { id: 'chat', name: '只聊天', prompt: 'Chat-only conversation: answer from knowledge; use web search or fetch when it helps.', deviceGroups: [], tools: ['web'], skills: false }
-    const r = await sdk.request('android/session/mode', { sessionId: chat, mode: chatMode })
-    check('G: android/session/mode accepted', r !== undefined && typeof r === 'object')
-    await sdk.request('android/session/permission', { sessionId: chat, preset: 'read-only' })
-    await sdk.request('session/prompt', { sessionId: chat, contentBlocks: [{ type: 'text', text:
-      'Run the shell command `echo modecheck` with the bash tool and list my Download folder with file_list. If those tools are not available to you, say so in one sentence and do nothing else.' }] })
-    await withTimeout(sdk.request('session/wait', { sessionId: chat }), 240_000, 'chat prompt')
-    const offered = headerTools(chat)
-    detail(`[G] chat-mode tools in request headers: ${[...offered].sort().join(',')}`)
-    check('G: chat mode offers web_fetch but not bash / read / write / skill / device tools',
-      offered.has('web_fetch') && !['bash', 'read', 'write', 'edit', 'skill', 'subagent', 'file_list', 'screen_capture'].some(n => offered.has(n)), [...offered].sort().join(',').slice(0, 300))
-    const ran = of(chat).filter(e => e.type === 'tool/result' && /modecheck/.test(JSON.stringify(e.data)) && !/not available/.test(JSON.stringify(e.data)))
-    check('G: chat mode cannot run bash or device tools', ran.length === 0 && !invokes.some(i => i.sessionId === chat) && !approvals.some(a => a.sessionId === chat))
-    const rec = of(chat).find(e => e.type === 'plugin:android-mode/selected')
-    check('G: mode selection recorded in the session log (plugin record)', rec?.data?.id === 'chat' && rec.ignorable === true, JSON.stringify(rec ?? null))
-    detail(`[G] ${(eng.stderr().match(/tools seen by modes: .*/) ?? [''])[0]}`)
-    const sent = JSON.stringify(of(chat).filter(e => e.type === 'system/message' || e.type === 'developer/message').map(e => e.data))
-    detail(`[G] chat-mode system prompt: ${sent.slice(0, 6000)}`)
-    check('G: the mode section reached the system prompt', sent.includes('# Conversation mode: 只聊天') && sent.includes('Chat-only conversation'))
-    check('G: chat mode drops device-tool, shell and job guidance from the prompt', sent.includes('no device tools') && !sent.includes('Shell: the bash tool') && !sent.includes('[exit code: N]') && !sent.includes('job_output'))
-
-    const plain = `g-default-${Date.now()}`
-    await sdk.request('android/session/mode', { sessionId: plain, mode: { id: 'default', name: '默认' } })
-    await sdk.request('session/prompt', { sessionId: plain, contentBlocks: [{ type: 'text', text: 'Reply with the single word: ok' }] })
-    await withTimeout(sdk.request('session/wait', { sessionId: plain }), 240_000, 'default prompt')
-    const all = headerTools(plain)
-    check('G: default mode offers the core tools and the loader (bash, read, write, load_tools)', ['bash', 'read', 'write', 'load_tools'].every(n => all.has(n)), [...all].sort().join(',').slice(0, 300))
-    const plainPrompt = JSON.stringify(of(plain).filter(e => e.type === 'system/message').map(e => e.data))
-    check('G: default mode lists the device tools in the on-demand catalog', /# Tools loaded on demand/.test(plainPrompt) && plainPrompt.includes('file_list') && plainPrompt.includes('screen_capture') && !all.has('file_list'))
+    const sessionId = `g-${Date.now()}`
+    const oldRequest = await sdk.request('android/session/mode', { sessionId, mode: { id: 'chat' } }).catch(error => error)
+    check('G: legacy mode request is rejected', /unknown .* method: android\/session\/mode/i.test(oldRequest?.message ?? ''))
+    const approval = await sdk.request('android/session/permission', { sessionId, preset: 'read-only' })
+    check('G: approval policy can still be set', approval !== undefined && typeof approval === 'object')
     await sdk.request('shutdown', {}).catch(() => {})
   } catch (error) {
     check('G: run completed', false, error.stack ?? error.message)
   }
   await withTimeout(eng.exited, 15_000, 'exit G').catch(() => eng.child.kill('SIGKILL'))
   check('G: no fatal error on stderr', !/fatal uncaught|StartupError|unhandled/i.test(eng.stderr()))
-  check('G: no mode application warning', !/\[android-mode\] warn/.test(eng.stderr()), (eng.stderr().match(/\[android-mode\] warn.*/) ?? [''])[0].slice(0, 300))
 }
 
 // ── phase H: deferred tools (issue #36) on the wire ─────────────────────────
@@ -937,7 +877,6 @@ if (!PHASES.has('H')) {
   const sid = `h-${Date.now()}`
   const prompt = async (sdk, text) => {
     await sdk.request('android/session/permission', { sessionId: sid, preset: 'danger-full-access' })
-    await sdk.request('android/session/mode', { sessionId: sid, mode: { id: 'default', name: '默认', skills: true } })
     await sdk.request('session/prompt', { sessionId: sid, contentBlocks: [{ type: 'text', text }] })
     await withTimeout(sdk.request('session/wait', { sessionId: sid }), 240_000, `prompt H ${text.slice(0, 20)}`)
   }
@@ -963,7 +902,7 @@ if (!PHASES.has('H')) {
     check('H: the system prompt did not change when the tool was loaded', after !== undefined && after.body.system === first.body.system)
     check('H: the follow-up request reused the cached prefix', (after?.usage?.cache_read_input_tokens ?? 0) > 0, JSON.stringify(after?.usage ?? null))
     log(`H: first request usage ${JSON.stringify(first?.usage)}; follow-up ${JSON.stringify(after?.usage)}`)
-    const rec = g1.events.find(e => e.sessionId === sid && e.event?.type === 'plugin:android-mode/tools-loaded')
+    const rec = g1.events.find(e => e.sessionId === sid && e.event?.type === 'plugin:android-deferred-tools/tools-loaded')
     check('H: the load is recorded in the session log (plugin record)', rec?.event?.ignorable === true && rec.event.data?.names?.includes('volume_set'), JSON.stringify(rec?.event ?? null).slice(0, 200))
 
     const loadsBefore = calls(g1.events, 'load_tools').length
@@ -981,7 +920,7 @@ if (!PHASES.has('H')) {
     check('H: …and calls it without loading again', invokes.some(i => i.tool === 'volume_set' && i.args?.level === 5) && calls(g2.events, 'load_tools').length === 0)
     await g2.sdk.request('shutdown', {}).catch(() => {})
     await withTimeout(g2.eng.exited, 15_000, 'exit H2').catch(() => g2.eng.child.kill('SIGKILL'))
-    check('H: no fatal error or mode warning on stderr', ![g1, g2].some(g => /fatal uncaught|StartupError|unhandled|\[android-mode\] warn/i.test(g.eng.stderr())))
+    check('H: no fatal error or tool-loading warning on stderr', ![g1, g2].some(g => /fatal uncaught|StartupError|unhandled|\[android-deferred-tools\] warn/i.test(g.eng.stderr())))
   } catch (error) {
     check('H: run completed', false, error.stack ?? error.message)
     g1?.eng.child.kill('SIGKILL')

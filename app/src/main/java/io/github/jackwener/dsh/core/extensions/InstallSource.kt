@@ -13,7 +13,7 @@ import java.net.URLDecoder
 enum class SourceKind {
     /** `name`, `name@ver`, `@scope/name@range`, or an npmjs.com / npmmirror.com package page. */
     Npm,
-    /** A github.com repository or tree URL (engine prefers the npm package it publishes). */
+    /** A GitHub repository or tree URL, or a marketplace source pinned to a commit. */
     Github,
     /** An https URL of a `.tgz` / `.tar.gz`. */
     Tarball,
@@ -49,6 +49,7 @@ object InstallSource {
     private val RANGE = Regex("^[A-Za-z0-9.^~<>=*|x+\\- ]+$")
     private val COMMAND = Regex("^(?:npx\\s+(?:-y\\s+)?|npm\\s+(?:i|install|add)\\s+|pnpm\\s+(?:add|i|install)\\s+|yarn\\s+add\\s+|dsh\\s+plugin\\s+(?:--profile\\s+\\S+\\s+)?(?:add|install)\\s+)(?:-[-\\w]+\\s+)*")
     private val NPM_HOSTS = setOf("www.npmjs.com", "npmjs.com", "npmmirror.com", "www.npmmirror.com", "npm.im")
+    private val PINNED_GITHUB = Regex("git\\+https://github\\.com/[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/([A-Za-z0-9._-]+)\\.git#[a-f0-9]{40}(?:&path:/([A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*))?")
 
     fun classify(raw: String): InstallInput {
         val text = raw.trim().removeSurrounding("`").removeSurrounding("\"").removeSurrounding("'").trim()
@@ -59,6 +60,11 @@ object InstallSource {
         if (stripped.isEmpty()) return InstallInput(SourceKind.Unknown, text)
 
         val lower = stripped.lowercase()
+        val pinned = PINNED_GITHUB.matchEntire(stripped)
+        if (pinned != null && pinned.groupValues[1] !in setOf(".", "..") &&
+            pinned.groupValues[2].split('/').none { it == "." || it == ".." }) {
+            return InstallInput(SourceKind.Github, stripped)
+        }
         if (lower.startsWith("git+") || lower.startsWith("git://") || lower.startsWith("ssh://") || Regex("^[\\w.-]+@[\\w.-]+:").containsMatchIn(stripped))
             return InstallInput(SourceKind.Rejected, stripped, code = "needs-git")
         if (lower.startsWith("github:")) return github("https://github.com/" + stripped.substringAfter(':'))

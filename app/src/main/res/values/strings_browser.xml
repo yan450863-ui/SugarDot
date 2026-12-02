@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_title">浏览器</string>
+    <string name="browser_address">网址</string>
+    <string name="browser_address_hint">输入网址</string>
+    <string name="browser_go">打开</string>
+    <string name="browser_back">网页后退</string>
+    <string name="browser_forward">网页前进</string>
+    <string name="browser_reload">刷新网页</string>
+    <string name="browser_close">返回对话</string>
+    <string name="browser_options">浏览器设置</string>
+    <string name="browser_take_over">接管</string>
+    <string name="browser_resume_agent">归还</string>
+    <string name="browser_agent_active">旁观 · 只读</string>
+    <string name="browser_manual_active">手动操作中</string>
+    <string name="browser_manual_hint">AI 操作已暂停。</string>
+    <string name="browser_frame_loading">正在显示页面…</string>
+    <string name="browser_frame_pending">页面尚未绘制，仍在等待。</string>
+    <string name="browser_empty_title">等待打开网页</string>
+    <string name="browser_empty_hint">AI 打开网页后会显示在这里。</string>
+    <string name="browser_shared_data">共享浏览数据</string>
+    <string name="browser_shared_on">所有会话共用登录状态、Cookie 和网站存储。</string>
+    <string name="browser_shared_off">此会话使用独立的登录状态、Cookie 和网站存储。</string>
+    <string name="browser_data_global">共享数据</string>
+    <string name="browser_data_session">独立数据</string>
+    <string name="browser_switch_data_body">每个会话有自己的网页和历史。切换后等待再次打开网页。</string>
+    <string name="browser_clear_data">清除浏览数据</string>
+    <string name="browser_clear_data_title">清除此浏览数据？</string>
+    <string name="browser_clear_shared_body">将清除共享浏览器的 Cookie、网站存储和登录状态，所有使用共享数据的会话都会受影响。</string>
+    <string name="browser_clear_session_body">将清除此会话浏览器的 Cookie、网站存储和登录状态。</string>
+    <string name="browser_clear_confirm">清除</string>
+    <string name="browser_cancel">取消</string>
+    <string name="browser_done">完成</string>
+    <string name="browser_working">正在处理…</string>
+    <string name="browser_retry">重试</string>
+    <string name="browser_unavailable">此设备暂不支持隔离浏览数据，请更新 Android System WebView 后重试。</string>
+    <string name="browser_error">浏览器错误</string>
+    <string name="browser_download_unsupported">此附件未保存。请在系统浏览器中打开原网页尝试下载。</string>
+    <string name="browser_download_handoff">此附件未保存。可在系统浏览器中尝试打开附件链接。</string>
+    <string name="browser_download_available">已识别可下载的公开附件。文件尚未保存，需要回到对话确认。</string>
+    <string name="browser_download_approval">允许下载此附件到本对话的私有工作区？\n来源：%1$s\n保存为：%2$s\n类型：%3$s · 大小：%4$s</string>
+    <string name="browser_download_unknown">未知</string>
+    <string name="browser_expand">展开浏览器</string>
+    <string name="browser_shrink">还原浏览器弹窗</string>
+</resources>

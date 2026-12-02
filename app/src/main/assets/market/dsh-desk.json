@@ -1,0 +1,907 @@
+{
+  "format": 1,
+  "title": {
+    "en": "DSH Desk Plugin Registry",
+    "zh": "DSH Desk 插件目录"
+  },
+  "snapshot": {
+    "source": "https://plugin.dshdesk.com/data/plugin-index.json",
+    "project": "https://github.com/majiayu000/dsh-plugin-registry",
+    "retrievedOn": "2026-11-29",
+    "license": "MIT License\n\nCopyright (c) 2026 majiayu000\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE."
+  },
+  "metadata": {
+    "categories": {
+      "ui": {
+        "title": {
+          "en": "UI Enhancements",
+          "zh": "UI 增强"
+        }
+      },
+      "theme": {
+        "title": {
+          "en": "Themes & Appearance",
+          "zh": "主题与外观"
+        }
+      },
+      "client": {
+        "title": {
+          "en": "Clients & Runtime Interfaces",
+          "zh": "客户端与运行界面"
+        }
+      },
+      "model": {
+        "title": {
+          "en": "Models & Providers",
+          "zh": "模型与账号接入"
+        }
+      },
+      "session": {
+        "title": {
+          "en": "Sessions & Messages",
+          "zh": "会话与消息"
+        }
+      },
+      "memory": {
+        "title": {
+          "en": "Memory",
+          "zh": "记忆"
+        }
+      },
+      "tools": {
+        "title": {
+          "en": "Tools & Capabilities",
+          "zh": "工具与能力"
+        }
+      },
+      "skill": {
+        "title": {
+          "en": "Skills",
+          "zh": "技能包"
+        }
+      },
+      "workflow": {
+        "title": {
+          "en": "Workflow & Automation",
+          "zh": "工作流与自动化"
+        }
+      },
+      "notify": {
+        "title": {
+          "en": "Notifications & Integrations",
+          "zh": "通知与集成"
+        }
+      },
+      "dev": {
+        "title": {
+          "en": "Development & Runtime",
+          "zh": "开发与运行时"
+        }
+      },
+      "market": {
+        "title": {
+          "en": "Plugin Markets & Managers",
+          "zh": "插件市场与管理"
+        }
+      },
+      "resource": {
+        "title": {
+          "en": "Resources, Guides & Directories",
+          "zh": "资源、教程与导航"
+        }
+      },
+      "fun": {
+        "title": {
+          "en": "Just for Fun",
+          "zh": "娱乐"
+        }
+      }
+    },
+    "labels": {},
+    "sortKeys": {}
+  },
+  "plugins": [
+    {
+      "name": "huashu-nuwa",
+      "title": "nuwa-skill",
+      "author": "alchaincyf",
+      "repository": {
+        "url": "https://github.com/alchaincyf/nuwa-skill"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "2.0.1",
+          "publishTimestamp": 1795255073,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/alchaincyf/nuwa-skill",
+            "commit": "8944932e35597bbcaf52b807e506c3900d0557c1"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "huashu-design",
+      "title": "huashu-design",
+      "author": "alchaincyf",
+      "repository": {
+        "url": "https://github.com/alchaincyf/huashu-design"
+      },
+      "metadata": {
+        "category": "skill",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "3.5.0",
+          "publishTimestamp": 1795414232,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/alchaincyf/huashu-design",
+            "commit": "59065698ad63f87ea1532c126c87f488d4f93fd6"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "treg-dsh",
+      "title": "treg",
+      "author": "superdesigndev",
+      "repository": {
+        "url": "https://github.com/superdesigndev/treg"
+      },
+      "metadata": {
+        "category": "market",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.33.0",
+          "publishTimestamp": 1795933658,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/superdesigndev/treg",
+            "commit": "6d51c9f1b02588d2968911b9524cf368caab451c"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "billion-context",
+      "title": "billion-context",
+      "author": "ranxianglei",
+      "repository": {
+        "url": "https://github.com/ranxianglei/billion-context"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.217",
+          "publishTimestamp": 1795936162,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/ranxianglei/billion-context",
+            "commit": "a100bf178c4131773a98f88822db41aec640fcf1"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "answer-me-with-html",
+      "title": "answer-me-with-html",
+      "author": "QingYunA",
+      "repository": {
+        "url": "https://github.com/QingYunA/answer-me-with-html"
+      },
+      "metadata": {
+        "category": "skill",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.6.4",
+          "publishTimestamp": 1795505471,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/QingYunA/answer-me-with-html",
+            "commit": "4ad397361bcb59b0791b84783ed99ef91d4b2f07"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-infinite-gen-5",
+      "title": "dsh-infinite-gen-5",
+      "author": "Minglink",
+      "repository": {
+        "url": "https://github.com/Minglink/dsh-infinite-gen-5"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "1.4.0",
+          "publishTimestamp": 1795827806,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Minglink/dsh-infinite-gen-5",
+            "commit": "793f4b8965fcd269a6af56cbef3026bed9c03bbb"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-rc.1 <0.3.0-0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@xmanrui/dsh-im",
+      "title": "dsh-im",
+      "author": "xmanrui",
+      "repository": {
+        "url": "https://github.com/xmanrui/dsh-im"
+      },
+      "metadata": {
+        "category": "notify",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "5.11.0",
+          "publishTimestamp": 1795672119,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/xmanrui/dsh-im",
+            "commit": "6d49cfe625a383da76ebc03723e60654539f70f8"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-windows-mcp",
+      "title": "dsh-windows-mcp",
+      "author": "helloHub1212",
+      "repository": {
+        "url": "https://github.com/helloHub1212/dsh-windows-mcp"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.2.14",
+          "publishTimestamp": 1795929961,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/helloHub1212/dsh-windows-mcp",
+            "commit": "295e33e306615580b93f89fc255c0d49c71d56fd"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-plugin-goecs",
+      "title": "ecs",
+      "author": "oneclickvirt",
+      "repository": {
+        "url": "https://github.com/oneclickvirt/ecs"
+      },
+      "metadata": {
+        "category": "dev",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.2.29",
+          "publishTimestamp": 1795346636,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/oneclickvirt/ecs",
+            "commit": "af06ee83636dcd3b591fa14410a569916756cbaa"
+          },
+          "engines": {
+            "dsh": ">=0.2.2-rc.1 <0.3.0-0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-blender-plugin",
+      "title": "dsh-blender-plugin",
+      "author": "sixtysevenlf",
+      "repository": {
+        "url": "https://github.com/sixtysevenlf/dsh-blender-plugin"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "3.1.0-alpha.1",
+          "publishTimestamp": 1794404712,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/sixtysevenlf/dsh-blender-plugin",
+            "commit": "6c5614712972a5cbca52b13d4df9193d76e76b0d"
+          },
+          "engines": {
+            "dsh": ">=0.0.1-rc <2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "last30days-skill-cn",
+      "title": "last30days-skill-cn",
+      "author": "Jesseovo",
+      "repository": {
+        "url": "https://github.com/Jesseovo/last30days-skill-cn"
+      },
+      "metadata": {
+        "category": "skill",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "4.0.0",
+          "publishTimestamp": 1794889234,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Jesseovo/last30days-skill-cn",
+            "commit": "f560345767af3ff89733d2c2b15714eac6a8f436"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "cc-safety-net",
+      "title": "cc-safety-net",
+      "author": "kenryu42",
+      "repository": {
+        "url": "https://github.com/kenryu42/cc-safety-net"
+      },
+      "metadata": {
+        "category": "dev",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "2.9.0",
+          "publishTimestamp": 1795862545,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/kenryu42/cc-safety-net",
+            "commit": "cda6c3d204a495723bd836938cc5e2b6c57b2457"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "eac-design-world",
+      "title": "EAC-design-world",
+      "author": "Ebony-Vinyl",
+      "repository": {
+        "url": "https://github.com/Ebony-Vinyl/EAC-design-world"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.6.1",
+          "publishTimestamp": 1794120900,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Ebony-Vinyl/EAC-design-world",
+            "commit": "5ec98987fb93b1ff4f17cbe3e567e1a3bcbee4d5"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-media-desk",
+      "title": "dsh-media-desk",
+      "author": "woniuniuniu",
+      "repository": {
+        "url": "https://github.com/woniuniuniu/dsh-media-desk"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "2.7.2",
+          "publishTimestamp": 1795012174,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/woniuniuniu/dsh-media-desk",
+            "commit": "d51464345705489b942bdcec242375ee3930c2b6"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.5 <0.3.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "brooks-lint",
+      "title": "brooks-lint",
+      "author": "hyhmrright",
+      "repository": {
+        "url": "https://github.com/hyhmrright/brooks-lint"
+      },
+      "metadata": {
+        "category": "skill",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "2.0.0",
+          "publishTimestamp": 1795831894,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/hyhmrright/brooks-lint",
+            "commit": "cb7fd5211ebcf12b34f3cf96c2368483b2e25e97"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "@yunmiao/studymate",
+      "title": "Study-Mate",
+      "author": "Miaotofu01",
+      "repository": {
+        "url": "https://github.com/Miaotofu01/Study-Mate"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "2.1.0",
+          "publishTimestamp": 1795919541,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Miaotofu01/Study-Mate",
+            "commit": "740d4d658b1a9d605fdd74c1f7eb7556102829f7"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "@minglink/dsh-jailbreak-workflow",
+      "title": "dsh-jailbreak-workflow",
+      "author": "Minglink",
+      "repository": {
+        "url": "https://github.com/Minglink/dsh-jailbreak-workflow"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.11.0",
+          "publishTimestamp": 1795827844,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Minglink/dsh-jailbreak-workflow",
+            "commit": "d701e3b2011160ee6d0f5e9d710bfeedfe5d3968"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-0 <0.2.1-0 || >=0.2.1-0 <0.2.2-0 || >=0.2.2-0 <0.3.0-0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "easyeda-agent-dsh",
+      "title": "easyeda-agent",
+      "author": "zhoushoujianwork",
+      "repository": {
+        "url": "https://github.com/zhoushoujianwork/easyeda-agent"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "1.22.0",
+          "publishTimestamp": 1795861759,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/zhoushoujianwork/easyeda-agent",
+            "commit": "d5056dbc267fd5a4b6387d10d8fb68c11cb58209"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-purge-safe",
+      "title": "dsh-purge-safe",
+      "author": "CallMeGuLab",
+      "repository": {
+        "url": "https://github.com/CallMeGuLab/dsh-purge-safe"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.2.4",
+          "publishTimestamp": 1795876603,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/CallMeGuLab/dsh-purge-safe",
+            "commit": "6aa11cebbc109ead8cc0a95bc20069f1842ee4d1"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-guizang-design",
+      "title": "dsh-guizang-design",
+      "author": "op7418",
+      "repository": {
+        "url": "https://github.com/op7418/dsh-guizang-design"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.4",
+          "publishTimestamp": 1793857879,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/op7418/dsh-guizang-design",
+            "commit": "e275f1e4d4a81bd4875c251d33c643c242a8a8fd"
+          },
+          "engines": {
+            "dsh": ">=0.2.1-rc.2 <0.3.0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "superdesign-dsh",
+      "title": "superdesign-skill",
+      "author": "superdesigndev",
+      "repository": {
+        "url": "https://github.com/superdesigndev/superdesign-skill"
+      },
+      "metadata": {
+        "category": "market",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.6.0",
+          "publishTimestamp": 1787289803,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/superdesigndev/superdesign-skill",
+            "commit": "f9f05cd988c247dce6c072eaf9ac6b162f2ffc4b"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-openwrite",
+      "title": "Openwrite",
+      "author": "LiPu-jpg",
+      "repository": {
+        "url": "https://github.com/LiPu-jpg/Openwrite"
+      },
+      "metadata": {
+        "category": "tools",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.2.42",
+          "publishTimestamp": 1795752547,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/LiPu-jpg/Openwrite",
+            "commit": "f9c93c2cd9da98b1436878991bb7b9e6234ff10e"
+          },
+          "engines": {
+            "dsh": "0.1.2-rc.1 || 0.1.5-alpha.1 || 0.1.7-rc.2 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.4 || 0.2.2-rc.5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@ljwei-stak/dsh-model-route-bot",
+      "title": "dsh-model-router",
+      "author": "Alice-Marx",
+      "repository": {
+        "url": "https://github.com/Alice-Marx/dsh-model-router"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.82.6",
+          "publishTimestamp": 1795777445,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/Alice-Marx/dsh-model-router",
+            "commit": "dfea832f25d6075c39aa731ae218fadc5183ace3"
+          },
+          "engines": {
+            "dsh": "0.2.0-rc.1 || 0.2.0-rc.2 || 0.2.1-rc.2 || 0.2.1-rc.3 || 0.2.1-rc.4 || 0.2.1-rc.5 || 0.2.2-rc.1 || 0.2.2-rc.2 || 0.2.2-rc.3 || 0.2.2-rc.5"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@zseven-w/dsh-game-studio",
+      "title": "dsh-game-studio",
+      "author": "ZSeven-W",
+      "repository": {
+        "url": "https://github.com/ZSeven-W/dsh-game-studio"
+      },
+      "metadata": {
+        "category": "fun",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.1.0-rc.6",
+          "publishTimestamp": 1795276887,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/ZSeven-W/dsh-game-studio",
+            "commit": "7d7630bfe1320327befb766501559893540ca782"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "agy-staff",
+      "title": "agy-staff",
+      "author": "keli-wen",
+      "repository": {
+        "url": "https://github.com/keli-wen/agy-staff"
+      },
+      "metadata": {
+        "category": "workflow",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.9.3",
+          "publishTimestamp": 1795874922,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/keli-wen/agy-staff",
+            "commit": "add605357340e0686a10c2e1549e2ac462153268"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-api-relay-audit",
+      "title": "api-relay-audit",
+      "author": "toby-bridges",
+      "repository": {
+        "url": "https://github.com/toby-bridges/api-relay-audit"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "2.5.0",
+          "publishTimestamp": 1795325161,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/toby-bridges/api-relay-audit",
+            "commit": "c21351f709cade291122941e00de0accc620d7be"
+          },
+          "engines": {
+            "dsh": "0.1.0-rc.6 || 0.1.7-rc.2 || 0.2.0-rc.2"
+          }
+        }
+      ]
+    },
+    {
+      "name": "@dsh-external/dsh-redteam-model",
+      "title": "dsh-redteam-model",
+      "author": "SeaOf0",
+      "repository": {
+        "url": "https://github.com/SeaOf0/dsh-redteam-model"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "1.1.2",
+          "publishTimestamp": 1793066714,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/SeaOf0/dsh-redteam-model",
+            "commit": "ce24bb25e35df8c8514e00e0d98f1a36d2e2a562"
+          },
+          "engines": {
+            "dsh": ">=0.1.0-rc.6 <0.2.0-0 || >=0.1.0-rc.6 <0.2.0-0 >=0.1.1-rc.0 || >=0.2.0-rc.0 <0.3.0-0 || >=0.2.0-rc.0 <0.3.0-0 >=0.2.1-rc.0 || >=0.2.1-rc.0 <0.3.0-0 >=0.2.0-rc.0 || >=0.2.1-rc.0 <0.3.0-0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-drawai",
+      "title": "dsh-drawai",
+      "author": "fourzkw",
+      "repository": {
+        "url": "https://github.com/fourzkw/dsh-drawai"
+      },
+      "metadata": {
+        "category": "model",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.4.9",
+          "publishTimestamp": 1795183624,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/fourzkw/dsh-drawai",
+            "commit": "e672a7a780f97861696c1722768d30c09ea6e660"
+          },
+          "engines": {
+            "dsh": ">=0.1.0-rc.1 <0.1.0 || >=0.1.5-rc.1 <0.2.0-0 || >=0.2.0-rc.1 <0.3.0-0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dsh-startup-screen",
+      "title": "dsh-startup-screen",
+      "author": "6shenhonghong9",
+      "repository": {
+        "url": "https://github.com/6shenhonghong9/dsh-startup-screen"
+      },
+      "metadata": {
+        "category": "ui",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "1.3.1",
+          "publishTimestamp": 1794993295,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/6shenhonghong9/dsh-startup-screen",
+            "commit": "872ae017ff2183d195495b26111b61f518f7b420"
+          },
+          "engines": {}
+        }
+      ]
+    },
+    {
+      "name": "dsh-synapse",
+      "title": "dsh-synapse",
+      "author": "liangmianya",
+      "repository": {
+        "url": "https://github.com/liangmianya/dsh-synapse"
+      },
+      "metadata": {
+        "category": "market",
+        "keywords": [],
+        "labels": [],
+        "sortKeys": {}
+      },
+      "versions": [
+        {
+          "version": "0.5.11",
+          "publishTimestamp": 1795508348,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/liangmianya/dsh-synapse",
+            "commit": "1c740dd4d1438fcea31a4244b6792f7f618cf4c3"
+          },
+          "engines": {}
+        }
+      ]
+    }
+  ]
+}

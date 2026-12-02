@@ -11,10 +11,12 @@ class ProvidersTest {
     private val custom = ProviderConfig("custom", CUSTOM, "My gateway", "https://gw.example/v1", listOf("a", "b"))
 
     @Test fun routeIdsAreUniqueAndNeverDeepSeekRoutes() {
-        assertEquals("kimi", newRouteId("kimi", emptyList()))
-        assertEquals("kimi-2", newRouteId("kimi", listOf("kimi")))
-        assertEquals("kimi-3", newRouteId("kimi", listOf("kimi", "kimi-2")))
-        assertFalse(newRouteId("deepseek-official", emptyList()).startsWith("deepseek"))
+        val deleted = newRouteId("kimi", emptyList())
+        val recreated = newRouteId("kimi", emptyList())
+        assertTrue(Regex("kimi-[a-f0-9]{32}").matches(recreated))
+        assertFalse(deleted == recreated)
+        assertTrue(newRouteId("deepseek-official", emptyList()).startsWith("x-deepseek-official-"))
+        assertTrue(newRouteId("k".repeat(100), emptyList()).length <= 80)
     }
 
     @Test fun bareOriginGetsV1OnlyWhenItHelps() {

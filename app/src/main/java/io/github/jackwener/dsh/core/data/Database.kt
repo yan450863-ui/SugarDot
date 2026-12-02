@@ -39,7 +39,7 @@ data class SessionEntity(
     val unread: Boolean = false,
     /** PermissionPreset id; null = the default from settings. */
     val preset: String? = null,
-    /** SessionMode id (issue #3); null = 默认 (rows from before modes, and conversations never given one). */
+    /** Legacy column kept to open existing databases. No session behavior reads it. */
     val modeId: String? = null,
     /** 免打扰 (#43): finished turns post no notification; a run blocked on the user still does. */
     @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
@@ -53,8 +53,8 @@ data class SessionEntity(
     val modelEffort: String? = null,
     /**
      * Edit / retry / fork (#2, core/session/Forks.kt): the conversation this one was forked from (dsh's
-     * boundary fork: a new session seeded with a prefix of that one's log) and how ([ForkKind] id). An
-     * edit or retry stands in for its source in the session list; the source stays reachable from it.
+     * boundary fork: a new session seeded with a prefix of that one's log) and how ([ForkKind] id).
+     * An accepted edit removes its source from the app; a retry still links to its source.
      */
     val forkOf: String? = null,
     val forkKind: String? = null,
@@ -109,8 +109,6 @@ interface SessionDao {
     suspend fun setUnread(id: String, unread: Boolean)
     @Query("UPDATE sessions SET preset = :preset WHERE id = :id")
     suspend fun setPreset(id: String, preset: String?)
-    @Query("UPDATE sessions SET modeId = :modeId WHERE id = :id")
-    suspend fun setMode(id: String, modeId: String?)
     @Query("UPDATE sessions SET modelProvider = :provider, modelId = :model, modelEffort = :effort WHERE id = :id")
     suspend fun setModel(id: String, provider: String?, model: String?, effort: String?)
     @Query("SELECT * FROM sessions WHERE id = :id")
@@ -133,6 +131,12 @@ interface SessionDao {
     /** Conversations forked from [id] (#2), newest first. */
     @Query("SELECT * FROM sessions WHERE forkOf = :id ORDER BY createdAt DESC")
     fun observeForks(id: String): Flow<List<SessionEntity>>
+    @Query("SELECT e.* FROM sessions e JOIN sessions s ON s.id = e.forkOf WHERE e.forkKind = 'edit' AND e.parentId IS NULL AND s.parentId IS NULL AND s.running = 0 AND e.hostId IS NULL AND s.hostId IS NULL")
+    suspend fun localEditsWithSource(): List<SessionEntity>
+    @Query("SELECT * FROM events WHERE sessionId = :id AND seq >= 0 AND type = 'user/message'")
+    suspend fun engineUserMessages(id: String): List<EventEntity>
+    @Query("SELECT EXISTS(SELECT 1 FROM events WHERE sessionId = :id AND seq >= 0)")
+    suspend fun hasEngineHistory(id: String): Boolean
     @Query("SELECT * FROM events WHERE sessionId = :id ORDER BY time, seq")
     suspend fun events(id: String): List<EventEntity>
     @Query("DELETE FROM events WHERE sessionId = :id")

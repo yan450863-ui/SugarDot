@@ -22,6 +22,7 @@ class TriggerReceiver : BroadcastReceiver() {
     @Inject lateinit var hub: TriggerHub
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (!io.github.jackwener.dsh.core.platform.AutoStart.allowed(context)) return
         val jobs = runCatching {
             when (intent.action) {
                 ACTION_TIME -> listOf(hub.onEvent(DeviceEvent.Time(intent.getLongExtra("ruleId", -1))))
@@ -63,6 +64,7 @@ class BootReceiver : BroadcastReceiver() {
     @Inject lateinit var engine: dagger.Lazy<EngineManager>
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (!io.github.jackwener.dsh.core.platform.AutoStart.allowed(context)) return
         if (intent.action == EngineKeepAlive.ACTION_RESTORE) { engine.get().keepAlive(restored = true); return }
         if (intent.action !in ACTIONS) return
         val pending = goAsync()

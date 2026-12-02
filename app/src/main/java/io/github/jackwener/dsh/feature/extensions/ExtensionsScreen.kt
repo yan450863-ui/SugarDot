@@ -91,7 +91,7 @@ internal fun language(): String = LocalConfiguration.current.locales[0].toLangua
 /** The 扩展 section page (the tabs). [onTop]: this page is the current one (the install sheet shows on one page only). */
 @Composable
 fun ExtensionsSection(open: (Route) -> Unit, onTop: Boolean = true, vm: ExtensionsViewModel = hiltViewModel()) {
-    LaunchedEffect(Unit) { vm.openOnce() }
+    LaunchedEffect(vm) { vm.openOnce() }
     // Shared to DSH (分享 → 安装为 DSH 扩展): start the matching flow once (the share opened this page).
     val shared by vm.repo.pendingInput.collectAsStateWithLifecycle()
     var sharedJson by remember { mutableStateOf<String?>(null) }
@@ -129,7 +129,7 @@ fun extensionsPageTitle(route: Route, vm: ExtensionsViewModel = hiltViewModel())
  */
 @Composable
 fun ExtensionsSubPage(route: Route, onBack: () -> Unit, toSection: () -> Unit, onTop: Boolean, vm: ExtensionsViewModel = hiltViewModel()) {
-    LaunchedEffect(Unit) { vm.openOnce() }
+    LaunchedEffect(vm) { vm.openOnce() }
     when (route) {
         is PluginRoute -> PluginDetailPage(vm, route.name, onBack = onBack)
         is MarketEntryRoute -> MarketEntryPage(vm, route.url, route.name, onInstalled = onBack)
@@ -145,11 +145,14 @@ private fun ExtensionsTabs(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     Spacer(Modifier.height(8.dp))
     Segmented(listOf(stringResource(R.string.ext_tab_plugins), stringResource(R.string.ext_tab_skills), stringResource(R.string.ext_tab_mcp)), tab, { vm.tab.value = it })
-    EngineGate(vm)
+    if (tab != 1) EngineGate(vm)
     StatusBanners(vm)
     if (tab == 0) KeepAliveHint(vm)
     when (tab) {
-        0 -> PluginsTab(vm, open)
+        0 -> {
+            BetaEntry()
+            PluginsTab(vm, open)
+        }
         1 -> SkillsTab(vm)
         2 -> McpTab(vm, open)
     }
@@ -161,15 +164,11 @@ private fun EngineGate(vm: ExtensionsViewModel) {
     val c = Dsh.colors
     val engine by vm.engineState.collectAsStateWithLifecycle()
     val loading by vm.store.loading.collectAsStateWithLifecycle()
-    val error by vm.store.loadError.collectAsStateWithLifecycle()
+    val error = vm.store.loadError.collectAsStateWithLifecycle().value
     val context = LocalContext.current
     when {
-        engine is EngineState.Starting || (loading && engine !is EngineState.Ready) -> Row(Modifier.padding(top = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spinner(14.dp); Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.ext_engine_starting), style = DshType.xs13, color = c.labelTertiary)
-        }
         // Only a dead / unreachable engine is 引擎没能启动; an answer the app could not read is not (the engine runs).
-        engine is EngineState.Failed || error?.code == ExtCodes.ENGINE_UNAVAILABLE -> SettingsCard(Modifier.padding(top = 12.dp)) {
+        !loading && (engine is EngineState.Failed || error?.code == ExtCodes.ENGINE_UNAVAILABLE) -> SettingsCard(Modifier.padding(top = 12.dp)) {
             SettingsRow(stringResource(R.string.ext_engine_failed),
                 (engine as? EngineState.Failed)?.message?.lineSequence()?.firstOrNull()?.take(200) ?: error?.let { ExtText.error(context, it) },
                 divider = false, leading = { StateDot(DotKind.Error) })
@@ -180,10 +179,14 @@ private fun EngineGate(vm: ExtensionsViewModel) {
                 }
             }
         }
-        error?.code == ExtCodes.UNSUPPORTED_ENGINE -> Notice(stringResource(R.string.err_unsupported_engine), Tone.Warn)
-        error != null -> SettingsCard(Modifier.padding(top = 12.dp)) {
-            SettingsRow(stringResource(R.string.ext_list_failed), error?.let { ExtText.error(context, it) }, divider = false, leading = { StateDot(DotKind.Warn) },
+        !loading && error != null -> SettingsCard(Modifier.padding(top = 12.dp)) {
+            SettingsRow(stringResource(R.string.ext_list_failed), ExtText.error(context, error), divider = false, leading = { StateDot(DotKind.Warn) },
                 trailing = { DButton(stringResource(R.string.retry), { vm.retry() }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !loading) })
+        }
+        loading -> Row(Modifier.padding(top = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spinner(14.dp); Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (engine == EngineState.Ready) R.string.ext_list_loading else R.string.ext_engine_starting),
+                style = DshType.xs13, color = c.labelTertiary)
         }
     }
 }
@@ -242,16 +245,18 @@ private fun PluginsTab(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     val context = LocalContext.current
     val list by vm.store.list.collectAsStateWithLifecycle()
     val market by vm.market.state.collectAsStateWithLifecycle()
+    val engine by vm.engineState.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val errors by vm.actionErrors.collectAsStateWithLifecycle()
     val lang = language()
-    var query by rememberSaveable { mutableStateOf("") }
+    val query = market.query
     var menu by remember { mutableStateOf(false) }
     var linkDialog by remember { mutableStateOf(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.installFile(it) } }
+    LaunchedEffect(Unit) { vm.market.open() }
 
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { DInput(query, { query = it; vm.market.query(it) }, placeholder = stringResource(R.string.ext_search_hint)) }
+        Box(Modifier.weight(1f)) { DInput(query, vm.market::query, placeholder = stringResource(R.string.ext_search_hint)) }
         Box {
             IconBtn(R.drawable.dsw_plus_outline, { menu = true }, contentDescription = stringResource(R.string.ext_add_menu_link), tint = c.labelPrimary)
             DMenu(menu, { menu = false }) {
@@ -276,35 +281,51 @@ private fun PluginsTab(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     }
     SettingsGroupTitle(stringResource(R.string.ext_installed, list?.plugins?.size ?: 0))
     SettingsCard {
-        if (plugins.isEmpty()) EmptyNote(stringResource(R.string.ext_none_installed))
+        if (list == null && engine == EngineState.Stopped) {
+            SettingsRow(stringResource(R.string.ext_installed_unloaded), null, divider = false,
+                trailing = { DButton(stringResource(R.string.ext_catalog_refresh), { vm.retry() }, size = BtnSize.Sm, variant = BtnVariant.Outline) })
+        } else if (list != null && plugins.isEmpty()) EmptyNote(stringResource(R.string.ext_none_installed))
         plugins.forEachIndexed { i, p ->
             PluginRow(p, divider = i > 0, busy = p.name in busy, onOpen = { open(PluginRoute(p.name)) }, onToggle = { vm.setEnabled(p.name, it) })
             errors[p.name]?.let { e -> Text(ExtText.error(context, e), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), style = DshType.xxs12, color = c.error) }
         }
     }
 
-    // 发现: every configured index (the curated one by default).
+    // 发现: every configured index.
     val installedNames = list?.plugins.orEmpty().map { it.name }.toSet()
-    val title = market.indexes.firstOrNull()?.title?.get(lang) ?: stringResource(R.string.ext_indexes_curated)
+    val discoveryTitle = when (market.indexes.size) {
+        0 -> stringResource(R.string.ext_discover)
+        1 -> {
+            val index = market.indexes.single()
+            val name = if (MarketIndex.isDefault(index.url)) stringResource(R.string.ext_indexes_default)
+                else market.results[index.url]?.title?.get(lang) ?: index.title?.get(lang) ?: index.url
+            stringResource(R.string.ext_discover_from, name)
+        }
+        else -> stringResource(R.string.ext_discover_from, market.indexes.size.toString())
+    }
     Row(Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.ext_discover_from, if (market.indexes.size > 1) "${market.indexes.size}" else title), Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
-        if (market.loading) Spinner(12.dp)
+        Text(discoveryTitle, Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
+        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
+            if (market.loading || market.searching) Spinner(12.dp)
+        }
+        DButton(stringResource(R.string.ext_catalog_refresh), { vm.market.load(refresh = true) },
+            size = BtnSize.Sm, variant = BtnVariant.Ghost, icon = R.drawable.dsw_refresh_outline,
+            enabled = market.initialized && !market.loading && (market.indexes.isNotEmpty() || market.errors.isNotEmpty()))
         Text(stringResource(R.string.ext_manage_indexes), Modifier.clip(Radius.sm).pressable({ open(IndexesRoute) }, Radius.sm).padding(horizontal = 6.dp, vertical = 2.dp),
             style = DshType.xs13, color = c.link)
     }
     val entries = market.entries
     SettingsCard {
-        // The engine's sentence names the cause and every source it tried (index-unreachable); 重试 reads again.
         market.errors.forEach { (url, err) ->
-            val name = if (MarketIndex.isCurated(url)) stringResource(R.string.ext_indexes_curated) else market.indexes.firstOrNull { it.url == url }?.title?.get(lang) ?: url
+            val name = if (MarketIndex.isDefault(url)) stringResource(R.string.ext_indexes_default) else market.indexes.firstOrNull { it.url == url }?.title?.get(lang) ?: url
             SettingsRow(if (url.isEmpty()) stringResource(R.string.ext_market_error_list) else stringResource(R.string.ext_market_error, name), ExtText.error(context, err), divider = false, leading = { StateDot(DotKind.Warn) },
                 trailing = { DButton(stringResource(R.string.retry), { vm.market.load(refresh = true) }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !market.loading) })
         }
-        if (entries.isEmpty() && !market.loading && market.errors.isEmpty()) EmptyNote(stringResource(R.string.ext_market_empty))
+        if (entries.isEmpty() && !market.loading && !market.searching && market.errors.isEmpty()) EmptyNote(stringResource(R.string.ext_market_empty))
         entries.forEachIndexed { i, (url, e) ->
             MarketRow(e, lang, installed = e.name in installedNames || e.installed, divider = i > 0 || market.errors.isNotEmpty(),
                 onOpen = { open(if (e.name in installedNames) PluginRoute(e.name) else MarketEntryRoute(url, e.name)) },
-                onInstall = { vm.install.start(e.installVersion?.let { v -> MarketIndex.installSpec(e.name, v) } ?: e.name) })
+                onInstall = { e.installVersion?.let { v -> vm.install.start(MarketIndex.installSpec(e.name, v)) } })
         }
     }
     RegistryCard(vm)
@@ -463,13 +484,13 @@ private fun IndexesPage(vm: ExtensionsViewModel) {
     var adding by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<UserError?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(Unit) { if (market.indexes.isEmpty()) vm.market.load() }
+    LaunchedEffect(Unit) { vm.market.open() }
     val urls = market.indexes.map { it.url }
     fun save(next: List<String>) = scope.launch { error = vm.market.setIndexes(next) }
     Text(stringResource(R.string.ext_indexes_desc), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
     SettingsCard {
         market.indexes.forEachIndexed { i, ix ->
-            val name = if (MarketIndex.isCurated(ix.url)) stringResource(R.string.ext_indexes_curated) else ix.title?.get(lang) ?: ix.url
+            val name = if (MarketIndex.isDefault(ix.url)) stringResource(R.string.ext_indexes_default) else ix.title?.get(lang) ?: ix.url
             SettingsRow(name, listOfNotNull(ix.url, ix.error).joinToString("\n"), divider = i > 0,
                 leading = { StateDot(if (ix.error != null) DotKind.Warn else DotKind.Done) },
                 trailing = { DButton(stringResource(R.string.ext_indexes_remove), { save(urls - ix.url) }, variant = BtnVariant.Ghost, size = BtnSize.Sm) })
@@ -482,8 +503,8 @@ private fun IndexesPage(vm: ExtensionsViewModel) {
             }
         }
     }
-    if (urls.none(MarketIndex::isCurated) && !market.loading) Box(Modifier.padding(top = 12.dp)) {
-        DButton(stringResource(R.string.ext_indexes_restore), { save(listOf(MarketIndex.CURATED_URL) + urls) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+    if (urls.none(MarketIndex::isDefault) && !market.loading) Box(Modifier.padding(top = 12.dp)) {
+        DButton(stringResource(R.string.ext_indexes_restore), { save(listOf(MarketIndex.DEFAULT_URL) + urls) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
     }
     error?.let { Text(ExtText.error(context, it), Modifier.padding(start = 4.dp, top = 8.dp), style = DshType.xxs12, color = c.error) }
 }

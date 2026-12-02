@@ -12,10 +12,12 @@ import java.io.File
  */
 class BackHandlerAllowlistTest {
     private val allowed = mapOf(
-        // The navigation drawer while open; the 对话 / 轨迹 toggle of the same session.
-        "feature/conversation/HomeScreen.kt" to 2,
+        // The navigation drawer, the 对话 / 轨迹 toggle, and the model picker replacing the IME.
+        "feature/conversation/HomeScreen.kt" to 3,
         // In-WebView page history on the Platform screen (the screen itself is a destination).
         "feature/account/PlatformWebScreen.kt" to 1,
+        // The quick panel's temporary share/screenshot review dismisses before the activity.
+        "feature/quick/QuickActivity.kt" to 1,
     )
     private val pattern = Regex("""\b(BackHandler|PredictiveBackHandler|NavigationEventHandler|OnBackPressedCallback|onBackPressedDispatcher|onBackPressed)\s*[({]""")
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="routed_balance_not_loaded">尚未查询</string>
+    <string name="routed_balance_method">查询方式</string>
+    <string name="routed_balance_auto">自动识别</string>
+    <string name="routed_balance_magpie">Magpie 网关额度</string>
+    <string name="routed_balance_manual">手动配置</string>
+    <string name="routed_balance_detect">识别接口</string>
+    <string name="routed_balance_separate_key">独立查询 Key</string>
+    <string name="routed_balance_key_input">查询 Key（未更换时可留空）</string>
+    <string name="routed_balance_url">查询地址</string>
+    <string name="routed_balance_field">JSON 数值字段</string>
+    <string name="routed_balance_unit">单位（可选）</string>
+    <string name="routed_balance_multiplier">倍率</string>
+    <string name="routed_balance_source">查询来源：%1$s</string>
+    <string name="routed_balance_wallet">钱包余额</string>
+    <string name="routed_balance_key">Key 剩余额度</string>
+    <string name="routed_balance_account">账号剩余额度</string>
+    <string name="routed_balance_subscription">套餐剩余额度</string>
+    <string name="routed_balance_custom_value">查询结果</string>
+    <string name="routed_balance_period_5h">5 小时</string>
+    <string name="routed_balance_period_day">每日</string>
+    <string name="routed_balance_period_week">每周</string>
+    <string name="routed_balance_period_month">每月</string>
+    <string name="routed_balance_period_value">%1$s（%2$s）</string>
+    <string name="routed_balance_amount">%1$s：%2$s</string>
+    <string name="routed_balance_raw_unit">原始额度单位</string>
+    <string name="routed_balance_unlimited_private">Key 不设额度上限，站点未开放账号余额。</string>
+    <string name="routed_balance_unlimited">Key 不设额度上限。</string>
+    <string name="routed_balance_not_disclosed">此接口未返回可显示的额度。</string>
+    <string name="routed_balance_stale">上次查询结果 · %1$s</string>
+    <string name="routed_balance_save_failed">查询配置保存失败。</string>
+    <string name="routed_balance_not_recognized">未识别到兼容接口，请选择已知来源或手动配置。</string>
+    <string name="routed_balance_rate_limit">查询过于频繁，请稍后重试。</string>
+    <string name="routed_balance_invalid_rule">请检查地址、JSON 字段和倍率。地址需使用 HTTPS 或本机、局域网 HTTP。</string>
+    <string name="routed_balance_separate_required">请填写独立查询 Key。跨站点查询或更换独立查询地址时需要重新填写。</string>
+</resources>

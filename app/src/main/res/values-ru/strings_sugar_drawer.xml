@@ -1,0 +1,16 @@
+<resources>
+    <string name="sugar_drawer_default_group">Чаты по умолчанию</string>
+    <string name="sugar_drawer_group_actions">Другие действия: %1$s</string>
+    <string name="sugar_drawer_new_in_group">Новый чат: %1$s</string>
+    <string name="sugar_drawer_pin_project">Закрепить</string>
+    <string name="sugar_drawer_open_files">Открыть в диспетчере файлов</string>
+    <string name="sugar_drawer_remove_project">Удалить проект</string>
+    <string name="sugar_drawer_remove_project_body">Удалить группу проекта «%1$s»? Чаты перейдут в группу по умолчанию. Исходная папка и файлы сохранятся.</string>
+    <string name="sugar_drawer_project_settings">Настройки проекта</string>
+    <string name="sugar_drawer_project_folder">Папка проекта</string>
+    <string name="sugar_drawer_choose_folder">Выбрать папку</string>
+    <string name="sugar_drawer_shared_folder">Выбрать папку в общем хранилище</string>
+    <string name="sugar_drawer_use_folder">Использовать папку</string>
+    <string name="sugar_drawer_directory_note">При следующем запуске чаты будут использовать новую папку. Файлы останутся на прежнем месте.</string>
+    <string name="sugar_drawer_directory_busy">Перед сменой папки дождитесь завершения активных чатов и подтверждений в проекте.</string>
+</resources>

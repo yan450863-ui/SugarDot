@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="function_model_follow_last">Последний выбранный вариант</string>
+    <string name="set_function_models">Модели для функций</string>
+    <string name="function_models_link">Открыть модели для функций</string>
+    <string name="function_compaction">Сжатие контекста</string>
+    <string name="function_compaction_model">Модель для краткого пересказа</string>
+    <string name="function_model_configured">Выбрано: %1$s</string>
+    <string name="function_model_unavailable">Выбранная модель недоступна · Модель беседы</string>
+    <string name="function_compaction_hint">Выбранная модель получает историю для сжатия. Она может содержать изображения, инструкции проекта и определения инструментов. Выберите модель, которая поддерживает эти данные и имеет достаточно большой контекст. Если конфигурация или ключ недоступны, используется модель беседы. При ошибке запроса исходная история сохраняется без запроса к другому поставщику.</string>
+    <string name="function_search_auto_fallback">Автоматически · резерв: %1$s</string>
+</resources>

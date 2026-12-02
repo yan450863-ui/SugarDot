@@ -130,6 +130,11 @@ class TriggerHub @Inject constructor(
         val all = runCatching { rules.all() }.getOrElse { Log.e(TAG, "cannot read rules", it); return@withLock }
         cache = all.filter { it.enabled }.mapNotNull { e -> decode(e)?.let { e to it } }
         all.forEach { e -> runCatching { cancelAlarm(e.id) } }
+        if (!io.github.jackwener.dsh.core.platform.AutoStart.allowed(context)) {
+            runCatching { syncGeofences(all.map { it.id }, emptyList()) }
+            RuleMonitorService.setRunning(context, false)
+            return@withLock
+        }
         cache.forEach { (e, s) ->
             val t = s.trigger
             if (t is Trigger.Time) runCatching { scheduleAlarm(e, t) }.onFailure { Log.w(TAG, "rule ${e.id}: cannot schedule", it) }
@@ -147,6 +152,8 @@ class TriggerHub @Inject constructor(
      * nor blocks other rules. The returned job completes once dispatch is done (not the runs).
      */
     fun onEvent(event: DeviceEvent): Job = scope.launch {
+        if (!io.github.jackwener.dsh.core.platform.AutoStart.allowed(context) &&
+            !kotlinx.coroutines.withContext(Dispatchers.Main.immediate) { io.github.jackwener.dsh.core.platform.AppVisibility.isForeground }) return@launch
         if (cache.isEmpty()) cache = rules.all().filter { it.enabled }.mapNotNull { e -> decode(e)?.let { e to it } }
         if (event is DeviceEvent.Time) rules.get(event.ruleId)?.let { e ->
             (decode(e)?.trigger as? Trigger.Time)?.let { t -> if (e.enabled) runCatching { scheduleAlarm(e.copy(lastFiredAt = System.currentTimeMillis()), t) } }
@@ -248,6 +255,7 @@ class TriggerHub @Inject constructor(
     private fun cancelAlarm(id: Long) = context.getSystemService(AlarmManager::class.java).cancel(alarmIntent(id))
 
     private fun scheduleAlarm(e: RuleEntity, t: Trigger.Time) {
+        if (!io.github.jackwener.dsh.core.platform.AutoStart.allowed(context)) return
         val next = nextFire(e, t) ?: return
         val am = context.getSystemService(AlarmManager::class.java)
         if (am.canExact()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarmIntent(e.id))
@@ -306,7 +314,7 @@ class TriggerHub @Inject constructor(
         if (playServicesGeofencing) {
             val client = LocationServices.getGeofencingClient(context)
             client.removeGeofences(gmsGeofenceIntent).addOnCompleteListener {
-                if (!canLocate || fences.isEmpty()) return@addOnCompleteListener
+                if (!canLocate || fences.isEmpty() || !io.github.jackwener.dsh.core.platform.AutoStart.allowed(context)) return@addOnCompleteListener
                 val request = GeofencingRequest.Builder().setInitialTrigger(0).apply {
                     fences.forEach { (id, g) ->
                         addGeofence(Geofence.Builder().setRequestId(id.toString()).setCircularRegion(g.lat, g.lng, g.radiusM)

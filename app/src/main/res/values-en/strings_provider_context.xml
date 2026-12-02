@@ -1,0 +1,11 @@
+<resources>
+    <string name="provider_context_compact_at">Auto-compaction threshold (%)</string>
+    <string name="provider_context_percent_inherited">Inherit %1$d%%</string>
+    <string name="provider_context_percent_invalid">Enter an integer from 20 to 95, or leave blank to inherit.</string>
+    <string name="provider_context_provider_hint">Applies to this provider’s models. Each model can override it.</string>
+    <string name="provider_context_model_hint">Leave blank to use the provider setting.</string>
+    <string name="provider_context_effective">Context %1$s (%2$s) · Input budget %5$s · Effective output %3$s (%4$s)</string>
+    <string name="provider_context_threshold">Compaction currently starts at about %1$s tokens. The requested ratio is %2$d%%, with space reserved for output and summaries.</string>
+    <string name="provider_context_native_window">Context and output limits come from the official DeepSeek model configuration.</string>
+    <string name="provider_context_native_hint">Applies to DeepSeek account and API key access. The actual trigger also reserves output and summary space within the model window.</string>
+</resources>

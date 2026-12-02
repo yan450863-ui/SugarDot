@@ -10,12 +10,14 @@ import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.engine.EngineManager
 import io.github.jackwener.dsh.core.engine.EngineState
+import io.github.jackwener.dsh.core.extensions.AgentsAnywhereConnection
 import io.github.jackwener.dsh.core.extensions.ChangeView
 import io.github.jackwener.dsh.core.extensions.DetailResult
 import io.github.jackwener.dsh.core.extensions.ExtException
 import io.github.jackwener.dsh.core.extensions.ExtensionsRepository
 import io.github.jackwener.dsh.core.extensions.InstallFlow
 import io.github.jackwener.dsh.core.extensions.LogResult
+import io.github.jackwener.dsh.core.extensions.MarketCatalog
 import io.github.jackwener.dsh.core.extensions.McpCandidate
 import io.github.jackwener.dsh.core.extensions.McpServer
 import io.github.jackwener.dsh.core.extensions.McpStatusResult
@@ -23,6 +25,7 @@ import io.github.jackwener.dsh.core.extensions.McpTestResult
 import io.github.jackwener.dsh.core.extensions.PluginRegistries
 import io.github.jackwener.dsh.core.extensions.RegistryMode
 import io.github.jackwener.dsh.core.extensions.UserError
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
@@ -39,13 +42,15 @@ class ExtensionsViewModel @Inject constructor(
     val repo: ExtensionsRepository,
     private val settingsRepo: SettingsRepository,
     private val engine: EngineManager,
+    catalog: MarketCatalog,
+    val agentsAnywhere: AgentsAnywhereConnection,
 ) : ViewModel() {
     val store = repo.store
     private val client = repo.client
     val engineState: StateFlow<EngineState> = engine.state
     val settings: StateFlow<Settings> = settingsRepo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
     val install = InstallFlow(store, viewModelScope)
-    val market = MarketState(client, viewModelScope)
+    val market = MarketState(catalog, client, viewModelScope)
     val skills = SkillsState(client, viewModelScope)
     private val language: String get() = context.resources.configuration.locales[0].toLanguageTag()
 
@@ -58,19 +63,25 @@ class ExtensionsViewModel @Inject constructor(
     val busy = MutableStateFlow<Set<String>>(emptySet())
 
     private var opened = false
-    /** [open] once per ViewModel (the settings graph): every extensions page calls it, whichever is shown first. */
-    fun openOnce() { if (!opened) { opened = true; open() } }
+    private var refreshing: Job? = null
 
-    fun open() = viewModelScope.launch {
-        if (store.refresh() != null) {
-            market.load()
-            store.checkUpdates()
+    /** Opening Extensions connects to the current SDK even before the first chat. */
+    fun openOnce() {
+        if (opened) return
+        opened = true
+        open()
+    }
+
+    fun open() {
+        if (refreshing?.isActive == true) return
+        refreshing = viewModelScope.launch {
+            if (store.refresh() != null) viewModelScope.launch { store.checkUpdates() }
         }
     }
 
     fun retry() = open()
 
-    fun startSafeMode() = viewModelScope.launch { repo.startInSafeMode(); market.load() }
+    fun startSafeMode() = viewModelScope.launch { repo.startInSafeMode() }
 
     // ---- plugin actions ----
 
@@ -149,8 +160,22 @@ class ExtensionsViewModel @Inject constructor(
 
     suspend fun testMcp(server: McpServer, headers: Map<String, String>): McpTestResult = repo.testMcp(server, headers)
 
-    /** Saves a tested remote server. */
-    fun saveRemoteMcp(server: McpServer, headers: Map<String, String>) = viewModelScope.launch { repo.saveMcp(server, headers) }
+    internal fun magpieMcpDraft(url: String, hasKey: Boolean) = McpServer(
+        id = McpServer.newId("magpie", settings.value.mcpServers.map { it.id }),
+        name = "Magpie",
+        url = url,
+        headerNames = if (hasKey) listOf("Authorization") else emptyList(),
+        askBeforeCall = true,
+    )
+
+    internal suspend fun saveMagpieMcp(server: McpServer, headers: Map<String, String>) {
+        val existing = repo.servers()
+        check(existing.none { it.url == server.url || it.id == server.id })
+        client.askBeforeCall("mcp:${server.id}", true)
+        repo.saveMcp(server, headers)
+    }
+
+    suspend fun saveRemoteMcp(server: McpServer, headers: Map<String, String>) = repo.saveMcp(server, headers)
 
     suspend fun addNpmMcp(server: McpServer): Result<McpServer> = repo.installNpmMcp(server)
 
@@ -173,4 +198,6 @@ class ExtensionsViewModel @Inject constructor(
     suspend fun setMcpEnabled(id: String, on: Boolean): Boolean = repo.setMcpEnabled(id, on)
     fun setMcpAsk(id: String, on: Boolean) = viewModelScope.launch { repo.setMcpAskBeforeCall(id, on) }
     fun removeMcp(id: String) = viewModelScope.launch { repo.removeMcp(id) }
+
+    internal suspend fun deleteEditedMcp(id: String) = repo.removeMcp(id)
 }

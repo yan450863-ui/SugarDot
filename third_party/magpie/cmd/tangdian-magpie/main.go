@@ -1,0 +1,383 @@
+// tangdian-magpie runs the Magpie gateway without its desktop or terminal interface.
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/yetone/magpie/internal/catalog"
+	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/gwmw"
+	"github.com/yetone/magpie/internal/masking"
+	"github.com/yetone/magpie/internal/plugin"
+	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/routes"
+	"github.com/yetone/magpie/internal/settings"
+)
+
+// The parent passes secrets over a private pipe before this listener opens.
+type startup struct {
+	Management    string
+	Model         string
+	Storage       string
+	Socket        string
+	PrivacyConfig string
+}
+
+type preferences struct {
+	Redact         bool     `json:"redact"`
+	RedactPersonal bool     `json:"redactPersonal"`
+	RedactWords    []string `json:"redactWords"`
+	ImageGen       string   `json:"imageGen"`
+}
+
+type vendor struct {
+	ID            string                               `json:"id"`
+	Name          string                               `json:"name"`
+	Chat          string                               `json:"chat"`
+	Responses     string                               `json:"responses"`
+	Anthropic     string                               `json:"anthropic"`
+	Gemini        string                               `json:"gemini"`
+	Decide        string                               `json:"decide"`
+	ModelsURL     string                               `json:"modelsURL"`
+	MediaAPI      string                               `json:"mediaAPI"`
+	BalanceURL    string                               `json:"balanceURL"`
+	BalancePath   string                               `json:"balancePath"`
+	BalanceMethod string                               `json:"balanceMethod"`
+	MediaURL      string                               `json:"mediaURL"`
+	Models        []string                             `json:"models"`
+	EnabledModels *[]string                            `json:"enabledModels,omitempty"`
+	ModelLimits   map[string]provider.MobileModelLimit `json:"modelLimits,omitempty"`
+	Off           bool                                 `json:"off"`
+	HasKey        bool                                 `json:"hasKey"`
+	ImageModels   []string                             `json:"imageModels"`
+	Routing       string                               `json:"routing"`
+	Keys          []provider.KeyInfo                   `json:"keys"`
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "tangdian-magpie: startup or server failed")
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	var cfg startup
+	if err := json.NewDecoder(io.LimitReader(os.Stdin, 4096)).Decode(&cfg); err != nil {
+		return err
+	}
+	if len(cfg.Management) < 32 || len(cfg.Model) < 32 || cfg.Management == cfg.Model {
+		return errors.New("invalid caller credentials")
+	}
+	key, err := base64.StdEncoding.DecodeString(cfg.Storage)
+	if err != nil || len(key) != 32 {
+		return errors.New("invalid storage key")
+	}
+	if err := provider.UsePrivateStore(key); err != nil {
+		return err
+	}
+	plugin.DisableExternal()
+	if err := os.Setenv("MAGPIE_NO_ACCOUNTS", "1"); err != nil {
+		return err
+	}
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.RedactModel = false
+		s.RedactModelAuto = false
+		s.RedactModelOff = true
+		s.HideRequestText = true
+		return nil
+	}); err != nil {
+		return err
+	}
+	catalog.Seed()
+	defer gwmw.Mask(masking.Masker{})()
+	for name, strategy := range routes.Builtin {
+		defer routes.Register(name, strategy)()
+	}
+	if !strings.HasPrefix(cfg.Socket, "@dsh-magpie-") && !filepath.IsAbs(cfg.Socket) {
+		return errors.New("private socket address required")
+	}
+	listener, err := net.Listen("unix", cfg.Socket)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	core := gateway.New()
+	server := &http.Server{
+		Handler:           surface(cfg, core.Handler(), http.HandlerFunc(core.MobileSearch)),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       45 * time.Second,
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-ctx.Done()
+		drain, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if server.Shutdown(drain) != nil {
+			_ = server.Close()
+		}
+	}()
+	fmt.Println("tangdian-magpie private")
+	err = server.Serve(listener)
+	stop()
+	<-done
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+func surface(cfg startup, core, search http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	var edits sync.Mutex
+	manage := func(pattern string, handler http.HandlerFunc) {
+		mux.Handle(pattern, authenticated(cfg.Management, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			edits.Lock()
+			defer edits.Unlock()
+			handler(w, r)
+		})))
+	}
+	manage("GET /android/settings", snapshot)
+	manage("POST /android/settings", updatePreferences)
+	manage("POST /android/provider", saveVendor)
+	manage("POST /android/provider/enabled", setVendorEnabled)
+	manage("POST /android/key", addKey)
+	manage("POST /android/key/update", updateKey)
+	manage("POST /android/probe", probeVendor)
+	manage("POST /android/models", fetchVendorModels)
+	manage("POST /android/balance", vendorBalance)
+	manage("POST /android/provider/remove", removeVendor)
+	manage("POST /android/group", changeGroup)
+	manage("GET /android/usage", modelUsage)
+	models := authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The wire request arrived on an authenticated local socket. Go gives
+		// Unix peers a path rather than the TCP address the upstream guard uses.
+		request := r.Clone(r.Context())
+		request.RemoteAddr, request.Host = "127.0.0.1:1", "localhost"
+		request.Header.Del("Authorization")
+		core.ServeHTTP(w, request)
+	})))
+	for _, pattern := range []string{
+		"GET /v1/models", "POST /v1/chat/completions", "POST /v1/responses",
+		"POST /v1/messages", "POST /v1/images/generations", "POST /v1/images/edits",
+	} {
+		mux.Handle(pattern, models)
+	}
+	for _, pattern := range []string{"GET /android/search", "POST /android/search"} {
+		mux.Handle(pattern, authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, search)))
+	}
+	return mux
+}
+
+func withMobilePrivacy(path string, next http.Handler) http.Handler {
+	if path == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Read one atomic configuration snapshot for the entire outgoing request.
+		data, err := os.ReadFile(path)
+		var p struct {
+			Version  int   `json:"version"`
+			Enabled  *bool `json:"enabled"`
+			Personal *bool `json:"personal"`
+		}
+		if err != nil || len(data) > 4096 || json.Unmarshal(data, &p) != nil || p.Version != 1 || p.Enabled == nil || p.Personal == nil {
+			http.Error(w, "privacy settings unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(masking.WithMobilePrivacy(r.Context(), *p.Enabled, *p.Personal)))
+	})
+}
+
+func authenticated(token string, next http.Handler) http.Handler {
+	expected := []byte("Bearer " + token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Host != "dsh-magpie.internal" || r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if subtle.ConstantTimeCompare(expected, []byte(r.Header.Get("Authorization"))) != 1 {
+			http.Error(w, "authorization required", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func snapshot(w http.ResponseWriter, _ *http.Request) {
+	st, err := settings.LoadChecked()
+	if err != nil || provider.FileError() != nil {
+		http.Error(w, "settings unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	vendors, draw := []vendor{}, []string{}
+	for _, p := range provider.All() {
+		vendors = append(vendors, vendorOf(p))
+		if p.On() {
+			for _, model := range gateway.Drawers(p) {
+				draw = append(draw, p.ID+"/"+model.ID)
+			}
+		}
+	}
+	text := []string{}
+	entries := []modelEntry{}
+	for _, entry := range provider.Catalog() {
+		owner := "group"
+		if entry.Group == "" {
+			if entry.Provider == nil {
+				continue
+			}
+			kind := entry.Provider.ModelKind(entry.Model)
+			if kind == provider.KindImage || kind == provider.KindVideo {
+				continue
+			}
+			owner = entry.Provider.ID
+		}
+		text = append(text, entry.ID)
+		record := modelEntry{ID: entry.ID, Model: entry.Model, Name: entry.Name, Owner: owner, Context: entry.Context, Output: entry.Output, Efforts: entry.Efforts, Images: entry.Images}
+		if entry.Group == "" {
+			if limit, ok := entry.Provider.MobileModelLimits[entry.Model]; ok {
+				record.Limits = &limit
+			}
+		}
+		entries = append(entries, record)
+	}
+	writeJSON(w, struct {
+		preferences
+		Providers []vendor         `json:"providers"`
+		Models    []string         `json:"models"`
+		Drawers   []string         `json:"drawers"`
+		Drawer    string           `json:"drawer"`
+		Entries   []modelEntry     `json:"entries"`
+		Groups    []provider.Group `json:"groups"`
+	}{preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups()})
+}
+
+func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {
+	return decodeInputSize(w, r, value, 64<<10)
+}
+
+func decodeInputSize(w http.ResponseWriter, r *http.Request, value any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(value) != nil || !errors.Is(decoder.Decode(new(any)), io.EOF) {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+func updatePreferences(w http.ResponseWriter, r *http.Request) {
+	var in preferences
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if in.ImageGen != settings.Shared().ImageGen && in.ImageGen != "" && in.ImageGen != "off" &&
+		gateway.DrawerMissingOf(in.ImageGen) != "" {
+		http.Error(w, "image model unavailable", http.StatusBadRequest)
+		return
+	}
+	err := settings.Edit(func(s *settings.Settings) error {
+		s.Redact, s.RedactPersonal, s.RedactWords = in.Redact, in.RedactPersonal, in.RedactWords
+		s.ImageGen = in.ImageGen
+		return nil
+	})
+	if err != nil {
+		http.Error(w, "settings could not be saved", http.StatusBadRequest)
+		return
+	}
+	snapshot(w, r)
+}
+
+func setVendorEnabled(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID      string `json:"id"`
+		Enabled *bool  `json:"enabled"`
+	}
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if in.ID == "" || in.Enabled == nil {
+		http.Error(w, "provider and enabled state required", http.StatusBadRequest)
+		return
+	}
+	if err := provider.SetOff(in.ID, !*in.Enabled); err != nil {
+		http.Error(w, "provider could not be updated", http.StatusBadRequest)
+		return
+	}
+	snapshot(w, r)
+}
+
+func saveVendor(w http.ResponseWriter, r *http.Request) {
+	var in vendorEdit
+	if !decodeInputSize(w, r, &in, 2<<20) {
+		return
+	}
+	if strings.TrimSpace(in.Name) == "" || (in.Chat == "" && in.Responses == "" && in.Anthropic == "" && in.Gemini == "" && in.Decide == "") {
+		http.Error(w, "name and endpoint required", http.StatusBadRequest)
+		return
+	}
+	if provider.FileError() != nil {
+		http.Error(w, "settings unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if in.ID == "" {
+		in.ID = provider.Slug(in.Name)
+		if in.ID == "" {
+			in.ID = "provider"
+		}
+		base := in.ID
+		for n := 2; ; n++ {
+			if _, err := provider.Find(in.ID); err != nil {
+				break
+			}
+			in.ID = fmt.Sprintf("%s-%d", base, n)
+		}
+	}
+	p, err := draftProvider(in)
+	if err != nil {
+		http.Error(w, "provider could not be read", http.StatusBadRequest)
+		return
+	}
+	if err := provider.Save(*p); err != nil {
+		http.Error(w, "provider could not be saved", http.StatusBadRequest)
+		return
+	}
+	if err := saveImageModels(p.ID, in.ImageModels); err != nil {
+		http.Error(w, "image model settings could not be saved", http.StatusBadRequest)
+		return
+	}
+	snapshot(w, r)
+}
+
+func addKey(w http.ResponseWriter, r *http.Request) {
+	var in struct{ ID, Name, Key, Protocol string }
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if err := provider.AddKey(in.ID, in.Name, in.Key, provider.Protocol(in.Protocol)); err != nil {
+		http.Error(w, "key could not be saved", http.StatusBadRequest)
+		return
+	}
+	snapshot(w, r)
+}

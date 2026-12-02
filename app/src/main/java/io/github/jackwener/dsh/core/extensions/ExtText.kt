@@ -38,6 +38,8 @@ object ExtText {
         "mcp-json" -> R.string.ext_mcp_json_redirect
         ExtCodes.UNSUPPORTED_ENGINE -> R.string.err_unsupported_engine
         ExtCodes.ENGINE_UNAVAILABLE -> R.string.err_engine_unavailable
+        ExtCodes.ENGINE_START_TIMEOUT -> R.string.ext_engine_start_timeout
+        ExtCodes.REPLY_TIMEOUT -> R.string.ext_engine_reply_timeout
         ExtCodes.BAD_RESULT -> R.string.err_bad_result
         ExtCodes.BAD_ENTRY -> R.string.err_bad_entry
         else -> null

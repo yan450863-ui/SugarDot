@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DCheckbox
@@ -85,11 +87,13 @@ import io.github.jackwener.dsh.feature.settings.isZh
 private fun AttentionCard(strip: String, answered: Boolean, body: @Composable ColumnScope.() -> Unit, actions: @Composable () -> Unit) {
     val c = Dsh.colors
     val settled = rememberSettled(400)
-    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).elevated(Radius.xl, c.warnSecondary, 6.dp).border(1.dp, c.warnSecondary, Radius.xl).clip(Radius.xl).background(c.inputMajor)) {
-        Row(Modifier.fillMaxWidth().background(c.warnTertiary).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (answered) Spinner(10.dp, c.warn) else Box(Modifier.size(6.dp).clip(CircleShape).background(c.warn))
+    // 对照稿 v1: whatever waits on the user reads in the coral 待确认 candy.
+    val candy = io.github.jackwener.dsh.core.designsystem.SugarCandy.Confirm
+    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).elevated(Radius.xl, candy.edge, 6.dp).border(1.5.dp, candy.edge, Radius.xl).clip(Radius.xl).background(c.inputMajor)) {
+        Row(Modifier.fillMaxWidth().background(candy.softBrush).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (answered) Spinner(10.dp, candy.ink) else io.github.jackwener.dsh.core.designsystem.SugarCandyMark(candy, 14.dp)
             Spacer(Modifier.width(8.dp))
-            Text(strip, style = DshType.xs13.copy(lineHeight = DshType.xxs12.lineHeight), color = c.warnLabel)
+            Text(strip, style = DshType.xs13.copy(lineHeight = DshType.xxs12.lineHeight, fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = candy.ink)
         }
         Column(Modifier.weight(1f, fill = false).heightIn(max = 336.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = body)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { actions() }
@@ -102,26 +106,51 @@ fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
     var answered by remember(a.requestKey) { mutableStateOf(false) }
+    var details by remember(a.requestKey) { mutableStateOf(false) }
     ReenableAfter(answered) { answered = false }
     val info = ToolPresentation.info(a.toolName)
-    val pseudo = Block.Tool("", a.callId ?: "", a.toolName, a.arguments ?: "", parseArgs(a.arguments), ToolState.Running, null, null, null, 0, null)
-    val summary = ToolPresentation.summary(context, pseudo)
+    val args = remember(a.arguments) { parseArgs(a.arguments) }
+    val files = remember(a.toolName, args) { approvalFileSummary(a.toolName, args) }
+    val shell = a.toolName in shellApprovalTools
+    val reason = a.reason?.trim()?.takeIf { it.isNotEmpty() }
+    val technicalReason = reason?.takeIf { it.startsWith("${a.toolName}:") }
+    val plainReason = reason?.takeUnless { it == technicalReason || it.startsWith('{') || it.startsWith('[') }
+    val raw = a.arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" } ?: reason?.takeUnless { it == plainReason }
+    val pseudo = Block.Tool("", a.callId ?: "", a.toolName, a.arguments.orEmpty(), args, ToolState.Running, null, null, null, 0, null)
+    val summary = if (!shell && files == null && args != null) ToolPresentation.summary(context, pseudo) else null
     AttentionCard(stringResource(R.string.waiting_approval), answered, body = {
-        Text(a.reason?.takeIf { it.isNotBlank() } ?: stringResource(R.string.approval_headline, stringResource(info.title)),
+        Text(when {
+            files != null -> stringResource(files.action)
+            shell -> stringResource(R.string.approval_run_command)
+            plainReason != null -> plainReason
+            else -> stringResource(info.title)
+        },
             style = DshType.s14m.copy(fontSize = DshType.base16.fontSize * 0.94f, lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Tag(a.toolName, mono = true)
-            if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
-            else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
+        if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
+        else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
+        if (files != null) files.paths.forEach { (from, to) ->
+            if (to == null) Text(from, style = DshType.xs13, color = c.labelSecondary)
+            else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(stringResource(R.string.approval_from_path, from), style = DshType.xs13, color = c.labelSecondary)
+                Text(stringResource(R.string.approval_to_path, to), style = DshType.xs13, color = c.labelSecondary)
+            }
         }
+        if (plainReason != null && files != null) Text(plainReason, style = DshType.xs13, color = c.labelSecondary)
         if (!summary.isNullOrBlank()) Text(summary, style = DshType.xs13, color = c.labelSecondary)
-        if (!a.arguments.isNullOrBlank() && a.arguments != "{}") Text(prettyJson(a.arguments).take(1500), style = DshType.mono13, color = c.labelTertiary)
         if (a.risk == Risk.dangerous) Text(stringResource(R.string.approval_dangerous_note), style = DshType.xs13, color = c.labelSecondary)
+        if (raw != null) {
+            DButton(stringResource(if (details) R.string.approval_hide_details else R.string.approval_show_details),
+                { details = !details }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+            if (details) SelectionContainer {
+                Text("${a.toolName}\n\n${if (shell) args?.approvalString("command") ?: raw else prettyJson(raw)}",
+                    style = DshType.mono13, color = c.labelSecondary)
+            }
+        }
     }) {
         DButton(stringResource(R.string.reject), { answered = true; onAnswer(ApprovalOutcome.Reject) }, variant = BtnVariant.Outline, enabled = !answered)
         DButton(stringResource(R.string.allow_once), { answered = true; onAnswer(ApprovalOutcome.AllowOnce) },
             variant = if (a.canAlwaysAllow) BtnVariant.Outline else BtnVariant.Primary, enabled = !answered)
-        if (a.canAlwaysAllow) DButton(stringResource(R.string.always_allow), { answered = true; onAnswer(ApprovalOutcome.AllowSession) }, enabled = !answered)
+        if (a.canAlwaysAllow) DButton(stringResource(R.string.approval_allow_session), { answered = true; onAnswer(ApprovalOutcome.AllowSession) }, enabled = !answered)
     }
 }
 
@@ -154,7 +183,7 @@ private fun ShizukuCard(p: PendingPermission, onAnswer: (Boolean) -> Unit) {
             Text(stringResource(R.string.adb_jit_body, stringResource(ToolPresentation.info(p.toolName).title)), style = DshType.xs13, color = Dsh.colors.labelSecondary)
             Text(localAdbStateLabel(context, a), style = DshType.xxs12, color = Dsh.colors.labelTertiary)
         } else {
-            ShellGuideBody(s, stringResource(ToolPresentation.info(p.toolName).title), flow)
+            ShellGuideBody(s, stringResource(ToolPresentation.info(p.toolName).title))
             if (adb.supported && a == LocalAdbState.NotPaired && !s.ready) Text(stringResource(R.string.adb_jit_alt), style = DshType.xxs12, color = Dsh.colors.labelTertiary)
         }
     }) {

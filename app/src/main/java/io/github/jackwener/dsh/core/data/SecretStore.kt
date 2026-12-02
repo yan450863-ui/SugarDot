@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.AtomicFile
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.KeyStore
@@ -27,28 +28,35 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
 
     fun read(): String? = read(file)
     fun write(value: String) = write(file, value)
-    fun clear() { file.delete() }
+    @Synchronized fun clear() { AtomicFile(file).delete() }
 
     fun read(name: String): String? = read(named(name))
     fun write(name: String, value: String) = write(named(name), value)
-    fun clear(name: String) { named(name).delete() }
+    @Synchronized fun clear(name: String) { AtomicFile(named(name)).delete() }
 
-    private fun read(file: File): String? = runCatching {
-        if (!file.exists()) return null
-        val (iv, data) = file.readText().split(':').map { Base64.decode(it, Base64.NO_WRAP) }
+    @Synchronized private fun read(file: File): String? = runCatching {
+        val (iv, data) = AtomicFile(file).openRead().bufferedReader().use { it.readText() }.split(':').map { Base64.decode(it, Base64.NO_WRAP) }
         val c = Cipher.getInstance(TRANSFORM)
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
         String(c.doFinal(data))
     }.getOrNull()
 
-    private fun write(file: File, value: String) {
+    @Synchronized private fun write(file: File, value: String) {
         val c = Cipher.getInstance(TRANSFORM)
         c.init(Cipher.ENCRYPT_MODE, key())
         val enc = c.doFinal(value.toByteArray())
-        file.writeText(Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(enc, Base64.NO_WRAP))
+        val atomic = AtomicFile(file)
+        val output = atomic.startWrite()
+        try {
+            output.write((Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(enc, Base64.NO_WRAP)).toByteArray())
+            atomic.finishWrite(output)
+        } catch (error: Exception) {
+            atomic.failWrite(output)
+            throw error
+        }
     }
 
-    private fun key(): SecretKey {
+    @Synchronized private fun key(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {

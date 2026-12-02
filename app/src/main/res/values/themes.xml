@@ -13,4 +13,7 @@
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:windowNoTitle">true</item>
     </style>
+    <style name="Theme.Dsh.BrowserPopup" parent="Theme.Dsh.Quick">
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

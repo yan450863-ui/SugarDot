@@ -12,9 +12,7 @@
     "usage": {
       "inputTokens": 10,
       "outputTokens": 10,
-      "totalTokens": 20,
-      "cacheReadTokens": 0,
-      "cacheWriteTokens": 0
+      "totalTokens": 20
     },
     "finish": "stop",
     "replayFields": [

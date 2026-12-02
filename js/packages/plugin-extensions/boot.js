@@ -118,19 +118,19 @@ export function settleSafeMode(state, installed) {
   return changed
 }
 
-/** The curated DSH-Android plugin index (format 1, dsh's plugin market). */
-export const CURATED_INDEX = 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json'
-export const DEFAULT_INDEXES = Object.freeze([CURATED_INDEX])
-/** Former addresses of the curated index (the repository was jackwener/DeepseekHarness-Android). */
-export const LEGACY_CURATED_INDEXES = Object.freeze(['https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json'])
+export const DEFAULT_INDEX = 'https://plugin.dshdesk.com/data/plugin-index.json'
+export const DEFAULT_INDEXES = Object.freeze([DEFAULT_INDEX])
+const LEGACY_CURATED_INDEXES = Object.freeze([
+  'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json',
+  'https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json',
+])
 
 /**
- * A stored index list with former curated addresses replaced by the current one (order kept,
- * duplicates dropped). `changed` tells the caller to persist the result.
+ * Replace previously shipped indexes with the new default while keeping custom sources in order.
  */
 export function migrateIndexes(urls) {
   if (!Array.isArray(urls)) return { urls, changed: false }
-  const out = [...new Set(urls.map(u => LEGACY_CURATED_INDEXES.includes(u) ? CURATED_INDEX : u))]
+  const out = [...new Set(urls.map(u => LEGACY_CURATED_INDEXES.includes(u) ? DEFAULT_INDEX : u))]
   return { urls: out, changed: out.length !== urls.length || out.some((u, i) => u !== urls[i]) }
 }
 export const NPMJS = 'https://registry.npmjs.org/'
@@ -276,14 +276,9 @@ export function migrateAppLayer(p) {
 
 // ── node launcher / package manager ─────────────────────────────────────────
 
-/** The node executable for child processes: DSH_NODE_BIN, the app's native dir, or this node (host). */
+/** The launcher supplies the executable path inside the Linux guest. Host tests use their own Node. */
 export function nodeBinary(env = process.env) {
-  if (env.DSH_NODE_BIN) return env.DSH_NODE_BIN
-  if (env.DSH_NATIVE_DIR) {
-    const launcher = join(env.DSH_NATIVE_DIR, 'libdshnode.so')
-    if (existsSync(launcher)) return launcher
-  }
-  return process.platform === 'android' ? join(env.DSH_NATIVE_DIR ?? '/nonexistent', 'libdshnode.so') : process.execPath
+  return (env.DSH_RUNTIME === 'linux' && env.DSH_NODE_BIN) || process.execPath
 }
 
 /** Node argv every child gets before its script: the AT_SECURE preload, a heap cap. */

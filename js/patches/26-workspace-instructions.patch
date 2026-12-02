@@ -1,0 +1,145 @@
+--- a/@deepseek-ai/dsh-agent-instructions/lib/index.js
++++ b/@deepseek-ai/dsh-agent-instructions/lib/index.js
+@@ -313,7 +313,18 @@
+ 	const represented = new Set(rendered.represented.map((file) => file.absolutePath));
+ 	return {
+ 		text: rendered.text,
+-		changes: items.filter((item) => represented.has(item.file.absolutePath)).map((item) => item.change)
++		changes: items.filter((item) => represented.has(item.file.absolutePath)).map((item) => item.change),
++		sources: items.map((item) => {
++			const section = rendered.sections.find((file) => file.absolutePath === item.file.absolutePath);
++			return {
++				path: item.file.absolutePath.startsWith("removed:") ? item.change.path : item.file.absolutePath,
++				text: section?.content ?? "",
++				revision: item.change.digest ?? "",
++				status: item.change.action === "remove" ? "removed" : section === void 0 ? "omitted" :
++					section.content.length < item.file.content.length ? "truncated" : "loaded",
++				displayPath: item.change.path
++			};
++		})
+ 	};
+ }
+ function markerText(maxBytes, omitted, truncated) {
+@@ -516,14 +527,24 @@
+ */
+ function renderAgentInstructionSet(files, options) {
+ 	const style = baselineRenderStyle(files, options.replacePreviousBaseline);
+-	const { text, omitted, truncated, represented } = renderInstructionChains(files, options.maxBytes, style);
++	const { text, omitted, truncated, represented, sections } = renderInstructionChains(files, options.maxBytes, style);
+ 	return {
+ 		rendered: {
+ 			text,
+ 			omitted,
+ 			truncated
+ 		},
+-		included: represented
++		included: represented,
++		sources: files.map((file) => {
++			const section = sections.find((value) => value.absolutePath === file.absolutePath);
++			return {
++				path: file.absolutePath,
++				displayPath: file.displayPath,
++				text: section?.content ?? "",
++				revision: instructionContentSha1(file.content),
++				status: section === void 0 ? "omitted" : section.content.length < file.content.length ? "truncated" : "loaded"
++			};
++		})
+ 	};
+ }
+ /**
+@@ -866,7 +887,7 @@
+ 		};
+ 	}
+ 	const keptPaths = new Set(kept.map((file) => file.absolutePath));
+-	const { rendered, included } = renderAgentInstructionSet(kept, {
++	const { rendered, included, sources } = renderAgentInstructionSet(kept, {
+ 		maxBytes: config.maxBytes,
+ 		...options.replacePreviousBaseline === void 0 ? {} : { replacePreviousBaseline: options.replacePreviousBaseline }
+ 	});
+@@ -874,7 +895,8 @@
+ 		rendered,
+ 		observed: loaded,
+ 		deduped: loaded.filter((file) => !keptPaths.has(file.absolutePath)),
+-		included
++		included,
++		sources
+ 	};
+ }
+ /**
+@@ -1252,7 +1274,8 @@
+ 	if (rendered.text.length === 0 || rendered.changes.length === 0) return void 0;
+ 	return {
+ 		context: agentInstructionsHook(rendered.text, rendered.changes),
+-		versionUpdates: retainedInstructionVersionUpdates(versionUpdates, rendered.changes)
++		versionUpdates: retainedInstructionVersionUpdates(versionUpdates, rendered.changes),
++		sources: rendered.sources
+ 	};
+ }
+ //#endregion
+@@ -1313,11 +1336,13 @@
+ 		if (fileSystem === void 0) return void 0;
+ 		const content = [];
+ 		const changes = [];
++		const instructionSources = [];
+ 		let desiredBaseline = false;
+ 		const authorityMessages = [...claimed];
+ 		const cwd = await ctx.workingDirectory.ensure(agent, signal);
+-		const projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, signal);
+-		const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot);
++		const boundRoot = ctx.get("androidWorkspace")?.projectRoot(agent, cwd);
++		const projectRoot = boundRoot ?? await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, signal);
++		const identity = (boundRoot === void 0 ? "" : boundRoot + "\0") + workspaceBaselineIdentity(resolved, cwd, projectRoot);
+ 		if (touchedPaths.length === 0 && pending.length > 0 && baselinePreparations.get(agent.session)?.identity === identity) return pending[0];
+ 		const visibleBaseline = visibleBaselineSource(agent, authorityMessages);
+ 		const baselinePresent = visibleBaseline !== void 0;
+@@ -1369,6 +1394,7 @@
+ 			if (!keepVisibleBaseline && instructions !== void 0 && instructions.rendered.text.length > 0) {
+ 				const baselineContent = agentInstructionsMessage(instructions.rendered.text).content;
+ 				content.push(...baselineContent);
++				instructionSources.push(...instructions.sources ?? []);
+ 				const replacementScopes = new Set(baseline.changes.keys());
+ 				const baselineChanges = [...replacePreviousBaseline ? visibleBaseline.changes.flatMap((change) => change.action === "remove" || replacementScopes.has(change.scope) ? [] : [{
+ 					action: "remove",
+@@ -1401,13 +1427,14 @@
+ 		});
+ 		if (update !== void 0) {
+ 			content.push(...update.context.content);
++			instructionSources.push(...update.sources ?? []);
+ 			/* v8 ignore next -- reconciliation constructs only agent-instructions contexts. */
+ 			if (update.context.source.kind === "agent-instructions") changes.push(...update.context.source.changes);
+ 			applyInstructionVersionUpdates(agent.session, update.versionUpdates, instructionVersions);
+ 		}
+ 		if (nextPreparation !== void 0) baselinePreparations.set(agent.session, nextPreparation);
+ 		if (content.length === 0) return void 0;
+-		return createUserMessage({
++		const message = createUserMessage({
+ 			content,
+ 			source: {
+ 				kind: "agent-instructions",
+@@ -1417,6 +1444,8 @@
+ 				changes
+ 			}
+ 		});
++		ctx.get("androidWorkspace")?.observeInstructions(agent, message, instructionSources);
++		return message;
+ 	};
+ 	const syncInbox = (agent, claimed, desired) => {
+ 		const pending = agent.inbox.nextStep.filter(isAgentInstructionsMessage);
+--- a/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -850,6 +850,15 @@
+ 		signal.throwIfAborted();
+ 		const { assembly } = decision;
+ 		const renderedPrompt = renderPrompt(assembly);
++		this.loopCtx.get("androidWorkspace")?.capturePrompt(this, {
++			turn, step,
++			sections: assembly.sections.map((section) => ({
++				name: section.name, text: renderPrompt({ ...assembly, sections: [section] })
++			})).concat(assembly.tools.map((tool) => ({
++				name: "tool-schema:" + tool.name,
++				text: tool.description + "\n" + JSON.stringify(tool.parameters)
++			})))
++		});
+ 		let firstAttempt = true;
+ 		while (true) {
+ 			const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal);

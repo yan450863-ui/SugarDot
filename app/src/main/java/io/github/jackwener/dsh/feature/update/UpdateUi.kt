@@ -1,8 +1,6 @@
 package io.github.jackwener.dsh.feature.update
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +55,10 @@ private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(
  */
 @Composable
 fun UpdateHost(updater: AppUpdater) {
+    if (updater.localOnly) {
+        LocalUpdateHost(updater)
+        return
+    }
     val prompt by updater.prompt.collectAsStateWithLifecycle()
     val state by updater.state.collectAsStateWithLifecycle()
     if (prompt && state != UpdateState.None) UpdateDialog(updater, state)
@@ -88,7 +90,6 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
                 DButton(stringResource(R.string.upd_skip), updater::skip, variant = BtnVariant.Ghost, size = BtnSize.Sm)
                 DButton(stringResource(R.string.upd_later), updater::later, variant = BtnVariant.Outline, size = BtnSize.Sm)
                 if (state.signerOk) DButton(stringResource(R.string.upd_update), updater::startDownload, size = BtnSize.Sm)
-                else DButton(stringResource(R.string.upd_open_releases), { openReleases(context); updater.later() }, size = BtnSize.Sm)
             }
             is UpdateState.Downloading -> {
                 DButton(stringResource(R.string.upd_cancel), updater::cancelDownload, variant = BtnVariant.Outline, size = BtnSize.Sm)
@@ -142,10 +143,6 @@ private fun Busy(text: String) = Row(verticalAlignment = Alignment.CenterVertica
     Spinner(); Text(text, style = DshType.s14, color = Dsh.colors.labelSecondary)
 }
 
-private fun openReleases(context: Context) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateManifest.RELEASES_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-}
-
 fun failureText(context: Context, f: UpdateFailure): String = when (f) {
     is UpdateFailure.Network -> context.getString(R.string.upd_err_network, f.detail.take(200))
     is UpdateFailure.NoSpace -> context.getString(R.string.upd_err_space, size(context, f.needed))
@@ -166,6 +163,10 @@ fun failureText(context: Context, f: UpdateFailure): String = when (f) {
  */
 @Composable
 fun UpdateSettingsRows(updater: AppUpdater, autoCheck: Boolean, onAutoCheck: (Boolean) -> Unit) {
+    if (updater.localOnly) {
+        LocalUpdateSettingsRow(updater)
+        return
+    }
     val context = LocalContext.current
     val c = Dsh.colors
     val state by updater.state.collectAsStateWithLifecycle()

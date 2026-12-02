@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_preview_open_label">Sugar Preview</string>
+    <string name="file_preview_open_browser">Open in browser</string>
+    <string name="file_preview_choose_browser">Choose a browser</string>
+    <string name="file_preview_no_browser">No browser can open this local file.</string>
+    <string name="file_preview_source">Source</string>
+    <string name="file_preview_render">Preview</string>
+    <string name="file_preview_wrap">Wrap</string>
+    <string name="file_preview_layout">Original</string>
+    <string name="file_preview_copy_source">Copy source text</string>
+    <string name="file_preview_zoom">Enlarge image</string>
+    <string name="file_preview_image_unavailable">Could not display this image. Open it in another app.</string>
+    <string name="file_preview_markdown_image">[Image not loaded]</string>
+</resources>

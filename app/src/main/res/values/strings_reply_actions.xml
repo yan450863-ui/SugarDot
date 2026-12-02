@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reply_copy_full">复制整段回复</string>
+    <string name="reply_fork_project">在同一项目中创建分支</string>
+    <string name="reply_finished_at">生成时间</string>
+    <string name="reply_finished_at_label">生成时间 %1$s</string>
+    <string name="reply_usage_summary">↑%1$s · ↓%2$s · 缓存 %3$s</string>
+    <string name="reply_usage_details">用量明细</string>
+    <string name="reply_usage_no_data_short">用量未知</string>
+    <string name="reply_usage_no_data">本轮没有可用的用量记录。</string>
+    <string name="reply_usage_unknown_short">—</string>
+    <string name="reply_usage_unknown">未上报</string>
+    <string name="reply_usage_uncached">未缓存输入</string>
+    <string name="reply_usage_cache_write">缓存写入</string>
+    <string name="reply_usage_reasoning">推理 Token</string>
+    <string name="reply_usage_cache_fraction">缓存命中 / 已上报的输入 Token</string>
+    <string name="reply_usage_partial_short">%1$s（部分）</string>
+    <string name="reply_usage_partial">有 %1$d 次请求未上报缓存命中数，命中率仅统计已上报的请求。</string>
+</resources>

@@ -1,0 +1,6 @@
+/.toolchain/
+/target/
+/release/
+/data/
+/.env
+/local.config.json

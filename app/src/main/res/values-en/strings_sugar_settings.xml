@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sugar_settings_expanded">Expanded</string>
+    <string name="sugar_settings_collapsed">Collapsed</string>
+    <string name="system_presets_title">System instructions</string>
+    <string name="system_preset_main">Main chat</string>
+    <string name="system_preset_project">All project chats</string>
+    <string name="system_preset_custom">Custom</string>
+    <string name="system_preset_unsaved">Unsaved changes</string>
+    <string name="system_preset_saving">Saving…</string>
+    <string name="system_preset_restriction">Fixed permissions (read-only)</string>
+    <string name="system_preset_read_failed">Could not read instructions</string>
+    <string name="sugar_settings_save_failed">Could not save. Try again.</string>
+    <string name="system_preset_too_large">Shorten the instructions to 64 KiB before saving.</string>
+    <string name="sugar_permissions_granted_count">%1$d of %2$d granted</string>
+    <string name="sugar_tools_enabled_count">%1$d of %2$d enabled</string>
+    <string name="sugar_advanced_phone_access">Advanced access</string>
+    <string name="sugar_token_limit_invalid">Enter a valid non-negative whole number.</string>
+    <string name="sugar_privacy_request_summary">Requests masked: %1$,d</string>
+    <string name="sugar_diagnostics_report">View diagnostic report</string>
+    <string name="sugar_diagnostics_check_summary">%1$d of %2$d checks passed</string>
+    <string name="sugar_diagnostics_no_logs">No engine logs or crash records</string>
+    <string name="sugar_engine_unavailable">Engine failed to start</string>
+</resources>

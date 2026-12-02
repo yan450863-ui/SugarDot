@@ -42,6 +42,27 @@ test('ask-before-call turns an allowed plugin tool call into an approval request
   assert.deepEqual(requests, ['hello_world', 'mcp__gh__create_issue'])
 })
 
+test('Android file actions require local confirmation and preserve read-only, automation, and denials', async () => {
+  const toolNames = new Set(['file_export_to_agent', 'file_move_to_agent', 'browser_download'])
+  const { ctx, listeners } = fakeContext({
+    androidBridge: { descriptorOf: name => toolNames.has(name) ? { name } : undefined },
+    approval: { request: () => assert.fail('Android file actions must not ask twice') },
+  })
+  apply(ctx)
+  const preset = listeners.get('sdk-extensions/resolve')[0]('android/session/permission')
+  const pre = listeners.get('tools/pre-execute')[0]
+  const run = (name, id, decision = { kind: 'ask' }) => pre({ name, agent: id ? { session: { id, header: {} } } : undefined }, async () => decision)
+  for (const name of toolNames) {
+    preset({ sessionId: 'local', preset: 'danger-full-access' })
+    assert.deepEqual(await run(name, 'local'), { kind: 'allow' })
+    assert.deepEqual(await run(name, 'local', { kind: 'deny', reason: 'prior decision' }), { kind: 'deny', reason: 'prior decision' })
+    assert.equal((await run(name, 'auto_1')).kind, 'deny')
+    assert.equal((await run(name, undefined)).kind, 'deny')
+    preset({ sessionId: 'local', preset: 'read-only' })
+    assert.match((await run(name, 'local')).reason, /read-only/)
+  }
+})
+
 test('adb_shell (shell user through Shizuku) gets the same hardline floor as bash, judged from "/"', async () => {
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'guard-adb-'))
   const agent = { id: 'a1', session: { id: 's1', header: {} } }

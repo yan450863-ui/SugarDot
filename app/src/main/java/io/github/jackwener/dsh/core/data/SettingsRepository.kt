@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.core.data
 
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -14,13 +15,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.extensions.McpServer
 import io.github.jackwener.dsh.core.extensions.RegistryMode
 import io.github.jackwener.dsh.core.model.PermissionPreset
-import io.github.jackwener.dsh.core.model.SessionMode
-import io.github.jackwener.dsh.core.model.SessionModes
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.provider.ModelChoice
 import io.github.jackwener.dsh.core.provider.ModelReasoning
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.provider.ProviderConfig
+import io.github.jackwener.dsh.core.provider.normalizeBaseUrl
 import io.github.jackwener.dsh.core.provider.resolveChoice
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -29,6 +29,15 @@ import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import io.github.jackwener.dsh.core.magpie.MagpieGateway
+import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
+import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,23 +77,22 @@ data class Settings(
     val theme: ThemeMode = ThemeMode.System,
     val workDetails: WorkDetails = WorkDetails.Standard,
     val busySend: BusySend = BusySend.Queue,
-    val defaultPreset: PermissionPreset = PermissionPreset.Full,
+    val defaultPreset: PermissionPreset = PermissionPreset.Default,
     /** 允许其他 App 调用: whether the exported RUN_TASK entry accepts tasks from other apps. Off by default. */
     val allowExternalApps: Boolean = false,
     /** 唤起助手时直接语音输入: the assistant gesture opens the quick panel already listening. */
-    val voiceOnAssist: Boolean = true,
     /** 在后台屏操作 App: with Shizuku, apps the agent opens run on its own virtual screen (AgentScreen). */
     val agentScreen: Boolean = true,
     /** 任务结束后自动总结经验: after a turn that worked in an app, one short model call distills App 经验 notes. */
     val reflectExperience: Boolean = true,
     /** Third-party OpenAI-compatible providers (keys live in SecretStore, never here). */
     val providers: List<ProviderConfig> = emptyList(),
+    val deepSeekProvider: ProviderConfig? = null,
+    val deepSeekAuth: String = "auto",
     /** Third-party 推理强度 per route + model ([ReasoningLevels.key] → level id); absent = the model's default. */
     val reasoningChoices: Map<String, String> = emptyMap(),
     /** Each third-party model's levels as the engine last reported them (refreshed at every engine start). */
     val reasoningCatalog: Map<String, ModelReasoning> = emptyMap(),
-    /** The user's own session modes (设置 → 会话模式); the built-ins live in [SessionModes]. */
-    val modes: List<SessionMode> = emptyList(),
     /** 插件下载源 (设置 → 扩展): read by the engine's plugin-manager row at start. */
     val pluginRegistry: RegistryMode = RegistryMode.Auto,
     val pluginRegistryCustom: String = "",
@@ -101,24 +109,28 @@ data class Settings(
     val titleModel: String? = null,
     /** 推理等级 of the title call (#89, SessionTitles): null = the lowest level. */
     val titleEffort: String? = null,
+    /** Summary target for context compaction: null follows the conversation, "" is DeepSeek. */
+    val compactionProvider: String? = null,
+    val compactionModel: String? = null,
     /** 引擎启动参数 (#66): extra Node options merged into NODE_OPTIONS at every engine start (EngineRuntimeEnv). */
     val engineNodeOptions: String = "",
     /** 兼容模式 (#66): the engine runs with `--jitless`. null = automatic (on after repeated native crashes, [engineJitlessAutoAt]). */
     val engineJitless: Boolean? = null,
     /** When the app turned 兼容模式 on by itself (epoch ms; 0 = it has not). */
     val engineJitlessAutoAt: Long = 0,
-    /** 引擎常驻 (#52): the engine stays up (foreground service) instead of stopping when idle. Off by default. */
-    val engineKeepAlive: Boolean = false,
+    /** 引擎常驻 (#52): the engine stays up (foreground service) instead of stopping when idle. */
+    val engineKeepAlive: Boolean = true,
     /** A plugin ran a background session (heartbeat, bot) at some point: 设置 → 扩展 may suggest [engineKeepAlive]. */
     val pluginBackgroundSeen: Boolean = false,
+    val followLastConversationModel: Boolean = false,
+    val lastConversationProvider: String? = null,
+    val lastConversationModel: String? = null,
 ) {
-    /** Built-in then user modes, in display order. */
-    val allModes: List<SessionMode> get() = SessionModes.all(modes)
-    fun mode(id: String?): SessionMode = SessionModes.resolve(id, modes)
-
     val enabledGroups: Set<ToolGroup> get() = ToolGroup.entries.toSet() - disabledGroups
     /** The effective selection (falls back to DeepSeek when the provider/model is gone or disabled). */
-    val choice: ModelChoice get() = resolveChoice(provider, model, providers)
+    val choice: ModelChoice get() = if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
+        ModelChoice(providers.firstOrNull { it.id == provider && it.enabled && model in it.models }, model)
+    } else resolveChoice(provider, model, providers)
 
     /** The selected third-party model's reasoning selector (null for DeepSeek, or while unknown). */
     val reasoning: ModelReasoning? get() = choice.provider?.let { ReasoningLevels.of(it, choice.model, reasoningCatalog) }
@@ -136,18 +148,35 @@ data class Settings(
 
 private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 private val providerList = ListSerializer(ProviderConfig.serializer())
-private val modeList = ListSerializer(SessionMode.serializer())
 private val mcpList = ListSerializer(McpServer.serializer())
 private val choiceMap = MapSerializer(String.serializer(), String.serializer())
 private val catalogMap = MapSerializer(String.serializer(), ModelReasoning.serializer())
 
 @Singleton
-class SettingsRepository @Inject constructor(@ApplicationContext private val context: Context) {
+class SettingsRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val magpie: MagpieGateway,
+    private val beta: io.github.jackwener.dsh.core.extensions.BetaAccess,
+) {
+    internal constructor(context: Context) : this(context, MagpieGateway(context, SecretStore(context)),
+        io.github.jackwener.dsh.core.extensions.BetaAccess(context, SecretStore(context)))
+
+    internal fun betaEnvironment() = beta.environment()
+
+    private val magpieStartup = if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            if (LinuxRuntimeInstaller.isPackageAvailable(context)) runCatching { ensureModelService() }
+        }
+    } else null
     private object K {
         val provider = stringPreferencesKey("provider")
         val providers = stringPreferencesKey("providers_json")
-        val modes = stringPreferencesKey("session_modes_json")
+        val deepSeekProvider = stringPreferencesKey("deepseek_provider_json")
+        val deepSeekAuth = stringPreferencesKey("deepseek_auth")
         val model = stringPreferencesKey("model")
+        val followLastConversationModel = booleanPreferencesKey("follow_last_conversation_model")
+        val lastConversationProvider = stringPreferencesKey("last_conversation_provider")
+        val lastConversationModel = stringPreferencesKey("last_conversation_model")
         val effort = stringPreferencesKey("effort")
         val disabledGroups = stringSetPreferencesKey("disabled_groups")
         val notifBlocked = stringSetPreferencesKey("notif_blocked")
@@ -162,7 +191,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val externalApps = booleanPreferencesKey("allow_external_apps")
         val agentScreen = booleanPreferencesKey("agent_screen")
         val reflect = booleanPreferencesKey("reflect_experience")
-        val voiceOnAssist = booleanPreferencesKey("voice_on_assist")
         val pluginRegistry = stringPreferencesKey("plugin_registry_mode")
         val pluginRegistryCustom = stringPreferencesKey("plugin_registry_custom")
         val mcpServers = stringPreferencesKey("mcp_servers_json")
@@ -172,6 +200,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val titleProvider = stringPreferencesKey("title_provider")
         val titleModel = stringPreferencesKey("title_model")
         val titleEffort = stringPreferencesKey("title_effort")
+        val compactionProvider = stringPreferencesKey("compaction_provider")
+        val compactionModel = stringPreferencesKey("compaction_model")
         val engineKeepAlive = booleanPreferencesKey("engine_keep_alive")
         val engineNodeOptions = stringPreferencesKey("engine_node_options")
         val engineJitless = booleanPreferencesKey("engine_jitless")
@@ -181,15 +211,30 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val reasoningCatalog = stringPreferencesKey("reasoning_catalog_json")
     }
 
-    val settings: Flow<Settings> = context.store.data.map { it.toSettings() }
+    internal suspend fun ensureModelService() = magpie.ensureCatalog()
+
+    val settings: Flow<Settings> = if (!io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
+        combine(context.store.data, beta.inactive) { prefs, inactive ->
+            val saved = prefs.toSettings()
+            saved.copy(providers = saved.providers + listOfNotNull(beta.provider(inactive)))
+        }
+    } else {
+        combine(context.store.data, magpie.catalog.onStart { magpieStartup?.join() }, beta.inactive) { prefs, native, inactive ->
+            prefs.toSettings().copy(providers = native + listOfNotNull(beta.provider(inactive)))
+        }
+    }
 
     suspend fun current(): Settings = settings.first()
 
     private fun Preferences.toSettings() = Settings(
         provider = this[K.provider] ?: "",
         providers = this[K.providers]?.let { runCatching { json.decodeFromString(providerList, it) }.getOrNull() } ?: emptyList(),
-        modes = decodeModes(this[K.modes]),
+        deepSeekProvider = this[K.deepSeekProvider]?.let { runCatching { json.decodeFromString(ProviderConfig.serializer(), it) }.getOrNull() },
+        deepSeekAuth = this[K.deepSeekAuth]?.takeIf { it in setOf("auto", "key", "account") } ?: "auto",
         model = this[K.model] ?: Settings.DEFAULT_MODEL,
+        followLastConversationModel = this[K.followLastConversationModel] ?: false,
+        lastConversationProvider = this[K.lastConversationProvider],
+        lastConversationModel = this[K.lastConversationModel],
         effort = Effort.of(this[K.effort]),
         reasoningChoices = decodeChoices(this[K.reasoningChoices]),
         reasoningCatalog = this[K.reasoningCatalog]?.let { runCatching { json.decodeFromString(catalogMap, it) }.getOrNull() } ?: emptyMap(),
@@ -206,7 +251,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         allowExternalApps = this[K.externalApps] ?: false,
         agentScreen = this[K.agentScreen] ?: true,
         reflectExperience = this[K.reflect] ?: true,
-        voiceOnAssist = this[K.voiceOnAssist] ?: true,
         pluginRegistry = RegistryMode.of(this[K.pluginRegistry]),
         pluginRegistryCustom = this[K.pluginRegistryCustom] ?: "",
         mcpServers = decodeMcp(this[K.mcpServers]),
@@ -216,7 +260,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         titleProvider = this[K.titleProvider],
         titleModel = this[K.titleModel],
         titleEffort = this[K.titleEffort],
-        engineKeepAlive = this[K.engineKeepAlive] ?: false,
+        compactionProvider = this[K.compactionProvider],
+        compactionModel = this[K.compactionModel],
+        engineKeepAlive = this[K.engineKeepAlive] ?: true,
         engineNodeOptions = this[K.engineNodeOptions] ?: "",
         engineJitless = this[K.engineJitless],
         engineJitlessAutoAt = this[K.engineJitlessAutoAt] ?: 0,
@@ -224,36 +270,77 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     )
 
     /** [provider] "" = DeepSeek. */
-    suspend fun setModel(provider: String, model: String) = context.store.edit { it[K.provider] = provider; it[K.model] = model }
+    suspend fun setModel(provider: String, model: String, selectFixed: Boolean = true) = context.store.edit {
+        it[K.provider] = provider
+        it[K.model] = model
+        if (selectFixed) it.remove(K.followLastConversationModel)
+    }
+
+    suspend fun followLastModel() = context.store.edit { it[K.followLastConversationModel] = true }
+
+    suspend fun rememberConversationModel(provider: String, model: String) = context.store.edit {
+        it[K.lastConversationProvider] = provider
+        it[K.lastConversationModel] = model
+    }
+    suspend fun setDeepSeekAuth(auth: String) {
+        require(auth in setOf("auto", "key", "account"))
+        context.store.edit { it[K.deepSeekAuth] = auth }
+    }
+    suspend fun saveDeepSeekProvider(provider: ProviderConfig) = context.store.edit {
+        require(provider.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)
+        it[K.deepSeekProvider] = json.encodeToString(ProviderConfig.serializer(), provider)
+    }
+    suspend fun updateDeepSeekProvider(transform: (ProviderConfig?) -> ProviderConfig) = context.store.edit {
+        val current = it[K.deepSeekProvider]?.let { text -> runCatching { json.decodeFromString(ProviderConfig.serializer(), text) }.getOrNull() }
+        val next = transform(current)
+        require(next.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)
+        it[K.deepSeekProvider] = json.encodeToString(ProviderConfig.serializer(), next)
+    }
     suspend fun saveProvider(p: ProviderConfig) = context.store.edit {
         val cur = it[K.providers]?.let { s -> runCatching { json.decodeFromString(providerList, s) }.getOrNull() } ?: emptyList()
+        val previous = cur.firstOrNull { c -> c.id == p.id }
+        if (previous == null || !sameProviderEndpoint(previous.baseUrl, p.baseUrl)) it.clearCompactionSelection(p.id)
         val next = if (cur.any { c -> c.id == p.id }) cur.map { c -> if (c.id == p.id) p else c } else cur + p
         it[K.providers] = json.encodeToString(providerList, next)
     }
     /** Read-modify-write of one stored provider (no-op when it is gone), e.g. recording a test result. */
     suspend fun updateProvider(id: String, transform: (ProviderConfig) -> ProviderConfig) = context.store.edit {
         val cur = it[K.providers]?.let { s -> runCatching { json.decodeFromString(providerList, s) }.getOrNull() } ?: return@edit
-        it[K.providers] = json.encodeToString(providerList, cur.map { c -> if (c.id == id) transform(c) else c })
+        val previous = cur.firstOrNull { c -> c.id == id } ?: return@edit
+        val next = transform(previous)
+        if (next.id != id || !sameProviderEndpoint(previous.baseUrl, next.baseUrl)) it.clearCompactionSelection(id)
+        it[K.providers] = json.encodeToString(providerList, cur.map { c -> if (c.id == id) next else c })
     }
     suspend fun deleteProvider(id: String) = context.store.edit {
         val cur = it[K.providers]?.let { s -> runCatching { json.decodeFromString(providerList, s) }.getOrNull() } ?: emptyList()
         it[K.providers] = json.encodeToString(providerList, cur.filter { c -> c.id != id })
         if (it[K.provider] == id) { it[K.provider] = ""; it[K.model] = Settings.DEFAULT_MODEL }
+        it.clearCompactionSelection(id)
         // A later provider may get the same route id: it starts from its models' defaults.
         it[K.reasoningChoices] = json.encodeToString(choiceMap, decodeChoices(it[K.reasoningChoices]).filterKeys { k -> !k.startsWith("$id/") })
     }
-    /** Adds or replaces a user mode (built-in ids are refused: built-ins are duplicated, not edited). */
-    suspend fun saveMode(m: SessionMode) {
-        require(SessionModes.builtIns.none { it.id == m.id }) { "built-in mode ${m.id} cannot be edited" }
-        context.store.edit {
-            val cur = decodeModes(it[K.modes])
-            val mode = m.copy(builtIn = false, toolsVersion = SessionModes.TOOLS_VERSION)
-            val next = if (cur.any { c -> c.id == m.id }) cur.map { c -> if (c.id == m.id) mode else c } else cur + mode
-            it[K.modes] = json.encodeToString(modeList, next)
-        }
+
+    private fun MutablePreferences.clearCompactionSelection(provider: String) {
+        if (this[K.compactionProvider] != provider) return
+        remove(K.compactionProvider)
+        remove(K.compactionModel)
     }
-    suspend fun deleteMode(id: String) = context.store.edit {
-        it[K.modes] = json.encodeToString(modeList, decodeModes(it[K.modes]).filter { c -> c.id != id })
+
+    /** Changing the address requires opting in to share future summaries with the new endpoint. */
+    private fun sameProviderEndpoint(before: String, after: String): Boolean {
+        val old = normalizeBaseUrl(before)
+        val new = normalizeBaseUrl(after)
+        if (old == new) return true
+        val a = runCatching { URI(old) }.getOrNull() ?: return false
+        val b = runCatching { URI(new) }.getOrNull() ?: return false
+        if (a.host == null || b.host == null || !a.scheme.equals(b.scheme, true)) return false
+        fun URI.effectivePort() = if (port >= 0) port else when {
+            scheme.equals("https", true) -> 443
+            scheme.equals("http", true) -> 80
+            else -> -1
+        }
+        return a.host.equals(b.host, true) && a.effectivePort() == b.effectivePort() && a.rawPath == b.rawPath &&
+            a.rawUserInfo == b.rawUserInfo && a.rawQuery == b.rawQuery && a.rawFragment == b.rawFragment
     }
     suspend fun setEffort(effort: Effort) = context.store.edit { it[K.effort] = effort.id }
     /** 推理强度 of one third-party model; [level] null = the model's default. */
@@ -278,7 +365,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setAllowExternalApps(on: Boolean) = context.store.edit { it[K.externalApps] = on }
     suspend fun setAgentScreen(on: Boolean) = context.store.edit { it[K.agentScreen] = on }
     suspend fun setReflectExperience(on: Boolean) = context.store.edit { it[K.reflect] = on }
-    suspend fun setVoiceOnAssist(on: Boolean) = context.store.edit { it[K.voiceOnAssist] = on }
     suspend fun setAutoUpdateCheck(on: Boolean) = context.store.edit { it[K.autoUpdateCheck] = on }
     suspend fun setAutoTitle(on: Boolean) = context.store.edit { it[K.autoTitle] = on }
     /** null [model] = follow the conversation's model. Levels differ per model: 推理等级 starts over at the lowest. */
@@ -288,6 +374,15 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     }
     /** null = the lowest level. */
     suspend fun setTitleEffort(effort: String?) = context.store.edit { if (effort == null) it.remove(K.titleEffort) else it[K.titleEffort] = effort }
+    suspend fun setCompactionModel(provider: String?, model: String?) = context.store.edit {
+        if (provider == null || model.isNullOrBlank()) {
+            it.remove(K.compactionProvider)
+            it.remove(K.compactionModel)
+        } else {
+            it[K.compactionProvider] = provider
+            it[K.compactionModel] = model
+        }
+    }
     suspend fun setEngineKeepAlive(on: Boolean) = context.store.edit { it[K.engineKeepAlive] = on }
     suspend fun setEngineNodeOptions(raw: String) = context.store.edit { it[K.engineNodeOptions] = raw.trim() }
     /** The user's 兼容模式 choice; it also ends an automatic one. */
@@ -326,9 +421,3 @@ internal fun withChoice(choices: Map<String, String>, provider: String, model: S
 
 internal fun decodeMcp(raw: String?): List<McpServer> =
     raw?.let { runCatching { json.decodeFromString(mcpList, it) }.getOrNull() } ?: emptyList()
-
-/** Stored user modes; an unreadable value (a future format) reads as none rather than failing settings. */
-internal fun decodeModes(raw: String?): List<SessionMode> =
-    raw?.let { runCatching { json.decodeFromString(modeList, it) }.getOrNull() }?.map(SessionModes::migrate) ?: emptyList()
-
-internal fun encodeModes(modes: List<SessionMode>): String = json.encodeToString(modeList, modes)

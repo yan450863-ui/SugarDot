@@ -1,0 +1,11 @@
+<resources>
+    <string name="chat_folders_title">对话文件夹</string>
+    <string name="chat_folders_internal">内部默认文件夹</string>
+    <string name="chat_folders_external">外部默认文件夹</string>
+    <string name="chat_folders_external_path">导出至 %1$s</string>
+    <string name="settings_group_chat">会话</string>
+    <string name="settings_group_tools">工具与反馈</string>
+    <string name="settings_group_appearance">外观</string>
+    <string name="settings_group_advanced">高级</string>
+    <string name="chat_folders_unavailable">无法创建目录，请检查可用空间或同名文件</string>
+</resources>

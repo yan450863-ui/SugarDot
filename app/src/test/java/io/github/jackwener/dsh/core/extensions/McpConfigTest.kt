@@ -8,6 +8,34 @@ import org.junit.Test
 import java.util.Locale
 
 class McpConfigTest {
+    @Test fun `saved MCP credentials are bound to the tested endpoint`() {
+        val server = McpServer("fixture", url = "https://example.com/mcp?workspace=first")
+        assertTrue(McpRemoteAddress.matchesSaved(server, server.copy(url = "https://example.com:443/mcp?workspace=first")))
+        for (changed in listOf("http://example.com/mcp?workspace=first", "https://other.example/mcp?workspace=first",
+            "https://example.com/other?workspace=first", "https://example.com/mcp?workspace=second")) {
+            assertEquals(changed, false, McpRemoteAddress.matchesSaved(server, server.copy(url = changed)))
+        }
+        assertEquals(McpRemoteAddress.Issue.LegacySse, McpRemoteAddress.issue("https://example.com/sse/?workspace=first"))
+        assertEquals(McpRemoteAddress.Issue.Invalid, McpRemoteAddress.issue("https://fixture@example.com/mcp"))
+    }
+
+    @Test fun `Magpie gateway and explicit router addresses resolve to the same hub`() {
+        val base = "http://192.0.2.10:3425"
+        for (address in listOf(base, "$base/v1/", "$base/mcp/magpie/hub/")) {
+            assertEquals("$base/mcp/magpie/hub", MagpieMcpEndpoint.resolve(address).toString())
+        }
+        val agent = "https://magpie.example/mcp/magpie/hub/dsh"
+        assertEquals(agent, MagpieMcpEndpoint.resolve(agent).toString())
+    }
+
+    @Test fun `Magpie connection refuses credentials in URLs and unrelated paths`() {
+        for (address in listOf("magpie.example:3425", "ftp://magpie.example", "https://fixture@magpie.example/v1",
+            "https://magpie.example/v1?key=secret", "https://magpie.example/v1#fragment", "https://magpie.example/v1/responses",
+            "https://magpie.example/mcp/magpie/hub//dsh", "https://magpie.example/mcp/magpie/hub/%2fsecret")) {
+            assertEquals(address, null, MagpieMcpEndpoint.resolve(address))
+        }
+    }
+
     @Test fun `pasted mcpServers JSON is classified per entry`() {
         val list = McpImport.parse("""
         {"mcpServers": {
@@ -63,7 +91,7 @@ class McpConfigTest {
                   config:
                     serverName: "everything"
                     transport: stdio
-                    command: !!js "process.env.DSH_NODE_BIN || (process.env.DSH_NATIVE_DIR + '/libdshnode.so')"
+                    command: !!js "(process.env.DSH_RUNTIME === 'linux' && process.env.DSH_NODE_BIN) || process.execPath"
                     args:
                       - "--require"
                       - !!js "process.env.DSH_ANDROID_ENV_CJS || process.argv[1].replace(/[^/]*${'$'}/, 'android-env.cjs')"
