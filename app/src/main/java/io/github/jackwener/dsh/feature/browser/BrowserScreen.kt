@@ -32,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,7 +86,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope: CoroutineScope, onClose: () -> Unit,
-                           modifier: Modifier, expanded: Boolean, request: ReplyWebLink? = null, toggleSize: () -> Unit) {
+                           modifier: Modifier, expanded: Boolean, request: ReplyWebLink? = null,
+                           containerColor: Color = Dsh.colors.bgBase, toggleSize: (() -> Unit)?) {
     val linkViewer = request != null
     val layout by remember(controller, ownerId) { controller.tabLayout(ownerId) }.collectAsStateWithLifecycle()
     val sessionId = if (linkViewer) ownerId else layout.active
@@ -212,7 +215,7 @@ internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope
         }
     }
 
-    Column(modifier.background(colors.bgBase)) {
+    Column(modifier.background(containerColor)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(R.drawable.dsw_close_outline, onClose, contentDescription = stringResource(R.string.browser_close), iconSize = 18.dp, size = 44.dp)
             Column(Modifier.weight(1f)) {
@@ -232,7 +235,8 @@ internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope
                     style = DshType.xxs12, color = if (!page.loading && frameTimedOut && page.error == null) colors.warnLabel else colors.labelSecondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconBtn(if (expanded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_fullscreen_outline, toggleSize, iconSize = 18.dp, size = 44.dp,
+            if (toggleSize != null) IconBtn(if (expanded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_fullscreen_outline,
+                toggleSize, iconSize = 18.dp, size = 44.dp,
                 contentDescription = stringResource(if (expanded) R.string.browser_shrink else R.string.browser_expand))
             if (!linkViewer && mainTab) DButton(
                 stringResource(if (page.manualControl) R.string.browser_resume_agent else R.string.browser_take_over),
@@ -333,7 +337,9 @@ internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope
             } else {
                 web?.let { current ->
                     val observing = hasPage && !page.manualControl
-                    var viewport by remember(sessionId, page.url, page.manualControl) { mutableStateOf(ObservationViewport()) }
+                    var viewport by key(sessionId, page.url, page.manualControl) {
+                        rememberSaveable(stateSaver = ObservationViewportSaver) { mutableStateOf(ObservationViewport()) }
+                    }
                     val viewModifier = if (observing) Modifier.fillMaxSize().graphicsLayer {
                         val view = viewport
                         scaleX = view.scale
@@ -419,6 +425,11 @@ internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope
         actionError?.let { Text(it, style = DshType.xs13, color = colors.error) }
     }
 }
+
+private val ObservationViewportSaver = listSaver<ObservationViewport, Float>(
+    save = { listOf(it.scale, it.offset.x, it.offset.y) },
+    restore = { ObservationViewport(it[0], Offset(it[1], it[2])) },
+)
 
 private data class ObservationViewport(val scale: Float = 1f, val offset: Offset = Offset.Zero) {
     fun move(pivot: Offset, pan: Offset, zoom: Float, viewport: IntSize): ObservationViewport {

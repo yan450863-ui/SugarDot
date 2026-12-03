@@ -1,0 +1,12 @@
+<resources>
+    <string name="data_chart_view">图表</string>
+    <string name="data_chart_table">数据表</string>
+    <string name="data_chart_sort">按数值排序</string>
+    <string name="data_chart_ascending">从小到大 ↑</string>
+    <string name="data_chart_descending">从大到小 ↓</string>
+    <string name="data_chart_previous">上一页</string>
+    <string name="data_chart_next">下一页</string>
+    <string name="data_chart_partial">显示 %1$s / %2$s 项</string>
+    <string name="data_chart_skipped">跳过 %1$s 行空白或无效数据</string>
+    <string name="data_chart_unavailable">图表暂时无法显示</string>
+</resources>

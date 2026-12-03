@@ -41,6 +41,17 @@ class UpdateManifestTest {
         assertEquals(22L, UpdateManifest.parse(manifest(extra = ""","future":{"x":1}""")).versionCode)
     }
 
+    @Test fun notesIncludeOnlyUninstalledVersions() {
+        val m = UpdateManifest.parse(manifest(extra = ""","earlierChanges":[
+            {"versionCode":20,"versionName":"0.3.2","notes":{"en":"Already installed"}},
+            {"versionCode":21,"versionName":"0.3.3","notes":{"en":"Skipped version"}},
+            {"versionCode":23,"versionName":"0.3.5","notes":{"en":"Future version"}}
+        ]"""))
+        assertEquals(listOf("0.3.4" to "中文说明", "0.3.3" to "Skipped version"), m.changesSince(20, "zh"))
+        assertEquals(listOf("0.3.4" to "English notes"), m.changesSince(21, "en"))
+        assertTrue(m.changesSince(22, "zh").isEmpty())
+    }
+
     @Test fun rejectsWhatTheAppCannotTrust() {
         assertEquals("$", invalidAt("not json"))
         assertEquals("$", invalidAt("[1]"))
@@ -88,18 +99,28 @@ class UpdateManifestTest {
         assertTrue(m.notes.keys.containsAll(listOf("zh", "en")))
     }
 
-    @Test fun upstreamApkFeedsAreNotConfiguredForTheLinuxApp() {
-        assertTrue(UpdateManifest.SOURCES.isEmpty())
+    @Test fun publicUpdateChannelOnlyAcceptsTheOfficialStandaloneArm64Asset() {
+        val abi = "arm64-v8a"
+        val asset = "DSH-Android-Linux-0.3.4-standalone-$abi-release.apk"
+        val url = "https://github.com/yan450863-ui/SugarDot/releases/download/v0.3.4/$asset"
+        val official = manifest(urls = """["$url"]""")
+            .replace("io.github.jackwener.dsh", "io.github.jackwener.dsh.linux.standalone")
+            .replace("\"name\":\"a.apk\"", "\"name\":\"$asset\"")
+        assertEquals(url, UpdateManifest.parseGitHub(official).apk.urls.single())
+        for (foreign in listOf(official.replace("yan450863-ui/SugarDot", "jackwener/DSH-Android"),
+            official.replace(abi, "x86_64"), official.replace(".standalone", ".beta"),
+            official.replace("standalone-$abi-release", "beta-$abi-release"))) {
+            assertTrue(runCatching { UpdateManifest.parseGitHub(foreign) }.isFailure)
+        }
     }
 
-    @Test fun policyChecksOncePerDay() {
+    @Test fun patchClassificationAndPromptSnooze() {
         val day = UpdatePolicy.DAY_MS
-        assertTrue(UpdatePolicy.autoCheckDue(true, 0, 1_000))
-        assertTrue(!UpdatePolicy.autoCheckDue(false, 0, 10 * day))
-        assertTrue(!UpdatePolicy.autoCheckDue(true, 5 * day, 5 * day + day - 1))
-        assertTrue(UpdatePolicy.autoCheckDue(true, 5 * day, 6 * day))
-        // Clock set back: due rather than stuck for the difference.
-        assertTrue(UpdatePolicy.autoCheckDue(true, 5 * day, 4 * day))
+        assertTrue(UpdatePolicy.isPatchRelease("2.1", "2.1.1"))
+        assertTrue(UpdatePolicy.isPatchRelease("2.1.9", "2.1.10"))
+        assertTrue(!UpdatePolicy.isPatchRelease("2.0.3", "2.1"))
+        assertTrue(!UpdatePolicy.isPatchRelease("2.0.3", "2.1.1"))
+        assertTrue(!UpdatePolicy.isPatchRelease("2.1.1", "2.1.1"))
         assertTrue(!UpdatePolicy.promptDue(5 * day, 5 * day + 1))
         assertTrue(UpdatePolicy.promptDue(5 * day, 6 * day))
         assertTrue(UpdatePolicy.promptDue(0, 1))

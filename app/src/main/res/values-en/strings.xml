@@ -882,8 +882,8 @@
     <string name="upd_open_releases">Open download page</string>
     <string name="upd_check">Check for updates</string>
     <string name="upd_checking">Checking…</string>
-    <string name="upd_auto">Check for updates automatically</string>
-    <string name="upd_auto_desc">Checks GitHub for a new release in the background on start, at most once a day</string>
+    <string name="upd_auto">Full release reminders</string>
+    <string name="upd_auto_desc">Check for full releases when entering the app.</string>
     <string name="upd_last">Last checked %1$s · %2$s</string>
     <string name="upd_never">Not checked yet</string>
     <string name="upd_res_uptodate">Up to date</string>

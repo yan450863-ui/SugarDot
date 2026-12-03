@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -42,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +53,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -81,6 +86,7 @@ import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
@@ -135,12 +141,24 @@ enum class SettingsSection(val label: Int, val icon: Int) {
  * column. Every settings page is its own destination (nav.Routes), so there is no in-page back logic.
  */
 @Composable
-fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
+                 overview: Boolean = false, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSugarSettings provides true) {
         SettingsDisclosureHost { modifier ->
             Column(modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                DTopBar(title, onBack) { actions() }
+                if (overview) {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center) {
+                        Text(title, style = DshType.l20, color = Dsh.colors.labelPrimary)
+                        Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape)
+                            .background(Dsh.colors.bgLayer1).clickable(role = Role.Button, onClick = onBack),
+                            contentAlignment = Alignment.Center) {
+                            DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
+                                contentDescription = stringResource(R.string.back))
+                        }
+                    }
+                } else DTopBar(title, onBack) { actions() }
                 // Apply IME insets before scrolling so visible editor controls stay above the keyboard.
                 Column(Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding().verticalScroll(rememberScrollState())
                     .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
@@ -154,7 +172,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
 /** Settings overview with related preferences together and destinations for detailed configuration. */
 @Composable
 fun SettingsIndexScreen(onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) =
-    SettingsPage(stringResource(R.string.settings), onBack) {
+    SettingsPage(stringResource(R.string.settings), onBack, overview = true) {
         SettingsIndex(vm, open = open)
     }
 
@@ -212,45 +230,31 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
     val model = settings.choice
     val modelName = model.provider?.modelNames?.get(model.model) ?: model.model.takeIf { model.provider != null }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SettingsIndexGroup(R.string.settings_group_chat, Color(0xFFEAF0FF)) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(21.dp)) {
+        SettingsIndexGroup(R.string.settings_group_chat, Dsh.colors.brandPrimary) {
             SettingsIndexLink(SettingsSection.Model, onOpen, summary = modelName)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.FunctionModels, onOpen)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.ChatFolders, onOpen)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.SystemPresets, onOpen)
-            IndexDivider()
             BusySendChoice(settings.busySend, vm::setBusySend)
         }
-        SettingsIndexGroup(R.string.settings_group_tools, Color(0xFFEAF4E2)) {
+        SettingsIndexGroup(R.string.settings_group_tools, Dsh.colors.success) {
             SettingsIndexLink(SettingsSection.Agent, onOpen)
-            IndexDivider()
             SettingsIndexRow(stringResource(R.string.automation), R.drawable.dsw_clock_outline, onClick = { open(AutomationRoute) })
-            IndexDivider()
-            WorkDetailsChoice(settings.workDetails, vm::setWorkDetails)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.Extensions, onOpen, settings.extUpdateBadge)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.Usage, onOpen)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.Phone, onOpen)
         }
-        SettingsIndexGroup(R.string.settings_group_appearance, Color(0xFFFCEDE9)) {
+        SettingsIndexGroup(R.string.settings_group_appearance, Dsh.colors.info) {
             LanguageChoice()
-            IndexDivider()
             SettingsIndexLink(SettingsSection.General, onOpen)
+            WorkDetailsChoice(settings.workDetails, vm::setWorkDetails)
         }
-        SettingsIndexGroup(R.string.settings_group_advanced, Color(0xFFF0EBFA)) {
+        SettingsIndexGroup(R.string.settings_group_advanced, Dsh.colors.business) {
             SettingsIndexLink(SettingsSection.Privacy, onOpen)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.Remote, onOpen)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.NetworkDiagnosis, onOpen)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.AppUpdate, onOpen, summary = BuildConfig.VERSION_NAME)
-            IndexDivider()
             SettingsIndexLink(SettingsSection.About, onOpen)
         }
     }
@@ -259,14 +263,25 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
 @Composable
 private fun SettingsIndexGroup(title: Int, tint: Color, content: @Composable () -> Unit) {
     val c = Dsh.colors
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(stringResource(title), Modifier.padding(start = 4.dp), style = DshType.s14m, color = c.labelPrimary)
-        Column(Modifier.fillMaxWidth().clip(Radius.xl).background(if (c.isDark) c.bgLayer1 else tint)) { content() }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(title), Modifier.padding(start = 8.dp), style = DshType.s14m, color = c.labelSecondary)
+        Column(Modifier.fillMaxWidth().clip(Radius.xl).background(c.bgLayer1).padding(vertical = 4.dp)) {
+            CompositionLocalProvider(LocalSettingsIconTint provides tint, content = content)
+        }
     }
 }
 
+private val LocalSettingsIconTint = staticCompositionLocalOf { Color.Unspecified }
+
 @Composable
-private fun IndexDivider() = HDivider(Modifier.padding(horizontal = 14.dp))
+private fun SettingsIndexIcon(icon: Int) {
+    val colors = Dsh.colors
+    val tint = LocalSettingsIconTint.current.takeUnless { it == Color.Unspecified } ?: colors.info
+    Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = if (colors.isDark) .21f else .13f)),
+        contentAlignment = Alignment.Center) {
+        DIcon(icon, size = 18.dp, tint = colors.labelPrimary)
+    }
+}
 
 @Composable
 private fun SettingsIndexLink(section: SettingsSection, onOpen: (SettingsSection) -> Unit, badge: Int = 0, summary: String? = null) {
@@ -276,14 +291,19 @@ private fun SettingsIndexLink(section: SettingsSection, onOpen: (SettingsSection
 @Composable
 private fun SettingsIndexRow(title: String, icon: Int, badge: Int = 0, summary: String? = null, onClick: () -> Unit) {
     val c = Dsh.colors
-    SettingsRow(title, description = summary, divider = false, onClick = onClick,
-        leading = { DIcon(icon, size = 18.dp, tint = c.labelSecondary) },
-        trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (badge > 0) Tag(stringResource(R.string.ext_updates_badge, badge), Tone.Info)
-                DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
-            }
-        })
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsIndexIcon(icon)
+        if (summary.isNullOrBlank()) Text(title, Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary)
+        else {
+            Text(title, Modifier.weight(.57f), style = DshType.base16m, color = c.labelPrimary)
+            Text(summary, Modifier.weight(.43f, fill = false), style = DshType.xs13, color = c.labelSecondary,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (badge > 0) Tag(stringResource(R.string.ext_updates_badge, badge), Tone.Info)
+        DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = c.labelSecondary)
+    }
 }
 
 @Composable
@@ -301,10 +321,21 @@ private fun LanguageChoice() {
 
 @Composable
 private fun WorkDetailsChoice(details: WorkDetails, onSelect: (WorkDetails) -> Unit) {
-    SettingsChoice(R.string.set_work_details, stringResource(R.string.set_work_details), null,
-        listOf(stringResource(R.string.details_compact), stringResource(R.string.details_standard), stringResource(R.string.details_detailed)),
-        details.ordinal, icon = R.drawable.dsw_checklist_outline) {
-        onSelect(WorkDetails.entries[it])
+    val options = listOf(stringResource(R.string.details_compact), stringResource(R.string.details_standard),
+        stringResource(R.string.details_detailed))
+    val title = stringResource(R.string.set_work_details)
+    if (LocalConfiguration.current.fontScale >= 1.3f) {
+        SettingsChoice(R.string.set_work_details, title, null, options, details.ordinal, icon = R.drawable.dsw_checklist_outline) {
+            onSelect(WorkDetails.entries[it])
+        }
+    } else Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsIndexIcon(R.drawable.dsw_checklist_outline)
+            Text(title, style = DshType.base16m, color = Dsh.colors.labelPrimary)
+        }
+        Segmented(options, details.ordinal, { onSelect(WorkDetails.entries[it]) },
+            Modifier.fillMaxWidth().padding(start = 46.dp))
     }
 }
 
@@ -526,7 +557,8 @@ private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     SettingsCard {
         SettingsRow(stringResource(R.string.version, BuildConfig.VERSION_NAME), divider = false)
-        io.github.jackwener.dsh.feature.update.UpdateSettingsRows(vm.updater, settings.autoUpdateCheck, vm::setAutoUpdateCheck)
+        io.github.jackwener.dsh.feature.update.UpdateSettingsRows(vm.updater, settings.autoUpdateCheck,
+            settings.patchUpdateReminder, vm::setAutoUpdateCheck, vm::setPatchUpdateReminder)
         SettingsLink(stringResource(R.string.release_history_title), onClick = openHistory)
     }
 }

@@ -23,6 +23,8 @@ import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.ActivityStarts
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
+import io.github.jackwener.dsh.core.privacy.HIDDEN_VERIFICATION_NOTIFICATION
+import io.github.jackwener.dsh.core.privacy.hidesVerificationCode
 import io.github.jackwener.dsh.service.DshNotificationListener
 import kotlinx.serialization.json.JsonObject
 import java.text.SimpleDateFormat
@@ -47,6 +49,7 @@ class NotificationTools @Inject constructor(
         val sbn = listener().activeNotifications.firstOrNull { it.key == key }
             ?: throw InvalidArgsException("No current notification with key $key (it may have been dismissed); call notification_list again")
         if (sbn.packageName in blocked()) throw InvalidArgsException("The user blocked reading ${sbn.packageName} notifications (SugarDot settings → App permissions)")
+        if (sbn.notification.hidesVerificationCode()) throw InvalidArgsException(HIDDEN_VERIFICATION_NOTIFICATION)
         return sbn
     }
 
@@ -83,7 +86,11 @@ class NotificationTools @Inject constructor(
                 val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.US)
                 val list = listener().activeNotifications.filter { it.packageName !in blocked && (pkg == null || it.packageName == pkg) }
                     .sortedByDescending { it.postTime }.take((args.int("limit") ?: 30).coerceIn(1, 100))
-                return ToolResult.text(list.joinToString("\n") { "${fmt.format(Date(it.postTime))} ${describe(it)}  key=${it.key}" }.ifEmpty { "No notifications." })
+                return ToolResult.text(list.joinToString("\n") {
+                    val time = fmt.format(Date(it.postTime))
+                    if (it.notification.hidesVerificationCode()) "$time [${it.packageName}] $HIDDEN_VERIFICATION_NOTIFICATION"
+                    else "$time ${describe(it)}  key=${it.key}"
+                }.ifEmpty { "No notifications." })
             }
         },
         object : Tool("notification_dismiss", ToolGroup.Notifications, Risk.write, false, "Dismiss notifications by key (or all dismissable ones).", {

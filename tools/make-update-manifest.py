@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Writes the in-app updater's update.json (format 1) for a built, signed release APK.
+"""Writes the in-app update manifest (format 1) for a signed SugarDot ARM64 APK.
 
-The app reads it from the release asset `update.json` and from `update/latest.json` in the
-repository (core/update/UpdateManifest.kt); docs/RELEASE.md has the release steps.
+Upload it as `sugardot-update-arm64.json` beside the APK in the stable GitHub Release.
+See docs/RELEASE.md for the release steps.
 
-  tools/make-update-manifest.py app/build/outputs/apk/release/DSH-Android-v0.3.4-arm64.apk \\
-      --notes-zh notes-zh.md --notes-en notes-en.md -o update.json
+  tools/make-update-manifest.py <signed SugarDot ARM64 APK> \\
+      --notes-zh notes-zh.md --notes-en notes-en.md -o sugardot-update-arm64.json
 
 Everything is read from the APK: package / versionCode / versionName / minSdk (aapt2 dump
 badging), the signing certificate's SHA-256 (apksigner verify --print-certs, which also has to
@@ -24,11 +24,13 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGE = "io.github.jackwener.dsh"
-DEFAULT_REPO = "jackwener/DSH-Android"
+PACKAGE = "io.github.jackwener.dsh.linux.standalone"
+DEFAULT_REPO = "yan450863-ui/SugarDot"
+ARM64 = "arm64-v8a"
 
 
 def die(msg):
@@ -55,8 +57,10 @@ def find_tool(name, explicit, env):
         bt = sdk / "build-tools"
         if bt.is_dir():
             for v in sorted(bt.iterdir(), key=lambda p: [int(x) if x.isdigit() else 0 for x in re.split(r"[.-]", p.name)], reverse=True):
-                if (v / name).is_file():
-                    return str(v / name)
+                names = (name + (".bat" if name == "apksigner" else ".exe"), name) if os.name == "nt" else (name,)
+                for candidate in names:
+                    if (v / candidate).is_file():
+                        return str(v / candidate)
     die(f"{name} not found: pass --{name} or set ${env} / ANDROID_HOME")
 
 
@@ -92,6 +96,8 @@ def badging(aapt2, apk):
     sdk = re.search(r"^(?:minSdkVersion|sdkVersion):'(\d+)'", out, re.M)
     if not pkg or not sdk:
         die("could not read package / minSdk from aapt2 dump badging")
+    if re.search(r"^application-debuggable", out, re.M):
+        die("debuggable APKs do not belong in the public update channel")
     return pkg.group(1), int(pkg.group(2)), pkg.group(3), int(sdk.group(1))
 
 
@@ -118,6 +124,8 @@ def main():
     p.add_argument("apk", type=Path)
     p.add_argument("--notes-zh")
     p.add_argument("--notes-en")
+    p.add_argument("--previous-manifest", type=Path, action="append", default=[],
+                   help="include this earlier release's change notes, with any history it carries")
     p.add_argument("--tag", help="release tag (default v<versionName>)")
     p.add_argument("--name", help="release asset name of the APK (default: the file's name)")
     p.add_argument("--repo", default=DEFAULT_REPO)
@@ -134,11 +142,19 @@ def main():
     pkg, code, name, min_sdk = badging(find_tool("aapt2", a.aapt2, "AAPT2"), a.apk)
     if pkg != PACKAGE:
         die(f"package is {pkg}, not {PACKAGE}")
+    with zipfile.ZipFile(a.apk) as archive:
+        launchers = [entry for entry in archive.namelist() if re.fullmatch(r"lib/[^/]+/libdshlinux\.so", entry)]
+    if launchers != [f"lib/{ARM64}/libdshlinux.so"]:
+        die("expected an ARM64-only APK with the Linux launcher")
     signer = signer_sha256(find_tool("apksigner", a.apksigner, "APKSIGNER"), a.apk)
     if a.expect_signer and signer != a.expect_signer.replace(":", "").lower():
         die(f"signer {signer} is not the expected {a.expect_signer}")
     asset = a.name or a.apk.name
     tag = a.tag or f"v{name}"
+    if a.repo == DEFAULT_REPO and (not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}", name)
+                                   or tag != f"v{name}" or a.url
+                                   or asset != f"DSH-Android-Linux-{name}-standalone-{ARM64}-release.apk"):
+        die("official update manifests must use the stable tag and the standard ARM64 release asset")
     urls = [f"https://github.com/{a.repo}/releases/download/{tag}/{asset}"] + a.url
     for u in urls:
         if not u.startswith("https://"):
@@ -157,6 +173,19 @@ def main():
         "notes": note_map,
         "publishedAt": published,
     }
+    if a.previous_manifest:
+        earlier = {}
+        for path in a.previous_manifest:
+            previous = json.loads(path.read_text(encoding="utf-8-sig"))
+            for row in [*previous.get("earlierChanges", []), previous]:
+                previous_code = row["versionCode"]
+                if not isinstance(previous_code, int) or not 0 < previous_code < code:
+                    die(f"{path}: versionCode must be earlier than the current release")
+                if row.get("notes"):
+                    earlier[previous_code] = {
+                        "versionCode": previous_code, "versionName": row["versionName"], "notes": row["notes"],
+                    }
+        manifest["earlierChanges"] = [earlier[key] for key in sorted(earlier, reverse=True)[:80]]
     text = json.dumps(manifest, ensure_ascii=False, indent=2) + "\n"
     if a.output:
         a.output.parent.mkdir(parents=True, exist_ok=True)

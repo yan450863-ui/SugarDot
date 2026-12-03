@@ -100,8 +100,9 @@ data class Settings(
     val mcpServers: List<McpServer> = emptyList(),
     /** Plugin updates found by the last check: the 扩展 entry's badge. */
     val extUpdateBadge: Int = 0,
-    /** 自动检查更新: a background check for a new DSH release at most once a day (core/update/AppUpdater). */
+    /** Release reminder when the app enters the foreground. */
     val autoUpdateCheck: Boolean = true,
+    val patchUpdateReminder: Boolean = true,
     /** 自动生成对话标题 (#89): a model names a conversation after its first reply; off = it keeps dsh's title from its first words. */
     val autoTitle: Boolean = true,
     /** 标题模型 (#89): "" = DeepSeek, else a provider's route id; null = the conversation's own model. */
@@ -196,6 +197,7 @@ class SettingsRepository @Inject constructor(
         val mcpServers = stringPreferencesKey("mcp_servers_json")
         val extUpdateBadge = intPreferencesKey("ext_update_badge")
         val autoUpdateCheck = booleanPreferencesKey("auto_update_check")
+        val patchUpdateReminder = booleanPreferencesKey("patch_update_reminder")
         val autoTitle = booleanPreferencesKey("auto_title")
         val titleProvider = stringPreferencesKey("title_provider")
         val titleModel = stringPreferencesKey("title_model")
@@ -256,6 +258,7 @@ class SettingsRepository @Inject constructor(
         mcpServers = decodeMcp(this[K.mcpServers]),
         extUpdateBadge = this[K.extUpdateBadge] ?: 0,
         autoUpdateCheck = this[K.autoUpdateCheck] ?: true,
+        patchUpdateReminder = this[K.patchUpdateReminder] ?: this[K.autoUpdateCheck] ?: true,
         autoTitle = this[K.autoTitle] ?: true,
         titleProvider = this[K.titleProvider],
         titleModel = this[K.titleModel],
@@ -365,7 +368,12 @@ class SettingsRepository @Inject constructor(
     suspend fun setAllowExternalApps(on: Boolean) = context.store.edit { it[K.externalApps] = on }
     suspend fun setAgentScreen(on: Boolean) = context.store.edit { it[K.agentScreen] = on }
     suspend fun setReflectExperience(on: Boolean) = context.store.edit { it[K.reflect] = on }
-    suspend fun setAutoUpdateCheck(on: Boolean) = context.store.edit { it[K.autoUpdateCheck] = on }
+    suspend fun setAutoUpdateCheck(on: Boolean) = context.store.edit {
+        if (it[K.patchUpdateReminder] == null) it[K.patchUpdateReminder] = it[K.autoUpdateCheck] ?: true
+        it[K.autoUpdateCheck] = on
+    }
+
+    suspend fun setPatchUpdateReminder(on: Boolean) = context.store.edit { it[K.patchUpdateReminder] = on }
     suspend fun setAutoTitle(on: Boolean) = context.store.edit { it[K.autoTitle] = on }
     /** null [model] = follow the conversation's model. Levels differ per model: 推理等级 starts over at the lowest. */
     suspend fun setTitleModel(provider: String?, model: String?) = context.store.edit {

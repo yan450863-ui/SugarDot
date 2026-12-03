@@ -66,9 +66,12 @@
   config:
     catalogDescriptionMaxLength: 250
 
-# Web search on every route through DeepSeek Messages search (DEEPSEEK_API_KEY, or the account
-# token on the account route), as before dsh 0.2.2: its default for third-party routes is the
-# DeepSeek Search API, which charges per search (ENGINE-CONTRACT §1.1).
+# The enabled search settings select android-search. Limit each tool call to a few focused queries.
+- id: tool-web
+  config:
+    searchMaxQueries: 3
+    searchSummaryMaxChars: 320
+    fetchMaxOutputChars: 12000
 - id: web
   config:
     searchProvider: deepseek-official

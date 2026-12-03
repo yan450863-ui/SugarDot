@@ -1,4 +1,6 @@
-import { builtinSearch, builtinSearchStatus, normalizeConfig, search, SearchError } from './search.js'
+import { builtinSearch, builtinSearchStatus, normalizeConfig, search, searchEngine, SearchError } from './search.js'
+import { mergeRankedSearchResults, rankSearchResults } from './results.js'
+import { parseQuery } from './query.js'
 
 export const name = 'android-search'
 export const inject = ['web']
@@ -32,40 +34,73 @@ export function apply(ctx) {
     const config = current()
     if (!config.mode) return { reason: 'disabled' }
     if (await nativeReady(config, route)) return { source: 'deepseek' }
-    if (usableService(config)) return serviceKey() ? { source: config.service.source } : { reason: 'missing_key' }
-    if (config.mode === 'auto' && nativeRoutes.has(route)) return { reason: 'native_unavailable' }
-    if (config.mode === 'auto' && !config.service) {
+    if (usableService(config) && serviceKey()) return { source: config.service.source }
+    if (config.mode === 'auto' && (!config.service || config.engineFallback === true)) {
       const builtin = await builtinSearchStatus()
-      return builtin === 'ready' ? { source: 'builtin-magpie' } : { reason: builtin }
+      if (builtin === 'ready') return { source: 'builtin-magpie' }
+      if (config.engineFallback === true) return { source: 'bing' }
+      return { reason: nativeRoutes.has(route) ? 'native_unavailable' : builtin }
     }
+    if (config.engineFallback === true) return { source: 'bing' }
+    if (usableService(config)) return { reason: 'missing_key' }
     return { reason: 'configuration' }
   }
   const ready = async route => Boolean((await status(route)).source)
   ctx.provide?.('androidSearchStatus', status)
+  ctx.provide?.('androidSearchOptions', (args, queries) => {
+    const n = args.n ?? current().maxResults ?? current().service?.maxResults ?? 6
+    if (!Number.isInteger(n) || n < 1 || n > 20) throw new SearchError('n 须为 1 到 20。', 'WEB_SEARCH_INVALID_QUERY')
+    return { queries: queries.map(query => parseQuery(query, args).wire), n }
+  })
+  ctx.provide?.('androidMergeSearchResults', mergeRankedSearchResults)
+  const bySession = new WeakMap()
+  ctx.provide?.('androidRecordSearch', (session, sources) => { if (session) bySession.set(session, sources) })
+  ctx.provide?.('androidRecentSearch', session => bySession.get(session))
   const tests = new Map()
   ctx.web.registerSearchProvider({
     id: name,
-    description: { zh: '使用当前模型支持的原生搜索或已选搜索服务。', en: 'Search with the current model or the selected search service.' },
+    description: { zh: '统一联网搜索，返回排序后的摘要与链接。', en: 'Unified web search returning ranked excerpts and source links.' },
     available,
     ready,
     search: async (request, signal) => {
       signal?.throwIfAborted()
       const config = current()
-      if (await nativeReady(config, request.llmProvider)) {
-        signal?.throwIfAborted()
-        const maximum = config.maxResults ?? 6
-        return ctx.web.searchWithProvider(nativeSearchProvider,
-          { ...request, maxResults: Math.min(maximum, request.maxResults ?? maximum) }, signal)
+      const plan = parseQuery(request.query)
+      const selection = await status(request.llmProvider)
+      signal?.throwIfAborted()
+      const maximum = Math.min(20, request.maxResults ?? config.maxResults ?? config.service?.maxResults ?? 6)
+      const candidates = Math.min(20, Math.max(maximum * 2, 10))
+      const rank = value => rankSearchResults(value, maximum, plan)
+      const engines = () => searchEngine(plan.wire, signal, process.env, value => rank(value).sources.length > 0)
+      let result
+      switch (selection.source) {
+        case 'deepseek':
+          result = await ctx.web.searchWithProvider(nativeSearchProvider, { ...request, maxResults: candidates }, signal)
+          break
+        case 'builtin-magpie':
+          try { result = await builtinSearch(plan.wire, candidates, signal) }
+          catch (error) {
+            if (config.engineFallback !== true || error?.code !== 'WEB_PROVIDER_UNAVAILABLE') throw error
+            result = await engines()
+          }
+          break
+        case 'magpie': case 'tavily':
+          result = await search({ ...config.service, maxResults: candidates }, serviceKey(), plan.wire, { signal })
+          break
+        case 'bing':
+          result = await engines()
+          break
+        default:
+          if (selection.reason === 'missing_key') throw new SearchError('请先配置搜索服务的 API Key。', 'WEB_PROVIDER_CREDENTIAL_MISSING')
+          throw new SearchError('当前会话没有可用的搜索服务，请在联网搜索设置中选择来源。', 'WEB_PROVIDER_UNAVAILABLE')
       }
-      if (config.mode === 'auto' && !config.service && process.env.DSH_MAGPIE_ONLY === '1' &&
-          process.env.DSH_MAGPIE_SOCKET && process.env.DSH_MAGPIE_LOCAL_TOKEN) {
-        const maximum = config.maxResults ?? 6
-        return builtinSearch(request.query, Math.min(maximum, request.maxResults ?? maximum), signal)
+      const ranked = rank(result)
+      if (ranked.sources.length || selection.source === 'bing' || config.engineFallback !== true || config.mode !== 'auto') return ranked
+      try { return rank(await engines()) }
+      catch (error) {
+        if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
+        return ranked
       }
-      if (!usableService(config)) throw new SearchError('当前会话没有可用的搜索服务，请在联网搜索设置中选择来源。', 'WEB_PROVIDER_UNAVAILABLE')
-      const maximum = normalizeConfig(config.service).maxResults
-      return search({ ...config.service, maxResults: Math.min(maximum, request.maxResults ?? maximum) },
-        serviceKey(), request.query, { signal })
     },
   })
   const methods = new Map([
@@ -79,12 +114,13 @@ export function apply(ctx) {
         const signal = lifetime ? AbortSignal.any([controller.signal, lifetime]) : controller.signal
         const query = params.query ?? 'Android developer documentation'
         if (params.builtin === true) {
-          if (process.env.DSH_MAGPIE_ONLY !== '1' || !process.env.DSH_MAGPIE_SOCKET || !process.env.DSH_MAGPIE_LOCAL_TOKEN) {
-            throw new SearchError('内置 Magpie 搜索服务未就绪。', 'WEB_PROVIDER_UNAVAILABLE')
-          }
           const count = params.maxResults
           if (!Number.isInteger(count) || count < 1 || count > 20) throw new SearchError('搜索结果数量无效。', 'WEB_SEARCH_INVALID_QUERY')
-          return await builtinSearch(query, count, signal)
+          const ready = await builtinSearchStatus()
+          signal.throwIfAborted()
+          if (ready === 'ready') return rankSearchResults(await builtinSearch(query, count, signal), count)
+          if (current().engineFallback === true) return rankSearchResults(await searchEngine(query, signal), count)
+          throw new SearchError('内置 Magpie 搜索服务未就绪。', 'WEB_PROVIDER_UNAVAILABLE')
         }
         const draft = params.config != null
         return await search(draft ? params.config : current().service, draft ? params.key : serviceKey(), query, { signal })

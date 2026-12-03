@@ -15,6 +15,4 @@
     <string name="beta_blocked_body">内容触发了内测规则，未发送给模型。累计 5 次会停用本次安装的内测资格。</string>
     <string name="beta_revoked_title">内测资格已停用</string>
     <string name="beta_revoked_body">此安装已无法使用内测模型，聊天记录仍保留。可以切换到自己的模型继续对话。</string>
-    <string name="main_memory">主对话记忆</string>
-    <string name="main_memory_desc">记忆保存在本机；主对话可能将相关历史片段随请求发给当前模型。</string>
 </resources>

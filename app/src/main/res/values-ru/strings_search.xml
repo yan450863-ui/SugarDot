@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_builtin_ready">Во встроенном Magpie есть источник поиска. Модели с собственным поиском сначала используют его.</string>
-    <string name="search_builtin_no_source">Во встроенном Magpie нет источника поиска. Для моделей без собственного поиска укажите Tavily или внешний Magpie.</string>
-    <string name="search_builtin_unavailable">Поиск во встроенном Magpie недоступен. Проверьте зависимости Linux и сервис моделей.</string>
-    <string name="search_test_builtin">Проверить встроенный поиск</string>
+    <string name="search_builtin_no_source">Если во встроенном Magpie нет источника, автоматический поиск может использовать Bing и 360 Search.</string>
+    <string name="search_builtin_unavailable">Поиск в Magpie недоступен. Если движок запущен, можно проверить поисковую систему.</string>
+    <string name="search_test_builtin">Проверить автоматический поиск</string>
     <string name="search_status_title">Состояние источника поиска</string>
     <string name="search_status_off">Выключен</string>
-    <string name="search_status_native_only">Автоматический выбор поиска модели или доступного источника Magpie.</string>
+    <string name="search_status_native_only">Используется доступный сервис поиска или поисковая система.</string>
     <string name="search_status_missing_address">Нужен действительный адрес поисковой службы.</string>
     <string name="search_status_configured">Источник настроен: %1$s</string>
     <string name="search_status_fallback">При недоступности встроенного поиска используется %1$s</string>
@@ -18,7 +18,7 @@
     <string name="search_mode_auto">Авто</string>
     <string name="search_mode_gateway">Шлюз</string>
     <string name="search_mode_independent">Отдельно</string>
-    <string name="search_auto_help">Приоритет у поиска текущей модели. Если резервный сервис не выбран, используется настроенный источник Magpie.</string>
+    <string name="search_auto_help">Приоритет у встроенного поиска модели и настроенных источников. Если они недоступны, используется Bing, а затем 360 Search. Поисковые системы используют системный прокси.</string>
     <string name="search_auto_fallback">Резервный сервис</string>
     <string name="search_gateway_provider">Шлюз Magpie</string>
     <string name="search_gateway_help">Выберите настроенный шлюз Magpie, чтобы использовать его адрес и активный ключ. Маршрут поиска определяет шлюз.</string>

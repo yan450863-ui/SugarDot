@@ -19,7 +19,7 @@ test('Git changes stay within the bound directory and separate index, working tr
   writeFileSync(join(project, 'new-file'), 'new\n')
   writeFileSync(join(other, 'outside'), 'outside')
   const hooks = new Map()
-  apply({agents:{list:()=>[]}, systemPrompt:{context(){}}, provide(){}, emit(){}, effect(){}, on:(n,f)=>hooks.set(n,f)}, {directory:join(root,'state')})
+  apply({agents:{list:()=>[]}, tools:{register(){}}, systemPrompt:{context(){}}, provide(){}, emit(){}, effect(){}, on:(n,f)=>hooks.set(n,f)}, {directory:join(root,'state')})
   const method = hooks.get('sdk-extensions/resolve')
   method('android/workspace/bind')({sessionId:'test',rootPath:project})
   const result = await method('android/workspace/git-diff')({sessionId:'test'})
@@ -109,6 +109,7 @@ test('plugin exposes SDK methods and descendants inherit only their root binding
   const services = new Map()
   const ctx = {
     agents: { list: () => agents },
+    tools: { register() {} },
     systemPrompt: { context() {} },
     provide: (key, value) => services.set(key, value),
     on: (event, handler) => listeners.set(event, handler),
@@ -133,6 +134,7 @@ test('conversation instructions apply to one exact session, refresh, and clear',
   const contexts = []
   const ctx = {
     agents: { list: () => [] },
+    tools: { register() {} },
     systemPrompt: { context: context => contexts.push(context) },
     provide() {}, on() {}, emit() {}, effect() {},
   }

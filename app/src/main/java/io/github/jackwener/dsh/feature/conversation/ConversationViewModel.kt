@@ -362,6 +362,7 @@ class HomeViewModel @Inject constructor(
     private val agentScreen: AgentScreen,
     remoteHosts: RemoteHostStore,
     remotes: RemoteEngines,
+    internal val browsers: io.github.jackwener.dsh.core.browser.BrowserController,
 ) : ConversationController(store, engine, settings, remoteHosts, remotes) {
     /** The workspace the drawer lists and new conversations run in (#51): null = this phone, else a remote host id. */
     val workspace: StateFlow<String?> = remoteHosts.workspace.stateIn(viewModelScope, SharingStarted.Eagerly, null)

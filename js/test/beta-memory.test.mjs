@@ -37,7 +37,7 @@ test('beta forwards typed text, keeps the retry identity and retires on the serv
   assert.equal(calls, 2)
 })
 
-test('memory writes and recalls only the fixed main conversation while enabled', async t => {
+test('surface memory saves explicit wording and reads it only in the enabled main conversation', async t => {
   const home = await mkdtemp(join(tmpdir(), 'memory-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const dir = join(home, 'android')
@@ -46,30 +46,46 @@ test('memory writes and recalls only the fixed main conversation while enabled',
   await writeFile(endpoint, JSON.stringify({ port: 20202, token: 'fixture' }))
   const hooks = new Map()
   let prompt
+  let tool
+  let available
+  const surface = { revision: 0, entries: [] }
   const calls = []
-  setupMainMemory({ on: (event, cb) => hooks.set(event, cb), systemPrompt: { context: arg => { prompt = arg } } }, home, {
+  setupMainMemory({ on: (event, cb) => hooks.set(event, cb), systemPrompt: { context: arg => { prompt = arg } },
+    tools: { register: (def, options) => { tool = def; available = options.when } } }, home, {
     endpoint, fetcher: async (url, init) => {
-      calls.push([url, JSON.parse(init.body)])
-      return Response.json({ recall_trace: [{ injected: true, hit: { summary: 'previous note' } }] })
+      assert.equal(new URL(url).pathname, '/v1/surface')
+      calls.push(init.method)
+      if (init.method === 'PATCH') {
+        const patch = JSON.parse(init.body)
+        assert.equal(patch.expected_revision, surface.revision)
+        surface.revision++
+        surface.entries.push(patch.operations[0].entry)
+      }
+      return Response.json({ surface })
     },
   })
   const session = { id: mainId, header: {} }
-  const user = msg('user', 'user', 'source-1', 'current')
+  const main = { session }
+  const user = msg('user', 'user', 'source-1', '请记住：我喜欢简洁回复')
   for (const excluded of [{ id: 'project', header: {} }, { id: mainId, header: { parentSession: 'parent' } }]) {
     await hooks.get('agent/pre-step')({ agent: { session: excluded }, messages: [user] }, () => {})
     assert.equal(prompt.text({ agent: { session: excluded } }), '')
+    assert.equal(available({ agent: { session: excluded } }), false)
   }
+  assert.equal(available({ agent: main, modelSelection: { provider: 'sugardot-beta' } }), false)
   assert.equal(calls.length, 0)
-  const record = hooks.get('session/event')
-  record(session, { type: 'user/message', seq: 10, data: user })
-  record(session, { type: 'assistant/message', seq: 11, data: { message: msg('assistant', 'model', 'answer-1', 'reply') } })
-  record(session, { type: 'turn/end', data: { reason: { kind: 'completed' } } })
-  const input = { agent: { session }, messages: [user] }
+  const input = { agent: main, messages: [user] }
   await hooks.get('agent/pre-step')(input, () => {})
-  assert.deepEqual(calls.slice(0, 2).map(([, body]) => [body.role, body.complete_turn]), [['user', false], ['assistant', true]])
-  assert.match(prompt.text(input), /previous note/)
+  assert.match(await tool.execute({}, { agent: main }), /saved in surface memory/)
+  assert.deepEqual(surface.entries.map(note => note.text), ['我喜欢简洁回复'])
+  hooks.get('session/event')(session, { type: 'turn/end' })
+  const next = { agent: main, messages: [msg('user', 'user', 'source-2', '你好')] }
+  await hooks.get('agent/pre-step')(next, () => {})
+  assert.match(prompt.text(next), /我喜欢简洁回复/)
+  assert.match(await tool.execute({}, { agent: main }), /No new explicit preference/)
+  assert.equal(prompt.text({ ...next, modelSelection: { provider: 'sugardot-beta' } }), '')
   await writeFile(join(dir, 'main-memory-off'), '')
-  await hooks.get('agent/pre-step')(input, () => {})
-  assert.equal(prompt.text(input), '')
-  assert.equal(calls.length, 3)
+  await hooks.get('agent/pre-step')(next, () => {})
+  assert.equal(prompt.text(next), '')
+  assert.deepEqual(calls, ['GET', 'GET', 'PATCH', 'GET'])
 })

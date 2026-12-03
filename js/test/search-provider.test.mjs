@@ -30,10 +30,12 @@ test('automatic search enables built-in Magpie only when its private service is 
       assert.equal(options.trackStatistics, false)
       return Response.json({ ready })
     }
-    assert.deepEqual(JSON.parse(init.body), { query: 'fixture topic', count: 3 })
+    const input = JSON.parse(init.body)
+    assert.equal(input.query, 'fixture topic')
+    assert.ok([3, 12].includes(input.count))
     assert.equal(new Headers(init.headers).has('authorization'), false)
     if (failure) return Response.json({ code: failure }, { status: failure === 'rate_limited' ? 429 : 502 })
-    return Response.json({ sources: [{ url: 'https://example.test/', title: 'Result', cited_text: 'Snippet' }] })
+    return Response.json({ sources: [{ url: 'https://example.test/', title: 'Fixture topic', cited_text: 'Snippet' }] })
   }
   apply({ web: { registerSearchProvider(value) { provider = value } }, on(event, callback) {
     if (event === 'sdk-extensions/resolve') resolveMethod = callback
@@ -177,15 +179,17 @@ test('provider readiness and saved result limit remain independent', async conte
   process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ source: 'tavily', maxResults: 3 })
   delete process.env.DSH_ANDROID_SEARCH_KEY
   let provider
-  apply({ web: { registerSearchProvider(value) { provider = value } }, on() {}, effect() {} })
+  const services = new Map()
+  apply({ web: { registerSearchProvider(value) { provider = value } }, provide: (name, value) => services.set(name, value), on() {}, effect() {} })
   assert.equal(provider.available(), true)
   assert.equal(await provider.ready(), false)
   process.env.DSH_ANDROID_SEARCH_KEY = 'test-key'
   globalThis[hookKey] = async (_url, init) => {
-    assert.equal(JSON.parse(init.body).max_results, 3)
-    return Response.json({ results: Array.from({ length: 5 }, (_value, index) => ({ url: `https://example.com/${index}` })) })
+    assert.equal(JSON.parse(init.body).max_results, 10)
+    return Response.json({ results: Array.from({ length: 5 }, (_value, index) => ({ url: `https://example.com/${index}`, title: 'Query result' })) })
   }
-  const result = await provider.search({ query: 'query', maxResults: 10 })
+  const { n } = services.get('androidSearchOptions')({}, ['query'])
+  const result = await provider.search({ query: 'query', maxResults: n })
   assert.equal(result.sources.length, 3)
   assert.equal(result.truncated, true)
 })
@@ -231,7 +235,7 @@ test('automatic search follows the session route and uses only the selected back
     async searchWithProvider(id, request, receivedSignal) {
       nativeCalls++
       assert.equal(id, 'deepseek-official')
-      assert.equal(request.maxResults, 3)
+      assert.equal(request.maxResults, 16)
       assert.equal(receivedSignal, signal)
       if (nativeError) throw nativeError
       return { sources: [] }
@@ -242,7 +246,7 @@ test('automatic search follows the session route and uses only the selected back
     assert.equal(url, 'https://chosen.test/search')
     assert.equal(metadata.kind, 'search')
     assert.equal(JSON.parse(init.body).query, 'fixture query')
-    return Response.json({ results: [{ url: 'https://example.test/result' }] })
+    return Response.json({ results: [{ url: 'https://example.test/result', title: 'Fixture query' }] })
   }
   process.env.DSH_ANDROID_SEARCH_KEY = 'backup-key'
   process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode: 'auto', maxResults: 3 })

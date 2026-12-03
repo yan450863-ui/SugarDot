@@ -48,6 +48,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -107,6 +108,20 @@ class BrowserController private constructor(
     @Inject constructor(@ApplicationContext context: Context, workspaces: WorkspaceRepository) : this(context, workspaces, false)
 
     internal val replyLinks: BrowserController by lazy { BrowserController(context, workspaces, true) }
+    private val pendingPanels = MutableStateFlow<Set<String>>(emptySet())
+    internal val panelRequests = pendingPanels.asStateFlow()
+
+    internal fun requestPanel(owner: String) {
+        if (!replyViewer && owner.isNotBlank()) pendingPanels.update { pending ->
+            val next = pending + owner
+            if (next.size > 16) next - next.first() else next
+        }
+    }
+
+    internal fun acknowledgePanel(owner: String) {
+        pendingPanels.update { it - owner }
+    }
+
     private val receipts = OperationReceipts(context)
     private class Tab(val id: String, initial: BrowserPageState) {
         val state = MutableStateFlow(initial)

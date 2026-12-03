@@ -229,6 +229,7 @@ class SettingsViewModel @Inject constructor(
     fun setDefaultPreset(p: PermissionPreset) = viewModelScope.launch { repo.setDefaultPreset(p) }
     fun setAllowExternalApps(on: Boolean) = viewModelScope.launch { repo.setAllowExternalApps(on) }
     fun setAutoUpdateCheck(on: Boolean) = viewModelScope.launch { repo.setAutoUpdateCheck(on) }
+    fun setPatchUpdateReminder(on: Boolean) = viewModelScope.launch { repo.setPatchUpdateReminder(on) }
     fun setAutoTitle(on: Boolean) = viewModelScope.launch { repo.setAutoTitle(on) }
     fun setTitleModel(provider: String?, model: String?) = viewModelScope.launch { repo.setTitleModel(provider, model) }
     fun setTitleEffort(effort: String?) = viewModelScope.launch { repo.setTitleEffort(effort) }

@@ -73,18 +73,20 @@ private class ReplyPopupDragTarget {
 class ReplyLinkBrowserActivity : ComponentActivity() {
     @Inject lateinit var browsers: BrowserController
     @Inject lateinit var settings: SettingsRepository
-    private var request by mutableStateOf<ReplyWebLink?>(null)
+    private var target by mutableStateOf<BrowserTarget?>(null)
+
+    private data class BrowserTarget(val sessionId: String, val link: ReplyWebLink? = null)
 
     override fun attachBaseContext(newBase: Context) = super.attachBaseContext(AppLanguage.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         accept(intent)
-        if (request == null) { finish(); return }
+        if (target == null) { finish(); return }
         enableEdgeToEdge()
         setContent {
             val preferences by settings.settings.collectAsStateWithLifecycle(null)
-            val link = request ?: return@setContent
+            val browser = target ?: return@setContent
             DshTheme(preferences?.theme ?: ThemeMode.System) {
                 var heightFraction by rememberSaveable { mutableFloatStateOf(.46f) }
                 val colors = Dsh.colors
@@ -142,10 +144,13 @@ class ReplyLinkBrowserActivity : ComponentActivity() {
                             ) {
                                 Box(Modifier.size(width = 34.dp, height = 4.dp).clip(CircleShape).background(colors.borderL4))
                             }
-                            BrowserScreen(
-                                browsers.replyLinks, REPLY_SESSION, lifecycleScope, ::finish,
-                                Modifier.weight(1f).fillMaxWidth(), expanded = heightFraction >= .99f, request = link,
-                            ) { heightFraction = if (heightFraction >= .99f) 0f else 1f }
+                            androidx.compose.runtime.key(browser.sessionId) {
+                                BrowserScreen(
+                                    if (browser.link != null) browsers.replyLinks else browsers,
+                                    browser.sessionId, lifecycleScope, ::finish,
+                                    Modifier.weight(1f).fillMaxWidth(), expanded = heightFraction >= .99f, request = browser.link,
+                                ) { heightFraction = if (heightFraction >= .99f) 0f else 1f }
+                            }
                         }
                     }
                 }
@@ -157,22 +162,31 @@ class ReplyLinkBrowserActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         accept(intent)
-        if (request == null) finish()
+        if (target == null) finish()
     }
 
     private fun accept(intent: Intent) {
         val url = intent.getStringExtra(EXTRA_URL)?.let(::replyLinkUrl)
         val id = intent.getStringExtra(EXTRA_REQUEST)
-        request = if (url != null && id != null) ReplyWebLink(url, id) else null
+        val sessionId = intent.getStringExtra(EXTRA_SESSION)?.takeIf(String::isNotBlank)
+        target = when {
+            url != null && id != null -> BrowserTarget(REPLY_SESSION, ReplyWebLink(url, id))
+            sessionId != null -> BrowserTarget(sessionId)
+            else -> null
+        }
     }
 
     companion object {
         private const val REPLY_SESSION = "model-reply-link-viewer"
         private const val EXTRA_URL = "reply_link_url"
         private const val EXTRA_REQUEST = "reply_link_request"
+        private const val EXTRA_SESSION = "ai_browser_session"
 
         internal fun intent(context: Context, url: String) = Intent(context, ReplyLinkBrowserActivity::class.java)
             .putExtra(EXTRA_URL, url).putExtra(EXTRA_REQUEST, UUID.randomUUID().toString())
+
+        internal fun sessionIntent(context: Context, sessionId: String) =
+            Intent(context, ReplyLinkBrowserActivity::class.java).putExtra(EXTRA_SESSION, sessionId)
     }
 }
 

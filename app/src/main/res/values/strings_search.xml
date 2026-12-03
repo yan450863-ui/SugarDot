@@ -2,11 +2,11 @@
 <resources>
     <string name="search_status_title">搜索来源状态</string>
     <string name="search_status_off">已关闭</string>
-    <string name="search_status_native_only">自动选择模型原生搜索或内置 Magpie 的可用来源。</string>
+    <string name="search_status_native_only">自动选择可用的联网搜索。没有可用来源时改用搜索引擎。</string>
     <string name="search_builtin_ready">内置 Magpie 已有搜索来源，可测试。支持原生搜索的模型仍优先使用原生搜索。</string>
-    <string name="search_builtin_no_source">内置 Magpie 没有可用搜索来源。没有原生搜索的模型需要设置 Tavily 或外部 Magpie 作为备用。</string>
-    <string name="search_builtin_unavailable">内置 Magpie 搜索未就绪，请检查 Linux 依赖和模型服务。</string>
-    <string name="search_test_builtin">测试内置搜索</string>
+    <string name="search_builtin_no_source">内置 Magpie 没有可用来源时，自动搜索可使用 Bing 和 360。</string>
+    <string name="search_builtin_unavailable">内置 Magpie 搜索未就绪。引擎可运行时仍可测试搜索引擎。</string>
+    <string name="search_test_builtin">测试自动搜索</string>
     <string name="search_status_missing_address">缺少有效的搜索服务地址。</string>
     <string name="search_status_configured">已配置 %1$s</string>
     <string name="search_status_fallback">原生搜索不可用时使用 %1$s</string>
@@ -18,7 +18,7 @@
     <string name="search_mode_auto">自动</string>
     <string name="search_mode_gateway">走网关</string>
     <string name="search_mode_independent">独立搜索</string>
-    <string name="search_auto_help">优先使用当前模型的原生搜索。未选备用服务时，可使用内置 Magpie 已配置的来源。</string>
+    <string name="search_auto_help">优先使用可用的原生搜索或已配置来源。没有可用来源时使用 Bing，必要时改用 360。搜索引擎跟随系统代理。</string>
     <string name="search_auto_fallback">备用搜索服务</string>
     <string name="search_gateway_provider">Magpie 网关</string>
     <string name="search_gateway_help">选用已配置的 Magpie，沿用它的地址和当前密钥。由网关处理搜索路由。</string>

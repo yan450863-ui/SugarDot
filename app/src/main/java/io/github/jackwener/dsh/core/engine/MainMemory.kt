@@ -4,10 +4,20 @@ import android.content.Context
 import android.os.Bundle
 import android.util.AtomicFile
 import android.util.Log
+import io.github.jackwener.dsh.core.session.MainConversation
 import java.io.Closeable
 import java.io.File
+import java.net.Proxy
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 
 internal object MainMemory {
@@ -27,11 +37,45 @@ internal object MainMemory {
     }
 
     private fun binary(context: Context) = File(context.applicationInfo.nativeLibraryDir, "libsugardot_memory.so")
+    private fun bridge(context: Context) = File(dir(context), "main-memory-endpoint.json")
+    private val client by lazy {
+        OkHttpClient.Builder().proxy(Proxy.NO_PROXY).followRedirects(false)
+            .retryOnConnectionFailure(false).callTimeout(2, TimeUnit.SECONDS).build()
+    }
+
+    data class Note(val id: String, val text: String, val locked: Boolean)
+    data class Notes(val revision: Long, val entries: List<Note>)
+
+    suspend fun notes(context: Context, revision: Long? = null, operation: JSONObject? = null): Notes =
+        withContext(Dispatchers.IO) {
+            val lease = JSONObject(String(AtomicFile(bridge(context)).readFully(), Charsets.UTF_8))
+            val port = lease.getInt("port").also { require(it in 1..65535) }
+            val token = lease.getString("token").also { require(it.length in 32..200) }
+            val request = Request.Builder()
+                .url("http://127.0.0.1:$port/v1/surface?scope_id=${MainConversation.ID}")
+                .header("Authorization", "Bearer $token")
+                .apply {
+                    if (operation == null) return@apply
+                    val payload = JSONObject().put("expected_revision", requireNotNull(revision))
+                        .put("reason", "Edited in SugarDot settings")
+                        .put("operations", JSONArray().put(operation))
+                    patch(payload.toString().toRequestBody("application/json".toMediaType()))
+                }.build()
+            client.newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "Surface memory request failed" }
+                val surface = JSONObject(requireNotNull(response.body).string()).getJSONObject("surface")
+                val entries = surface.getJSONArray("entries")
+                Notes(surface.getLong("revision"), List(entries.length()) { index ->
+                    val item = entries.getJSONObject(index)
+                    Note(item.getString("entry_id"), item.getString("text"), item.optBoolean("locked"))
+                })
+            }
+        }
 
     fun start(context: Context, environment: Bundle): Closeable? {
         if (!available(context)) return null
         val data = File(context.noBackupFilesDir, "main-memory").apply { mkdirs() }
-        val bridge = File(dir(context), "main-memory-endpoint.json")
+        val bridge = bridge(context)
         val endpoint = AtomicFile(bridge)
         bridge.parentFile?.mkdirs()
         endpoint.delete()

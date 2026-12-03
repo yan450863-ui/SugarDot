@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -53,7 +54,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -62,6 +65,7 @@ import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.SessionLive
+import io.github.jackwener.dsh.feature.browser.ReplyLinkBrowserActivity
 import io.github.jackwener.dsh.feature.sessiondetails.ProjectPicker
 import io.github.jackwener.dsh.feature.trajectory.TrajectoryView
 import kotlinx.coroutines.launch
@@ -104,8 +108,12 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
     val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
-    // Transient layers close before Back leaves home (BackHandlerAllowlistTest): the open drawer.
-    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
+    val leftActive = drawer.isOpen || drawer.targetValue == DrawerValue.Open
+    BackHandler(leftActive) {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        scope.launch { drawer.close() }
+    }
     // Back in front with a conversation open (e.g. from the launcher after a background run): it is seen now.
     LifecycleResumeEffect(currentId) { vm.markSeen(); onPauseOrDispose {} }
     // Leaving the app: the floating ball / quick panel continues this conversation (#83); a new empty one is nothing to continue.
@@ -150,7 +158,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     ) {
         if (temporary != null) androidx.compose.runtime.key(temporary) {
             temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { drawer.open() } }) }
-        } else ConversationPane(vm, onMenu = {
+        } else ConversationPane(vm, leftActive, onMenu = {
             focusManager.clearFocus()
             keyboard?.hide()
             scope.launch { drawer.open() }
@@ -160,9 +168,9 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
+private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
+                             onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
     val c = Dsh.colors
-    val context = androidx.compose.ui.platform.LocalContext.current
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val mainConversation = MainConversation.isMain(currentId)
     val live by vm.live.collectAsStateWithLifecycle()
@@ -191,7 +199,10 @@ private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: 
         if (live.sessionId == vm.id) prefill?.let { composer.text = it; vm.prefill.value = null }
     }
     val streams = rememberSaveableStateHolder()
-    BackHandler(view != SessionView.Chat, onBack = vm::closeDetails)
+    val browserAvailable = live.hostId == null && live.sessionId == currentId
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    BackHandler(!drawerOpen && view != SessionView.Chat, onBack = vm::closeDetails)
     if (view == SessionView.Details) {
         io.github.jackwener.dsh.feature.sessiondetails.SessionDetailsView(vm, vm.workspaceRepository,
             onBack = vm::closeDetails)
@@ -216,8 +227,6 @@ private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: 
     val ime = WindowInsets.ime
     val imeTarget = WindowInsets.imeAnimationTarget
     val navBars = WindowInsets.navigationBars
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
     val closeModelPicker = {
         focusManager.clearFocus()
         keyboard?.hide()
@@ -227,7 +236,25 @@ private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: 
         modelPicker.returnToEditor()
         composer.focusRequest++
     }
-    BackHandler(pickerOpen, onBack = closeModelPicker)
+    val browserContext = androidx.compose.ui.platform.LocalContext.current
+    val openBrowser = {
+        closeModelPicker()
+        vm.browsers.acknowledgePanel(currentId)
+        browserContext.startActivity(ReplyLinkBrowserActivity.sessionIntent(browserContext, currentId))
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val latestOpenBrowser by rememberUpdatedState(openBrowser)
+    LaunchedEffect(lifecycle, currentId, browserAvailable, drawerOpen) {
+        if (browserAvailable && !drawerOpen) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.browsers.panelRequests.collect { pending ->
+                if (currentId in pending) {
+                    vm.browsers.selectTab(currentId, currentId)
+                    latestOpenBrowser()
+                }
+            }
+        }
+    }
+    BackHandler(pickerOpen && !drawerOpen, onBack = closeModelPicker)
     LaunchedEffect(pickerAllowed) {
         if (!pickerAllowed && (modelPicker.open || modelPicker.returningToEditor)) closeModelPicker()
     }
@@ -267,10 +294,10 @@ private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: 
             // Remote mode (#51): which computer this conversation runs on, and its link.
             val remote by vm.remote.collectAsStateWithLifecycle()
             remote?.let { RemoteBadge(it, onDisconnect = { vm.disconnectRemote() }, onHostSettings = { onSettings("Remote") }) }
-            if (live.hostId == null && live.sessionId == currentId) {
-                IconBtn(R.drawable.dsw_globe_outline, {
-                    context.startActivity(io.github.jackwener.dsh.feature.browser.BrowserActivity.intent(context, currentId))
-                }, size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.browser_title))
+            if (browserAvailable) {
+                IconBtn(R.drawable.dsw_globe_outline, openBrowser,
+                    size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary,
+                    contentDescription = stringResource(R.string.browser_title))
             }
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
@@ -295,9 +322,8 @@ private fun ConversationPane(vm: HomeViewModel, onMenu: () -> Unit, onSettings: 
         }
         if (conv != null && view == SessionView.Chat) BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
             engineState, agentDisplay != null)
-        else if (view == SessionView.Trajectory) {
-            // Trajectory has no composer: keep the run stoppable from here.
-            if (live.running) Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+        else if (view == SessionView.Trajectory && live.running) {
+            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                 io.github.jackwener.dsh.core.designsystem.DButton(stringResource(R.string.stop_generating), { vm.stop() },
                     variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline, icon = R.drawable.dsw_stop_fill)
             }

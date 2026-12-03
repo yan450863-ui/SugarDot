@@ -98,8 +98,7 @@ impl App {
 
     pub fn embedded_router(&self) -> Router {
         Router::new()
-            .route("/v1/messages", post(api::append_message))
-            .route("/v1/context/build", post(api::context))
+            .route("/v1/surface", get(api::surface).patch(api::patch_surface))
             .route_layer(middleware::from_fn_with_state(Arc::clone(&self.state), authorize))
             .layer(middleware::from_fn_with_state(Arc::clone(&self.state), local_origin))
             .with_state(Arc::clone(&self.state))

@@ -99,7 +99,7 @@ internal fun LocalUpdateHost(updater: AppUpdater) {
     }
 }
 
-private fun localFailureText(context: Context, failure: LocalUpdateFailure): String = when (failure) {
+internal fun localFailureText(context: Context, failure: LocalUpdateFailure): String = when (failure) {
     LocalUpdateFailure.Read -> context.getString(R.string.upd_local_read_failed)
     LocalUpdateFailure.NoSpace -> context.getString(R.string.upd_local_space)
     is LocalUpdateFailure.AndroidVersion -> context.getString(R.string.upd_local_android, failure.requiredApi)

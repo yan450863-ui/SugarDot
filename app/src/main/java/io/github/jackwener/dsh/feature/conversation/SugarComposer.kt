@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,15 +30,16 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationSource
 import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.PlainTooltip
@@ -118,7 +120,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
-import io.github.jackwener.dsh.core.designsystem.RiskConfirmDialog
+import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.provider.ModelChoice
 import io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel
@@ -208,11 +210,15 @@ internal fun SugarComposer(
         onDispose { outsideTap?.dismiss = null; outsideTap?.bounds = null }
     }
     val closeOverlay = { overlay = null }
+    BackHandler(overlay != null) { closeOverlay() }
     val placeholder = stringResource(R.string.sugar_composer_hint)
     val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
     val providerName = if (model.provider?.id == io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER)
         stringResource(R.string.magpie_groups) else model.provider?.name ?: "DeepSeek"
     val modelName = if (modelUnavailable) stringResource(R.string.sugar_select_model) else model.provider?.modelNames?.get(model.model) ?: modelLabel(model.model)
+    val compactModelName = if (modelUnavailable) modelName else remember(modelName, model.model) {
+        compactModelLabel(modelName, model.model)
+    }
     val modelSummary = if (modelUnavailable) modelName else stringResource(R.string.sugar_model_with_provider, providerName, modelName)
     val contextFraction = (contextTokens.toFloat() / model.contextWindow.coerceAtLeast(1)).coerceIn(0f, 1f)
     val contextPercent = (contextFraction * 100).toInt().coerceAtLeast(if (contextTokens > 0) 1 else 0)
@@ -374,7 +380,8 @@ internal fun SugarComposer(
                     else if (editing || focused) panel.placeRelative(0, -panel.height)
                 }
             }
-            Box(Modifier.fillMaxWidth()) {
+            var actionsTop by remember { mutableIntStateOf(0) }
+            Box(Modifier.fillMaxWidth().onGloballyPositioned { actionsTop = it.boundsInRoot().top.roundToInt() }) {
                 Row(
                     Modifier.fillMaxWidth().height(52.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -416,7 +423,7 @@ internal fun SugarComposer(
                                             color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(" / ", style = DshType.xs13, color = colors.labelSecondary)
                                     }
-                                    Text(modelName, Modifier.weight(.6f, fill = false), style = DshType.xs13m,
+                                    Text(compactModelName, Modifier.weight(.6f, fill = false), style = DshType.xs13m,
                                         color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 16.dp, tint = colors.labelSecondary)
                                 }
@@ -455,13 +462,16 @@ internal fun SugarComposer(
                     }
                 }
 
+                val popupHeight = with(density) {
+                    (actionsTop - WindowInsets.statusBars.getTop(density)).toDp().minus(18.dp).coerceIn(64.dp, 340.dp)
+                }
                 when (overlay) {
-                    SugarOverlay.Attachments -> SugarPopup(180.dp, false, closeOverlay) {
+                    SugarOverlay.Attachments -> SugarPopup(180.dp, popupHeight, false, closeOverlay) {
                         commands.take(if (remoteLabel == null) 4 else 3).forEach { command ->
                             SugarMenuLine(command.icon, command.label) { closeOverlay(); command.run() }
                         }
                     }
-                    SugarOverlay.Permission -> SugarPopup(286.dp, false, closeOverlay) {
+                    SugarOverlay.Permission -> SugarPopup(286.dp, popupHeight, false, closeOverlay) {
                         SugarPermissionHeader(showPrivacy = remoteLabel == null, onHelp = { overlay = SugarOverlay.PermissionHelp })
                         Column(Modifier.selectableGroup()) {
                             PermissionPreset.entries.forEach { candidate ->
@@ -484,7 +494,7 @@ internal fun SugarComposer(
                             }
                         }
                     }
-                    SugarOverlay.Context -> SugarPopup(310.dp, true, closeOverlay) {
+                    SugarOverlay.Context -> SugarPopup(310.dp, popupHeight, true, closeOverlay) {
                         Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text(contextDescription, Modifier.weight(1f), style = DshType.base16m)
@@ -504,34 +514,76 @@ internal fun SugarComposer(
                             }
                         }
                     }
-                    SugarOverlay.PermissionHelp -> AlertDialog(
-                        onDismissRequest = { overlay = SugarOverlay.Permission },
-                        title = { Text(stringResource(R.string.sugar_permission_title)) },
-                        text = {
-                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PermissionPreset.entries.forEach { candidate ->
-                                    Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
-                                    Text(stringResource(PresetUi.desc(candidate)), style = DshType.xs13)
-                                }
-                                if (remoteLabel == null) {
-                                    Text(stringResource(R.string.privacy_enabled), style = DshType.s14m)
-                                    Text(stringResource(R.string.privacy_permission_help), style = DshType.xs13)
+                    SugarOverlay.PermissionHelp -> SugarPopup(286.dp, popupHeight, false, closeOverlay) {
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.sugar_permission_title), style = DshType.base16m)
+                            PermissionPreset.entries.forEach { candidate ->
+                                Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
+                                Text(stringResource(PresetUi.desc(candidate)), style = DshType.xs13)
+                            }
+                            if (remoteLabel == null) {
+                                Text(stringResource(R.string.privacy_enabled), style = DshType.s14m)
+                                Text(stringResource(R.string.privacy_permission_help), style = DshType.xs13)
+                            }
+                            TextButton(onClick = { overlay = SugarOverlay.Permission }) { Text(stringResource(android.R.string.ok)) }
+                        }
+                    }
+                    SugarOverlay.ConfirmFull -> SugarPopup(286.dp, popupHeight, false, closeOverlay) {
+                        var checked by remember { mutableStateOf(false) }
+                        val openedAt = remember { android.os.SystemClock.uptimeMillis() }
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.full_confirm_title), style = DshType.base16m)
+                            Text(stringResource(R.string.full_confirm_body), style = DshType.xs13, color = colors.labelSecondary)
+                            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, role = Role.Checkbox) {
+                                if (android.os.SystemClock.uptimeMillis() - openedAt >= 500) checked = it
+                            }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                DCheckbox(checked, null)
+                                Text(stringResource(R.string.full_confirm_check), style = DshType.s14m)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                TextButton(onClick = { overlay = SugarOverlay.Permission }) { Text(stringResource(R.string.cancel)) }
+                                TextButton(enabled = checked, onClick = { onPreset(PermissionPreset.Full); closeOverlay() }) {
+                                    Text(stringResource(R.string.full_confirm_ok))
                                 }
                             }
-                        },
-                        confirmButton = { TextButton(onClick = { overlay = SugarOverlay.Permission }) { Text(stringResource(android.R.string.ok)) } },
-                    )
-                    SugarOverlay.ConfirmFull -> RiskConfirmDialog(
-                        stringResource(R.string.full_confirm_title), stringResource(R.string.full_confirm_body),
-                        stringResource(R.string.full_confirm_check), stringResource(R.string.full_confirm_ok),
-                        stringResource(R.string.cancel), onConfirm = { onPreset(PermissionPreset.Full); closeOverlay() },
-                        onDismiss = { overlay = SugarOverlay.Permission },
-                    )
+                        }
+                    }
                     null -> Unit
                 }
             }
         }
     }
+}
+
+private val compactModelPattern = Regex(
+    """^(deepseek|gpt|gemini|claude|qwen)[ _-]*(v?\d+(?:\.\d+)*)(?:[ _-]*(flash|mini|nano|pro|lite|sonnet|haiku|opus|turbo|f))?(?=$|[-_: ])(.*)$""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun compactModelLabel(displayName: String, modelId: String): String {
+    val id = modelId.substringAfterLast('/')
+    val match = compactModelPattern.matchEntire(displayName) ?: compactModelPattern.matchEntire(id) ?: return displayName
+    val (family, version, edition, suffix) = match.destructured
+    val short = when (family.lowercase()) {
+        "deepseek" -> "ds"
+        "gemini" -> "gem"
+        "claude" -> "cl"
+        "qwen" -> "qw"
+        else -> "gpt"
+    }
+    val tier = when (edition.lowercase()) {
+        "flash" -> "f"
+        "mini" -> "m"
+        "nano" -> "n"
+        "pro" -> "p"
+        "lite" -> "l"
+        "sonnet" -> "s"
+        "haiku" -> "h"
+        "opus" -> "o"
+        "turbo" -> "t"
+        else -> edition.lowercase()
+    }
+    return short + version.lowercase().removePrefix("v") + tier + suffix
 }
 
 @Composable
@@ -673,7 +725,7 @@ internal fun SugarContextRing(fraction: Float, usedPercent: Int, iconSize: Dp = 
 }
 
 @Composable
-private fun SugarPopup(width: Dp, alignRight: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+private fun SugarPopup(width: Dp, maxHeight: Dp, alignRight: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val colors = Dsh.colors
     val gap = with(LocalDensity.current) { 10.dp.roundToPx() }
     val position = remember(alignRight, gap) {
@@ -686,10 +738,11 @@ private fun SugarPopup(width: Dp, alignRight: Boolean, onDismiss: () -> Unit, co
             }
         }
     }
-    Popup(position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+    // Keep the editor's input connection and composing text when a popup item is tapped.
+    Popup(position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
         Surface(Modifier.width(width), shape = RoundedCornerShape(24.dp), color = colors.floating,
             contentColor = colors.labelPrimary, shadowElevation = 12.dp) {
-            Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(8.dp)) { content() }
+            Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(8.dp)) { content() }
         }
     }
 }

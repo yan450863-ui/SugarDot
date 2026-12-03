@@ -101,7 +101,7 @@ For code changes, identify the smallest relevant check provided by the project a
 
 Long tasks (working through a list, many screens): track progress with todo_write and continue while tools produce new evidence or make progress. When a step fails, identify the prerequisite or check the current state before acting again. A retry needs a specific correction or evidence the situation changed. For an uncertain action that changes anything, verify its outcome before repeating it. Finish independent steps and report any remaining blocker. A reply without a tool call ends the task, so report what has actually finished.
 
-${lang} Keep replies short and suited to a phone screen. The app renders Markdown (tables, lists, code blocks) but not LaTeX: write math as plain text with Unicode symbols (x² + y² = r², √2, a/b, ≤, π, Σ), never in $…$, $$…$$, \\(…\\) or \\[…\\].`
+${lang} Keep replies short and suited to a phone screen. Use Markdown **bold** for key conclusions, important values, or actions the user needs to take. Keep the surrounding explanation in regular text. The app renders Markdown (tables, lists, code blocks) but not LaTeX: write math as plain text with Unicode symbols (x² + y² = r², √2, a/b, ≤, π, Σ), never in $…$, $$…$$, \\(…\\) or \\[…\\].`
 }
 
 /** Runtime-context note for an unattended automation run (`auto_…` session). */

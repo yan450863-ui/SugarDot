@@ -318,6 +318,7 @@ internal fun ChatStream(
                         TurnHeader(turn, row.expanded, onToggle, outline, runOutlineReducedMotion)
                     }
                     is ConversationRow.Outcome -> Column {
+                        InlineDataCharts(turn, artifacts)
                         if (artifacts != null) {
                             val replies = finalReplyBlocks(turn)
                             if (replies.isNotEmpty() || turn.browserAttachments.isNotEmpty()) TurnFileList(

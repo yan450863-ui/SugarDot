@@ -49,11 +49,15 @@ internal object LocalApkUpdate {
             }
         }
 
+        return LocalUpdateState.Ready(verify(context, destination))
+    }
+
+    internal fun verify(context: Context, destination: File, expectedCode: Long? = null): String {
         val archive = ApkCheck.readArchive(context, destination) ?: throw Rejected(LocalUpdateFailure.Apk(ApkProblem.Unreadable))
         val installedSigner = ApkCheck.installed(context) ?: throw Rejected(LocalUpdateFailure.Apk(ApkProblem.Unreadable))
         val apk = archive.info
         ApkCheck.verdict(apk.packageName, apk.longVersionCode, archive.signers, context.packageName,
-            ApkCheck.installedVersionCode(context), expectedCode = null, installed = installedSigner)?.let {
+            ApkCheck.installedVersionCode(context), expectedCode, installedSigner)?.let {
             throw Rejected(LocalUpdateFailure.Apk(it))
         }
         val minSdk = apk.applicationInfo?.minSdkVersion ?: 0
@@ -63,7 +67,7 @@ internal object LocalApkUpdate {
         val installedAbi = launcherAbi(File(context.applicationInfo.sourceDir), supported)
             ?: throw Rejected(LocalUpdateFailure.Apk(ApkProblem.Unreadable))
         if (launcherAbi(destination, supported) != installedAbi) throw Rejected(LocalUpdateFailure.Architecture(installedAbi))
-        return LocalUpdateState.Ready(apk.versionName?.takeIf { it.isNotBlank() } ?: apk.longVersionCode.toString())
+        return apk.versionName?.takeIf { it.isNotBlank() } ?: apk.longVersionCode.toString()
     }
 
     internal fun launcherAbi(apk: File, supported: List<String>): String? = ZipFile(apk).use { zip ->

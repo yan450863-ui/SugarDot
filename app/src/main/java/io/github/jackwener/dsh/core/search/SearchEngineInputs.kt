@@ -41,6 +41,7 @@ object SearchEngineInputs {
         val wire = buildJsonObject {
             put("mode", settings.mode.id)
             put("maxResults", settings.maxResults)
+            put("engineFallback", true)
             config?.let { put("service", it) }
         }
         val output = linkedMapOf(CONFIG_ENV to wire.toString())

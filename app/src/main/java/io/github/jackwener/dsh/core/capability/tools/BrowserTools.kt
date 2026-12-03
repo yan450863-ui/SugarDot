@@ -1,10 +1,7 @@
 package io.github.jackwener.dsh.core.capability.tools
 
-import android.content.Context
-import android.content.Intent
 import android.util.Base64
 import dagger.Lazy
-import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.browser.BrowserController
 import io.github.jackwener.dsh.core.browser.BrowserFailure
 import io.github.jackwener.dsh.core.capability.CallContext
@@ -20,19 +17,15 @@ import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.session.SessionStore
-import io.github.jackwener.dsh.feature.browser.BrowserActivity
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 @Singleton
 class BrowserTools @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val browser: BrowserController,
     private val sessions: Lazy<SessionStore>,
 ) : ToolSet {
@@ -152,12 +145,12 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool("browser_show", ToolGroup.Browser, Risk.read, false,
-            "Request a browser popup showing the current page. For sign-in or verification, have the user tap Take over and Return control when done. Opening the popup does not verify sign-in.", {}) {
+            "Request the AI browser popup for this conversation. For sign-in or verification, have the user tap Take over and Return control when done. Opening the popup does not verify sign-in.", {}) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
-                withContext(Dispatchers.Main) {
-                    context.startActivity(BrowserActivity.intent(context, call.browserSession).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }
-                ToolResult.text("Browser popup requested. Control changes only when the user taps Take over or Return control.")
+                val owner = call.browserSession
+                if (owner.isBlank()) throw BrowserFailure("browser_session_required", "Open a local conversation to show its AI browser.")
+                browser.requestPanel(owner)
+                ToolResult.text("AI browser popup requested. It appears when this conversation is open on the phone. Control changes only when the user taps Take over or Return control.")
             }
         },
     )

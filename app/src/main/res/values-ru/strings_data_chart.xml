@@ -1,0 +1,12 @@
+<resources>
+    <string name="data_chart_view">Диаграмма</string>
+    <string name="data_chart_table">Таблица</string>
+    <string name="data_chart_sort">Сортировка по значению</string>
+    <string name="data_chart_ascending">По возрастанию ↑</string>
+    <string name="data_chart_descending">По убыванию ↓</string>
+    <string name="data_chart_previous">Предыдущая страница</string>
+    <string name="data_chart_next">Следующая страница</string>
+    <string name="data_chart_partial">Показано %1$s из %2$s</string>
+    <string name="data_chart_skipped">Пропущено пустых или неверных строк: %1$s</string>
+    <string name="data_chart_unavailable">Не удалось показать диаграмму</string>
+</resources>

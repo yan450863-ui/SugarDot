@@ -404,13 +404,29 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
     }
     abortIfNeeded(signal)
     let response
-    const endpoint = input instanceof Request ? input.url : String(input)
+    let endpoint = input instanceof Request ? input.url : String(input)
     try {
+      if (options.kind === 'search' && options.queryInUrl === true) {
+        // Keep the query in the JSON privacy pipeline until the final transport boundary.
+        const url = new URL(endpoint)
+        const query = JSON.parse(outgoing?.body ?? '{}').query
+        const approved = options.providerId === 'bing' && ['https://cn.bing.com', 'https://www.bing.com'].includes(url.origin) &&
+          url.pathname === '/search' && url.search === '?format=rss' ||
+          options.providerId === 'so360' && url.origin === 'https://www.so.com' && url.pathname === '/s' && !url.search
+        if (!approved || url.username || url.password || url.hash || typeof query !== 'string' || !query.trim()) {
+          throw new PrivacyTransportError('PRIVACY_SEARCH_REQUEST', '搜索引擎请求格式无效，已阻止发送。')
+        }
+        url.searchParams.set('q', query)
+        endpoint = url.href
+        input = endpoint
+        outgoing = { ...outgoing, method: 'GET', body: undefined }
+      }
       response = beta ? await betaFetch(outgoing, upstream) : options.kind === 'search' && isMagpieSearchUrl(endpoint)
         ? await magpieFetch(input, outgoing) : await upstream(input, outgoing)
     }
     catch (error) {
       abortIfNeeded(signal)
+      if (error instanceof PrivacyTransportError) throw error
       if (!config.enabled) throw error
       throw new PrivacyTransportError('PRIVACY_NETWORK', '受保护请求连接失败，请检查模型或搜索服务。')
     }

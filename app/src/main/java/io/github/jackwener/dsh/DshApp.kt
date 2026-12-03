@@ -51,7 +51,7 @@ class DshApp : Application() {
         initialized = true
         importDebugKey()
         TriggerEvents.init(this)
-        // Known update, post-install cleanup, the daily 自动检查更新 (network work runs in the background).
+        // Known update, post-install cleanup and checks when the app enters the foreground.
         runCatching { updater.get().start() }.onFailure { android.util.Log.e("DshApp", "updater start failed", it) }
         // Startup work must never crash the process (a bad stored rule used to kill every app start).
         val guard = CoroutineExceptionHandler { _, e -> android.util.Log.e("DshApp", "startup task failed", e) }

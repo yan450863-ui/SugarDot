@@ -107,7 +107,7 @@ async fn run() -> Result<()> {
         file.write_all(token.as_bytes())
             .map_err(|_| Error::new("data_path", "could not write the local session token"))?;
     }
-    let worker = app.start_worker();
+    let worker = (!app_child).then(|| app.start_worker());
     let url = format!("http://127.0.0.1:{port}/");
     println!("SugarDot Memory {url}");
     if open {
@@ -120,7 +120,9 @@ async fn run() -> Result<()> {
     let result = axum::serve(listener, router)
         .await
         .map_err(|_| Error::new("listen_failed", "the local server stopped"));
-    worker.abort();
+    if let Some(worker) = worker {
+        worker.abort();
+    }
     drop(lock);
     result
 }

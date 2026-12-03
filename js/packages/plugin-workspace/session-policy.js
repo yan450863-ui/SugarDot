@@ -26,7 +26,8 @@ export function temporaryRequests(llm, directory) {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180000)])
       try {
         const call = await llm().prepareCall({ provider, model, ...(reasoningEffort && { reasoningEffort }) }, signal)
-        const system = [preset(directory, 'temporary'), instruction && defaults.conversationInstructionLabel + '\n' + instruction, defaults.restriction].filter(Boolean).join('\n\n')
+        const system = [preset(directory, 'temporary'), instruction && defaults.conversationInstructionLabel + '\n' + instruction,
+          'Use Markdown **bold** sparingly for key conclusions and important values.', defaults.restriction].filter(Boolean).join('\n\n')
         let text = '', finished = false
         for await (const chunk of call.stream({ ...call.config, system, signal, tools: [], messages: messages.map(m => ({ role: m.role, content: [{ type: 'text', text: m.text }] })) })) {
           signal.throwIfAborted()

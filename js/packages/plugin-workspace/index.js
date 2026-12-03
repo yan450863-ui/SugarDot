@@ -6,10 +6,11 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mainId, preset, temporaryRequests } from './session-policy.js'
 import { setupMainMemory } from './main-memory.js'
+import { registerDataCharts } from './data-chart.js'
 import { defaults } from '../prompts/defaults.js'
 
 export const name = 'android-workspace'
-export const inject = ['agents', 'workingDirectory', 'systemPrompt']
+export const inject = ['agents', 'workingDirectory', 'systemPrompt', 'tools']
 const HISTORY_LIMIT = 8
 const TEXT_LIMIT = 96 * 1024
 const SOURCE_LIMIT = 64 * 1024
@@ -273,6 +274,12 @@ export function apply(ctx, config = {}) {
     notify: sessionId => ctx.emit('sdk-extensions/notify', 'android.workspace.changed', { sessionId }),
   })
   ctx.provide('androidWorkspace', details)
+  registerDataCharts(ctx, agent => {
+    if (!agent?.session) return undefined
+    const id = String(agent.session.id)
+    if (rootOf(agent.session) !== id) return undefined
+    return details.state(id).rootPath ?? undefined
+  })
   ctx.on('sdk-extensions/resolve', method => {
     if (method === 'android/workspace/git-diff') return async params => {
       const cwd = details.state(sessionIdOf(params?.sessionId)).rootPath

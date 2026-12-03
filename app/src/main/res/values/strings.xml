@@ -882,8 +882,8 @@
     <string name="upd_open_releases">打开下载页</string>
     <string name="upd_check">检查更新</string>
     <string name="upd_checking">正在检查…</string>
-    <string name="upd_auto">自动检查更新</string>
-    <string name="upd_auto_desc">启动时在后台检查 GitHub 上的新版本，每天最多一次</string>
+    <string name="upd_auto">完整更新提醒</string>
+    <string name="upd_auto_desc">进入应用时检查完整更新。</string>
     <string name="upd_last">上次检查：%1$s · %2$s</string>
     <string name="upd_never">尚未检查</string>
     <string name="upd_res_uptodate">已是最新版本</string>

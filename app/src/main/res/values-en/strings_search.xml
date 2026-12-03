@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_builtin_ready">Built-in Magpie has a search source. Models with native search still use it first.</string>
-    <string name="search_builtin_no_source">Built-in Magpie has no available search source. Set Tavily or an external Magpie as the fallback for models without native search.</string>
-    <string name="search_builtin_unavailable">Built-in Magpie search is unavailable. Check the Linux dependencies and model service.</string>
-    <string name="search_test_builtin">Test built-in search</string>
+    <string name="search_builtin_no_source">Automatic search can use Bing and 360 Search when built-in Magpie has no source.</string>
+    <string name="search_builtin_unavailable">Magpie search is unavailable. You can still try a search engine if the agent engine is running.</string>
+    <string name="search_test_builtin">Test automatic search</string>
     <string name="search_status_title">Search source status</string>
     <string name="search_status_off">Off</string>
-    <string name="search_status_native_only">Automatically uses native search or a source available in built-in Magpie.</string>
+    <string name="search_status_native_only">Uses an available search service or falls back to a search engine.</string>
     <string name="search_status_missing_address">A valid search service address is required.</string>
     <string name="search_status_configured">%1$s configured</string>
     <string name="search_status_fallback">Uses %1$s when native search is unavailable</string>
@@ -18,7 +18,7 @@
     <string name="search_mode_auto">Auto</string>
     <string name="search_mode_gateway">Gateway</string>
     <string name="search_mode_independent">Independent</string>
-    <string name="search_auto_help">Prefer native search when supported by the current model. Without a selected fallback, use a configured source in built-in Magpie.</string>
+    <string name="search_auto_help">Prefer native search or a configured source. If neither is available, use Bing with 360 Search as a backup. Search engines follow the system proxy.</string>
     <string name="search_auto_fallback">Fallback service</string>
     <string name="search_gateway_provider">Magpie gateway</string>
     <string name="search_gateway_help">Choose a configured Magpie gateway to reuse its address and active key. The gateway routes the search.</string>

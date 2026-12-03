@@ -381,6 +381,10 @@ export function apply(ctx, config = {}) {
     const root = rootSessionId(ctx, exec.agent)
     const unattended = isUnattended(root)
     const preset = unattended ? undefined : presets.get(root)
+    if (exec.name === 'generate_data_chart' && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: 'Data charts can only be generated in an active local chat.' }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+    }
     if ((AGENT_EXPORT_TOOLS.has(exec.name) || exec.name === BROWSER_DOWNLOAD) && bridge()?.descriptorOf?.(exec.name) !== undefined &&
         (decision?.kind === 'ask' || decision?.kind === 'allow')) {
       if (!root || unattended) return { kind: 'deny', reason: exec.name === BROWSER_DOWNLOAD

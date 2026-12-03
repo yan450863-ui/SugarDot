@@ -868,8 +868,8 @@
     <string name="upd_open_releases">Открыть страницу загрузки</string>
     <string name="upd_check">Проверить обновления</string>
     <string name="upd_checking">Проверка…</string>
-    <string name="upd_auto">Автоматически проверять обновления</string>
-    <string name="upd_auto_desc">Проверять новые версии на GitHub в фоне при запуске, не чаще раза в день</string>
+    <string name="upd_auto">Уведомления о полных обновлениях</string>
+    <string name="upd_auto_desc">Проверять полные обновления при входе в приложение.</string>
     <string name="upd_last">Последняя проверка: %1$s · %2$s</string>
     <string name="upd_never">Ещё не проверялось</string>
     <string name="upd_res_uptodate">Установлена последняя версия</string>

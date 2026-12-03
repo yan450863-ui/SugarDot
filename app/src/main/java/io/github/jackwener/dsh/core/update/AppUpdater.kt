@@ -67,7 +67,7 @@ sealed interface UpdateState {
 sealed interface UpdateFailure {
     data class Network(val detail: String) : UpdateFailure
     data class NoSpace(val needed: Long) : UpdateFailure
-    data class Apk(val problem: ApkProblem) : UpdateFailure
+    data class InvalidPackage(val failure: LocalUpdateFailure) : UpdateFailure
     data object UnknownSourcesDenied : UpdateFailure
     data class Install(val status: Int, val message: String?) : UpdateFailure
 }
@@ -85,8 +85,8 @@ data class LastCheck(val at: Long, val result: CheckResult)
 
 /**
  * The in-app updater for this sideloaded app (GitHub Releases, not Play), after F-Droid / NewPipe
- * / Obtainium: [UpdateManifest] from the first answering of its sources, at most one automatic
- * check a day (自动检查更新), a prompt with 更新 / 稍后 / 跳过此版本, a resumable download
+ * / Obtainium: [UpdateManifest] from the project's latest GitHub Release, a foreground
+ * check and a prompt with 更新 / 稍后 / 跳过此版本, a resumable download
  * ([ApkDownloader]) verified by SHA-256 and by package, versionCode and signer against the
  * installed app ([ApkCheck]), then a [PackageInstaller] session.
  * A successful install replaces (kills) this process; the next start cleans the download up.
@@ -124,20 +124,19 @@ class AppUpdater @Inject constructor(
     private var started = false
 
     val installedVersionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
-    val localOnly: Boolean get() = UpdateManifest.SOURCES.isEmpty()
+    val localOnly: Boolean get() = BuildConfig.DEBUG || BuildConfig.BETA_RELAY_URL.isNotBlank() ||
+        BuildConfig.APP_ABI != UpdateManifest.ARM64 || context.packageName != UpdateManifest.SUGARDOT_PACKAGE
 
-    /** Process start (DshApp): restores a known update, cleans up after an install, and runs the daily check. */
+    /** Restores a known update and watches foreground entries. */
     fun start() {
         if (started) return
         started = true
         ContextCompat.registerReceiver(context, object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = onStatus(i)
-        }, IntentFilter(if (localOnly) ACTION_LOCAL_STATUS else ACTION_STATUS), ContextCompat.RECEIVER_NOT_EXPORTED)
-        if (localOnly) {
-            // A staged file belongs to the process that verified it. Clear it after a restart/update.
-            localFile.delete()
-            return
-        }
+        }, IntentFilter(ACTION_LOCAL_STATUS).apply { if (!localOnly) addAction(ACTION_STATUS) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        // A staged file belongs to the process that verified it. Clear it after a restart/update.
+        localFile.delete()
+        if (localOnly) return
         _lastCheck.value = readLastCheck()
         restore()
         scope.launch {
@@ -145,12 +144,11 @@ class AppUpdater @Inject constructor(
                 override fun onStart(owner: LifecycleOwner) { resumeAfterSettings(); autoCheck() }
             })
         }
-        autoCheck()
     }
 
     /** A found update from an earlier run (no network needed to show it again); stale ones and their files go. */
     private fun restore() {
-        val m = prefs.getString(KEY_MANIFEST, null)?.let { runCatching { UpdateManifest.parse(it, context.packageName) }.getOrNull() }
+        val m = prefs.getString(KEY_MANIFEST, null)?.let { runCatching { UpdateManifest.parseGitHub(it) }.getOrNull() }
         if (m == null || Offer.of(m, installedVersionCode, Build.VERSION.SDK_INT, null) != Offer.Offer) {
             prefs.edit().remove(KEY_MANIFEST).apply()
             scope.launch(Dispatchers.IO) { dir.deleteRecursively() }
@@ -163,8 +161,8 @@ class AppUpdater @Inject constructor(
     private fun skippedCode(): Long? = prefs.getLong(KEY_SKIPPED, 0L).takeIf { it > 0 }
 
     private fun autoCheck() = scope.launch {
-        val now = System.currentTimeMillis()
-        if (!UpdatePolicy.autoCheckDue(settings.current().autoUpdateCheck, prefs.getLong(KEY_ATTEMPT, 0L), now)) return@launch
+        val preferences = settings.current()
+        if (!preferences.autoUpdateCheck && !preferences.patchUpdateReminder) return@launch
         check(manual = false)
     }
 
@@ -174,12 +172,11 @@ class AppUpdater @Inject constructor(
     private suspend fun check(manual: Boolean) {
         if (_checking.value) return
         _checking.value = true
-        prefs.edit().putLong(KEY_ATTEMPT, System.currentTimeMillis()).apply()
         try {
-            val (from, m) = withTimeout(CHECK_DEADLINE_MS) {
-                firstSuccess(UpdateManifest.SOURCES, STAGGER_MS) { url -> UpdateManifest.parse(io.async { net.text(url) }.await(), context.packageName) }
+            val m = withTimeout(CHECK_DEADLINE_MS) {
+                UpdateManifest.parseGitHub(io.async { net.text(UpdateManifest.GITHUB_SOURCE) }.await())
             }
-            Log.i(TAG, "manifest ${m.versionName} (${m.versionCode}) from ${hostOf(from)}")
+            Log.i(TAG, "GitHub update ${m.versionName} (${m.versionCode})")
             val offer = Offer.of(m, installedVersionCode, Build.VERSION.SDK_INT, if (manual) null else skippedCode())
             record(when (offer) {
                 Offer.Offer -> CheckResult.Found(m.versionName)
@@ -188,14 +185,21 @@ class AppUpdater @Inject constructor(
                 Offer.Skipped -> CheckResult.Skipped(m.versionName)
             })
             if (offer != Offer.Offer) return
-            prefs.edit().putString(KEY_MANIFEST, m.raw).apply()
             // A download / install of this version in progress stays; a newer release replaces an older offer.
             val cur = _state.value
+            if (cur is UpdateState.Installing || cur is UpdateState.AwaitingUnknownSources) return
+            prefs.edit().putString(KEY_MANIFEST, m.raw).apply()
             if (cur.manifest?.versionCode != m.versionCode || cur is UpdateState.Available) {
                 if (cur is UpdateState.Downloading || cur is UpdateState.Verifying) cancelDownload()
                 _state.value = UpdateState.Available(m, signerOk(m))
             }
-            if (manual || UpdatePolicy.promptDue(prefs.getLong(KEY_SNOOZED, 0L), System.currentTimeMillis())) {
+            val show = if (manual) true else {
+                val preferences = settings.current()
+                val enabled = if (UpdatePolicy.isPatchRelease(BuildConfig.VERSION_NAME, m.versionName))
+                    preferences.patchUpdateReminder else preferences.autoUpdateCheck
+                enabled && UpdatePolicy.promptDue(prefs.getLong(KEY_SNOOZED, 0L), System.currentTimeMillis())
+            }
+            if (show) {
                 _prompt.value = true
                 if (!manual && !AppVisibility.isForeground) notifyFound(m)
             }
@@ -217,7 +221,7 @@ class AppUpdater @Inject constructor(
 
     // ── prompt ──
     fun showPrompt() { _prompt.value = true }
-    /** 稍后: hidden until the next daily check finds it again. */
+    /** 稍后: leave the update in settings and suppress the automatic prompt for a day. */
     fun later() { _prompt.value = false; prefs.edit().putLong(KEY_SNOOZED, System.currentTimeMillis()).apply() }
     /** Hides the dialog without snoozing (a download keeps going; 设置 → 关于 shows it). */
     fun hidePrompt() { _prompt.value = false }
@@ -237,12 +241,12 @@ class AppUpdater @Inject constructor(
         val cur = _state.value
         val m = cur.manifest ?: return
         if (cur is UpdateState.Downloading || cur is UpdateState.Verifying || cur is UpdateState.Installing) return
-        if (cur is UpdateState.Available && !cur.signerOk) return
+        if (!signerOk(m)) return
         download = scope.launch {
             _state.value = UpdateState.Downloading(m, 0, m.apk.size)
             try {
                 val part = downloader.partFile(dir, m.apk).length()
-                val needed = m.apk.size - part + SPACE_MARGIN
+                val needed = m.apk.size + (m.apk.size - part).coerceAtLeast(0) + SPACE_MARGIN
                 if (withContext(Dispatchers.IO) { freeBytes() } < needed) { _state.value = UpdateState.Failed(m, UpdateFailure.NoSpace(needed)); return@launch }
                 var shown = -1L
                 val file = withContext(Dispatchers.IO) {
@@ -252,11 +256,12 @@ class AppUpdater @Inject constructor(
                     }
                 }
                 _state.value = UpdateState.Verifying(m)
-                val problem = withContext(Dispatchers.IO) { ApkCheck.check(context, file, m.versionCode) }
-                if (problem != null) {
-                    Log.w(TAG, "downloaded APK refused: $problem")
+                try {
+                    withContext(Dispatchers.IO) { LocalApkUpdate.verify(context, file, m.versionCode) }
+                } catch (e: LocalApkUpdate.Rejected) {
+                    Log.w(TAG, "downloaded APK refused: ${e.failure}")
                     withContext(Dispatchers.IO) { file.delete() }
-                    _state.value = UpdateState.Failed(m, UpdateFailure.Apk(problem))
+                    _state.value = UpdateState.Failed(m, UpdateFailure.InvalidPackage(e.failure))
                     return@launch
                 }
                 _state.value = UpdateState.Ready(m, file)
@@ -286,7 +291,7 @@ class AppUpdater @Inject constructor(
 
     // ── local update ──
     fun selectLocalApk(uri: Uri) {
-        if (!localOnly || _localState.value is LocalUpdateState.Reading ||
+        if (_localState.value is LocalUpdateState.Reading ||
             _localState.value is LocalUpdateState.AwaitingPermission || _localState.value is LocalUpdateState.Installing) return
         _localState.value = LocalUpdateState.Reading
         _localPrompt.value = true
@@ -318,6 +323,7 @@ class AppUpdater @Inject constructor(
 
     fun installLocal(activity: Activity, requestPermission: (Intent) -> Unit) {
         val cur = _localState.value as? LocalUpdateState.Ready ?: return
+        if (_state.value is UpdateState.Installing || _state.value is UpdateState.AwaitingUnknownSources) return
         host = WeakReference(activity)
         if (context.packageManager.canRequestPackageInstalls()) return commitLocal(cur.versionName)
         _localState.value = LocalUpdateState.AwaitingPermission(cur.versionName)
@@ -366,6 +372,7 @@ class AppUpdater @Inject constructor(
     /** 安装: asks for 安装未知应用 first when needed. [stopRuns]: the user confirmed ending the running task. */
     fun install(activity: Activity, stopRuns: Boolean) {
         val cur = _state.value as? UpdateState.Ready ?: return
+        if (_localState.value is LocalUpdateState.Installing || _localState.value is LocalUpdateState.AwaitingPermission) return
         host = WeakReference(activity)
         if (stopRuns) scope.launch { runCatching { sessions.get().restartEngine() } }
         if (!context.packageManager.canRequestPackageInstalls()) {
@@ -387,7 +394,7 @@ class AppUpdater @Inject constructor(
         prefs.edit().remove(KEY_AWAITING).apply()
         val cur = _state.value as? UpdateState.AwaitingUnknownSources ?: return
         when {
-            System.currentTimeMillis() - since > RESUME_WINDOW_MS -> _state.value = UpdateState.Ready(cur.m, cur.file)
+            System.currentTimeMillis() - since > RESUME_WINDOW_MS || agentBusy() -> _state.value = UpdateState.Ready(cur.m, cur.file)
             context.packageManager.canRequestPackageInstalls() -> startSession(cur.m, cur.file)
             else -> _state.value = UpdateState.Failed(cur.m, UpdateFailure.UnknownSourcesDenied)
         }
@@ -411,8 +418,7 @@ class AppUpdater @Inject constructor(
             setAppPackageName(context.packageName)
             setSize(file.length())
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(
-                if (localAttempt != null) PackageInstaller.SessionParams.USER_ACTION_REQUIRED
-                else PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                PackageInstaller.SessionParams.USER_ACTION_REQUIRED
             )
         }
         val id = installer.createSession(params)
@@ -519,13 +525,11 @@ class AppUpdater @Inject constructor(
         private const val KEY_MANIFEST = "manifest"
         private const val KEY_SKIPPED = "skipped_version_code"
         private const val KEY_SNOOZED = "snoozed_at"
-        private const val KEY_ATTEMPT = "last_attempt_at"
         private const val KEY_AWAITING = "awaiting_unknown_sources"
         private const val KEY_LAST_AT = "last_check_at"
         private const val KEY_LAST_KIND = "last_check_kind"
         private const val KEY_LAST_A = "last_check_a"
         private const val KEY_LAST_B = "last_check_b"
-        private const val STAGGER_MS = 3_000L
         private const val CHECK_DEADLINE_MS = 60_000L
         private const val RESUME_WINDOW_MS = 10 * 60_000L
         /** Free space kept beyond the APK (the session copies it once more while installing). */
@@ -533,12 +537,17 @@ class AppUpdater @Inject constructor(
     }
 }
 
-/** When the background check runs and the prompt shows again (pure, UpdatePolicyTest). */
+/** Classifies the release and applies the user's reminder snooze. */
 object UpdatePolicy {
     const val DAY_MS = 24 * 3600_000L
+    private val version = Regex("""[vV]?(\d+)\.(\d+)(?:\.(\d+))?(?:[+-].*)?""")
 
-    /** [enabled] = 自动检查更新; at most one attempt (successful or not) per day. A clock set back counts as due. */
-    fun autoCheckDue(enabled: Boolean, lastAttempt: Long, now: Long): Boolean = enabled && (lastAttempt <= 0 || now - lastAttempt >= DAY_MS || now < lastAttempt)
+    fun isPatchRelease(installed: String, offered: String): Boolean {
+        val before = version.matchEntire(installed)?.groupValues ?: return false
+        val after = version.matchEntire(offered)?.groupValues ?: return false
+        return before[1] == after[1] && before[2] == after[2] &&
+            (after[3].toIntOrNull() ?: 0) > (before[3].toIntOrNull() ?: 0)
+    }
 
     /** 稍后 hides the prompt for a day; the update stays in 设置 → 关于. */
     fun promptDue(snoozedAt: Long, now: Long): Boolean = snoozedAt <= 0 || now - snoozedAt >= DAY_MS || now < snoozedAt

@@ -30,10 +30,10 @@ export function normalizeConfig(value) {
   return { source: value.source, endpoint: base.href, maxResults }
 }
 
-async function request(url, init, providerId, trackStatistics = true) {
+async function request(url, init, providerId, trackStatistics = true, options = {}) {
   const hook = globalThis[PRIVACY_FETCH]
-  if (typeof hook === 'function') return hook(url, init, { kind: 'search', providerId, trackStatistics })
-  if (url === BUILTIN_SEARCH || process.env.DSH_PRIVACY_CONFIG !== undefined) throw new SearchError('全局隐私模块未就绪，搜索请求已停止。', 'WEB_PRIVACY_UNAVAILABLE')
+  if (typeof hook === 'function') return hook(url, init, { kind: 'search', providerId, trackStatistics, ...options })
+  if (url === BUILTIN_SEARCH || options.queryInUrl || process.env.DSH_PRIVACY_CONFIG !== undefined) throw new SearchError('全局隐私模块未就绪，搜索请求已停止。', 'WEB_PRIVACY_UNAVAILABLE')
   const { fetch } = await import('undici').catch(error => {
     if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error
     return { fetch: globalThis.fetch }
@@ -61,7 +61,7 @@ function eventResult(event, id) {
   return rpcResult(JSON.parse(data), id)
 }
 
-async function readResponse(response, id) {
+async function readResponse(response, id, format = 'json') {
   try { checkStatus(response) } catch (error) { await response.body?.cancel(); throw error }
   if (!response.body) throw new SearchError('搜索服务没有返回内容。')
   const reader = response.body.getReader()
@@ -91,6 +91,7 @@ async function readResponse(response, id) {
       if (result !== undefined) return result
       throw new SearchError('搜索事件流未返回对应的结果。')
     }
+    if (format === 'text') return text
     const document = JSON.parse(text)
     if (id === undefined) return document
     const result = rpcResult(document, id)
@@ -122,9 +123,11 @@ function normalizeSources(items, maximum) {
     seen.add(key)
     const title = item.title ?? item.Title
     const snippet = item.snippet ?? item.content ?? item.text ?? item.Text
+    const publishedAt = item.publishedAt ?? item.published_at ?? item.published_date
     sources.push({ url,
       ...(typeof title === 'string' && title.trim() ? { title: title.trim().slice(0, 400) } : {}),
       ...(typeof snippet === 'string' && snippet.trim() ? { snippet: snippet.trim().slice(0, 3000) } : {}),
+      ...(typeof publishedAt === 'string' ? { publishedAt: publishedAt.slice(0, 119) } : {}),
     })
   }
   return { sources: sources.slice(0, maximum), truncated: sources.length > maximum }
@@ -247,5 +250,97 @@ export async function builtinSearch(query, count, signal) {
     if (error?.code === 'PRIVACY_NETWORK') throw new SearchError('无法连接内置 Magpie 搜索服务。', 'WEB_SEARCH_NETWORK')
     if (typeof error?.code === 'string' && error.code.startsWith('PRIVACY_')) throw error
     throw new SearchError('无法连接内置 Magpie 搜索服务。', 'WEB_SEARCH_NETWORK')
+  }
+}
+
+function rssText(value) {
+  if (!value) return undefined
+  const cdata = /^<!\[CDATA\[([\s\S]*?)\]\]>$/u.exec(value)
+  const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+  return (cdata?.[1] ?? value).replace(/<[^>]*>/gu, ' ')
+    .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/giu, (_, entity) => {
+      if (entity[0] !== '#') return entities[entity.toLowerCase()]
+      const hex = entity[1]?.toLowerCase() === 'x'
+      const code = Number.parseInt(entity.slice(hex ? 2 : 1), hex ? 16 : 10)
+      return code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : ''
+    }).trim()
+}
+
+function soResults(html) {
+  const sources = []
+  const cards = html.split(/<li\b[^>]*\bclass=["']res-list["'\s][^>]*>/gi)
+  for (const card of cards.slice(1)) {
+    const anchor = /<h3\b[^>]*\bclass=["'][^"']*\bres-title\b[^"']*["'][^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(card)
+    if (!anchor) continue
+    const attrs = anchor[1]
+    const direct = /\bdata-mdurl=["']([^"']+)["']/i.exec(attrs)?.[1]
+    const url = sourceUrl(rssText(direct ?? /\bhref=["']([^"']+)["']/i.exec(attrs)?.[1]))
+    // A tracking redirect without a known destination is not a source citation.
+    if (!url || (!direct && new URL(url).hostname === 'www.so.com')) continue
+    const excerpt = /<span\b[^>]*\bclass=["'][^"']*\bres-list-summary\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(card)?.[1]
+    sources.push({ url, title: rssText(anchor[2]), snippet: rssText(excerpt) })
+  }
+  return sources
+}
+
+async function engineRequest(id, endpoint, query, signal) {
+  const label = id === 'bing' ? 'Bing' : '360'
+  const timeout = AbortSignal.timeout(8_000)
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
+  try {
+    const response = await request(endpoint, {
+      method: 'POST', redirect: 'error', signal: combined,
+      headers: { accept: id === 'bing' ? 'application/rss+xml, application/xml, text/xml' : 'text/html' },
+      body: JSON.stringify({ query }),
+    }, id, true, { restoreResponse: false, queryInUrl: true })
+    if (!response.ok) {
+      await response.body?.cancel()
+      throw new SearchError(`${label} 搜索暂不可用（HTTP ${response.status}）。`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+    }
+    const xml = await readResponse(response, undefined, 'text')
+    if (id === 'so360') {
+      const sources = soResults(xml)
+      if (!sources.length) throw new SearchError('360 未返回可提取的来源链接。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+      return sources
+    }
+    if (!/<rss(?:\s|>)/i.test(xml) || !/<\/rss>/i.test(xml)) {
+      throw new SearchError('Bing 没有返回搜索结果。可能遇到验证页或网络限制。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+    }
+    const sources = []
+    for (const [, item] of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
+      const field = tag => rssText(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(item)?.[1]?.trim())
+      const url = sourceUrl(field('link'))
+      if (url) sources.push({ url, title: field('title'), snippet: field('description'), publishedAt: field('pubDate') })
+    }
+    return sources
+  } catch (error) {
+    if (signal?.aborted) signal.throwIfAborted()
+    if (error instanceof SearchError || (error?.code?.startsWith('PRIVACY_') && error.code !== 'PRIVACY_NETWORK')) throw error
+    throw new SearchError(timeout.aborted ? `${label} 搜索超时。` : `无法连接 ${label} 搜索，请检查网络或系统代理。`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+  }
+}
+
+export async function searchEngine(query, signal, env = process.env, relevant = result => result.sources.length > 0) {
+  if (typeof query !== 'string' || !query.trim() || query.length > 1000) {
+    throw new SearchError('搜索词不能为空且不能超过 1000 个字符。', 'WEB_SEARCH_INVALID_QUERY')
+  }
+  const proxy = Boolean(env.https_proxy?.trim() || env.HTTPS_PROXY?.trim())
+  const host = proxy ? 'www.bing.com' : 'cn.bing.com'
+  let bingError
+  let bing
+  try {
+    const sources = await engineRequest('bing', `https://${host}/search?format=rss`, query.trim(), signal)
+    bing = { sources, truncated: false }
+    if (relevant(bing)) return bing
+  } catch (error) {
+    if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
+    bingError = error
+  }
+  try {
+    return { sources: await engineRequest('so360', 'https://www.so.com/s', query.trim(), signal), truncated: false }
+  } catch (error) {
+    if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
+    if (!bingError) return bing ?? { sources: [], truncated: false }
+    throw new SearchError(`${bingError.message} ${error.message}`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
   }
 }

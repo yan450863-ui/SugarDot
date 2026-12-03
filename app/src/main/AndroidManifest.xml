@@ -137,13 +137,6 @@
         </activity>
 
         <activity
-            android:name=".feature.browser.BrowserActivity"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:theme="@style/Theme.Dsh.BrowserPopup"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
             android:name=".feature.browser.ReplyLinkBrowserActivity"
             android:exported="false"
             android:launchMode="singleTop"

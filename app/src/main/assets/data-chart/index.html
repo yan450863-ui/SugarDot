@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Data chart</title>
+  <link rel="stylesheet" href="chart.css">
+  <script defer src="echarts.common.min.js"></script>
+  <script defer src="chart.js"></script>
+</head>
+<body>
+  <main id="card">
+  <nav>
+    <div class="modes" role="group"><button id="show-chart" type="button"></button><button id="show-table" type="button"></button></div>
+    <button id="sort" class="quiet" type="button" hidden></button>
+  </nav>
+  <section id="visual">
+    <div id="bars" hidden></div><div id="plot" hidden></div>
+    <div id="legend" hidden></div>
+    <output id="selection" aria-live="polite" hidden></output>
+  </section>
+  <section id="grid" hidden><table><thead></thead><tbody></tbody></table></section>
+  <div id="pager" hidden><button id="previous" type="button" aria-label="Previous">‹</button><span id="page-info"></span><button id="next" type="button" aria-label="Next">›</button></div>
+  <p id="counts" hidden></p>
+  </main>
+</body>
+</html>

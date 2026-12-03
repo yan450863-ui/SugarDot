@@ -514,7 +514,10 @@ async fn calendar(State(state): Data, Query(location): Query<Location>) -> ApiRe
     )?)))
 }
 
-async fn surface(State(state): Data, Query(location): Query<Location>) -> ApiResult<Json<Value>> {
+pub(crate) async fn surface(
+    State(state): Data,
+    Query(location): Query<Location>,
+) -> ApiResult<Json<Value>> {
     let runtime = state.runtime.read().await.clone();
     let surface = state.store.surface(&location.scope_id)?;
     let stats = surface_stats(
@@ -525,7 +528,7 @@ async fn surface(State(state): Data, Query(location): Query<Location>) -> ApiRes
     Ok(Json(json!({"surface":surface,"stats":stats})))
 }
 
-async fn patch_surface(
+pub(crate) async fn patch_surface(
     State(state): Data,
     Query(location): Query<Location>,
     ApiJson(patch): ApiJson<SurfacePatch>,

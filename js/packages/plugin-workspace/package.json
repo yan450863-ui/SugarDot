@@ -7,6 +7,6 @@
   "license": "MIT",
   "main": "./index.js",
   "exports": { ".": "./index.js", "./recent-history": "./recent-history.js", "./package.json": "./package.json" },
-  "files": ["index.js", "session-policy.js", "recent-history.js", "main-memory.js", "package.json"],
+  "files": ["index.js", "session-policy.js", "recent-history.js", "main-memory.js", "data-chart.js", "package.json"],
   "engines": { "dsh": "0.2.2-rc.5" }
 }

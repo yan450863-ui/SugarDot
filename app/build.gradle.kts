@@ -14,6 +14,7 @@ val releaseConfig = Properties().apply {
 }
 
 val magpieAssets = providers.gradleProperty("dsh.magpieAssets").orNull
+val appAbi = providers.gradleProperty("dsh.abi").orElse("arm64-v8a").get()
 val betaRelay = providers.gradleProperty("dsh.betaRelayUrl").orElse("").get().trimEnd('/')
 val betaModel = providers.gradleProperty("dsh.betaModel").orElse("gpt-6.1-terra").get()
 val betaModelName = providers.gradleProperty("dsh.betaModelName").orElse("GPT-6.1-Terra").get()
@@ -33,6 +34,7 @@ android {
     defaultConfig {
         applicationId = providers.gradleProperty("dsh.applicationId").orElse(releaseConfig.getProperty("applicationId")).get()
         buildConfigField("boolean", "HAS_MAGPIE", (magpieAssets != null).toString())
+        buildConfigField("String", "APP_ABI", "\"$appAbi\"")
         buildConfigField("String", "BETA_RELAY_URL", "\"$betaRelay\"")
         buildConfigField("String", "BETA_MODEL_ID", "\"$betaModel\"")
         buildConfigField("String", "BETA_MODEL_NAME", "\"$betaModelName\"")
@@ -40,7 +42,7 @@ android {
         targetSdk = 36
         versionCode = providers.gradleProperty("dsh.versionCode").orElse(releaseConfig.getProperty("versionCode")).get().toInt()
         versionName = providers.gradleProperty("dsh.versionName").orElse(releaseConfig.getProperty("versionName")).get()
-        ndk { abiFilters += providers.gradleProperty("dsh.abi").orElse("arm64-v8a").get() }
+        ndk { abiFilters += appAbi }
     }
 
     // Release signing comes from Gradle properties (e.g. ~/.gradle/gradle.properties or -P), never from the repo:
