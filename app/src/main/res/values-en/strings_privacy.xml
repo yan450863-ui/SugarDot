@@ -2,10 +2,10 @@
 <resources>
     <string name="privacy_title">Privacy</string>
     <string name="privacy_enabled">Mask before sending</string>
-    <string name="privacy_enabled_description">Replace detected keys, tokens and passwords locally before model or search requests. Restore regular replies and tool arguments on this device.</string>
+    <string name="privacy_enabled_description">Replace detected sensitive information on this device before sending text to models or search services.</string>
     <string name="privacy_personal">Personal information</string>
     <string name="privacy_personal_description">Also mask detected email addresses, phone numbers, identity numbers and bank card numbers.</string>
-    <string name="privacy_scope">Applies to integrated model and search text requests. Rules may miss or misidentify values. Placeholders in reasoning are retained for signature compatibility. Text inside images, shell commands and network requests made directly by plugins need separate handling. Changes apply to the next request.</string>
+    <string name="privacy_scope">Covers integrated model and search text requests. Rules can miss or misidentify values. Text in images, visits to webpages, shell commands and direct plugin requests need separate protection. Changes apply to the next request.</string>
     <string name="privacy_loading">Loading settings…</string>
     <string name="privacy_saving">Saving settings…</string>
     <string name="privacy_read_error">Privacy settings could not be read. Try again. Your saved configuration is retained.</string>
@@ -14,4 +14,13 @@
     <string name="privacy_permission_on">Redaction on</string>
     <string name="privacy_permission_off">Redaction off</string>
     <string name="privacy_permission_help">Before sending text requests to models or search services, SugarDot replaces detected keys, tokens, and passwords on this device. Enable Personal information separately to cover emails and phone numbers. Text inside images is not covered. Change this under Settings → Privacy protection.</string>
+    <string name="privacy_rules_title">Rules</string>
+    <string name="privacy_credentials">Credentials</string>
+    <string name="privacy_credentials_desc">Checks for recognized keys, tokens and passwords when masking is on.</string>
+    <string name="privacy_rules_paused">Turn on masking to use these rules.</string>
+    <string name="privacy_notice_title">Verification notifications</string>
+    <string name="privacy_notice_desc">Detected verification notifications are hidden from models and automations, even when masking is off.</string>
+    <string name="privacy_scope_title">What masking covers</string>
+    <string name="privacy_status_unknown">Status unavailable</string>
+    <string name="privacy_custom_scope">Applied by the built-in Magpie gateway. Direct Bing and 360 searches use the built-in rules.</string>
 </resources>

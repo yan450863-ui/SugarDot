@@ -520,7 +520,7 @@ internal fun MagpieRedactionWords(enabled: Boolean, vm: MagpieSettingsViewModel 
     var value by remember(initial, enabled) { mutableStateOf(initial) }
     val editable = enabled && state.snapshot != null && !state.working && !state.loading && state.error == null
     SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.magpie_words), divider = false,
+        SettingsRow(stringResource(R.string.magpie_words), stringResource(R.string.privacy_custom_scope), divider = false,
             titleColor = if (editable) Dsh.colors.labelPrimary else Dsh.colors.labelTertiary)
         Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SettingsField(value, { value = it }, stringResource(R.string.magpie_words_hint), enabled = editable, minLines = 2, maxLines = 5)

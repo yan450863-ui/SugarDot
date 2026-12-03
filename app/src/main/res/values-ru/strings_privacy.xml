@@ -5,4 +5,22 @@
     <string name="privacy_permission_on">Маскировка вкл.</string>
     <string name="privacy_permission_off">Маскировка выкл.</string>
     <string name="privacy_permission_help">Перед отправкой текстовых запросов к модели или поиску SugarDot заменяет распознанные ключи, токены и пароли на устройстве. Для электронной почты и номеров телефонов отдельно включите защиту личных данных. Текст внутри изображений не обрабатывается. Параметры доступны в разделе «Настройки → Защита данных».</string>
+    <string name="privacy_rules_title">Правила маскировки</string>
+    <string name="privacy_credentials">Ключи и пароли</string>
+    <string name="privacy_credentials_desc">При включённой маскировке проверяются распознанные ключи, токены и пароли.</string>
+    <string name="privacy_rules_paused">Включите маскировку перед отправкой, чтобы применять правила.</string>
+    <string name="privacy_notice_title">Уведомления с кодами</string>
+    <string name="privacy_notice_desc">Распознанные уведомления с кодами скрываются от моделей и автоматизаций независимо от настройки маскировки.</string>
+    <string name="privacy_scope_title">Область маскировки</string>
+    <string name="privacy_status_unknown">Статус неизвестен</string>
+    <string name="privacy_custom_scope">Правило применяет встроенный шлюз Magpie. Прямой поиск Bing и 360 использует встроенные правила.</string>
+    <string name="privacy_enabled_description">Заменяет распознанные секреты на устройстве перед отправкой текстовых запросов.</string>
+    <string name="privacy_personal">Личные данные</string>
+    <string name="privacy_personal_description">Также проверяет распознанные адреса электронной почты, номера телефонов, удостоверений и банковских карт.</string>
+    <string name="privacy_scope">Обрабатываются поддерживаемые текстовые запросы к моделям и поиску. Правила могут пропускать данные или ошибаться. Текст на изображениях, команды оболочки и прямые запросы плагинов требуют отдельной защиты. Новые настройки действуют со следующего запроса.</string>
+    <string name="privacy_loading">Читаем настройки…</string>
+    <string name="privacy_saving">Сохраняем настройки…</string>
+    <string name="privacy_read_error">Не удалось прочитать настройки. Повторите попытку.</string>
+    <string name="privacy_write_error">Не удалось сохранить изменения.</string>
+    <string name="privacy_reload">Загрузить снова</string>
 </resources>

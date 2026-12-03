@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="privacy_stats_title">Masking by provider</string>
-    <string name="privacy_stats_scope">Counts model and search requests from the on-device engine starting with this version. A request counts as sent when it receives a successful HTTP response. Each replaced occurrence counts separately.</string>
-    <string name="privacy_stats_empty">No masking activity yet</string>
+    <string name="privacy_stats_title">Masking activity</string>
+    <string name="privacy_stats_scope">Counts outbound requests recorded by the engine. Replacements made only by the built-in Magpie gateway are excluded. Masking can be on even when this list is empty.</string>
+    <string name="privacy_stats_empty">No requests recorded yet</string>
     <string name="privacy_stats_reload">Refresh stats</string>
     <string name="privacy_stats_clear">Reset</string>
     <string name="privacy_stats_clear_title">Reset masking statistics?</string>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="optimization_feedback">Suggest improvement</string>
+    <string name="optimization_title">Suggestion title</string>
+    <string name="optimization_body">Details</string>
+    <string name="optimization_body_hint">Describe the problem and what you would like to change.</string>
+    <string name="optimization_public_notice">Opening GitHub pre-fills these fields. Submitted issues are public. Remove credentials, personal information and private messages first.</string>
+    <string name="optimization_open_github">Continue to GitHub</string>
+    <string name="optimization_open_error">Could not open GitHub. Check your browser and try again.</string>
+    <string name="optimization_invalid">Use a title up to 100 characters and a shorter description.</string>
+    <string name="optimization_model_draft">Model draft</string>
+    <string name="optimization_use_draft">Load draft</string>
+    <string name="optimization_discard_draft">Remove draft</string>
+    <string name="optimization_draft_error">Could not read or remove the local draft.</string>
+    <string name="optimization_replace_title">Use the model draft?</string>
+    <string name="optimization_replace_body">The model draft will replace the text in this form.</string>
+    <string name="release_note_sugar_2_1_1">Added GitHub suggestions and a tool that prepares a local draft. Updated privacy settings and clarified masking coverage and statistics.</string>
+</resources>

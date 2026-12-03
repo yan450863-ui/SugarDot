@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="optimization_feedback">Предложить улучшение</string>
+    <string name="optimization_title">Заголовок предложения</string>
+    <string name="optimization_body">Описание</string>
+    <string name="optimization_body_hint">Опишите проблему и желаемое улучшение.</string>
+    <string name="optimization_public_notice">При открытии GitHub поля будут заполнены. Отправленные задачи общедоступны. Удалите ключи, личные данные и переписку.</string>
+    <string name="optimization_open_github">Перейти в GitHub</string>
+    <string name="optimization_open_error">Не удалось открыть GitHub. Проверьте браузер и повторите попытку.</string>
+    <string name="optimization_invalid">Сократите заголовок до 100 символов и уменьшите описание.</string>
+    <string name="optimization_model_draft">Черновик модели</string>
+    <string name="optimization_use_draft">Загрузить черновик</string>
+    <string name="optimization_discard_draft">Удалить черновик</string>
+    <string name="optimization_draft_error">Не удалось прочитать или удалить локальный черновик.</string>
+    <string name="optimization_replace_title">Использовать черновик модели?</string>
+    <string name="optimization_replace_body">Черновик модели заменит текст в форме.</string>
+    <string name="release_note_sugar_2_1_1">Добавлены предложения через GitHub и инструмент создания локального черновика. Обновлены настройки конфиденциальности и описание статистики маскировки.</string>
+</resources>

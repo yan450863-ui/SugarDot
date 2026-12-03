@@ -127,6 +127,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     Remote(R.string.set_remote, R.drawable.dsw_workspace_tree_outline),
     Usage(R.string.set_usage, R.drawable.dsw_gauge_outline), Privacy(R.string.privacy_title, R.drawable.dsw_shield_outline), Phone(R.string.app_authorization, R.drawable.dsw_shield_outline),
     About(R.string.set_about, R.drawable.dsw_info_outline),
+    OptimizationFeedback(R.string.optimization_feedback, R.drawable.dsw_edit_outline),
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
     ReleaseHistory(R.string.release_history_title, R.drawable.dsw_info_outline),
     NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_info_outline);
@@ -205,6 +206,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
             SettingsSection.About -> AboutSection(vm,
                 openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) })
+            SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection()
             SettingsSection.AppUpdate -> AppUpdateSection(vm,
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
             SettingsSection.ReleaseHistory -> ReleaseHistorySection()
@@ -255,6 +257,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
             SettingsIndexLink(SettingsSection.Remote, onOpen)
             SettingsIndexLink(SettingsSection.NetworkDiagnosis, onOpen)
             SettingsIndexLink(SettingsSection.AppUpdate, onOpen, summary = BuildConfig.VERSION_NAME)
+            SettingsIndexLink(SettingsSection.OptimizationFeedback, onOpen, summary = "GitHub")
             SettingsIndexLink(SettingsSection.About, onOpen)
         }
     }

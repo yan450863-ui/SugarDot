@@ -597,10 +597,14 @@ private fun SugarPermissionHeader(showPrivacy: Boolean, onHelp: () -> Unit) {
                 val state by vm.state.collectAsStateWithLifecycle()
                 LaunchedEffect(vm) { vm.refresh() }
                 val enabled = state.config?.enabled
-                if (enabled != null && state.failure == null) {
-                    Text(stringResource(if (enabled) R.string.privacy_permission_on else R.string.privacy_permission_off),
-                        style = DshType.xxs12m, color = if (enabled) colors.success else colors.labelSecondary)
+                val label = when {
+                    state.failure != null -> R.string.privacy_status_unknown
+                    enabled == null -> R.string.privacy_loading
+                    enabled -> R.string.privacy_permission_on
+                    else -> R.string.privacy_permission_off
                 }
+                Text(stringResource(label), Modifier.weight(1f, fill = false), style = DshType.xxs12m,
+                    color = if (enabled == true && state.failure == null) colors.success else colors.labelSecondary)
             }
             TextButton(onClick = onHelp) { Text(stringResource(R.string.sugar_learn_more), style = DshType.xxs12m) }
         }

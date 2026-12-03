@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.feature.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -9,6 +11,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +23,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -32,6 +37,7 @@ import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -39,6 +45,8 @@ import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.Spinner
+import io.github.jackwener.dsh.core.designsystem.Tag
+import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.privacy.PrivacyDestination
 import io.github.jackwener.dsh.core.privacy.PrivacyFailure
 import io.github.jackwener.dsh.core.privacy.PrivacyRepository
@@ -124,40 +132,64 @@ fun PrivacySettings(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
     val config = state.config
     val colors = Dsh.colors
     val stats by viewModel.stats.collectAsStateWithLifecycle()
+    val enabled = config?.enabled == true
+    val canChange = config != null && !state.busy && state.failure == null
     LaunchedEffect(viewModel) { viewModel.refresh() }
     Spacer(Modifier.height(8.dp))
     SettingsCard {
         SettingsRow(stringResource(R.string.privacy_enabled), stringResource(R.string.privacy_enabled_description), divider = false,
+            leading = {
+                Box(Modifier.size(38.dp).clip(CircleShape).background(colors.selector), contentAlignment = Alignment.Center) {
+                    DIcon(R.drawable.dsw_shield_outline, size = 21.dp,
+                        tint = if (enabled && state.failure == null) colors.success else colors.labelSecondary)
+                }
+            },
             trailing = {
-                DSwitch(config?.enabled == true, viewModel::setEnabled,
-                    enabled = !state.busy && config != null && state.failure == null)
+                DSwitch(enabled, viewModel::setEnabled, enabled = canChange)
             })
-        SettingsRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
-            titleColor = if (config?.enabled == true) colors.labelPrimary else colors.labelTertiary,
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                state.busy -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Spinner()
+                    Text(stringResource(if (config == null) R.string.privacy_loading else R.string.privacy_saving),
+                        style = DshType.xs13, color = colors.labelSecondary)
+                }
+                state.failure != null -> {
+                    val message = if (state.failure == PrivacyFailure.Read) R.string.privacy_read_error else R.string.privacy_write_error
+                    Text(stringResource(message), style = DshType.xs13, color = colors.error)
+                    DButton(stringResource(R.string.privacy_reload), viewModel::refresh, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                }
+                enabled -> Tag(stringResource(R.string.privacy_permission_on), Tone.Success)
+                else -> Tag(stringResource(R.string.privacy_permission_off), Tone.Warn)
+            }
+        }
+    }
+
+    SettingsGroupTitle(stringResource(R.string.privacy_rules_title))
+    SettingsCard {
+        SettingsRow(stringResource(R.string.privacy_credentials), stringResource(R.string.privacy_credentials_desc), divider = false,
+            titleColor = if (enabled) colors.labelPrimary else colors.labelSecondary)
+        SettingsRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description), divider = false,
+            titleColor = if (enabled) colors.labelPrimary else colors.labelSecondary,
             trailing = {
                 DSwitch(config?.personal == true, viewModel::setPersonal,
-                    enabled = !state.busy && config?.enabled == true && state.failure == null)
+                    enabled = enabled && canChange)
             })
+        if (config?.enabled == false && state.failure == null) {
+            Text(stringResource(R.string.privacy_rules_paused), Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                style = DshType.xs13, color = colors.labelSecondary)
+        }
     }
-    if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) MagpieRedactionWords(config?.enabled == true && !state.busy && state.failure == null)
-    Text(stringResource(R.string.privacy_scope), Modifier.padding(horizontal = 4.dp, vertical = 12.dp),
-        style = DshType.xs13, color = colors.labelTertiary)
-    if (state.busy) Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Spinner()
-        Text(stringResource(if (config == null) R.string.privacy_loading else R.string.privacy_saving),
-            style = DshType.xs13, color = colors.labelTertiary)
-    }
-    state.failure?.let { failure ->
-        Text(stringResource(if (failure == PrivacyFailure.Read) R.string.privacy_read_error else R.string.privacy_write_error),
-            Modifier.padding(4.dp), style = DshType.xs13, color = colors.error)
-        DButton(stringResource(R.string.privacy_reload), viewModel::refresh, variant = BtnVariant.Outline, enabled = !state.busy)
+    if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) MagpieRedactionWords(enabled && canChange)
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        SettingsRow(stringResource(R.string.privacy_notice_title), stringResource(R.string.privacy_notice_desc), divider = false,
+            leading = { DIcon(R.drawable.dsw_shield_outline, size = 18.dp, tint = colors.labelSecondary) })
+        SettingsDisclosure(R.string.privacy_scope_title, stringResource(R.string.privacy_scope_title)) {
+            Text(stringResource(R.string.privacy_scope), Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+                style = DshType.xs13, color = colors.labelSecondary)
+        }
     }
     SettingsGroupTitle(stringResource(R.string.privacy_stats_title))
-    if (stats.loaded && stats.rows.isNotEmpty() && stats.failure == null) {
-        Text(stringResource(R.string.sugar_privacy_request_summary, stats.rows.sumOf { it.maskedRequests }),
-            Modifier.padding(horizontal = 4.dp), style = DshType.xs13, color = colors.labelSecondary)
-    }
     PrivacyStatisticsSection(viewModel, stats)
 }
 
@@ -170,13 +202,20 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel, stats:
     LaunchedEffect(viewModel) {
         viewModel.refreshStats()
     }
-    Text(stringResource(R.string.privacy_stats_scope), Modifier.padding(horizontal = 4.dp),
-        style = DshType.xs13, color = colors.labelSecondary)
-    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DButton(stringResource(R.string.privacy_stats_reload), viewModel::refreshStats,
-            variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !stats.busy)
-        DButton(stringResource(R.string.privacy_stats_clear), { confirmClear = true },
-            variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !stats.busy && (stats.rows.isNotEmpty() || stats.failure != null))
+    SettingsCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (stats.loaded && stats.rows.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                PrivacyStatMetric(R.string.privacy_stats_masked_requests, stats.rows.sumOf { it.maskedRequests }, Modifier.weight(1f))
+                PrivacyStatMetric(R.string.privacy_stats_masked_values, stats.rows.sumOf { it.maskedValues }, Modifier.weight(1f))
+            }
+            Text(stringResource(R.string.privacy_stats_scope), style = DshType.xs13, color = colors.labelSecondary)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(stringResource(R.string.privacy_stats_reload), viewModel::refreshStats,
+                    variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !stats.busy)
+                DButton(stringResource(R.string.privacy_stats_clear), { confirmClear = true },
+                    variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !stats.busy && (stats.rows.isNotEmpty() || stats.failure != null))
+            }
+        }
     }
     if (stats.failure != null) {
         val message = if (stats.failure == PrivacyStatsFailure.Clear) R.string.privacy_stats_clear_error else R.string.privacy_stats_read_error
@@ -193,7 +232,7 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel, stats:
     val rowsWithNames = stats.rows.map { row -> row to privacyStatisticsProviderName(row, providerNames) }
     val nameCounts = rowsWithNames.groupingBy { (row, name) -> row.key.destination to name }.eachCount()
     val displayedNames = mutableMapOf<Pair<PrivacyDestination, String>, Int>()
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((row, name) in rowsWithNames) key(row.key) {
             val identity = row.key.destination to name
             val displayName = if (nameCounts.getValue(identity) > 1) {
@@ -224,6 +263,8 @@ private fun privacyStatisticsProviderName(row: PrivacyStatsRow, providerNames: M
         "magpie" -> "Magpie"
         "tavily" -> "Tavily"
         "deepseek" -> "DeepSeek"
+        "bing" -> "Bing"
+        "so360" -> "360"
         else -> stringResource(R.string.privacy_stats_unknown_search)
     } else when (providerId) {
         NATIVE_DEEPSEEK -> "DeepSeek"
@@ -237,7 +278,9 @@ private fun PrivacyStatisticsCard(row: PrivacyStatsRow, name: String) {
     val search = row.key.destination == PrivacyDestination.Search
     val kind = stringResource(if (search) R.string.privacy_stats_search_kind else R.string.privacy_stats_model_kind)
     SettingsCard {
-        SettingsRow(name, kind, divider = false)
+        SettingsRow(name, kind, divider = false, leading = {
+            DIcon(if (search) R.drawable.dsw_search_outline else R.drawable.dsw_agent_preset_outline, size = 18.dp, tint = Dsh.colors.info)
+        })
         Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PrivacyStatisticsLine(R.string.privacy_stats_checked, row.checked)
             PrivacyStatisticsLine(R.string.privacy_stats_masked_requests, row.maskedRequests)
@@ -246,6 +289,14 @@ private fun PrivacyStatisticsCard(row: PrivacyStatsRow, name: String) {
             PrivacyStatisticsLine(R.string.privacy_stats_disabled, row.disabled)
             PrivacyStatisticsLine(R.string.privacy_stats_failed, row.failed)
         }
+    }
+}
+
+@Composable
+private fun PrivacyStatMetric(label: Int, count: Long, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.privacy_stats_count, count), style = DshType.xl24, color = Dsh.colors.labelPrimary)
+        Text(stringResource(label), style = DshType.xs13, color = Dsh.colors.labelSecondary)
     }
 }
 

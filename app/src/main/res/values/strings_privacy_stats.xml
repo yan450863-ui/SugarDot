@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="privacy_stats_title">供应商脱敏统计</string>
-    <string name="privacy_stats_scope">从本版本开始统计本机引擎的模型和搜索请求。收到 HTTP 成功响应后计入发送项。同一敏感值在多个位置被替换时，按位置累计。</string>
-    <string name="privacy_stats_empty">暂无脱敏统计</string>
+    <string name="privacy_stats_title">脱敏统计</string>
+    <string name="privacy_stats_scope">这里只统计引擎记录的出站请求。内置 Magpie 网关单独替换的内容未计入，暂无记录不代表脱敏停用。</string>
+    <string name="privacy_stats_empty">暂无已记录的请求</string>
     <string name="privacy_stats_reload">刷新统计</string>
     <string name="privacy_stats_clear">清零</string>
     <string name="privacy_stats_clear_title">清零脱敏统计？</string>
