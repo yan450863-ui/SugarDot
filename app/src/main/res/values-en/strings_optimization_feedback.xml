@@ -7,7 +7,13 @@
     <string name="optimization_public_notice">Opening GitHub pre-fills these fields. Submitted issues are public. Remove credentials, personal information and private messages first.</string>
     <string name="optimization_open_github">Continue to GitHub</string>
     <string name="optimization_open_error">Could not open GitHub. Check your browser and try again.</string>
-    <string name="optimization_invalid">Use a title up to 100 characters and a shorter description.</string>
+    <string name="optimization_invalid">Use up to 100 characters for the title and 12,000 for the body. Check for invalid line breaks.</string>
+    <string name="optimization_body_count">%1$,d / %2$,d characters</string>
+    <string name="optimization_paste_notice">The full body will be copied and the title pre-filled on GitHub. After signing in, paste the body and review the issue.</string>
+    <string name="optimization_copy_open">Copy body and open GitHub</string>
+    <string name="optimization_copy_error">Could not copy the body. Try again.</string>
+    <string name="engine_child_exit_detail">Linux child exit code: %1$d. See the diagnostics export for details.</string>
+    <string name="release_note_sugar_2_1_2">Improved GitHub sign-in and longer feedback. Engine diagnostics record startup phases, exit codes, and a redacted log tail. Routine service cleanup no longer sends a self-directed SIGKILL.</string>
     <string name="optimization_model_draft">Model draft</string>
     <string name="optimization_use_draft">Load draft</string>
     <string name="optimization_discard_draft">Remove draft</string>

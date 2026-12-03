@@ -2,7 +2,7 @@
 
 糖点Dot 是一个注重隐私的开源 Android AI 助手。你可以用自己选择的模型查资料、整理文件，把数据变成对话里的互动图表，也可以把常用偏好留在手机里。
 
-**当前公开版本：2.1.1** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
+**当前公开版本：2.1.2** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
 
 [安装与更新](#安装与更新) · [从源码构建](docs/BUILD-LINUX.md) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
 

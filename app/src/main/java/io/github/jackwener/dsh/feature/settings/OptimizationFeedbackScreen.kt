@@ -1,7 +1,9 @@
 package io.github.jackwener.dsh.feature.settings
 
-import android.content.Intent
-import android.net.Uri
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -19,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -35,6 +38,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.feedback.OptimizationDraft
 import io.github.jackwener.dsh.core.feedback.OptimizationDraftStore
+import io.github.jackwener.dsh.core.platform.Browser
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -54,8 +58,10 @@ internal fun OptimizationFeedbackSection(vm: OptimizationFeedbackViewModel = hil
     var replace by remember { mutableStateOf<OptimizationDraft?>(null) }
     var storeError by remember { mutableStateOf(false) }
     var openError by rememberSaveable { mutableStateOf(false) }
+    var copyError by rememberSaveable { mutableStateOf(false) }
     var discarding by remember { mutableStateOf(false) }
     val draft = remember(title, body) { OptimizationDraft.from(title, body) }
+    val handoff = remember(draft) { draft?.handoff() }
 
     suspend fun refresh() {
         try {
@@ -72,6 +78,7 @@ internal fun OptimizationFeedbackSection(vm: OptimizationFeedbackViewModel = hil
         title = value.title
         body = value.body
         openError = false
+        copyError = false
     }
     LaunchedEffect(vm) { refresh() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -110,21 +117,33 @@ internal fun OptimizationFeedbackSection(vm: OptimizationFeedbackViewModel = hil
         }
         SettingsCard {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val titleLength = title.trim().let { it.codePointCount(0, it.length) }
                 SettingsField(title, { title = it }, stringResource(R.string.optimization_title), Modifier.fillMaxWidth(),
-                    isError = title.length > OptimizationDraft.MAX_TITLE)
-                val bodyBytes = body.trim().toByteArray(Charsets.UTF_8).size
+                    isError = titleLength > OptimizationDraft.MAX_TITLE)
+                val bodyLength = body.trim().let { it.codePointCount(0, it.length) }
                 SettingsField(body, { body = it }, stringResource(R.string.optimization_body), Modifier.fillMaxWidth(),
-                    minLines = 4, maxLines = 8, isError = bodyBytes > OptimizationDraft.MAX_BODY_BYTES,
+                    minLines = 4, maxLines = 8, isError = bodyLength > OptimizationDraft.MAX_BODY_CHARS,
                     placeholder = stringResource(R.string.optimization_body_hint))
+                Text(stringResource(R.string.optimization_body_count, bodyLength, OptimizationDraft.MAX_BODY_CHARS),
+                    Modifier.align(Alignment.End), style = DshType.xs13, color = colors.labelSecondary)
                 if (draft == null && title.isNotBlank() && body.isNotBlank()) {
                     Text(stringResource(R.string.optimization_invalid), style = DshType.xs13, color = colors.error)
                 }
                 Text(stringResource(R.string.optimization_public_notice), style = DshType.xs13, color = colors.labelSecondary)
+                if (handoff?.copyBody == true) Text(stringResource(R.string.optimization_paste_notice),
+                    style = DshType.xs13, color = colors.labelSecondary)
+                if (copyError) Text(stringResource(R.string.optimization_copy_error), style = DshType.xs13, color = colors.error)
                 if (openError) Text(stringResource(R.string.optimization_open_error), style = DshType.xs13, color = colors.error)
-                DButton(stringResource(R.string.optimization_open_github), {
+                DButton(stringResource(if (handoff?.copyBody == true) R.string.optimization_copy_open else R.string.optimization_open_github), {
+                    val target = handoff ?: return@DButton
                     val ready = draft ?: return@DButton
-                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(ready.issueUrl())).addCategory(Intent.CATEGORY_BROWSABLE)
-                    openError = runCatching { context.startActivity(intent) }.isFailure
+                    openError = false
+                    copyError = target.copyBody && runCatching {
+                        val clip = ClipData.newPlainText("SugarDot feedback", ready.body)
+                        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
+                        checkNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+                    }.isFailure
+                    if (!copyError) openError = !Browser.openSignIn(context, target.url, colors.isDark, colors.bgBase.toArgb())
                 }, Modifier.align(Alignment.End), enabled = draft != null)
             }
         }

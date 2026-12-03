@@ -14,19 +14,27 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
+@ConsistentCopyVisibility
 data class OptimizationDraft private constructor(val title: String, val body: String) {
-    fun issueUrl(): String = "$ISSUE_URL?title=${encode(title)}&body=${encode(body)}"
+    data class Handoff(val url: String, val copyBody: Boolean)
+
+    fun handoff(): Handoff {
+        val withTitle = "$ISSUE_URL?title=${encode(title)}"
+        val withBody = "$withTitle&body=${encode(body)}"
+        return if (withBody.length <= MAX_PREFILL_URL) Handoff(withBody, false) else Handoff(withTitle, true)
+    }
 
     companion object {
         const val MAX_TITLE = 100
-        const val MAX_BODY_BYTES = 1500
+        const val MAX_BODY_CHARS = 12000
+        private const val MAX_PREFILL_URL = 5000
         private const val ISSUE_URL = "https://github.com/yan450863-ui/SugarDot/issues/new"
 
         fun from(title: String, body: String): OptimizationDraft? {
             val summary = title.trim()
             val description = body.replace("\r\n", "\n").replace('\r', '\n').trim()
-            if (summary.isEmpty() || description.isEmpty() || summary.length > MAX_TITLE ||
-                description.toByteArray(Charsets.UTF_8).size > MAX_BODY_BYTES ||
+            if (summary.isEmpty() || description.isEmpty() || summary.codePointCount(0, summary.length) > MAX_TITLE ||
+                description.codePointCount(0, description.length) > MAX_BODY_CHARS ||
                 summary.any { it.isISOControl() } ||
                 description.any { it.isISOControl() && it != '\n' && it != '\t' }) return null
             return OptimizationDraft(summary, description)

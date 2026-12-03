@@ -1419,10 +1419,11 @@ class SessionStore @Inject constructor(
      * gets one automatic continuation per turn; a second loss in the same turn, or an open circuit
      * breaker ([retryInMs] == null), leaves the visible engine_lost error with its 继续 button.
      */
-    suspend fun onEngineLost(gen: Int, retryInMs: Long?, source: SdkEngine = engine) {
+    suspend fun onEngineLost(gen: Int, retryInMs: Long?, source: SdkEngine = engine, localExitCode: Int? = null) {
         if (stopping) return
         val hostId = source.hostId
         val remote = hostId != null
+        val detail = if (remote) null else localExitCode?.let { context.getString(R.string.engine_child_exit_detail, it) }
         android.util.Log.w(TAG, "${if (remote) "remote $hostId" else "engine"} gen $gen lost; retry in $retryInMs ms")
         cancelPending(hostId)
         // A session waiting for the network has no turn in the engine; its continuation starts a new one.
@@ -1442,7 +1443,8 @@ class SessionStore @Inject constructor(
                 // steers the lost engine never ran join it (the resumed engine drops them).
                 mutate(id) { it.steersQueued().copy(running = true, startingEngine = true, runStartedAt = System.currentTimeMillis(), waitingForUnlock = false, assistantPreview = null) }
                 appendLocal(id, "app/notice", buildJsonObject {
-                    put("kind", ENGINE_RECOVERING); put("text", context.getString(if (remote) R.string.remote_recovering else R.string.engine_recovering))
+                    put("kind", ENGINE_RECOVERING)
+                    put("text", listOfNotNull(context.getString(if (remote) R.string.remote_recovering else R.string.engine_recovering), detail).joinToString("\n"))
                 })
             } else {
                 mutate(id) { it.idle() }
@@ -1453,7 +1455,7 @@ class SessionStore @Inject constructor(
                         put("message", context.getString(R.string.err_remote_lost))
                     } else {
                         put("kind", "engine_lost")
-                        put("message", context.getString(if (retryInMs == null) R.string.err_engine_crash_loop else R.string.err_engine_lost))
+                        put("message", listOfNotNull(context.getString(if (retryInMs == null) R.string.err_engine_crash_loop else R.string.err_engine_lost), detail).joinToString("\n"))
                     }
                 })
             }

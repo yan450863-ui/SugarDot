@@ -44,15 +44,6 @@ object EngineDiagnostics {
             .firstOrNull { it.exists() && it.length() > 0 }?.readText()?.trim()?.takeLast(chars)?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
-    /** Called in `:engine` right before it kills itself after a normal Node exit. */
-    fun markCleanExit(context: Context, pid: Int) {
-        runCatching {
-            val dir = logsDir(context)
-            dir.listFiles { f -> f.name.startsWith(".clean-") }.orEmpty().sortedBy { it.lastModified() }.dropLast(8).forEach { it.delete() }
-            File(dir, ".clean-$pid").writeText("")
-        }
-    }
-
     data class ExitRecord(val time: Long, val summary: String, val file: File)
 
     /** Newest saved exit records first. */

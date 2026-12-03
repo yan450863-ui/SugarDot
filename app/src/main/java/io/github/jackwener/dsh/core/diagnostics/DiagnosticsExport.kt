@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import io.github.jackwener.dsh.core.engine.EngineDiagnostics
+import io.github.jackwener.dsh.core.engine.EngineRunJournal
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,11 +23,14 @@ object DiagnosticsExport {
     /** Characters of engine log appended (the newest run, else the previous one). */
     const val LOG_CHARS = 200_000
 
-    fun text(report: String, logTail: String?, exitReport: String? = null): String = buildString {
+    fun text(report: String, logTail: String?, exitReport: String? = null, engineRuns: String? = null): String = buildString {
         append(Redactor.redact(report).trimEnd()).append("\n\n== engine log (tail) ==\n")
         append(logTail?.takeIf { it.isNotBlank() }?.let(Redactor::redact) ?: "(no engine log)")
         exitReport?.takeIf { it.isNotBlank() }?.let {
             append("\n\n== Android process exits ==\n").append(Redactor.redact(it).trimEnd())
+        }
+        engineRuns?.takeIf { it.isNotBlank() }?.let {
+            append("\n\n== Linux engine lifecycle ==\n").append(Redactor.redact(it).trimEnd())
         }
         if (!endsWith('\n')) append('\n')
     }
@@ -39,7 +43,7 @@ object DiagnosticsExport {
         val exitReport = if (Build.VERSION.SDK_INT >= 30) {
             EngineDiagnostics.appExitReport(context) ?: "(system process exits unavailable)"
         } else "(requires Android 11 or later)"
-        val body = text(report, EngineDiagnostics.logTail(context, LOG_CHARS), exitReport).toByteArray()
+        val body = text(report, EngineDiagnostics.logTail(context, LOG_CHARS), exitReport, EngineRunJournal.report(context)).toByteArray()
         val name = fileName()
         runCatching {
             val values = ContentValues().apply {

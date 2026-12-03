@@ -7,7 +7,13 @@
     <string name="optimization_public_notice">При открытии GitHub поля будут заполнены. Отправленные задачи общедоступны. Удалите ключи, личные данные и переписку.</string>
     <string name="optimization_open_github">Перейти в GitHub</string>
     <string name="optimization_open_error">Не удалось открыть GitHub. Проверьте браузер и повторите попытку.</string>
-    <string name="optimization_invalid">Сократите заголовок до 100 символов и уменьшите описание.</string>
+    <string name="optimization_invalid">До 100 символов в заголовке и 12 000 в описании. Проверьте переносы строк.</string>
+    <string name="optimization_body_count">%1$,d / %2$,d символов</string>
+    <string name="optimization_paste_notice">Текст будет скопирован целиком, а заголовок появится в GitHub. Войдите, вставьте текст и проверьте задачу.</string>
+    <string name="optimization_copy_open">Скопировать текст и открыть GitHub</string>
+    <string name="optimization_copy_error">Не удалось скопировать текст. Повторите попытку.</string>
+    <string name="engine_child_exit_detail">Код завершения процесса Linux: %1$d. Подробности в отчёте диагностики.</string>
+    <string name="release_note_sugar_2_1_2">Улучшены вход в GitHub и отправка длинных предложений. Диагностика сохраняет этап запуска, код завершения и очищенный фрагмент журнала.</string>
     <string name="optimization_model_draft">Черновик модели</string>
     <string name="optimization_use_draft">Загрузить черновик</string>
     <string name="optimization_discard_draft">Удалить черновик</string>

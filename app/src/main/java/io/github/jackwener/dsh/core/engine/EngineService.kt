@@ -23,7 +23,9 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 class EngineService : Service() {
@@ -86,13 +88,20 @@ class EngineService : Service() {
                 val bridgeName = "dsh-${Process.myUid()}-${UUID.randomUUID()}"
                 val server = LocalServerSocket(bridgeName).also { resources.add(it) }
                 runCatching { MainMemory.start(this@EngineService, env) }.getOrNull()?.let(resources::add)
-                val launched = LinuxEngineLauncher.start(this@EngineService, env, rootfs, engineDir,
-                    bridgeName, EngineDiagnostics.rotateLogs(this@EngineService))
+                val runId = env.getString(EngineRunJournal.RUN_ID)
+                env.remove(EngineRunJournal.RUN_ID)
+                val stderr = EngineDiagnostics.rotateLogs(this@EngineService)
+                val launched = LinuxEngineLauncher.start(this@EngineService, env, rootfs, engineDir, bridgeName, stderr)
                 runtime = launched
                 val process = launched.process
                 engineProcess = process
                 pump("sdk-in", ParcelFileDescriptor.AutoCloseInputStream(stdin[0]), process.outputStream)
-                val sdkOutput = pump("sdk-out", process.inputStream, ParcelFileDescriptor.AutoCloseOutputStream(stdout[1]))
+                val exitRecorded = CountDownLatch(1)
+                val bridgeFailed = AtomicBoolean(false)
+                val sdkOutput = pump("sdk-out", process.inputStream, ParcelFileDescriptor.AutoCloseOutputStream(stdout[1])) {
+                    // Publish the exit reason before sending EOF to the SDK owner.
+                    exitRecorded.await(1, TimeUnit.SECONDS)
+                }
                 thread(name = "linux-bridge", isDaemon = true) {
                     runCatching {
                         val socket = acceptOwnProcess(server).also { resources.add(it) }
@@ -101,6 +110,7 @@ class EngineService : Service() {
                         pump("bridge-out", ParcelFileDescriptor.AutoCloseInputStream(bridgeIn), socket.outputStream)
                     }.onFailure {
                         if (process.isAlive) {
+                            bridgeFailed.set(true)
                             Log.e(TAG, "Linux capability bridge failed", it)
                             launched.stop()
                         }
@@ -108,12 +118,17 @@ class EngineService : Service() {
                 }
                 thread(name = "linux-engine", isDaemon = true) {
                     val code = process.waitFor()
+                    try {
+                        val reason = if (bridgeFailed.get()) "capability_bridge_failed" else if (code == 0) "child_completed" else "child_failed"
+                        EngineRunJournal.record(this@EngineService, runId, EngineRunJournal.Phase.ChildExited, reason, code,
+                            stderr.takeIf { code != 0 || bridgeFailed.get() })
+                    } finally {
+                        exitRecorded.countDown()
+                    }
                     sdkOutput.join(2_000)
                     Log.i(TAG, "Linux engine exited with $code")
-                    if (code == 0) EngineDiagnostics.markCleanExit(this@EngineService, Process.myPid())
                     closeChannels()
                     stopSelf()
-                    Process.killProcess(Process.myPid())
                 }
                 Bundle().apply {
                     putParcelable("sdk_in", stdin[1])
@@ -136,7 +151,7 @@ class EngineService : Service() {
         }
     }
 
-    private fun pump(name: String, input: InputStream, output: OutputStream): Thread {
+    private fun pump(name: String, input: InputStream, output: OutputStream, beforeClose: () -> Unit = {}): Thread {
         resources.add(input)
         resources.add(output)
         return thread(name = "linux-$name", isDaemon = true) {
@@ -144,12 +159,14 @@ class EngineService : Service() {
                 input.use { source ->
                     output.use { target ->
                         val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            val count = source.read(buffer)
-                            if (count < 0) break
-                            target.write(buffer, 0, count)
-                            target.flush()
-                        }
+                        try {
+                            while (true) {
+                                val count = source.read(buffer)
+                                if (count < 0) break
+                                target.write(buffer, 0, count)
+                                target.flush()
+                            }
+                        } finally { beforeClose() }
                     }
                 }
             }

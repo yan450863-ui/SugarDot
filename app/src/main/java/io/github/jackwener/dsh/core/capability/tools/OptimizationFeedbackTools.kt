@@ -22,7 +22,7 @@ class OptimizationFeedbackTools @Inject constructor(store: OptimizationDraftStor
         description = "Save one local SugarDot improvement suggestion. Use only when the user asks to draft or send an improvement suggestion about SugarDot. Include what to improve and the desired behavior. Never include credentials, chat history, device data, or private details. The user can review it in Settings → Suggest improvement and submit it on GitHub.",
         schema = {
             string("title", "Short title for the improvement, at most 100 characters.", required = true)
-            string("body", "Concise description, at most 1500 UTF-8 bytes. Only include text appropriate for public feedback.", required = true)
+            string("body", "Description, up to 12000 characters. Only include text appropriate for public feedback.", required = true)
         },
     ) {
         override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -34,7 +34,7 @@ class OptimizationFeedbackTools @Inject constructor(store: OptimizationDraftStor
             val draft = if (title != null && body != null && args.keys == setOf("title", "body")) {
                 OptimizationDraft.from(title, body)
             } else null
-            if (draft == null) return ToolResult.error("invalid_args", "Provide a single-line title and a short, non-empty description.")
+            if (draft == null) return ToolResult.error("invalid_args", "Use a title of 1–100 characters on one line and a body of 1–12000 characters.")
             if (!store.save(draft)) {
                 return ToolResult.error("draft_pending", "An earlier suggestion awaits review in Settings → Suggest improvement.")
             }
