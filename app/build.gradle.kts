@@ -1,4 +1,6 @@
 import java.util.Properties
+import java.security.KeyStore
+import java.security.MessageDigest
 
 plugins {
     alias(libs.plugins.android.application)
@@ -58,10 +60,10 @@ android {
     signingProp("storeFile")?.let { path ->
         val password = signingProp("storePassword") ?: error("Missing three-app signing password")
         val alias = signingProp("keyAlias") ?: error("Missing three-app signing alias")
-        val keys = java.security.KeyStore.getInstance("JKS")
+        val keys = KeyStore.getInstance("JKS")
         file(path).inputStream().use { keys.load(it, password.toCharArray()) }
         val certificate = keys.getCertificate(alias) ?: error("Missing three-app signing certificate")
-        val actual = java.security.MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+        val actual = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
             .joinToString("") { "%02x".format(it) }
         val expected = rootProject.file("tools/signing-certificate.sha256").readText().trim()
         require(actual.equals(expected, ignoreCase = true)) { "Signing certificate differs from the fixed three-app baseline" }
