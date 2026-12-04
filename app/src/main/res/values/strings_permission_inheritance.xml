@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_follow_default">跟随默认：%1$s</string>
+    <string name="permission_inheritance_desc">未单独设置权限的本机对话会跟随此项；旧对话可在输入框旁的盾牌里选择「跟随默认」。</string>
+</resources>

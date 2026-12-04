@@ -3,7 +3,7 @@
 <resources>
     <string name="set_extensions">Расширения</string>
     <string name="set_extensions_desc">Плагины, навыки и MCP-сервисы</string>
-    <string name="ext_share_label">Установить как расширение DSH</string>
+    <string name="ext_share_label">Установить как расширение SugarDot</string>
     <string name="ext_tab_plugins">Плагины</string>
     <string name="ext_tab_skills">Навыки</string>
     <string name="ext_tab_mcp">MCP-сервисы</string>
@@ -46,7 +46,7 @@
     <string name="ext_market_error_list">Не удалось загрузить список индексов</string>
     <string name="ext_market_incompatible">Нужно обновить App</string>
     <string name="ext_market_web_only">Только веб-версия</string>
-    <string name="ext_market_web_only_detail">Нужны службы, которые есть только в веб-версии DSH (%1$s); в приложении для телефона их нет, поэтому плагин здесь не работает.</string>
+    <string name="ext_market_web_only_detail">Нужны службы, которые есть только в веб-версии SugarDot (%1$s); в приложении для телефона их нет, поэтому плагин здесь не работает.</string>
     <string name="ext_status_active">Работает</string>
     <string name="ext_count_tools">Инструментов: %d</string>
     <string name="ext_count_skills">Навыков: %d</string>
@@ -89,7 +89,7 @@
     <string name="ext_status_web_ui">Интерфейс только в веб-клиенте</string>
     <string name="ext_status_web_only">Только для веб-клиента</string>
     <string name="ext_web_ui_title">Интерфейс доступен только в веб-клиенте</string>
-    <string name="ext_web_ui_desc">У плагина есть интерфейс веб-клиента (страница настроек, боковая панель или панели), который показывает только веб-клиент dsh на компьютере. В DSH для Android веб-клиента нет, поэтому эта часть не появится.</string>
+    <string name="ext_web_ui_desc">У плагина есть интерфейс веб-клиента (страница настроек, боковая панель или панели), который показывает только веб-клиент dsh на компьютере. В SugarDot для Android веб-клиента нет, поэтому эта часть не появится.</string>
     <string name="ext_web_ui_host">Его инструменты, команды и другие части работают как обычно.</string>
     <string name="ext_web_ui_only">Здесь он не добавляет инструментов, команд или навыков: его возможности находятся в этом интерфейсе, поэтому на телефоне открыть нечего.</string>
     <string name="ext_web_ui_settings">Его конфигурацию можно изменить ниже в разделе «Настройки».</string>
@@ -108,7 +108,7 @@
     <string name="ext_last_error">Последняя ошибка</string>
     <string name="ext_view_log">Открыть журнал установки</string>
     <string name="ext_copy_diag">Скопировать диагностику</string>
-    <string name="ext_hardline_note">Команды, которые плагин выполняет в своём коде, не проходят подтверждение команд DSH.</string>
+    <string name="ext_hardline_note">Команды, которые плагин выполняет в своём коде, не проходят подтверждение команд SugarDot.</string>
     <string name="ext_readme_none">У этого плагина нет документации.</string>
     <string name="ext_waiting_for">Ожидает сервис: %s</string>
     <string name="ext_inspecting">Проверка…</string>
@@ -120,8 +120,8 @@
     <string name="ext_card_published">Опубликован</string>
     <string name="ext_card_size">Размер</string>
     <string name="ext_card_changes">Изменяет: %s</string>
-    <string name="ext_trust_notice">Плагины работают с теми же правами, что и движок DSH: могут читать и писать все данные DSH (включая историю диалогов и API-ключи, доступные движку), выходить в сеть и использовать возможности телефона. Устанавливай только из источников, которым доверяешь.</string>
-    <string name="ext_incompatible">%1$s требует движок DSH %2$s, а на телефоне сейчас %3$s. Установи после обновления App.</string>
+    <string name="ext_trust_notice">Плагины работают с теми же правами, что и движок SugarDot: могут читать и писать все данные SugarDot (включая историю диалогов и API-ключи, доступные движку), выходить в сеть и использовать возможности телефона. Устанавливай только из источников, которым доверяешь.</string>
+    <string name="ext_incompatible">%1$s требует движок SugarDot %2$s, а на телефоне сейчас %3$s. Установи после обновления App.</string>
     <string name="ext_force_install">Всё равно установить (может не работать)</string>
     <string name="ext_phase_resolving">Разбор зависимостей</string>
     <string name="ext_phase_resolving_n">Разбор зависимостей (%1$d-й источник из %2$d)</string>
@@ -150,12 +150,12 @@
     <string name="ext_registry_mirror">npmmirror</string>
     <string name="ext_registry_custom">Своё</string>
     <string name="ext_registry_custom_invalid">Введи адрес http(s)</string>
-    <string name="err_native_addon">Не установить: нужны нативные модули (бинарники, собранные для компьютера), такие плагины в DSH на телефоне не работают.</string>
+    <string name="err_native_addon">Не установить: нужны нативные модули (бинарники, собранные для компьютера), такие плагины в SugarDot на телефоне не работают.</string>
     <string name="err_prebuilt_binary">Не установить: в нём бинарные файлы для компьютера, на телефоне их не загрузить. Установка отменена.</string>
     <string name="err_needs_desktop_browser">Не установить: нужен браузер с компьютера, на телефоне его нет.</string>
-    <string name="err_needs_web_services">Ему нужны сервисы, которые есть только в веб-версии DSH, в мобильной их нет — пока не работает. Установка отменена.</string>
-    <string name="err_not_bundle">Это не плагин DSH (в package.json нет dsh.bundle). Если это MCP-сервер, добавь его в «MCP-сервисы».</string>
-    <string name="err_incompatible_version">Этой версии нужен более новый движок DSH, мобильная версия пока не поддерживает. Установи после обновления App.</string>
+    <string name="err_needs_web_services">Ему нужны сервисы, которые есть только в веб-версии SugarDot, в мобильной их нет — пока не работает. Установка отменена.</string>
+    <string name="err_not_bundle">Это не плагин SugarDot (в package.json нет dsh.bundle). Если это MCP-сервер, добавь его в «MCP-сервисы».</string>
+    <string name="err_incompatible_version">Этой версии нужен более новый движок SugarDot, мобильная версия пока не поддерживает. Установи после обновления App.</string>
     <string name="err_not_found">В источнике его нет. Проверь имя; зеркала могли ещё не получить свежий релиз — попробуй позже или переключись на официальный npm.</string>
     <string name="err_network">Нет связи с источником. Проверь сеть или прокси, либо смени источник.</string>
     <string name="err_integrity">Скачанный файл не прошёл проверку (sha512 не совпадает) — прервано. Обычно дело в сети или зеркале, попробуй другой источник.</string>

@@ -3,7 +3,7 @@
 <resources>
     <string name="set_extensions">Extensions</string>
     <string name="set_extensions_desc">Plugins, skills and MCP servers</string>
-    <string name="ext_share_label">Install as DSH extension</string>
+    <string name="ext_share_label">Install as SugarDot extension</string>
     <string name="ext_tab_plugins">Plugins</string>
     <string name="ext_tab_skills">Skills</string>
     <string name="ext_tab_mcp">MCP servers</string>
@@ -46,7 +46,7 @@
     <string name="ext_market_error_list">Couldn\'t read the index list</string>
     <string name="ext_market_incompatible">Needs a newer app</string>
     <string name="ext_market_web_only">Web app only</string>
-    <string name="ext_market_web_only_detail">Needs services only the DSH web app has (%1$s); the phone app has none of them, so it cannot run here.</string>
+    <string name="ext_market_web_only_detail">Needs services only the SugarDot web app has (%1$s); the phone app has none of them, so it cannot run here.</string>
     <string name="ext_status_active">Running</string>
     <string name="ext_count_tools">%d tools</string>
     <string name="ext_count_skills">%d skills</string>
@@ -89,7 +89,7 @@
     <string name="ext_status_web_ui">UI is web-only</string>
     <string name="ext_status_web_only">Web client only</string>
     <string name="ext_web_ui_title">Its UI only shows in the web client</string>
-    <string name="ext_web_ui_desc">This plugin has web-client UI (a settings page, sidebar or panels) that only dsh\'s desktop web client shows. DSH for Android has no web client, so that part does not appear.</string>
+    <string name="ext_web_ui_desc">This plugin has web-client UI (a settings page, sidebar or panels) that only dsh\'s desktop web client shows. SugarDot for Android has no web client, so that part does not appear.</string>
     <string name="ext_web_ui_host">Its tools, commands and other parts work as usual.</string>
     <string name="ext_web_ui_only">It adds no tools, commands or skills here; what it offers is in that UI, so on the phone there is nothing to open.</string>
     <string name="ext_web_ui_settings">Its configuration can be changed under Settings below.</string>
@@ -108,7 +108,7 @@
     <string name="ext_last_error">Latest error</string>
     <string name="ext_view_log">View install log</string>
     <string name="ext_copy_diag">Copy diagnostics</string>
-    <string name="ext_hardline_note">Commands a plugin runs in its own code don\'t go through DSH\'s command checks.</string>
+    <string name="ext_hardline_note">Commands a plugin runs in its own code don\'t go through SugarDot\'s command checks.</string>
     <string name="ext_readme_none">This plugin has no README.</string>
     <string name="ext_waiting_for">Waiting for: %s</string>
     <string name="ext_inspecting">Checking…</string>
@@ -120,8 +120,8 @@
     <string name="ext_card_published">Published</string>
     <string name="ext_card_size">Size</string>
     <string name="ext_card_changes">Changes: %s</string>
-    <string name="ext_trust_notice">Plugins run with the same permissions as the DSH engine: they can read and change all DSH data (including conversations and the API keys the engine can see), use the network, and use phone capabilities. Only install from sources you trust.</string>
-    <string name="ext_incompatible">%1$s needs DSH engine %2$s; this phone has %3$s. Install it after the app updates.</string>
+    <string name="ext_trust_notice">Plugins run with the same permissions as the SugarDot engine: they can read and change all SugarDot data (including conversations and the API keys the engine can see), use the network, and use phone capabilities. Only install from sources you trust.</string>
+    <string name="ext_incompatible">%1$s needs SugarDot engine %2$s; this phone has %3$s. Install it after the app updates.</string>
     <string name="ext_force_install">Install anyway (may not work)</string>
     <string name="ext_phase_resolving">Resolving dependencies</string>
     <string name="ext_phase_resolving_n">Resolving dependencies (source %1$d of %2$d)</string>
@@ -150,12 +150,12 @@
     <string name="ext_registry_mirror">npmmirror</string>
     <string name="ext_registry_custom">Custom</string>
     <string name="ext_registry_custom_invalid">Enter an http(s) URL</string>
-    <string name="err_native_addon">Can\'t install: it depends on a native module (a program compiled for computers), which DSH on a phone can\'t run.</string>
+    <string name="err_native_addon">Can\'t install: it depends on a native module (a program compiled for computers), which SugarDot on a phone can\'t run.</string>
     <string name="err_prebuilt_binary">Can\'t install: it ships binaries built for computers, which a phone can\'t load. The install was undone.</string>
     <string name="err_needs_desktop_browser">Can\'t install: it needs a desktop browser, which a phone doesn\'t have.</string>
-    <string name="err_needs_web_services">It needs services that only DSH\'s web version has. The phone version doesn\'t, so it can\'t be used yet. The install was undone.</string>
-    <string name="err_not_bundle">This isn\'t a DSH plugin (package.json has no dsh.bundle). If it\'s an MCP server, add it under MCP servers.</string>
-    <string name="err_incompatible_version">This version needs a newer DSH engine than this phone has. Install it after the app updates.</string>
+    <string name="err_needs_web_services">It needs services that only SugarDot\'s web version has. The phone version doesn\'t, so it can\'t be used yet. The install was undone.</string>
+    <string name="err_not_bundle">This isn\'t a SugarDot plugin (package.json has no dsh.bundle). If it\'s an MCP server, add it under MCP servers.</string>
+    <string name="err_incompatible_version">This version needs a newer SugarDot engine than this phone has. Install it after the app updates.</string>
     <string name="err_not_found">It wasn\'t found on the download source. Check the name; a mirror may not have a just-published version yet, so try again later or switch to npm.</string>
     <string name="err_network">Couldn\'t reach the download source. Check your network or proxy, or try another source.</string>
     <string name="err_integrity">The downloaded file failed its checksum (sha512 mismatch), so the install stopped. It\'s usually the network or mirror; try another source.</string>

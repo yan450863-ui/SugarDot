@@ -306,6 +306,7 @@ object Projector {
         var usage = Usage()
         var outcome: TurnOutcome? = null
         var todos: List<TodoItem>? = null
+        var lastReplyStep = -1
         val browserAttachments = mutableListOf<SavedBrowserAttachment>()
         var outputDurationMs = 0L
         var outputTimingComplete = true
@@ -335,6 +336,7 @@ object Projector {
         var resumeInto: TurnB? = null
         fun resume(prev: TurnB, number: Int?) {
             prev.number = number ?: prev.number; prev.end = null; prev.status = TurnStatus.Running; prev.error = null; prev.outcome = null
+            prev.lastReplyStep = -1
             prev.blocks.replaceAll { b -> if (b is Block.Notice && b.kind in CONTINUATION_NOTICES) b.copy(resumed = true) else b }
         }
 
@@ -392,7 +394,10 @@ object Projector {
                     val t = current(e.time, e.seq)
                     val content = d.o("message")?.get("content")
                     reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it) }
-                    textOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true) }
+                    textOf(content).takeIf { it.isNotBlank() }?.let {
+                        t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true)
+                        d.i("step")?.let { step -> t.lastReplyStep = step }
+                    }
                     val usage = Usage.of(d.o("usage")) ?: Usage(missingCacheReports = 1)
                     val duration = d.l("outputDurationMs")?.takeIf { it > 0 }
                     if (usage.output > 0 && duration != null) t.outputDurationMs += duration
@@ -473,7 +478,17 @@ object Projector {
                     t.error = err
                     close(t, e.time, TurnStatus.Failed)
                 }
-                "app/stopped" -> open()?.let { close(it, e.time, TurnStatus.Stopped) }
+                "app/stopped" -> {
+                    val t = open() ?: turns.lastOrNull()?.takeIf { it.status == TurnStatus.Stopped } ?: continue
+                    val step = d.i("step")
+                    val text = d.s("partialReply")
+                    // The engine may have emitted the settled reply while shutting down.
+                    if (!text.isNullOrBlank() && t.number == d.i("turn") && step != null && step > t.lastReplyStep) {
+                        t.blocks += Block.Text("x${e.seq}", text, interrupted = true)
+                        t.lastReplyStep = step
+                    }
+                    if (t.end == null) close(t, e.time, TurnStatus.Stopped)
+                }
                 BROWSER_DOWNLOAD_SAVED -> {
                     val callId = d.s("callId")
                     val turn = turns.lastOrNull { t -> t.blocks.any { it is Block.Tool && it.callId == callId } }

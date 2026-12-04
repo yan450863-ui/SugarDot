@@ -52,12 +52,13 @@ internal fun AiBrowserDrawer(controller: BrowserController, ownerId: String?, st
                                 val focus = LocalFocusManager.current
                                 val keyboard = LocalSoftwareKeyboardController.current
                                 DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
-                                BrowserScreen(controller, ownerId, scope, {
+                                BrowserScreen(controller, ownerId, scope,
+                                    Modifier.fillMaxWidth().fillMaxHeight().statusBarsPadding().navigationBarsPadding().imePadding(),
+                                    containerColor = colors.sidebar) {
                                     focus.clearFocus()
                                     keyboard?.hide()
                                     scope.launch { state.close() }
-                                }, Modifier.fillMaxWidth().fillMaxHeight().statusBarsPadding().navigationBarsPadding().imePadding(),
-                                    expanded = false, toggleSize = null, containerColor = colors.sidebar)
+                                }
                             }
                         }
                     }

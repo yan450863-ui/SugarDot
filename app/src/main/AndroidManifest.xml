@@ -43,7 +43,13 @@
          permission), so it can turn wireless debugging back on after a reboot (adb_wifi_enabled). -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
+    <uses-permission android:name="cn.jianbrowser.smartcookielab.permission.BROWSER_BRIDGE" />
+    <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <permission android:name="${applicationId}.permission.JIAN_MODEL_BRIDGE" android:protectionLevel="signature" />
     <queries>
+        <package android:name="cn.jianapp.offline" />
+        <package android:name="cn.jianbrowser.smartcookielab" />
         <intent><action android:name="android.intent.action.MAIN" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
         <!-- Custom Tabs provider for 用浏览器登录 (Browser.signInIntent). -->
@@ -122,6 +128,12 @@
                 <data android:scheme="dsh-android" android:host="account" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".core.ecosystem.ModelBridgeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="${applicationId}.permission.JIAN_MODEL_BRIDGE" />
 
         <activity
             android:name=".feature.extensions.AgentsAnywhereCallbackActivity"

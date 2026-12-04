@@ -9,10 +9,13 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
 import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.PathMeasure
 import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -28,9 +31,10 @@ import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.view.animation.LinearInterpolator
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.LiveCall
@@ -44,24 +48,23 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.PI
-import kotlin.math.cos
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
 internal data class ScreenControlTarget(val session: String, val background: Boolean, val dangerous: Boolean)
 
-private const val STATIC_BORDER = -1f
-
-internal fun screenControlTarget(calls: Collection<LiveCall>, roots: Map<String, RowStatus>, preferred: String?): ScreenControlTarget? {
+internal fun screenControlTarget(calls: Collection<LiveCall>, roots: Map<String, RowStatus>, preferred: String?,
+                                 userTakeovers: Set<String> = emptySet()): ScreenControlTarget? {
     val actions = calls.filter {
-        it.engineManaged && it.acts && it.tool.startsWith("screen_") && roots[it.sessionId.substringBefore('/')] == RowStatus.Running
+        val session = it.sessionId.substringBefore('/')
+        it.engineManaged && it.acts && it.tool.startsWith("screen_") && roots[session] == RowStatus.Running &&
+            (it.mainScreen || session !in userTakeovers)
     }
     val chosen = actions.lastOrNull { it.dangerous } ?: actions.lastOrNull { it.sessionId.substringBefore('/') == preferred }
         ?: actions.lastOrNull() ?: return null
@@ -74,6 +77,7 @@ internal class ScreenControlOverlay(
     private val store: SessionStore,
     private val hub: CapabilityHub,
     settings: SettingsRepository,
+    userTakeovers: StateFlow<Set<String>>,
 ) {
     private enum class Phase { Active, Waiting, Stopping, Ended, StopUnconfirmed }
 
@@ -84,23 +88,21 @@ internal class ScreenControlOverlay(
     private var enabled = false
     private var target: ScreenControlTarget? = null
     private var phase: Phase? = null
-    private var hadAction = false
-    private var lingerUntil = 0L
     private var endedUntil = 0L
     private var stopJob: Job? = null
     private var hidden = 0
-    private var border: Ring? = null
+    private var edgeMist: EdgeMist? = null
     private var capsule: TextView? = null
     private var motion: ValueAnimator? = null
     private val motionSetting = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-            refreshVisibleRingMotion()
+            refreshVisibleMistMotion()
         }
     }
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
-                refreshVisibleRingMotion()
+                refreshVisibleMistMotion()
                 return
             }
             screenOn = intent.action == Intent.ACTION_SCREEN_ON
@@ -108,26 +110,25 @@ internal class ScreenControlOverlay(
         }
     }
     private val monitor = scope.launch {
-        combine(hub.liveCalls, store.status, settings.settings.map { it.ballStatus }.distinctUntilChanged(), ::Triple)
-            .collectLatest { (calls, statuses, show) ->
+        val ownership = combine(store.status, userTakeovers, ::Pair)
+        combine(hub.liveCalls, ownership, settings.settings.map { it.ballStatus }.distinctUntilChanged(), ::Triple)
+            .collectLatest { (calls, ownershipState, show) ->
                 enabled = show
+                val (statuses, takenOver) = ownershipState
                 val roots = AgentStatus.roots(statuses)
-                val now = SystemClock.elapsedRealtime()
                 if (phase == Phase.Stopping && stopJob?.isActive == true) { render(); return@collectLatest }
-                val present = screenControlTarget(calls.values, roots, target?.session)
+                val present = screenControlTarget(calls.values, roots, target?.session, takenOver)
                 if (present != null) {
                     target = present
                     if (phase != Phase.StopUnconfirmed) phase = Phase.Active
                 }
-                if (hadAction && present == null) lingerUntil = now + AgentStatus.BORDER_LINGER_MS
-                hadAction = present != null
+                if (target?.let { it.background && it.session in takenOver } == true) finish()
                 when (roots[target?.session]) {
                     RowStatus.Question, RowStatus.Approval -> { phase = Phase.Waiting; render(); return@collectLatest }
                     RowStatus.Running -> if (target != null) {
                         if (phase != Phase.StopUnconfirmed) phase = Phase.Active
                         render()
-                        if (present != null) return@collectLatest
-                        delay((lingerUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                        return@collectLatest
                     }
                     else -> Unit
                 }
@@ -156,7 +157,6 @@ internal class ScreenControlOverlay(
 
     private fun finish() {
         target = null
-        hadAction = false
         phase = Phase.Ended
         endedUntil = SystemClock.elapsedRealtime() + 1_000L
         if (screenOn && enabled && hidden == 0) capsule?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -189,17 +189,17 @@ internal class ScreenControlOverlay(
         val state = phase
         if (closed || !enabled || !screenOn || state == null) { detach(); return }
         if (hidden > 0) {
-            border?.visibility = View.GONE
+            edgeMist?.visibility = View.GONE
             capsule?.visibility = View.GONE
             cancelMotion()
             return
         }
         val pane = capsule ?: attachCapsule() ?: return
-        val ring = border ?: attachRing()
+        val mist = edgeMist ?: attachMist()
         val tint = when {
             state == Phase.Waiting -> 0xFFFFB020.toInt()
             state == Phase.StopUnconfirmed || target?.dangerous == true -> 0xFFFF4D4F.toInt()
-            else -> 0xFF4A9EFF.toInt()
+            else -> 0xFF1679F0.toInt()
         }
         pane.text = service.getString(when (state) {
             Phase.Waiting -> R.string.screen_control_waiting
@@ -219,36 +219,35 @@ internal class ScreenControlOverlay(
         val nextFlags = if (touchable) params.flags and flag.inv() else params.flags or flag
         if (params.flags != nextFlags) { params.flags = nextFlags; runCatching { wm.updateViewLayout(pane, params) } }
         pane.visibility = View.VISIBLE
-        (pane.background as GradientDrawable).setStroke(dp(1), tint)
-        ring?.let {
-            it.color = tint
-            it.alpha = if (state == Phase.Ended) 0f else 1f
-            it.visibility = View.VISIBLE
-            updateRingMotion(it)
-            it.invalidate()
+        mist?.let {
+            it.tint = tint
+            it.visibility = if (state == Phase.Ended) View.INVISIBLE else View.VISIBLE
+            updateMistMotion(it)
         }
     }
 
-    private fun refreshVisibleRingMotion() {
+    private fun refreshVisibleMistMotion() {
         motionAllowed = systemAllowsMotion()
-        border?.takeIf { it.visibility == View.VISIBLE }?.let(::updateRingMotion)
+        edgeMist?.takeIf { it.visibility == View.VISIBLE }?.let(::updateMistMotion)
     }
 
     private fun systemAllowsMotion(): Boolean =
         !power.isPowerSaveMode &&
             Settings.Global.getFloat(service.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
 
-    private fun updateRingMotion(ring: Ring) {
-        if (phase != Phase.Active || !hadAction || !motionAllowed) {
+    private fun updateMistMotion(mist: EdgeMist) {
+        if (phase != Phase.Active || !motionAllowed) {
             cancelMotion()
+            mist.alpha = 0.91f
             return
         }
         if (motion != null) return
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 3_200L
+        val animator = ValueAnimator.ofFloat(0.72f, 1f).apply {
+            duration = 3_600L
             repeatCount = ValueAnimator.INFINITE
-            interpolator = LinearInterpolator()
-            addUpdateListener { ring.waveProgress = it.animatedFraction }
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { mist.alpha = it.animatedValue as Float }
         }
         motion = animator
         animator.start()
@@ -264,24 +263,27 @@ internal class ScreenControlOverlay(
         if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
     }
 
-    private fun attachRing(): Ring? {
-        val view = Ring(service, dp(3).toFloat(), dp(16).toFloat())
-        val lp = window(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
-        view.setOnApplyWindowInsetsListener { _, insets ->
-            if (Build.VERSION.SDK_INT >= 31) {
-                view.cornerRadius = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat()
+    private fun attachMist(): EdgeMist? {
+        val view = EdgeMist(service)
+        val lp = window(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+            if (Build.VERSION.SDK_INT >= 30) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             }
+        }
+        view.setOnApplyWindowInsetsListener { _, insets ->
+            view.updateRoundedCorners(insets)
             val safe = insets.displayCutout?.safeInsetTop ?: 0
             @Suppress("DEPRECATION")
             val bars = if (Build.VERSION.SDK_INT >= 30) insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top else insets.stableInsetTop
             capsule?.let { pane ->
                 val params = pane.layoutParams as WindowManager.LayoutParams
-                val y = maxOf(safe, bars) + dp(8)
+                // Accessibility windows can report zero insets while the status bar is present.
+                val y = maxOf(maxOf(safe, bars) + dp(8), dp(28))
                 if (params.y != y) { params.y = y; runCatching { wm.updateViewLayout(pane, params) } }
             }
             insets
         }
-        return if (runCatching { wm.addView(view, lp) }.isSuccess) view.also { border = it } else null
+        return if (runCatching { wm.addView(view, lp) }.isSuccess) view.also { edgeMist = it } else null
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -315,13 +317,12 @@ internal class ScreenControlOverlay(
     private fun cancelMotion() {
         motion?.cancel()
         motion = null
-        border?.waveProgress = STATIC_BORDER
     }
 
     private fun detach() {
         cancelMotion()
-        listOfNotNull(border, capsule).forEach { runCatching { wm.removeViewImmediate(it) } }
-        border = null; capsule = null
+        listOfNotNull(edgeMist, capsule).forEach { runCatching { wm.removeViewImmediate(it) } }
+        edgeMist = null; capsule = null
     }
 
     suspend fun <T> withoutOverlay(block: suspend () -> T): T {
@@ -349,114 +350,105 @@ internal class ScreenControlOverlay(
         detach()
     }
 
-    private class Ring(context: Context, thickness: Float, private val fallbackRadius: Float) : View(context) {
-        var color = 0
-        var cornerRadius: Float? = null
+    private class EdgeMist(context: Context) : View(context) {
+        var tint = Color.WHITE
             set(value) {
                 if (field == value) return
                 field = value
-                geometryDirty = true
-                invalidate()
-            }
-        var waveProgress = STATIC_BORDER
-            set(value) {
-                if (field == value) return
-                field = value
-                invalidate()
+                invalidateEdges()
             }
 
-        private val density = resources.displayMetrics.density
-        private val inset = thickness / 2
-        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        private val outline = Path()
-        private val outlineMeasure = PathMeasure()
-        private val nearWave = Path()
-        private val farWave = Path()
-        private val x = FloatArray(MAX_SAMPLES)
-        private val y = FloatArray(MAX_SAMPLES)
-        private val normalX = FloatArray(MAX_SAMPLES)
-        private val normalY = FloatArray(MAX_SAMPLES)
-        private val phaseSin = FloatArray(MAX_SAMPLES)
-        private val phaseCos = FloatArray(MAX_SAMPLES)
-        private var sampleCount = 0
-        private var geometryDirty = true
+        private data class Edge(val strip: Path, val radius: Float, val cornerPaint: Paint?)
+
+        private val feather = 9f * resources.displayMetrics.density
+        private val stripPaint = Paint()
+        private var cornerRadii = List(4) { 0f }
+        private var edges = emptyList<Edge>()
 
         init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
 
+        override fun hasOverlappingRendering() = false
+
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
             super.onSizeChanged(w, h, oldw, oldh)
-            geometryDirty = true
+            invalidateEdges()
         }
 
-        private fun sampleOutline(radius: Float) {
-            geometryDirty = false
-            outline.rewind()
-            outline.addRoundRect(inset, inset, width - inset, height - inset, radius, radius, Path.Direction.CW)
-            outlineMeasure.setPath(outline, true)
-            val perimeter = outlineMeasure.length
-            sampleCount = (perimeter / (6f * density)).roundToInt().coerceIn(32, MAX_SAMPLES)
-            val waveCount = (perimeter / (160f * density)).roundToInt().coerceIn(2, sampleCount / 8)
-            val position = FloatArray(2)
-            val tangent = FloatArray(2)
-            for (i in 0 until sampleCount) {
-                outlineMeasure.getPosTan(perimeter * i / sampleCount, position, tangent)
-                x[i] = position[0]
-                y[i] = position[1]
-                // Rotate the clockwise tangent toward the inside of the outline.
-                normalX[i] = -tangent[1]
-                normalY[i] = tangent[0]
-                val angle = FULL_TURN * waveCount * i / sampleCount
-                phaseSin[i] = sin(angle)
-                phaseCos[i] = cos(angle)
+        fun updateRoundedCorners(insets: WindowInsets) {
+            if (Build.VERSION.SDK_INT < 31) return
+            val radii = listOf(
+                RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT,
+                RoundedCorner.POSITION_BOTTOM_RIGHT, RoundedCorner.POSITION_BOTTOM_LEFT,
+            ).map { insets.getRoundedCorner(it)?.radius?.toFloat() ?: 0f }
+            if (radii == cornerRadii) return
+            cornerRadii = radii
+            invalidateEdges()
+        }
+
+        private fun invalidateEdges() {
+            edges = emptyList()
+            invalidate()
+        }
+
+        private fun buildEdges() {
+            val halfShortSide = minOf(width, height) / 2f
+            val depth = minOf(feather, halfShortSide)
+            val radii = cornerRadii.map { minOf(it, halfShortSide) }
+            val color = ColorUtils.blendARGB(tint, Color.WHITE, 0.36f)
+            fun mistColor(distance: Float): Int {
+                val falloff = (1f - distance / depth).coerceIn(0f, 1f)
+                return ColorUtils.setAlphaComponent(color, (56f * falloff * falloff).roundToInt())
+            }
+            stripPaint.shader = LinearGradient(
+                0f, 0f, 0f, depth,
+                IntArray(GRADIENT_STEPS) { mistColor(depth * it / (GRADIENT_STEPS - 1)) },
+                null, Shader.TileMode.CLAMP,
+            )
+            edges = radii.mapIndexed { index, start ->
+                val end = radii[(index + 1) % radii.size]
+                val length = (if (index % 2 == 0) width else height).toFloat()
+                // Share the diagonal between strips wherever the corner radius ends inside the mist.
+                val strip = Path().apply {
+                    moveTo(start, 0f)
+                    lineTo(length - end, 0f)
+                    lineTo(length - end, minOf(end, depth))
+                    lineTo(length - maxOf(end, depth), depth)
+                    lineTo(maxOf(start, depth), depth)
+                    lineTo(start, minOf(start, depth))
+                    close()
+                }
+                val cornerPaint = start.takeIf { it > 0f }?.let { radius ->
+                    val span = minOf(depth / radius, 1f)
+                    val stops = FloatArray(GRADIENT_STEPS) { 1f - span + span * it / (GRADIENT_STEPS - 1) }
+                    val colors = IntArray(GRADIENT_STEPS) { mistColor((1f - stops[it]) * radius) }
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = RadialGradient(radius, radius, radius, colors, stops, Shader.TileMode.CLAMP)
+                    }
+                }
+                Edge(strip, start, cornerPaint)
             }
         }
 
         override fun onDraw(canvas: Canvas) {
-            if (width <= 2 * inset || height <= 2 * inset) return
-            val radius = cornerRadius ?: fallbackRadius
-            val moving = waveProgress != STATIC_BORDER
-            val angle = FULL_TURN * waveProgress
-            val travelCos = if (moving) cos(angle) else 1f
-            val breath = (1f - travelCos) / 2f
-            line.color = color
-            line.alpha = if (moving) (104f + 76f * breath).roundToInt() else 255
-            line.strokeWidth = inset * 2
-            canvas.drawRoundRect(inset, inset, width - inset, height - inset, radius, radius, line)
-            if (!moving) return
-
-            if (geometryDirty) sampleOutline(radius)
-            val travelSin = sin(angle)
-            nearWave.rewind()
-            farWave.rewind()
-            for (i in 0 until sampleCount) {
-                val crest = phaseSin[i] * travelCos - phaseCos[i] * travelSin
-                val near = (3f + 1.3f * crest) * density
-                val far = (7.5f - 1.7f * crest) * density
-                val nearX = x[i] + normalX[i] * near
-                val nearY = y[i] + normalY[i] * near
-                val farX = x[i] + normalX[i] * far
-                val farY = y[i] + normalY[i] * far
-                if (i == 0) {
-                    nearWave.moveTo(nearX, nearY)
-                    farWave.moveTo(farX, farY)
-                } else {
-                    nearWave.lineTo(nearX, nearY)
-                    farWave.lineTo(farX, farY)
+            if (width == 0 || height == 0) return
+            if (edges.isEmpty()) buildEdges()
+            edges.forEachIndexed { index, edge ->
+                val saved = canvas.save()
+                val x = if (index == 1 || index == 2) width.toFloat() else 0f
+                val y = if (index >= 2) height.toFloat() else 0f
+                canvas.translate(x, y)
+                canvas.rotate(index * 90f)
+                canvas.drawPath(edge.strip, stripPaint)
+                edge.cornerPaint?.let {
+                    val diameter = 2f * edge.radius
+                    canvas.drawArc(0f, 0f, diameter, diameter, 180f, 90f, true, it)
                 }
+                canvas.restoreToCount(saved)
             }
-            nearWave.close()
-            farWave.close()
-            line.strokeWidth = 1.4f * density
-            line.alpha = (90f + 90f * breath).roundToInt()
-            canvas.drawPath(nearWave, line)
-            line.strokeWidth = density
-            line.alpha = (24f + 52f * breath).roundToInt()
-            canvas.drawPath(farWave, line)
         }
 
         companion object {
-            private const val MAX_SAMPLES = 512
-            private val FULL_TURN = (2 * PI).toFloat()
+            private const val GRADIENT_STEPS = 9
         }
     }
 }

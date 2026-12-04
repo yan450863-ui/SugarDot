@@ -318,7 +318,7 @@ fun QuestionCard(q: PendingQuestion, onSubmit: (Map<String, Pair<List<String>, S
                     }
                 }
             }
-            Box(Modifier.padding(vertical = 6.dp)) {
+            if (question.allowCustom) Box(Modifier.padding(vertical = 6.dp)) {
                 DInput(custom[question.id] ?: "", { custom[question.id] = it; invalid = false }, placeholder = stringResource(R.string.q_custom), singleLine = false)
             }
             if (invalid) Text(stringResource(R.string.q_invalid), style = DshType.xxs12, color = c.error)

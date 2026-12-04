@@ -32,6 +32,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.MenuItem
+import io.github.jackwener.dsh.core.designsystem.PreviewDialog
 import io.github.jackwener.dsh.core.platform.WorkspaceProvider
 import io.github.jackwener.dsh.core.workspace.WorkspaceFiles
 import io.github.jackwener.dsh.core.workspace.WorkspaceText
@@ -67,7 +68,7 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
     val render = format != null && (renderChoice ?: format.defaultRender)
     val wrap = wrapChoice ?: remember(text) { text == null || !prefersFixedPreviewLayout(text.text) }
     val colors = Dsh.colors
-    FilePreviewDialog(onClose) {
+    PreviewDialog(onClose) {
         PreviewToolbar(document?.name ?: name, text != null, format != null, render, wrap, { renderChoice = it }, { wrapChoice = it },
             actions = if (browserUri != null && document != null && browserMime != null) ({
                 Box {

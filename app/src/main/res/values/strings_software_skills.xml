@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="software_skill_book_title">DSH 软件技能书</string>
-    <string name="software_skill_book_count">%1$d 条内置技能，按需加载</string>
+    <string name="software_skill_book_title">SugarDot 软件技能书</string>
+    <string name="software_skill_book_count">%1$d 条功能指南和技能</string>
+    <string name="software_skill_feature_guides">功能用法</string>
+    <string name="software_skill_optional_guides">按需加载的技能</string>
+    <string name="software_skill_browser_guide_title">简浏览器后台读页</string>
+    <string name="software_skill_browser_guide_body">在聊天里说「用简浏览器读这个网址」并附上公开 HTTPS 链接。新版简浏览器会在独立后台页打开。读取已有标签或执行网页点击时，按提示授权。</string>
+    <string name="software_skill_download_guide_title">简下载器与后台任务</string>
+    <string name="software_skill_download_guide_body">让小点保存公开附件，确认后可左滑打开右栏的「后台任务」，查看进度、打开文件或重试。</string>
+    <string name="software_skill_search_guide_title">Magpie 整合搜索</string>
+    <string name="software_skill_search_guide_body">在设置的「Magpie 插件」里安装搜索插件并启用来源，再在「联网搜索」中选用 Magpie 整合搜索。之后直接在对话里说要搜什么。</string>
     <string name="software_skill_switch">启用%1$s</string>
     <string name="software_skill_recent_title">最近加载记录</string>
     <string name="software_skill_recent_empty">还没有加载记录。</string>

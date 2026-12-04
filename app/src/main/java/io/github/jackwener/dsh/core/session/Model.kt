@@ -32,6 +32,7 @@ data class PendingQuestion(
         val detail: String?,
         val options: List<Option>,
         val multi: Boolean,
+        val allowCustom: Boolean = true,
     )
 }
 
@@ -126,6 +127,8 @@ data class SessionLive(
     /** Queued messages handed back to the composer after the run ended without sending them (stop / failure). */
     val restoredDraft: String? = null,
     val preset: PermissionPreset = PermissionPreset.Default,
+    /** Null means follow Settings; a stored per-chat choice is never changed implicitly. */
+    val presetOverride: PermissionPreset? = null,
     /** The conversation's own model (#53) from the row (or picked for a new conversation); null = the settings default. */
     val model: SessionModel? = null,
     val exists: Boolean = false,

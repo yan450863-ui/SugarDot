@@ -5,6 +5,4 @@
     <string name="browser_download_available">Найдено общедоступное вложение. Вернитесь в чат, чтобы подтвердить сохранение.</string>
     <string name="browser_download_approval">Скачать вложение в закрытую рабочую папку этого чата?\nИсточник: %1$s\nСохранить как: %2$s\nТип: %3$s · Размер: %4$s</string>
     <string name="browser_download_unknown">Неизвестно</string>
-    <string name="browser_expand">Развернуть браузер</string>
-    <string name="browser_shrink">Восстановить окно браузера</string>
 </resources>

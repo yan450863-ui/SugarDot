@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_downloads">Background tasks</string>
+    <string name="background_download_close">Close background tasks</string>
+    <string name="background_download_empty">No background tasks</string>
+    <string name="background_download_executor">Jian Downloader · %1$s</string>
+    <string name="background_download_percent">%1$s · %2$d%%</string>
+    <string name="background_download_queued">Queued</string>
+    <string name="background_download_running">Downloading</string>
+    <string name="background_download_saving">Saving to workspace</string>
+    <string name="background_download_complete">Complete</string>
+    <string name="background_download_failed">Failed</string>
+    <string name="background_download_permission_required">Authorization required</string>
+    <string name="background_download_uncertain">Status unconfirmed</string>
+    <string name="background_download_open">Open file</string>
+    <string name="background_download_retry">Retry</string>
+    <string name="background_download_authorize">Authorize in Jian App</string>
+    <string name="background_download_check">Check status</string>
+</resources>

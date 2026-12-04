@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="file_preview_open_label">Sugar Preview</string>
+    <string name="file_preview_open_label">SugarDot Preview</string>
     <string name="file_preview_open_browser">Open in browser</string>
     <string name="file_preview_choose_browser">Choose a browser</string>
     <string name="file_preview_no_browser">No browser can open this local file.</string>

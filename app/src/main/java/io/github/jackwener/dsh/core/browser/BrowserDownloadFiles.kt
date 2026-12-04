@@ -5,6 +5,10 @@ import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.nio.file.attribute.BasicFileAttributes
 
 internal const val DOWNLOAD_DIRECTORY = "downloads"
 
@@ -36,7 +40,7 @@ internal fun browserDownloadFileName(name: String): String {
     else prefix(clean.dropLast(extension.length + 1), 72 - extension.length - 1) + "." + extension
 }
 
-/** Stage beside the destination. A hard link makes the complete file visible without replacing any entry. */
+/** Stage beside the destination and claim a free name before publishing the complete file. */
 internal suspend fun publishBrowserDownload(
     target: BrowserDownloadTarget,
     name: String,
@@ -52,21 +56,32 @@ internal suspend fun publishBrowserDownload(
         val safeName = browserDownloadFileName(name)
         val suffix = safeName.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
         val stem = safeName.removeSuffix(suffix)
+        val stagedKey = fileKey(staged)
         for (index in 0..999) {
             checkActive()
             target.directory(create = false)
             val candidate = File(directory, if (index == 0) safeName else "$stem ($index)$suffix")
+            val path = candidate.toPath()
             try {
-                Files.createLink(candidate.toPath(), staged)
+                Files.createFile(path)
             } catch (_: FileAlreadyExistsException) {
                 continue
             }
+            // Android's app SELinux policy denies hard links even inside private storage.
+            val reservationKey = fileKey(path)
+            var published = false
             try {
+                checkActive()
+                target.directory(create = false)
+                if (fileKey(path) != reservationKey) continue
+                Files.move(staged, path, ATOMIC_MOVE, REPLACE_EXISTING)
+                published = true
                 checkActive()
                 record(candidate)
                 return candidate
             } catch (failure: Exception) {
-                runCatching { if (Files.isSameFile(candidate.toPath(), staged)) Files.deleteIfExists(candidate.toPath()) }
+                val ownedKey = if (published) stagedKey else reservationKey
+                runCatching { if (fileKey(path) == ownedKey) Files.deleteIfExists(path) }
                 throw failure
             }
         }
@@ -76,3 +91,6 @@ internal suspend fun publishBrowserDownload(
         runCatching { Files.deleteIfExists(staged) }
     }
 }
+
+private fun fileKey(path: Path): Any = Files.readAttributes(path, BasicFileAttributes::class.java, NOFOLLOW_LINKS).fileKey()
+    ?: throw IOException("The download file identity is unavailable")

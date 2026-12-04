@@ -116,6 +116,7 @@ internal fun SugarStepStrip(process: List<Block>, expanded: Boolean, onToggle: (
         .pressable(onToggle, Radius.md).semantics { role = Role.Button; stateDescription = state }
         .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (kinds.isEmpty()) Text(stringResource(R.string.reply_process_label), style = DshType.xxs12, color = c.labelSecondary)
             kinds.forEachIndexed { index, kind ->
                 if (index > 0) Text("·", style = DshType.xxs12, color = c.labelCaption)
                 SugarCandyMark(kind.candy, 13.dp)
@@ -267,9 +268,15 @@ fun TodoList(items: List<Pair<String, String>>) {
 internal fun StepGroupHeader(tools: List<Block.Tool>, live: Boolean, expanded: Boolean, onToggle: () -> Unit) {
     val context = LocalContext.current
     val candy = remember(tools) { tools.map { ToolPresentation.info(it.name).sugarActivity() }.distinct().singleOrNull() ?: SugarActivity.Tool }
-    val title = remember(tools, live, context) { ToolPresentation.groupTitle(context, tools, live) }
+    val title = remember(tools, context) { ToolPresentation.groupTitle(context, tools) }
+    val c = Dsh.colors
+    val issueColor = when {
+        tools.any { it.state == ToolState.Error } -> c.error
+        tools.any { ToolPresentation.issueLabel(it.state) != null } -> c.amber
+        else -> c.labelTertiary
+    }
     SugarActivityRow(candy, stringResource(if (candy == SugarActivity.Search) R.string.sugar_activity_search else R.string.sugar_activity_tool),
-        title, expanded, onToggle, live)
+        title, expanded, onToggle, live, summaryColor = issueColor)
 }
 
 @Composable

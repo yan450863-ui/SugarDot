@@ -262,6 +262,7 @@ private fun privacyStatisticsProviderName(row: PrivacyStatsRow, providerNames: M
     return if (row.key.destination == PrivacyDestination.Search) when (providerId) {
         "magpie" -> "Magpie"
         "tavily" -> "Tavily"
+        "deepseek-search" -> stringResource(R.string.search_source_deepseek)
         "deepseek" -> "DeepSeek"
         "bing" -> "Bing"
         "so360" -> "360"

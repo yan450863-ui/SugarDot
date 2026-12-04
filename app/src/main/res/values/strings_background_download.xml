@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_downloads">后台任务</string>
+    <string name="background_download_close">关闭后台任务</string>
+    <string name="background_download_empty">暂无后台任务</string>
+    <string name="background_download_executor">简下载器 · %1$s</string>
+    <string name="background_download_percent">%1$s · %2$d%%</string>
+    <string name="background_download_queued">排队中</string>
+    <string name="background_download_running">下载中</string>
+    <string name="background_download_saving">保存到工作区</string>
+    <string name="background_download_complete">已完成</string>
+    <string name="background_download_failed">失败</string>
+    <string name="background_download_permission_required">需要授权</string>
+    <string name="background_download_uncertain">待核对</string>
+    <string name="background_download_open">打开文件</string>
+    <string name="background_download_retry">重试</string>
+    <string name="background_download_authorize">在简应用授权</string>
+    <string name="background_download_check">核对任务</string>
+</resources>

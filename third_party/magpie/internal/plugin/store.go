@@ -200,7 +200,7 @@ var pluginsList struct {
 // gives the mutable copy, and LoadNow the one a change is made from.
 func list() List {
 	l, _ := readList()
-	return l
+	return restrictExternal(l)
 }
 
 // readListFile is lastgood.Read; a test makes one read of the list fail,
@@ -1094,7 +1094,11 @@ func bunAdd(ctx context.Context, bun, spec string, keep ...string) error {
 }
 
 func bunAddOnce(ctx context.Context, bun, spec string) error {
-	out, err := bunCommand(ctx, bun, Dir(), "add", "--ignore-scripts", spec).CombinedOutput()
+	args := []string{"add", "--ignore-scripts"}
+	if copyfileBackend {
+		args = append(args, "--backend=copyfile")
+	}
+	out, err := bunCommand(ctx, bun, Dir(), append(args, spec)...).CombinedOutput()
 	if err != nil {
 		if hint := missingLibs(string(out)); hint != "" {
 			return fmt.Errorf("bun add %s: %s: %w", spec, hint, err)

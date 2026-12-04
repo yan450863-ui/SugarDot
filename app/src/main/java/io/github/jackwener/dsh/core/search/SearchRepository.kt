@@ -41,7 +41,7 @@ class SearchRepository @Inject constructor(
     internal suspend fun engineInputs(): EngineInputs = withContext(Dispatchers.IO) {
         mutex.withLock {
             val config = current()
-            val gateway = if (config.enabled && config.mode == SearchMode.Gateway) {
+            val gateway = if (config.enabled && config.mode == SearchMode.Gateway && !config.builtinGateway) {
                 config.gatewayProviderId?.let { providers.activeProviderCredential(it) }
             } else null
             val env = SearchEngineInputs.env(config, listOfNotNull(gateway?.provider), { gateway?.key }, secrets::read)
@@ -106,6 +106,8 @@ class SearchRepository @Inject constructor(
         modeId = preferences.getString("mode", null),
         gatewayProviderId = preferences.getString("gateway_provider_id", null),
         autoFallbackId = preferences.getString("auto_fallback", null),
+        independentSourceId = preferences.getString("independent_source", null),
+        autoPreferConfigured = preferences.getBoolean("auto_prefer_configured", false),
     )
 
     private fun writeSettings(settings: SearchSettings): SharedPreferences.Editor = preferences.edit()
@@ -114,6 +116,8 @@ class SearchRepository @Inject constructor(
         .putString("mode", settings.mode.id)
         .putString("gateway_provider_id", settings.gatewayProviderId)
         .putString("auto_fallback", settings.autoFallback.id)
+        .putString("independent_source", settings.independentSource.id)
+        .putBoolean("auto_prefer_configured", settings.autoPreferConfigured)
         .putString("magpie_base_url", settings.magpieBaseUrl)
         .putString("tavily_base_url", settings.tavilyBaseUrl)
         .putInt("max_results", settings.maxResults)

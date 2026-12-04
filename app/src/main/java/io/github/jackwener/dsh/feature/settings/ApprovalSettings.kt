@@ -14,7 +14,7 @@ import io.github.jackwener.dsh.feature.conversation.PresetUi
 @Composable
 internal fun DefaultApprovalRow(preset: PermissionPreset, onPreset: (PermissionPreset) -> Unit) {
     var confirmFull by remember { mutableStateOf(false) }
-    SettingsChoice(R.string.set_permission, stringResource(R.string.set_permission), stringResource(R.string.set_permission_desc),
+    SettingsChoice(R.string.set_permission, stringResource(R.string.set_permission), stringResource(R.string.permission_inheritance_desc),
         PermissionPreset.entries.map { stringResource(PresetUi.label(it)) }, preset.ordinal) { index ->
         val selected = PermissionPreset.entries[index]
         if (selected == PermissionPreset.Full && preset != PermissionPreset.Full) confirmFull = true

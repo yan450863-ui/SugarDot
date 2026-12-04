@@ -15,13 +15,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -42,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -53,8 +50,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.tools.hasAllFilesAccess
@@ -64,9 +59,8 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.MenuItem
-import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.PreviewDialog
 import io.github.jackwener.dsh.core.designsystem.copyText
-import io.github.jackwener.dsh.core.designsystem.elevated
 import io.github.jackwener.dsh.core.platform.WorkspaceProvider
 import io.github.jackwener.dsh.core.workspace.AgentExportDestination
 import io.github.jackwener.dsh.core.workspace.WorkspaceBinding
@@ -197,7 +191,7 @@ internal fun WorkspaceFilePreview(
     val render = format != null && (selectedRender ?: format.defaultRender)
     val wrap = selectedWrap ?: remember(text) { text == null || !prefersFixedPreviewLayout(text.text) }
     val colors = Dsh.colors
-    FilePreviewDialog(dismiss) {
+    PreviewDialog(dismiss) {
             PreviewToolbar(preview?.entry?.name ?: relativePath.substringAfterLast('/'), text != null, format != null,
                 render, wrap, { selectedRender = it }, { selectedWrap = it }, actions = {
                     if (preview != null) Box {
@@ -285,16 +279,6 @@ internal fun FilePreviewBody(text: WorkspaceText?, format: PreviewFormat?, rende
             text != null -> PreviewSourceText(text.text, wrap, horizontalScroll)
             else -> fallback()
         }
-    }
-}
-
-@Composable
-internal fun FilePreviewDialog(onClose: () -> Unit, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    val colors = Dsh.colors
-    val panelWidth = (LocalConfiguration.current.screenWidthDp.dp - 28.dp).coerceIn(1.dp, 420.dp)
-    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, dismissOnBackPress = true, dismissOnClickOutside = true)) {
-        Column(Modifier.width(panelWidth).heightIn(max = 560.dp).fillMaxHeight(0.9f)
-            .elevated(Radius.panel, colors.borderL4, 12.dp).clip(Radius.panel).background(colors.bgLayer2), content = content)
     }
 }
 

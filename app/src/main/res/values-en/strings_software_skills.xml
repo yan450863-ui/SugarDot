@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="software_skill_book_title">DSH software skillbook</string>
-    <string name="software_skill_book_count">%1$d built-in skills, loaded on demand</string>
+    <string name="software_skill_book_title">SugarDot software skillbook</string>
+    <string name="software_skill_book_count">%1$d guides and skills</string>
+    <string name="software_skill_feature_guides">Feature guides</string>
+    <string name="software_skill_optional_guides">On-demand skills</string>
+    <string name="software_skill_browser_guide_title">Read in Jian Browser</string>
+    <string name="software_skill_browser_guide_body">Ask to read a public HTTPS URL in Jian Browser and include the link. A compatible Jian Browser opens a separate background tab. Reading an existing tab or clicking the page prompts for permission.</string>
+    <string name="software_skill_download_guide_title">Jian Downloader and background tasks</string>
+    <string name="software_skill_download_guide_body">Ask to save a public attachment and confirm. Swipe left to find Background tasks, where you can check progress, open a file, or retry.</string>
+    <string name="software_skill_search_guide_title">Magpie integrated search</string>
+    <string name="software_skill_search_guide_body">Install a search plugin and enable a source under Settings → Magpie plugins. Select Magpie integrated search under Web search, then ask what to search for in chat.</string>
     <string name="software_skill_switch">Enable %1$s</string>
     <string name="software_skill_recent_title">Recent skill loads</string>
     <string name="software_skill_recent_empty">No skills have been loaded yet.</string>

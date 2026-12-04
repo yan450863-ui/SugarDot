@@ -66,14 +66,19 @@ internal fun ApprovalChip(
     }) {
         PermissionPreset.entries.forEach { candidate ->
             MenuItem(stringResource(PresetUi.label(candidate)), {
-                if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) confirmFull = true
-                else onPreset(candidate)
-            }, PresetUi.icon(candidate), stringResource(PresetUi.desc(candidate)), selected = candidate == preset)
+                if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
+                    confirmFull = true
+                } else if (candidate != preset) onPreset(candidate)
+            }, PresetUi.icon(candidate), stringResource(PresetUi.desc(candidate)),
+                selected = candidate == preset)
         }
     }
     if (confirmFull) RiskConfirmDialog(
         stringResource(R.string.full_confirm_title), stringResource(R.string.full_confirm_body), stringResource(R.string.full_confirm_check),
         stringResource(R.string.full_confirm_ok), stringResource(R.string.cancel),
-        onConfirm = { confirmFull = false; onPreset(PermissionPreset.Full) }, onDismiss = { confirmFull = false },
+        onConfirm = {
+            confirmFull = false
+            onPreset(PermissionPreset.Full)
+        }, onDismiss = { confirmFull = false },
     )
 }

@@ -22,7 +22,7 @@ object SearchEngineInputs {
     }
 
     fun gatewayTarget(settings: SearchSettings, providers: List<ProviderConfig>): ProviderConfig? {
-        val id = settings.gatewayProviderId ?: return null
+        val id = settings.gatewayProviderId?.takeUnless { settings.builtinGateway } ?: return null
         return providers.firstOrNull { it.enabled && it.id == id }
     }
 
@@ -33,7 +33,7 @@ object SearchEngineInputs {
         readSecret: (String) -> String?,
     ): Map<String, String> {
         if (!settings.enabled) return emptyMap()
-        val linkedGateway = settings.mode == SearchMode.Gateway && settings.gatewayProviderId != null
+        val linkedGateway = settings.mode == SearchMode.Gateway && !settings.builtinGateway && settings.gatewayProviderId != null
         val gateway = if (linkedGateway) gatewayTarget(settings, providers) else null
         val target = if (linkedGateway) gateway?.let { settings.copy(gatewayProviderId = null, magpieBaseUrl = it.baseUrl) } else settings
         // An unavailable or invalid search provider must not stop the chat engine from starting.
@@ -41,7 +41,9 @@ object SearchEngineInputs {
         val wire = buildJsonObject {
             put("mode", settings.mode.id)
             put("maxResults", settings.maxResults)
-            put("engineFallback", true)
+            put("engineFallback", !settings.builtinGateway)
+            if (settings.builtinGateway || settings.prefersBuiltin) put("builtinSelected", true)
+            if (settings.mode == SearchMode.Auto && settings.autoPreferConfigured) put("preferConfigured", true)
             config?.let { put("service", it) }
         }
         val output = linkedMapOf(CONFIG_ENV to wire.toString())

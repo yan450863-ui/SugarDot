@@ -1,4 +1,5 @@
 <resources>
+    <string name="reply_process_label">Work details</string>
     <string name="reply_process_running">Generating</string>
     <string name="reply_process_time">%1$s · %2$s elapsed</string>
     <string name="reply_process_expanded">Process expanded</string>

@@ -85,9 +85,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope: CoroutineScope, onClose: () -> Unit,
-                           modifier: Modifier, expanded: Boolean, request: ReplyWebLink? = null,
-                           containerColor: Color = Dsh.colors.bgBase, toggleSize: (() -> Unit)?) {
+internal fun BrowserScreen(
+    controller: BrowserController,
+    ownerId: String,
+    scope: CoroutineScope,
+    modifier: Modifier,
+    request: ReplyWebLink? = null,
+    containerColor: Color = Dsh.colors.bgBase,
+    onClose: (() -> Unit)? = null,
+) {
     val linkViewer = request != null
     val layout by remember(controller, ownerId) { controller.tabLayout(ownerId) }.collectAsStateWithLifecycle()
     val sessionId = if (linkViewer) ownerId else layout.active
@@ -216,8 +222,10 @@ internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope
     }
 
     Column(modifier.background(containerColor)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(R.drawable.dsw_close_outline, onClose, contentDescription = stringResource(R.string.browser_close), iconSize = 18.dp, size = 44.dp)
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = if (onClose == null) 10.dp else 4.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            if (onClose != null) IconBtn(R.drawable.dsw_close_outline, onClose,
+                contentDescription = stringResource(R.string.browser_close), iconSize = 18.dp, size = 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(page.title.ifBlank { stringResource(if (linkViewer) R.string.sugar_link_preview else R.string.browser_title) },
                     style = DshType.s14m, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -235,9 +243,6 @@ internal fun BrowserScreen(controller: BrowserController, ownerId: String, scope
                     style = DshType.xxs12, color = if (!page.loading && frameTimedOut && page.error == null) colors.warnLabel else colors.labelSecondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (toggleSize != null) IconBtn(if (expanded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_fullscreen_outline,
-                toggleSize, iconSize = 18.dp, size = 44.dp,
-                contentDescription = stringResource(if (expanded) R.string.browser_shrink else R.string.browser_expand))
             if (!linkViewer && mainTab) DButton(
                 stringResource(if (page.manualControl) R.string.browser_resume_agent else R.string.browser_take_over),
                 {

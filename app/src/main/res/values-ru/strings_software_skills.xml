@@ -1,7 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="software_skill_book_title">Справочник навыков DSH</string>
-    <string name="software_skill_book_count">Встроенные навыки: %1$d. Загружаются при необходимости.</string>
+    <string name="software_skill_book_title">Справочник навыков SugarDot</string>
+    <string name="software_skill_book_count">Руководства и навыки: %1$d</string>
+    <string name="software_skill_feature_guides">Как пользоваться функциями</string>
+    <string name="software_skill_optional_guides">Навыки по запросу</string>
+    <string name="software_skill_browser_guide_title">Чтение в Jian Browser</string>
+    <string name="software_skill_browser_guide_body">Попросите прочитать открытую HTTPS-страницу в Jian Browser и приложите ссылку. Совместимый браузер откроет отдельную фоновую вкладку. Для чтения существующей вкладки или нажатия на странице потребуется подтверждение.</string>
+    <string name="software_skill_download_guide_title">Jian Downloader и фоновые задачи</string>
+    <string name="software_skill_download_guide_body">Попросите сохранить общедоступное вложение и подтвердите загрузку. Смахните влево, чтобы в фоновых задачах увидеть ход загрузки, открыть файл или повторить попытку.</string>
+    <string name="software_skill_search_guide_title">Поиск через Magpie</string>
+    <string name="software_skill_search_guide_body">Установите поисковый плагин и включите источник в настройках плагинов Magpie. Выберите поиск через Magpie в настройках веб-поиска и напишите запрос в чате.</string>
     <string name="software_skill_switch">Включить: %1$s</string>
     <string name="software_skill_recent_title">Недавняя загрузка навыков</string>
     <string name="software_skill_recent_empty">Навыки пока не загружались.</string>

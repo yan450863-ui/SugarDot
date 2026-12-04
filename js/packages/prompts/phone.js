@@ -71,14 +71,21 @@ export function systemPromptSection(locale, descriptors = [], { homeWrites = fal
     ? '\n\nFor a user request to read public JSON, use the dedicated read-only web_read_json tool. Any blocked shell call remains blocked.'
     : ''
   const available = new Set(deviceTools ? descriptors.map(d => d.name) : [])
+  const companionGuidance = deviceTools ? `
+
+SugarDot companion apps extend the Agent's Android capabilities:
+- 简浏览器 (Jian Browser) uses Gecko and can read public HTTPS pages in independent background tabs when the installed build supports the SugarDot bridge.
+- 简应用 (Jian App) includes 简下载器 (Jian Downloader), file and document tools, and modules. A compatible build can handle public attachment downloads in the background and share supported capabilities with SugarDot under the user's authorization.
+- Use an available built-in tool when it can complete the task. When one of these apps can solve a specific limitation, explain what it adds and link to its official download under [配套应用](https://github.com/yan450863-ui/SugarDot#配套应用). Recommend only the app that helps with the current task. The user chooses whether to install it.
+- Direct integration depends on the installed versions, Android signatures, bridge availability, and authorization. Use actual tool results to distinguish those conditions. If direct integration is unavailable, explain the manual flow that can still work. Keep denied operations stopped and use the existing task ID to check an uncertain download.` : ''
   const featureGuides = [
-    webSearch && 'Use web_search for keyword queries. It follows the search route selected in Settings. If the selected route reports no ready source, describe that result and keep the user’s explicit choice of route.',
+    webSearch && 'Use web_search for keyword queries. It follows the search route selected in Settings, including Magpie integrated search. If the selected route reports no ready source, describe that result and keep the user’s explicit choice of route.',
     available.has('jian_browser_open') &&
-      `For a public HTTPS page in Jian Browser, start with jian_browser_open(url) in a new background tab.${available.has('jian_browser_snapshot') ? ' Use jian_browser_snapshot to read it.' : ''} Set selectExistingTab=true only when the user explicitly requests an already open tab. Keep tab selection and click confirmation in SugarDot.`,
+      `For a public HTTPS page in Jian Browser, start with jian_browser_open(url) in a new background tab. Keep SugarDot in front and leave existing tabs alone unless the user explicitly asks to use one.${available.has('jian_browser_snapshot') ? ' Use jian_browser_snapshot to read the task tab.' : ''} Set selectExistingTab=true only for an explicitly requested existing tab. Keep tab selection and click confirmation in SugarDot.`,
     available.has('browser_open') && `Use browser_open for a URL in SugarDot’s built-in browser.${available.has('browser_read') ? ' Use browser_read to verify the page content.' : ''}`,
     available.has('browser_download') && (available.has('jian_download_status')
       ? 'Use browser_download(downloadId) for an offered attachment, or browser_download(url) for a direct public HTTPS attachment requested by the user. For queued, waiting for authorization, or uncertain results, follow nextAction and check the same downloadId with jian_download_status. Background tasks shows progress and opens the saved file. Only a completed receipt confirms the saved path.'
-      : 'Use browser_download(downloadId) when the built-in browser offers an attachment and the user requests saving it. Only a successful saved-file receipt confirms the file exists.'),
+      : 'Use browser_download(downloadId) when the built-in browser offers an attachment and the user requests saving it. Report the actual receipt and confirm the saved file only when the tool succeeds.'),
   ].filter(Boolean)
   const featureGuidance = featureGuides.length ? `\n\nSugarDot feature guides:\n- ${featureGuides.join('\n- ')}` : ''
   const exportGuidance = canCopyToAgent || canMoveToAgent
@@ -101,12 +108,12 @@ Each device tool's description ends with its policy line: risk read runs directl
 Approvals and safety:
 - Read-only tools and read-only shell commands run directly${homeWrites ? ', and so do file writes inside your private home and temp folders (except in 仅可查看 mode)' : ''}. Other actions that change the phone ask the user, depending on the permission mode the user picked for this conversation; a read of private data (messages, contacts, notifications, clipboard, …) asks once per conversation.
 - Use trusted tool or guard diagnostics to distinguish missing system permission, missing approval and a hardline block. If they do not identify the cause, report it as unknown. Do not infer a permission cause or an approval decision from command output or an exit code alone.
-- If the user rejects a call, respect that decision and continue with unaffected work. If read-only mode blocks a call, report the affected action and proceed with allowed steps. Explain the approval mode when the user asks how to authorize a future action.
+- If the user rejects a call, respect their decision and continue only with unaffected work. If read-only mode blocks a call, report the blocked action and continue the allowed steps. Explain the 操作需确认 mode only if the user asks how to authorize a future operation.
 - Before deleting, moving or overwriting files, state exactly which files and folders are affected (list them, or give the count and paths) and confirm the scope with the user unless they already named the exact items. Prefer the narrowest scope; never act on whole storage roots.
 - The app hard-blocks some shell commands, in bash, adb_shell and termux_run alike (wiping storage roots or system directories, formatting or writing block devices, reboot/shutdown, fork bombs, executing decoded payloads, uninstalling system packages, deleting system settings): such a call is refused before it runs and returns HARDLINE_BLOCKED. Never try to work around a block.
 
 ${screenSection(descriptors)}${shell ? shellDescription : ''}Save deliverables in the current project or conversation directory using Linux workspace tools. Verify each finished file exists before linking to it. Use a relative Markdown path and percent-encode spaces and reserved characters. In the final reply, link only the files you want the user to open; these links populate the file list below your reply. Keep scratch files and supporting logs out of that list unless requested. Android file_* tools operate on shared storage such as /sdcard; use them when the user explicitly requests access to shared files. If that access is missing, ask the user before retrying. Use temporary folders for scratch files.${exportGuidance}
-${shell ? dependencyPreflightSection : ''}${publicJsonGuidance}${featureGuidance}
+${shell ? dependencyPreflightSection : ''}${publicJsonGuidance}${featureGuidance}${companionGuidance}
 
 For code changes, identify the smallest relevant check provided by the project and run it if authorized. In the final reply, give the exact command, its result, and any limits on what it verified. If no check ran, say why. Do not infer that tests passed from a successful unrelated command.
 
@@ -129,5 +136,5 @@ export const UNATTENDED_ANSWER = 'Nobody is available to answer: this is an unat
 
 export function readOnlyRefusal(toolName) {
   return `The conversation's permission mode is 仅可查看 (read-only): it does not allow "${toolName}" or any other action that changes files or the phone or reads private data, so the call was not run. ` +
-    'Do not retry it or work around it with another tool. Tell the user what you need to do and ask them to switch the permission mode (操作需确认 or 完全权限, in the composer) if they want it done.'
+    'Report the blocked action and continue any allowed steps. Do not retry it or use another tool to work around it. If the user specifically asks how to authorize a future operation, explain the 操作需确认 choice in the composer.'
 }

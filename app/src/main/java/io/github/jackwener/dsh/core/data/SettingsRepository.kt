@@ -28,6 +28,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
@@ -227,6 +228,12 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun current(): Settings = settings.first()
+
+    // Permission updates must not wait for the model catalog to connect or load.
+    internal val defaultPermissions: Flow<PermissionPreset> =
+        context.store.data.map { PermissionPreset.of(it[K.preset]) }.distinctUntilChanged()
+
+    internal suspend fun defaultPermission(): PermissionPreset = defaultPermissions.first()
 
     private fun Preferences.toSettings() = Settings(
         provider = this[K.provider] ?: "",

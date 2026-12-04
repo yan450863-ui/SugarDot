@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="file_preview_open_label">糖点预览</string>
+    <string name="file_preview_open_label">SugarDot 预览</string>
     <string name="file_preview_open_browser">用浏览器打开</string>
     <string name="file_preview_choose_browser">选择浏览器</string>
     <string name="file_preview_no_browser">没有可打开此本地文件的浏览器。</string>

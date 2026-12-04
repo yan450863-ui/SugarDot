@@ -279,7 +279,7 @@ open class ConversationController(
     /** The composer took [SessionLive.restoredDraft] (queued messages handed back after a stop or failure). */
     fun consumeRestoredDraft() = store.consumeRestoredDraft(sessionId.value)
 
-    fun stop() = viewModelScope.launch { store.stop(sessionId.value) }
+    fun stop(id: String) = viewModelScope.launch { store.stop(id) }
     /** Ends the link to this conversation's computer (its runs stop); the next message connects again. */
     fun disconnectRemote() = viewModelScope.launch { remote.value?.let { store.stop(sessionId.value); remotes.reset(it.hostId) } }
     /**
@@ -363,7 +363,10 @@ class HomeViewModel @Inject constructor(
     remoteHosts: RemoteHostStore,
     remotes: RemoteEngines,
     internal val browsers: io.github.jackwener.dsh.core.browser.BrowserController,
+    internal val downloads: io.github.jackwener.dsh.core.ecosystem.BackgroundDownloads,
 ) : ConversationController(store, engine, settings, remoteHosts, remotes) {
+    init { downloads.restore() }
+
     /** The workspace the drawer lists and new conversations run in (#51): null = this phone, else a remote host id. */
     val workspace: StateFlow<String?> = remoteHosts.workspace.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val hosts: StateFlow<List<RemoteHost>> = remoteHosts.hosts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

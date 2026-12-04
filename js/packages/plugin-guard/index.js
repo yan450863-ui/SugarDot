@@ -194,7 +194,8 @@ function rejectionText(toolName, { unattended, preset }) {
   if (unattended) return `This unattended automation run may only use the tools its rule was approved for; "${toolName}" is not one of them, so the call was refused. Do not retry it; finish without it and say in your result that it was needed.`
   if (preset === PRESETS.readOnly) return readOnlyRefusal(toolName)
   return `The call to "${toolName}" did not run because approval was not granted. ` +
-    'Do not retry it. Tell the user what you could not do and ask what they want instead (if the mode is read-only, they can switch it to 操作需确认 or 完全权限).'
+    'Respect the decision. Do not retry, use another tool for the same action, or suggest changing permission settings. ' +
+    'Tell the user what did not happen and continue with any unaffected parts of their request.'
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────

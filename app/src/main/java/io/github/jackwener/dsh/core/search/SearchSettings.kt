@@ -3,7 +3,8 @@ package io.github.jackwener.dsh.core.search
 import java.net.URI
 
 enum class SearchSource(val id: String, val secretName: String?) {
-    Auto("auto", null), Off("off", null), Magpie("magpie", "search-magpie"), Tavily("tavily", "search-tavily");
+    Auto("auto", null), Off("off", null), Magpie("magpie", "search-magpie"), Tavily("tavily", "search-tavily"),
+    DeepSeek("deepseek-search", "search-deepseek"), BuiltinMagpie("builtin-magpie", null);
 
     companion object {
         fun of(id: String?): SearchSource = entries.firstOrNull { it.id == id } ?: Auto
@@ -16,7 +17,7 @@ enum class SearchMode(val id: String) {
     companion object {
         fun forSource(source: SearchSource): SearchMode = when (source) {
             SearchSource.Magpie -> Gateway
-            SearchSource.Tavily -> Independent
+            SearchSource.Tavily, SearchSource.DeepSeek -> Independent
             else -> Auto
         }
     }
@@ -31,12 +32,20 @@ data class SearchSettings(
     val mode: SearchMode = SearchMode.forSource(source),
     val gatewayProviderId: String? = null,
     val autoFallback: SearchSource = SearchSource.Off,
+    val independentSource: SearchSource = if (source == SearchSource.DeepSeek) SearchSource.DeepSeek else SearchSource.Tavily,
+    val autoPreferConfigured: Boolean = false,
 ) {
+    val builtinGateway: Boolean
+        get() = mode == SearchMode.Gateway && gatewayProviderId == BUILTIN_GATEWAY_ID
+
+    val prefersBuiltin: Boolean
+        get() = mode == SearchMode.Auto && autoFallback == SearchSource.BuiltinMagpie
+
     val manualSource: SearchSource
         get() = when (mode) {
-            SearchMode.Auto -> autoFallback.takeIf { it == SearchSource.Magpie || it == SearchSource.Tavily } ?: SearchSource.Off
+            SearchMode.Auto -> autoFallback.takeIf { it.secretName != null } ?: SearchSource.Off
             SearchMode.Gateway -> if (gatewayProviderId == null) SearchSource.Magpie else SearchSource.Off
-            SearchMode.Independent -> SearchSource.Tavily
+            SearchMode.Independent -> if (independentSource == SearchSource.DeepSeek) SearchSource.DeepSeek else SearchSource.Tavily
         }
 
     val baseUrl: String
@@ -45,6 +54,7 @@ data class SearchSettings(
     fun addressFor(source: SearchSource): String = when (source) {
         SearchSource.Magpie -> magpieBaseUrl
         SearchSource.Tavily -> tavilyBaseUrl
+        SearchSource.DeepSeek -> "https://api.deepseek.com"
         else -> ""
     }
 
@@ -58,9 +68,12 @@ data class SearchSettings(
     }
 
     companion object {
+        const val BUILTIN_GATEWAY_ID = "@builtin-magpie"
+
         fun fromStored(
             sourceId: String?, enabled: Boolean?, magpieBaseUrl: String, tavilyBaseUrl: String, maxResults: Int,
             modeId: String? = null, gatewayProviderId: String? = null, autoFallbackId: String? = null,
+            independentSourceId: String? = null, autoPreferConfigured: Boolean = false,
         ): SearchSettings {
             val source = SearchSource.of(sourceId)
             return SearchSettings(
@@ -71,8 +84,10 @@ data class SearchSettings(
                 enabled = enabled ?: (source != SearchSource.Off),
                 mode = SearchMode.entries.firstOrNull { it.id == modeId } ?: SearchMode.forSource(source),
                 gatewayProviderId = gatewayProviderId?.takeIf { it.isNotBlank() },
-                autoFallback = SearchSource.of(autoFallbackId).takeIf { it == SearchSource.Magpie || it == SearchSource.Tavily }
-                    ?: SearchSource.Off,
+                autoFallback = SearchSource.of(autoFallbackId).takeIf { it.secretName != null || it == SearchSource.BuiltinMagpie } ?: SearchSource.Off,
+                independentSource = if (SearchSource.of(independentSourceId ?: sourceId) == SearchSource.DeepSeek)
+                    SearchSource.DeepSeek else SearchSource.Tavily,
+                autoPreferConfigured = autoPreferConfigured,
             )
         }
     }

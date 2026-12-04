@@ -4,14 +4,14 @@
     <string name="turn_delivery_attention">命令需处理</string>
     <string name="turn_delivery_unverified">无 Shell 命令记录</string>
     <string name="turn_delivery_incomplete">部分命令结果未确定</string>
-    <string name="turn_delivery_model_reply">糖点回复</string>
+    <string name="turn_delivery_model_reply">助手回复</string>
     <string name="turn_delivery_check_process">查看本轮操作</string>
     <string name="turn_delivery_file_count">%1$d 个文件</string>
     <string name="turn_delivery_change_count">%1$d 处改动</string>
     <string name="turn_delivery_commands">Shell 命令记录</string>
     <string name="turn_delivery_no_commands">本轮无 Shell 命令记录</string>
     <string name="turn_delivery_shell_facts">退出码只反映命令执行结果。</string>
-    <string name="turn_delivery_verify">让糖点验证</string>
+    <string name="turn_delivery_verify">让助手验证</string>
     <string name="turn_delivery_verify_prompt">请核对上一轮实际生成的文件和改动，运行与这些产物直接相关的最小验证。保留原有文件，不修改或覆盖它们。请说明验证结果，以及哪些内容还未验证。</string>
     <string name="turn_delivery_retry">检查失败原因</string>
     <string name="turn_delivery_retry_prompt">请检查上一轮失败的命令及其输出，核对权限、依赖或其他限制。先确认命令是否已改变文件或外部状态，避免重复已经发生的操作。请说明目前能确认的原因和建议的最小下一步。</string>

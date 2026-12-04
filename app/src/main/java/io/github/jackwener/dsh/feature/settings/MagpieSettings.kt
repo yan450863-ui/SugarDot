@@ -428,7 +428,10 @@ internal fun MagpiePage(
                     }, variant = BtnVariant.Danger, enabled = !working)
                 }
                 MagpiePageKind.Providers -> SettingsCard {
-                    vendors.forEach { item ->
+                    // A plugin's provider is signed in to and listed on the
+                    // plugin page: its address is the plugin's, not one to
+                    // probe here.
+                    vendors.filterNot { it.optBoolean("plugin") }.forEach { item ->
                         val id = item.getString("id")
                         val name = item.getString("name")
                         val enabled = !item.optBoolean("off")

@@ -181,6 +181,7 @@ internal fun ChatStream(
     val hasLineage by rememberUpdatedState(!lineage.isEmpty)
     val currentRows by rememberUpdatedState(rows)
     val pauseFollowing by rememberUpdatedState({ follow = false })
+    val mascotOutcome = rememberMascotOutcome(live, conv.turns.lastOrNull())
     val followThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
     val scrollIntent = remember(listState, following, followThreshold) {
         object : NestedScrollConnection {
@@ -314,11 +315,23 @@ internal fun ChatStream(
                             pauseFollowing()
                             expanded[processExpansionKey(turn)] = !row.expanded
                         }) else null
-                        val outline = if (showRunStatusInStream) null else modelRunOutline(turn, live, turn.key == conv.turns.lastOrNull()?.key)
-                        TurnHeader(turn, row.expanded, onToggle, outline, runOutlineReducedMotion)
+                        val latest = turn.key == conv.turns.lastOrNull()?.key
+                        val outline = if (showRunStatusInStream) null else modelRunOutline(turn, live, latest)
+                        val runningLabel = if (latest && live.running && turn.status == TurnStatus.Running) {
+                            when {
+                                live.waitingForNetwork -> R.string.waiting_network
+                                live.startingEngine -> R.string.preparing_turn
+                                else -> when (val phase = RunPhase.of(turn)) {
+                                    is RunPhase.Tool -> ToolPresentation.info(phase.tool.name).activity.live
+                                    else -> modelActivityLabel(live, turn)
+                                }
+                            }
+                        } else R.string.reply_process_running
+                        TurnHeader(turn, row.expanded, onToggle, outline, runOutlineReducedMotion, runningLabel)
                     }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
+                        InlineWorkspaceImages(turn, artifacts, artifactDirectories[turn.key])
                         if (artifacts != null) {
                             val replies = finalReplyBlocks(turn)
                             if (replies.isNotEmpty() || turn.browserAttachments.isNotEmpty()) TurnFileList(
@@ -361,7 +374,11 @@ internal fun ChatStream(
             items(live.steers, key = { "steer/${it.id}" }) { PendingSteer(it, pauseFollowing) }
             item(key = "tail") {
                 Box(Modifier.fillMaxWidth().heightIn(min = 8.dp)) {
-                    if (showRunStatusInStream && live.running) RunningIndicator(live, conv.turns.lastOrNull(), engineState, agentScreenActive)
+                    if (showRunStatusInStream && live.running) {
+                        RunningIndicator(live, conv.turns.lastOrNull(), engineState, agentScreenActive)
+                    } else if (mascotOutcome != null) {
+                        SugarMascotAction(mascotOutcome)
+                    }
                 }
             }
         }
@@ -468,7 +485,7 @@ private fun Modifier.turnCard(top: Boolean, bottom: Boolean): Modifier {
 /** Elapsed time and disclosure of the turn's process. */
 @Composable
 private fun TurnHeader(turn: Turn, open: Boolean, onToggle: (() -> Unit)?,
-                       outline: ModelRunOutline?, reduceOutline: Boolean) {
+                       outline: ModelRunOutline?, reduceOutline: Boolean, runningLabel: Int) {
     val context = LocalContext.current
     val running = turn.status == TurnStatus.Running
     var now by remember(turn.key) { mutableLongStateOf(System.currentTimeMillis()) }
@@ -487,7 +504,7 @@ private fun TurnHeader(turn: Turn, open: Boolean, onToggle: (() -> Unit)?,
         TurnStatus.Failed -> Triple(R.string.sugar_status_failed, SugarCandy.Confirm, c.error)
         TurnStatus.Stopped -> Triple(R.string.turn_stopped, SugarCandy.Think, c.labelSecondary)
         TurnStatus.Steered -> Triple(R.string.turn_steered, SugarCandy.Tool, c.labelSecondary)
-        TurnStatus.Running -> Triple(R.string.reply_process_running, SugarCandy.Tool, c.info)
+        TurnStatus.Running -> Triple(runningLabel, SugarCandy.Tool, c.info)
     }
     val duration = (if (running) now else turn.endTime)?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
     val ended = turn.endTime?.takeIf { !running }?.let { Fmt.stamp(context, it) }
@@ -505,7 +522,7 @@ private fun TurnHeader(turn: Turn, open: Boolean, onToggle: (() -> Unit)?,
             Text(stringResource(label), style = DshType.xs13.copy(fontWeight = FontWeight(600)), color = tone, maxLines = 1)
         } else {
             val capsuleLabel = when (outline) {
-                ModelRunOutline.Generating -> R.string.sugar_generating_reply
+                ModelRunOutline.Generating -> label
                 ModelRunOutline.NeedsAction -> R.string.sugar_generation_needs_action
                 ModelRunOutline.Error -> label
             }
@@ -774,6 +791,16 @@ sealed interface RunPhase {
     }
 }
 
+private fun modelActivityLabel(live: SessionLive, turn: Turn?): Int {
+    val lastBlock = turn?.takeIf { it.status == TurnStatus.Running }?.blocks?.lastOrNull()
+    return when {
+        !live.assistantPreview?.text.isNullOrEmpty() || (lastBlock as? Block.Text)?.streaming == true ->
+            R.string.sugar_generating_reply
+        lastBlock is Block.Reasoning -> R.string.sugar_generating_thinking
+        else -> R.string.run_waiting_model
+    }
+}
+
 /** Current run status. It stays on one line while the conversation scrolls or the keyboard opens. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -786,12 +813,7 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
     val start = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let { it.user?.time ?: it.startTime } ?: live.runStartedAt ?: now
     val reducedMotion = LocalReducedMotion.current
     val generating = docked && lastTurn != null && modelRunOutline(lastTurn, live, true) == ModelRunOutline.Generating
-    val thinkingHint = if (!docked) R.string.run_thinking else if (reducedMotion) R.string.sugar_generating_thinking else
-        when (((now - start).coerceAtLeast(0L) / 5_000L % 3).toInt()) {
-            0 -> R.string.sugar_generating_thinking
-            1 -> R.string.sugar_generating_organizing
-            else -> R.string.sugar_generating_working
-        }
+    val modelActivity = modelActivityLabel(live, lastTurn)
     var working = false
     val status = when {
         live.startingEngine -> stringResource(if (live.hostId == null && engineState == io.github.jackwener.dsh.core.engine.EngineState.Starting)
@@ -801,12 +823,12 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
         live.takeover != null -> stringResource(R.string.takeover_title)
         live.approval != null || live.permission != null -> stringResource(R.string.waiting_approval_inline)
         live.question != null -> stringResource(R.string.waiting_answer_inline)
-        (lastTurn?.blocks?.lastOrNull() as? Block.Text)?.streaming == true ->
-            stringResource(if (docked) R.string.sugar_generating_reply else R.string.run_replying)
+        modelActivity == R.string.sugar_generating_reply ->
+            stringResource(if (docked) modelActivity else R.string.run_replying)
         else -> {
             working = true
             when (val phase = RunPhase.of(lastTurn)) {
-                RunPhase.Thinking -> stringResource(thinkingHint)
+                RunPhase.Thinking -> stringResource(modelActivity)
                 is RunPhase.NextStep -> stringResource(R.string.run_next_step, phase.done)
                 is RunPhase.Tool -> {
                     val activity = stringResource(ToolPresentation.info(phase.tool.name).activity.live)
@@ -823,11 +845,7 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
     // The turn's card above already separates this line from the work (对照稿 v1): no divider.
     Column(Modifier.padding(top = 2.dp, start = 4.dp)) {
         Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            val awaiting = live.takeover == null && live.approval == null && live.permission == null && live.question == null &&
-                !live.waitingForNetwork && !live.waitingForUnlock && (live.startingEngine || working) &&
-                lastTurn?.takeIf { it.status == TurnStatus.Running }?.blocks.orEmpty().none { it is Block.Tool || it is Block.Text }
-            if (generating) GeneratingCandies(reducedMotion)
-            else if (!docked && awaiting) WaitingCandies()
+            runningMascotAction(live, lastTurn, modelActive = generating || working)?.let { SugarMascotAction(it) }
             val label = Modifier.weight(1f, fill = false)
             Text(text, if (reducedMotion) label else label.basicMarquee(iterations = Int.MAX_VALUE),
                 style = DshType.xxs12, color = c.deepDiving, maxLines = 1, softWrap = false,

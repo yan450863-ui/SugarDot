@@ -102,7 +102,7 @@ private fun SurfaceMemoryNotes(onClose: () -> Unit) {
                             variant = BtnVariant.Outline, enabled = !busy && !failed)
                         if (deleting?.id == note.id) {
                             DButton(stringResource(R.string.surface_memory_confirm_delete), {
-                                val op = JSONObject().put("op", "delete").put("entry_id", note.id)
+                                val op = JSONObject().put("op", "delete").put("entry_id", note.id).put("purge", true)
                                 scope.launch { load(op) }
                             }, enabled = !busy && !failed)
                         } else DButton(stringResource(R.string.surface_memory_delete), { deleting = note; editing = null },

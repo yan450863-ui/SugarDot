@@ -96,6 +96,8 @@ internal data class BrowserAttachmentOffer(
 
 internal class BrowserAttachmentApproval(
     val isCurrent: () -> Boolean,
+    val turnKey: String,
+    val backgroundOnly: Boolean,
     val record: suspend (String) -> Unit,
 )
 
@@ -663,29 +665,42 @@ class BrowserController private constructor(
             if (handoff == null) R.string.browser_download_unsupported else R.string.browser_download_handoff), handoff)
     }
 
+    internal fun publicAttachmentOffer(sessionId: String, id: String, rawUrl: String): BrowserAttachmentOffer {
+        val url = publicAttachmentUrl(rawUrl)?.takeIf { it.isHttps }
+            ?: throw BrowserFailure("invalid_attachment_url", "Use a direct public HTTPS file URL without credentials or query parameters.")
+        val binding = workspaces.binding(sessionId)?.takeIf { workspaces.isPrivateWorkspace(it.rootPath) }
+            ?: throw BrowserFailure("download_workspace_unavailable", "Open a local conversation with a private workspace to save this file.")
+        val name = browserDownloadFileName(url.pathSegments.last())
+        return BrowserAttachmentOffer(id, url, binding, name, null, null, SystemClock.elapsedRealtime())
+    }
+
     internal suspend fun agentDownload(
         sessionId: String,
         downloadId: String,
+        enqueue: suspend (BrowserAttachmentOffer, String) -> JSONObject?,
+        directOffer: BrowserAttachmentOffer? = null,
+        prior: suspend () -> JSONObject?,
         approve: suspend (BrowserAttachmentOffer) -> BrowserAttachmentApproval?,
     ): JSONObject = withContext(Dispatchers.Main.immediate) {
         val tab = tab(sessionId)
         val requestedControl = tab.controlEpoch
         val requestedData = dataEpoch
         tab.mutex.withLock {
+            prior()?.let { return@withLock it }
             val previous = receipts.read("download", sessionId, downloadId)
             when (previous?.status) {
                 ReceiptStatus.Completed -> return@withLock JSONObject(checkNotNull(previous.detail))
                 ReceiptStatus.Unknown -> throw BrowserFailure("result_unknown", "Check the private downloads folder before starting another download.")
                 else -> Unit
             }
-            val offer = tab.attachmentOffer?.takeIf {
+            val offer = directOffer ?: tab.attachmentOffer?.takeIf {
                 it.id == downloadId && SystemClock.elapsedRealtime() - it.offeredAt <= ATTACHMENT_OFFER_MS
             }
             if (offer == null || tab.state.value.manualControl || changingData ||
                 requestedControl != tab.controlEpoch || requestedData != dataEpoch) {
                 throw BrowserFailure("download_not_available", "This attachment is no longer offered. No file was saved.")
             }
-            tab.attachmentOffer = null
+            if (directOffer == null) tab.attachmentOffer = null
             val job = requireNotNull(currentCoroutineContext()[Job])
             tab.operation = job
             try {
@@ -707,7 +722,13 @@ class BrowserController private constructor(
                         checkBinding()
                         if (!approval.isCurrent()) throw BrowserFailure("not_authorized", "The attachment approval expired. No file was saved.")
                     }
+                    checkActive()
+                    enqueue(offer, approval.turnKey)?.let { return@withContext it }
+                    if (directOffer != null || approval.backgroundOnly) {
+                        throw BrowserFailure("jian_download_unavailable", "The paired Jian Downloader is unavailable.")
+                    }
                     var bytes = 0L
+                    val source = "built_in"
                     receipts.write("download", sessionId, downloadId, ReceiptStatus.Unknown)
                     val file = publishBrowserDownload(target, offer.name, ::checkActive, write = { staged ->
                         Files.newOutputStream(staged.toPath(), WRITE, NOFOLLOW_LINKS).use { output ->
@@ -718,11 +739,12 @@ class BrowserController private constructor(
                         withContext(NonCancellable) {
                             val path = "$DOWNLOAD_DIRECTORY/${saved.name}"
                             receipts.write("download", sessionId, downloadId, ReceiptStatus.Completed,
-                                JSONObject().put("path", path).put("bytes", bytes).toString())
+                                JSONObject().put("path", path).put("bytes", bytes).put("source", source).toString())
                             approval.record(path)
                         }
                     })
-                    JSONObject().put("path", "$DOWNLOAD_DIRECTORY/${file.name}").put("bytes", bytes)
+                    JSONObject().put("path", "$DOWNLOAD_DIRECTORY/${file.name}").put("bytes", bytes).put("source", source)
+                        .put("sourceNotice", "Jian App's background download capability was unavailable. SugarDot saved the attachment locally.")
                 }
             } catch (_: IOException) {
                 job.ensureActive()

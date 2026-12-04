@@ -3,7 +3,7 @@
     <string name="file_preview_open_browser">Открыть в браузере</string>
     <string name="file_preview_choose_browser">Выберите браузер</string>
     <string name="file_preview_no_browser">Нет браузера для открытия этого локального файла.</string>
-    <string name="file_preview_open_label">Просмотр в Sugar</string>
+    <string name="file_preview_open_label">Просмотр в SugarDot</string>
     <string name="file_preview_source">Код</string>
     <string name="file_preview_render">Вид</string>
     <string name="file_preview_wrap">Перенос</string>

@@ -25,6 +25,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.account.AccountUi
+import io.github.jackwener.dsh.feature.account.rememberPlatformOpener
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DInput
@@ -89,10 +91,11 @@ internal class SearchSettingsViewModel @Inject constructor(
             val ready = try { magpie.searchReady() }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { null }
-            return context.getString(when (ready) {
-                true -> R.string.search_builtin_ready
-                false -> R.string.search_builtin_no_source
-                null -> R.string.search_builtin_unavailable
+            return context.getString(when {
+                ready == true && (saved.builtinGateway || saved.prefersBuiltin && saved.autoPreferConfigured) -> R.string.search_magpie_integrated_ready
+                ready == true -> R.string.search_builtin_ready
+                ready == false -> R.string.search_magpie_integrated_no_source
+                else -> R.string.search_magpie_integrated_unavailable
             })
         }
         return credentials.withProviderSecrets { providers, providerKey, secret ->
@@ -109,8 +112,8 @@ internal class SearchSettingsViewModel @Inject constructor(
                 SearchEngineInputs.KEY_ENV !in config -> context.getString(
                     if (gateway != null) R.string.search_gateway_key_required else R.string.search_key_required)
                 else -> {
-                    val name = gateway?.name ?: context.getString(if (source == SearchSource.Magpie) R.string.search_source_magpie else R.string.search_source_tavily)
-                    context.getString(if (saved.mode == SearchMode.Auto) R.string.search_status_fallback else R.string.search_status_configured, name)
+                    val name = gateway?.name ?: context.getString(sourceLabelId(source))
+                    context.getString(if (saved.mode == SearchMode.Auto && !saved.autoPreferConfigured) R.string.search_status_fallback else R.string.search_status_configured, name)
                 }
             }
         }
@@ -176,7 +179,7 @@ internal class SearchSettingsViewModel @Inject constructor(
             val requestId = UUID.randomUUID().toString()
             try {
                 val testSettings = draft.copy(enabled = true)
-                val gateway = testSettings.gatewayProviderId?.takeIf { testSettings.mode == SearchMode.Gateway }?.let {
+                val gateway = testSettings.gatewayProviderId?.takeIf { testSettings.mode == SearchMode.Gateway && !testSettings.builtinGateway }?.let {
                     credentials.activeProviderCredential(it) ?: error(context.getString(R.string.search_gateway_unavailable))
                 }
                 require(!newKey.contains('\r') && !newKey.contains('\n')) { context.getString(R.string.search_key_invalid) }
@@ -204,6 +207,7 @@ internal class SearchSettingsViewModel @Inject constructor(
                         put("requestId", requestId)
                         if (builtin) {
                             put("builtin", true)
+                            if (testSettings.builtinGateway || testSettings.prefersBuiltin) put("builtinOnly", true)
                             put("maxResults", testSettings.maxResults)
                         } else {
                             put("config", checkNotNull(config))
@@ -274,7 +278,7 @@ internal fun rememberSearchFormDraft(saved: SearchSettings, viewModel: SearchSet
     return form
 }
 
-private fun SearchSettings.usesBuiltinFallback() = mode == SearchMode.Auto && autoFallback == SearchSource.Off
+private fun SearchSettings.usesBuiltinFallback() = builtinGateway || prefersBuiltin || (mode == SearchMode.Auto && autoFallback == SearchSource.Off)
 
 @Composable
 internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSettings, form: SearchFormDraft, viewModel: SearchSettingsViewModel) {
@@ -291,7 +295,7 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
     var countMenu by remember { mutableStateOf(false) }
     val availableGateways = remember(providers) { providers.filter { it.enabled } }
     val chosenGateway = draft.gatewayProviderId?.let { id -> availableGateways.firstOrNull { it.id == id } }
-    val missingGateway = draft.mode == SearchMode.Gateway && draft.gatewayProviderId != null && chosenGateway == null
+    val missingGateway = draft.mode == SearchMode.Gateway && !draft.builtinGateway && draft.gatewayProviderId != null && chosenGateway == null
     val builtin = draft.usesBuiltinFallback()
     val canTest = builtin || hasManualSource || (draft.mode == SearchMode.Gateway && chosenGateway != null)
     val color = Dsh.colors
@@ -311,7 +315,7 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                     Box {
                         DButton(sourceLabel(draft.autoFallback), { picker = true }, variant = BtnVariant.Outline, enabled = !operation.busy)
                         DMenu(picker, { picker = false }) {
-                            listOf(SearchSource.Off, SearchSource.Magpie, SearchSource.Tavily).forEach { fallback ->
+                            listOf(SearchSource.Off, SearchSource.BuiltinMagpie, SearchSource.Magpie, SearchSource.Tavily, SearchSource.DeepSeek).forEach { fallback ->
                                 MenuItem(sourceLabel(fallback), {
                                     form.update(draft.copy(autoFallback = fallback))
                                     picker = false
@@ -319,16 +323,29 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                             }
                         }
                     }
+                    if (hasManualSource || draft.prefersBuiltin) {
+                        Text(stringResource(R.string.search_priority), style = DshType.xs13)
+                        Segmented(listOf(stringResource(R.string.search_priority_native), stringResource(R.string.search_priority_custom)),
+                            if (draft.autoPreferConfigured) 1 else 0, { index ->
+                                if (!operation.busy) form.update(draft.copy(autoPreferConfigured = index == 1))
+                            }, Modifier.fillMaxWidth())
+                    }
                 }
                 SearchMode.Gateway -> {
                     Text(stringResource(R.string.search_gateway_help), style = DshType.xs13, color = color.labelSecondary)
                     Text(stringResource(R.string.search_gateway_provider), style = DshType.xs13)
                     Box {
-                        val label = chosenGateway?.name ?: stringResource(
-                            if (missingGateway) R.string.search_gateway_unavailable else R.string.search_gateway_manual,
-                        )
+                        val label = chosenGateway?.name ?: stringResource(when {
+                            draft.builtinGateway -> R.string.search_source_magpie_integrated
+                            missingGateway -> R.string.search_gateway_unavailable
+                            else -> R.string.search_gateway_manual
+                        })
                         DButton(label, { picker = true }, variant = BtnVariant.Outline, enabled = !operation.busy)
                         DMenu(picker, { picker = false }) {
+                            MenuItem(stringResource(R.string.search_source_magpie_integrated), {
+                                form.update(draft.copy(gatewayProviderId = SearchSettings.BUILTIN_GATEWAY_ID))
+                                picker = false
+                            }, selected = draft.builtinGateway, enabled = !operation.busy)
                             availableGateways.forEach { provider ->
                                 MenuItem(provider.name, {
                                     form.update(draft.copy(gatewayProviderId = provider.id))
@@ -345,21 +362,54 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                 }
                 SearchMode.Independent -> {
                     Text(stringResource(R.string.search_source), style = DshType.xs13)
-                    Text(sourceLabel(source), style = DshType.s14, color = color.labelPrimary)
+                    Box {
+                        DButton(sourceLabel(source), { picker = true }, variant = BtnVariant.Outline, enabled = !operation.busy)
+                        DMenu(picker, { picker = false }) {
+                            listOf(SearchSource.Tavily, SearchSource.DeepSeek).forEach { choice ->
+                                MenuItem(sourceLabel(choice), {
+                                    form.update(draft.copy(independentSource = choice))
+                                    picker = false
+                                }, selected = source == choice, enabled = !operation.busy)
+                            }
+                        }
+                    }
                 }
             }
+            if (draft.builtinGateway || draft.prefersBuiltin) {
+                Text(stringResource(R.string.search_magpie_integrated_help), style = DshType.xs13, color = color.labelSecondary)
+            }
             if (hasManualSource) {
-                Text(stringResource(if (source == SearchSource.Magpie) R.string.search_magpie_help else R.string.search_tavily_help),
-                    style = DshType.xs13, color = color.labelSecondary)
-                Text(stringResource(R.string.search_address), style = DshType.xs13)
-                DInput(address, { value ->
-                    if (!operation.busy) {
-                        form.update(if (source == SearchSource.Magpie) draft.copy(magpieBaseUrl = value)
-                            else draft.copy(tavilyBaseUrl = value))
-                        if (!sameSearchAddress(address, value)) form.key = ""
+                Text(stringResource(when (source) {
+                    SearchSource.Magpie -> R.string.search_magpie_help
+                    SearchSource.DeepSeek -> R.string.search_deepseek_help
+                    else -> R.string.search_tavily_help
+                }), style = DshType.xs13, color = color.labelSecondary)
+                if (source == SearchSource.DeepSeek) {
+                    val open = rememberPlatformOpener()
+                    Box {
+                        var platformMenu by remember { mutableStateOf(false) }
+                        DButton(stringResource(R.string.search_deepseek_platform), { platformMenu = true }, variant = BtnVariant.Ghost)
+                        DMenu(platformMenu, { platformMenu = false }) {
+                            listOf(R.string.search_deepseek_keys to "/api_keys", R.string.search_deepseek_usage to "/usage",
+                                R.string.search_deepseek_top_up to "/top_up").forEach { (label, path) ->
+                                MenuItem(stringResource(label), {
+                                    platformMenu = false
+                                    open(AccountUi.PLATFORM + path)
+                                })
+                            }
+                        }
                     }
-                }, Modifier.fillMaxWidth(), placeholder = if (source == SearchSource.Magpie) "http://192.168.1.2:3425/v1" else "https://api.tavily.com",
-                    keyboardType = KeyboardType.Uri)
+                } else {
+                    Text(stringResource(R.string.search_address), style = DshType.xs13)
+                    DInput(address, { value ->
+                        if (!operation.busy) {
+                            form.update(if (source == SearchSource.Magpie) draft.copy(magpieBaseUrl = value)
+                                else draft.copy(tavilyBaseUrl = value))
+                            if (!sameSearchAddress(address, value)) form.key = ""
+                        }
+                    }, Modifier.fillMaxWidth(), placeholder = if (source == SearchSource.Magpie) "http://192.168.1.2:3425/v1" else "https://api.tavily.com",
+                        keyboardType = KeyboardType.Uri)
+                }
                 Text(stringResource(R.string.search_key), style = DshType.xs13)
                 DInput(form.key, { if (!operation.busy) { form.key = it; form.clearKey = false } }, Modifier.fillMaxWidth(), secret = true,
                     placeholder = stringResource(if (savedKeyMatchesAddress) R.string.search_key_saved else R.string.search_key_enter))
@@ -382,8 +432,9 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                     viewModel.save(draft, form.key, form.clearKey, form::saved)
                 }, enabled = !operation.busy && !missingGateway)
                 if (canTest) DButton(stringResource(when {
+                    draft.builtinGateway || draft.prefersBuiltin -> R.string.search_test_magpie_integrated
                     builtin -> R.string.search_test_builtin
-                    draft.mode == SearchMode.Auto -> R.string.search_test_fallback
+                    draft.mode == SearchMode.Auto && !draft.autoPreferConfigured -> R.string.search_test_fallback
                     else -> R.string.search_test
                 }),
                     { viewModel.test(draft, form.key, form.clearKey) },
@@ -404,9 +455,13 @@ private fun modeLabel(mode: SearchMode): String = stringResource(when (mode) {
 })
 
 @Composable
-private fun sourceLabel(source: SearchSource): String = stringResource(when (source) {
+private fun sourceLabel(source: SearchSource): String = stringResource(sourceLabelId(source))
+
+internal fun sourceLabelId(source: SearchSource): Int = when (source) {
     SearchSource.Auto, SearchSource.Off -> R.string.search_source_none
     SearchSource.Magpie -> R.string.search_source_magpie
     SearchSource.Tavily -> R.string.search_source_tavily
-})
+    SearchSource.DeepSeek -> R.string.search_source_deepseek
+    SearchSource.BuiltinMagpie -> R.string.search_source_magpie_integrated
+}
 

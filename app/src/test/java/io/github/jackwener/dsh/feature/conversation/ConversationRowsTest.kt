@@ -51,6 +51,25 @@ class ConversationRowsTest {
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
     }
 
+    @Test fun stoppedTurnKeepsReceivedTextInTheReplyUnlessTheEngineSettledIt() {
+        fun event(seq: Long, type: String, json: String) = LoggedEvent(
+            seq, type, seq * 1000, RpcJson.parseToJsonElement(json) as JsonObject,
+        )
+        val start = event(1, "turn/start", """{"turn":1}""")
+        val stopped = event(3, "app/stopped", """{"turn":1,"step":0,"partialReply":"first part"}""")
+        val partial = Projector.conversation(listOf(start, stopped), running = false)
+        val partialReply = reply(conversationRows(partial, WorkDetails.Standard, emptyMap())).block
+        assertEquals(TurnStatus.Stopped, partial.turns.single().status)
+        assertEquals("first part", partialReply.text)
+        assertTrue(partialReply.interrupted)
+        assertFalse(partialReply.streaming)
+
+        val settled = event(2, "assistant/message",
+            """{"turn":1,"step":0,"message":{"content":[{"type":"text","text":"first part and the rest"}]}}""")
+        val complete = Projector.conversation(listOf(start, settled, stopped), running = false)
+        assertEquals("first part and the rest", reply(conversationRows(complete, WorkDetails.Standard, emptyMap())).block.text)
+    }
+
     @Test fun expandingAGroupCreatesSeparateLazyItemsAndPreservesKeys() {
         val conv = conversation(false)
         val open = mapOf(processExpansionKey(conv.turns.single()) to true)
@@ -89,11 +108,11 @@ class ConversationRowsTest {
         assertEquals(listOf(true, false), headers.map { it.expanded })
     }
 
-    @Test fun finalTextKeepsItsLazyKeyWhenPromotedToAReply() {
+    @Test fun replyKeepsItsLazyKeyWhenTheTurnCompletes() {
         val inProgress = conversationRows(conversation(true), WorkDetails.Standard, emptyMap())
         val completed = conversationRows(conversation(false), WorkDetails.Standard, emptyMap())
         val draft = inProgress.filterIsInstance<ConversationRow.Text>().single()
-        assertFalse(draft.isReply)
+        assertTrue(draft.isReply)
         assertEquals(draft.key, reply(completed).key)
         val extended = conversation(false).let { conv ->
             conv.copy(turns = conv.turns.map { it.copy(blocks = it.blocks + Block.Text("new-text", "new final reply", false)) })

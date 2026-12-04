@@ -48,7 +48,22 @@ android {
     // Release signing comes from Gradle properties (e.g. ~/.gradle/gradle.properties or -P), never from the repo:
     // dsh.signing.storeFile, dsh.signing.storePassword, dsh.signing.keyAlias, dsh.signing.keyPassword.
     // Without them a release build falls back to the debug key.
-    val signingProp = { k: String -> providers.gradleProperty("dsh.signing.$k").orNull }
+    val ecosystemSigning = providers.gradleProperty("dsh.ecosystemSigning").orNull == "true"
+    val ecosystemSigningFields = mapOf(
+        "storeFile" to "JIAN_ECOSYSTEM_KEYSTORE",
+        "storePassword" to "JIAN_ECOSYSTEM_STORE_PASSWORD",
+        "keyAlias" to "JIAN_ECOSYSTEM_KEY_ALIAS",
+        "keyPassword" to "JIAN_ECOSYSTEM_KEY_PASSWORD",
+    )
+    val signingProp = { key: String ->
+        if (ecosystemSigning) {
+            val variable = ecosystemSigningFields.getValue(key)
+            providers.environmentVariable(variable).orNull?.takeIf { it.isNotBlank() }
+                ?: error("Missing $variable for ecosystem signing")
+        } else {
+            providers.gradleProperty("dsh.signing.$key").orNull
+        }
+    }
     signingConfigs {
         getByName("debug") {
             enableV1Signing = true

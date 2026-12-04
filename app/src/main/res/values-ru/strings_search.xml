@@ -19,7 +19,7 @@
     <string name="search_mode_gateway">Шлюз</string>
     <string name="search_mode_independent">Отдельно</string>
     <string name="search_auto_help">Приоритет у встроенного поиска модели и настроенных источников. Если они недоступны, используется Bing, а затем 360 Search. Поисковые системы используют системный прокси.</string>
-    <string name="search_auto_fallback">Резервный сервис</string>
+    <string name="search_auto_fallback">Выбранный сервис поиска</string>
     <string name="search_gateway_provider">Шлюз Magpie</string>
     <string name="search_gateway_help">Выберите настроенный шлюз Magpie, чтобы использовать его адрес и активный ключ. Маршрут поиска определяет шлюз.</string>
     <string name="search_gateway_manual">Ввести адрес шлюза вручную</string>
@@ -52,4 +52,19 @@
     <string name="search_test_ok">Поиск выполнен. Результатов: %1$d.</string>
     <string name="search_test_timeout">Время поиска истекло. Проверьте соединение и повторите попытку.</string>
     <string name="search_test_failed">Не удалось выполнить поиск. Проверьте настройки сервиса.</string>
+    <string name="search_source_deepseek">Официальный поиск DeepSeek</string>
+    <string name="search_priority">Приоритет поиска</string>
+    <string name="search_priority_native">Сначала поиск модели</string>
+    <string name="search_priority_custom">Сначала выбранный источник</string>
+    <string name="search_deepseek_help">Используйте свой ключ API платформы DeepSeek. Поиск с результатами, в том числе тестовый, оплачивается за запрос.</string>
+    <string name="search_deepseek_platform">Открытая платформа DeepSeek</string>
+    <string name="search_deepseek_keys">Ключи API</string>
+    <string name="search_deepseek_usage">Расходы</string>
+    <string name="search_deepseek_top_up">Пополнить баланс API</string>
+    <string name="search_source_magpie_integrated">Объединённый поиск Magpie</string>
+    <string name="search_magpie_integrated_help">Используются настроенные в сервисах моделей поставщики с поиском. Magpie выбирает поставщика и резервные источники. Дополнительный ключ не нужен.</string>
+    <string name="search_magpie_integrated_ready">Объединённый поиск Magpie готов.</string>
+    <string name="search_magpie_integrated_no_source">У Magpie нет доступных источников поиска. Проверьте поставщиков в сервисах моделей.</string>
+    <string name="search_magpie_integrated_unavailable">Встроенный поиск Magpie недоступен.</string>
+    <string name="search_test_magpie_integrated">Проверить поиск Magpie</string>
 </resources>

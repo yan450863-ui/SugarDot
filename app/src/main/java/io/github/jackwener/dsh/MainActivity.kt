@@ -52,6 +52,7 @@ import io.github.jackwener.dsh.core.data.ThemeMode
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshTheme
 import io.github.jackwener.dsh.core.engine.EngineManager
+import io.github.jackwener.dsh.core.ecosystem.EcosystemActivityResults
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.feature.runtime.LinuxSetupHost
 import io.github.jackwener.dsh.feature.runtime.LinuxSetupViewModel
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var sessions: io.github.jackwener.dsh.core.session.SessionStore
     @Inject lateinit var workspaces: WorkspaceRepository
     @Inject lateinit var engine: EngineManager
+    @Inject lateinit var ecosystemActivityResults: EcosystemActivityResults
     @Inject lateinit var beta: io.github.jackwener.dsh.core.extensions.BetaAccess
     private var pendingSession by mutableStateOf<String?>(null)
     /** EXTRA_NEW_SESSION (the 新会话 app shortcut): home on a new conversation. */
@@ -120,6 +122,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        ecosystemActivityResults.register(this)
         enableEdgeToEdge()
         val linuxSetup = ViewModelProvider(this)[LinuxSetupViewModel::class.java]
         lifecycleScope.launch {

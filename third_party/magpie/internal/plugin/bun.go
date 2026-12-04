@@ -420,3 +420,14 @@ var bunCommand = func(ctx context.Context, bun, dir string, args ...string) *exe
 	cmd.Env = append(cmd.Env, registryEnv(cmd.Env)...)
 	return cmd
 }
+
+// copyfileBackend makes bun add copy packages out of its cache instead of
+// hardlinking them. The Android host runs in PRoot with --link2symlink,
+// which rewrites Bun's cache hardlinks as symlinks; one of them names the
+// host's /data/user/0 path, which the guest can't reach, so a second add
+// (after a remove, or a reinstall) fails copying from the cache. Copying
+// costs little for a plugin package and works on both sides.
+var copyfileBackend bool
+
+// UseCopyfileBackend turns copyfileBackend on for this process.
+func UseCopyfileBackend() { copyfileBackend = true }

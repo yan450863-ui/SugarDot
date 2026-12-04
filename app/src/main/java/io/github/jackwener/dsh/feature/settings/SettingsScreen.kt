@@ -96,6 +96,7 @@ import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.nav.AppNotesRoute
 import io.github.jackwener.dsh.nav.AutomationRoute
+import io.github.jackwener.dsh.nav.MagpiePluginsRoute
 import io.github.jackwener.dsh.nav.NotifAppsRoute
 import io.github.jackwener.dsh.nav.ProviderRoute
 import io.github.jackwener.dsh.nav.Route
@@ -244,6 +245,9 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
             SettingsIndexLink(SettingsSection.Agent, onOpen)
             SettingsIndexRow(stringResource(R.string.automation), R.drawable.dsw_clock_outline, onClick = { open(AutomationRoute) })
             SettingsIndexLink(SettingsSection.Extensions, onOpen, settings.extUpdateBadge)
+            if (BuildConfig.HAS_MAGPIE) {
+                SettingsIndexRow(stringResource(R.string.magpie_plugins), R.drawable.dsw_apps_add_outline) { open(MagpiePluginsRoute) }
+            }
             SettingsIndexLink(SettingsSection.Usage, onOpen)
             SettingsIndexLink(SettingsSection.Phone, onOpen)
         }

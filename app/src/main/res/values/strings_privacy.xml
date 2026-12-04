@@ -13,7 +13,7 @@
     <string name="privacy_reload">重新读取</string>
     <string name="privacy_permission_on">脱敏已开</string>
     <string name="privacy_permission_off">脱敏已关</string>
-    <string name="privacy_permission_help">发送模型或搜索文本请求前，糖点会在本机替换识别到的密钥、令牌和密码。邮箱、手机号等需另开「个人信息」；图片里的文字不处理。可在「设置 → 隐私保护」调整。</string>
+    <string name="privacy_permission_help">发送模型或搜索文本请求前，SugarDot会在本机替换识别到的密钥、令牌和密码。邮箱、手机号等需另开「个人信息」；图片里的文字不处理。可在「设置 → 隐私保护」调整。</string>
     <string name="privacy_rules_title">脱敏规则</string>
     <string name="privacy_credentials">密钥与密码</string>
     <string name="privacy_credentials_desc">发送前脱敏开启时，检查可识别的密钥、令牌和密码。</string>

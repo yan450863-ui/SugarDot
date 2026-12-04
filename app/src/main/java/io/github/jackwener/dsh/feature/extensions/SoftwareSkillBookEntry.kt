@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.feature.extensions
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -55,13 +56,19 @@ private val skillCopies = listOf(
     SkillCopy("user-handoff", R.string.software_skill_handoff_title, R.string.software_skill_handoff_trigger, R.string.software_skill_handoff_body),
 )
 
+private val featureGuides = listOf(
+    R.string.software_skill_browser_guide_title to R.string.software_skill_browser_guide_body,
+    R.string.software_skill_download_guide_title to R.string.software_skill_download_guide_body,
+    R.string.software_skill_search_guide_title to R.string.software_skill_search_guide_body,
+)
+
 @Composable
 internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewModel()) {
     var open by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     val title = stringResource(R.string.software_skill_book_title)
     SettingsCard(Modifier.padding(top = 12.dp)) {
-        SettingsRow(title, stringResource(R.string.software_skill_book_count, skillCopies.size),
+        SettingsRow(title, stringResource(R.string.software_skill_book_count, skillCopies.size + featureGuides.size),
             divider = false, onClick = { open = true }, trailing = {
                 DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
             })
@@ -73,7 +80,14 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
     DDialog(close, title, buttons = {
         DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline)
     }) {
+        Column(Modifier.fillMaxWidth()) {
+            SettingsGroupTitle(stringResource(R.string.software_skill_feature_guides))
+            featureGuides.forEachIndexed { index, (heading, body) ->
+                SettingsRow(stringResource(heading), stringResource(body), divider = index > 0)
+            }
+        }
         Column {
+            SettingsGroupTitle(stringResource(R.string.software_skill_optional_guides))
             skillCopies.forEachIndexed { index, skill ->
                 val name = stringResource(skill.title)
                 val trigger = stringResource(skill.trigger)

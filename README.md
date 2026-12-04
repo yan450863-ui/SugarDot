@@ -1,10 +1,19 @@
-# 糖点Dot · SugarDot
+# SugarDot
 
-糖点Dot 是一个注重隐私的开源 Android AI 助手。你可以用自己选择的模型查资料、整理文件，把数据变成对话里的互动图表，也可以把常用偏好留在手机里。
+SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料、处理项目文件、运行 Linux 工具，并在对话中展示工作结果。
 
-**当前公开版本：2.1.2** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
+**当前公开版本 2.7.0** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
 
-[安装与更新](#安装与更新) · [从源码构建](docs/BUILD-LINUX.md) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
+[安装与更新](#安装与更新) · [配套应用](#配套应用) · [从源码构建](docs/BUILD-LINUX.md) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
+
+## 配套应用
+
+| 应用 | 能力 | 官方入口 |
+| --- | --- | --- |
+| 简浏览器 | Gecko 网页浏览。启用兼容的联动后，SugarDot 可在独立后台标签读取公开 HTTPS 网页，现有标签和网页点击按授权处理。 | [正式下载与版本记录](https://github.com/yan450863-ui/jian-app/releases?q=browser-v) · [更新索引](https://github.com/yan450863-ui/jian-app/blob/main/updates/browser.json) |
+| 简应用 | 简下载器、文件与文档工具、可选模块。启用兼容的联动后，可在后台接收公开附件，SugarDot 右栏显示进度和结果。 | [正式下载与版本记录](https://github.com/yan450863-ui/jian-app/releases?q=app-v) · [更新索引](https://github.com/yan450863-ui/jian-app/blob/main/updates/app.json) |
+
+两个配套应用都可以独立安装使用。公开版 SugarDot 沿用原发行签名，可覆盖安装。自动联动需要三端兼容的接口、同一 Android 签名及适用的用户授权。目前同签名配套包用于联调。使用各自公开版时，可以分别在简浏览器读网页、在简应用下载或查看文件，再把相关链接和附件交给 SugarDot。
 
 ## 隐私、脱敏、可视化与记忆
 

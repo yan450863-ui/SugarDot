@@ -66,6 +66,9 @@ type vendor struct {
 	HasKey        bool                                 `json:"hasKey"`
 	ImageModels   []string                             `json:"imageModels"`
 	Routing       string                               `json:"routing"`
+	// Plugin is set for a provider a plugin signs in to: its models come
+	// from the plugin, so the phone doesn't offer its HTTP fields.
+	Plugin bool `json:"plugin,omitempty"`
 	Keys          []provider.KeyInfo                   `json:"keys"`
 }
 
@@ -91,11 +94,19 @@ func run() error {
 	if err := provider.UsePrivateStore(key); err != nil {
 		return err
 	}
-	plugin.DisableExternal()
-	if err := os.Setenv("MAGPIE_NO_ACCOUNTS", "1"); err != nil {
-		return err
-	}
+	plugin.RestrictExternalTo(mobilePluginSpecs()...)
+	plugin.ServePages(false)
+	// The sidecar runs in PRoot, whose --link2symlink breaks Bun's cache
+	// hardlinks: a later install has to copy the package out instead.
+	plugin.UseCopyfileBackend()
+	defer plugin.EndHosts()
+	// Signing in a plugin's provider is an account, and magpie only starts
+	// one while accounts are read (settings and provider/pluginsignin.go):
+	// the phone has no agent sign-ins to read, and its plugin sign-ins are
+	// its own.
+	_ = os.Unsetenv("MAGPIE_NO_ACCOUNTS")
 	if err := settings.Edit(func(s *settings.Settings) error {
+		s.NoAccountDiscovery = false
 		s.RedactModel = false
 		s.RedactModelAuto = false
 		s.RedactModelOff = true
@@ -148,13 +159,14 @@ func run() error {
 func surface(cfg startup, core, search http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	var edits sync.Mutex
-	manage := func(pattern string, handler http.HandlerFunc) {
+	locked := func(pattern string, lock *sync.Mutex, handler http.HandlerFunc) {
 		mux.Handle(pattern, authenticated(cfg.Management, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			edits.Lock()
-			defer edits.Unlock()
+			lock.Lock()
+			defer lock.Unlock()
 			handler(w, r)
 		})))
 	}
+	manage := func(pattern string, handler http.HandlerFunc) { locked(pattern, &edits, handler) }
 	manage("GET /android/settings", snapshot)
 	manage("POST /android/settings", updatePreferences)
 	manage("POST /android/provider", saveVendor)
@@ -167,6 +179,16 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	manage("POST /android/provider/remove", removeVendor)
 	manage("POST /android/group", changeGroup)
 	manage("GET /android/usage", modelUsage)
+	manage("GET /android/plugins", mobilePluginStateHandler)
+	mux.Handle("GET /android/plugins/market", authenticated(cfg.Management, http.HandlerFunc(mobilePluginMarket)))
+	mux.Handle("GET /android/plugins/readme", authenticated(cfg.Management, http.HandlerFunc(mobilePluginReadme)))
+	var plugins sync.Mutex
+	locked("POST /android/plugins/install", &plugins, installMobilePlugin)
+	locked("POST /android/plugins/remove", &plugins, removeMobilePlugin)
+	manage("POST /android/plugins/search-source", saveMobileSearchSource)
+	manage("POST /android/plugins/signin", startMobileSignIn)
+	manage("GET /android/plugins/signin", mobileSignInStatus)
+	manage("POST /android/plugins/signin/cancel", cancelMobileSignIn)
 	models := authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The wire request arrived on an authenticated local socket. Go gives
 		// Unix peers a path rather than the TCP address the upstream guard uses.

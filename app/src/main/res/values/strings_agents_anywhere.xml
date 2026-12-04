@@ -13,10 +13,10 @@
     <string name="aa_denied">本次授权已取消。</string>
     <string name="aa_attempt_expired">本次授权请求已过期，请重新打开浏览器授权。</string>
     <string name="aa_grant_failed">授权交换失败，请重新授权。</string>
-    <string name="aa_mcp_failed">已完成网页授权，但糖点未能验证 MCP 工具。请检查本机引擎和 v3 服务后重试。</string>
+    <string name="aa_mcp_failed">已完成网页授权，但SugarDot未能验证 MCP 工具。请检查本机引擎和 v3 服务后重试。</string>
     <string name="aa_no_browser">找不到可用的浏览器。</string>
     <string name="aa_reauthorize">重新授权</string>
     <string name="aa_access_until">授权有效至 %1$s</string>
     <string name="aa_access_expired">授权已过期，请重新授权</string>
-    <string name="aa_remove_detail">删除糖点上的连接和令牌。服务端授权可在 Agents Anywhere 的 MCP 授权管理中撤销。</string>
+    <string name="aa_remove_detail">删除SugarDot上的连接和令牌。服务端授权可在 Agents Anywhere 的 MCP 授权管理中撤销。</string>
 </resources>

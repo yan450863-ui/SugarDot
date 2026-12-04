@@ -111,6 +111,23 @@ class MagpieGateway @Inject constructor(
     internal suspend fun searchReady(): Boolean =
         request("/android/search", timeout = 1_500, model = true).getBoolean("ready")
 
+    internal suspend fun plugins(): JSONObject = request("/plugins")
+    internal suspend fun pluginMarket(): JSONObject = request("/plugins/market", timeout = 15_000)
+    internal suspend fun pluginReadme(name: String, language: String): JSONObject = request(
+        "/plugins/readme?name=${android.net.Uri.encode(name)}&lang=${android.net.Uri.encode(language)}", timeout = 15_000,
+    )
+    internal suspend fun installPlugin(packageName: String): JSONObject =
+        request("/plugins/install", JSONObject().put("package", packageName), 245_000)
+    internal suspend fun removePlugin(packageName: String): JSONObject =
+        request("/plugins/remove", JSONObject().put("package", packageName), 35_000)
+    internal suspend fun savePluginSearchSource(body: JSONObject): JSONObject = request("/plugins/search-source", body)
+    internal suspend fun startPluginSignIn(provider: String, method: Int, key: String): JSONObject =
+        request("/plugins/signin", JSONObject().put("provider", provider).put("method", method).put("key", key), 70_000)
+    internal suspend fun pluginSignInStatus(id: String): JSONObject =
+        request("/plugins/signin?id=${android.net.Uri.encode(id)}")
+    internal suspend fun cancelPluginSignIn(id: String): JSONObject =
+        request("/plugins/signin/cancel", JSONObject().put("id", id))
+
     internal suspend fun imageRouting(previous: ImageRoutingSettings): ImageRoutingSettings {
         val snapshot = settings()
         val selection = snapshot.optString("imageGen")

@@ -6,10 +6,18 @@ import androidx.compose.animation.core.AnimationVector4D
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -23,15 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
+import kotlin.math.PI
+import kotlin.math.sin
 
 @Composable
 internal fun SugarMascotMotion(size: Dp) {
@@ -72,6 +84,61 @@ internal fun SugarMascotMotion(size: Dp) {
     }
 }
 
+internal enum class MascotAction { Loading, Thinking, Replying, NeedsAction, Completed, Failed }
+
+@Composable
+internal fun SugarMascotAction(action: MascotAction) {
+    val reduced = LocalReducedMotion.current
+    val (palette, motion) = when (action) {
+        MascotAction.Loading -> {
+            MascotLoadingWave(reduced)
+            return
+        }
+        MascotAction.Thinking -> SugarMascotPalette.OceanBlue to ThinkingMotion
+        MascotAction.Replying -> SugarMascotPalette.LimeCyan to ReplyMotion
+        MascotAction.NeedsAction -> SugarMascotPalette.HoneyAmber to ConfirmMotion
+        MascotAction.Completed -> SugarMascotPalette.MintJade to SuccessMotion
+        MascotAction.Failed -> SugarMascotPalette.CoralPeach to FailureMotion
+    }
+    val rest = if (action == MascotAction.NeedsAction) ConfirmationPose else MascotPose()
+    val pose = remember { Animatable(MascotPose(), MascotPoseConverter) }
+    LaunchedEffect(action, reduced) {
+        if (reduced) return@LaunchedEffect
+        val thinking = action == MascotAction.Thinking
+        do {
+            pose.snapTo(MascotPose())
+            pose.animateTo(if (thinking) MascotPose(yaw = 360f) else rest, motion)
+        } while (thinking || action == MascotAction.Replying)
+    }
+    val current = if (reduced) rest else pose.value
+    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        SugarMascotVolume(palette, current.yaw, current.pitch, Modifier.size(26.dp).graphicsLayer {
+            translationX = current.x.dp.toPx()
+            translationY = current.y.dp.toPx()
+        })
+    }
+}
+
+@Composable
+private fun MascotLoadingWave(reduced: Boolean) {
+    val phase = if (reduced) null else rememberInfiniteTransition(label = "mascot loading").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(1450, easing = LinearEasing)), label = "wave",
+    )
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Row(Modifier.height(28.dp), horizontalArrangement = Arrangement.spacedBy(1.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        repeat(5) { index ->
+            val order = if (rtl) 4 - index else index
+            SugarMascotVolume(SugarMascotPalette.OceanBlue, yaw = 0f, pitch = RestingPitch,
+                modifier = Modifier.size(14.dp).graphicsLayer {
+                    val progress = phase?.let { (it.value - order * .13f) / .40f } ?: 0f
+                    translationY = if (progress in 0f..1f) -5.dp.toPx() * sin(progress * PI).toFloat() else 0f
+                },
+            )
+        }
+    }
+}
+
 private const val MascotPaletteKey = "palette"
 private const val RestingPitch = 8f
 
@@ -97,6 +164,44 @@ private val MascotSequence = keyframes<MascotPose> {
     MascotPose(yaw = 340f, pitch = 11f, x = -8f) at 1670 using FastOutSlowInEasing
     MascotPose(yaw = 378f, pitch = 6f, x = 8f) at 1850 using FastOutSlowInEasing
     MascotPose(yaw = 360f) at 2060
+}
+
+private val ThinkingMotion = keyframes<MascotPose> {
+    durationMillis = 2050
+    MascotPose() at 0 using FastOutSlowInEasing
+    MascotPose(yaw = 360f) at 1330
+    MascotPose(yaw = 360f) at 2050
+}
+
+private val ReplyMotion = keyframes<MascotPose> {
+    durationMillis = 1360
+    MascotPose() at 0 using LinearOutSlowInEasing
+    MascotPose(pitch = -4f, y = -5f) at 430 using FastOutSlowInEasing
+    MascotPose() at 940
+    MascotPose() at 1360
+}
+
+private val ConfirmationPose = MascotPose(pitch = 30f, y = 1f)
+private val ConfirmMotion = keyframes<MascotPose> {
+    durationMillis = 410
+    MascotPose() at 0 using FastOutSlowInEasing
+    ConfirmationPose at 410
+}
+
+private val SuccessMotion = keyframes<MascotPose> {
+    durationMillis = 650
+    MascotPose(pitch = 3f, y = -6f) at 0 using FastOutLinearInEasing
+    MascotPose(pitch = 17f, y = 4f) at 250 using LinearOutSlowInEasing
+    MascotPose(pitch = 4f, y = -2.5f) at 415 using FastOutSlowInEasing
+    MascotPose() at 650
+}
+
+private val FailureMotion = keyframes<MascotPose> {
+    durationMillis = 650
+    MascotPose() at 0 using LinearOutSlowInEasing
+    MascotPose(pitch = -29f, x = 3f, y = -2f) at 130
+    MascotPose(pitch = -29f, x = 3f, y = -2f) at 260 using FastOutSlowInEasing
+    MascotPose() at 650
 }
 
 private val SugarMascotPalette.labelRes: Int

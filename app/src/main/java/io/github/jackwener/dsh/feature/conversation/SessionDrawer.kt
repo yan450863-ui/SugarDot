@@ -163,7 +163,7 @@ fun SessionDrawer(
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SugarMascotVolume(SugarMascotPalette.OceanBlue, yaw = 0f, pitch = -8f, modifier = Modifier.size(28.dp))
-                Text(stringResource(R.string.sugar_brand).replace("糖点", "糖\u2060点"), style = DshType.l20, color = c.labelPrimary,
+                Text(stringResource(R.string.sugar_brand), style = DshType.l20, color = c.labelPrimary,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             IconBtn(R.drawable.dsw_settings_outline, { onSettings(null) }, size = 44.dp, iconSize = 20.dp,

@@ -13,11 +13,15 @@ param(
     [string]$MemoryNativeOut,
     [switch]$SkipEngine,
     [switch]$SkipRuntime,
+    [switch]$EcosystemSigning,
+    [string]$EcosystemVersion = '3.0.0-ecosystem',
     [switch]$Publish,
     [switch]$IncludeDependencies
 )
 
 $ErrorActionPreference = 'Stop'
+# Windows PowerShell 5.1 doesn't load the zip assembly on its own.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
 $env:PYTHONUTF8 = '1'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $toolRoot = [IO.Path]::GetFullPath($Toolchains)
@@ -35,6 +39,13 @@ $wrappers = Join-Path $toolRoot 'wrappers'
 $releasePath = Join-Path $PSScriptRoot 'release.properties'
 $releaseContent = [IO.File]::ReadAllText($releasePath)
 $release = ConvertFrom-StringData $releaseContent
+if ($EcosystemSigning) {
+    if ($BuildType -ne 'Release' -or $Publish) { throw 'Ecosystem signing is for local Release candidates.' }
+    & (Join-Path $PSScriptRoot 'enable-ecosystem-signing.ps1')
+    $release.versionName = $EcosystemVersion
+    $release.versionCode = ([int]$release.versionCode + 1).ToString()
+    $release.releaseName = $EcosystemVersion
+}
 foreach ($field in @('applicationId', 'versionName', 'versionCode', 'releaseName', 'dependencyVersion')) {
     if (!$release[$field]) { throw "Missing $field in tools/release.properties." }
 }
@@ -82,7 +93,16 @@ function Build-Magpie {
     $magpieHash = (Get-FileHash -LiteralPath $magpieCore -Algorithm SHA256).Hash
     $elf = [byte[]]::new(20)
     $stream = [IO.File]::OpenRead($magpieCore)
-    try { $stream.ReadExactly($elf) } finally { $stream.Dispose() }
+    try {
+        # Windows PowerShell 5.1 has no FileStream.ReadExactly; read the
+        # header in a loop so the check runs on both editions.
+        $read = 0
+        while ($read -lt $elf.Length) {
+            $count = $stream.Read($elf, $read, $elf.Length - $read)
+            if ($count -le 0) { throw 'Embedded Magpie binary is truncated.' }
+            $read += $count
+        }
+    } finally { $stream.Dispose() }
     $machine = if ($Architecture -eq 'arm64') { 183 } else { 62 }
     if ($elf[0] -ne 127 -or $elf[1] -ne 69 -or $elf[2] -ne 76 -or $elf[3] -ne 70 -or
         $elf[4] -ne 2 -or $elf[5] -ne 1 -or $elf[18] -ne $machine -or $elf[19] -ne 0) {
@@ -186,6 +206,7 @@ try {
         "-Pdsh.abi=$abi", "-Pdsh.bash=$bash", "-Pdsh.engineOut=$engineOut", "-Pdsh.nativeOut=$nativeOut", '--console=plain', '--max-workers=4'
     )
     $gradleArgs += "-Pdsh.magpieAssets=$MagpieAssets"
+    if ($EcosystemSigning) { $gradleArgs += '-Pdsh.ecosystemSigning=true', '--no-configuration-cache' }
     if ($BetaRelayUrl) { $gradleArgs += "-Pdsh.betaRelayUrl=$BetaRelayUrl" }
     if ($BetaModel) { $gradleArgs += "-Pdsh.betaModel=$BetaModel" }
     if ($BetaModelName) { $gradleArgs += "-Pdsh.betaModelName=$BetaModelName" }
@@ -239,6 +260,7 @@ try {
         dependencies = @{ version = $release.dependencyVersion; file = [IO.Path]::GetFileName($dependency); sha256 = $dependencyHash }
     }
     $temporaryId = [Guid]::NewGuid().ToString('N')
+    if ($EcosystemSigning) { $record.signingProfile = 'jian-ecosystem' }
     if ($magpieHash) { $record.magpie = @{ sha256 = $magpieHash } }
     $stagedApk = Join-Path $delivery ".$([IO.Path]::GetFileName($target)).$temporaryId.tmp"
     $stagedManifest = Join-Path $delivery ".$([IO.Path]::GetFileName($manifestPath)).$temporaryId.tmp"

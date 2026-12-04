@@ -97,7 +97,11 @@ internal object WorkspaceArtifactPaths {
 
     private fun cleanPath(path: String): String = path.split('/').filter { it.isNotEmpty() && it != "." }.joinToString("/")
 
-    fun markdownDestinations(text: String): List<String> = runCatching {
+    fun markdownDestinations(text: String): List<String> = markdownDestinations(text, imagesOnly = false)
+
+    fun markdownImageDestinations(text: String): List<String> = markdownDestinations(text, imagesOnly = true)
+
+    private fun markdownDestinations(text: String, imagesOnly: Boolean): List<String> = runCatching {
         val tree = MarkdownParser(GFMFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable).buildMarkdownTreeFromString(text as CharSequence)
         val nodes = ArrayDeque(listOf(tree))
         buildList {
@@ -105,6 +109,7 @@ internal object WorkspaceArtifactPaths {
                 val node = nodes.removeLast()
                 if (node.type == MarkdownElementTypes.LINK_DESTINATION && node.parent?.type == MarkdownElementTypes.INLINE_LINK) {
                     val destination = text.substring(node.startOffset, node.endOffset).trim().removeSurrounding("<", ">")
+                    if (imagesOnly && node.parent?.parent?.type != MarkdownElementTypes.IMAGE) continue
                     add(EntityConverter.replaceEntities(destination,
                         processEntities = true, processEscapes = true))
                 } else {

@@ -56,7 +56,12 @@ class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context
     private val guidanceText by lazy { io.github.jackwener.dsh.core.readPromptDefaults(context, "software-skills.json") }
     private val prefs = context.getSharedPreferences("software_skill_book", Context.MODE_PRIVATE)
     private val _disabled = MutableStateFlow(prefs.getStringSet("disabled", emptySet()).orEmpty().intersect(skills))
-    private val _recent = MutableStateFlow<List<SoftwareSkillLoad>>(emptyList())
+    private val _recent = MutableStateFlow(prefs.all.mapNotNull { (key, value) ->
+        val id = key.substringAfterLast(':')
+        if (!key.startsWith("reason:") || id !in skills || value !is String) return@mapNotNull null
+        val time = value.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
+        SoftwareSkillLoad(id, value.substringAfter(':', ""), time)
+    }.sortedByDescending(SoftwareSkillLoad::epochMillis).take(12))
     val disabled = _disabled.asStateFlow()
     val recent = _recent.asStateFlow()
 

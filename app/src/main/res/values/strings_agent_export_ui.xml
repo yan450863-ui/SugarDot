@@ -2,7 +2,7 @@
 <resources>
     <string name="agent_export_copy">导出到手机</string>
     <string name="agent_export_folder">手机导出目录</string>
-    <string name="agent_export_folder_hint">选择内部存储中允许授权的文件夹，例如 Documents 下的「糖点文件」。也可以使用 Agent 文件夹。</string>
+    <string name="agent_export_folder_hint">选择内部存储中允许授权的文件夹，例如 Documents 下的 Agent 文件夹。</string>
     <string name="agent_export_current_folder">当前导出目录：%1$s</string>
     <string name="agent_export_picker">选择文件夹</string>
     <string name="agent_export_create">选择位置并创建 Agent</string>

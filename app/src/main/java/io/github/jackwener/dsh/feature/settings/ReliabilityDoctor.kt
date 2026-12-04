@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.diagnostics.Redactor
 import android.content.Context
 import android.os.PowerManager
 import dagger.hilt.EntryPoint
@@ -75,5 +76,5 @@ object ReliabilityDoctor {
     }
 
     /** Full text of the newest exit record (About → crash record). */
-    fun lastExitText(context: Context): String? = EngineDiagnostics.exitRecords(context).firstOrNull()?.file?.readText()?.take(6000)
+    fun lastExitText(context: Context): String? = EngineDiagnostics.exitRecords(context).firstOrNull()?.file?.readText()?.let { Redactor.redact(it).take(6000) }
 }

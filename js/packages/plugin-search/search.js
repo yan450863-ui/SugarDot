@@ -13,7 +13,16 @@ export class SearchError extends Error {
 }
 
 export function normalizeConfig(value) {
-  if (!value || !['magpie', 'tavily'].includes(value.source)) throw new SearchError('请选择 Magpie 或 Tavily 搜索来源。')
+  if (!value || !['magpie', 'tavily', 'deepseek-search'].includes(value.source)) throw new SearchError('请选择有效的搜索来源。')
+  if (value.source === 'deepseek-search') {
+    // The official key never goes to an editable or redirected origin.
+    if (value.baseUrl !== undefined && value.baseUrl !== 'https://api.deepseek.com') {
+      throw new SearchError('DeepSeek 官方搜索仅支持官方地址。')
+    }
+    const maxResults = value.maxResults ?? 6
+    if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 20) throw new SearchError('最大结果数须为 1 到 20。')
+    return { source: value.source, endpoint: 'https://api.deepseek.com/v1/tools/search', maxResults }
+  }
   let base
   try { base = new URL(value.baseUrl || (value.source === 'tavily' ? 'https://api.tavily.com' : '')) } catch {
     throw new SearchError('搜索接口地址无效。')
@@ -44,6 +53,7 @@ async function request(url, init, providerId, trackStatistics = true, options = 
 function checkStatus(response) {
   if (response.ok) return
   if (response.status === 401 || response.status === 403) throw new SearchError('搜索服务拒绝了凭据，请检查 API Key 和访问权限。', 'WEB_PROVIDER_CREDENTIAL_MISSING')
+  if (response.status === 402) throw new SearchError('搜索服务余额不足，请到对应平台查看。', 'WEB_SEARCH_QUOTA')
   if (response.status === 429) throw new SearchError('搜索服务已限流，请稍后重试。', 'WEB_RATE_LIMITED')
   throw new SearchError(`搜索服务返回 HTTP ${response.status}。`)
 }
@@ -186,6 +196,11 @@ export async function search(config, key, query, { signal } = {}) {
   const resolved = normalizeConfig(config)
   if (typeof key !== 'string' || !key.trim()) throw new SearchError('请先配置搜索服务的 API Key。', 'WEB_PROVIDER_CREDENTIAL_MISSING')
   if (typeof query !== 'string' || !query.trim() || query.length > 8000) throw new SearchError('搜索词不能为空且不能超过 8000 个字符。')
+  const term = query.trim()
+  const deepseek = resolved.source === 'deepseek-search'
+  if (deepseek && [...term].length > 128) {
+    throw new SearchError('DeepSeek 官方搜索最多支持 128 个字符，请用更短的关键词重试。', 'WEB_SEARCH_INVALID_QUERY')
+  }
   const timeout = AbortSignal.timeout(TIMEOUT_MS)
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
@@ -194,11 +209,16 @@ export async function search(config, key, query, { signal } = {}) {
     const response = await request(resolved.endpoint, {
       method: 'POST', redirect: 'error', signal: combined,
       headers: { 'content-type': 'application/json', accept: 'application/json', authorization: `Bearer ${key.trim()}` },
-      body: JSON.stringify({ query: query.trim(), max_results: resolved.maxResults, search_depth: 'basic' }),
-    }, 'tavily')
+      body: JSON.stringify(deepseek
+        ? { query: term, count: resolved.maxResults }
+        : { query: term, max_results: resolved.maxResults, search_depth: 'basic' }),
+    }, resolved.source)
     const result = await readResponse(response)
-    if (!Array.isArray(result?.results)) throw new SearchError('Tavily 响应缺少搜索结果。')
-    return normalizeSources(result.results, resolved.maxResults)
+    if (!Array.isArray(result?.results)) throw new SearchError('搜索响应缺少结果列表。')
+    const items = deepseek ? result.results.map(item => ({
+      url: item?.url, title: item?.title, snippet: item?.snippet || item?.summary, publishedAt: item?.date,
+    })) : result.results
+    return normalizeSources(items, resolved.maxResults)
   } catch (error) {
     if (combined.aborted) throw new SearchError(signal?.aborted ? '搜索已取消。' : '搜索超时，请稍后重试。', 'WEB_ABORTED')
     if (error instanceof SearchError) throw error

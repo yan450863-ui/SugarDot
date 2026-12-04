@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sugar_mascot_switch">切换糖点配色</string>
+    <string name="sugar_mascot_switch">切换吉祥物配色</string>
     <string name="sugar_mascot_lime_cyan">青柠蓝</string>
     <string name="sugar_mascot_amethyst">紫晶</string>
     <string name="sugar_mascot_honey_amber">蜜糖琥珀</string>

@@ -15,6 +15,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.annotation.RequiresApi
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.Frame
 import io.github.jackwener.dsh.core.capability.UiElement
@@ -48,6 +49,7 @@ class DshAccessibilityService : AccessibilityService() {
     @Inject lateinit var controlStore: SessionStore
     @Inject lateinit var controlHub: CapabilityHub
     @Inject lateinit var controlSettings: SettingsRepository
+    @Inject lateinit var agentScreen: AgentScreen
     private var controlOverlay: ScreenControlOverlay? = null
     internal val showsControlOverlay: Boolean get() = controlOverlay != null
 
@@ -70,7 +72,7 @@ class DshAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         instance = this
         controlOverlay?.close()
-        controlOverlay = ScreenControlOverlay(this, quickScope, controlStore, controlHub, controlSettings)
+        controlOverlay = ScreenControlOverlay(this, quickScope, controlStore, controlHub, controlSettings, agentScreen.userTakeovers)
         FloatingBallService.onControlOverlayChanged()
         if (Build.VERSION.SDK_INT >= 30) updateQuickSource()
     }

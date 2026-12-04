@@ -98,6 +98,8 @@ class AgentScreen @Inject constructor(
     private val _displays = MutableStateFlow<Map<String, Int>>(emptyMap())
     /** Conversation (root session id) → its agent display, for the live preview. */
     val displays: StateFlow<Map<String, Int>> = _displays.asStateFlow()
+    private val _userTakeovers = MutableStateFlow<Set<String>>(emptySet())
+    internal val userTakeovers = _userTakeovers.asStateFlow()
     /** Set while some app may be muted, so a DSH killed meanwhile gives the sound back on its next start. */
     private val prefs by lazy { context.getSharedPreferences("agent_screen", Context.MODE_PRIVATE) }
 
@@ -267,7 +269,14 @@ class AgentScreen @Inject constructor(
         runCatching { withContext(Dispatchers.IO) { shizuku.service().releaseDisplay(s.displayId) } }.onFailure { Log.w(TAG, "release failed", it) }
     }
 
-    private fun publish() = _displays.update { slots.mapValues { it.value.displayId } }
+    private fun publish() {
+        _displays.update { slots.mapValues { it.value.displayId } }
+        publishUserTakeovers()
+    }
+
+    private fun publishUserTakeovers() = _userTakeovers.update {
+        slots.filterValues { it.userTookOver }.keys
+    }
 
     // ---- sound ---------------------------------------------------------------------------------
 
@@ -318,7 +327,10 @@ class AgentScreen @Inject constructor(
         // Set first, so the pull-back watcher does not take the arriving task for a spill.
         s.handedOver = top
         if (!move(top.taskId, Display.DEFAULT_DISPLAY)) { s.handedOver = null; return null }
-        if (byUser) s.userTookOver = true
+        if (byUser) {
+            s.userTookOver = true
+            publishUserTakeovers()
+        }
         unmute(s, top.packageName)
         return top
     }
@@ -344,6 +356,7 @@ class AgentScreen @Inject constructor(
         val s = slots[key(sessionId)] ?: return
         if (s.userTookOver) s.handedOver = null
         s.userTookOver = false
+        publishUserTakeovers()
     }
 
     /** Main-screen state before an agent-screen action, for [pullBack]. */

@@ -593,8 +593,22 @@ class EngineManager @Inject constructor(
 
     /** The 引擎常驻 switch: on starts the engine now; off lets it stop after the usual idle time. */
     suspend fun setKeepAlive(on: Boolean) {
-        settings.setEngineKeepAlive(on)
-        if (on) { idleJob?.cancel(); keepAlive() } else if (_state.value == EngineState.Ready) scheduleIdleShutdown()
+        mutex.withLock {
+            settings.setEngineKeepAlive(on)
+            if (_state.value == EngineState.Ready && connection != null) {
+                // Refresh Android's restart mode for the existing service, not the engine child.
+                // EngineService still checks the user's system-level auto-start consent.
+                val intent = Intent(context, EngineService::class.java)
+                    .putExtra(EngineKeepAlive.EXTRA_KEEP_ALIVE, on)
+                try {
+                    context.startForegroundService(intent)
+                } catch (e: IllegalStateException) {
+                    Log.w(TAG, "Could not update the running engine service restart mode", e)
+                }
+            }
+            if (on) idleJob?.cancel() else if (_state.value == EngineState.Ready) scheduleIdleShutdown()
+        }
+        if (on) keepAlive()
     }
 
     override fun cancelIdleShutdown() { idleJob?.cancel() }

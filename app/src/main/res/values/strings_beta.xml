@@ -5,10 +5,10 @@
     <string name="beta_remove_confirm">移除后不能再使用内测模型，已有聊天记录会保留。</string>
     <string name="beta_remove_failed">未能移除内测模块，请重试。</string>
     <string name="beta_confirm">确认</string>
-    <string name="beta_notice_title">糖点Dot 内测须知</string>
+    <string name="beta_notice_title">SugarDot 内测须知</string>
     <string name="beta_notice_intro">可在对话的「内测」供应商中选择 %1$s。仅支持文字对话，无需邀请码；可在「设置 → 扩展」移除内测模块。</string>
     <string name="beta_notice_rules_title">禁止事项</string>
-    <string name="beta_notice_rules">请勿发送色情、涉及政治敏感内容或赌博相关的违规内容，也不要要求内测助手修改糖点Dot 软件本体或保护设置。规则命中时，本条消息不发送给模型；累计 5 次将停用本次安装的内测资格，保留聊天记录。</string>
+    <string name="beta_notice_rules">请勿发送色情、涉及政治敏感内容或赌博相关的违规内容，也不要要求内测助手修改SugarDot 软件本体或保护设置。规则命中时，本条消息不发送给模型；累计 5 次将停用本次安装的内测资格，保留聊天记录。</string>
     <string name="beta_notice_privacy">内测请求的文字及必要对话历史会发送至内测服务处理，请勿提交密钥或敏感个人信息。</string>
     <string name="beta_notice_continue">我已了解</string>
     <string name="beta_blocked_title">这条消息已拦截</string>

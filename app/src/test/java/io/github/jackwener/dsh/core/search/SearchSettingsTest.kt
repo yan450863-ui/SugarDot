@@ -97,6 +97,35 @@ class SearchSettingsTest {
         }
     }
 
+    @Test fun deepSeekIsOptInAndHasAnIsolatedKey() {
+        val previous = SearchSettings.fromStored("tavily", true, "", "https://api.tavily.com", 6, "independent")
+        assertEquals(SearchSource.Tavily, previous.manualSource)
+        val selected = SearchSettings.fromStored("auto", true, "", "https://api.tavily.com", 6, "auto",
+            autoFallbackId = "deepseek-search", autoPreferConfigured = true)
+        val inputs = env(selected) { name -> assertEquals("search-deepseek", name); "test-key" }
+        assertEquals("true", wire(inputs)["preferConfigured"]!!.jsonPrimitive.content)
+        assertEquals("https://api.deepseek.com", wire(inputs)["service"]!!.jsonObject["baseUrl"]!!.jsonPrimitive.content)
+        assertFalse(inputs.getValue(SearchEngineInputs.CONFIG_ENV).contains("test-key"))
+        assertTrue(env(selected.copy(enabled = false)) { error("disabled search must not read keys") }.isEmpty())
+        assertEquals(SearchSource.DeepSeek, selected.copy(mode = SearchMode.Independent,
+            independentSource = SearchSource.DeepSeek).manualSource)
+    }
+
+    @Test fun builtinMagpieSelectionDoesNotReadAnExternalKey() {
+        val custom = SearchSettings(mode = SearchMode.Gateway, gatewayProviderId = SearchSettings.BUILTIN_GATEWAY_ID)
+        val selected = env(custom) { error("builtin must not read external secrets") }
+        assertEquals("true", wire(selected)["builtinSelected"]!!.jsonPrimitive.content)
+        assertEquals("false", wire(selected)["engineFallback"]!!.jsonPrimitive.content)
+        assertNull(wire(selected)["service"])
+        assertNull(selected[SearchEngineInputs.KEY_ENV])
+        val auto = SearchSettings.fromStored("auto", true, "", "", 6,
+            autoFallbackId = "builtin-magpie", autoPreferConfigured = true)
+        assertEquals(SearchSource.BuiltinMagpie, auto.autoFallback)
+        val autoWire = wire(env(auto) { error("builtin must not read external secrets") })
+        assertEquals("true", autoWire["preferConfigured"]!!.jsonPrimitive.content)
+        assertEquals("true", autoWire["builtinSelected"]!!.jsonPrimitive.content)
+    }
+
     private fun env(settings: SearchSettings, readSecret: (String) -> String?) =
         SearchEngineInputs.env(settings, emptyList(), { error("unexpected gateway") }, readSecret)
 

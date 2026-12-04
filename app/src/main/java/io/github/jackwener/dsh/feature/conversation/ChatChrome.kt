@@ -1,23 +1,17 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -32,34 +26,8 @@ internal fun HomeMascot(size: Dp) {
     SugarMascotMotion(size)
 }
 
-/** First-response wait (对照稿 v1): the mascot's three corners light up in turn; static under reduced motion. */
 @Composable
-internal fun WaitingCandies() {
-    val reduced = LocalReducedMotion.current
-    val transition = if (reduced) null else rememberInfiniteTransition(label = "first response")
-    val phase = transition?.animateFloat(0f, 3f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "corner")
-    val body = SugarCandy.Tool
-    val corners = remember { listOf(Color(0xFFE4F6FF), Color(0xFF7AF5CF), Color(0xFFB9A0FF)) }
-    Canvas(Modifier.size(18.dp)) {
-        val u = size.width / 24f
-        val shape = Path().apply {
-            moveTo(9f * u, 6.3f * u); lineTo(3.8f * u, 15.1f * u)
-            cubicTo(1.8f * u, 18.6f * u, 2.8f * u, 20.3f * u, 6.8f * u, 20.3f * u); lineTo(17.2f * u, 20.3f * u)
-            cubicTo(21.2f * u, 20.3f * u, 22.2f * u, 18.6f * u, 20.2f * u, 15.1f * u); lineTo(15f * u, 6.3f * u)
-            cubicTo(13f * u, 2.8f * u, 11f * u, 2.8f * u, 9f * u, 6.3f * u); close()
-        }
-        drawPath(shape, Brush.linearGradient(listOf(body.start, body.end), Offset(size.width * .2f, 0f), Offset(size.width * .8f, size.height)))
-        val centres = listOf(Offset(12f * u, 2.2f * u), Offset(2.2f * u, 21.6f * u), Offset(21.8f * u, 21.6f * u))
-        val p = phase?.value
-        clipPath(shape) {
-            centres.forEachIndexed { i, centre ->
-                // Distance from the lit corner on a 0..3 ring; the active corner is bright, the others dim.
-                val lit = if (p == null) 1f else (1f - minOf(kotlin.math.abs(p - i), 3f - kotlin.math.abs(p - i)).coerceAtMost(1f))
-                drawCircle(corners[i].copy(alpha = .28f + .67f * lit), 7.4f * u, centre)
-            }
-        }
-    }
-}
+internal fun WaitingCandies() = SugarMascotAction(MascotAction.Loading)
 
 @Composable
 internal fun Modifier.chatBackground(full: Boolean): Modifier {

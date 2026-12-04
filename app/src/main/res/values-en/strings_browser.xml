@@ -40,6 +40,4 @@
     <string name="browser_download_available">Public attachment found. Return to the chat to approve saving it.</string>
     <string name="browser_download_approval">Download this attachment to the private workspace for this chat?\nSource: %1$s\nSave as: %2$s\nType: %3$s · Size: %4$s</string>
     <string name="browser_download_unknown">Unknown</string>
-    <string name="browser_expand">Expand browser</string>
-    <string name="browser_shrink">Restore browser popup</string>
 </resources>

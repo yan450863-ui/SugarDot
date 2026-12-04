@@ -4,14 +4,14 @@
     <string name="turn_delivery_attention">Commands need attention</string>
     <string name="turn_delivery_unverified">No shell commands recorded</string>
     <string name="turn_delivery_incomplete">Some command results are unknown</string>
-    <string name="turn_delivery_model_reply">Sugar’s reply</string>
+    <string name="turn_delivery_model_reply">Assistant reply</string>
     <string name="turn_delivery_check_process">View this turn’s actions</string>
     <string name="turn_delivery_file_count">Files: %1$d</string>
     <string name="turn_delivery_change_count">Changes: %1$d</string>
     <string name="turn_delivery_commands">Shell command log</string>
     <string name="turn_delivery_no_commands">No shell commands were recorded this turn</string>
     <string name="turn_delivery_shell_facts">Exit codes only describe how commands ended.</string>
-    <string name="turn_delivery_verify">Ask Sugar to verify</string>
+    <string name="turn_delivery_verify">Ask the assistant to verify</string>
     <string name="turn_delivery_verify_prompt">Review the files actually produced and the changes made in the previous turn. Run only the minimum checks directly relevant to that work. Keep the existing files intact and do not modify or overwrite them. Report the results and what remains unverified.</string>
     <string name="turn_delivery_retry">Investigate the failure</string>
     <string name="turn_delivery_retry_prompt">Review the commands that failed in the previous turn and their output. Check for permission, dependency, or other limits. First determine whether the commands already changed files or external state so you do not repeat those effects. Report what you can confirm and suggest the smallest next step.</string>

@@ -78,7 +78,7 @@ internal fun conversationRows(conversation: Conversation, details: WorkDetails, 
         // outcome come first, the process folds into a step strip below them.
         if (running) {
             if (open) addProcess()
-            replies.forEach { add(ConversationRow.Text(turn, it, isReply = false)) }
+            replies.forEach { add(ConversationRow.Text(turn, it, isReply = true)) }
         } else {
             replies.forEach { add(ConversationRow.Text(turn, it, isReply = true)) }
             add(ConversationRow.Outcome(turn))

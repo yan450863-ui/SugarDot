@@ -48,6 +48,7 @@ func vendorOf(p provider.Provider) vendor {
 		BalanceURL: p.BalanceURL, BalancePath: p.BalancePath, BalanceMethod: p.BalanceMethod,
 		Models: models, EnabledModels: &p.Models, ModelLimits: p.MobileModelLimits, Off: p.Off, HasKey: p.Key != "" || len(p.Keys) > 0,
 		ImageModels: p.KindModels(provider.KindImage), Routing: p.Routing, Keys: p.KeyList(),
+		Plugin: p.IsPlugin(),
 	}
 }
 

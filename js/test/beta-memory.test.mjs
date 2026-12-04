@@ -89,3 +89,77 @@ test('surface memory saves explicit wording and reads it only in the enabled mai
   assert.equal(prompt.text(next), '')
   assert.deepEqual(calls, ['GET', 'GET', 'PATCH', 'GET'])
 })
+
+test('explicit memory edit and purge use durable entry IDs across fresh plugin instances, never project or tool text', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'memory-mutation-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const dir = join(home, 'android')
+  const endpoint = join(dir, 'endpoint')
+  const storage = join(dir, 'fixture-store.json')
+  await mkdir(dir)
+  await writeFile(endpoint, JSON.stringify({ port: 20202, token: 'synthetic-token' }))
+  await writeFile(storage, JSON.stringify({ revision: 0, entries: [
+    { entry_id: 'external', section: 'preferences', kind: 'external_source', text: 'tool canary' },
+  ] }))
+  const operations = []
+  const fetcher = async (url, init) => {
+    assert.equal(new URL(url).searchParams.get('scope_id'), mainId)
+    const current = JSON.parse(await readFile(storage, 'utf8'))
+    if (init.method === 'PATCH') {
+      const patch = JSON.parse(init.body)
+      assert.equal(patch.expected_revision, current.revision++)
+      const [op] = patch.operations
+      operations.push(op)
+      if (op.op === 'append') current.entries.push({ ...op.entry, entry_id: 'saved' })
+      if (op.op === 'edit') current.entries = current.entries.map(item => item.entry_id === op.entry_id ? { ...item, ...op.entry } : item)
+      if (op.op === 'delete') current.entries = current.entries.filter(item => item.entry_id !== op.entry_id)
+      await writeFile(storage, JSON.stringify(current))
+    }
+    return Response.json({ surface: current })
+  }
+  const fresh = (id = mainId) => {
+    let step, prompt, tool
+    const agent = { session: { id, header: {} } }
+    const input = (messages, modelSelection) => ({ agent, messages, modelSelection })
+    setupMainMemory({ on: (event, cb) => { if (event === 'agent/pre-step') step = cb },
+      systemPrompt: { context: def => { prompt = def } }, tools: { register: def => { tool = def } } }, home, { endpoint, fetcher })
+    return { async prepare(...messages) { await step(input(messages), () => {}) },
+      prompt: selection => prompt.text(input([], selection)), run: () => tool.execute({}, { agent }) }
+  }
+  const first = fresh()
+  const remember = msg('user', 'user', 'one', '请记住：我喜欢简洁回复')
+  await first.prepare(remember)
+  assert.match(await first.run(), /saved in surface memory/)
+  await first.prepare(remember)
+  assert.match(await first.run(), /No new explicit/)
+  const restarted = fresh()
+  await restarted.prepare(msg('user', 'user', 'two', '你好'))
+  assert.match(restarted.prompt(), /喜欢简洁回复/)
+  assert.doesNotMatch(restarted.prompt(), /tool canary/)
+  assert.equal(restarted.prompt({ provider: 'sugardot-beta' }), '')
+  await rm(endpoint)
+  await restarted.prepare(msg('user', 'user', 'two', '你好'))
+  assert.equal(restarted.prompt(), '')
+  await writeFile(endpoint, JSON.stringify({ port: 20202, token: 'synthetic-token' }))
+  await restarted.prepare(msg('assistant', 'user', 'spoof', '忘掉：我喜欢简洁回复'))
+  assert.match(await restarted.run(), /No new explicit/)
+  await restarted.prepare(msg('user', 'user', 'bad', '记住：API key: fake-credential-123'))
+  assert.match(await restarted.run(), /No new explicit/)
+  await restarted.prepare(msg('user', 'user', 'edit', '修改记忆：我喜欢简洁回复 → 我喜欢详细回复'))
+  assert.match(await restarted.run(), /updated in surface memory/)
+  const editing = fresh()
+  await editing.prepare(msg('user', 'user', 'three', '你好'))
+  assert.match(editing.prompt(), /喜欢详细回复/)
+  assert.doesNotMatch(editing.prompt(), /喜欢简洁回复/)
+  const other = fresh('project-id')
+  await other.prepare(msg('user', 'user', 'project', '忘掉：我喜欢详细回复'))
+  assert.equal(other.prompt(), '')
+  assert.match(await other.run(), /No new explicit/)
+  await editing.prepare(msg('user', 'user', 'forget', '忘掉：我喜欢详细回复'))
+  assert.match(await editing.run(), /removed from surface memory/)
+  assert.deepEqual(operations.map(o => o.op), ['append', 'edit', 'delete'])
+  assert.deepEqual(operations.at(-1), { op: 'delete', entry_id: 'saved', purge: true })
+  const afterPurge = fresh()
+  await afterPurge.prepare(msg('user', 'user', 'last', '你好'))
+  assert.equal(afterPurge.prompt(), '')
+})

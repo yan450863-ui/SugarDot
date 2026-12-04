@@ -2,7 +2,7 @@
 <resources>
     <string name="agent_export_copy">Export to phone</string>
     <string name="agent_export_folder">Phone export folder</string>
-    <string name="agent_export_folder_hint">Select a folder in internal storage, for example a Sugar files folder inside Documents. You can also choose Agent.</string>
+    <string name="agent_export_folder_hint">Select a folder in internal storage, for example an Agent folder inside Documents.</string>
     <string name="agent_export_current_folder">Current export folder: %1$s</string>
     <string name="agent_export_picker">Select folder</string>
     <string name="agent_export_create">Choose where to create Agent</string>

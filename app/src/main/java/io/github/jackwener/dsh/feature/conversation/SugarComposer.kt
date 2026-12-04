@@ -94,6 +94,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -393,7 +394,7 @@ internal fun SugarComposer(
                             DIcon(R.drawable.dsw_plus_outline, size = 20.dp, tint = SugarCandy.File.ink, contentDescription = stringResource(R.string.plus_hint))
                         }
                     }
-                    IconButton({ overlay = SugarOverlay.Permission }, Modifier.size(44.dp)) {
+                    if (!showCompactPreview) IconButton({ overlay = SugarOverlay.Permission }, Modifier.size(44.dp)) {
                         SugarShield(preset, description = permissionDescription, iconSize = 26.dp)
                     }
                     Box(Modifier.weight(1f).height(48.dp)) {
@@ -479,8 +480,12 @@ internal fun SugarComposer(
                                 Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
                                     .background(if (selected) colors.selector else colors.floating)
                                     .selectable(selected, role = Role.RadioButton) {
-                                        if (candidate == PermissionPreset.Full && !selected) overlay = SugarOverlay.ConfirmFull
-                                        else { onPreset(candidate); closeOverlay() }
+                                        if (candidate == PermissionPreset.Full && !selected) {
+                                            overlay = SugarOverlay.ConfirmFull
+                                        } else {
+                                            if (!selected) onPreset(candidate)
+                                            closeOverlay()
+                                        }
                                     }
                                     .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -542,7 +547,10 @@ internal fun SugarComposer(
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { overlay = SugarOverlay.Permission }) { Text(stringResource(R.string.cancel)) }
-                                TextButton(enabled = checked, onClick = { onPreset(PermissionPreset.Full); closeOverlay() }) {
+                                TextButton(enabled = checked, onClick = {
+                                    onPreset(PermissionPreset.Full)
+                                    closeOverlay()
+                                }) {
                                     Text(stringResource(R.string.full_confirm_ok))
                                 }
                             }
@@ -589,24 +597,28 @@ internal fun compactModelLabel(displayName: String, modelId: String): String {
 @Composable
 private fun SugarPermissionHeader(showPrivacy: Boolean, onHelp: () -> Unit) {
     val colors = Dsh.colors
-    Column(Modifier.fillMaxWidth().padding(start = 10.dp)) {
-        Text(stringResource(R.string.sugar_permission_title), Modifier.padding(top = 8.dp), style = DshType.s14m)
-        Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-            if (showPrivacy) {
-                val vm: PrivacySettingsViewModel = hiltViewModel()
-                val state by vm.state.collectAsStateWithLifecycle()
-                LaunchedEffect(vm) { vm.refresh() }
-                val enabled = state.config?.enabled
-                val label = when {
-                    state.failure != null -> R.string.privacy_status_unknown
-                    enabled == null -> R.string.privacy_loading
-                    enabled -> R.string.privacy_permission_on
-                    else -> R.string.privacy_permission_off
-                }
-                Text(stringResource(label), Modifier.weight(1f, fill = false), style = DshType.xxs12m,
-                    color = if (enabled == true && state.failure == null) colors.success else colors.labelSecondary)
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.sugar_permission_menu_title), Modifier.weight(1f), style = DshType.s14m,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (showPrivacy) {
+            val vm: PrivacySettingsViewModel = hiltViewModel()
+            val state by vm.state.collectAsStateWithLifecycle()
+            LaunchedEffect(vm) { vm.refresh() }
+            val enabled = state.config?.enabled
+            val label = when {
+                state.failure != null -> R.string.privacy_status_unknown
+                enabled == null -> R.string.privacy_loading
+                enabled -> R.string.privacy_permission_on
+                else -> R.string.privacy_permission_off
             }
-            TextButton(onClick = onHelp) { Text(stringResource(R.string.sugar_learn_more), style = DshType.xxs12m) }
+            Text(stringResource(label), Modifier.weight(1.4f), style = DshType.xxs12m,
+                color = if (enabled == true && state.failure == null) colors.success else colors.labelSecondary,
+                textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        TextButton(onClick = onHelp) {
+            Text(stringResource(R.string.sugar_learn_more), style = DshType.xxs12m,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

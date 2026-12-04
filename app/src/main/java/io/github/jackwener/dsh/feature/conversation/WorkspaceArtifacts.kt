@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -33,11 +32,6 @@ import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.painter.Painter
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
-import coil3.request.ImageRequest
 import com.mikepenz.markdown.model.ImageData
 import com.mikepenz.markdown.model.ImageTransformer
 import io.github.jackwener.dsh.R
@@ -118,28 +112,18 @@ private class WorkspaceImageTransformer(
 ) : ImageTransformer {
     @Composable
     override fun transform(link: String): ImageData? {
-        val file by key(artifacts.sessionId, artifacts.rootPath, endedAt, workingDirectory, link) {
-            produceState<File?>(null) {
+        val path by key(artifacts.sessionId, artifacts.rootPath, artifacts.changedFiles(endedAt), workingDirectory, link) {
+            produceState<String?>(null) {
                 value = withContext(Dispatchers.IO) {
-                    artifacts.resolveLink(link, artifacts.changedFiles(endedAt), workingDirectory)?.let { path ->
-                        runCatching { WorkspaceFiles.resolve(artifacts.root, path) }.getOrNull()
-                    }
+                    artifacts.resolveLink(link, artifacts.changedFiles(endedAt), workingDirectory)?.takeIf(::isWorkspaceImagePath)
                 }
             }
         }
-        val source = file ?: return null
-        val context = LocalContext.current
-        val request = remember(source, context) { ImageRequest.Builder(context).data(source).size(2048, 2048).build() }
-        val painter = rememberAsyncImagePainter(request)
-        val handler = LocalUriHandler.current
-        return ImageData(painter, modifier = Modifier.clickable { handler.openUri(link) }, contentDescription = link)
+        val source = path ?: return null
+        val painter = workspaceImagePainter(artifacts, source) ?: return null
+        return ImageData(painter, modifier = Modifier.clickable { artifacts.open(source) }, contentDescription = source.substringAfterLast('/'))
     }
 
-    @Composable
-    override fun intrinsicSize(painter: Painter): Size {
-        val state = (painter as? AsyncImagePainter)?.state?.collectAsState()?.value
-        return state?.painter?.intrinsicSize ?: painter.intrinsicSize
-    }
 }
 
 @Composable

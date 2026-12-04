@@ -2,7 +2,7 @@
 <resources>
     <string name="agent_export_copy">Экспорт на телефон</string>
     <string name="agent_export_folder">Папка экспорта на телефоне</string>
-    <string name="agent_export_folder_hint">Выберите папку во внутренней памяти, например папку для файлов Sugar внутри Documents. Также можно выбрать Agent.</string>
+    <string name="agent_export_folder_hint">Выберите папку во внутренней памяти, например папку Agent внутри Documents.</string>
     <string name="agent_export_current_folder">Текущая папка экспорта: %1$s</string>
     <string name="agent_export_picker">Выбрать папку</string>
     <string name="agent_export_create">Выбрать место для создания Agent</string>

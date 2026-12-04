@@ -21,6 +21,7 @@ test('temporary replies use their own default and immutable restriction without 
   assert.deepEqual(await api.reply(request), {text:'answer'})
   assert.deepEqual(input.tools, [])
   const defaults = JSON.parse(readFileSync(new URL('../packages/prompts/data/session-presets.json', import.meta.url)))
+  assert.match(defaults.persona, /SugarDot.*小点/)
   assert.equal(input.system, [defaults.persona.replace('{{model}}', 'local'), defaults.temporary,
     '本对话专属指令：\nreply briefly', 'Use Markdown **bold** sparingly for key conclusions and important values.',
     defaults.restriction].join('\n\n'))

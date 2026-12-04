@@ -1,0 +1,5 @@
+<resources>
+    <string name="ecosystem_model_consent">Allow Jian App to send this text to your default model?</string>
+    <string name="ecosystem_model_submit">Send to model</string>
+    <string name="ecosystem_model_waiting">Generating a reply…</string>
+</resources>

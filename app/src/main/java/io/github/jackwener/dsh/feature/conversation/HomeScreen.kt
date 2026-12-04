@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,17 +40,22 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -62,6 +68,7 @@ import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.SessionLive
@@ -97,6 +104,7 @@ import io.github.jackwener.dsh.core.session.RowStatus
 fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
     val c = Dsh.colors
     val drawer = rememberDrawerState(DrawerValue.Closed)
+    val rightDrawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -108,7 +116,23 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
     val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
+    val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
+    var openDownloadId by rememberSaveable { mutableStateOf<String?>(null) }
+    var focusedDownloadId by rememberSaveable { mutableStateOf<String?>(null) }
+    val openDownload: (BackgroundDownload) -> Unit = { openDownloadId = it.id }
+    val locateDownload: (String) -> Unit = { id ->
+        focusManager.clearFocus()
+        keyboard?.hide()
+        scope.launch {
+            rightDrawer.open()
+            focusedDownloadId = id
+        }
+    }
+    val retryDownload: (String) -> Unit = { id -> scope.launch { vm.downloads.retry(id) } }
     val leftActive = drawer.isOpen || drawer.targetValue == DrawerValue.Open
+    val rightActive = rightDrawer.isOpen || rightDrawer.targetValue == DrawerValue.Open
+    LaunchedEffect(rightActive) { if (!rightActive) focusedDownloadId = null }
+    BackHandler(rightActive) { scope.launch { rightDrawer.close() } }
     BackHandler(leftActive) {
         focusManager.clearFocus()
         keyboard?.hide()
@@ -121,8 +145,26 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         io.github.jackwener.dsh.core.session.PanelSession.leftApp(context, vm.id.takeIf { !vm.conversation.value.isEmpty })
     }
+    val physicalDirection = LocalLayoutDirection.current
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        ModalNavigationDrawer(
+            drawerState = rightDrawer,
+            scrimColor = c.scrim,
+            gesturesEnabled = rightDrawer.isOpen,
+            drawerContent = {
+                ModalDrawerSheet(Modifier.widthIn(max = 326.dp).fillMaxWidth(.91f),
+                    drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
+                    drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
+                    if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
+                        BackgroundTaskDrawer(downloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload)
+                    }
+                }
+            },
+        ) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     ModalNavigationDrawer(
         drawerState = drawer,
+        gesturesEnabled = drawer.isOpen && !rightActive,
         scrimColor = c.scrim,
         drawerContent = {
             ModalDrawerSheet(Modifier.widthIn(max = 326.dp).fillMaxWidth(.91f), drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
@@ -155,21 +197,52 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                 }
             }
         },
-    ) {
+    ) { CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
+        val threshold = with(LocalDensity.current) { 52.dp.toPx() }
+        val handleSwipe: (Float) -> Unit = { distance ->
+            if (!leftActive && !rightActive && kotlin.math.abs(distance) >= threshold) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                scope.launch { if (distance > 0) drawer.open() else rightDrawer.open() }
+            }
+        }
+        val latestSwipe by rememberUpdatedState(handleSwipe)
+        Box(Modifier.fillMaxSize().then(if (leftActive || rightActive) Modifier else Modifier.pointerInput(threshold) {
+            var distance = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { distance = 0f },
+                onDragEnd = { latestSwipe(distance) },
+                onHorizontalDrag = { change, amount -> change.consume(); distance += amount },
+            )
+        })) {
         if (temporary != null) androidx.compose.runtime.key(temporary) {
             temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { drawer.open() } }) }
-        } else ConversationPane(vm, leftActive, onMenu = {
+        } else ConversationPane(vm, leftActive || rightActive, onMenu = {
             focusManager.clearFocus()
             keyboard?.hide()
             scope.launch { drawer.open() }
-        }, onSettings = onSettings, onAutomation = onAutomation)
+        }, onSettings = onSettings, onAutomation = onAutomation, downloads = downloads.filter { it.binding.sessionId == currentId },
+            locateDownload = locateDownload)
+        }
+    } }
+    }
+    }
+    }
+    downloads.firstOrNull { it.id == openDownloadId }?.let { task ->
+        task.file?.let { path ->
+            io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
+                vm.workspaceRepository, task.binding.sessionId, task.binding.rootPath, path,
+                ensureReady = { vm.ensureWorkspace(task.binding.sessionId) }, onDismiss = { openDownloadId = null },
+            )
+        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
-                             onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
+                             onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
+                             downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     val c = Dsh.colors
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val mainConversation = MainConversation.isMain(currentId)
@@ -321,10 +394,10 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             }
         }
         if (conv != null && view == SessionView.Chat) BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
-            engineState, agentDisplay != null)
+            engineState, agentDisplay != null, downloads, locateDownload)
         else if (view == SessionView.Trajectory && live.running) {
             Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                io.github.jackwener.dsh.core.designsystem.DButton(stringResource(R.string.stop_generating), { vm.stop() },
+                io.github.jackwener.dsh.core.designsystem.DButton(stringResource(R.string.stop_generating), { vm.stop(live.sessionId) },
                     variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline, icon = R.drawable.dsw_stop_fill)
             }
         }
@@ -373,21 +446,14 @@ private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
         hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         onPauseOrDispose {}
     }
-    val greeting = when (hour) {
-        in 0..4 -> R.string.sugar_greeting_night
-        in 5..10 -> R.string.sugar_greeting_morning
-        in 11..12 -> R.string.sugar_greeting_noon
-        in 13..17 -> R.string.sugar_greeting_afternoon
-        else -> R.string.sugar_greeting_evening
-    }
-    val prompt = when (greeting) {
-        R.string.sugar_greeting_night -> R.string.sugar_prompt_night
-        R.string.sugar_greeting_noon -> R.string.sugar_prompt_noon
+    val prompt = when (hour) {
+        in 0..4 -> R.string.sugar_prompt_night
+        in 11..12 -> R.string.sugar_prompt_noon
         else -> R.string.sugar_prompt_day
     }
     // Remote mode (#51): the new conversation runs on this computer.
     val remote by vm.remote.collectAsStateWithLifecycle()
-    HomeHero(greeting, prompt, remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle,
+    HomeHero(R.string.sugar_default_greeting, prompt, remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle,
         onOpen = vm::open, onQuickStart = onQuickStart)
 }
 
@@ -469,13 +535,15 @@ private fun HomeSection(title: String) {
 @Composable
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
-                       engineState: io.github.jackwener.dsh.core.engine.EngineState, agentScreenActive: Boolean) {
+                       engineState: io.github.jackwener.dsh.core.engine.EngineState, agentScreenActive: Boolean,
+                       downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
         QueueDock(live.queue, onEdit = { q -> vm.removeQueued(q.id); composer.text = q.text }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
         if (live.running) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             RunningIndicator(live, conv.turns.lastOrNull(), engineState, agentScreenActive, docked = true)
         }
+        DownloadChips(downloads, locateDownload)
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
                 sugarSettings = onSettings, onTakePicture = onTakePicture)
@@ -546,7 +614,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         live.question != null -> QuestionCard(live.question, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
         sugarSettings != null && onTakePicture != null -> SugarComposer(
             composer, live.preset, vm::setPreset, model.choice, conv.contextTokens,
-            onSend = send, onStop = { vm.stop() }, running = live.running,
+            onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,
             onPlugins = { sugarSettings("Extensions") },
             onTakePicture = onTakePicture, actions = actions,
             modelNotice = modelNotice, remoteLabel = remote?.label,
@@ -555,7 +623,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         else -> Composer(
             composer, live.running, live.preset, vm::setPreset, model.choice, settings.providers, vm::setModel, conv.contextTokens,
             onSend = send,
-            onStop = { vm.stop() },
+            onStop = { vm.stop(live.sessionId) },
             // #53: this conversation's own model is gone; the next message runs on the default.
             modelNotice = modelNotice,
             hero = hero,

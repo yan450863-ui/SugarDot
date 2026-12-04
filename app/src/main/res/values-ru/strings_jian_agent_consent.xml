@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_agent_select_tab">Выберите вкладку Jian Browser</string>
+    <string name="jian_agent_confirm_click">Подтвердить нажатие?</string>
+    <string name="jian_agent_click_once">Нажать один раз</string>
+    <string name="jian_agent_click_detail">Сайт: %1$s\nЭлемент: %2$s</string>
+</resources>

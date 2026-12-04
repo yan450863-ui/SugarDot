@@ -35,7 +35,6 @@ import io.github.jackwener.dsh.core.provider.ModelSearch
 import io.github.jackwener.dsh.core.provider.ReasoningLevel
 import io.github.jackwener.dsh.core.search.SearchMode
 import io.github.jackwener.dsh.core.search.SearchSettings
-import io.github.jackwener.dsh.core.search.SearchSource
 import io.github.jackwener.dsh.core.session.SessionCompaction
 import io.github.jackwener.dsh.core.session.SessionModel
 import io.github.jackwener.dsh.core.session.SessionTitles
@@ -208,12 +207,13 @@ private fun textModelLabel(settings: Settings, model: SessionModel?): String = w
 @Composable
 private fun searchSummary(search: SearchSettings, settings: Settings): String = when {
     !search.enabled -> stringResource(R.string.off)
-    search.mode == SearchMode.Auto -> when (search.autoFallback) {
-        SearchSource.Magpie -> stringResource(R.string.function_search_auto_fallback, stringResource(R.string.search_source_magpie))
-        SearchSource.Tavily -> stringResource(R.string.function_search_auto_fallback, stringResource(R.string.search_source_tavily))
-        else -> stringResource(R.string.search_mode_auto)
+    search.mode == SearchMode.Auto -> when {
+        search.autoFallback.secretName == null && !search.prefersBuiltin -> stringResource(R.string.search_mode_auto)
+        search.autoPreferConfigured -> stringResource(sourceLabelId(search.autoFallback))
+        else -> stringResource(R.string.function_search_auto_fallback, stringResource(sourceLabelId(search.autoFallback)))
     }
-    search.mode == SearchMode.Independent -> stringResource(R.string.search_source_tavily)
+    search.mode == SearchMode.Independent -> stringResource(sourceLabelId(search.manualSource))
+    search.builtinGateway -> stringResource(R.string.search_source_magpie_integrated)
     search.gatewayProviderId == null -> stringResource(R.string.search_source_magpie)
     else -> settings.providers.firstOrNull { it.enabled && it.id == search.gatewayProviderId }?.name
         ?: stringResource(R.string.search_gateway_unavailable)

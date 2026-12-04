@@ -3,17 +3,6 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { screenSection, systemPromptSection } from '../packages/plugin-guard/index.js'
 
-test('attachment guidance follows the available tools and search respects the configured route', () => {
-  const browser = name => ({ name, group: 'browser' })
-  const download = browser('browser_download')
-  assert.doesNotMatch(systemPromptSection('zh-CN', [download]), /jian_download_status|browser_download\(url\)/)
-  const full = systemPromptSection('zh-CN', [download, browser('jian_download_status'), browser('jian_browser_open')], { webSearch: true })
-  assert.match(full, /new background tab/)
-  assert.match(full, /same downloadId with jian_download_status/)
-  assert.match(full, /selected route reports no ready source/)
-  assert.doesNotMatch(full, /jian_browser_snapshot/)
-})
-
 const screen = { name: 'screen_read', group: 'screen', risk: 'read', needsUnlock: true }
 const launch = { name: 'app_launch', group: 'apps', risk: 'write', needsUnlock: true }
 const guide = { name: 'app_guide', group: 'apps', risk: 'read', needsUnlock: false }
@@ -36,7 +25,7 @@ test('Linux runtime describes the Debian shell while keeping device tool guidanc
 
 test('screen operation section only when screen tools are registered', () => {
   const withScreen = systemPromptSection('zh-CN', [screen, launch, guide, alarm])
-  for (const s of ['background screen', 'screen: "main"', 'hand_to_user(reason, kind)', 'loop-guard', 'going too fast', 'app_launch / app_open_link', 'app_guide(app)'])
+  for (const s of ['background screen', 'screen: "main"', 'hand_to_user(reason, kind)', 'loop-guard', 'going too fast or hit a limit, stop', 'app_launch / app_open_link', 'app_guide(app)'])
     assert.ok(withScreen.includes(s), s)
   assert.ok(!withScreen.includes('vscreen_start') && !withScreen.includes('displayId'))
   assert.ok(!systemPromptSection('zh-CN', [alarm]).includes('Operating apps on screen'))
@@ -126,4 +115,25 @@ test('preflight distinguishes blockers from build results and avoids redoing con
 test('math is asked for as plain text: the app renders Markdown but not LaTeX (#85)', () => {
   const text = systemPromptSection('zh-CN', [])
   assert.ok(text.includes('not LaTeX') && text.includes('Unicode'))
+})
+
+test('feature guidance reflects the tools offered to the current conversation', () => {
+  const descriptors = ['browser_open', 'jian_browser_open', 'browser_download', 'jian_download_status'].map(name => ({ name, group: 'browser' }))
+  const text = systemPromptSection('zh-CN', descriptors, { webSearch: true })
+  assert.match(text, /jian_browser_open\(url\).*background tab/)
+  assert.match(text, /browser_download\(downloadId\).*Background tasks/)
+  assert.match(text, /same downloadId with jian_download_status/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', [descriptors[2]]), /jian_download_status|browser_download\(url\)/)
+  assert.match(text, /web_search.*Magpie integrated search/)
+  const disabled = systemPromptSection('zh-CN', [])
+  assert.doesNotMatch(disabled, /jian_browser_open|browser_download\(downloadId\)|Magpie integrated search/)
+})
+
+test('companion guidance distinguishes optional installs and authorized bridges', () => {
+  const text = systemPromptSection('zh-CN', [])
+  assert.match(text, /简浏览器.*Gecko/)
+  assert.match(text, /简应用.*简下载器/)
+  assert.match(text, /github\.com\/yan450863-ui\/SugarDot#配套应用/)
+  assert.match(text, /Android signatures, bridge availability, and authorization/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', [], { deviceTools: false }), /SugarDot companion apps/)
 })

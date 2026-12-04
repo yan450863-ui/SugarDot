@@ -21,4 +21,10 @@ class ScreenControlTargetTest {
         val roots = mapOf("auto" to RowStatus.Running, "user" to RowStatus.Running)
         assertNull(screenControlTarget(listOf(automated, reading), roots, preferred = null))
     }
+
+    @Test fun backgroundActionsCannotReclaimTheIndicatorAfterTheUserTakesOver() {
+        val action = LiveCall("parent/child", "screen_tap", mainScreen = false, acts = true, engineManaged = true)
+        val running = mapOf("parent" to RowStatus.Running)
+        assertNull(screenControlTarget(listOf(action), running, preferred = "parent", userTakeovers = setOf("parent")))
+    }
 }

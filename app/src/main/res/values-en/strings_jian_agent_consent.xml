@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_agent_select_tab">Choose a Jian Browser tab to authorize</string>
+    <string name="jian_agent_confirm_click">Confirm this webpage click?</string>
+    <string name="jian_agent_click_once">Click once</string>
+    <string name="jian_agent_click_detail">Site: %1$s\nTarget: %2$s</string>
+</resources>

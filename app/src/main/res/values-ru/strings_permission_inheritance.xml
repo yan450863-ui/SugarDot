@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_follow_default">По умолчанию: %1$s</string>
+    <string name="permission_inheritance_desc">Локальные чаты без своего правила используют эту настройку. В старом чате выберите режим по умолчанию через значок щита.</string>
+</resources>

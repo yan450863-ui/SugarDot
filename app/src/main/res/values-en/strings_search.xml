@@ -19,7 +19,7 @@
     <string name="search_mode_gateway">Gateway</string>
     <string name="search_mode_independent">Independent</string>
     <string name="search_auto_help">Prefer native search or a configured source. If neither is available, use Bing with 360 Search as a backup. Search engines follow the system proxy.</string>
-    <string name="search_auto_fallback">Fallback service</string>
+    <string name="search_auto_fallback">Selected search service</string>
     <string name="search_gateway_provider">Magpie gateway</string>
     <string name="search_gateway_help">Choose a configured Magpie gateway to reuse its address and active key. The gateway routes the search.</string>
     <string name="search_gateway_manual">Enter gateway manually</string>
@@ -52,4 +52,19 @@
     <string name="search_test_ok">Search succeeded with %1$d results.</string>
     <string name="search_test_timeout">Search timed out. Check the connection and try again.</string>
     <string name="search_test_failed">Search failed. Check the service settings.</string>
+    <string name="search_source_deepseek">DeepSeek official search</string>
+    <string name="search_priority">Search priority</string>
+    <string name="search_priority_native">Model first</string>
+    <string name="search_priority_custom">Selected source first</string>
+    <string name="search_deepseek_help">Use your own DeepSeek Open Platform API key. Searches that return results are billed per request, including tests.</string>
+    <string name="search_deepseek_platform">DeepSeek Open Platform</string>
+    <string name="search_deepseek_keys">Manage API keys</string>
+    <string name="search_deepseek_usage">View usage</string>
+    <string name="search_deepseek_top_up">Top up API balance</string>
+    <string name="search_source_magpie_integrated">Magpie unified search</string>
+    <string name="search_magpie_integrated_help">Use search-capable upstreams already configured in Model Services. Magpie chooses the provider and handles fallback. No additional key required.</string>
+    <string name="search_magpie_integrated_ready">Magpie unified search is ready.</string>
+    <string name="search_magpie_integrated_no_source">Magpie has no eligible search upstreams. Check your providers in Model Services.</string>
+    <string name="search_magpie_integrated_unavailable">Built-in Magpie search is unavailable.</string>
+    <string name="search_test_magpie_integrated">Test Magpie unified search</string>
 </resources>

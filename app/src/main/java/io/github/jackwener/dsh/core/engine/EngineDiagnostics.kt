@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.engine
 
+import io.github.jackwener.dsh.core.diagnostics.Redactor
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
@@ -41,7 +42,7 @@ object EngineDiagnostics {
     /** Tail of the newest non-empty engine log (current run, else the previous one). */
     fun logTail(context: Context, chars: Int): String? = runCatching {
         listOf(currentLog(context), File(logsDir(context), "engine.log.1"))
-            .firstOrNull { it.exists() && it.length() > 0 }?.readText()?.trim()?.takeLast(chars)?.takeIf { it.isNotBlank() }
+            .firstOrNull { it.exists() && it.length() > 0 }?.readText()?.let { Redactor.redactTail(it, chars) }?.trim()?.takeIf { it.isNotBlank() }
     }.getOrNull()
 
     data class ExitRecord(val time: Long, val summary: String, val file: File)
@@ -70,7 +71,9 @@ object EngineDiagnostics {
                 records.forEach { info ->
                     appendLine("  ${time.format(Date(info.timestamp))}  ${reasonName(info.reason)} " +
                         "(reason=${info.reason}, status=${info.status}, pid=${info.pid}, importance=${info.importance})")
-                    info.description?.takeIf { it.isNotBlank() }?.let { appendLine("    ${it.take(300)}") }
+                    info.description?.takeIf { it.isNotBlank() }?.let {
+                        appendLine("    " + Redactor.redact(it).take(300))
+                    }
                 }
             }
             if (crash != null) {
@@ -89,7 +92,7 @@ object EngineDiagnostics {
         val crash = filterLogcatForPid(raw, pid, 400).substringAfterLast("FATAL EXCEPTION:", "")
         val processHeader = "Process: $processName, PID: $pid"
         if (crash.lineSequence().drop(1).firstOrNull()?.substringAfter("AndroidRuntime:")?.trim() != processHeader) ""
-        else ("FATAL EXCEPTION:$crash").lineSequence().take(48).joinToString("\n") { it.take(400) }
+        else Redactor.redact("FATAL EXCEPTION:$crash").lineSequence().take(48).joinToString("\n") { it.take(400) }
     }.getOrDefault("")
 
     /**
@@ -142,13 +145,13 @@ object EngineDiagnostics {
                 text.append("\ntombstone-$ts.pb (protobuf; decode with pbtombstone or ndk-stack). Readable strings:\n")
                 printableStrings(trace).take(120).forEach { text.append(it).append('\n') }
             } else {
-                text.append('\n').append(String(trace, Charsets.UTF_8).take(64_000))
+                text.append('\n').append(Redactor.redact(String(trace, Charsets.UTF_8)).take(64_000))
             }
         }
         if (trace == null || trace.isEmpty()) {
             // A SIGSEGV that never reached the tombstone writer leaves nothing to decode (#66):
             // the threadtime crash/main buffers are then the only evidence of where it died.
-            val crashLog = crashSlice(info.pid)
+            val crashLog = Redactor.redact(crashSlice(info.pid))
             if (crashLog.isEmpty()) {
                 text.append("\nno system trace and no logcat lines for pid ").append(info.pid).append('\n')
             } else {
@@ -158,8 +161,9 @@ object EngineDiagnostics {
                 text.append('\n')
             }
         }
-        File(dir, "exit-$ts.txt").writeText(text.toString())
-        Log.w(TAG, "engine exit recorded: ${text.lineSequence().first()}")
+        val safeText = Redactor.redact(text.toString())
+        File(dir, "exit-$ts.txt").writeText(safeText)
+        Log.w(TAG, "engine exit recorded: " + safeText.lineSequence().first())
         return true
     }
 

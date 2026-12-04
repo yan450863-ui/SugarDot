@@ -52,7 +52,7 @@ const DEVICE_SUMMARY = Object.freeze({
   comms: 'contacts, SMS, call log, calendar',
   media: 'playback control',
   clipboard: 'read, write',
-  browser: 'in-app web browser',
+  browser: 'read and open pages, Jian Browser background tab, save offered attachments',
   rules: 'scheduled and triggered automations',
 })
 const DEVICE_ORDER = Object.keys(DEVICE_SUMMARY)
