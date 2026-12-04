@@ -19,6 +19,25 @@ internal fun JsonObject.l(k: String): Long? = (this[k] as? JsonPrimitive)?.longO
 internal fun JsonObject.i(k: String): Int? = (this[k] as? JsonPrimitive)?.intOrNull
 internal fun JsonObject.b(k: String): Boolean? = (this[k] as? JsonPrimitive)?.booleanOrNull
 
+/** Span of the compact token delta records for one model request, excluding usage and finish frames. */
+internal fun assistantOutputDurationMs(stream: JsonArray): Long? {
+    var first: Long? = null
+    var last: Long? = null
+    for (record in stream.filterIsInstance<JsonObject>()) {
+        val start = record.l("time0")?.takeIf { it > 0 } ?: continue
+        val gaps = record.a("dt") ?: continue
+        var end = start
+        for (gap in gaps) {
+            val delta = (gap as? JsonPrimitive)?.longOrNull ?: return null
+            if (delta < 0 || delta > Long.MAX_VALUE - end) return null
+            end += delta
+        }
+        first = minOf(first ?: start, start)
+        last = maxOf(last ?: end, end)
+    }
+    return first?.let { last?.minus(it) }?.takeIf { it > 0 }
+}
+
 /** Concatenated `text` blocks of a dsh content array. */
 fun textOf(content: JsonElement?): String = (content as? JsonArray)?.mapNotNull {
     val o = it as? JsonObject ?: return@mapNotNull null
@@ -245,6 +264,7 @@ data class Turn(
     /** This turn's own todo list (dsh's todos are turn-scoped); null when it wrote none. */
     val todos: List<TodoItem>? = null,
     val browserAttachments: List<SavedBrowserAttachment> = emptyList(),
+    val outputTokensPerSecond: Double? = null,
 ) {
     val todoCounts: TodoCounts? get() = todos?.let { TodoCounts.of(it) } ?: outcome?.todos
     val endReason: EndReason? get() = endReasonOf(status, outcome, todoCounts)
@@ -287,7 +307,11 @@ object Projector {
         var outcome: TurnOutcome? = null
         var todos: List<TodoItem>? = null
         val browserAttachments = mutableListOf<SavedBrowserAttachment>()
-        fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome, todos, browserAttachments.toList())
+        var outputDurationMs = 0L
+        var outputTimingComplete = true
+        fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome, todos,
+            browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 && outputTimingComplete }
+                ?.let { usage.output * 1000.0 / it })
     }
 
     fun conversation(events: List<LoggedEvent>, running: Boolean): Conversation {
@@ -370,6 +394,9 @@ object Projector {
                     reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it) }
                     textOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true) }
                     val usage = Usage.of(d.o("usage")) ?: Usage(missingCacheReports = 1)
+                    val duration = d.l("outputDurationMs")?.takeIf { it > 0 }
+                    if (usage.output > 0 && duration != null) t.outputDurationMs += duration
+                    else if (usage.output > 0 || duration != null) t.outputTimingComplete = false
                     t.usage += usage
                     total += usage
                     if (usage.input > 0) context = usage.input

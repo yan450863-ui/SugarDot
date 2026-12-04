@@ -13,6 +13,7 @@
     <string name="optimization_copy_open">Copy body and open GitHub</string>
     <string name="optimization_copy_error">Could not copy the body. Try again.</string>
     <string name="engine_child_exit_detail">Linux child exit code: %1$d. See the diagnostics export for details.</string>
+    <string name="release_note_sugar_2_1_3">Updated the built-in instructions for main, project, and temporary chats. Reply usage details now show the average output speed in tokens per second.</string>
     <string name="release_note_sugar_2_1_2">Improved GitHub sign-in and longer feedback. Engine diagnostics record startup phases, exit codes, and a redacted log tail. Routine service cleanup no longer sends a self-directed SIGKILL.</string>
     <string name="optimization_model_draft">Model draft</string>
     <string name="optimization_use_draft">Load draft</string>

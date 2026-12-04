@@ -105,6 +105,9 @@ private fun compactReplyTokens(tokens: Long): String = when {
 private fun ReplyUsageDialog(turn: Turn, onDismiss: () -> Unit) {
     val usage = turn.usage
     val numbers = NumberFormat.getIntegerInstance()
+    val rate = turn.outputTokensPerSecond?.let { speed ->
+        NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(speed)
+    }
     val unknown = stringResource(R.string.reply_usage_unknown)
     DDialog(onDismiss, stringResource(R.string.reply_usage_details), buttons = {
         DButton(stringResource(R.string.close), onDismiss, variant = BtnVariant.Outline)
@@ -115,6 +118,9 @@ private fun ReplyUsageDialog(turn: Turn, onDismiss: () -> Unit) {
             } else {
                 KeyValue(stringResource(R.string.usage_input), numbers.format(usage.input), mono = true)
                 KeyValue(stringResource(R.string.usage_output), numbers.format(usage.output), mono = true)
+                KeyValue(stringResource(R.string.reply_usage_output_rate),
+                    if (rate != null) stringResource(R.string.reply_usage_tokens_per_second, rate)
+                    else stringResource(R.string.reply_usage_unknown_short), mono = true)
                 KeyValue(stringResource(R.string.usage_cache_hit),
                     usage.cacheHitRate?.let(Fmt::percent) ?: unknown, mono = true)
             }

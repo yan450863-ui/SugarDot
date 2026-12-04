@@ -68,7 +68,7 @@ private fun PresetEditor(kind: String, title: String, expanded: Boolean, onToggl
             val (value, hasCustom, fixed) = withContext(Dispatchers.IO) {
                 val defaults = defaultPresets(context)
                 val exists = file.exists()
-                val fallback = defaults.getString(if (kind == "main") "main" else "project")
+                val fallback = defaults.getString(kind)
                 Triple(if (exists) file.readText() else fallback, exists,
                     if (temporary) defaults.getString("restriction") else null)
             }

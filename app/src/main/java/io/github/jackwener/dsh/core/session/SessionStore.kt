@@ -1083,11 +1083,13 @@ class SessionStore @Inject constructor(
         if (type != "assistant/message" && type != "assistant/attempt") return data
         val stream = data["stream"] as? JsonArray ?: return data
         val first = stream.mapNotNull { (it as? JsonObject)?.l("time0") }.minOrNull()
+        val outputDuration = assistantOutputDurationMs(stream)
         val usage = if (data["usage"] != null) null else stream.mapNotNull { r ->
             (r as? JsonObject)?.o("chunk")?.takeIf { it.s("type") == "usage" }?.o("usage")
         }.lastOrNull()
         return JsonObject(data.filterKeys { it != "stream" } +
             (if (first != null) mapOf("firstTokenTime" to JsonPrimitive(first)) else emptyMap()) +
+            (if (outputDuration != null) mapOf("outputDurationMs" to JsonPrimitive(outputDuration)) else emptyMap()) +
             (if (usage != null) mapOf("usage" to usage) else emptyMap()))
     }
 

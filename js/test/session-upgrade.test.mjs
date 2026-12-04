@@ -9,19 +9,21 @@ import { preset, temporaryRequests } from '../packages/plugin-workspace/session-
 const missing = new URL('./nonexistent-preset-fixture/', import.meta.url).pathname
 const request = { id: 'one', provider: 'test', model: 'local', instruction: 'reply briefly', messages: [{role:'user', text:'hello'}] }
 
-test('temporary replies use the project default and immutable restriction without device tools', async () => {
+test('temporary replies use their own default and immutable restriction without device tools', async () => {
   let input
   const api = temporaryRequests(() => ({prepareCall: async () => ({config:{}, async *stream(options) {
     input = options
     yield {type:'text-delta', text:'answer'}
     yield {type:'finish', reason:{kind:'stop'}}
   }})}), missing)
-  assert.equal(preset(missing, 'temporary'), preset(missing, 'project'))
+  assert.notEqual(preset(missing, 'temporary'), preset(missing, 'project'))
   assert.notEqual(preset(missing, 'main'), preset(missing, 'project'))
   assert.deepEqual(await api.reply(request), {text:'answer'})
   assert.deepEqual(input.tools, [])
   const defaults = JSON.parse(readFileSync(new URL('../packages/prompts/data/session-presets.json', import.meta.url)))
-  assert.equal(input.system, [defaults.project, '本对话专属指令：\nreply briefly', defaults.restriction].join('\n\n'))
+  assert.equal(input.system, [defaults.persona.replace('{{model}}', 'local'), defaults.temporary,
+    '本对话专属指令：\nreply briefly', 'Use Markdown **bold** sparingly for key conclusions and important values.',
+    defaults.restriction].join('\n\n'))
 })
 
 test('updated defaults leave each saved instruction independent', () => {
@@ -31,7 +33,7 @@ test('updated defaults leave each saved instruction independent', () => {
     writeFileSync(join(directory, 'project.md'), 'custom project')
     assert.equal(preset(directory, 'main'), 'custom main')
     assert.equal(preset(directory, 'project'), 'custom project')
-    assert.equal(preset(directory, 'temporary'), preset(missing, 'project'))
+    assert.equal(preset(directory, 'temporary'), preset(missing, 'temporary'))
     writeFileSync(join(directory, 'temporary.md'), 'custom temporary')
     assert.equal(preset(directory, 'temporary'), 'custom temporary')
   } finally {

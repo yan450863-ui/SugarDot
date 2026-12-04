@@ -13,6 +13,22 @@ class ProjectorTest {
     private fun ev(seq: Long, type: String, json: String, time: Long = seq * 1000) =
         LoggedEvent(seq, type, time, RpcJson.parseToJsonElement(json) as JsonObject)
 
+    @Test fun `output speed spans token deltas and excludes time between requests`() {
+        val stream = RpcJson.parseToJsonElement("""[
+            {"type":"reasoning-chunks","time0":2000,"dt":[100,200]},
+            {"type":"text-chunks","time0":2500,"dt":[500]},
+            {"type":"chunk","time":9000,"chunk":{"type":"usage"}}
+        ]""") as kotlinx.serialization.json.JsonArray
+        assertEquals(1000L, assistantOutputDurationMs(stream))
+        val started = ev(0, "turn/start", """{"turn":1}""")
+        val first = ev(1, "assistant/message", """{"usage":{"outputTokens":30},"outputDurationMs":1000}""", 9000)
+        val second = ev(2, "assistant/message", """{"usage":{"outputTokens":90},"outputDurationMs":2000}""", 100_000)
+        assertEquals(40.0, Projector.conversation(listOf(started, first, second), false).turns.single()
+            .outputTokensPerSecond!!, 1e-9)
+        val legacy = second.copy(data = JsonObject(second.data - "outputDurationMs"))
+        assertNull(Projector.conversation(listOf(started, first, legacy), false).turns.single().outputTokensPerSecond)
+    }
+
     private fun result(seq: Long, text: String, replace: Boolean = false) = ev(seq, "tool/result",
         """{"message":{"toolCallId":"c1","content":[{"type":"text","text":"$text"}]}${if (replace) ""","$SURFACE_OP_KEY":{"op":"replace"}""" else ""}}""")
 

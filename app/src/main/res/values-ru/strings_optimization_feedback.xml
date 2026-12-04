@@ -13,6 +13,7 @@
     <string name="optimization_copy_open">Скопировать текст и открыть GitHub</string>
     <string name="optimization_copy_error">Не удалось скопировать текст. Повторите попытку.</string>
     <string name="engine_child_exit_detail">Код завершения процесса Linux: %1$d. Подробности в отчёте диагностики.</string>
+    <string name="release_note_sugar_2_1_3">Обновлены встроенные инструкции для основного чата, проектов и временных чатов. В деталях расхода токенов теперь видна средняя скорость вывода.</string>
     <string name="release_note_sugar_2_1_2">Улучшены вход в GitHub и отправка длинных предложений. Диагностика сохраняет этап запуска, код завершения и очищенный фрагмент журнала.</string>
     <string name="optimization_model_draft">Черновик модели</string>
     <string name="optimization_use_draft">Загрузить черновик</string>

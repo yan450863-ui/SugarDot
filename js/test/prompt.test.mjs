@@ -3,6 +3,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { screenSection, systemPromptSection } from '../packages/plugin-guard/index.js'
 
+test('attachment guidance follows the available tools and search respects the configured route', () => {
+  const browser = name => ({ name, group: 'browser' })
+  const download = browser('browser_download')
+  assert.doesNotMatch(systemPromptSection('zh-CN', [download]), /jian_download_status|browser_download\(url\)/)
+  const full = systemPromptSection('zh-CN', [download, browser('jian_download_status'), browser('jian_browser_open')], { webSearch: true })
+  assert.match(full, /new background tab/)
+  assert.match(full, /same downloadId with jian_download_status/)
+  assert.match(full, /selected route reports no ready source/)
+  assert.doesNotMatch(full, /jian_browser_snapshot/)
+})
+
 const screen = { name: 'screen_read', group: 'screen', risk: 'read', needsUnlock: true }
 const launch = { name: 'app_launch', group: 'apps', risk: 'write', needsUnlock: true }
 const guide = { name: 'app_guide', group: 'apps', risk: 'read', needsUnlock: false }
@@ -25,7 +36,7 @@ test('Linux runtime describes the Debian shell while keeping device tool guidanc
 
 test('screen operation section only when screen tools are registered', () => {
   const withScreen = systemPromptSection('zh-CN', [screen, launch, guide, alarm])
-  for (const s of ['background screen', 'screen: "main"', 'hand_to_user(reason, kind)', 'loop-guard', 'pacing', 'app_launch / app_open_link', 'app_guide(app)'])
+  for (const s of ['background screen', 'screen: "main"', 'hand_to_user(reason, kind)', 'loop-guard', 'going too fast', 'app_launch / app_open_link', 'app_guide(app)'])
     assert.ok(withScreen.includes(s), s)
   assert.ok(!withScreen.includes('vscreen_start') && !withScreen.includes('displayId'))
   assert.ok(!systemPromptSection('zh-CN', [alarm]).includes('Operating apps on screen'))

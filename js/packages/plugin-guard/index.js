@@ -496,6 +496,7 @@ export function apply(ctx, config = {}) {
         homeWrites: presetsReported,
         shell: scope === undefined || visible('bash'),
         deviceTools: shown.length > 0 || all.length === 0,
+        webSearch: visible('web_search'),
       })
     })
     sp.section({ name: 'android:phone-context', order: 130, text: '{{android_phone_context}}' })

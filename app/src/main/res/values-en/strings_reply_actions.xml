@@ -6,6 +6,8 @@
     <string name="reply_finished_at_label">Generated at %1$s</string>
     <string name="reply_usage_summary">↑%1$s · ↓%2$s · Cache %3$s</string>
     <string name="reply_usage_details">Token usage details</string>
+    <string name="reply_usage_output_rate">Average output speed</string>
+    <string name="reply_usage_tokens_per_second">%1$s tokens/s</string>
     <string name="reply_usage_no_data_short">Usage unavailable</string>
     <string name="reply_usage_no_data">No token usage was recorded for this reply.</string>
     <string name="reply_usage_unknown_short">—</string>
