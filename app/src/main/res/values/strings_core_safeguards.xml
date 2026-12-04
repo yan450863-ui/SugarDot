@@ -1,4 +1,5 @@
 <resources>
+    <string name="release_note_sugar_3_1_1">分支入口恢复为复制按钮旁的图标。</string>
     <string name="release_note_sugar_3_1_0">新增多应用联通、任务中心、草稿与中断恢复、项目进度、文件核验恢复和加密备份。改进模型能力检查、手设上下文预算、后台下载核对及浏览器新建标签。恢复主对话开分支入口，生成期间保留已有回复的分支按钮。</string>
     <string name="background_download_checking">正在按原编号核对…</string>
     <string name="background_download_checked_at">最近核对 %1$s</string>

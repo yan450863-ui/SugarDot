@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="reply_fork_short">Ветка</string>
     <string name="reply_copy_full">Скопировать весь ответ</string>
     <string name="reply_fork_project">Создать ветку в том же проекте</string>
     <string name="reply_finished_at">Время ответа</string>

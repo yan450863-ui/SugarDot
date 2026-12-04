@@ -71,6 +71,11 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolea
             }, size = 36.dp, iconSize = 16.dp, tint = colors.labelTertiary,
                 contentDescription = stringResource(R.string.reply_copy_full))
         }
+        onFork?.let {
+            IconBtn(R.drawable.dsw_branch_outline, it, size = 36.dp, iconSize = 16.dp,
+                tint = colors.labelTertiary, enabled = forkEnabled,
+                contentDescription = stringResource(R.string.reply_fork_project))
+        }
         val usageText = buildAnnotatedString {
             if (usage.isEmpty) append(noUsage) else {
                 withStyle(SpanStyle(color = colors.info)) { append("↑") }
@@ -86,11 +91,6 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolea
             .semantics { contentDescription = "$usageLabel, $usageSummary" }.padding(horizontal = 7.dp, vertical = 4.dp)) {
             Text(usageText, style = DshType.xxs12, color = colors.labelSecondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        onFork?.let {
-            DButton(stringResource(R.string.reply_fork_short), it, variant = BtnVariant.Ghost,
-                size = io.github.jackwener.dsh.core.designsystem.BtnSize.Sm, enabled = forkEnabled,
-                icon = R.drawable.dsw_branch_outline)
         }
     }
     if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }
