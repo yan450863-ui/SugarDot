@@ -33,6 +33,8 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.ecosystem.DownloadPhase
+import io.github.jackwener.dsh.core.session.SessionTask
+import io.github.jackwener.dsh.core.session.TaskPhase
 import java.text.DateFormat
 import java.util.Date
 
@@ -43,6 +45,10 @@ internal fun BackgroundTaskDrawer(
     onClose: () -> Unit,
     onOpen: (BackgroundDownload) -> Unit,
     onRetry: (String) -> Unit,
+    tasks: List<SessionTask>,
+    onOpenSession: (String) -> Unit,
+    onStopSession: (String) -> Unit,
+    onContinueSession: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val focusedIndex = downloads.indexOfFirst { it.id == focusedId }
@@ -54,11 +60,34 @@ internal fun BackgroundTaskDrawer(
             Text(stringResource(R.string.background_downloads), Modifier.weight(1f), style = DshType.base16m, color = Dsh.colors.labelPrimary)
             IconBtn(R.drawable.dsw_close_outline, onClose, contentDescription = stringResource(R.string.background_download_close))
         }
-        if (downloads.isEmpty()) {
-            Text(stringResource(R.string.background_download_empty), Modifier.padding(vertical = 12.dp), color = Dsh.colors.labelSecondary)
+        if (downloads.isEmpty() && tasks.isEmpty()) {
+            Text(stringResource(R.string.task_center_empty), Modifier.padding(vertical = 12.dp), color = Dsh.colors.labelSecondary)
         } else LazyColumn(Modifier.fillMaxWidth(), state = listState) {
-            items(downloads, key = { it.id }) { task ->
+            items(downloads, key = { "download/${it.id}" }) { task ->
                 BackgroundTaskRow(task, task.id == focusedId, { onOpen(task) }, { onRetry(task.id) })
+                HorizontalDivider(color = Dsh.colors.labelTertiary.copy(alpha = .18f))
+            }
+            items(tasks, key = { "session/${it.session.id}" }) { task ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(task.session.title.ifBlank { stringResource(R.string.task_conversation) }, style = DshType.xs13m,
+                        color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(when (task.phase) {
+                        TaskPhase.Running -> R.string.task_running
+                        TaskPhase.Waiting -> R.string.task_waiting
+                        TaskPhase.Offline -> R.string.task_offline
+                        TaskPhase.Complete -> R.string.task_complete
+                        TaskPhase.Interrupted -> R.string.task_interrupted
+                        TaskPhase.Failed -> R.string.task_failed
+                    }), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DButton(stringResource(R.string.task_open), { onOpenSession(task.session.id) }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+                        if (task.phase in setOf(TaskPhase.Running, TaskPhase.Waiting, TaskPhase.Offline)) {
+                            DButton(stringResource(R.string.task_stop), { onStopSession(task.session.id) }, size = BtnSize.Sm, variant = BtnVariant.Ghost)
+                        } else if (task.phase in setOf(TaskPhase.Interrupted, TaskPhase.Failed)) {
+                            DButton(stringResource(R.string.task_continue), { onContinueSession(task.session.id) }, size = BtnSize.Sm, variant = BtnVariant.Ghost)
+                        }
+                    }
+                }
                 HorizontalDivider(color = Dsh.colors.labelTertiary.copy(alpha = .18f))
             }
         }
@@ -70,6 +99,7 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
     val context = LocalContext.current
     val state = stringResource(when (task.phase) {
         DownloadPhase.Queued -> R.string.background_download_queued
+        DownloadPhase.Checking -> R.string.background_download_checking
         DownloadPhase.Downloading -> R.string.background_download_running
         DownloadPhase.Saving -> R.string.background_download_saving
         DownloadPhase.Complete -> R.string.background_download_complete
@@ -99,6 +129,8 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
             task.completedAt?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) })
         if (details.isNotEmpty()) Text(details.joinToString(" · "), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         task.error?.let { Text(it, style = DshType.xxs12, color = Dsh.colors.labelSecondary) }
+        task.checkedAt?.let { Text(stringResource(R.string.background_download_checked_at,
+            DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))), style = DshType.xxs12, color = Dsh.colors.labelTertiary) }
         action?.let {
             DButton(stringResource(it), if (task.phase == DownloadPhase.Complete) onOpen else onRetry,
                 size = BtnSize.Sm, variant = BtnVariant.Outline)

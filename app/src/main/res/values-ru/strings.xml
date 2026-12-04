@@ -756,11 +756,11 @@
     <string name="prov_context_window">Контекстное окно</string>
     <string name="prov_max_output">Макс. вывод</string>
     <string name="prov_limit_auto">Авто</string>
-    <string name="prov_limits_hint">Пусто: берётся значение из ответа интерфейса, а если его нет — %1$d / %2$d. Действует для всех моделей; для отдельной модели нажми ✎. Диапазон 4096–10000000, макс. вывод не больше половины контекста.</string>
+    <string name="prov_limits_hint">Без своего контекста используется ответ сервера или %1$d / %2$d. Если контекст задан, а вывод пуст, на вывод отводится 12.5%%, на ввод — 87.5%%. Нажми ✎ для отдельной модели. Ручной вывод ограничен половиной окна.</string>
     <string name="prov_limits_line">Контекст %1$s (%2$s) · вывод %3$s (%4$s)</string>
     <string name="prov_model_missing">Нет в ответе</string>
     <string name="prov_model_limits">Настроить контекст и вывод для этой модели</string>
-    <string name="prov_model_limits_hint">Действует только для этой модели; если оставить пусто — берётся настройка выше / ответ интерфейса / значение по умолчанию</string>
+    <string name="prov_model_limits_hint">Только для этой модели. Свой контекст с пустым выводом использует автоматическую долю. Явно заданный вывод имеет приоритет.</string>
     <string name="prov_model_remove">Удалить эту модель</string>
     <string name="prov_images">Ввод изображений</string>
     <string name="prov_images_on">Поддерживает изображения</string>

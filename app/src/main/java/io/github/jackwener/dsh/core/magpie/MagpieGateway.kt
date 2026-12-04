@@ -41,6 +41,7 @@ internal const val MAGPIE_GROUP_PROVIDER = "magpie-core-group"
 private const val IMAGE_DISPATCH_ID = "magpie-core-images"
 
 internal class MagpieStartupException(cause: Exception) : IOException("Model service startup failed", cause)
+internal class MagpieHttpException(val status: Int, detail: String) : IOException("HTTP $status · " + io.github.jackwener.dsh.core.diagnostics.Redactor.redact(detail).take(500))
 
 private fun JSONObject.objects(key: String): List<JSONObject> = optJSONArray(key)?.let { values ->
     List(values.length()) { values.getJSONObject(it) }
@@ -94,6 +95,16 @@ class MagpieGateway @Inject constructor(
         catalogLock.withLock { request(path, body).also(::updateCatalog) }
 
     suspend fun settings(): JSONObject = catalogRequest("/settings")
+    internal suspend fun checkSelectedModel(model: String): io.github.jackwener.dsh.core.provider.VerifyFailure? {
+        val body = JSONObject(io.github.jackwener.dsh.core.provider.probeBody(model, forceTool = true))
+            .put("stream", false).apply { remove("stream_options") }
+        return try {
+            val reply = request("/v1/chat/completions", body, timeout = 30_000, model = true)
+            magpieModelCheck(reply)
+        } catch (failure: MagpieHttpException) {
+            io.github.jackwener.dsh.core.provider.VerifyErrors.classify(failure.status, failure.message.orEmpty())
+        }
+    }
     suspend fun saveSettings(body: JSONObject): JSONObject = catalogRequest("/settings", body)
     suspend fun saveProvider(body: JSONObject): JSONObject = catalogRequest("/provider", body)
     suspend fun setProviderEnabled(id: String, enabled: Boolean): JSONObject =
@@ -171,8 +182,6 @@ class MagpieGateway @Inject constructor(
                         val efforts = if (offered == null) emptyList() else
                             List(offered.length()) { offered.optString(it) }.filter { it in ReasoningLevels.EFFORT }.distinct()
                         entry.getString("id") to stored.copy(
-                            contextWindow = context.takeIf { stored.contextWindow != null },
-                            maxTokens = output.takeIf { stored.maxTokens != null },
                             detectedContextWindow = context ?: stored.detectedContextWindow,
                             detectedMaxTokens = output ?: stored.detectedMaxTokens,
                             detectedImages = (entry.opt("images") as? Boolean) ?: stored.detectedImages,
@@ -218,7 +227,7 @@ class MagpieGateway @Inject constructor(
                 socket.outputStream.apply { write(header.toByteArray()); write(bytes); flush() }
                 val input = socket.inputStream.buffered()
                 val status = input.readHeader().split(' ').getOrNull(1)?.toIntOrNull()
-                if (status == null || status !in 200..299) throw IOException("Magpie operation failed ($status)")
+                if (status == null) throw IOException("Magpie response has no HTTP status")
                 var size: Int? = null
                 var chunked = false
                 while (true) {
@@ -227,10 +236,16 @@ class MagpieGateway @Inject constructor(
                     if (line.startsWith("Content-Length:", ignoreCase = true)) size = line.substringAfter(':').trim().toIntOrNull()
                     if (line.startsWith("Transfer-Encoding:", ignoreCase = true)) chunked = line.substringAfter(':').trim().equals("chunked", true)
                 }
-                val max = if (model) 24_000_000 else 8_388_608
+                val max = if (status !in 200..299) 16_384 else if (model) 24_000_000 else 8_388_608
                 val reply = if (chunked) input.readChunks(max) else {
-                    val expected = size?.takeIf { it in 1..max } ?: throw IOException("Invalid Magpie response length")
+                    val expected = size?.takeIf { it in 0..max } ?: throw IOException("Invalid Magpie response length (HTTP $status)")
                     input.exactly(expected)
+                }
+                if (status !in 200..299) {
+                    val error = runCatching { JSONObject(reply.toString(Charsets.UTF_8)) }.getOrNull()
+                    val detail = error?.optJSONObject("error")?.optString("message")?.takeIf(String::isNotBlank)
+                        ?: error?.optString("message")?.takeIf(String::isNotBlank) ?: "上游服务未完成请求，请检查供应商地址、密钥和协议。"
+                    throw MagpieHttpException(status, detail)
                 }
                 JSONObject(reply.toString(Charsets.UTF_8))
             }
@@ -345,5 +360,16 @@ class MagpieGateway @Inject constructor(
     }
 
     private fun randomToken(): String = Base64.encodeToString(ByteArray(32).also(SecureRandom()::nextBytes), Base64.NO_WRAP)
+}
+
+internal fun magpieModelCheck(reply: JSONObject): io.github.jackwener.dsh.core.provider.VerifyFailure? {
+    val message = reply.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
+        ?: return io.github.jackwener.dsh.core.provider.VerifyFailure.Server(0, "网关未返回可识别的模型结果，请核对上游协议。")
+    val calls = message.optJSONArray("tool_calls")
+    if (calls != null && (0 until calls.length()).any {
+        calls.optJSONObject(it)?.optJSONObject("function")?.optString("name") == io.github.jackwener.dsh.core.provider.PROBE_TOOL
+    }) return null
+    return io.github.jackwener.dsh.core.provider.VerifyFailure.NoToolCall(
+        io.github.jackwener.dsh.core.diagnostics.Redactor.redact(message.optString("content")).take(160))
 }
 

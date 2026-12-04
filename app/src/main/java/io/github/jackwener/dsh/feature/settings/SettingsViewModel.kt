@@ -55,6 +55,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import javax.inject.Inject
+import kotlinx.serialization.json.*
 
 data class DoctorCheck(val title: String, val ok: Boolean?, val detail: String, val fix: Intent? = null)
 
@@ -75,12 +76,114 @@ class SettingsViewModel @Inject constructor(
     val updater: io.github.jackwener.dsh.core.update.AppUpdater,
     val workspaces: io.github.jackwener.dsh.core.workspace.WorkspaceRepository,
     private val triggerHub: dagger.Lazy<io.github.jackwener.dsh.core.trigger.TriggerHub>,
+    val multiApp: io.github.jackwener.dsh.core.ecosystem.MultiAppAccess,
+    private val jianBrowser: io.github.jackwener.dsh.core.ecosystem.JianBrowserClient,
+    private val jianDownload: io.github.jackwener.dsh.core.ecosystem.JianDownloadClient,
+    private val magpie: io.github.jackwener.dsh.core.magpie.MagpieGateway,
 ) : ViewModel() {
     val settings: StateFlow<DshSettings> = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, DshSettings())
     val engineState: StateFlow<EngineState> = engine.state
     internal val nativeDeepSeekAvailable = engine.nativeDeepSeekAvailable
     val doctor = MutableStateFlow<List<DoctorCheck>>(emptyList())
     val keyStatus = MutableStateFlow<String?>(null)
+    val peerChecks = MutableStateFlow<Map<String, String>>(emptyMap())
+    val checkingPeers = MutableStateFlow(false)
+    fun checkPeers(): kotlinx.coroutines.Job = viewModelScope.launch {
+        if (checkingPeers.value) return@launch
+        checkingPeers.value = true
+        val initialEnabled = multiApp.enabled.value
+        try {
+            val results = linkedMapOf<String, String>()
+            for (app in multiApp.apps()) {
+                results[app.packageName] = when {
+                    !multiApp.enabled.value -> "已关闭 · 开启多应用联通后再检查"
+                    app.version == null -> "未安装 · 请安装配套应用"
+                    !app.trusted -> "签名不一致 · 请安装统一签名的版本"
+                    app.packageName == context.packageName -> "已就绪 · 本机联通入口已开启"
+                    else -> try {
+                        val peerStatus = multiApp.peerStatus(app.packageName)
+                        val peerEnabled = peerStatus?.getBoolean("enabled")
+                        if (peerEnabled == false) {
+                            results[app.packageName] = "已关闭 · 请在${app.name}的多应用联通中开启"
+                            continue
+                        }
+                        if (app.name == "简应用") {
+                            results[app.packageName] = jianDownload.availabilityProblem()
+                                ?: when {
+                                    peerStatus == null -> "连接失败 · 当前配套版本未提供开关状态，请更新简应用后检查"
+                                    peerStatus.getString("code") != "OK" -> "连接失败 · 简应用授权状态暂时不可读，请打开简应用检查"
+                                    !peerStatus.getBoolean("publicAttachmentAuthorized") -> "待授权 · 请在管理授权中开启公开附件下载"
+                                    else -> "已就绪 · 公开附件下载" +
+                                        (if (peerStatus.getBoolean("publicAttachmentConfirmationRequired", true)) "，每次动作确认" else "，完全访问") +
+                                        "，到期 " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                                            .format(java.util.Date(peerStatus.getLong("publicAttachmentExpiresAt")))
+                                }
+                            continue
+                        }
+                        if (peerStatus == null) "连接失败 · 请更新简浏览器以检查多应用联通状态"
+                        else if (jianBrowser.checkConnection()) "已就绪 · 后台新建标签接口可用"
+                        else "连接失败 · 请检查简浏览器中的多应用联通开关和配套版本"
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { "连接失败 · 请检查对端联通开关、签名和配套版本" }
+                }
+            }
+            peerChecks.value = results
+        } finally {
+            checkingPeers.value = false
+            if (multiApp.enabled.value != initialEnabled) checkPeers()
+        }
+    }
+
+    val authorizationMessage = MutableStateFlow<String?>(null)
+    fun authorizeDownloads() = viewModelScope.launch {
+        authorizationMessage.value = "等待简应用授权…"
+        try {
+            authorizationMessage.value = if (jianDownload.authorizeBackground()) "下载授权已完成，在有效期内复用。" else "授权未完成，请在简应用中允许下载能力。"
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (failure: Exception) { authorizationMessage.value = "授权失败，请检查多应用联通开关和简应用版本。" }
+    }
+
+    fun checkCurrentModel() {
+        val choice = settings.value.choice
+        if (choice.provider == null && account.signedIn && !hasKey) {
+            if (modelCheck.value?.busy == true) return
+            modelCheck.value = ModelCheck("", choice.model, busy = true)
+            viewModelScope.launch {
+                try {
+                    val route = engine.sessionRoute(io.github.jackwener.dsh.core.session.SessionModels.default(settings.value))
+                    val peer = engine.sdk(route)
+                    val id = "connection-check-${java.util.UUID.randomUUID()}"
+                    val reply = try {
+                        kotlinx.coroutines.withTimeout(30_000L) {
+                            peer.request("android/temporary/reply", buildJsonObject {
+                                put("id", id); put("provider", route.provider); put("model", route.model)
+                                put("instruction", ""); put("maxOutputTokens", 32)
+                                putJsonArray("messages") { addJsonObject { put("role", "user"); put("text", "连接检查，请简短回复连接已就绪。") } }
+                            }).jsonObject
+                        }
+                    } finally {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                            kotlinx.coroutines.withTimeoutOrNull(2_000L) {
+                                runCatching { peer.request("android/temporary/cancel", buildJsonObject { put("id", id) }) }
+                            }
+                        }
+                    }
+                    val ok = !reply["text"]?.jsonPrimitive?.contentOrNull.isNullOrBlank()
+                    modelCheck.value = ModelCheck("", choice.model, busy = false, ok = ok,
+                        message = if (ok) "账号线路已完成生成检查。工具能力可在实际任务中核对。" else "账号线路未返回正文，请核对登录状态后重试。")
+                } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                    modelCheck.value = ModelCheck("", choice.model, busy = false, message = "账号模型检查超时，请检查设备网络和登录状态后重试。")
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { modelCheck.value = null; throw cancelled }
+                catch (failure: Exception) {
+                    modelCheck.value = ModelCheck("", choice.model, busy = false,
+                        message = io.github.jackwener.dsh.core.diagnostics.Redactor.redact(failure.message.orEmpty()).take(300) + "\n请核对账号登录状态、设备网络和本机引擎。")
+                }
+            }
+            return
+        }
+        val provider = choice.provider ?: deepSeekProvider
+        checkModel(provider, choice.model, select = false)
+    }
 
     val hasKey get() = secrets.readProviderKey(deepSeekProvider) != null
     val hasKeyFlow = MutableStateFlow(secrets.read() != null)
@@ -203,9 +306,20 @@ class SettingsViewModel @Inject constructor(
         modelCheck.value = ModelCheck(p.id, model, busy = true)
         val credentialKey = keyFor(p, null)
         val f = if (p.selectedCredentialId != null && p.activeCredential == null) VerifyFailure.KeyInvalid("请先选择已启用的密钥")
-            else withContext(Dispatchers.IO) { probeModel(p.baseUrl, credentialKey, model, requestHeaders(p, null, p.sessionHeader), p.api) }
-        p.activeCredential?.let { credentials.recordVerified(p, it.id, credentialKey, model, f == null) }
-            ?: repo.updateProvider(p.id) { cur -> cur.copy(verified = if (f == null) (cur.verified + model).distinct() else cur.verified - model) }
+            else try {
+                withContext(Dispatchers.IO) {
+                    if (p.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET) magpie.checkSelectedModel(model)
+                    else probeModel(p.baseUrl, credentialKey, model, requestHeaders(p, null, p.sessionHeader), p.api)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { modelCheck.value = null; throw cancelled }
+            catch (failure: Exception) { VerifyFailure.Server(0, "模型检查未完成（${failure.javaClass.simpleName}）· " +
+                io.github.jackwener.dsh.core.diagnostics.Redactor.redact(failure.message.orEmpty()).take(200)) }
+        try {
+            p.activeCredential?.let { credentials.recordVerified(p, it.id, credentialKey, model, f == null) }
+                ?: if (p.isNativeDeepSeek) repo.updateDeepSeekProvider { current -> (current ?: p).copy(verified = if (f == null) (p.verified + model).distinct() else p.verified - model) }
+                else repo.updateProvider(p.id) { cur -> cur.copy(verified = if (f == null) (cur.verified + model).distinct() else cur.verified - model) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { modelCheck.value = null; throw cancelled }
+        catch (_: Exception) { /* The probe result is still shown if its verification flag could not be saved. */ }
         modelCheck.value = when {
             f == null -> {
                 if (select) repo.setModel(p.id, model)
@@ -216,7 +330,14 @@ class SettingsViewModel @Inject constructor(
                 ModelCheck(p.id, model, busy = false, message = context.getString(R.string.model_pick_offline, model, describeFailure(context, f)))
             }
             select -> ModelCheck(p.id, model, busy = false, message = context.getString(R.string.model_pick_failed, model, describeFailure(context, f)))
-            else -> ModelCheck(p.id, model, busy = false, message = describeFailure(context, f))
+            else -> ModelCheck(p.id, model, busy = false, message = io.github.jackwener.dsh.core.diagnostics.Redactor.redact(describeFailure(context, f)) + "\n" + when (f) {
+                is VerifyFailure.KeyInvalid -> "请在模型服务中检查已选密钥、启用状态和权限。"
+                is VerifyFailure.ModelNotAvailable, is VerifyFailure.ModelNotFound -> "请核对模型完整 ID，并确认上游账号已开通该模型。"
+                is VerifyFailure.ToolsUnsupported, is VerifyFailure.NoToolCall -> "连接已有回复，但工具调用未通过，可切换支持工具的模型或核对 API 协议。"
+                is VerifyFailure.Quota -> "请检查上游余额、配额或限流，恢复后再试。"
+                is VerifyFailure.Network -> "请检查地址、端口、设备网络和代理，恢复后手动重试。"
+                is VerifyFailure.Server -> "请检查 API 协议与基础地址是否匹配，并核对上游服务状态。"
+            })
         }
     }
 

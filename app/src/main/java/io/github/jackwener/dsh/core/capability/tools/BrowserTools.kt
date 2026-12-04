@@ -101,7 +101,7 @@ class BrowserTools @Inject constructor(
                     val page = when {
                         url != null -> jianBrowser.openBackground(call.browserSession, url, maxChars)
                         existing -> jianBrowser.readExisting(maxChars) { chooseTab(call, it) }
-                        else -> throw BrowserFailure("jian_browser_open_first", "Use jian_browser_open with the public HTTPS URL first.")
+                        else -> jianBrowser.controlSnapshot(call.browserSession, maxChars, existing = false) { chooseTab(call, it) }
                     }
                     return@result ToolResult.text(page.toString())
                 }
@@ -120,14 +120,15 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool("jian_browser_snapshot", ToolGroup.Browser, Risk.read, false,
-            "Read the active Jian Browser task tab. For a new public URL use jian_browser_open. With no active task, it asks for a tab only if selectExistingTab is true.", {
+            "Read the current task tab. If none exists, create a new isolated background tab. Supply url to open the requested public page directly. Existing signed-in tabs are selected only when the user explicitly asks for them.", {
+                string("url", "Public HTTPS URL to open in a new background tab")
                 int("maxChars", "Maximum page text characters, default 2500, maximum 40000")
                 bool("selectExistingTab", "True only when the user asks for an already open Jian Browser tab")
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
                 if (!call.isLocalConversation) throw BrowserFailure("not_authorized", "Open a local conversation to use Jian Browser.")
                 ToolResult.text(jianBrowser.controlSnapshot(call.browserSession, args.int("maxChars") ?: 2500,
-                    existing = args.bool("selectExistingTab") == true) { chooseTab(call, it) }.toString())
+                    existing = args.bool("selectExistingTab") == true, url = args.str("url")) { chooseTab(call, it) }.toString())
             }
         },
         object : Tool("jian_browser_scroll", ToolGroup.Browser, Risk.read, false,
@@ -195,7 +196,8 @@ class BrowserTools @Inject constructor(
                     if (directOffer != null && !supportsBackground) {
                         throw BrowserFailure("jian_download_unavailable", "The paired Jian Downloader does not support background downloads.")
                     }
-                    sessions.get().approveBrowserDownload(call.callId, offer, allowAutomaticBackground = supportsBackground && offer.url.isHttps) {
+                    sessions.get().approveBrowserDownload(call.callId, offer,
+                        allowAutomaticBackground = supportsBackground && offer.url.isHttps && jianDownload.allowsAutomaticPublicDownload()) {
                         call.waitFor("approve the attachment download", it)
                     }
                 }

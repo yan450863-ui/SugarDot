@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reply_fork_short">开分支</string>
     <string name="reply_copy_full">复制整段回复</string>
     <string name="reply_fork_project">在同一项目中创建分支</string>
     <string name="reply_finished_at">生成时间</string>

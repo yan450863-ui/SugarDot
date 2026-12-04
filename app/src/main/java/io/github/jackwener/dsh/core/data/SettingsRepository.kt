@@ -228,6 +228,10 @@ class SettingsRepository @Inject constructor(
     }
 
     suspend fun current(): Settings = settings.first()
+    internal suspend fun exportPreferences() = io.github.jackwener.dsh.core.backup.PreferencesBackup.capture(context.store.data.first())
+    internal suspend fun restorePreferences(saved: List<io.github.jackwener.dsh.core.backup.SavedPreference>) {
+        context.store.edit { io.github.jackwener.dsh.core.backup.PreferencesBackup.apply(it, saved) }
+    }
 
     // Permission updates must not wait for the model catalog to connect or load.
     internal val defaultPermissions: Flow<PermissionPreset> =

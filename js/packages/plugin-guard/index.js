@@ -382,6 +382,12 @@ export function apply(ctx, config = {}) {
     const root = rootSessionId(ctx, exec.agent)
     const unattended = isUnattended(root)
     const preset = unattended ? undefined : presets.get(root)
+    if (exec.name === 'project_progress' && exec.arguments?.operation === 'save' && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: 'Project progress is saved from an active local project conversation.' }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      if (preset !== PRESETS.full && decision.kind === 'allow') return resolveAsk(exec,
+        { kind: 'ask', reason: 'Save project progress in the current project folder.' }, { root, unattended, preset })
+    }
     if (exec.name === 'generate_data_chart' && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
       if (!root || unattended) return { kind: 'deny', reason: 'Data charts can only be generated in an active local chat.' }
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }

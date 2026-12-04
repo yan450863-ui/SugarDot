@@ -22,8 +22,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Singleton
+import kotlinx.serialization.Serializable
 
 @Entity(tableName = "sessions")
+@Serializable
 data class SessionEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -67,6 +69,7 @@ data class SessionEntity(
  * arrival order. Both the conversation and the trajectory view are projections of this log.
  */
 @Entity(tableName = "events", primaryKeys = ["sessionId", "seq"])
+@Serializable
 data class EventEntity(val sessionId: String, val seq: Long, val type: String, val json: String, val time: Long = 0)
 
 @Entity(tableName = "rules")
@@ -92,6 +95,10 @@ data class UsageEntity(@PrimaryKey val day: String, val inputTokens: Long, val o
 
 @Dao
 interface SessionDao {
+    @Query("SELECT * FROM sessions ORDER BY createdAt")
+    suspend fun all(): List<SessionEntity>
+    @Query("SELECT * FROM events ORDER BY time, seq")
+    suspend fun allEvents(): List<EventEntity>
     /** Every row, newest first; the session list filters it with SessionVisibility.listed (one rule for list and notifications). */
     @Query("SELECT * FROM sessions WHERE parentId IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeTopLevel(): Flow<List<SessionEntity>>
@@ -144,6 +151,9 @@ interface SessionDao {
     /** How the newest runs of top-level conversations ended (诊断信息). */
     @Query("SELECT e.* FROM events e JOIN sessions s ON s.id = e.sessionId WHERE s.parentId IS NULL AND e.type IN ('turn/end', 'app/error', 'app/stopped') ORDER BY e.time DESC LIMIT :limit")
     suspend fun recentRunEnds(limit: Int): List<EventEntity>
+    /** One lifecycle event per conversation. Tool payloads and token streams are never loaded here. */
+    @Query("SELECT e.* FROM events e JOIN sessions s ON s.id = e.sessionId WHERE s.parentId IS NULL AND s.archived = 0 AND e.rowid = (SELECT x.rowid FROM events x WHERE x.sessionId = s.id AND x.type IN ('user/message', 'turn/start', 'turn/end', 'app/error', 'app/stopped') ORDER BY x.time DESC, x.rowid DESC LIMIT 1)")
+    fun observeTaskEnds(): Flow<List<EventEntity>>
 }
 
 @Dao

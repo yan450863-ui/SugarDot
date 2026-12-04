@@ -11,7 +11,7 @@
     <string name="magpie_probe_no_response">No response. Check the endpoint or network.</string>
     <string name="magpie_provider_stopped">Stopped</string>
     <string name="magpie_choose_models">Choose models</string>
-    <string name="magpie_model_limits_auto">Leave blank for automatic limits. Manual output uses at most half the window.</string>
+    <string name="magpie_model_limits_auto" formatted="false">With a custom context and blank output, allocate 12.5% to output and 87.5% to input. Manual output uses at most half the window.</string>
     <string name="magpie_model_protocol">Request protocol</string>
     <string name="magpie_model_protocol_missing_endpoint">Endpoint not configured</string>
     <string name="magpie_model_limits_invalid">Context must be 4,096–10,000,000. Enter a manual output limit from 256 to 5,000,000.</string>

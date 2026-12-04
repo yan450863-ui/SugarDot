@@ -2,7 +2,7 @@
 
 SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料、处理项目文件、运行 Linux 工具，并在对话中展示工作结果。
 
-**当前版本 3.0.0** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
+**当前版本 3.1.0** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
 
 [安装与更新](#安装与更新) · [配套应用](#配套应用) · [从源码构建](docs/BUILD-LINUX.md) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
 
@@ -10,10 +10,25 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 
 | 应用 | 能力 | 官方入口 |
 | --- | --- | --- |
-| 简浏览器 2.19 | Gecko 网页浏览。可在独立后台标签读取公开 HTTPS 网页，现有标签和网页点击按授权处理。 | [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.19) |
-| 简应用 1.7.4 | 简下载器、文件与文档工具、可选模块。可在后台接收公开附件，SugarDot 右栏显示进度和结果。 | [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.4) |
+| 简浏览器 2.20 | Gecko 网页浏览、多标签及媒体工具。Agent 可默认创建独立后台标签读取公开 HTTPS 网页，通过现有旁观与接管入口查看任务。 | [介绍与源码](https://github.com/yan450863-ui/jian-app/tree/main/experiments/smartcookie-browser) · [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.20) |
+| 简应用 1.7.6 | 简下载器、双窗文件管理、文档工具与可选模块。后台接收公开附件，向 SugarDot 返回进度与结果；文档可按授权调用 SugarDot 模型。 | [介绍与源码](https://github.com/yan450863-ui/jian-app) · [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6) |
 
-三款应用统一沿用 SugarDot 2.7 已有的签名，只维护这一套版本。自动联动需适用的用户授权。SugarDot 2.7 可直接覆盖升级。已安装其他签名的旧包时，先按对应应用发行说明保留数据并迁移。
+三款应用统一沿用 SugarDot 2.7 已有的签名，只维护这一套版本。SugarDot 2.7 可直接覆盖升级。已安装其他签名的旧包时，先按对应应用发行说明保留数据并迁移。
+
+在各应用「设置 → 多应用联通」开启「开启多应用联通」，点击「检查连接」查看三端版本、签名、开关和授权情况。总开关首次默认关闭，各应用分别管理。连接失败会显示具体原因，可在「管理授权」查看或撤销权限。
+
+小点的内置指引包含两款配套应用的能力。需要读网页时可新建后台标签，需要保存公开附件时可交给简下载器，SugarDot 右栏持续展示同一条任务的状态、真实进度和完成文件。公开附件免逐次确认需要当前会话完全访问和简应用有效的完全访问授权。授权到期后需重新授予，系统权限和有副作用的网页操作按实际权限处理。
+
+## 3.1.0 更新
+
+- **任务与对话恢复**。右栏集中查看本机对话和下载任务，可回到原对话、单独停止和继续。草稿与部分流式正文保存到本机，重开应用后回读。检查点合并写入，突发掉电可能丢失最后约半秒内容。
+- **开分支**。回复下方恢复可见的「开分支」，主对话也能另开独立分支。已有回复在当前对话运行时保留置灰按钮，停止或完成后可用。
+- **模型与联通诊断**。新增「连接与能力检查」，内置 Magpie 检查使用当前模型通道并展示脱敏错误。手设上下文、输出留空时自动按 12.5% 分配输出预算，明确设置的输出优先。
+- **后台操作反馈**。下载按原任务编号核对，显示核对状态与失败原因。简浏览器默认创建新后台标签，未指定已有页面时可创建空白任务页。
+- **项目进度与文件恢复**。模型通过 `project_progress` 在工作区保存目标、已完成、待办和文件。改动审查可核对文件并恢复有完整记录的小文本，检测到后续编辑会阻止覆盖。
+- **加密备份与恢复**。通过系统文件选择器保存密码加密归档，包含会话、草稿、私有项目文件及自定义供应商设置，可选择包含供应商密钥。运行中的任务与下载须先结束。
+
+备份目前不包含内置 Magpie 配置与插件、外部工作区、表层记忆、登录态、系统及配套授权、下载历史。恢复文件放入新目录，历史绝对路径需对应新位置。跨设备恢复及 ARM64 真机三端联通仍待验证。
 
 ## 隐私、脱敏、可视化与记忆
 
@@ -31,7 +46,7 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 
 ## 安装与更新
 
-从 [3.0.0 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.0.0) 下载对应设备的 APK 和首次安装所需的 v1 Linux 依赖。ARM64 用于手机，x86_64 用于对应架构的模拟器。已导入 v1 依赖的用户只需下载 APK。后续版本使用 [统一更新入口](https://github.com/yan450863-ui/SugarDot/releases/latest)。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
+从 [3.1.0 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.0) 下载对应设备的 APK 和首次安装所需的 v1 Linux 依赖。ARM64 用于手机，x86_64 用于对应架构的模拟器。已导入 v1 依赖的用户只需下载 APK。后续版本使用 [统一更新入口](https://github.com/yan450863-ui/SugarDot/releases/latest)。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
 
 所有后续更新均核对 SugarDot 2.7 的证书指纹 `7733d5dc51949ba56fb4981bc493dabffbe2043450113b34d19c2ba94a933910`。三款应用各自安装、各自保存数据，通过授权后的接口衔接能力。
 
@@ -53,6 +68,6 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 
 ## 致谢与许可证
 
-糖点Dot 基于 [DSH-Android](https://github.com/jackwener/DSH-Android) 独立维护，使用 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 和 [Magpie](https://github.com/yetone/magpie)。感谢各上游项目的贡献者。
+SugarDot 基于 [DSH-Android](https://github.com/jackwener/DSH-Android) 独立维护，使用 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 和 [Magpie](https://github.com/yetone/magpie)。感谢各上游项目的贡献者。
 
-糖点Dot 和 SugarDot Memory 采用 [Apache License 2.0](LICENSE)。Magpie 保留 [MIT 许可证](third_party/magpie/LICENSE)，其他依赖见[第三方声明](docs/THIRD_PARTY-LINUX.md)。
+SugarDot 和 SugarDot Memory 采用 [Apache License 2.0](LICENSE)。Magpie 保留 [MIT 许可证](third_party/magpie/LICENSE)，其他依赖见[第三方声明](docs/THIRD_PARTY-LINUX.md)。

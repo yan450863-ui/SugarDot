@@ -39,7 +39,7 @@ import kotlinx.serialization.json.Json
 import org.json.JSONObject
 
 @Serializable
-internal enum class DownloadPhase { Queued, Downloading, Saving, Complete, Failed, AuthorizationRequired, Uncertain }
+internal enum class DownloadPhase { Queued, Checking, Downloading, Saving, Complete, Failed, AuthorizationRequired, Uncertain }
 
 @Serializable
 internal data class BackgroundDownload(
@@ -57,8 +57,9 @@ internal data class BackgroundDownload(
     val bytes: Long? = null,
     val error: String? = null,
     val completedAt: Long? = null,
+    val checkedAt: Long? = null,
 ) {
-    val pending get() = phase in setOf(DownloadPhase.Queued, DownloadPhase.Downloading, DownloadPhase.Saving)
+    val pending get() = phase in setOf(DownloadPhase.Queued, DownloadPhase.Checking, DownloadPhase.Downloading, DownloadPhase.Saving)
 
     fun receipt() = JSONObject().put("downloadId", id).put("source", "jian_app").put("status", phase.name.lowercase())
         .put("path", file).put("bytes", bytes).put("message", error)
@@ -132,16 +133,28 @@ class BackgroundDownloads @Inject constructor(
     internal suspend fun retry(id: String) {
         if (!manualRetries.add(id)) return
         try {
-            val original = rows.value.firstOrNull { it.id == id } ?: return
+            var original = withContext(Dispatchers.IO) { lock.withLock { load(); rows.value.firstOrNull { it.id == id } } } ?: return
             if (original.phase !in setOf(DownloadPhase.AuthorizationRequired, DownloadPhase.Failed, DownloadPhase.Uncertain)) return
             if (original.phase == DownloadPhase.AuthorizationRequired) {
                 // A single host permission covers this capability. Never open two prompts at once.
-                if (!authorization.tryLock()) return
+                if (!authorization.tryLock()) {
+                    withContext(Dispatchers.IO) { lock.withLock { write(original.copy(error = "已有授权请求在等待处理，请先完成该请求。")) } }
+                    return
+                }
                 try {
+                    withContext(Dispatchers.IO) { lock.withLock {
+                        original = original.copy(error = "正在等待简应用的授权结果…", checkedAt = System.currentTimeMillis())
+                        write(original)
+                    } }
                     val authorized = try { host.authorizeBackground() }
                     catch (cancelled: CancellationException) { throw cancelled }
                     catch (_: Exception) { false }
-                    if (!authorized) return
+                    if (!authorized) {
+                        withContext(Dispatchers.IO) { lock.withLock {
+                            write(original.copy(error = "下载授权未完成，请点击授权后在简应用中允许。", checkedAt = System.currentTimeMillis()))
+                        } }
+                        return
+                    }
                 } finally {
                     authorization.unlock()
                 }
@@ -153,7 +166,8 @@ class BackgroundDownloads @Inject constructor(
                     val task = original.copy(
                         requestId = if (newRequest) UUID.randomUUID().toString() else original.requestId,
                         taskId = if (newRequest) null else original.taskId,
-                        phase = DownloadPhase.Queued, error = null, progress = null,
+                        phase = if (newRequest) DownloadPhase.Queued else DownloadPhase.Checking,
+                        error = null, progress = null, checkedAt = System.currentTimeMillis(),
                     )
                     write(task)
                     start(task)
@@ -193,6 +207,7 @@ class BackgroundDownloads @Inject constructor(
         if (!workers.add(initial.id)) return
         scope.launch {
             var current = initial
+            var registered = true
             suspend fun update(next: BackgroundDownload) {
                 if (next == current) return
                 lock.withLock { write(next) }
@@ -209,7 +224,7 @@ class BackgroundDownloads @Inject constructor(
                 }
                 if (current.taskId == null) checkWorkspace()
                 val task = current.taskId ?: run {
-                    if (!host.supportsBackgroundDownload()) throw DownloadState(DownloadPhase.Uncertain, "Jian Downloader is unavailable.")
+                    host.availabilityProblem()?.let { throw DownloadState(DownloadPhase.Uncertain, it) }
                     val reply = host.enqueueBackground(current.requestId, current.url, current.name)
                     val snapshot = taskSnapshot(reply)
                     val id = snapshot.optString("taskId")
@@ -244,24 +259,40 @@ class BackgroundDownloads @Inject constructor(
                         else -> throw unknownResult()
                     }
                 }
+            } catch (timeout: kotlinx.coroutines.TimeoutCancellationException) {
+                lock.withLock {
+                    workers.remove(initial.id)
+                    registered = false
+                    write(current.copy(phase = DownloadPhase.Uncertain,
+                        error = "连接简应用超时，未确认任务结果。可再次按原编号核对，不会创建第二个下载。", progress = null,
+                        checkedAt = System.currentTimeMillis()))
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 val phase = (failure as? DownloadState)?.phase ?: if (current.hostComplete) DownloadPhase.Failed else DownloadPhase.Uncertain
                 try {
-                    update(current.copy(phase = phase, error = failure.message?.take(240) ?: "Unable to confirm the download.", progress = null))
+                    lock.withLock {
+                        workers.remove(initial.id)
+                        registered = false
+                        write(current.copy(phase = phase, error = failure.message?.take(240) ?: "无法确认下载结果，请检查多应用联通。",
+                            progress = null, checkedAt = System.currentTimeMillis()))
+                    }
                 } catch (saveFailure: Exception) {
                     Log.w(TAG, "Could not persist download status", saveFailure)
                 }
             } finally {
-                lock.withLock { workers.remove(initial.id) }
+                if (registered) lock.withLock { workers.remove(initial.id) }
             }
         }
     }
 
-    private fun taskSnapshot(reply: JSONObject, admitted: Boolean = false): JSONObject {
+    internal fun taskSnapshot(reply: JSONObject, admitted: Boolean = false): JSONObject {
         when (reply.optString("code")) {
+            "TASK_NOT_FOUND" -> throw DownloadState(DownloadPhase.Uncertain,
+                "简应用未找到原任务（${reply.optString("code")}）。请检查是否更换应用或清除过数据，再按原编号核对。")
             "AUTHORIZATION_REQUIRED" -> throw DownloadState(DownloadPhase.AuthorizationRequired, detail(reply, "Authorize downloads in Jian App."))
+            "LINK_DISABLED" -> throw DownloadState(DownloadPhase.Uncertain, "简应用中的多应用联通已关闭。请开启后核对原任务。")
             "INVALID_INPUT", "INVALID_REQUEST", "CAPABILITY_UNAVAILABLE", "MODULE_NOT_INSTALLED", "DENIED", "UNAUTHORIZED" ->
                 throw DownloadState(if (admitted) DownloadPhase.Uncertain else DownloadPhase.Failed,
                     detail(reply, "Jian Downloader refused the request."))
@@ -271,10 +302,13 @@ class BackgroundDownloads @Inject constructor(
         }
     }
 
-    private fun detail(reply: JSONObject, fallback: String) = reply.optString("message").trim().take(220).ifBlank { fallback }
+    private fun detail(reply: JSONObject, fallback: String): String {
+        val code = reply.optString("code").takeIf { it.matches(Regex("[A-Z_]{1,64}")) }
+        return reply.optString("message").trim().take(180).ifBlank { fallback } + (code?.let { "（$it）" } ?: "")
+    }
     private fun validId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
     private fun unknownResult() = DownloadState(DownloadPhase.Uncertain, "Unable to confirm the download. Check using the original request.")
-    private class DownloadState(val phase: DownloadPhase, message: String) : Exception(message)
+    internal class DownloadState(val phase: DownloadPhase, message: String) : Exception(message)
 
     private companion object { const val TAG = "BackgroundDownloads" }
 }

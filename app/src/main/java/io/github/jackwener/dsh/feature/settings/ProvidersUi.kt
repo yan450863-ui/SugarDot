@@ -627,7 +627,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(stringResource(R.string.prov_max_output), style = DshType.xxs12, color = c.labelSecondary)
-                            DInput(o.second, { set(o.first to it) }, placeholder = base.maxTokens.toString(), keyboardType = KeyboardType.Number)
+                            DInput(o.second, { set(o.first to it) }, placeholder = l.maxTokens.toString(), keyboardType = KeyboardType.Number)
                         }
                     }
                     Text(stringResource(R.string.prov_model_limits_hint), style = DshType.xxs12, color = c.labelTertiary)

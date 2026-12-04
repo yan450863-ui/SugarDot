@@ -203,7 +203,7 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
                         when (tab) {
                             0 -> TrajectoryView(vm)
                             1 -> if (remote) EmptyMessage(R.string.sd_remote_files) else
-                                ChangesTab(live.sessionId, state.changes, refresh, conversation, focusedTurnKey)
+                                ChangesTab(live.sessionId, state.changes, refresh, conversation, focusedTurnKey, binding?.rootPath, workspaceRunning)
                             2 -> if (remote) EmptyMessage(R.string.sd_remote_files) else FilesTab(live.sessionId, binding, repository, workspaceRunning, refresh,
                                 ensureReady = { vm.ensureWorkspace(displayedSessionId) })
                             3 -> if (remote) EmptyMessage(R.string.sd_remote_instructions) else InstructionsTab(live.sessionId, vm.conversationInstructions, details, refresh,
@@ -375,6 +375,10 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
                 }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !busy && !running)
                 DButton(stringResource(R.string.sd_new_file), { selected = null; action = FileAction.File },
                     size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !busy && !running)
+                if (directory.isEmpty() && entries.any { it.name == ".sugardot-progress.json" }) {
+                    DButton(stringResource(R.string.project_progress_title), { previewPath = ".sugardot-progress.json" },
+                        size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !busy)
+                }
             }
             FileActionRow(stringResource(R.string.sd_files_external)) {
                 DButton(stringResource(R.string.sd_export_folder), {
@@ -615,11 +619,17 @@ private fun PromptCard(title: String, content: String) {
 
 @Composable
 private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh: Int, conversation: Conversation,
-    focusedTurnKey: String?) {
+    focusedTurnKey: String?, rootPath: String?, running: Boolean) {
     val revision by repository.revision.collectAsStateWithLifecycle()
     var history by remember(sessionId) { mutableStateOf<List<WorkspaceChangeSet>?>(null) }
     var error by remember(sessionId) { mutableStateOf<String?>(null) }
     var expanded by remember(sessionId) { mutableStateOf<WorkspaceChange?>(null) }
+    var selectedSet by remember(sessionId) { mutableStateOf<WorkspaceChangeSet?>(null) }
+    var restoring by remember(sessionId) { mutableStateOf(false) }
+    var restoreConfirm by remember { mutableStateOf(false) }
+    var verification by remember(sessionId) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var all by rememberSaveable(sessionId) { mutableStateOf(false) }
     LaunchedEffect(sessionId, refresh, revision) {
         try { history = repository.history(sessionId); error = null }
@@ -663,7 +673,7 @@ private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh:
                     }
                 }
                 items(set.changes, key = { "${set.id}/${it.relativePath}" }) { change ->
-                    Row(Modifier.fillMaxWidth().clickable { expanded = change }.padding(vertical = 10.dp),
+                    Row(Modifier.fillMaxWidth().clickable { expanded = change; selectedSet = set; verification = null }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(change.relativePath, style = DshType.s14, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -688,13 +698,51 @@ private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh:
     }
     expanded?.let { change ->
         DDialog({ expanded = null }, change.relativePath, buttons = {
+            DButton(stringResource(R.string.change_verify), {
+                scope.launch {
+                    verification = try {
+                        val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            io.github.jackwener.dsh.core.workspace.WorkspaceRestore.verify(File(requireNotNull(rootPath)), change)
+                        }
+                        context.getString(when (result) {
+                            io.github.jackwener.dsh.core.workspace.FileVerification.Matches -> R.string.change_verify_match
+                            io.github.jackwener.dsh.core.workspace.FileVerification.Changed -> R.string.change_verify_changed
+                            io.github.jackwener.dsh.core.workspace.FileVerification.Unrecorded -> R.string.change_metadata_no_restore
+                        })
+                    } catch (cancelled: CancellationException) { throw cancelled }
+                    catch (failure: Exception) { failure.message }
+                }
+            }, variant = BtnVariant.Outline, enabled = rootPath != null && !restoring)
+            DButton(stringResource(R.string.change_restore), { restoreConfirm = true }, enabled = !running && !restoring && rootPath != null,
+                variant = BtnVariant.Outline)
             DButton(stringResource(R.string.sd_close), { expanded = null }, variant = BtnVariant.Outline)
         }) {
+            verification?.let { Text(it, style = DshType.xs13, color = Dsh.colors.labelSecondary) }
+            if (running) Text(stringResource(R.string.change_restore_busy), style = DshType.xs13)
             if (change.beforeText == null && change.afterText == null) Text(stringResource(R.string.sd_change_metadata_only), style = DshType.xs13)
             change.beforeText?.let { CodeCard(it, label = stringResource(R.string.sd_before), maxHeight = 240.dp) }
             change.afterText?.let { CodeCard(it, label = stringResource(R.string.sd_after), maxHeight = 240.dp) }
         }
     }
+    if (restoreConfirm) DDialog({ restoreConfirm = false }, stringResource(R.string.change_restore), buttons = {
+        DButton(stringResource(R.string.cancel), { restoreConfirm = false }, variant = BtnVariant.Outline, enabled = !restoring)
+        DButton(stringResource(R.string.change_restore), {
+            val change = expanded ?: return@DButton
+            val set = selectedSet ?: return@DButton
+            val root = rootPath ?: return@DButton
+            restoring = true
+            scope.launch {
+                try {
+                    check(!running) { context.getString(R.string.change_restore_busy) }
+                    repository.restore(sessionId, set.id, root, change.relativePath)
+                    verification = context.getString(R.string.change_restore_done)
+                    restoreConfirm = false
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) { verification = failure.message; restoreConfirm = false }
+                finally { restoring = false }
+            }
+        }, enabled = !running && !restoring)
+    }) { Text(stringResource(R.string.change_restore_confirm), style = DshType.s14) }
 }
 
 @Composable

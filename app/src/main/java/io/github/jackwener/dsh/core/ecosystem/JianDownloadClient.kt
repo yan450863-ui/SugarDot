@@ -27,7 +27,10 @@ import org.json.JSONObject
 class JianDownloadClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val activityResults: EcosystemActivityResults,
+    private val access: MultiAppAccess,
 ) {
+    private val providerWorker = java.util.concurrent.ThreadPoolExecutor(0, 2, 15, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue(), java.util.concurrent.ThreadFactory { runnable -> Thread(runnable, "jian-provider").apply { isDaemon = true } })
     private fun trustedHost() = context.packageManager.checkSignatures(context.packageName, PACKAGE) == PackageManager.SIGNATURE_MATCH
 
     internal fun supportsBackgroundDownload(): Boolean {
@@ -38,6 +41,7 @@ class JianDownloadClient @Inject constructor(
     }
 
     internal suspend fun enqueueBackground(id: String, url: String, name: String): JSONObject {
+        access.requireEnabled()
         val arguments = JSONObject().put("input", url).put("parameters", JSONObject().put("fileName", name))
         return providerCall(DOWNLOADS_AUTHORITY, "downloads.enqueueConfirmed", request("tools.call", id).put("arguments", arguments))
     }
@@ -48,9 +52,39 @@ class JianDownloadClient @Inject constructor(
     internal suspend fun authorizeBackground(): Boolean =
         exchange(request("tools.authorize")) { it() }.optString("code") == "OK"
 
+    internal suspend fun allowsAutomaticPublicDownload(): Boolean {
+        access.requireEnabled()
+        val state = access.peerStatus(PACKAGE) ?: return false
+        return state.getString("code") == "OK" && state.getBoolean("enabled") &&
+            state.getBoolean("publicAttachmentAuthorized") && !state.getBoolean("publicAttachmentConfirmationRequired", true) &&
+            state.getLong("publicAttachmentExpiresAt") > System.currentTimeMillis()
+    }
+
+    internal fun availabilityProblem(): String? = when {
+        !access.enabled.value -> "多应用联通已关闭，请在设置中开启。"
+        !trustedHost() -> "简应用未安装，或签名与 SugarDot 不一致。请安装同一维护版本。"
+        !supportsBackgroundDownload() -> "简应用缺少后台下载入口或签名权限，请检查配套版本。"
+        else -> null
+    }
+
     private suspend fun providerCall(authority: String, method: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         if (!trustedHost()) throw unknown()
-        val reply = context.contentResolver.call(Uri.parse("content://$authority"), method, body.toString(), null)
+        val reply = kotlinx.coroutines.withTimeout(8_000L) {
+            kotlinx.coroutines.suspendCancellableCoroutine<android.os.Bundle?> { continuation ->
+                try {
+                    providerWorker.execute {
+                        if (continuation.isActive) try {
+                            val result = context.contentResolver.call(Uri.parse("content://$authority"), method, body.toString(), null)
+                            if (continuation.isActive) continuation.resumeWith(Result.success(result))
+                        } catch (failure: Exception) {
+                            if (continuation.isActive) continuation.resumeWith(Result.failure(failure))
+                        }
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) {
+                    continuation.resumeWith(Result.failure(failure("jian_connection_busy", "简应用连接仍未返回，请稍后核对原任务。")))
+                }
+            }
+        }
         decode(reply?.getString(RESPONSE), body)
     }
 
@@ -164,6 +198,7 @@ class JianDownloadClient @Inject constructor(
         request: JSONObject,
         confirm: suspend (suspend () -> ActivityResult) -> ActivityResult,
     ): JSONObject {
+        access.requireEnabled()
         val intent = Intent("cn.jianapp.automation.REQUEST").setClassName(PACKAGE, "$COMPONENT_PREFIX.AutomationGatewayActivity")
             .putExtra("cn.jianapp.automation.REQUEST_JSON", request.toString())
         val result = try {

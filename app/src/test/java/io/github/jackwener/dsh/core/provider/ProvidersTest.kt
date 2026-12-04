@@ -155,7 +155,7 @@ class ProvidersTest {
         assertEquals(65_536, ThirdParty.resolve(ModelLimits(maxTokens = 500_000), 131_072, null).maxTokens)
         assertEquals(50_000, ThirdParty.resolve(ModelLimits(detectedContextWindow = 200_000, detectedMaxTokens = 128_000), null, null).maxTokens)
         ThirdParty.resolve(ModelLimits(contextWindow = 8_192), null, null).let {
-            assertEquals(2_048, it.maxTokens); assertEquals(1_024, it.compactionHeadroom)
+            assertEquals(1_024, it.maxTokens); assertEquals(1_024, it.compactionHeadroom)
             assertTrue(it.contextWindow - it.maxTokens - it.compactionHeadroom > 0)
         }
     }

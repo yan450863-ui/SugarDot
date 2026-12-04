@@ -131,7 +131,10 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     OptimizationFeedback(R.string.optimization_feedback, R.drawable.dsw_edit_outline),
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
     ReleaseHistory(R.string.release_history_title, R.drawable.dsw_info_outline),
-    NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_info_outline);
+    NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_info_outline),
+    MultiApp(R.string.multi_app_title, R.drawable.dsw_apps_add_outline),
+    CapabilityChecks(R.string.capability_check_title, R.drawable.dsw_info_outline),
+    Backup(R.string.backup_title, R.drawable.dsw_download_outline);
     companion object {
         fun of(name: String?): SettingsSection? =
             if (name.equals("Account", true)) Model else entries.firstOrNull { it.name.equals(name, true) }
@@ -212,6 +215,9 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
             SettingsSection.ReleaseHistory -> ReleaseHistorySection()
             SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
+            SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
+            SettingsSection.CapabilityChecks -> CapabilityChecks(vm) { open(SectionRoute(it)) }
+            SettingsSection.Backup -> BackupSettings()
         }
     }
 
@@ -250,6 +256,8 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
             }
             SettingsIndexLink(SettingsSection.Usage, onOpen)
             SettingsIndexLink(SettingsSection.Phone, onOpen)
+            SettingsIndexLink(SettingsSection.MultiApp, onOpen)
+            SettingsIndexLink(SettingsSection.CapabilityChecks, onOpen)
         }
         SettingsIndexGroup(R.string.settings_group_appearance, Dsh.colors.info) {
             LanguageChoice()
@@ -258,6 +266,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
         }
         SettingsIndexGroup(R.string.settings_group_advanced, Dsh.colors.business) {
             SettingsIndexLink(SettingsSection.Privacy, onOpen)
+            SettingsIndexLink(SettingsSection.Backup, onOpen)
             SettingsIndexLink(SettingsSection.Remote, onOpen)
             SettingsIndexLink(SettingsSection.NetworkDiagnosis, onOpen)
             SettingsIndexLink(SettingsSection.AppUpdate, onOpen, summary = BuildConfig.VERSION_NAME)

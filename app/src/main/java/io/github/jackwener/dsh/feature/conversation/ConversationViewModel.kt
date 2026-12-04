@@ -75,7 +75,7 @@ open class ConversationController(
     protected val remoteHosts: RemoteHostStore,
     protected val remotes: RemoteEngines,
 ) : ViewModel() {
-    private val sessionId = MutableStateFlow(store.newSessionId())
+    private val sessionId = MutableStateFlow(store.lastSessionId() ?: store.newSessionId())
     val id: String get() = sessionId.value
     val currentId: StateFlow<String> = sessionId
     val workspaceRepository = store.workspaces
@@ -437,6 +437,11 @@ class HomeViewModel @Inject constructor(
         val initial = id
         val selected = workspaceRepository.state.value.selectedProjectId
         prepareWorkspace(initial) {
+            val existing = store.observeSession(initial).first()
+            if (existing != null || workspaceRepository.binding(initial) != null) {
+                store.state(initial)
+                return@prepareWorkspace
+            }
             val host = remoteHosts.workspace.first()
             store.setHost(initial, host)
             if (host == null && selected != null) store.selectProject(initial, selected)
@@ -517,6 +522,8 @@ class HomeViewModel @Inject constructor(
     }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val rowStatus: StateFlow<Map<String, RowStatus>> = store.status
+    val tasks = store.tasks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    fun continueTask(id: String) = viewModelScope.launch { store.continueTask(id) }
 
     /** Text to drop into the composer (e.g. "新建" on the automation screen). */
     val prefill = MutableStateFlow<String?>(null)

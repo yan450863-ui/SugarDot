@@ -113,7 +113,12 @@ data class EditTarget(val messageId: String, val attachments: List<kotlinx.seria
 @Stable
 class ComposerState(val sessionId: String = "") {
     var resolveWorkspace: (suspend () -> File)? = null
-    var editorValue by mutableStateOf(TextFieldValue())
+    private var mutableEditorValue by mutableStateOf(TextFieldValue())
+    internal var draftRevision = 0L
+        private set
+    var editorValue: TextFieldValue
+        get() = mutableEditorValue
+        set(value) { mutableEditorValue = value; draftRevision++ }
     var text: String
         get() = editorValue.text
         set(value) { if (editorValue.text != value) editorValue = TextFieldValue(value, TextRange(value.length)) }
@@ -126,7 +131,7 @@ class ComposerState(val sessionId: String = "") {
     /** Bumped to put the cursor in the editor with the keyboard up (编辑). */
     var focusRequest by mutableStateOf(0)
     val isEmpty get() = text.isBlank() && images.isEmpty() && files.isEmpty() && editing?.attachments.isNullOrEmpty()
-    fun clear() { text = ""; images.clear(); files.clear(); editing = null }
+    fun clear() { text = ""; images.clear(); files.clear(); editing = null; draftRevision++ }
 
     /** 编辑 on a sent message: its text in the editor, its attachments kept. */
     fun edit(target: EditTarget, text: String) {
@@ -152,10 +157,21 @@ private object Drafts {
 @Composable
 fun rememberComposerState(key: String): ComposerState {
     val state = remember(key) { Drafts.of(key) }
+    val context = LocalContext.current.applicationContext
     var saved by androidx.compose.runtime.saveable.rememberSaveable(key) { mutableStateOf(state.text) }
     androidx.compose.runtime.LaunchedEffect(state) {
         if (state.text.isEmpty() && saved.isNotEmpty()) state.text = saved
-        androidx.compose.runtime.snapshotFlow { state.text }.collect { saved = it }
+        val revision = state.draftRevision
+        val restored = ComposerDraftJournal.read(context, key)
+        if (state.draftRevision == revision && state.isEmpty && state.editing == null && restored != null) {
+            state.text = restored.text
+            state.images.addAll(restored.images)
+            state.files.addAll(restored.files)
+        }
+        androidx.compose.runtime.snapshotFlow { Triple(state.text, state.images.toList(), state.files.toList()) }.collect {
+            saved = it.first
+            ComposerDraftJournal.capture(context, state)
+        }
     }
     return state
 }

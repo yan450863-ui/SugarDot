@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="reply_fork_short">Branch</string>
     <string name="reply_copy_full">Copy full reply</string>
     <string name="reply_fork_project">Branch in the same project</string>
     <string name="reply_finished_at">Generated at</string>

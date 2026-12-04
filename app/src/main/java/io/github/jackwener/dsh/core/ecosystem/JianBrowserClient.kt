@@ -37,6 +37,7 @@ import org.json.JSONArray
 @Singleton
 class JianBrowserClient @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val access: MultiAppAccess,
 ) {
     private data class Control(val token: String, val deadline: Long, val snapshot: String = "", val targets: List<String> = emptyList())
     private val controls = ConcurrentHashMap<String, Control>()
@@ -51,11 +52,13 @@ class JianBrowserClient @Inject constructor(
     }
 
     internal suspend fun controlSnapshot(
-        owner: String, maxChars: Int, existing: Boolean, choose: suspend (List<String>) -> Int?,
+        owner: String, maxChars: Int, existing: Boolean, url: String? = null, choose: suspend (List<String>) -> Int?,
     ): JSONObject {
+        require(!existing || url.isNullOrBlank()) { "公开链接和已有标签选择只能使用一种" }
         if (!existing) {
+            if (!url.isNullOrBlank()) return openBackground(owner, url, maxChars)
             val current = controls[owner]?.takeIf { SystemClock.elapsedRealtime() < it.deadline }
-                ?: throw BrowserFailure("jian_browser_open_first", "Start with jian_browser_open for a public HTTPS URL. No tab chooser was opened.")
+                ?: return openBackground(owner, "", maxChars)
             return snapshot(owner, current, maxChars)
         }
         val token = selectExisting(true, choose) { revoke(owner) }
@@ -96,9 +99,12 @@ class JianBrowserClient @Inject constructor(
     }
 
     internal suspend fun openBackground(owner: String, url: String, maxChars: Int): JSONObject {
+        access.requireEnabled()
+        if (url.isBlank() && !supports("browser.background.blank")) throw BrowserFailure("jian_browser_update_required",
+            "当前简浏览器尚不支持默认新建空白任务页，请更新配套版本。可以直接提供公开 HTTPS 链接新建后台页。")
         if (!supports("browser.background.open")) throw BrowserFailure("jian_browser_background_unavailable",
             "Jian Browser does not offer background tabs. For a public URL use SugarDot's built-in browser.")
-        revoke(owner)
+        try { revoke(owner) } catch (cancelled: CancellationException) { throw cancelled } catch (_: BrowserFailure) { /* Expired read-only session. */ }
         val reply = withTimeoutOrNull(6_000L) {
             var response = remoteCall { it.openBackground(url) }
             while (response?.getString("status") == "STARTING") {
@@ -128,7 +134,7 @@ class JianBrowserClient @Inject constructor(
         } finally {
             if (!opened) withContext(NonCancellable) {
                 controls.remove(owner, control)
-                remoteCall { it.revoke(token) }
+                remoteCall(allowDisabled = true) { it.revoke(token) }
             }
         }
     }
@@ -163,10 +169,10 @@ class JianBrowserClient @Inject constructor(
 
     internal suspend fun revoke(owner: String) {
         val control = controls.remove(owner) ?: return
-        if (remoteCall { it.revoke(control.token).getString("status") } != "OK") throw controlLost()
+        if (remoteCall(allowDisabled = true) { it.revoke(control.token).getString("status") } != "OK") throw controlLost()
     }
 
-    private data class SnapshotReply(val status: String, val body: String = "", val id: String = "", val targets: List<Bundle> = emptyList())
+    private data class SnapshotReply(val status: String, val body: String = "", val id: String = "", val targets: List<Bundle> = emptyList(), val nextAction: String? = null)
 
     private suspend fun snapshot(owner: String, control: Control, maxChars: Int, opening: Boolean = false): JSONObject {
         val data = remoteCall { service ->
@@ -176,7 +182,7 @@ class JianBrowserClient @Inject constructor(
             val text = readBody(reply)
             @Suppress("DEPRECATION")
             val items = reply.getParcelableArrayList<Bundle>("targets").orEmpty().take(24)
-            SnapshotReply(status, text, reply.getString("snapshot").orEmpty(), items)
+            SnapshotReply(status, text, reply.getString("snapshot").orEmpty(), items, reply.getString("nextAction"))
         } ?: run {
             controls.remove(owner, control)
             throw controlLost()
@@ -195,7 +201,12 @@ class JianBrowserClient @Inject constructor(
             elements.put(JSONObject().put("id", index + 1).put("role", target.getString("kind"))
                 .put("name", target.getString("label").orEmpty().take(140)))
         }
-        return pageResult(body, maxChars).put("snapshotId", id).put("elements", elements)
+        return pageResult(body, maxChars).put("snapshotId", id).put("elements", elements).apply {
+            if (data.nextAction == "jian_browser_open") {
+                put("status", "blank")
+                put("nextAction", "Call jian_browser_open with the user's public HTTPS URL to load a page in the background. The empty task tab is ready.")
+            }
+        }
     }
 
     private fun backgroundLoadFailed(status: String) = BrowserFailure("jian_browser_background_load_failed",
@@ -204,6 +215,7 @@ class JianBrowserClient @Inject constructor(
     private fun current(owner: String): Control = controls[owner]?.takeIf { SystemClock.elapsedRealtime() < it.deadline } ?: throw controlLost()
 
     private suspend fun supports(vararg capabilities: String): Boolean {
+        access.requireEnabled()
         if (context.packageManager.checkSignatures(context.packageName, PACKAGE) != PackageManager.SIGNATURE_MATCH ||
             context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) return false
         return remoteCall { bridge ->
@@ -242,7 +254,10 @@ class JianBrowserClient @Inject constructor(
         return JSONObject().put("source", "jian_browser").put("text", page.take(end)).put("truncated", page.length > end)
     }
 
-    private suspend fun <T> remoteCall(block: (IBrowserBridge) -> T): T? = withContext(Dispatchers.Main.immediate) {
+    internal suspend fun checkConnection(): Boolean = supports("browser.background.open", "browser.consent.in_agent")
+
+    private suspend fun <T> remoteCall(allowDisabled: Boolean = false, block: (IBrowserBridge) -> T): T? = withContext(Dispatchers.Main.immediate) {
+        if (!allowDisabled) access.requireEnabled()
         val bind = CompletableDeferred<IBrowserBridge?>()
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, service: IBinder) {

@@ -109,6 +109,7 @@ class SessionStore @Inject constructor(
     val workspaces: io.github.jackwener.dsh.core.workspace.WorkspaceRepository,
     val workspaceChanges: io.github.jackwener.dsh.core.workspace.WorkspaceChanges,
     val conversationInstructions: io.github.jackwener.dsh.core.workspace.ConversationInstructions,
+    private val checkpoints: SessionCheckpoints,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> android.util.Log.e(TAG, "session task crashed", e) })
     private val states = ConcurrentHashMap<String, MutableStateFlow<SessionLive>>()
@@ -180,6 +181,17 @@ class SessionStore @Inject constructor(
 
     /** The session list (drawer, quick panel): [SessionVisibility.listed], the rule notifications share. */
     val conversations: Flow<List<SessionEntity>> = dao.observeTopLevel().map { rows -> Forks.listed(rows.filter(SessionVisibility::listed)) }
+    private val taskStates = MutableStateFlow<Map<String, TaskPhase?>>(emptyMap())
+    private val recoveryReady = CompletableDeferred<Unit>()
+    val tasks: Flow<List<SessionTask>> = combine(conversations, dao.observeTaskEnds(), taskStates) { rows, ends, active ->
+        val byId = ends.associateBy { it.sessionId }
+        rows.filter { !it.archived && it.hostId == null }.mapNotNull { row ->
+            val end = byId[row.id]
+            val phase = active[row.id] ?: end?.let(::taskPhase) ?: return@mapNotNull null
+            SessionTask(row, phase, end?.time ?: row.updatedAt)
+        }.sortedWith(compareBy<SessionTask> { it.phase !in setOf(TaskPhase.Running, TaskPhase.Waiting, TaskPhase.Offline) }
+            .thenByDescending { it.updatedAt })
+    }
 
     /** Source links for explicit forks and retries. Editing does not expose a version history. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -195,13 +207,15 @@ class SessionStore @Inject constructor(
         // Rows still marked running belong to a previous app process (both processes died): the
         // turn is gone, so show it as interrupted with 继续 rather than silently idle.
         scope.launch {
-            dao.running().forEach { row ->
-                dao.setRunning(row.id, false)
-                if (row.parentId == null) appendLocal(row.id, "app/error", buildJsonObject {
-                    put("kind", "engine_lost"); put("message", context.getString(R.string.err_interrupted_previous))
-                })
-            }
-            removeSupersededEdits()
+            try {
+                dao.running().forEach { row ->
+                    dao.setRunning(row.id, false)
+                    if (row.parentId == null) appendLocal(row.id, "app/error", buildJsonObject {
+                        put("kind", "engine_lost"); put("message", context.getString(R.string.err_interrupted_previous))
+                    })
+                }
+                removeSupersededEdits()
+            } finally { recoveryReady.complete(Unit) }
         }
         scope.launch { settings.defaultPermissions.collect { refreshPermissionDefaults() } }
     }
@@ -228,7 +242,14 @@ class SessionStore @Inject constructor(
         val entity = dao.get(sessionId)
         if (entity != null && entity.parentId == null) ownedRoots += sessionId
         // Parsing a long log (tool results included) is real work: never on the caller's (often Main) thread.
-        val events = dao.events(sessionId).let { rows -> withContext(Dispatchers.Default) { rows.map { it.toLogged() } } }
+        var events = dao.events(sessionId).let { rows -> withContext(Dispatchers.Default) { rows.map { it.toLogged() } } }
+        val checkpoint = checkpoints.read(sessionId)
+        checkpoint?.partial?.takeUnless { it.settled(events) }?.let { partial ->
+            val data = buildJsonObject { put("partialReply", partial.text); put("turn", partial.turn); put("step", partial.step) }
+            val recovered = LoggedEvent(localSeq.decrementAndGet(), "app/recovered", System.currentTimeMillis(), data)
+            if (entity != null) dao.insertEvent(EventEntity(sessionId, recovered.seq, recovered.type, data.toString(), recovered.time))
+            events = events + recovered
+        }
         if (entity != null && entity.hostId == null && events.any { it.seq >= 0 } && workspaces.binding(sessionId) == null) {
             runCatching { workspaces.ensure(sessionId, Projector.conversation(events, false).cwd ?: Workspace.home(context).path) }
                 .onFailure { android.util.Log.w(TAG, "legacy workspace unavailable", it) }
@@ -239,7 +260,8 @@ class SessionStore @Inject constructor(
             val actual = effectivePermission(explicit, settings.defaultPermission())
             android.util.Log.i(TAG, "session $sessionId loaded: preset ${actual.id} (${if (explicit != null) "session row" else "settings default"})")
             MutableStateFlow(SessionLive(sessionId, title, events, running = false, preset = actual, presetOverride = explicit,
-                model = SessionModels.of(entity), exists = entity != null, hostId = entity?.hostId))
+                model = SessionModels.of(entity), exists = entity != null, hostId = entity?.hostId,
+                restoredDraft = checkpoint?.restoredDraft(events)))
                 .also { states[sessionId] = it }
         }
     }
@@ -248,6 +270,8 @@ class SessionStore @Inject constructor(
         val flow = flowOf(sessionId)
         flow.update(f)
         val s = flow.value
+        checkpoints.capture(s)
+        taskStates.update { it + (sessionId to taskPhase(s)) }
         val st = when {
             s.approvals.isNotEmpty() || s.permissions.isNotEmpty() || s.takeovers.isNotEmpty() -> RowStatus.Approval
             s.questions.isNotEmpty() -> RowStatus.Question
@@ -262,6 +286,21 @@ class SessionStore @Inject constructor(
     private fun EventEntity.toLogged() = LoggedEvent(seq, type, time, RpcJson.parseToJsonElement(json) as JsonObject)
 
     fun hasRunning() = states.values.any { it.value.running }
+    internal fun importedSessions(ids: Set<String>) {
+        ids.forEach { id -> states.remove(id); resumedIn.remove(id) }
+    }
+    private val maintenance = java.util.concurrent.atomic.AtomicBoolean()
+    private val dataAdmission = Any()
+    private var admittedPrompts = 0
+    suspend fun <T> withDataMaintenance(action: suspend () -> T): T {
+        synchronized(dataAdmission) {
+            check(!maintenance.get()) { "已有备份或恢复在进行" }
+            check(admittedPrompts == 0 && !hasRunning()) { "请先停止正在运行的对话，再备份或恢复" }
+            maintenance.set(true)
+        }
+        try { return action() }
+        finally { maintenance.set(false) }
+    }
 
     /** Whether a conversation of [hostId] (null = this phone) runs. */
     fun hasRunning(hostId: String?) = states.values.any { it.value.running && it.value.hostId == hostId }
@@ -288,6 +327,8 @@ class SessionStore @Inject constructor(
     fun hasEngineRuns() = states.values.any { it.value.running && !it.value.startingEngine && it.value.hostId == null }
 
     fun newSessionId(): String = UUID.randomUUID().toString()
+    private val navigation = context.getSharedPreferences("conversation-navigation", Context.MODE_PRIVATE)
+    fun lastSessionId(): String? = navigation.getString("last", null)?.takeIf { it.isNotBlank() && it !in deletedIds }
 
     /**
      * Which session [viewer] (a conversation screen: home, quick panel) shows; null when it goes
@@ -297,6 +338,7 @@ class SessionStore @Inject constructor(
     fun setViewing(viewer: Any, sessionId: String?) {
         if (sessionId == null) viewers.remove(viewer) else viewers[viewer] = sessionId
         if (sessionId != null) {
+            navigation.edit().putString("last", sessionId).apply()
             runCatching { Notifications.cancelSession(context, sessionId) }
             scope.launch { dao.setUnread(sessionId, false) }
         }
@@ -397,6 +439,16 @@ class SessionStore @Inject constructor(
      * turn with a retry affordance) and the session goes back to idle.
      */
     suspend fun prompt(sessionId: String, text: String, ruleId: Long? = null, images: List<Pair<String, String>> = emptyList(), attachments: List<JsonObject> = emptyList()): Boolean {
+        recoveryReady.await()
+        synchronized(dataAdmission) {
+            check(!maintenance.get()) { "正在备份或恢复，请完成后再发送" }
+            admittedPrompts++
+        }
+        try { return promptInternal(sessionId, text, ruleId, images, attachments) }
+        finally { synchronized(dataAdmission) { admittedPrompts-- } }
+    }
+
+    private suspend fun promptInternal(sessionId: String, text: String, ruleId: Long?, images: List<Pair<String, String>>, attachments: List<JsonObject>): Boolean {
         if (sessionId in deletedIds) return false
         val now = System.currentTimeMillis()
         val existing = dao.get(sessionId)
@@ -603,6 +655,7 @@ class SessionStore @Inject constructor(
 
     private suspend fun fail(sessionId: String, kind: String, message: String, code: String?, retryText: String?) {
         dao.setRunning(sessionId, false)
+        preservePartialReply(sessionId)
         appendLocal(sessionId, "app/error", buildJsonObject {
             put("kind", kind); put("message", message)
             code?.let { put("code", it) }
@@ -724,6 +777,15 @@ class SessionStore @Inject constructor(
             put("step", it.step)
         }
     })
+
+    private suspend fun preservePartialReply(id: String) {
+        val live = flowOf(id).value
+        val preview = live.assistantPreview?.takeIf { it.text.isNotBlank() } ?: return
+        if (CheckpointReply(preview.turn, preview.step, preview.text).settled(live.events)) return
+        appendLocal(id, "app/recovered", buildJsonObject {
+            put("partialReply", preview.text); put("turn", preview.turn); put("step", preview.step)
+        })
+    }
 
     private suspend fun recordWorkspaceChanges(sessionId: String, turnEndedAt: Long? = null) {
         workspaces.binding(sessionId)?.let { binding ->
@@ -963,8 +1025,15 @@ class SessionStore @Inject constructor(
         if (MainConversation.isMain(sessionId)) return
         // Ignore late engine events while removing the app's records.
         deletedIds += sessionId
-        dao.children(sessionId).forEach { dao.delete(it.id); dao.deleteEvents(it.id); capabilities.forgetSoftwareSkills(it.id) }
+        dao.children(sessionId).forEach {
+            dao.delete(it.id); dao.deleteEvents(it.id); capabilities.forgetSoftwareSkills(it.id)
+            checkpoints.remove(it.id)
+            io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, it.id)
+        }
         dao.delete(sessionId); dao.deleteEvents(sessionId); states.remove(sessionId)
+        checkpoints.remove(sessionId)
+        io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, sessionId)
+        taskStates.update { it - sessionId }
         capabilities.forgetSoftwareSkills(sessionId)
         ShotStore.deleteSession(context, sessionId)
         _status.update { it - sessionId }
@@ -1024,7 +1093,6 @@ class SessionStore @Inject constructor(
 
     /** 从这里分叉 (#2): a new conversation with [sessionId]'s log up to the end of a turn (before [nextMessageId]; null: all of it). */
     suspend fun fork(sessionId: String, nextMessageId: String?, show: (String) -> Unit): Boolean {
-        if (MainConversation.isMain(sessionId)) return false
         val child = branch(sessionId, nextMessageId, ForkKind.Fork, show) ?: return false
         mutate(child) { it.idle() }
         if (!hasRunning()) engine.scheduleIdleShutdown()
@@ -1174,6 +1242,7 @@ class SessionStore @Inject constructor(
                 states[sessionId]?.update { live ->
                     if (live.running && live.hostId == source.hostId) live.withAssistantFrame(params) else live
                 }
+                states[sessionId]?.value?.let(checkpoints::capture)
             }
             "session.event" -> {
                 val event = params.o("event") ?: return
@@ -1630,6 +1699,7 @@ class SessionStore @Inject constructor(
             else mutate(id) { it.idle() }
         }
         roots.forEach { id ->
+            preservePartialReply(id)
             if (retryInMs != null && autoContinued.add(id)) {
                 // Continues the same task: its queue stays and is sent after the continuation, as usual;
                 // steers the lost engine never ran join it (the resumed engine drops them).

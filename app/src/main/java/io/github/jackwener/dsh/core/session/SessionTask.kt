@@ -1,0 +1,31 @@
+package io.github.jackwener.dsh.core.session
+
+import io.github.jackwener.dsh.core.data.EventEntity
+import io.github.jackwener.dsh.core.data.SessionEntity
+import io.github.jackwener.dsh.core.engine.RpcJson
+import kotlinx.serialization.json.JsonObject
+
+enum class TaskPhase { Running, Waiting, Offline, Complete, Interrupted, Failed }
+
+data class SessionTask(val session: SessionEntity, val phase: TaskPhase, val updatedAt: Long)
+
+internal fun taskPhase(live: SessionLive): TaskPhase? = when {
+    !live.running -> null
+    live.waitingForNetwork -> TaskPhase.Offline
+    live.hasPendingRequest || live.waitingForUnlock -> TaskPhase.Waiting
+    else -> TaskPhase.Running
+}
+
+internal fun taskPhase(event: EventEntity): TaskPhase {
+    val data = runCatching { RpcJson.parseToJsonElement(event.json) as JsonObject }.getOrNull()
+    return when (event.type) {
+        "app/stopped" -> TaskPhase.Interrupted
+        "app/error" -> if (data?.s("kind") == "engine_lost") TaskPhase.Interrupted else TaskPhase.Failed
+        "turn/end" -> when (data?.o("reason")?.s("kind")) {
+            "completed" -> TaskPhase.Complete
+            "error" -> TaskPhase.Failed
+            else -> TaskPhase.Interrupted
+        }
+        else -> TaskPhase.Interrupted
+    }
+}

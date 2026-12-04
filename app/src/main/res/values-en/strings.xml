@@ -759,11 +759,11 @@
     <string name="prov_context_window">Context window</string>
     <string name="prov_max_output">Max output</string>
     <string name="prov_limit_auto">Auto</string>
-    <string name="prov_limits_hint">Blank: use what the endpoint reports, else %1$d / %2$d. Applies to all models; tap ✎ on a model to set it alone. Range 4096–10000000; max output at most half the window.</string>
+    <string name="prov_limits_hint">Without a context override, use the endpoint value or %1$d / %2$d. With a custom context and blank output, calculate 12.5%% output and 87.5%% input. Tap ✎ for a model override; manual output uses at most half the window.</string>
     <string name="prov_limits_line">Context %1$s (%2$s) · output %3$s (%4$s)</string>
     <string name="prov_model_missing">Not returned by endpoint</string>
     <string name="prov_model_limits">Set this model\'s context and output</string>
-    <string name="prov_model_limits_hint">This model only; blank falls back to the setting above / endpoint value / default</string>
+    <string name="prov_model_limits_hint">This model only. A custom context with blank output uses the automatic ratio; explicitly set output takes priority.</string>
     <string name="prov_model_remove">Remove this model</string>
     <string name="prov_images">Image input</string>
     <string name="prov_images_on">Images</string>

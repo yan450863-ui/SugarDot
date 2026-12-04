@@ -591,6 +591,7 @@ private fun MagpieProviderForm(
     val probing = pendingMessage != null
     var showProbing by remember { mutableStateOf(false) }
     var probeFailed by remember { mutableStateOf(false) }
+    var probeError by remember { mutableStateOf<String?>(null) }
     var listingFailed by remember { mutableStateOf(false) }
     var probeModel by remember { mutableStateOf<String?>(null) }
     var results by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
@@ -633,12 +634,14 @@ private fun MagpieProviderForm(
         if (pendingMessage != null || working) return
         pendingMessage = message
         probeFailed = false
+        probeError = null
         scope.launch {
             try {
                 action()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
+                probeError = io.github.jackwener.dsh.core.diagnostics.Redactor.redact(failure.message.orEmpty()).take(400)
                 onFailure()
             } finally {
                 pendingMessage = null
@@ -764,6 +767,9 @@ private fun MagpieProviderForm(
             Text(stringResource(message), style = DshType.xs13, color = Dsh.colors.labelSecondary)
         }
         if (probeFailed) Text(stringResource(R.string.magpie_probe_failed), style = DshType.xs13, color = Dsh.colors.error)
+        probeError?.takeIf(String::isNotBlank)?.let { detail ->
+            Text(detail + "\n请检查供应商地址、密钥、已启用模型和 API 协议；多应用工具另需在两端开启多应用联通。", style = DshType.xs13, color = Dsh.colors.error)
+        }
         if (listingFailed) Text(stringResource(R.string.magpie_listing_failed), style = DshType.xs13, color = Dsh.colors.error)
         if (results.isNotEmpty()) SettingsCard {
             results.forEach { row -> MagpieProbeResult(row) }

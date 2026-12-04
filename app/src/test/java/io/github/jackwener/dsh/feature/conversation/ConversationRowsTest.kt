@@ -20,6 +20,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationRowsTest {
+    @Test fun mainConversationCanForkWithoutReplacingItsSourceAndBusyActionsStayInactive() {
+        val turn = conversation(false).turns.single()
+        var forks = 0
+        var replacements = 0
+        val actions = MessageActions(
+            onEdit = { replacements++ }, onRetry = { replacements++ },
+            onFork = { _, selected -> assertEquals(turn, selected); forks++ },
+            canReplaceSource = false,
+        )
+        val user = io.github.jackwener.dsh.core.session.UserMsg(1, 0, "synthetic", 0, 0)
+        val ready = TurnActions(actions, listOf(turn), turn, enabled = true)
+        assertFalse(ready.canReplaceSource)
+        ready.edit(user)
+        ready.retry(user)
+        ready.fork()
+        assertEquals(0, replacements)
+        assertEquals(1, forks)
+        TurnActions(actions, listOf(turn), turn, enabled = false).fork()
+        assertEquals(1, forks)
+    }
+
     private fun tool(index: Int) = Block.Tool("k$index", "call$index", "bash", "{}", null, ToolState.Done, "done", null, null, 0, 1)
 
     private fun conversation(running: Boolean) = Conversation(listOf(Turn("turn", 1, null,

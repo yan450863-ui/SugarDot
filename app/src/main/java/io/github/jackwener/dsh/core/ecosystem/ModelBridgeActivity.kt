@@ -40,6 +40,7 @@ import kotlinx.serialization.json.putJsonArray
 class ModelBridgeActivity : ComponentActivity() {
     @Inject lateinit var engine: EngineManager
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var access: MultiAppAccess
     private var requestId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,6 +51,7 @@ class ModelBridgeActivity : ComponentActivity() {
             runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
         }
         if (!trustedCaller()) return finishResult("PERMISSION")
+        if (!access.enabled.value) return finishResult("CONNECTIVITY_DISABLED")
         if (savedInstanceState != null) return finishResult("BUSY")
         val text = runCatching {
             if (intent.action != ACTION || intent.data != null || intent.clipData != null ||
@@ -58,6 +60,7 @@ class ModelBridgeActivity : ComponentActivity() {
             ) null else intent.getStringExtra("text")
         }.getOrNull()
         if (text.isNullOrBlank() || text.toByteArray(Charsets.UTF_8).size > MAX_INPUT_BYTES) return finishResult("BAD_ARGS")
+        if (access.modelSharing.value) { complete(text); return }
 
         val content = ScrollView(this).apply {
             val margin = (24 * resources.displayMetrics.density).toInt()
@@ -74,6 +77,7 @@ class ModelBridgeActivity : ComponentActivity() {
     }
 
     private fun complete(text: String) {
+        if (!access.enabled.value) return finishResult("CONNECTIVITY_DISABLED")
         val waiting = android.app.AlertDialog.Builder(this)
             .setMessage(R.string.ecosystem_model_waiting)
             .setNegativeButton(android.R.string.cancel) { _, _ -> finishResult("DENIED") }

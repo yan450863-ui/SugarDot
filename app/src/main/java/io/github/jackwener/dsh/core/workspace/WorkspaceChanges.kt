@@ -28,6 +28,8 @@ data class WorkspaceChange(
     val afterSize: Long? = null,
     val beforeText: String? = null,
     val afterText: String? = null,
+    val beforeHash: String? = null,
+    val afterHash: String? = null,
 )
 
 @Serializable
@@ -55,7 +57,7 @@ internal data class WorkspaceSnapshot(
 )
 
 internal object WorkspaceSnapshots {
-    private val ignored = setOf(".git", "node_modules", ".venv", "venv", "__pycache__", ".gradle", ".cache")
+    private val ignored = setOf(".git", "node_modules", ".venv", "venv", "__pycache__", ".gradle", ".cache", ".sugardot-trash")
     const val ENTRY_LIMIT = 20_000
     const val CONTENT_BUDGET = 8 * 1024 * 1024
 
@@ -87,6 +89,7 @@ internal object WorkspaceSnapshots {
                         val bytes = file.inputStream().use { WorkspaceFiles.readLimited(it, WorkspaceFiles.TEXT_LIMIT + 1) }
                         if (bytes.size.toLong() == size && file.length() == size && file.lastModified() == modified) {
                             val text = bytes.takeUnless { it.any { byte -> byte == 0.toByte() } }?.toString(Charsets.UTF_8)
+                                ?.takeIf { it.toByteArray(Charsets.UTF_8).contentEquals(bytes) }
                             remaining -= bytes.size
                             stamp = stamp.copy(hash = WorkspaceFiles.digest(bytes), text = text)
                         } else partial = true
@@ -111,7 +114,7 @@ internal object WorkspaceSnapshots {
                 previous.size != current.size || previous.modifiedAt != current.modifiedAt -> "modified"
                 else -> return@mapNotNull null
             }
-            WorkspaceChange(path, kind, previous?.size, current?.size, previous?.text, current?.text)
+            WorkspaceChange(path, kind, previous?.size, current?.size, previous?.text, current?.text, previous?.hash, current?.hash)
         }
 }
 
@@ -156,6 +159,18 @@ class WorkspaceChanges @Inject constructor(@ApplicationContext private val conte
     }
 
     suspend fun latest(sessionId: String): WorkspaceChangeSet? = history(sessionId).firstOrNull()
+
+    suspend fun restore(sessionId: String, setId: String, rootPath: String, path: String) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val set = directory(sessionId).listFiles().orEmpty().filter { it.extension == "json" && it.name != "pending.json" }
+                .mapNotNull { runCatching { json.decodeFromString<WorkspaceChangeSet>(it.readText()) }.getOrNull() }
+                .firstOrNull { it.id == setId && it.sessionId == sessionId } ?: error("改动记录已不存在")
+            require(File(rootPath).canonicalPath == File(set.rootPath).canonicalPath) { "工作目录已切换，请回到原项目" }
+            val change = set.changes.firstOrNull { it.relativePath == path } ?: error("文件不在改动记录内")
+            WorkspaceRestore.restore(File(rootPath), change)
+            mutableRevision.value += 1
+        }
+    }
 
     suspend fun history(sessionId: String): List<WorkspaceChangeSet> = withContext(Dispatchers.IO) {
         mutex.withLock {

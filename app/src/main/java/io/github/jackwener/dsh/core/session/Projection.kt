@@ -478,8 +478,8 @@ object Projector {
                     t.error = err
                     close(t, e.time, TurnStatus.Failed)
                 }
-                "app/stopped" -> {
-                    val t = open() ?: turns.lastOrNull()?.takeIf { it.status == TurnStatus.Stopped } ?: continue
+                "app/stopped", "app/recovered" -> {
+                    val t = open() ?: turns.lastOrNull()?.takeIf { it.number == d.i("turn") } ?: continue
                     val step = d.i("step")
                     val text = d.s("partialReply")
                     // The engine may have emitted the settled reply while shutting down.
@@ -487,7 +487,7 @@ object Projector {
                         t.blocks += Block.Text("x${e.seq}", text, interrupted = true)
                         t.lastReplyStep = step
                     }
-                    if (t.end == null) close(t, e.time, TurnStatus.Stopped)
+                    if (e.type == "app/stopped" && t.end == null) close(t, e.time, TurnStatus.Stopped)
                 }
                 BROWSER_DOWNLOAD_SAVED -> {
                     val callId = d.s("callId")

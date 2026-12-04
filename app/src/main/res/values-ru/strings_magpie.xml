@@ -11,7 +11,7 @@
     <string name="magpie_probe_no_response">Нет ответа. Проверьте адрес API или сеть.</string>
     <string name="magpie_provider_stopped">Остановлен</string>
     <string name="magpie_choose_models">Выбрать модели</string>
-    <string name="magpie_model_limits_auto">Пустое поле — автоматический лимит. Для вывода вручную отводится не более половины окна.</string>
+    <string name="magpie_model_limits_auto" formatted="false">Если контекст задан, а вывод пуст, на вывод отводится 12.5%, на ввод — 87.5%. Ручной вывод ограничен половиной окна.</string>
     <string name="provider_context_effective">Контекст %1$s (%2$s) · Бюджет ввода %5$s · Лимит вывода %3$s (%4$s)</string>
     <string name="magpie_model_protocol">Протокол запроса</string>
     <string name="magpie_model_protocol_missing_endpoint">Адрес API не настроен</string>

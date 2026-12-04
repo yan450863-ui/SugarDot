@@ -22,6 +22,24 @@ function fakeContext(services) {
   return { ctx, listeners }
 }
 
+test('saving project progress follows current permission and approval', async () => {
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'guard-project-progress-'))
+  const agent = { id: 'project-agent', session: { id: 'project-session', header: {} } }
+  const requests = []
+  const { ctx, listeners } = fakeContext({ agents: { list: () => [agent] }, approval: {
+    request: async request => { requests.push(request.toolName); return 'rejected' },
+  } })
+  apply(ctx, { ledgerPath: join(process.env.DSH_HOME, 'budget.json') })
+  const pre = listeners.get('tools/pre-execute')[0]
+  const decision = await pre({ name: 'project_progress', arguments: { operation: 'save' }, agent, callId: 'progress-save' },
+    async () => ({ kind: 'allow' }))
+  assert.equal(decision.kind, 'deny')
+  assert.deepEqual(requests, ['project_progress'])
+  const read = await pre({ name: 'project_progress', arguments: { operation: 'read' }, agent }, async () => ({ kind: 'allow' }))
+  assert.equal(read.kind, 'allow')
+  assert.equal(requests.length, 1)
+})
+
 test('ask-before-call turns an allowed plugin tool call into an approval request', async () => {
   process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'guard-ask-'))
   const requests = []

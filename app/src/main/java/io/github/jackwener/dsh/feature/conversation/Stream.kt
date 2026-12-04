@@ -454,8 +454,8 @@ private fun TurnOutcome(
 private fun TurnFooter(turn: Turn, actions: TurnActions?) {
     val running = turn.status == TurnStatus.Running
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
-        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty)) {
-            ReplyActions(turn, actions?.takeIf { it.enabled && turn.user?.messageId != null }?.let { it::fork })
+        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null)) {
+            ReplyActions(turn, actions?.let { it::fork }, forkEnabled = actions?.enabled == true)
         }
     }
 }
@@ -569,10 +569,12 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                 if (u.text.isNotBlank()) UserBubble(u.text, Modifier.widthIn(max = maxW), onLongPress = longPress, onDisclosure = onDisclosure)
             }
             if (actions != null) DMenu(menu, { menu = false }) {
-                MenuItem(stringResource(R.string.msg_edit), { menu = false; actions.edit(u) }, R.drawable.dsw_edit_outline,
-                    stringResource(R.string.msg_edit_desc), enabled = actions.enabled)
-                MenuItem(stringResource(R.string.msg_retry), { menu = false; actions.retry(u) }, R.drawable.dsw_refresh_outline,
-                    stringResource(R.string.msg_retry_desc), enabled = actions.enabled)
+                if (actions.canReplaceSource) {
+                    MenuItem(stringResource(R.string.msg_edit), { menu = false; actions.edit(u) }, R.drawable.dsw_edit_outline,
+                        stringResource(R.string.msg_edit_desc), enabled = actions.enabled)
+                    MenuItem(stringResource(R.string.msg_retry), { menu = false; actions.retry(u) }, R.drawable.dsw_refresh_outline,
+                        stringResource(R.string.msg_retry_desc), enabled = actions.enabled)
+                }
                 MenuItem(stringResource(R.string.msg_fork), { menu = false; actions.fork() }, R.drawable.dsw_branch_outline,
                     stringResource(R.string.msg_fork_desc), enabled = actions.enabled)
                 MenuDivider()
@@ -897,12 +899,14 @@ class MessageActions(
     val onEdit: (UserMsg) -> Unit,
     val onRetry: (UserMsg) -> Unit,
     val onFork: (List<Turn>, Turn) -> Unit,
+    val canReplaceSource: Boolean = true,
 )
 
 /** [MessageActions] bound to one turn; [enabled] while nothing runs. */
 class TurnActions(private val a: MessageActions, private val turns: List<Turn>, private val turn: Turn, val enabled: Boolean) {
-    fun edit(u: UserMsg) { if (enabled) a.onEdit(u) }
-    fun retry(u: UserMsg) { if (enabled) a.onRetry(u) }
+    val canReplaceSource: Boolean get() = a.canReplaceSource
+    fun edit(u: UserMsg) { if (enabled && canReplaceSource) a.onEdit(u) }
+    fun retry(u: UserMsg) { if (enabled && canReplaceSource) a.onRetry(u) }
     fun fork() { if (enabled) a.onFork(turns, turn) }
 }
 

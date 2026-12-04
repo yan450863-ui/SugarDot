@@ -15,13 +15,40 @@ class ProviderCompactionTest {
     @Test fun shrinkingWindowUpdatesAutomaticInputAndOutputAndPreservesManualPreference() {
         val small = ModelLimits(contextWindow = 8192, detectedMaxTokens = 8192)
         val auto = ThirdParty.resolve(small, null, null)
-        assertEquals(2048, auto.maxTokens)
-        assertEquals(6144L, auto.maxInputTokens)
+        assertEquals(1024, auto.maxTokens)
+        assertEquals(7168L, auto.maxInputTokens)
         val manual = small.copy(maxTokens = 16384)
         assertEquals(4096L, ThirdParty.resolve(manual, null, null).maxInputTokens)
         assertEquals(16384, ThirdParty.resolve(manual.copy(contextWindow = 65536), null, null).maxTokens)
         val p = ProviderConfig("magpie-core-test", "custom", "Test", "http://dsh-magpie.internal/v1", listOf("m"), limits = mapOf("m" to small))
-        assertTrue(renderProfilePatch(listOf(p), false).contains("\"contextWindow\":8192,\"maxTokens\":2048,\"defaults\":{\"maxTokens\":2048}"))
+        assertTrue(renderProfilePatch(listOf(p), false).contains("\"contextWindow\":8192,\"maxTokens\":1024,\"defaults\":{\"maxTokens\":1024}"))
+    }
+
+    @Test fun manualWindowScalesAutomaticBudgetsRegardlessOfUpstreamOutput() {
+        for (window in listOf(4096L, 8192L, 131_072L, 262_144L, 1_000_000L, 10_000_000L)) {
+            for (upstreamOutput in listOf(null, 256, 4096, 1_000_000)) {
+                val model = ModelLimits(contextWindow = window, detectedContextWindow = 131_072, detectedMaxTokens = upstreamOutput)
+                val effective = ThirdParty.resolve(model, null, null)
+                assertEquals((window / 8).toInt(), effective.maxTokens)
+                assertEquals(window - window / 8, effective.maxInputTokens)
+                assertEquals(LimitSource.MANUAL, effective.contextSource)
+                assertEquals(LimitSource.DEFAULT, effective.maxTokensSource)
+            }
+        }
+    }
+
+    @Test fun providerWindowAndClearedOutputUseTheSameAutomaticRatioInTheEngineProfile() {
+        val model = ModelLimits(detectedContextWindow = 8192, detectedMaxTokens = 4096)
+        val provider = ProviderConfig("custom", "custom", "Custom", "https://example.test/v1", listOf("m"),
+            contextWindow = 262_144, limits = mapOf("m" to model))
+        assertEquals(32_768, provider.limitsOf("m").maxTokens)
+        assertEquals(229_376L, provider.limitsOf("m").maxInputTokens)
+        assertTrue(renderProfilePatch(listOf(provider), false)
+            .contains("\"contextWindow\":262144,\"maxTokens\":32768,\"defaults\":{\"maxTokens\":32768}"))
+        assertEquals(8192, provider.copy(maxTokens = 8192).limitsOf("m").maxTokens)
+        assertEquals(4096, provider.copy(maxTokens = 8192, limits = mapOf("m" to model.copy(maxTokens = 4096))).limitsOf("m").maxTokens)
+        assertEquals(32_768, provider.copy(maxTokens = null).limitsOf("m").maxTokens)
+        assertEquals(2048, provider.copy(contextWindow = null).limitsOf("m").maxTokens)
     }
     @Test fun legacyProviderKeepsExistingCompaction() {
         val provider = Json.decodeFromString(ProviderConfig.serializer(),

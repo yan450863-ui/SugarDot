@@ -32,6 +32,20 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
 
     fun read(name: String): String? = read(named(name))
     fun write(name: String, value: String) = write(named(name), value)
+    @Synchronized internal fun exportSlots(): Map<String, String> = dir.listFiles().orEmpty()
+        .filter { it.name == "deepseek.key" || it.name.startsWith("secret-") && it.name.endsWith(".key") }
+        .associate { file ->
+            val name = if (file.name == "deepseek.key") "__deepseek" else file.name.removePrefix("secret-").removeSuffix(".key")
+            name to requireNotNull(read(file)) { "部分密钥无法读取，未生成不完整的密钥备份" }
+        }
+
+    @Synchronized internal fun importMissingSlots(slots: Map<String, String>) {
+        require(slots.size <= 500 && slots.keys.all { it.matches(Regex("[A-Za-z0-9_-]{1,200}")) }) { "密钥备份格式无效" }
+        slots.forEach { (name, value) ->
+            if (name == "__deepseek") { if (read() == null) write(value) }
+            else if (read(name) == null) write(name, value)
+        }
+    }
     @Synchronized fun clear(name: String) { AtomicFile(named(name)).delete() }
 
     @Synchronized private fun read(file: File): String? = runCatching {

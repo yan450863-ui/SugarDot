@@ -759,11 +759,11 @@
     <string name="prov_context_window">上下文窗口</string>
     <string name="prov_max_output">最大输出</string>
     <string name="prov_limit_auto">自动</string>
-    <string name="prov_limits_hint">留空：用接口返回的值，没有则按 %1$d / %2$d。对全部模型生效；单个模型点 ✎ 另设。范围 4096–10000000，最大输出不超过上下文的一半。</string>
+    <string name="prov_limits_hint">未设上下文时使用接口值，没有则按 %1$d / %2$d。手设上下文且输出留空时，按输出 12.5%%、输入 87.5%% 自动计算。单个模型点 ✎ 另设；手动输出最多占窗口一半。</string>
     <string name="prov_limits_line">上下文 %1$s（%2$s）· 输出 %3$s（%4$s）</string>
     <string name="prov_model_missing">接口未返回</string>
     <string name="prov_model_limits">设置该模型的上下文与输出</string>
-    <string name="prov_model_limits_hint">仅对该模型生效，留空则沿用上方设置 / 接口返回值 / 默认值</string>
+    <string name="prov_model_limits_hint">仅对该模型生效。手设上下文且输出留空时按比例计算；明确设置的输出优先。</string>
     <string name="prov_model_remove">删除这个模型</string>
     <string name="prov_images">图片输入</string>
     <string name="prov_images_on">支持图片</string>

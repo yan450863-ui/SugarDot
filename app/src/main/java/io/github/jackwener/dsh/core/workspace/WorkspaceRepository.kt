@@ -96,6 +96,32 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
     fun binding(sessionId: String): WorkspaceBinding? = state.value.bindings[sessionId]
     fun project(id: String): ProjectEntry? = state.value.projects.firstOrNull { it.id == id }
 
+    internal suspend fun importBackup(saved: WorkspaceIndex, sourceFiles: String, restoredRoot: File, ids: Set<String>): Int = update { current ->
+        fun restoredPath(path: String): String? {
+            val prefix = sourceFiles.trimEnd('/') + "/"
+            if (!path.startsWith(prefix)) return null
+            val target = WorkspaceFiles.resolve(restoredRoot, path.removePrefix(prefix))
+            return target.takeIf { it.isDirectory }?.canonicalPath
+        }
+        val projects = saved.projects.mapNotNull { project -> restoredPath(project.path)?.let {
+            project.copy(id = UUID.randomUUID().toString(), name = project.name + "（恢复）", path = it)
+        } }
+        val projectIds = projects.associate { it.path to it.id }
+        val bindings = saved.bindings.filterKeys { it in ids }.mapNotNull { (id, binding) ->
+            restoredPath(binding.rootPath)?.let { path ->
+                if (MainConversation.isMain(id)) {
+                    val destination = mainConversationDirectory().apply { mkdirs() }
+                    File(path).listFiles().orEmpty().forEach { child ->
+                        val target = File(destination, child.name)
+                        if (!target.exists()) Files.move(child.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
+                    }
+                    id to WorkspaceBinding(id, null, destination.canonicalPath)
+                } else id to binding.copy(projectId = projectIds[path], rootPath = path, pendingProjectRoot = true)
+            }
+        }.toMap()
+        current.copy(projects = current.projects + projects, bindings = current.bindings + bindings) to bindings.size
+    }
+
     suspend fun ensure(sessionId: String, legacyPath: String? = null): WorkspaceBinding = update { current ->
         require(sessionId.isNotBlank()) { "会话标识不能为空" }
         if (MainConversation.isMain(sessionId)) {

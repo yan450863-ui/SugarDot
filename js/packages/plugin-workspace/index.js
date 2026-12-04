@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { mainId, preset, temporaryRequests } from './session-policy.js'
 import { setupMainMemory } from './main-memory.js'
 import { registerDataCharts } from './data-chart.js'
+import { registerProjectProgress } from './project-progress.js'
 import { defaults } from '../prompts/defaults.js'
 
 export const name = 'android-workspace'
@@ -274,6 +275,12 @@ export function apply(ctx, config = {}) {
     notify: sessionId => ctx.emit('sdk-extensions/notify', 'android.workspace.changed', { sessionId }),
   })
   ctx.provide('androidWorkspace', details)
+  registerProjectProgress(ctx, agent => {
+    if (!agent?.session) return undefined
+    const id = String(agent.session.id)
+    if (rootOf(agent.session) !== id || id === mainId) return undefined
+    return details.state(id).rootPath ?? undefined
+  })
   registerDataCharts(ctx, agent => {
     if (!agent?.session) return undefined
     const id = String(agent.session.id)

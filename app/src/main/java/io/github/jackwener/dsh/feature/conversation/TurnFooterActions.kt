@@ -50,7 +50,7 @@ internal fun finalReplyBlocks(turn: Turn): List<Block.Text> {
 }
 
 @Composable
-internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?) {
+internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolean = true) {
     val colors = Dsh.colors
     val context = LocalContext.current
     var usageOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
@@ -88,8 +88,9 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?) {
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         onFork?.let {
-            IconBtn(R.drawable.dsw_branch_outline, it, size = 36.dp, iconSize = 16.dp,
-                tint = colors.labelTertiary, contentDescription = stringResource(R.string.reply_fork_project))
+            DButton(stringResource(R.string.reply_fork_short), it, variant = BtnVariant.Ghost,
+                size = io.github.jackwener.dsh.core.designsystem.BtnSize.Sm, enabled = forkEnabled,
+                icon = R.drawable.dsw_branch_outline)
         }
     }
     if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }

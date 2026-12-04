@@ -91,7 +91,8 @@ internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
             val text = params.s("text")?.takeIf { it.isNotEmpty() } ?: return this
             copy(assistantPreview = preview.copy(text = preview.text + text))
         }
-        "end" -> if (assistantPreview?.attemptId == id) copy(assistantPreview = null) else this
+        // Settlement events clear this preview. Keeping it here also covers a lost terminal event.
+        "end" -> this
         else -> this
     }
 }

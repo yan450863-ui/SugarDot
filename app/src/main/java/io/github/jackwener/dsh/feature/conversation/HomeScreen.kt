@@ -117,6 +117,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
     val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
     val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
     var openDownloadId by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedDownloadId by rememberSaveable { mutableStateOf<String?>(null) }
     val openDownload: (BackgroundDownload) -> Unit = { openDownloadId = it.id }
@@ -156,7 +157,10 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                     drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
                     if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-                        BackgroundTaskDrawer(downloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload)
+                        BackgroundTaskDrawer(downloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
+                            tasks = tasks,
+                            onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
+                            onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) })
                     }
                 }
             },
@@ -261,11 +265,12 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         vm.id.takeIf { vm.view.value == SessionView.Chat && vm.temporary.value == null }
     }
     // 编辑 / 重试 / 从这里分叉 (#2): each makes a new conversation (dsh's fork), shown right away.
-    val actions = remember(vm, composer) {
+    val actions = remember(vm, composer, mainConversation) {
         MessageActions(
             onEdit = { u -> u.messageId?.let { composer.edit(EditTarget(it, u.attachments), u.text) } },
             onRetry = { u -> u.messageId?.let { vm.resend(it, io.github.jackwener.dsh.core.session.ForkKind.Retry, u.text, emptyList(), u.attachments) } },
             onFork = { turns, t -> vm.fork(io.github.jackwener.dsh.core.session.Forks.nextMessageId(turns, t)) },
+            canReplaceSource = !mainConversation,
         )
     }
     LaunchedEffect(prefill, live.sessionId) {
@@ -387,7 +392,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                 else -> streams.SaveableStateProvider("chat/$currentId") {
                     ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) }, modifier = Modifier.fillMaxSize(),
                         // Message versions create another session; the fixed main history stays one conversation.
-                        actions = actions.takeIf { live.hostId == null && !mainConversation }, lineage = lineage, onOpenSession = vm::open,
+                        actions = actions.takeIf { live.hostId == null }, lineage = lineage, onOpenSession = vm::open,
                         artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
                         showRunStatusInStream = false, runOutlineReducedMotion = reducedMotion)
                 }

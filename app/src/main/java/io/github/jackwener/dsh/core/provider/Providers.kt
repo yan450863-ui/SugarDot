@@ -321,7 +321,8 @@ object ThirdParty {
 
     /**
      * Resolve one model's limits. Precedence: per-model override, provider-level override, the
-     * `/models` value, the default. Bounds: window in [MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW];
+     * `/models` value, the default. A user-set window with automatic output uses the default
+     * output-to-window ratio instead of the endpoint's reported output. Bounds: window in [MIN_CONTEXT_WINDOW, MAX_CONTEXT_WINDOW];
      * output cap at most half the window when the user set it, a quarter otherwise (a listed
      * `max_completion_tokens` is the model's ceiling, not a good per-request ask, and a big cap
      * pulls the compaction threshold window − maxTokens − headroom down).
@@ -337,6 +338,7 @@ object ThirdParty {
         val (rawMax, maxSrc) = when {
             model?.maxTokens != null -> model.maxTokens to LimitSource.MANUAL
             providerMaxTokens != null -> providerMaxTokens to LimitSource.MANUAL
+            ctxSrc == LimitSource.MANUAL -> (ctx * DEFAULT_MAX_TOKENS / DEFAULT_CONTEXT_WINDOW).toInt() to LimitSource.DEFAULT
             model?.detectedMaxTokens != null -> model.detectedMaxTokens to LimitSource.DETECTED
             else -> DEFAULT_MAX_TOKENS to LimitSource.DEFAULT
         }

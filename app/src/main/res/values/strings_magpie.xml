@@ -10,7 +10,7 @@
     <string name="magpie_probe_not_started">检测超时，未发请求</string>
     <string name="magpie_probe_no_response">未收到接口响应，请核对地址或网络</string>
     <string name="magpie_choose_models">选择模型</string>
-    <string name="magpie_model_limits_auto">留空自动。手动输出最多使用窗口的一半。</string>
+    <string name="magpie_model_limits_auto" formatted="false">手设上下文且输出留空时，自动分配输出 12.5%、输入 87.5%。手动输出最多占窗口一半。</string>
     <string name="magpie_model_protocol">请求协议</string>
     <string name="magpie_model_protocol_missing_endpoint">未配置接口地址</string>
     <string name="magpie_model_limits_invalid">上下文范围为 4,096–10,000,000，手动输出范围为 256–5,000,000。</string>
