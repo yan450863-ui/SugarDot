@@ -13,6 +13,8 @@
     <string name="optimization_copy_open">复制正文并打开 GitHub</string>
     <string name="optimization_copy_error">复制失败，请重试。</string>
     <string name="engine_child_exit_detail">Linux 子进程退出码：%1$d。退出详情见诊断导出。</string>
+    <string name="release_note_sugar_2_7_0">本地引擎启动后保持运行，停止只影响当前对话。新增后台任务反馈、边缘呼吸灯、Magpie 整合搜索与配套应用指引。</string>
+    <string name="release_note_sugar_2_1_3">更新主对话、项目和临时对话的内置提示。回复用量明细新增平均输出速度（Token/秒）。</string>
     <string name="release_note_sugar_2_1_2">优化 GitHub 登录和长文反馈。引擎退出时保留启动阶段、退出码和脱敏错误日志，并移除正常清理时的自发 SIGKILL。</string>
     <string name="optimization_model_draft">模型草稿</string>
     <string name="optimization_use_draft">载入草稿</string>
