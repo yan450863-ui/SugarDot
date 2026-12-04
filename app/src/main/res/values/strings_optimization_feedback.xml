@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="release_note_sugar_3_0_0">三款应用统一沿用 SugarDot 2.7 的签名，后续维护同一套版本。整合本地会话独立停止、引擎保活、Magpie 搜索、下载任务、输出速度和配套应用指引。修正配套下载入口。</string>
     <string name="optimization_feedback">提出优化</string>
     <string name="optimization_title">建议标题</string>
     <string name="optimization_body">改进内容</string>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="release_note_sugar_3_0_0">All three apps now use the existing SugarDot 2.7 certificate and a single maintained release channel. Includes independent conversation cancellation, engine keep-alive, Magpie search, download tasks, output speed, and companion guidance. Corrected companion download links.</string>
     <string name="optimization_feedback">Suggest improvement</string>
     <string name="optimization_title">Suggestion title</string>
     <string name="optimization_body">Details</string>

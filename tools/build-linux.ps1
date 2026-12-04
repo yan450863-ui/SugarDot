@@ -13,8 +13,6 @@ param(
     [string]$MemoryNativeOut,
     [switch]$SkipEngine,
     [switch]$SkipRuntime,
-    [switch]$EcosystemSigning,
-    [string]$EcosystemVersion = '3.0.0-ecosystem',
     [switch]$Publish,
     [switch]$IncludeDependencies
 )
@@ -39,13 +37,6 @@ $wrappers = Join-Path $toolRoot 'wrappers'
 $releasePath = Join-Path $PSScriptRoot 'release.properties'
 $releaseContent = [IO.File]::ReadAllText($releasePath)
 $release = ConvertFrom-StringData $releaseContent
-if ($EcosystemSigning) {
-    if ($BuildType -ne 'Release' -or $Publish) { throw 'Ecosystem signing is for local Release candidates.' }
-    & (Join-Path $PSScriptRoot 'enable-ecosystem-signing.ps1')
-    $release.versionName = $EcosystemVersion
-    $release.versionCode = ([int]$release.versionCode + 1).ToString()
-    $release.releaseName = $EcosystemVersion
-}
 foreach ($field in @('applicationId', 'versionName', 'versionCode', 'releaseName', 'dependencyVersion')) {
     if (!$release[$field]) { throw "Missing $field in tools/release.properties." }
 }
@@ -58,6 +49,8 @@ if ($release.releaseName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$' -or
 if (!$JavaHome -or !(Test-Path -LiteralPath (Join-Path $JavaHome 'bin/java.exe'))) {
     throw 'Pass -JavaHome pointing to a JDK 21 installation.'
 }
+& (Join-Path $PSScriptRoot 'enable-release-signing.ps1') -JavaHome $JavaHome -Toolchains $toolRoot
+$signingCertificate = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'signing-certificate.sha256')).Trim().ToLowerInvariant()
 if (!$SkipEngine -and (!$NpmCli -or !(Test-Path -LiteralPath $NpmCli))) {
     throw 'Pass -NpmCli pointing to npm/bin/npm-cli.js.'
 }
@@ -206,7 +199,7 @@ try {
         "-Pdsh.abi=$abi", "-Pdsh.bash=$bash", "-Pdsh.engineOut=$engineOut", "-Pdsh.nativeOut=$nativeOut", '--console=plain', '--max-workers=4'
     )
     $gradleArgs += "-Pdsh.magpieAssets=$MagpieAssets"
-    if ($EcosystemSigning) { $gradleArgs += '-Pdsh.ecosystemSigning=true', '--no-configuration-cache' }
+    $gradleArgs += '--no-configuration-cache'
     if ($BetaRelayUrl) { $gradleArgs += "-Pdsh.betaRelayUrl=$BetaRelayUrl" }
     if ($BetaModel) { $gradleArgs += "-Pdsh.betaModel=$BetaModel" }
     if ($BetaModelName) { $gradleArgs += "-Pdsh.betaModelName=$BetaModelName" }
@@ -221,6 +214,18 @@ try {
         throw 'Sources changed during the build. The package was not delivered. Build again after the active edits finish.'
     }
     $apk = Join-Path $repo "app/build/outputs/apk/$variant/app-$variant.apk"
+    if ($BuildType -eq 'Release') {
+        $apksigner = Get-ChildItem -Path (Join-Path $toolRoot 'sdk/build-tools/*/apksigner.bat') |
+            Sort-Object FullName -Descending | Select-Object -First 1
+        if (!$apksigner) { throw 'Android SDK apksigner is required to verify the release.' }
+        $verified = & $apksigner.FullName verify --verbose --print-certs $apk
+        if ($LASTEXITCODE -ne 0) { throw 'Release APK signature verification failed.' }
+        $certificates = @($verified | Select-String 'certificate SHA-256 digest: ([a-f0-9]{64})' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique)
+        if ($certificates.Count -ne 1 -or $certificates[0] -ne $signingCertificate) {
+            throw 'Release APK certificate does not match the fixed three-app certificate.'
+        }
+    }
     if ($magpieHash) {
         $zip = [IO.Compression.ZipFile]::OpenRead($apk)
         try {
@@ -260,7 +265,10 @@ try {
         dependencies = @{ version = $release.dependencyVersion; file = [IO.Path]::GetFileName($dependency); sha256 = $dependencyHash }
     }
     $temporaryId = [Guid]::NewGuid().ToString('N')
-    if ($EcosystemSigning) { $record.signingProfile = 'jian-ecosystem' }
+    if ($BuildType -eq 'Release') {
+        $record.signingProfile = 'sugardot-2.7'
+        $record.signingCertificateSha256 = $signingCertificate
+    }
     if ($magpieHash) { $record.magpie = @{ sha256 = $magpieHash } }
     $stagedApk = Join-Path $delivery ".$([IO.Path]::GetFileName($target)).$temporaryId.tmp"
     $stagedManifest = Join-Path $delivery ".$([IO.Path]::GetFileName($manifestPath)).$temporaryId.tmp"

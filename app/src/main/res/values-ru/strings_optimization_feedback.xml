@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="release_note_sugar_3_0_0">Все три приложения используют существующий сертификат SugarDot 2.7 и единый канал обновлений. Включены независимая остановка диалогов, работа движка, поиск Magpie, задачи загрузки, скорость вывода и инструкции для приложений-компаньонов. Исправлены ссылки загрузки.</string>
     <string name="optimization_feedback">Предложить улучшение</string>
     <string name="optimization_title">Заголовок предложения</string>
     <string name="optimization_body">Описание</string>

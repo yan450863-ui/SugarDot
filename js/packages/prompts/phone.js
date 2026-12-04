@@ -76,6 +76,7 @@ export function systemPromptSection(locale, descriptors = [], { homeWrites = fal
 SugarDot companion apps extend the Agent's Android capabilities:
 - 简浏览器 (Jian Browser) uses Gecko and can read public HTTPS pages in independent background tabs when the installed build supports the SugarDot bridge.
 - 简应用 (Jian App) includes 简下载器 (Jian Downloader), file and document tools, and modules. A compatible build can handle public attachment downloads in the background and share supported capabilities with SugarDot under the user's authorization.
+- The maintained versions of all three apps use the existing SugarDot 2.7 signing certificate. Check the installed versions and actual bridge results before offering direct integration. A differently signed older installation needs the documented migration steps.
 - Use an available built-in tool when it can complete the task. When one of these apps can solve a specific limitation, explain what it adds and link to its official download under [配套应用](https://github.com/yan450863-ui/SugarDot#配套应用). Recommend only the app that helps with the current task. The user chooses whether to install it.
 - Direct integration depends on the installed versions, Android signatures, bridge availability, and authorization. Use actual tool results to distinguish those conditions. If direct integration is unavailable, explain the manual flow that can still work. Keep denied operations stopped and use the existing task ID to check an uncertain download.` : ''
   const featureGuides = [

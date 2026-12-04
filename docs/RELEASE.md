@@ -1,23 +1,19 @@
-# Linux 版发布
+# 发布与更新
 
-版本由 [`tools/release.properties`](../tools/release.properties) 统一管理。每次发布提高 `versionCode`，并在关于页的更新记录中添加日期和用户可见的改动。原版 Android 引擎和 APK 更新源不用于本项目。
+三款应用只维护一套版本，统一使用 SugarDot 2.7 已有的签名。证书 SHA-256 固定在 `tools/signing-certificate.sha256`，签名材料保留在现有本地工具链中。构建入口只读取已有材料并核对证书。
 
-1. 按 [Linux 构建](BUILD-LINUX.md) 生成 x86_64 验收包和同一源码的 ARM64 Release 包。
-2. 核对 APK 包名、签名与前一版一致，确认版本号、APK 和依赖 SHA-256 与构建记录一致。
-3. 验收后用 `build-linux.ps1 -Publish` 输出到项目的 `发布/`，更新安装说明、校验清单和项目现状。归档旧包时同时保留构建记录。
+版本由 `tools/release.properties` 管理，每次发布提高 `versionCode`，在应用内更新记录中记录用户可见改动。同一源码分别构建 ARM64 与 x86_64 Release，架构名称用于选择设备。
 
-用户可以在「设置 → 高级 → 应用更新」选择更新包，或从「关于 → 应用更新」进入同一页。应用会校验包名、签名、版本、架构和 Android 版本，提交后由 Android 确认覆盖安装。
+1. 通过 `tools/build-linux.ps1` 构建。脚本检查现有签名材料和成品证书，生成 APK 与 `.build.json`。
+2. 核对应用 ID、版本、架构、APK 摘要、固定签名及依赖摘要，完成本次修改相关检查。
+3. 将 APK、`sugardot-update-arm64.json`、SHA-256 和对应源码上传到 `v<版本号>` 发行页。核对公开附件后设置为最新版本，并更新配套应用链接。
 
-普通 ARM64 版也可在同一页检查 GitHub 更新。发布人将签名后的普通 APK 与 `sugardot-update-arm64.json` 一起上传到同一个 GitHub Release，标签采用 `v<版本名>`。在 APK 与清单都上传并核对后，将该版设为最新正式 Release。应用通过 GitHub 的 `releases/latest/download` 地址获取清单。
+ARM64 更新清单通过现有工具生成，工具从成品 APK 读取版本、签名、大小与文件摘要。
 
 ```powershell
-python tools/make-update-manifest.py <已验签的普通版APK> --notes-zh <更新说明.md> -o sugardot-update-arm64.json
+python tools/make-update-manifest.py <APK> --notes-zh <更新说明.md> --notes-en <Release-notes.en.md> --previous-manifest <上一版清单> -o sugardot-update-arm64.json
 ```
 
-生成时用 `--previous-manifest <上一版清单>` 延续更新历史。可重复传入缺失的中间版本。手机按已安装的版本代码过滤，显示跳过的版本以及目标版本的改动。
+已安装 SugarDot 2.7 或其他相同证书版本的用户，在「设置 → 高级 → 应用更新」覆盖升级。应用核对包名、签名、版本、架构和 Android 版本后，交由系统确认。v1 Linux 依赖继续复用。
 
-内测版、调试版和模拟器包不使用公开更新源。新增版本按 `主版本.次版本.修订号` 区分。次版本变化属于完整更新，例如 `2.0.3 → 2.1`；同一主、次版本内修订号增加属于补丁更新，例如 `2.1 → 2.1.1`。两个提醒开关默认开启，前台进入应用时查询。两类更新目前都安装完整 APK。
-
-日常更新包就是与已安装版本同包名、同签名、同架构且 `versionCode` 更高的完整 APK。不要卸载旧版；覆盖安装保留会话和设置。Linux 依赖版本未变化时只发 APK，继续使用已导入的环境；依赖版本变化时才同时分发对应架构的依赖 ZIP。
-
-下一版计划：对话工作过程只显示打开或读取网页的状态，隐藏网页工具的原始 JSON；模型仍可读取和操作网页，正文链接照常可打开。
+此前其他签名的简应用、简浏览器及旧生态包与这一签名不同。首次切换前须通过各应用现有导出功能保留重要文件和配置，按该应用发行页说明完成迁移。Android 无法直接覆盖不同证书的相同包名，实际数据迁移尚待逐设备验证。自动卸载和清除数据不属于更新流程。

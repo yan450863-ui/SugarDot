@@ -45,10 +45,7 @@ android {
         ndk { abiFilters += appAbi }
     }
 
-    // Release signing comes from Gradle properties (e.g. ~/.gradle/gradle.properties or -P), never from the repo:
-    // dsh.signing.storeFile, dsh.signing.storePassword, dsh.signing.keyAlias, dsh.signing.keyPassword.
-    // Without them a release build falls back to the debug key.
-    val ecosystemSigning = providers.gradleProperty("dsh.ecosystemSigning").orNull == "true"
+    // All releases use the existing three-app certificate. Credentials stay outside the repository.
     val ecosystemSigningFields = mapOf(
         "storeFile" to "JIAN_ECOSYSTEM_KEYSTORE",
         "storePassword" to "JIAN_ECOSYSTEM_STORE_PASSWORD",
@@ -56,13 +53,18 @@ android {
         "keyPassword" to "JIAN_ECOSYSTEM_KEY_PASSWORD",
     )
     val signingProp = { key: String ->
-        if (ecosystemSigning) {
-            val variable = ecosystemSigningFields.getValue(key)
-            providers.environmentVariable(variable).orNull?.takeIf { it.isNotBlank() }
-                ?: error("Missing $variable for ecosystem signing")
-        } else {
-            providers.gradleProperty("dsh.signing.$key").orNull
-        }
+        providers.environmentVariable(ecosystemSigningFields.getValue(key)).orNull?.takeIf { it.isNotBlank() }
+    }
+    signingProp("storeFile")?.let { path ->
+        val password = signingProp("storePassword") ?: error("Missing three-app signing password")
+        val alias = signingProp("keyAlias") ?: error("Missing three-app signing alias")
+        val keys = java.security.KeyStore.getInstance("JKS")
+        file(path).inputStream().use { keys.load(it, password.toCharArray()) }
+        val certificate = keys.getCertificate(alias) ?: error("Missing three-app signing certificate")
+        val actual = java.security.MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+            .joinToString("") { "%02x".format(it) }
+        val expected = rootProject.file("tools/signing-certificate.sha256").readText().trim()
+        require(actual.equals(expected, ignoreCase = true)) { "Signing certificate differs from the fixed three-app baseline" }
     }
     signingConfigs {
         getByName("debug") {
@@ -70,8 +72,8 @@ android {
             enableV2Signing = true
             enableV3Signing = true
         }
-        if (signingProp("storeFile") != null) create("release") {
-            storeFile = file(signingProp("storeFile")!!)
+        create("release") {
+            storeFile = signingProp("storeFile")?.let { file(it) }
             storePassword = signingProp("storePassword")
             keyAlias = signingProp("keyAlias")
             keyPassword = signingProp("keyPassword")
@@ -88,7 +90,7 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     testOptions {

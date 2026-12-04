@@ -20,9 +20,13 @@ Set-Location R:\
   -OutputDirectory 'C:\dev\SugarDot-artifacts'
 ```
 
-MuMu 测试版将 `-Architecture arm64` 改为 `-Architecture x64`。构建默认使用 `-BuildType Release`，用于正常安装与交互性能验收。需要 `run-as` 等调试专项时显式加 `-BuildType Debug`。首次完成引擎和镜像准备后，纯 Kotlin/Java 调整可加 `-SkipEngine -SkipRuntime`。`-SkipEngine` 会检查缓存的 JavaScript 来源摘要，缺少摘要或源码变化时需重建引擎。Java、npm、Gradle 临时数据均放在本项目工具链目录。
+MuMu 使用相同版本的 x86_64 包，将 `-Architecture arm64` 改为 `-Architecture x64`。构建默认使用 `-BuildType Release`，用于正常安装与交互性能验收。需要 `run-as` 等调试专项时显式加 `-BuildType Debug`。首次完成引擎和镜像准备后，纯 Kotlin/Java 调整可加 `-SkipEngine -SkipRuntime`。`-SkipEngine` 会检查缓存的 JavaScript 来源摘要，缺少摘要或源码变化时需重建引擎。Java、npm、Gradle 临时数据均放在本项目工具链目录。
 
 普通构建输出 APK 与同名 `.build.json` 记录，默认放入项目 `候选版本/builds/<版本>/<ABI>/<release或debug>/<时间>/`，也可指定任务目录。APK 只带 Android 原生组件、与应用同步的 `engine.zip` 及三个校验清单。Debian 和 Python 离线依赖包在工具链中校验并复用，添加 `-IncludeDependencies` 才复制到输出目录。普通 APK 更新不要求重新下载依赖包。
+
+## 固定签名
+
+发行构建固定使用 SugarDot 2.7 的既有证书，指纹位于 `tools/signing-certificate.sha256`。`tools/enable-release-signing.ps1` 只读取工具链的现有签名材料。缺少材料时应恢复已有备份，构建入口会终止。
 
 ## 多对话统一构建
 

@@ -2,7 +2,7 @@
 
 SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料、处理项目文件、运行 Linux 工具，并在对话中展示工作结果。
 
-**当前公开版本 2.7.0** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
+**当前版本 3.0.0** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
 
 [安装与更新](#安装与更新) · [配套应用](#配套应用) · [从源码构建](docs/BUILD-LINUX.md) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
 
@@ -10,10 +10,10 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 
 | 应用 | 能力 | 官方入口 |
 | --- | --- | --- |
-| 简浏览器 | Gecko 网页浏览。联通版可在独立后台标签读取公开 HTTPS 网页，现有标签和网页点击按授权处理。 | [2.18 历史公开版](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18) |
-| 简应用 | 简下载器、文件与文档工具、可选模块。联通版可在后台接收公开附件，SugarDot 右栏显示进度和结果。 | [1.7.3 历史公开版](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3) |
+| 简浏览器 2.19 | Gecko 网页浏览。可在独立后台标签读取公开 HTTPS 网页，现有标签和网页点击按授权处理。 | [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.19) |
+| 简应用 1.7.4 | 简下载器、文件与文档工具、可选模块。可在后台接收公开附件，SugarDot 右栏显示进度和结果。 | [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.4) |
 
-后续只维护三端同签名联通版。联通版的公开下载入口待发布，自动联动需适用的用户授权。上表链接仍可用于下载独立使用的历史公开版。已安装历史公开版的设备需要单独的迁移流程。
+三款应用统一沿用 SugarDot 2.7 已有的签名，只维护这一套版本。自动联动需适用的用户授权。SugarDot 2.7 可直接覆盖升级。已安装其他签名的旧包时，先按对应应用发行说明保留数据并迁移。
 
 ## 隐私、脱敏、可视化与记忆
 
@@ -27,11 +27,13 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 - **网页与搜索**：模型可用内置搜索找资料，也可在会话浏览器里读取网页。回复中的链接可在独立弹窗查看；需要登录或验证时，可手动接管会话浏览器。
 - **项目与 Linux**：主对话和项目对话可配置指令。在授权目录中管理文件、预览文本和图片，并用内置 Debian 运行命令和 Python，无需 root。
 - **手机操作**：从屏幕边缘的悬浮糖点打开快捷对话。读屏、点击等能力取决于你授予的系统权限，可在设置里管理。
-- **模型服务**：普通版使用你自己配置的模型服务。内置 Magpie 管理供应商、路由和用量。
+- **模型服务**：使用你自己配置的模型服务。内置 Magpie 管理供应商、路由和用量。
 
 ## 安装与更新
 
-从 [GitHub Releases](https://github.com/yan450863-ui/SugarDot/releases/latest) 下载 ARM64 APK。首次安装所需的 v1 Linux 依赖在 [2.0.2 发布页](https://github.com/yan450863-ui/SugarDot/releases/tag/v2.0.2)。已导入 v1 依赖的用户只需下载 APK。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
+从 [3.0.0 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.0.0) 下载对应设备的 APK 和首次安装所需的 v1 Linux 依赖。ARM64 用于手机，x86_64 用于对应架构的模拟器。已导入 v1 依赖的用户只需下载 APK。后续版本使用 [统一更新入口](https://github.com/yan450863-ui/SugarDot/releases/latest)。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
+
+所有后续更新均核对 SugarDot 2.7 的证书指纹 `7733d5dc51949ba56fb4981bc493dabffbe2043450113b34d19c2ba94a933910`。三款应用各自安装、各自保存数据，通过授权后的接口衔接能力。
 
 1. 在 Android 10 及以上的 ARM64 手机上安装 APK，首次打开时导入对应的 v1 Linux 依赖包。
 2. 在「设置 → 模型服务」添加供应商，检测接口并选择要启用的模型，再回到对话选择模型。
