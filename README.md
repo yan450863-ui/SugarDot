@@ -10,7 +10,7 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 
 | 应用 | 能力 | 官方入口 |
 | --- | --- | --- |
-| 简浏览器 2.20 | Gecko 网页浏览、多标签及媒体工具。Agent 可默认创建独立后台标签读取公开 HTTPS 网页，通过现有旁观与接管入口查看任务。 | [介绍与源码](https://github.com/yan450863-ui/jian-app/tree/main/experiments/smartcookie-browser) · [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.20) |
+| 简浏览器 2.21 | Gecko 网页浏览、多标签及媒体工具。Agent 可默认创建独立后台标签读取公开 HTTPS 网页，通过现有旁观与接管入口查看任务。 | [介绍与源码](https://github.com/yan450863-ui/jian-app/tree/main/experiments/smartcookie-browser) · [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21) |
 | 简应用 1.7.6 | 简下载器、双窗文件管理、文档工具与可选模块。后台接收公开附件，向 SugarDot 返回进度与结果；文档可按授权调用 SugarDot 模型。 | [介绍与源码](https://github.com/yan450863-ui/jian-app) · [下载与更新说明](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6) |
 
 三款应用统一沿用 SugarDot 2.7 已有的签名，只维护这一套版本。SugarDot 2.7 可直接覆盖升级。已安装其他签名的旧包时，先按对应应用发行说明保留数据并迁移。
