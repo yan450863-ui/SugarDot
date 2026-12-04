@@ -77,7 +77,7 @@ class DshAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 30) updateQuickSource()
     }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
-        instance = null
+        if (instance === this) instance = null
         closeControlOverlay()
         quickSourceUpdate?.cancel()
         foregroundQuickSource = null
@@ -171,6 +171,9 @@ class DshAccessibilityService : AccessibilityService() {
 
     @RequiresApi(30)
     internal suspend fun isQuickSourceFocused(source: QuickSource): Boolean = quickSourceAtFocus() == source
+
+    @RequiresApi(30)
+    internal suspend fun focusedMainApp(): String? = quickSourceAtFocus()?.packageName
 
     internal fun quickSourceOf(window: AccessibilityWindowInfo): QuickSource? {
         if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) return null

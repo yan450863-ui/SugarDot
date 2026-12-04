@@ -100,10 +100,10 @@ class JianBrowserClient @Inject constructor(
 
     internal suspend fun openBackground(owner: String, url: String, maxChars: Int): JSONObject {
         access.requireEnabled()
-        if (url.isBlank() && !supports("browser.background.blank")) throw BrowserFailure("jian_browser_update_required",
+        if (url.isBlank() && capabilitySupport("browser.background.blank") == false) throw BrowserFailure("jian_browser_update_required",
             "当前简浏览器尚不支持默认新建空白任务页，请更新配套版本。可以直接提供公开 HTTPS 链接新建后台页。")
         if (!supports("browser.background.open")) throw BrowserFailure("jian_browser_background_unavailable",
-            "Jian Browser does not offer background tabs. For a public URL use SugarDot's built-in browser.")
+            "Jian Browser background tabs could not be reached or verified. Check Multi-app connectivity. For a public URL you may use SugarDot's built-in browser.")
         try { revoke(owner) } catch (cancelled: CancellationException) { throw cancelled } catch (_: BrowserFailure) { /* Expired read-only session. */ }
         val reply = withTimeoutOrNull(6_000L) {
             var response = remoteCall { it.openBackground(url) }
@@ -214,16 +214,19 @@ class JianBrowserClient @Inject constructor(
 
     private fun current(owner: String): Control = controls[owner]?.takeIf { SystemClock.elapsedRealtime() < it.deadline } ?: throw controlLost()
 
-    private suspend fun supports(vararg capabilities: String): Boolean {
+    private suspend fun supports(vararg capabilities: String): Boolean = capabilitySupport(*capabilities) == true
+
+    // Null means the bridge could not be reached. False requires an explicit incompatible reply.
+    private suspend fun capabilitySupport(vararg capabilities: String): Boolean? {
         access.requireEnabled()
         if (context.packageManager.checkSignatures(context.packageName, PACKAGE) != PackageManager.SIGNATURE_MATCH ||
-            context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) return false
+            context.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) return null
         return remoteCall { bridge ->
             val reply = bridge.getCapabilities()
             reply.getInt("protocolVersion") >= VERSION && reply.getInt("minPeerProtocol", Int.MAX_VALUE) <= VERSION &&
                 reply.getStringArray("capabilities").orEmpty().toSet().containsAll(capabilities.asList()) &&
                 reply.getInt("maxBytes") in 1..MAX_BYTES
-        } == true
+        }
     }
 
     private fun controlLost() = BrowserFailure("jian_browser_unavailable", "Jian Browser could not confirm the selected page or action. Check the browser before retrying.")
@@ -254,7 +257,10 @@ class JianBrowserClient @Inject constructor(
         return JSONObject().put("source", "jian_browser").put("text", page.take(end)).put("truncated", page.length > end)
     }
 
-    internal suspend fun checkConnection(): Boolean = supports("browser.background.open", "browser.consent.in_agent")
+    internal suspend fun checkConnection(): Boolean? = if (access.enabled.value) {
+        try { capabilitySupport("browser.background.open", "browser.consent.in_agent") }
+        catch (_: BrowserFailure) { null }
+    } else null
 
     private suspend fun <T> remoteCall(allowDisabled: Boolean = false, block: (IBrowserBridge) -> T): T? = withContext(Dispatchers.Main.immediate) {
         if (!allowDisabled) access.requireEnabled()

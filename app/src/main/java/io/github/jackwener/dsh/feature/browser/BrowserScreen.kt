@@ -72,11 +72,13 @@ import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -222,28 +224,54 @@ internal fun BrowserScreen(
     }
 
     Column(modifier.background(containerColor)) {
+        if (linkViewer) {
+            val canNavigate = page.supported && page.manualControl && !busy
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { controller.back(sessionId) } },
+                    size = 44.dp, contentDescription = stringResource(R.string.browser_back), enabled = canNavigate && page.canGoBack)
+                Text(page.title.ifBlank {
+                    android.net.Uri.parse(page.url.ifBlank { request?.url.orEmpty() }).host.orEmpty()
+                        .ifBlank { stringResource(R.string.sugar_link_preview) }
+                }, Modifier.weight(1f), style = DshType.s14m, color = colors.labelPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box {
+                    IconBtn(R.drawable.dsw_ellipsis_outline, { options = true }, size = 44.dp,
+                        contentDescription = stringResource(R.string.browser_options))
+                    DMenu(options, { options = false }) {
+                        MenuItem(stringResource(R.string.browser_forward), {
+                            options = false
+                            runAction { controller.forward(sessionId) }
+                        }, R.drawable.dsw_chevron_right_outline, enabled = canNavigate && page.canGoForward)
+                        MenuItem(stringResource(R.string.browser_reload), {
+                            options = false
+                            runAction { controller.reload(sessionId) }
+                        }, R.drawable.dsw_refresh_outline, enabled = canNavigate && page.url.isNotBlank())
+                    }
+                }
+                if (onClose != null) IconBtn(R.drawable.dsw_close_outline, onClose, size = 44.dp,
+                    contentDescription = stringResource(R.string.browser_close))
+            }
+        } else {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = if (onClose == null) 10.dp else 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             if (onClose != null) IconBtn(R.drawable.dsw_close_outline, onClose,
                 contentDescription = stringResource(R.string.browser_close), iconSize = 18.dp, size = 44.dp)
             Column(Modifier.weight(1f)) {
-                Text(page.title.ifBlank { stringResource(if (linkViewer) R.string.sugar_link_preview else R.string.browser_title) },
+                Text(page.title.ifBlank { stringResource(R.string.browser_title) },
                     style = DshType.s14m, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val state = when {
                     page.loading -> R.string.browser_frame_loading
                     frameTimedOut && page.error == null -> R.string.browser_frame_pending
-                    linkViewer -> R.string.sugar_link_preview
                     page.manualControl -> R.string.browser_manual_active
                     hasPage -> R.string.sugar_browser_observe_gestures
                     else -> R.string.browser_agent_active
                 }
-                val subtitle = if (linkViewer && !page.loading && !frameTimedOut) page.url.ifBlank { request?.url.orEmpty() }
-                    else stringResource(state)
-                Text(subtitle, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                Text(stringResource(state), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = DshType.xxs12, color = if (!page.loading && frameTimedOut && page.error == null) colors.warnLabel else colors.labelSecondary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (!linkViewer && mainTab) DButton(
+            if (mainTab) DButton(
                 stringResource(if (page.manualControl) R.string.browser_resume_agent else R.string.browser_take_over),
                 {
                     leaveCurrentTab()
@@ -251,10 +279,10 @@ internal fun BrowserScreen(
                 },
                 variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = page.supported && !busy,
             )
-            if (!linkViewer) IconBtn(R.drawable.dsw_settings_outline, { options = true }, size = 44.dp,
+            IconBtn(R.drawable.dsw_settings_outline, { options = true }, size = 44.dp,
                 contentDescription = stringResource(R.string.browser_options))
         }
-        if (!linkViewer) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val addressLabel = stringResource(R.string.browser_address)
             val placeholder = stringResource(R.string.browser_address_hint)
@@ -285,10 +313,6 @@ internal fun BrowserScreen(
                 contentDescription = stringResource(R.string.browser_back), enabled = page.supported && page.manualControl && page.canGoBack && !busy)
             IconBtn(R.drawable.dsw_chevron_right_outline, { runAction { controller.forward(sessionId) } },
                 contentDescription = stringResource(R.string.browser_forward), enabled = page.supported && page.manualControl && page.canGoForward && !busy)
-            if (linkViewer) {
-                IconBtn(R.drawable.dsw_refresh_outline, { runAction { controller.reload(sessionId) } },
-                    contentDescription = stringResource(R.string.browser_reload), enabled = page.supported && page.manualControl && page.url.isNotBlank() && !busy)
-            } else {
                 Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -316,7 +340,7 @@ internal fun BrowserScreen(
                     controller.addTab(ownerId)
                 }, size = 34.dp, contentDescription = stringResource(R.string.sugar_browser_new_tab),
                     enabled = page.supported && layout.canAdd)
-            }
+        }
         }
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (page.loading) Box(Modifier.fillMaxWidth((page.progress / 100f).coerceIn(0.03f, 1f)).height(2.dp).background(colors.brandPrimary))
@@ -402,7 +426,7 @@ internal fun BrowserScreen(
         BrowserPopupDialog(active) { controller.closePopup(sessionId, active) }
     }
 
-    if (options) DDialog({ if (!busy) options = false }, stringResource(R.string.browser_options), buttons = {
+    if (options && !linkViewer) DDialog({ if (!busy) options = false }, stringResource(R.string.browser_options), buttons = {
         DButton(stringResource(R.string.browser_done), { options = false }, enabled = !busy)
     }) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

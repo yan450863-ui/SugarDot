@@ -20,7 +20,8 @@ private const val NETWORK = "browser-network"
 private const val EXPORT = "file-export"
 private const val HANDOFF = "user-handoff"
 internal const val TROUBLESHOOTING_SKILL = "operation-troubleshooting"
-private val skills = setOf(DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL)
+private const val MULTI_APP = "multi-app-connectivity"
+private val skills = setOf(DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP)
 private val browserActions = setOf("browser_open", "browser_click", "browser_wait", "browser_read", "browser_back")
 private val exportActions = setOf("file_export_to_agent", "file_move_to_agent")
 private val handoffErrors = setOf("permission_missing", "waiting_for_user", "user_declined", "device_locked_timeout",
@@ -32,6 +33,9 @@ private val troubleshootingErrors = setOf("invalid_args", "loop_guard", "result_
 private const val NO_EFFECT = "no_effect"
 
 internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null): SoftwareSkill? = when {
+    tool == "multi_app_check" || error == "multi_app_disabled" ||
+        (tool.startsWith("jian_browser_") && error?.startsWith("jian_browser_") == true) ->
+        SoftwareSkill(MULTI_APP, error ?: "first:$tool")
     (tool.startsWith("browser_") && error in setOf("stale_snapshot", "stale_element", "stale_page", "browser_control_changed")) ||
         (tool.startsWith("file_") && error in setOf("path_unavailable", "wrong_file_type", "directory_unreadable", "file_unreadable")) ->
         SoftwareSkill("development", error.orEmpty())

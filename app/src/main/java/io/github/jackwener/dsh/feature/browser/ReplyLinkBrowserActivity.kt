@@ -45,7 +45,7 @@ class ReplyLinkBrowserActivity : ComponentActivity() {
             val preferences by settings.settings.collectAsStateWithLifecycle(null)
             val browser = target ?: return@setContent
             DshTheme(preferences?.theme ?: ThemeMode.System) {
-                PreviewDialog(::finish) {
+                PreviewDialog(::finish, framed = browser.link != null) {
                     key(browser.sessionId) {
                         BrowserScreen(
                             controller = if (browser.link != null) browsers.replyLinks else browsers,
@@ -53,7 +53,8 @@ class ReplyLinkBrowserActivity : ComponentActivity() {
                             scope = lifecycleScope,
                             modifier = Modifier.fillMaxSize(),
                             request = browser.link,
-                            containerColor = Dsh.colors.bgLayer2,
+                            containerColor = if (browser.link != null) Dsh.colors.bgModule else Dsh.colors.bgLayer2,
+                            onClose = if (browser.link != null) ({ finish() }) else null,
                         )
                     }
                 }

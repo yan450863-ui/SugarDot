@@ -188,7 +188,7 @@ class SessionStore @Inject constructor(
         rows.filter { !it.archived && it.hostId == null }.mapNotNull { row ->
             val end = byId[row.id]
             val phase = active[row.id] ?: end?.let(::taskPhase) ?: return@mapNotNull null
-            SessionTask(row, phase, end?.time ?: row.updatedAt)
+            SessionTask(row, phase, end?.time ?: row.updatedAt, end?.seq)
         }.sortedWith(compareBy<SessionTask> { it.phase !in setOf(TaskPhase.Running, TaskPhase.Waiting, TaskPhase.Offline) }
             .thenByDescending { it.updatedAt })
     }

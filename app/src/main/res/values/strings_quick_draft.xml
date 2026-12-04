@@ -23,6 +23,7 @@
     <string name="quick_capture_unsupported">此 Android 版本不支持小窗截图，可使用系统截图后分享。</string>
     <string name="quick_capture_protected">当前应用禁止截图，可返回小窗编辑原有草稿。</string>
     <string name="quick_capture_failed">未取得新的前台画面，可使用系统截图后分享。</string>
+    <string name="quick_capture_reopen">截图已就绪，点小点查看。</string>
     <string name="quick_capture_no_source">无法确认原应用窗口，请从要截图的页面重新打开小窗，或使用系统截图后分享。</string>
     <string name="quick_capture_obscured">原应用窗口有遮挡，请关闭键盘或其他浮窗后重试，也可使用系统截图后分享。</string>
     <string name="quick_capture_previous">%1$s 草稿仍保留上一张截图。</string>

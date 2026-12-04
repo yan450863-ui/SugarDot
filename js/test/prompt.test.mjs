@@ -137,3 +137,9 @@ test('companion guidance distinguishes optional installs and authorized bridges'
   assert.match(text, /Android signatures, bridge availability, and authorization/)
   assert.doesNotMatch(systemPromptSection('zh-CN', [], { deviceTools: false }), /SugarDot companion apps/)
 })
+
+test('connectivity dialog instructions depend on the actual tool and its receipt', () => {
+  const text = systemPromptSection('zh-CN', [{ name: 'multi_app_check', group: 'apps' }])
+  assert.match(text, /multi_app_check.*showDialog=true.*dialogShown is true/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', []), /showDialog=true/)
+})

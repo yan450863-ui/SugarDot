@@ -50,6 +50,7 @@
     <queries>
         <package android:name="cn.jianapp.offline" />
         <package android:name="cn.jianbrowser.smartcookielab" />
+        <provider android:authorities="cn.jianapp.offline.multiapp;cn.jianbrowser.smartcookielab.multiapp" />
         <intent><action android:name="android.intent.action.MAIN" /></intent>
         <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
         <!-- Custom Tabs provider for 用浏览器登录 (Browser.signInIntent). -->

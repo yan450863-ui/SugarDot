@@ -2,7 +2,7 @@
 
 SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料、处理项目文件、运行 Linux 工具，并在对话中展示工作结果。
 
-**当前版本 3.1.1** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
+**当前版本 3.1.2** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
 
 [安装与更新](#安装与更新) · [配套应用](#配套应用) · [从源码构建](docs/BUILD-LINUX.md) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
 
@@ -46,7 +46,7 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 
 ## 安装与更新
 
-从 [3.1.1 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.1) 下载对应设备的 APK 和首次安装所需的 v1 Linux 依赖。ARM64 用于手机，x86_64 用于对应架构的模拟器。已导入 v1 依赖的用户只需下载 APK。后续版本使用 [统一更新入口](https://github.com/yan450863-ui/SugarDot/releases/latest)。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
+从 [3.1.2 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.2) 下载对应设备的 APK 和首次安装所需的 v1 Linux 依赖。ARM64 用于手机，x86_64 用于对应架构的模拟器。已导入 v1 依赖的用户只需下载 APK。后续版本使用 [统一更新入口](https://github.com/yan450863-ui/SugarDot/releases/latest)。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
 
 所有后续更新均核对 SugarDot 2.7 的证书指纹 `7733d5dc51949ba56fb4981bc493dabffbe2043450113b34d19c2ba94a933910`。三款应用各自安装、各自保存数据，通过授权后的接口衔接能力。
 

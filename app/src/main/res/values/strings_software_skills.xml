@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="multi_app_skill_trigger">检查三端联通</string>
+    <string name="multi_app_skill_body">在聊天里说「检查多应用联通并打开检查窗口」。首次安装或强行停止的配套应用可打开一次，再回到 SugarDot 检查。公开 HTTPS 网页在简浏览器新开后台标签。简应用下载授权到期时，在后台任务授权后继续原任务。待核对的下载用原编号查询。</string>
     <string name="software_skill_book_title">SugarDot 软件技能书</string>
     <string name="software_skill_book_count">%1$d 条功能指南和技能</string>
     <string name="software_skill_feature_guides">功能用法</string>

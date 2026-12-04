@@ -103,7 +103,7 @@ class ActivityLauncher @Inject constructor(
         val result = if (t.agent) {
             if (agent.userTookOver(call.sessionId)) return ToolResult.error("user_took_over",
                 "The user took the app over from the agent screen and is using it on their own screen. Do not operate it; wait for their message or ask them.")
-            if (expect != null && agent.inUseOnMain(expect)) return ToolResult.error("app_in_use",
+            if (expect != null && agent.launchWouldTakeApp(expect)) return ToolResult.error("app_in_use",
                 "The user is using $name ($expect) on their screen right now, so it was not opened on the agent screen (that would take it away from them). " +
                     "Explain what happened and ask the user to switch away, or get their agreement before taking control on screen: \"main\".")
             launchResult("$verb${name?.let { " $it" } ?: ""} on the agent screen (the user's screen is not affected): ", intent, t.displayId, expect)

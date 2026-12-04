@@ -137,7 +137,8 @@ object PermissionCatalog {
 
     private fun a11yEnabled(c: Context): Boolean {
         val flat = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return flat.contains(ComponentName(c, DshAccessibilityService::class.java).flattenToString())
+        val component = ComponentName(c, DshAccessibilityService::class.java)
+        return flat.split(':').any { ComponentName.unflattenFromString(it) == component }
     }
 
     private fun listenerEnabled(c: Context): Boolean {

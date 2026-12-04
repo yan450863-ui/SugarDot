@@ -17,6 +17,10 @@
     <string name="task_open">回到对话</string>
     <string name="task_stop">停止</string>
     <string name="task_continue">继续任务</string>
+    <string name="task_remove_record">删除任务记录</string>
+    <string name="task_clear_read">清理已读任务</string>
+    <string name="task_details">查看任务</string>
+    <string name="task_request_id">任务编号 %1$s</string>
     <string name="backup_title">加密备份与恢复</string>
     <string name="capability_check_title">连接与能力检查</string>
     <string name="change_restore">恢复修改前内容</string>

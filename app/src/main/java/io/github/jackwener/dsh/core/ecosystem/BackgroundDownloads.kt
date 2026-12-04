@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.core.ecosystem
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
+import android.os.SystemClock
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.browser.BrowserAttachmentOffer
 import io.github.jackwener.dsh.core.browser.BrowserDownloadTarget
@@ -232,15 +233,25 @@ class BackgroundDownloads @Inject constructor(
                     update(current.copy(taskId = id))
                     id
                 }
+                var lastChange = SystemClock.elapsedRealtime()
+                var lastHostState: String? = null
                 while (true) {
                     val snapshot = taskSnapshot(host.backgroundStatus(task), admitted = true)
                     if (snapshot.optString("taskId") != task || snapshot.optString("requestId") != current.requestId) {
                         throw unknownResult()
                     }
-                    when (snapshot.optString("state")) {
+                    val state = snapshot.optString("state")
+                    when (state) {
                         "ACCEPTED", "QUEUED", "PAUSED", "RUNNING" -> {
-                            val step = if (snapshot.optString("state") == "RUNNING") DownloadPhase.Downloading else DownloadPhase.Queued
-                            update(current.copy(phase = step, progress = snapshot.optInt("progress", -1).takeIf { it in 0..100 }))
+                            val step = if (state == "RUNNING") DownloadPhase.Downloading else DownloadPhase.Queued
+                            val progress = snapshot.optInt("progress", -1).takeIf { it in 0..100 }
+                            val now = SystemClock.elapsedRealtime()
+                            if (state != lastHostState || progress != current.progress) lastChange = now
+                            lastHostState = state
+                            val limit = if (state == "RUNNING") 10 * 60_000L else 2 * 60_000L
+                            if (now - lastChange >= limit) throw DownloadState(DownloadPhase.Uncertain,
+                                "下载状态长时间未更新，可按原编号核对。")
+                            update(current.copy(phase = step, progress = progress))
                             delay(1_500)
                         }
                         "FAILED", "CANCELLED" -> throw DownloadState(DownloadPhase.Failed, detail(snapshot, "The download ended without a file."))

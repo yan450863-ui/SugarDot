@@ -364,6 +364,8 @@ class HomeViewModel @Inject constructor(
     remotes: RemoteEngines,
     internal val browsers: io.github.jackwener.dsh.core.browser.BrowserController,
     internal val downloads: io.github.jackwener.dsh.core.ecosystem.BackgroundDownloads,
+    internal val multiAppDiagnostics: io.github.jackwener.dsh.core.ecosystem.MultiAppDiagnostics,
+    internal val taskDrawerHistory: TaskDrawerHistory,
 ) : ConversationController(store, engine, settings, remoteHosts, remotes) {
     init { downloads.restore() }
 

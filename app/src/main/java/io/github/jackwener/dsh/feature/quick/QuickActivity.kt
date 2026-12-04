@@ -214,8 +214,8 @@ class QuickActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == ACTION_RETURN_FROM_CAPTURE) return
-        captureSource = sourceFor(intent)
         if (capturing) return
+        captureSource = sourceFor(intent)
         if (intent.action == ACTION_FLOATING_PANEL) floatingPanelReopens++
         setIntent(intent)
         handleIntent(intent, freshPanel = false)
@@ -368,6 +368,7 @@ class QuickActivity : ComponentActivity() {
             }
             val source = captureSource
             var moved = false
+            var attached = false
             try {
                 if (source == null) {
                     reportFailure(R.string.quick_capture_no_source)
@@ -413,18 +414,14 @@ class QuickActivity : ComponentActivity() {
                     draft.preset = prompt
                 }
                 draft.error = null
+                attached = true
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
                 reportFailure(R.string.quick_capture_failed)
             } finally {
                 try {
-                    // Let a deliberate app switch stand. Return only over the original app.
-                    if (moved && source != null && canReturnFromCapture(source) &&
-                        a11y.isQuickSourceFocused(source) && canReturnFromCapture(source)) {
-                        io.github.jackwener.dsh.core.platform.ActivityStarts.start(a11y,
-                            Intent(this@QuickActivity, QuickActivity::class.java).setAction(ACTION_RETURN_FROM_CAPTURE))
-                    }
+                    if (moved && source != null) returnToCaptureDraft(a11y, source, attached)
                 } finally {
                     capturing = false
                 }
@@ -434,6 +431,25 @@ class QuickActivity : ComponentActivity() {
 
     private fun canReturnFromCapture(source: DshAccessibilityService.QuickSource) =
         !isFinishing && !isDestroyed && captureSource === source
+
+    @androidx.annotation.RequiresApi(30)
+    private suspend fun returnToCaptureDraft(
+        a11y: DshAccessibilityService,
+        source: DshAccessibilityService.QuickSource,
+        attached: Boolean,
+    ) {
+        if (!canReturnFromCapture(source) || !a11y.isQuickSourceFocused(source) || !canReturnFromCapture(source)) return
+        val reopen = Intent(this, QuickActivity::class.java).setAction(ACTION_RETURN_FROM_CAPTURE)
+        io.github.jackwener.dsh.core.platform.ActivityStarts.start(a11y, reopen)
+        kotlinx.coroutines.delay(450L)
+        if (hasWindowFocus() || !canReturnFromCapture(source) || !a11y.isQuickSourceFocused(source) ||
+            !canReturnFromCapture(source)) return
+        runCatching { a11y.startActivity(reopen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        kotlinx.coroutines.delay(450L)
+        if (attached && !hasWindowFocus() && canReturnFromCapture(source) && a11y.isQuickSourceFocused(source)) {
+            Toast.makeText(this, R.string.quick_capture_reopen, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     @androidx.annotation.RequiresApi(30)
     private fun captureSystemBars(): List<Rect> {

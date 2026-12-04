@@ -49,6 +49,10 @@ internal fun BackgroundTaskDrawer(
     onOpenSession: (String) -> Unit,
     onStopSession: (String) -> Unit,
     onContinueSession: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onClearRead: () -> Unit,
+    canClearRead: Boolean,
+    onInspectDownload: (BackgroundDownload) -> Unit,
 ) {
     val listState = rememberLazyListState()
     val focusedIndex = downloads.indexOfFirst { it.id == focusedId }
@@ -58,19 +62,26 @@ internal fun BackgroundTaskDrawer(
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.background_downloads), Modifier.weight(1f), style = DshType.base16m, color = Dsh.colors.labelPrimary)
+            IconBtn(R.drawable.dsw_archive_check_outline, onClearRead, enabled = canClearRead,
+                contentDescription = stringResource(R.string.task_clear_read))
             IconBtn(R.drawable.dsw_close_outline, onClose, contentDescription = stringResource(R.string.background_download_close))
         }
         if (downloads.isEmpty() && tasks.isEmpty()) {
             Text(stringResource(R.string.task_center_empty), Modifier.padding(vertical = 12.dp), color = Dsh.colors.labelSecondary)
         } else LazyColumn(Modifier.fillMaxWidth(), state = listState) {
             items(downloads, key = { "download/${it.id}" }) { task ->
-                BackgroundTaskRow(task, task.id == focusedId, { onOpen(task) }, { onRetry(task.id) })
+                BackgroundTaskRow(task, task.id == focusedId, { onOpen(task) }, { onRetry(task.id) },
+                    { onInspectDownload(task) }, { onDelete(task.drawerKey) })
                 HorizontalDivider(color = Dsh.colors.labelTertiary.copy(alpha = .18f))
             }
             items(tasks, key = { "session/${it.session.id}" }) { task ->
                 Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(task.session.title.ifBlank { stringResource(R.string.task_conversation) }, style = DshType.xs13m,
-                        color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(task.session.title.ifBlank { stringResource(R.string.task_conversation) }, Modifier.weight(1f), style = DshType.xs13m,
+                            color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        IconBtn(R.drawable.dsw_trash_outline, { onDelete(task.drawerKey) }, size = 40.dp,
+                            contentDescription = stringResource(R.string.task_remove_record))
+                    }
                     Text(stringResource(when (task.phase) {
                         TaskPhase.Running -> R.string.task_running
                         TaskPhase.Waiting -> R.string.task_waiting
@@ -95,7 +106,8 @@ internal fun BackgroundTaskDrawer(
 }
 
 @Composable
-private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen: () -> Unit, onRetry: () -> Unit) {
+private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen: () -> Unit, onRetry: () -> Unit,
+    onInspect: () -> Unit, onDelete: () -> Unit) {
     val context = LocalContext.current
     val state = stringResource(when (task.phase) {
         DownloadPhase.Queued -> R.string.background_download_queued
@@ -112,13 +124,17 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
         DownloadPhase.Failed -> R.string.background_download_retry
         DownloadPhase.AuthorizationRequired -> R.string.background_download_authorize
         DownloadPhase.Uncertain -> R.string.background_download_check
-        else -> null
+        else -> R.string.task_details
     }
     val background = if (focused) Modifier.background(Dsh.colors.selector) else Modifier
     Column(Modifier.fillMaxWidth().then(background).padding(horizontal = 6.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(task.file?.substringAfterLast('/') ?: task.name, style = DshType.xs13m, color = Dsh.colors.labelPrimary,
-            maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(task.file?.substringAfterLast('/') ?: task.name, Modifier.weight(1f), style = DshType.xs13m,
+                color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            IconBtn(R.drawable.dsw_trash_outline, onDelete, size = 40.dp,
+                contentDescription = stringResource(R.string.task_remove_record))
+        }
         val label = stringResource(R.string.background_download_executor, state)
         Text(task.progress?.let { stringResource(R.string.background_download_percent, label, it) } ?: label,
             style = DshType.xxs12, color = Dsh.colors.labelSecondary)
@@ -131,9 +147,14 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
         task.error?.let { Text(it, style = DshType.xxs12, color = Dsh.colors.labelSecondary) }
         task.checkedAt?.let { Text(stringResource(R.string.background_download_checked_at,
             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))), style = DshType.xxs12, color = Dsh.colors.labelTertiary) }
-        action?.let {
-            DButton(stringResource(it), if (task.phase == DownloadPhase.Complete) onOpen else onRetry,
-                size = BtnSize.Sm, variant = BtnVariant.Outline)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DButton(stringResource(action), when (task.phase) {
+                DownloadPhase.Complete -> onOpen
+                DownloadPhase.Failed, DownloadPhase.AuthorizationRequired, DownloadPhase.Uncertain -> onRetry
+                else -> onInspect
+            }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+            if (task.phase == DownloadPhase.Failed) DButton(stringResource(R.string.task_details), onInspect,
+                size = BtnSize.Sm, variant = BtnVariant.Ghost)
         }
     }
 }

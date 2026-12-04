@@ -47,6 +47,7 @@ private data class SkillCopy(
 )
 
 private val skillCopies = listOf(
+    SkillCopy("multi-app-connectivity", R.string.multi_app_title, R.string.multi_app_skill_trigger, R.string.multi_app_skill_body),
     SkillCopy(TROUBLESHOOTING_SKILL, R.string.software_skill_troubleshooting_title, R.string.software_skill_troubleshooting_trigger,
         R.string.software_skill_troubleshooting_body),
     SkillCopy("development", R.string.developer_tools_title, R.string.developer_skills_hint, R.string.developer_skills_body),

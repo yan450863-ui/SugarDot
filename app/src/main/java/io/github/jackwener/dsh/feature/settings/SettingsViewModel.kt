@@ -77,7 +77,7 @@ class SettingsViewModel @Inject constructor(
     val workspaces: io.github.jackwener.dsh.core.workspace.WorkspaceRepository,
     private val triggerHub: dagger.Lazy<io.github.jackwener.dsh.core.trigger.TriggerHub>,
     val multiApp: io.github.jackwener.dsh.core.ecosystem.MultiAppAccess,
-    private val jianBrowser: io.github.jackwener.dsh.core.ecosystem.JianBrowserClient,
+    private val multiAppDiagnostics: io.github.jackwener.dsh.core.ecosystem.MultiAppDiagnostics,
     private val jianDownload: io.github.jackwener.dsh.core.ecosystem.JianDownloadClient,
     private val magpie: io.github.jackwener.dsh.core.magpie.MagpieGateway,
 ) : ViewModel() {
@@ -86,48 +86,15 @@ class SettingsViewModel @Inject constructor(
     internal val nativeDeepSeekAvailable = engine.nativeDeepSeekAvailable
     val doctor = MutableStateFlow<List<DoctorCheck>>(emptyList())
     val keyStatus = MutableStateFlow<String?>(null)
-    val peerChecks = MutableStateFlow<Map<String, String>>(emptyMap())
+    internal val peerChecks = MutableStateFlow<Map<String, io.github.jackwener.dsh.core.ecosystem.LinkCheck>>(emptyMap())
     val checkingPeers = MutableStateFlow(false)
     fun checkPeers(): kotlinx.coroutines.Job = viewModelScope.launch {
         if (checkingPeers.value) return@launch
         checkingPeers.value = true
         val initialEnabled = multiApp.enabled.value
         try {
-            val results = linkedMapOf<String, String>()
-            for (app in multiApp.apps()) {
-                results[app.packageName] = when {
-                    !multiApp.enabled.value -> "已关闭 · 开启多应用联通后再检查"
-                    app.version == null -> "未安装 · 请安装配套应用"
-                    !app.trusted -> "签名不一致 · 请安装统一签名的版本"
-                    app.packageName == context.packageName -> "已就绪 · 本机联通入口已开启"
-                    else -> try {
-                        val peerStatus = multiApp.peerStatus(app.packageName)
-                        val peerEnabled = peerStatus?.getBoolean("enabled")
-                        if (peerEnabled == false) {
-                            results[app.packageName] = "已关闭 · 请在${app.name}的多应用联通中开启"
-                            continue
-                        }
-                        if (app.name == "简应用") {
-                            results[app.packageName] = jianDownload.availabilityProblem()
-                                ?: when {
-                                    peerStatus == null -> "连接失败 · 当前配套版本未提供开关状态，请更新简应用后检查"
-                                    peerStatus.getString("code") != "OK" -> "连接失败 · 简应用授权状态暂时不可读，请打开简应用检查"
-                                    !peerStatus.getBoolean("publicAttachmentAuthorized") -> "待授权 · 请在管理授权中开启公开附件下载"
-                                    else -> "已就绪 · 公开附件下载" +
-                                        (if (peerStatus.getBoolean("publicAttachmentConfirmationRequired", true)) "，每次动作确认" else "，完全访问") +
-                                        "，到期 " + java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
-                                            .format(java.util.Date(peerStatus.getLong("publicAttachmentExpiresAt")))
-                                }
-                            continue
-                        }
-                        if (peerStatus == null) "连接失败 · 请更新简浏览器以检查多应用联通状态"
-                        else if (jianBrowser.checkConnection()) "已就绪 · 后台新建标签接口可用"
-                        else "连接失败 · 请检查简浏览器中的多应用联通开关和配套版本"
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                    catch (_: Exception) { "连接失败 · 请检查对端联通开关、签名和配套版本" }
-                }
-            }
-            peerChecks.value = results
+            val results = multiAppDiagnostics.check()
+            if (multiApp.enabled.value == initialEnabled) peerChecks.value = results.associateBy { it.app.packageName }
         } finally {
             checkingPeers.value = false
             if (multiApp.enabled.value != initialEnabled) checkPeers()
@@ -141,6 +108,7 @@ class SettingsViewModel @Inject constructor(
             authorizationMessage.value = if (jianDownload.authorizeBackground()) "下载授权已完成，在有效期内复用。" else "授权未完成，请在简应用中允许下载能力。"
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (failure: Exception) { authorizationMessage.value = "授权失败，请检查多应用联通开关和简应用版本。" }
+        finally { checkPeers() }
     }
 
     fun checkCurrentModel() {

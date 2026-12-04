@@ -318,6 +318,15 @@ class AgentScreen @Inject constructor(
 
     suspend fun inUseOnMain(pkg: String): Boolean = TaskRow.inUseOnMain(tasks(), pkg)
 
+    internal suspend fun launchWouldTakeApp(pkg: String): Boolean {
+        val focused = if (android.os.Build.VERSION.SDK_INT >= 30) DshAccessibilityService.instance?.focusedMainApp() else null
+        if (pkg == context.packageName && focused != null && focused != pkg) {
+            return androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        return focused == pkg || inUseOnMain(pkg)
+    }
+
     private suspend fun move(taskId: Int, displayId: Int) = runCatching { withContext(Dispatchers.IO) { shizuku.service().moveTask(taskId, displayId) } }.getOrDefault(false)
 
     /** Moves the agent screen's top task (login and payment pages often open their own task) to the user's screen, with sound. */

@@ -13,7 +13,15 @@ import android.os.Bundle
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
-data class ConnectedApp(val name: String, val packageName: String, val version: String?, val trusted: Boolean)
+data class ConnectedApp(val name: String, val packageName: String, val version: String?, val trusted: Boolean,
+    val stopped: Boolean = false)
+
+internal sealed interface PeerStatus {
+    data class Available(val reply: Bundle) : PeerStatus
+    data object Unsupported : PeerStatus
+    data object Unreachable : PeerStatus
+    data object PermissionDenied : PeerStatus
+}
 
 @Singleton
 class MultiAppAccess @Inject constructor(@ApplicationContext private val context: Context) {
@@ -25,19 +33,34 @@ class MultiAppAccess @Inject constructor(@ApplicationContext private val context
     private val peerWorker = java.util.concurrent.ThreadPoolExecutor(0, 2, 15, java.util.concurrent.TimeUnit.SECONDS,
         java.util.concurrent.SynchronousQueue(), java.util.concurrent.ThreadFactory { action -> Thread(action, "multi-app-status").apply { isDaemon = true } })
 
-    suspend fun peerStatus(packageName: String): Bundle? {
-        require(apps().any { it.packageName == packageName && it.trusted })
+    suspend fun peerStatus(packageName: String): Bundle? = (probe(packageName) as? PeerStatus.Available)?.reply
+
+    internal suspend fun probe(packageName: String): PeerStatus {
+        if (!apps().any { it.packageName == packageName && it.trusted }) return PeerStatus.PermissionDenied
+        val authority = "$packageName.multiapp"
+        val provider = context.packageManager.resolveContentProvider(authority, 0) ?: return PeerStatus.Unsupported
+        if (provider.packageName != packageName) return PeerStatus.PermissionDenied
         val reply = withTimeoutOrNull(1_500L) {
-            suspendCancellableCoroutine<Bundle?> { continuation ->
+            suspendCancellableCoroutine<PeerStatus> { continuation ->
                 try {
                     peerWorker.execute {
-                        val status = runCatching { context.contentResolver.call(Uri.parse("content://$packageName.multiapp"), "status", null, null) }.getOrNull()
+                        val status = try {
+                            val bundle = context.contentResolver.call(Uri.parse("content://$authority"), "status", null, null)
+                            when {
+                                bundle == null -> PeerStatus.Unreachable
+                                bundle.containsKey("schemaVersion") && bundle.getInt("schemaVersion") != 1 -> PeerStatus.Unsupported
+                                bundle.getInt("schemaVersion") == 1 && bundle.getString("packageName") == packageName &&
+                                    bundle.containsKey("enabled") && bundle.containsKey("versionName") -> PeerStatus.Available(bundle)
+                                else -> PeerStatus.Unreachable
+                            }
+                        } catch (_: SecurityException) { PeerStatus.PermissionDenied }
+                        catch (_: Exception) { PeerStatus.Unreachable }
                         if (continuation.isActive) continuation.resumeWith(Result.success(status))
                     }
-                } catch (_: java.util.concurrent.RejectedExecutionException) { continuation.resumeWith(Result.success(null)) }
+                } catch (_: java.util.concurrent.RejectedExecutionException) { continuation.resumeWith(Result.success(PeerStatus.Unreachable)) }
             }
         }
-        return reply?.takeIf { it.getInt("schemaVersion") == 1 && it.getString("packageName") == packageName && it.containsKey("enabled") && it.containsKey("versionName") }
+        return reply ?: PeerStatus.Unreachable
     }
 
     fun setModelSharing(value: Boolean) {
@@ -59,7 +82,8 @@ class MultiAppAccess @Inject constructor(@ApplicationContext private val context
         @Suppress("DEPRECATION")
         val info = runCatching { context.packageManager.getPackageInfo(packageName, 0) }.getOrNull()
         ConnectedApp(name, packageName, info?.versionName,
-            info != null && context.packageManager.checkSignatures(context.packageName, packageName) == PackageManager.SIGNATURE_MATCH)
+            info != null && context.packageManager.checkSignatures(context.packageName, packageName) == PackageManager.SIGNATURE_MATCH,
+            (info?.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0)
     }
 
     companion object { const val PREFERENCES = "multi-app-connectivity" }

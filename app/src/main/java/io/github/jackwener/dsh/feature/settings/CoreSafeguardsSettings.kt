@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -43,7 +44,10 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
     val settings by vm.settings.collectAsStateWithLifecycle()
     var managing by remember { mutableStateOf(false) }
     var confirmSharing by remember { mutableStateOf(false) }
-    LaunchedEffect(enabled) { vm.checkPeers() }
+    LifecycleResumeEffect(enabled) {
+        vm.checkPeers()
+        onPauseOrDispose { }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsCard {
             SettingsRow(stringResource(R.string.multi_app_enable), stringResource(R.string.multi_app_description), divider = false,
@@ -55,7 +59,18 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
                 Text(app.name, Modifier.semantics { heading() }, style = DshType.base16m.copy(fontSize = 18.sp), color = Dsh.colors.labelPrimary)
                 Text("版本 ${app.version ?: "未安装"}", style = DshType.s14, color = Dsh.colors.labelSecondary)
                 Text("签名 " + if (app.version == null) "未核对" else if (app.trusted) "一致" else "不一致", style = DshType.s14, color = Dsh.colors.labelSecondary)
-                Text("联通状态 " + if (!enabled) "已关闭 · 开启上方总开关后检查" else checks[app.packageName] ?: "待检查", style = DshType.s14, color = Dsh.colors.labelPrimary)
+                val result = checks[app.packageName]
+                Text(if (!enabled) "本机已关闭" else result?.state?.label ?: "正在检查…", style = DshType.s14, color = Dsh.colors.labelPrimary)
+                val context = LocalContext.current
+                when (result?.state?.takeIf { enabled }) {
+                    io.github.jackwener.dsh.core.ecosystem.LinkState.Stopped ->
+                        context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { intent ->
+                            DButton("打开${app.name}", { context.startActivity(intent) }, variant = BtnVariant.Outline)
+                        }
+                    io.github.jackwener.dsh.core.ecosystem.LinkState.AuthorizeDownload ->
+                        DButton("授权下载", { vm.authorizeDownloads() }, variant = BtnVariant.Outline)
+                    else -> Unit
+                }
             }
         }
         DButton(if (checking) "正在检查…" else "检查连接", { vm.checkPeers() }, Modifier.fillMaxWidth(), enabled = !checking)
@@ -67,8 +82,8 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
             SettingsRow("公开附件下载", "首次或授权过期时在简应用授予能力权限。免逐次确认需同时开启本对话完全访问，以及简应用 → 多应用联通 → 管理授权中的公开附件完全访问。",
                 onClick = if (enabled) ({ vm.authorizeDownloads() }) else null)
             SettingsRow("Android 权限", "查看系统权限，按实际使用需要开启", onClick = { open(SettingsSection.Phone) })
-            authorization?.let { Text(it, Modifier.padding(14.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary) }
         }
+        authorization?.let { Text(it, Modifier.padding(14.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary) }
     }
     if (confirmSharing) RiskConfirmDialog("允许简应用使用默认模型", "简应用提交的内容将发送给 SugarDot 当前配置的默认模型服务。此授权会保存，之后可在这里撤销。",
         "我同意共享所选内容并承担模型用量", "开启", "取消",

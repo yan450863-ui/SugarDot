@@ -66,6 +66,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
@@ -111,6 +113,28 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
+    val homeLifecycle = LocalLifecycleOwner.current.lifecycle
+    val shownSession by rememberUpdatedState(currentId)
+    var linkDialog by remember { mutableStateOf<io.github.jackwener.dsh.core.ecosystem.LinkDialogRequest?>(null) }
+    LaunchedEffect(vm, homeLifecycle) {
+        homeLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.multiAppDiagnostics.dialogs.collect { request ->
+                if (shownSession == request.sessionId && request.accepted.complete(true)) linkDialog = request
+            }
+        }
+    }
+    LaunchedEffect(currentId) { if (linkDialog?.sessionId != currentId) linkDialog = null }
+    linkDialog?.takeIf { it.sessionId == currentId }?.let { request ->
+        DDialog({ linkDialog = null }, stringResource(R.string.multi_app_title), buttons = {
+            DButton(stringResource(R.string.close), { linkDialog = null })
+            DButton(stringResource(R.string.settings), {
+                linkDialog = null
+                onSettings(io.github.jackwener.dsh.feature.settings.SettingsSection.MultiApp.name)
+            })
+        }) {
+            request.checks.forEach { Text("${it.app.name} · ${it.state.label}", style = DshType.s14) }
+        }
+    }
     val temporary by vm.temporary.collectAsStateWithLifecycle()
     val host by vm.workspace.collectAsStateWithLifecycle()
     val hosts by vm.hosts.collectAsStateWithLifecycle()
@@ -118,9 +142,22 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
     val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val taskMarks by vm.taskDrawerHistory.state.collectAsStateWithLifecycle()
+    val visibleDownloads = downloads.filter { it.drawerKey !in taskMarks.hidden }
+    val visibleTasks = tasks.filter { it.drawerKey !in taskMarks.hidden }
+    val readTaskKeys = visibleDownloads.filter { it.clearable && it.drawerKey in taskMarks.read }.map { it.drawerKey } +
+        visibleTasks.filter { it.clearable && (!it.session.unread || it.drawerKey in taskMarks.read) }.map { it.drawerKey }
     var openDownloadId by rememberSaveable { mutableStateOf<String?>(null) }
+    var inspectDownloadId by rememberSaveable { mutableStateOf<String?>(null) }
     var focusedDownloadId by rememberSaveable { mutableStateOf<String?>(null) }
-    val openDownload: (BackgroundDownload) -> Unit = { openDownloadId = it.id }
+    val openDownload: (BackgroundDownload) -> Unit = {
+        vm.taskDrawerHistory.markRead(it.drawerKey)
+        openDownloadId = it.id
+    }
+    val inspectDownload: (BackgroundDownload) -> Unit = {
+        if (it.clearable) vm.taskDrawerHistory.markRead(it.drawerKey)
+        inspectDownloadId = it.id
+    }
     val locateDownload: (String) -> Unit = { id ->
         focusManager.clearFocus()
         keyboard?.hide()
@@ -157,10 +194,13 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                     drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
                     if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-                        BackgroundTaskDrawer(downloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
-                            tasks = tasks,
+                        BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
+                            tasks = visibleTasks,
                             onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
-                            onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) })
+                            onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
+                            onDelete = { vm.taskDrawerHistory.hide(listOf(it)) },
+                            onClearRead = { vm.taskDrawerHistory.hide(readTaskKeys) }, canClearRead = readTaskKeys.isNotEmpty(),
+                            onInspectDownload = inspectDownload)
                     }
                 }
             },
@@ -225,12 +265,20 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             focusManager.clearFocus()
             keyboard?.hide()
             scope.launch { drawer.open() }
-        }, onSettings = onSettings, onAutomation = onAutomation, downloads = downloads.filter { it.binding.sessionId == currentId },
+        }, onSettings = onSettings, onAutomation = onAutomation, downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
             locateDownload = locateDownload)
         }
     } }
     }
     }
+    }
+    downloads.firstOrNull { it.id == inspectDownloadId }?.let { task ->
+        DDialog({ inspectDownloadId = null }, task.name, buttons = {
+            DButton(stringResource(R.string.close), { inspectDownloadId = null })
+        }) {
+            Text(stringResource(R.string.task_request_id, task.taskId ?: task.requestId), style = DshType.xs13)
+            task.error?.let { Text(it, style = DshType.xs13) }
+        }
     }
     downloads.firstOrNull { it.id == openDownloadId }?.let { task ->
         task.file?.let { path ->

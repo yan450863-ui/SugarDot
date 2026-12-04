@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 
 enum class TaskPhase { Running, Waiting, Offline, Complete, Interrupted, Failed }
 
-data class SessionTask(val session: SessionEntity, val phase: TaskPhase, val updatedAt: Long)
+data class SessionTask(val session: SessionEntity, val phase: TaskPhase, val updatedAt: Long, val endSequence: Long? = null)
 
 internal fun taskPhase(live: SessionLive): TaskPhase? = when {
     !live.running -> null

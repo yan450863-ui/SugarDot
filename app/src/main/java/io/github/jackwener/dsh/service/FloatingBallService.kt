@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -27,6 +28,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -104,6 +106,8 @@ class FloatingBallService : Service() {
     private var touching = false
     private var tuckJob: Job? = null
     private var tucked = false
+    private var tuckMotion: ValueAnimator? = null
+    private var tuckFraction = 0f
     private val appInFront = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) { inFront = true; render() }
         override fun onStop(owner: LifecycleOwner) { inFront = false; render() }
@@ -182,7 +186,7 @@ class FloatingBallService : Service() {
         }
         if (!attachOverlay(v, lp)) { stopSelf(); return }
         view = v
-        setTucked(false)
+        drawTuck()
         addCapsule()
         active = this
         lifecycle.addObserver(appInFront)
@@ -202,7 +206,7 @@ class FloatingBallService : Service() {
         view?.visibility = when { inFront -> View.GONE; shooting -> View.INVISIBLE; else -> View.VISIBLE }
         if (inFront || shooting || dragging || touching) {
             tuckJob?.cancel(); tuckJob = null
-            setTucked(false)
+            setTucked(false, animate = touching && !dragging && !shooting && !inFront)
         } else if (!tucked && tuckJob?.isActive != true && view != null) {
             tuckJob = scope.launch { delay(3000); setTucked(true) }
         }
@@ -263,24 +267,46 @@ class FloatingBallService : Service() {
         lp.x = 0
         lp.y = lp.y.coerceIn(0, (height - lp.height).coerceAtLeast(0))
         wm.updateViewLayout(v, lp)
-        setTucked(false)
+        setTucked(false, animate = false)
     }
 
-    private fun setTucked(value: Boolean) {
+    private fun setTucked(value: Boolean, animate: Boolean = true) {
+        if (tucked == value && animate) return
         tucked = value
+        tuckMotion?.cancel()
+        tuckMotion = null
+        val target = if (value) 1f else 0f
+        if (animate && ValueAnimator.areAnimatorsEnabled() && tuckFraction != target) {
+            tuckMotion = ValueAnimator.ofFloat(tuckFraction, target).apply {
+                duration = 220L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    tuckFraction = it.animatedValue as Float
+                    drawTuck()
+                }
+                start()
+            }
+        } else {
+            tuckFraction = target
+            drawTuck()
+        }
+    }
+
+    private fun drawTuck() {
         val v = view ?: return
         val touchSizePx = dp(BALL_TOUCH_SIZE_DP)
         val iconSizePx = BALL_ICON_SIZE_DP * resources.displayMetrics.density
-        // Tuck one third of the artwork past the edge, including its transparent margin.
-        val tuckPx = if (value) iconSizePx / 3f else 0f
-        val left = if (dockRight) touchSizePx - iconSizePx + tuckPx else -tuckPx
+        val direction = if (dockRight) 1f else -1f
+        val tuckPx = iconSizePx * 0.15f * tuckFraction
+        val left = if (dockRight) touchSizePx - iconSizePx else 0f
         val top = (touchSizePx - iconSizePx) / 2f
         v.scaleType = ImageView.ScaleType.MATRIX
-        v.imageMatrix = android.graphics.Matrix().apply {
+        v.imageMatrix = Matrix().apply {
             val art = v.drawable
             if (art != null && art.intrinsicWidth > 0 && art.intrinsicHeight > 0) {
                 setScale(iconSizePx / art.intrinsicWidth, iconSizePx / art.intrinsicHeight)
-                postTranslate(left, top)
+                postRotate(direction * 90f * tuckFraction, iconSizePx / 2f, iconSizePx / 2f)
+                postTranslate(left + direction * tuckPx, top)
             }
         }
     }
@@ -442,7 +468,7 @@ class FloatingBallService : Service() {
     private fun show(waiting: String?, running: Boolean) {
         val v = view ?: return
         v.setImageResource(when { waiting != null -> R.drawable.ic_ball_attention; running -> R.drawable.ic_ball_working; else -> R.drawable.ic_ball })
-        setTucked(tucked)
+        drawTuck()
         v.contentDescription = getString(when { waiting != null -> R.string.ball_needs_you; running -> R.string.ball_working; else -> R.string.app_name })
         if (running && waiting == null) {
             if (pulse == null) pulse = ObjectAnimator.ofFloat(v, View.ALPHA, 0.85f, 0.45f).apply {
@@ -469,7 +495,7 @@ class FloatingBallService : Service() {
         lp.x = 0
         lp.y = lp.y.coerceIn(0, (overlaySize().second - lp.height).coerceAtLeast(0))
         runCatching { wm.updateViewLayout(v, lp) }
-        setTucked(tucked)
+        drawTuck()
         placeCapsule()
         border?.let { b ->
             val params = b.layoutParams as? WindowManager.LayoutParams ?: return@let
@@ -503,6 +529,7 @@ class FloatingBallService : Service() {
         destroyed = true
         if (active === this) active = null
         scope.cancel()
+        tuckMotion?.cancel(); tuckMotion = null
         pulse?.cancel(); pulse = null
         borderPulse?.cancel(); borderPulse = null
         ProcessLifecycleOwner.get().lifecycle.removeObserver(appInFront)
