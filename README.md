@@ -10,10 +10,10 @@ SugarDot 是开源 Android AI Agent。小点可以用你选择的模型查资料
 
 | 应用 | 能力 | 官方入口 |
 | --- | --- | --- |
-| 简浏览器 | Gecko 网页浏览。启用兼容的联动后，SugarDot 可在独立后台标签读取公开 HTTPS 网页，现有标签和网页点击按授权处理。 | [正式下载与版本记录](https://github.com/yan450863-ui/jian-app/releases?q=browser-v) · [更新索引](https://github.com/yan450863-ui/jian-app/blob/main/updates/browser.json) |
-| 简应用 | 简下载器、文件与文档工具、可选模块。启用兼容的联动后，可在后台接收公开附件，SugarDot 右栏显示进度和结果。 | [正式下载与版本记录](https://github.com/yan450863-ui/jian-app/releases?q=app-v) · [更新索引](https://github.com/yan450863-ui/jian-app/blob/main/updates/app.json) |
+| 简浏览器 | Gecko 网页浏览。联通版可在独立后台标签读取公开 HTTPS 网页，现有标签和网页点击按授权处理。 | [2.18 历史公开版](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.18) |
+| 简应用 | 简下载器、文件与文档工具、可选模块。联通版可在后台接收公开附件，SugarDot 右栏显示进度和结果。 | [1.7.3 历史公开版](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.3) |
 
-两个配套应用都可以独立安装使用。公开版 SugarDot 沿用原发行签名，可覆盖安装。自动联动需要三端兼容的接口、同一 Android 签名及适用的用户授权。目前同签名配套包用于联调。使用各自公开版时，可以分别在简浏览器读网页、在简应用下载或查看文件，再把相关链接和附件交给 SugarDot。
+后续只维护三端同签名联通版。联通版的公开下载入口待发布，自动联动需适用的用户授权。上表链接仍可用于下载独立使用的历史公开版。已安装历史公开版的设备需要单独的迁移流程。
 
 ## 隐私、脱敏、可视化与记忆
 
