@@ -220,7 +220,7 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
                     Text(stringResource(R.string.acct_settings_signed_out_title), style = DshType.s14m, color = c.labelPrimary)
                     Text(stringResource(if (s.loginFailed) R.string.acct_failed else R.string.acct_settings_signed_out_desc), style = DshType.xs13, color = c.labelTertiary)
                 }
-                DButton(stringResource(R.string.acct_sign_in), { account.startSignIn() }, size = BtnSize.Sm)
+                DButton(stringResource(R.string.acct_sign_in), account::signInWithBrowser, size = BtnSize.Sm)
             }
         }
         return
@@ -232,7 +232,12 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
         active -> stringResource(when (attempt?.phase) {
             SignInPhase.Initializing -> R.string.acct_initializing; SignInPhase.WaitingBrowser -> R.string.acct_waiting; else -> R.string.acct_completing
         })
-        s.signedIn -> profile?.contact ?: stringResource(if (s.profile == null) R.string.acct_loading else R.string.acct_profile_unavailable)
+        s.signedIn -> profile?.contact?.takeIf { it.isNotBlank() }
+            ?: stringResource(when {
+                profile?.name?.isNotBlank() == true || s.profile is Loaded.Ready -> R.string.acct_signed_in
+                s.profile == null -> R.string.acct_loading
+                else -> R.string.acct_profile_unavailable
+            })
         else -> stringResource(R.string.acct_sign_in_desc)
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -246,10 +251,8 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
                         Text(status, style = DshType.xs13, color = c.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (s.signedIn) Row(Modifier.clip(Radius.sm).clickable { open(s.platformRoot + "/") }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.acct_info), style = DshType.xs13, color = c.labelSecondary)
-                    DIcon(R.drawable.dsw_right_up_outline, size = 12.dp, tint = c.labelSecondary)
-                }
+                if (s.signedIn) DButton(stringResource(R.string.magpie_refresh), account::refresh,
+                    variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
             if (active) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 if (attempt?.authorizeUrl != null) DButton(stringResource(R.string.acct_open), { account.openSignInPage() }, variant = BtnVariant.Outline, size = BtnSize.Sm)

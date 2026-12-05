@@ -20,7 +20,7 @@ export const RENAME_METHOD = 'android/session/title'
 /** Automation runs are named after their rule (app); no model call for them. */
 const AUTO_PREFIX = 'auto_'
 // MainConversation.ID in the Android app: a fixed title needs no model request.
-const MAIN_CONVERSATION_ID = '87d606d5-e323-4c86-b6d2-b90eccce47c8'
+export const MAIN_CONVERSATION_ID = '87d606d5-e323-4c86-b6d2-b90eccce47c8'
 /** Excerpts sent to the title model, in characters. */
 export const USER_CHARS = 1000
 export const REPLY_CHARS = 1500

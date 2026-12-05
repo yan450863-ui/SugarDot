@@ -85,7 +85,7 @@ object SessionModels {
 
     /** Whether [m] can still run: a DeepSeek model the app offers, or an enabled provider that still lists the model. */
     fun available(m: SessionModel, st: Settings): Boolean =
-        if (m.isDeepSeek) !io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE && DEEPSEEK_MODELS.any { it.first == m.model }
+        if (m.isDeepSeek) DEEPSEEK_MODELS.any { it.first == m.model }
         else st.providers.any { it.id == m.provider && it.enabled && m.model in it.models }
 
     /** What a conversation with [saved] (null = none of its own) runs as with [st]. */

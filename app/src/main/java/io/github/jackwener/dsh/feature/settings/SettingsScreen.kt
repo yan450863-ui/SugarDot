@@ -99,6 +99,7 @@ import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.provider.ModelSearch
+import io.github.jackwener.dsh.feature.account.AccountAvatar
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.nav.AppNotesRoute
 import io.github.jackwener.dsh.nav.AutomationRoute
@@ -232,8 +233,9 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
 /** 模型服务 → a provider: the preset picker (a preset opens the editor as the next level), or the editor; [onDone] returns to 模型服务. */
 @Composable
 fun ProviderScreen(route: ProviderRoute, onBack: () -> Unit, open: (Route) -> Unit, onDone: () -> Unit, vm: SettingsViewModel = hiltViewModel()) =
-    SettingsPage(stringResource(R.string.prov_title), onBack) {
-        ProviderPage(vm, route.id ?: NEW_PROVIDER, route.preset, onPreset = { open(ProviderRoute(preset = it)) }, onDone = onDone)
+    SettingsPage(stringResource(if (route.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || route.preset == "deepseek") R.string.deepseek_official_title else R.string.prov_title), onBack) {
+        ProviderPage(vm, route.id ?: NEW_PROVIDER, route.preset, onPreset = { open(ProviderRoute(preset = it)) }, onDone = onDone,
+            onOfficialSearch = { open(SectionRoute(SettingsSection.WebSearch)) })
     }
 
 /** 远程主机 → a host (edit), or a new one (null). */
@@ -298,6 +300,12 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
                     keywords = "GitHub ${stringResource(R.string.optimization_feedback)}"),
             )),
     )
+    val officialTitle = stringResource(R.string.deepseek_official_title)
+    val officialSummary = stringResource(R.string.deepseek_official_settings_summary)
+    val openOfficial = { open(ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) }
+    val official = SettingsIndexEntry(officialTitle, summary = officialSummary, keywords = "DeepSeek API OAuth") {
+        SettingsIndexRow(officialTitle, R.drawable.dsw_user_outline, summary = officialSummary, onClick = openOfficial)
+    }
     val modelServices = stringResource(SettingsSection.Model.label)
     val modelEntries = listOfNotNull(
         if (BuildConfig.HAS_MAGPIE) SettingsIndexEntry(stringResource(R.string.magpie_groups), keywords = modelServices) {
@@ -314,17 +322,38 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
                     contentDescription = stringResource(R.string.settings_search_clear))
             })
         if (query.isBlank()) {
+            OfficialAccountCard(vm, openOfficial)
             groups.forEach { group ->
                 SettingsIndexGroup(group.title, group.tint, group.surface) {
                     group.entries.forEach { entry -> entry.content() }
                 }
             }
         } else {
-            val results = (groups.flatMap { it.entries } + modelEntries).filter {
+            val results = (listOf(official) + groups.flatMap { it.entries } + modelEntries).filter {
                 ModelSearch.matches(query, it.title, it.summary, it.keywords)
             }
             if (results.isEmpty()) EmptyNote(stringResource(R.string.settings_search_none))
             else SettingsCard { results.forEach { entry -> entry.content() } }
+        }
+    }
+}
+
+@Composable
+private fun OfficialAccountCard(vm: SettingsViewModel, onOpen: () -> Unit) {
+    val state by vm.account.state.collectAsStateWithLifecycle()
+    val action = when {
+        state.signedIn -> R.string.deepseek_official_signed_in
+        state.active -> R.string.acct_waiting
+        else -> R.string.acct_sign_in
+    }
+    SettingsCard {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            AccountAvatar(vm.account, size = 42.dp, signedIn = state.signedIn)
+            Text(stringResource(R.string.deepseek_official_title), Modifier.weight(1f),
+                style = DshType.base16m, color = Dsh.colors.labelPrimary)
+            DButton(stringResource(action), onOpen, size = BtnSize.Sm,
+                variant = if (state.signedIn || state.active) BtnVariant.Outline else BtnVariant.Primary)
         }
     }
 }

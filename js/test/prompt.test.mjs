@@ -2,6 +2,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { screenSection, systemPromptSection } from '../packages/plugin-guard/index.js'
+import { canvasSkill, temporaryVisualGuidance } from '../packages/prompts/reply-visual.js'
+
+test('visual guidance exposes the built-in canvas only when its tools are available', () => {
+  const guidance = systemPromptSection('zh-CN', [], { shell: false, canvas: true })
+  const example = JSON.parse(canvasSkill.content.split('\n').find(line => line.startsWith('{"version":1,"type":"canvas"')))
+  assert.match(guidance, /canvas_update/)
+  assert.ok(example.region && example.fallback)
+  assert.doesNotMatch(systemPromptSection('zh-CN', []), /canvas_update/)
+  assert.doesNotMatch(temporaryVisualGuidance, /sugardot-visual|template/)
+})
+
+test('default visual guidance lets the model choose a layout and preserves verified external facts', () => {
+  const text = systemPromptSection('zh-CN', [], { webSearch: true, canvas: true })
+  assert.match(text, /Choose the layout and shapes/)
+  assert.match(text, /Do not invent numbers/)
+  assert.match(text, /verify the source page/)
+  assert.match(text, /keep the user’s explicit choice of route/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', []), /verify the source page/)
+})
 
 const screen = { name: 'screen_read', group: 'screen', risk: 'read', needsUnlock: true }
 const launch = { name: 'app_launch', group: 'apps', risk: 'write', needsUnlock: true }

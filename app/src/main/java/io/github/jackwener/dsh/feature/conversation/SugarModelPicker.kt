@@ -160,10 +160,11 @@ internal fun SugarModelPicker(
     modifier: Modifier = Modifier,
 ) {
     val colors = Dsh.colors
-    val routes = remember(settings.providers, nativeAvailable) {
+    val officialDeepSeek = stringResource(R.string.deepseek_official_title)
+    val routes = remember(settings.providers, nativeAvailable, officialDeepSeek) {
         val configured = settings.providers.filter { it.enabled && it.models.isNotEmpty() }
             .map { ModelRoute(it.id, it.name, it, it.models) }
-        if (nativeAvailable) configured + ModelRoute("", "DeepSeek", null, Models.map { it.first }) else configured
+        if (nativeAvailable) configured + ModelRoute("", officialDeepSeek, null, Models.map { it.first }) else configured
     }
     val initial = current.selection
     var draft by remember { mutableStateOf(ModelDraft(initial.provider, initial.model, initial.reasoningOverride ?: initial.effort)) }

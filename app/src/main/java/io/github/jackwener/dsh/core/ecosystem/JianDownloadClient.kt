@@ -68,7 +68,8 @@ class JianDownloadClient @Inject constructor(
     }
 
     private suspend fun providerCall(authority: String, method: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
-        if (!trustedHost()) throw unknown()
+        if (!trustedHost()) throw failure("jian_app_unavailable", "请安装与糖点同一维护版本的简应用，再检查联通。")
+        if (context.packageManager.resolveContentProvider(authority, 0)?.packageName != PACKAGE) throw missingProvider()
         val reply = kotlinx.coroutines.withTimeout(8_000L) {
             kotlinx.coroutines.suspendCancellableCoroutine<android.os.Bundle?> { continuation ->
                 try {
@@ -77,7 +78,10 @@ class JianDownloadClient @Inject constructor(
                             val result = context.contentResolver.call(Uri.parse("content://$authority"), method, body.toString(), null)
                             if (continuation.isActive) continuation.resumeWith(Result.success(result))
                         } catch (failure: Exception) {
-                            if (continuation.isActive) continuation.resumeWith(Result.failure(failure))
+                            val issue = if (failure is IllegalArgumentException &&
+                                failure.message.orEmpty().contains("Unknown authority", ignoreCase = true)) missingProvider()
+                            else failure
+                            if (continuation.isActive) continuation.resumeWith(Result.failure(issue))
                         }
                     }
                 } catch (_: java.util.concurrent.RejectedExecutionException) {
@@ -87,6 +91,9 @@ class JianDownloadClient @Inject constructor(
         }
         decode(reply?.getString(RESPONSE), body)
     }
+
+    private fun missingProvider() =
+        failure("jian_download_provider_unavailable", "简应用的下载服务暂不可用。请打开简应用后检查联通，若仍失败，请核对配套版本。")
 
     internal suspend fun moduleCall(
         capability: String?,

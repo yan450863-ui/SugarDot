@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test } from 'node:test'
 import { betaPayload, betaFetch } from '../packages/bundle-android/beta-transport.mjs'
-import { setupMainMemory } from '../packages/plugin-workspace/main-memory.js'
+import { setupMainMemory, visibleNotes } from '../packages/plugin-workspace/main-memory.js'
 import { mainId } from '../packages/plugin-workspace/session-policy.js'
 
 const msg = (role, kind, id, text) => ({ role, source: { kind }, id, content: [{ type: 'text', text }] })
@@ -88,6 +88,14 @@ test('surface memory saves explicit wording and reads it only in the enabled mai
   await hooks.get('agent/pre-step')(next, () => {})
   assert.equal(prompt.text(next), '')
   assert.deepEqual(calls, ['GET', 'GET', 'PATCH', 'GET'])
+})
+
+test('a new Chat turn reads only applicable preferences', () => {
+  const values = ['我喜欢简洁回复', '维修优先查8300', '界面不要用绿色', '用蓝色按钮']
+    .map(text => ({ section: 'preferences', kind: 'user_stated', text }))
+  assert.deepEqual(visibleNotes(values, '你好'), ['我喜欢简洁回复'])
+  assert.deepEqual(visibleNotes(values, '设计界面和按钮'), ['用蓝色按钮', '界面不要用绿色', '我喜欢简洁回复'])
+  assert.deepEqual(visibleNotes(values, ''), [])
 })
 
 test('explicit memory edit and purge use durable entry IDs across fresh plugin instances, never project or tool text', async t => {

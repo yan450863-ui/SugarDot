@@ -87,7 +87,9 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         }
         FunctionSettingsGroup(stringResource(R.string.search_settings_title), searchSummary(search, settings),
             R.drawable.dsw_search_outline, initialGroup == FunctionModelGroup.Search) {
-            SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm)
+            SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
+                open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK))
+            }
         }
         FunctionSettingsGroup(stringResource(R.string.routing_image), null,
             R.drawable.dsw_apps_add_outline, initialGroup == FunctionModelGroup.Image) {

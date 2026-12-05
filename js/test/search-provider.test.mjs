@@ -211,7 +211,7 @@ test('a draft endpoint never borrows the saved search key', async context => {
   assert.equal(calls, 0)
 })
 
-test('automatic search follows the session route and uses only the selected backup', async context => {
+test('automatic search uses only the configured backup on official and other models', async context => {
   const previousConfig = process.env.DSH_ANDROID_SEARCH_CONFIG
   const previousKey = process.env.DSH_ANDROID_SEARCH_KEY
   const previousHook = globalThis[hookKey]
@@ -220,26 +220,12 @@ test('automatic search follows the session route and uses only the selected back
     if (previousKey === undefined) delete process.env.DSH_ANDROID_SEARCH_KEY; else process.env.DSH_ANDROID_SEARCH_KEY = previousKey
     if (previousHook === undefined) delete globalThis[hookKey]; else globalThis[hookKey] = previousHook
   })
-  const backup = { source: 'tavily', baseUrl: 'https://chosen.test', maxResults: 3 }
   let provider
-  let nativeCalls = 0
   let backupCalls = 0
-  let nativeError
-  const signal = new AbortController().signal
   apply({ web: {
     registerSearchProvider(value) { provider = value },
-    async searchReadyWithProvider(id, route) {
-      assert.equal(id, 'deepseek-official')
-      return route === 'deepseek-account' || route === 'deepseek-official'
-    },
-    async searchWithProvider(id, request, receivedSignal) {
-      nativeCalls++
-      assert.equal(id, 'deepseek-official')
-      assert.equal(request.maxResults, 16)
-      assert.equal(receivedSignal, signal)
-      if (nativeError) throw nativeError
-      return { sources: [] }
-    },
+    searchReadyWithProvider() { assert.fail('must not check official model search') },
+    searchWithProvider() { assert.fail('must not call official model search') },
   }, on() {}, effect() {} })
   globalThis[hookKey] = async (url, init, metadata) => {
     backupCalls++
@@ -249,25 +235,10 @@ test('automatic search follows the session route and uses only the selected back
     return Response.json({ results: [{ url: 'https://example.test/result', title: 'Fixture query' }] })
   }
   process.env.DSH_ANDROID_SEARCH_KEY = 'backup-key'
-  process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode: 'auto', maxResults: 3 })
-  const custom = { query: 'fixture query', llmProvider: 'custom-model' }
-  const native = { query: 'fixture query', llmProvider: 'deepseek-account', maxResults: 8 }
-  assert.equal(await provider.ready(custom.llmProvider), false)
-  await assert.rejects(provider.search(custom), { code: 'WEB_PROVIDER_UNAVAILABLE' })
-  assert.equal(await provider.ready(native.llmProvider), true)
-  await provider.search(native, signal)
-  assert.equal(nativeCalls, 1)
-  assert.equal(backupCalls, 0)
-
-  process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode: 'auto', maxResults: 3, service: backup })
-  assert.equal(await provider.ready(custom.llmProvider), true)
-  assert.equal((await provider.search(custom)).sources.length, 1)
-  nativeError = new Error('native request failed')
-  await assert.rejects(provider.search(native, signal), error => error === nativeError)
-  assert.equal(backupCalls, 1, 'a native request failure must not resend the query')
-
-  process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode: 'independent', service: backup })
-  await provider.search(native, signal)
-  assert.equal(nativeCalls, 2)
-  assert.equal(backupCalls, 2, 'manual selection overrides the session route')
+  const service = { source: 'tavily', baseUrl: 'https://chosen.test', maxResults: 3 }
+  process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode: 'auto', service })
+  for (const llmProvider of ['custom-model', 'deepseek-account', 'deepseek-official']) {
+    assert.equal((await provider.search({ query: 'fixture query', llmProvider })).sources.length, 1)
+  }
+  assert.equal(backupCalls, 3)
 })

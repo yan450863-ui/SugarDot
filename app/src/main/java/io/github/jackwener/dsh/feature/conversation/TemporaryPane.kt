@@ -44,7 +44,7 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
                 items(messages) { (role, text) ->
                     if (role == "user") Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         UserBubble(text, Modifier.widthIn(max = bubbleWidth), onDisclosure = {})
-                    } else ReplyLinkPreview { SelectionContainer { DshMarkdown(text) } }
+                    } else ReplyLinkPreview { SelectionContainer { ReplyMarkdown(text) } }
                 }
                 if (chat.busy) item { WaitingCandies() }
             }

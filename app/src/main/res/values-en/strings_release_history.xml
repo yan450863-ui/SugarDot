@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="release_note_sugar_3_1_4">Chat canvas, reply diagrams, official DeepSeek account access, and main chat records. Improved tool status and duplicate call handling.</string>
     <string name="release_note_2_0_3">Chat supports interactive data charts. The AI browser opens in the right drawer; tapped links still open separately. Web search sources are unified. The standard ARM64 build can check GitHub for updates in Settings → Advanced → App updates.</string>
     <string name="release_note_2_0_2">Fixed a crash when expanding very long search or web results. Long results wrap within the card and can still be copied in full.</string>
     <string name="release_note_2_0_1">App Update lets you select a local APK. The model picker and keyboard transition are smoother, and the home and floating mascots are larger. Fixed duplicate list keys when expanding work details and bouncing when resizing a web popup. Diagnostic exports distinguish app and engine exits.</string>

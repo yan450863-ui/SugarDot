@@ -7,6 +7,12 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { METHOD, forkBoundary, normalizeForkParams, setupSessionFork } from '../packages/plugin-guard/session-fork.js'
 
+test('the fixed Chat cannot be cloned, replaced or used as a destination', () => {
+  const id = '87d606d5-e323-4c86-b6d2-b90eccce47c8'
+  assert.throws(() => normalizeForkParams({ sessionId: id, childSessionId: 'ordinary' }), /not forkable/)
+  assert.throws(() => normalizeForkParams({ sessionId: 'ordinary', childSessionId: id }), /not forkable/)
+})
+
 const stage = process.env.DSH_STAGE_NM
 const realSeed = stage === undefined ? undefined
   : (await import(pathToFileURL(join(stage, '@deepseek-ai/dsh-session/lib/types/fork.js')).href)).buildForkSeed

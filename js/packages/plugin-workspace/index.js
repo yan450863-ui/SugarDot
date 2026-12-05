@@ -8,10 +8,11 @@ import { mainId, preset, temporaryRequests } from './session-policy.js'
 import { setupMainMemory } from './main-memory.js'
 import { registerDataCharts } from './data-chart.js'
 import { registerProjectProgress } from './project-progress.js'
+import { registerCanvas } from './canvas.js'
 import { defaults } from '../prompts/defaults.js'
 
 export const name = 'android-workspace'
-export const inject = ['agents', 'workingDirectory', 'systemPrompt', 'tools']
+export const inject = ['agents', 'workingDirectory', 'systemPrompt', 'tools', 'sessionQuery']
 const HISTORY_LIMIT = 8
 const TEXT_LIMIT = 96 * 1024
 const SOURCE_LIMIT = 64 * 1024
@@ -275,6 +276,7 @@ export function apply(ctx, config = {}) {
     notify: sessionId => ctx.emit('sdk-extensions/notify', 'android.workspace.changed', { sessionId }),
   })
   ctx.provide('androidWorkspace', details)
+  registerCanvas(ctx, agent => agent?.session && rootOf(agent.session) === String(agent.session.id) ? agent.session : undefined)
   registerProjectProgress(ctx, agent => {
     if (!agent?.session) return undefined
     const id = String(agent.session.id)

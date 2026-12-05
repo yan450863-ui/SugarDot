@@ -1107,6 +1107,7 @@ class SessionStore @Inject constructor(
      * the copy. Returns the new id, or null (the new conversation is discarded).
      */
     private suspend fun branch(sessionId: String, beforeMessageId: String?, kind: ForkKind, show: (String) -> Unit): String? {
+        if (MainConversation.isMain(sessionId)) return null
         val source = flowOf(sessionId).value
         if (source.running) { toast(context.getString(R.string.fork_busy)); return null }
         // android/session/fork is plugin-guard's: a computer's stock dsh cannot fork (#51; the UI offers none there).

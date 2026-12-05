@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { defaults } from '../prompts/defaults.js'
+import { temporaryVisualGuidance } from '../prompts/reply-visual.js'
 export const mainId = '87d606d5-e323-4c86-b6d2-b90eccce47c8'
 
 export function preset(directory, kind) {
@@ -28,6 +29,7 @@ export function temporaryRequests(llm, directory) {
         const maxTokens = Number.isInteger(maxOutputTokens) && maxOutputTokens >= 1 && maxOutputTokens <= 2048 ? maxOutputTokens : undefined
         const call = await llm().prepareCall({ provider, model, ...(reasoningEffort && { reasoningEffort }), ...(maxTokens && { maxTokens }) }, signal)
         const system = [defaults.persona.replace('{{model}}', () => model), preset(directory, 'temporary'),
+          temporaryVisualGuidance,
           instruction && defaults.conversationInstructionLabel + '\n' + instruction,
           'Use Markdown **bold** sparingly for key conclusions and important values.', defaults.restriction].filter(Boolean).join('\n\n')
         let text = '', finished = false, usage

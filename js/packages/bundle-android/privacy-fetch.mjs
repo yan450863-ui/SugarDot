@@ -75,7 +75,7 @@ async function bodyText(input, init) {
 function registerCredentials(vault, input, init, payload, supplied) {
   const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined))
   const authorization = headers.get('authorization')
-  const secrets = [headers.get('x-api-key'), headers.get('api-key'), payload?.api_key,
+  const secrets = [headers.get('x-api-key'), headers.get('api-key'), headers.get('x-dsh-auth-token'), payload?.api_key,
     authorization?.match(/^Bearer\s+(.+)$/i)?.[1], ...(supplied ?? [])]
   for (const secret of secrets) if (typeof secret === 'string' && secret.length >= 8) vault.rememberSecret(secret)
 }
@@ -348,6 +348,15 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
   return async function privacyFetch(input, init, options = {}) {
     // The built-in core owns privacy and accounting on this route.
     const endpoint = input instanceof Request ? input.url : String(input)
+    const officialDeepSeek = !options.kind && ['deepseek-official', 'deepseek-account'].includes(options.providerId)
+    if (officialDeepSeek) {
+      // This exception to Magpie-only is restricted to the first-party inference endpoint.
+      // Neither a changed base URL nor a server redirect may receive official credentials.
+      if (endpoint !== 'https://api.deepseek.com/anthropic/v1/messages') {
+        throw new PrivacyTransportError('DEEPSEEK_ORIGIN', 'The official DeepSeek model requires the official endpoint')
+      }
+      init = { ...init, redirect: 'error' }
+    }
     if (isMagpieModelUrl(endpoint)) return magpieFetch(input, init)
     const beta = endpoint === betaEndpoint && options.providerId === 'sugardot-beta'
     if (beta) {
@@ -355,7 +364,7 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
       if (!payload) return new Response(JSON.stringify({ error: { message: '内测模型只用于对话正文。' } }), { status: 400 })
       init = { ...init, body: JSON.stringify(payload) }
     }
-    if (!beta && process.env.DSH_MAGPIE_ONLY === '1' && options.providerId && !options.kind) {
+    if (!beta && !officialDeepSeek && process.env.DSH_MAGPIE_ONLY === '1' && options.providerId && !options.kind) {
       throw new PrivacyTransportError('MODEL_SERVICE_REQUIRED', 'The selected model must use the built-in model service')
     }
     const transaction = options.trackStatistics === false ? undefined : statistics.begin(options)

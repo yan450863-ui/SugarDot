@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="search_builtin_ready">Во встроенном Magpie есть источник поиска. Модели с собственным поиском сначала используют его.</string>
+    <string name="search_builtin_ready">Во встроенном Magpie доступен источник поиска.</string>
     <string name="search_builtin_no_source">Если во встроенном Magpie нет источника, автоматический поиск может использовать Bing и 360 Search.</string>
     <string name="search_builtin_unavailable">Поиск в Magpie недоступен. Если движок запущен, можно проверить поисковую систему.</string>
     <string name="search_test_builtin">Проверить автоматический поиск</string>
@@ -18,7 +18,7 @@
     <string name="search_mode_auto">Авто</string>
     <string name="search_mode_gateway">Шлюз</string>
     <string name="search_mode_independent">Отдельно</string>
-    <string name="search_auto_help">Приоритет у встроенного поиска модели и настроенных источников. Если они недоступны, используется Bing, а затем 360 Search. Поисковые системы используют системный прокси.</string>
+    <string name="search_auto_help">Используются настроенные источники, кроме DeepSeek, либо Bing и 360. Автоматический режим не выбирает DeepSeek.</string>
     <string name="search_auto_fallback">Выбранный сервис поиска</string>
     <string name="search_gateway_provider">Шлюз Magpie</string>
     <string name="search_gateway_help">Выберите настроенный шлюз Magpie, чтобы использовать его адрес и активный ключ. Маршрут поиска определяет шлюз.</string>
@@ -52,11 +52,11 @@
     <string name="search_test_ok">Поиск выполнен. Результатов: %1$d.</string>
     <string name="search_test_timeout">Время поиска истекло. Проверьте соединение и повторите попытку.</string>
     <string name="search_test_failed">Не удалось выполнить поиск. Проверьте настройки сервиса.</string>
-    <string name="search_source_deepseek">Официальный поиск DeepSeek</string>
+    <string name="search_source_deepseek">Отдельный поиск DeepSeek</string>
     <string name="search_priority">Приоритет поиска</string>
     <string name="search_priority_native">Сначала поиск модели</string>
     <string name="search_priority_custom">Сначала выбранный источник</string>
-    <string name="search_deepseek_help">Используйте свой ключ API платформы DeepSeek. Поиск с результатами, в том числе тестовый, оплачивается за запрос.</string>
+    <string name="search_deepseek_help">Требуется ключ API DeepSeek. ¥5 за 1 000 запросов с результатами; проверка тоже может быть платной. Встроенный поиск модели работает отдельно.</string>
     <string name="search_deepseek_platform">Открытая платформа DeepSeek</string>
     <string name="search_deepseek_keys">Ключи API</string>
     <string name="search_deepseek_usage">Расходы</string>
@@ -67,4 +67,12 @@
     <string name="search_magpie_integrated_no_source">У Magpie нет доступных источников поиска. Проверьте поставщиков в сервисах моделей.</string>
     <string name="search_magpie_integrated_unavailable">Встроенный поиск Magpie недоступен.</string>
     <string name="search_test_magpie_integrated">Проверить поиск Magpie</string>
+    <string name="search_official_manual_only">Сохранение ключа не включает поиск. Выберите DeepSeek вручную в настройках отдельного поиска. Запросы оплачиваются отдельно.</string>
+    <string name="search_official_open_settings">Открыть настройки веб-поиска</string>
+    <string name="search_official_key_failed">Не удалось сохранить ключ поиска. Проверьте его и повторите попытку.</string>
+    <string name="search_official_select">Выбрать официальный поиск</string>
+    <string name="search_official_selected">Выбран официальный поиск</string>
+    <string name="search_official_selected_off">Официальный поиск выбран. Веб-поиск по-прежнему отключён.</string>
+    <string name="search_official_select_failed">Не удалось выбрать официальный поиск. Проверьте, что ключ поиска сохранён.</string>
+    <string name="search_official_balance_title">Баланс аккаунта ключа поиска</string>
 </resources>

@@ -10,10 +10,37 @@ const allowedText = value => typeof value === 'string' && value.trim() && [...va
   !/(?:\b(?:Bearer\s+\S+|sk-(?:[\w-]{12,})|AKIA[\dA-Z]{16}|(?:api[_ -]?key|password|authorization|cookie|access[_ -]?token)\s*[:=]\s*\S+)|(?:密码|口令|令牌|密钥)\s*[:：=]\s*\S+|https?:\/\/\S+[:@?&](?:token|key|signature|secret|password)=\S+)/iu.test(value)
 const preference = entry => entry?.section === 'preferences' && entry.kind === 'user_stated'
 const inputEntry = text => ({ section: 'preferences', text, kind: 'user_stated' })
-const visibleNotes = entries => entries.filter(entry => preference(entry) && allowedText(entry.text)).slice(-12).map(entry => entry.text)
+const humanText = message => (message?.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('\n').trim()
+const common = new Set(['喜欢', '请用', '请帮', '帮我', '一下', '以后', '之前', '不要', '可以', '这个', '一个', '如何', '希望', '更好'])
+const general = /^(?:(?:我(?:希望|喜欢|偏好|习惯)|以后|平时|请)[，,\s]*)?(?:(?:默认)?(?:回复|回答|称呼|沟通)|(?:用|使用)?(?:简洁|详细|中文|英文|英语|汉语).{0,4}(?:回复|回答)|(?:please\s+)?(?:keep (?:your )?(?:replies|answers)|(?:reply|answer) in|call me))/iu
+
+function memoryTerms(value) {
+  const words = new Set()
+  for (const segment of value.normalize('NFKC').toLowerCase().match(/\p{Script=Han}+|[\p{L}\d]+/gu) ?? []) {
+    if (/^\p{Script=Han}/u.test(segment)) {
+      const chars = [...segment]
+      for (let i = 1; i < chars.length; i++) {
+        const term = chars[i - 1] + chars[i]
+        if (!common.has(term)) words.add(term)
+      }
+    } else if (segment.length >= 3) words.add(segment)
+  }
+  return words
+}
+
+export function visibleNotes(entries, query) {
+  if (!query) return []
+  const terms = memoryTerms(query.slice(0, 4_000))
+  return entries.flatMap((entry, index) => {
+    if (!preference(entry) || !allowedText(entry.text)) return []
+    let matches = 0
+    for (const term of memoryTerms(entry.text)) if (terms.has(term)) matches++
+    return matches || general.test(entry.text) ? [{ text: entry.text, index, priority: matches * 2 + Number(general.test(entry.text)) }] : []
+  }).sort((a, b) => b.priority - a.priority || b.index - a.index).slice(0, 5).map(entry => entry.text)
+}
 
 function requestedOperation(message) {
-  const text = (message?.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('\n').trim()
+  const text = humanText(message)
   const edit = text.match(/^(?:请)?(?:把)?(?:修改记忆|更新记忆)\s*[：:]\s*(.+?)\s*(?:→|->)\s*(.+)$/isu)
   if (edit) {
     const [, oldText, replacement] = edit.map(s => s.trim())
@@ -71,11 +98,11 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
     const previous = turns.get(session)
     const userId = user?.id ?? user
     const turn = previous && previous.userId === userId ? previous
-      : { userId, command: requestedOperation(user), notes: [], handled: false }
+      : { userId, query: humanText(user), command: requestedOperation(user), notes: [], handled: false }
     turns.set(session, turn)
     try {
       const current = await surface(input.signal)
-      if (turns.get(session) === turn) turn.notes = visibleNotes(current.entries)
+      if (turns.get(session) === turn) turn.notes = visibleNotes(current.entries, turn.query)
     } catch {
       // Do not inject stale notes after a settings edit/delete, or when the lease is unavailable.
       turn.notes = []
@@ -119,7 +146,7 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
       const updated = await surface(signal, { expected_revision: current.revision, reason: `User requested preference ${op}`,
         operations: [operation] })
       turn.handled = true
-      turn.notes = visibleNotes(updated.entries)
+      turn.notes = visibleNotes(updated.entries, turn.query)
       return op === 'delete' ? 'The preference was removed from surface memory.'
         : op === 'edit' ? 'The preference was updated in surface memory.' : 'The preference is saved in surface memory.'
     },

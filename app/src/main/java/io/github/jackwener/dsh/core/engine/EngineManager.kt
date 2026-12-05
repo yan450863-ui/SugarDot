@@ -22,6 +22,7 @@ import io.github.jackwener.dsh.core.image.ImageRoutingRepository
 import io.github.jackwener.dsh.core.image.imageRoutingPayload
 import io.github.jackwener.dsh.core.platform.AppVisibility
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
+import io.github.jackwener.dsh.core.provider.readProviderKey
 import io.github.jackwener.dsh.core.provider.renderProfilePatch
 import io.github.jackwener.dsh.core.search.SearchEngineInputs
 import io.github.jackwener.dsh.core.search.SearchSettings
@@ -44,6 +45,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.NonCancellable
@@ -97,9 +100,8 @@ class RouteUnavailableException(message: String) : Exception(message)
  * channels, and shuts it down after idling. See docs/ENGINE-CONTRACT.md.
  *
  * Credentials: an API key (passed as `DEEPSEEK_API_KEY` at process start) or a DeepSeek account
- * login (held by the engine itself). Precedence mirrors dsh's `initializeDefaultModel`: the account
- * route `deepseek-account` is used only when no API key is configured; otherwise
- * `deepseek-official`. The engine starts without either, because account login runs inside it.
+ * login (held by the engine itself). An explicit sign-in method never falls back to the other;
+ * for old automatic settings, use the API key first. The engine can start without either.
  *
  * Third-party providers (Settings → 模型服务): the app writes its settings layer
  * `$DSH_HOME/android/app-layer.patch.yml` (a launcher overlay; llm-service-lite providers, see
@@ -165,11 +167,22 @@ class EngineManager @Inject constructor(
     /** Backoff + circuit breaker for unexpected engine exits (see RestartPolicy). */
     val restarts = RestartPolicy()
 
-    internal val nativeDeepSeekAvailable = kotlinx.coroutines.flow.flowOf(false)
+    internal val nativeDeepSeekAvailable = flow {
+        emitAll(combine(settings.settings, account.get().state) { st, a ->
+            officialDeepSeekRoute(st.deepSeekAuth, deepSeekKey(st) != null, a.signedIn) != null
+        }.distinctUntilChanged())
+    }
+
+    private fun deepSeekKey(st: io.github.jackwener.dsh.core.data.Settings): String? =
+        secrets.readProviderKey(io.github.jackwener.dsh.core.provider.nativeDeepSeekProvider(st.deepSeekProvider, secrets.read() != null))
+            ?.takeIf { it.isNotBlank() }
+
+    private fun deepSeekRoute(st: io.github.jackwener.dsh.core.data.Settings): String =
+        officialDeepSeekRoute(st.deepSeekAuth, deepSeekKey(st) != null, account.get().signedIn).orEmpty()
 
     /** The default model's route (`initialize`; conversations send their own, [sessionRoute]). */
     private fun wantedRoute(st: io.github.jackwener.dsh.core.data.Settings): EngineRoute =
-        SessionModels.route(SessionModels.default(st), st, engineReasoning ?: st.reasoningCatalog, "")
+        SessionModels.route(SessionModels.default(st), st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(st))
 
     private fun configuredRoutes(st: io.github.jackwener.dsh.core.data.Settings) = st.providers.filter {
         it.enabled && ((it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET && it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API) ||
@@ -177,7 +190,9 @@ class EngineManager @Inject constructor(
     }
 
     private fun canRun(st: io.github.jackwener.dsh.core.data.Settings, route: EngineRoute) =
-        configuredRoutes(st).any { it.id == route.provider && route.model in it.models }
+        (route.provider in setOf(DEEPSEEK_API_ROUTE, DEEPSEEK_ACCOUNT_ROUTE) && route.provider == deepSeekRoute(st) &&
+            io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS.any { it.first == route.model }) ||
+            configuredRoutes(st).any { it.id == route.provider && route.model in it.models }
 
     private val unavailable = EngineRoute("magpie-unavailable", "dsh-no-model-configured", "")
 
@@ -187,13 +202,16 @@ class EngineManager @Inject constructor(
     /** The engine route of one conversation's model (#53; an available one, see SessionModels.resolve). */
     suspend fun sessionRoute(m: SessionModel): EngineRoute {
         val st = settings.current()
-        val route = SessionModels.route(m, st, engineReasoning ?: st.reasoningCatalog, "")
+        val route = SessionModels.route(m, st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(st))
         return route.takeIf { canRun(st, it) } ?: unavailable
     }
 
     private fun profilePatch(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): String {
         val compaction = st.compactionModel?.let {
-            SessionCompaction.pinned(st)?.let { EngineRoute(it.provider, it.model, "") } ?: unavailable
+            SessionCompaction.pinned(st)?.let {
+                val provider = it.provider.ifEmpty { deepSeekRoute(st) }
+                EngineRoute(provider, it.model, "").takeIf { route -> canRun(st, route) }
+            } ?: unavailable
         }
         val placeholder = io.github.jackwener.dsh.core.provider.ProviderConfig(unavailable.provider,
             io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET, "Model service unavailable",
@@ -202,18 +220,20 @@ class EngineManager @Inject constructor(
             renderProfilePatch(configuredRoutes(st) + placeholder, search.enabled, io.github.jackwener.dsh.core.provider.appProductToken(io.github.jackwener.dsh.BuildConfig.VERSION_NAME),
                 // Plugins' own sessions take the default (stored levels, independent of the process's catalog).
                 defaultModel = controlRoute(st),
+                nativeDeepSeek = st.deepSeekProvider,
                 compactionModel = compaction),
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.patchRows(st.mcpServers, File(context.filesDir, "dsh-home").path) +
                 SearchEngineInputs.patchRows(search) +
                 // 自动生成对话标题 / 标题模型 (#89).
                 io.github.jackwener.dsh.core.session.SessionTitles.patchRow(st,
                     st.titleModel?.let { io.github.jackwener.dsh.core.session.SessionTitles.pinned(st)
-                        ?.let { SessionModels.route(it, st, st.reasoningCatalog, "") } ?: unavailable }))
+                        ?.let { SessionModels.route(it, st, st.reasoningCatalog, deepSeekRoute(st)).takeIf { route -> canRun(st, route) } } ?: unavailable }))
     }
 
     /** Provider keys and secret header values, plus the extensions' environment (plugin registries, MCP header secrets): env var name → value. */
     private fun providerKeys(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
-        return magpie.environment() + settings.betaEnvironment() +
+        val official = if (deepSeekRoute(st) == DEEPSEEK_API_ROUTE) deepSeekKey(st)?.let { mapOf("DEEPSEEK_API_KEY" to it) }.orEmpty() else emptyMap()
+        return magpie.environment() + settings.betaEnvironment() + official +
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
     }
 

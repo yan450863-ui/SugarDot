@@ -9,10 +9,10 @@ enum class TaskPhase { Running, Waiting, Offline, Complete, Interrupted, Failed 
 
 data class SessionTask(val session: SessionEntity, val phase: TaskPhase, val updatedAt: Long, val endSequence: Long? = null)
 
-internal fun taskPhase(live: SessionLive): TaskPhase? = when {
-    !live.running -> null
-    live.waitingForNetwork -> TaskPhase.Offline
-    live.hasPendingRequest || live.waitingForUnlock -> TaskPhase.Waiting
+internal fun taskPhase(live: SessionLive): TaskPhase? = when (sessionActivity(live).kind) {
+    SessionActivityKind.Idle -> null
+    SessionActivityKind.Offline -> TaskPhase.Offline
+    SessionActivityKind.Unlock, SessionActivityKind.Takeover, SessionActivityKind.Approval, SessionActivityKind.Question -> TaskPhase.Waiting
     else -> TaskPhase.Running
 }
 

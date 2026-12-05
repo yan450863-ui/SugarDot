@@ -79,6 +79,8 @@ internal class SearchSettingsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
     val settings = repository.settings
+    val officialKeySaved = repository.officialKeySaved
+    val officialKeyRevision = repository.officialKeyRevision
     private val mutableOperation = MutableStateFlow(SearchOperation())
     val operation = mutableOperation.asStateFlow()
     private var activeJob: Job? = null
@@ -115,6 +117,43 @@ internal class SearchSettingsViewModel @Inject constructor(
                     val name = gateway?.name ?: context.getString(sourceLabelId(source))
                     context.getString(if (saved.mode == SearchMode.Auto && !saved.autoPreferConfigured) R.string.search_status_fallback else R.string.search_status_configured, name)
                 }
+            }
+        }
+    }
+
+    suspend fun officialSearchBalance() = repository.officialSearchBalance()
+
+    fun selectOfficialSearch() {
+        if (mutableOperation.value.busy) return
+        mutableOperation.value = SearchOperation(busy = true)
+        viewModelScope.launch {
+            try {
+                repository.selectOfficialSearch()
+                mutableOperation.value = SearchOperation(message = context.getString(R.string.search_settings_saved))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableOperation.value = SearchOperation(message = context.getString(R.string.search_official_select_failed), failed = true)
+            } finally {
+                mutableOperation.value = mutableOperation.value.copy(busy = false)
+            }
+        }
+    }
+
+    fun saveOfficialSearchKey(key: String?, onSaved: () -> Unit) {
+        if (mutableOperation.value.busy) return
+        mutableOperation.value = SearchOperation(busy = true)
+        viewModelScope.launch {
+            try {
+                repository.saveOfficialSearchKey(key)
+                onSaved()
+                mutableOperation.value = SearchOperation(message = context.getString(R.string.search_settings_saved))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                mutableOperation.value = SearchOperation(message = context.getString(R.string.search_official_key_failed), failed = true)
+            } finally {
+                mutableOperation.value = mutableOperation.value.copy(busy = false)
             }
         }
     }
@@ -281,9 +320,46 @@ internal fun rememberSearchFormDraft(saved: SearchSettings, viewModel: SearchSet
 private fun SearchSettings.usesBuiltinFallback() = builtinGateway || prefersBuiltin || (mode == SearchMode.Auto && autoFallback == SearchSource.Off)
 
 @Composable
-internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSettings, form: SearchFormDraft, viewModel: SearchSettingsViewModel) {
+internal fun OfficialSearchCredentialsCard(viewModel: SearchSettingsViewModel, onSearch: (() -> Unit)?) {
+    val saved by viewModel.officialKeySaved.collectAsStateWithLifecycle()
+    val revision by viewModel.officialKeyRevision.collectAsStateWithLifecycle()
+    val search by viewModel.settings.collectAsStateWithLifecycle()
     val operation by viewModel.operation.collectAsStateWithLifecycle()
-    val configuredStatus by produceState<String?>(null, saved, providers, operation.busy) {
+    val open = rememberPlatformOpener()
+    var key by remember { mutableStateOf("") }
+    SettingsCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(stringResource(R.string.search_source_deepseek), style = DshType.s14m)
+            Text(stringResource(R.string.search_official_manual_only), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            DInput(key, { key = it }, Modifier.fillMaxWidth(), secret = true,
+                placeholder = stringResource(if (saved) R.string.search_key_saved else R.string.search_key_enter))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(stringResource(R.string.search_save), { viewModel.saveOfficialSearchKey(key) { key = "" } },
+                    enabled = !operation.busy && key.isNotBlank())
+                if (saved) DButton(stringResource(R.string.search_key_clear), {
+                    viewModel.saveOfficialSearchKey(null) { key = "" }
+                }, variant = BtnVariant.Ghost, enabled = !operation.busy)
+            }
+            SettingsRow(stringResource(R.string.search_deepseek_keys), divider = false, onClick = { open(AccountUi.PLATFORM + "/api_keys") })
+            DButton(stringResource(if (search.usesOfficialSearch) R.string.search_official_selected else R.string.search_official_select),
+                viewModel::selectOfficialSearch, enabled = saved && !search.usesOfficialSearch && !operation.busy)
+            if (search.usesOfficialSearch && !search.enabled)
+                Text(stringResource(R.string.search_official_selected_off), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            if (onSearch != null) SettingsRow(stringResource(R.string.search_official_open_settings), onClick = onSearch)
+            operation.message?.let { Text(it, style = DshType.xs13, color = if (operation.failed) Dsh.colors.error else Dsh.colors.labelSecondary) }
+        }
+    }
+    if (saved) androidx.compose.runtime.key(revision) {
+        DeepSeekPlatformBalanceCard(R.string.search_official_balance_title, hasKey = true,
+            refresh = viewModel::officialSearchBalance)
+    }
+}
+
+@Composable
+internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSettings, form: SearchFormDraft, viewModel: SearchSettingsViewModel, onManageOfficial: () -> Unit) {
+    val operation by viewModel.operation.collectAsStateWithLifecycle()
+    val officialKeySaved by viewModel.officialKeySaved.collectAsStateWithLifecycle()
+    val configuredStatus by produceState<String?>(null, saved, providers, operation.busy, officialKeySaved) {
         if (!operation.busy) value = viewModel.configuredStatus(saved)
     }
     val draft = form.draft
@@ -315,20 +391,13 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                     Box {
                         DButton(sourceLabel(draft.autoFallback), { picker = true }, variant = BtnVariant.Outline, enabled = !operation.busy)
                         DMenu(picker, { picker = false }) {
-                            listOf(SearchSource.Off, SearchSource.BuiltinMagpie, SearchSource.Magpie, SearchSource.Tavily, SearchSource.DeepSeek).forEach { fallback ->
+                            listOf(SearchSource.Off, SearchSource.BuiltinMagpie, SearchSource.Magpie, SearchSource.Tavily).forEach { fallback ->
                                 MenuItem(sourceLabel(fallback), {
                                     form.update(draft.copy(autoFallback = fallback))
                                     picker = false
                                 }, selected = fallback == draft.autoFallback, enabled = !operation.busy)
                             }
                         }
-                    }
-                    if (hasManualSource || draft.prefersBuiltin) {
-                        Text(stringResource(R.string.search_priority), style = DshType.xs13)
-                        Segmented(listOf(stringResource(R.string.search_priority_native), stringResource(R.string.search_priority_custom)),
-                            if (draft.autoPreferConfigured) 1 else 0, { index ->
-                                if (!operation.busy) form.update(draft.copy(autoPreferConfigured = index == 1))
-                            }, Modifier.fillMaxWidth())
                     }
                 }
                 SearchMode.Gateway -> {
@@ -385,20 +454,11 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                     else -> R.string.search_tavily_help
                 }), style = DshType.xs13, color = color.labelSecondary)
                 if (source == SearchSource.DeepSeek) {
-                    val open = rememberPlatformOpener()
-                    Box {
-                        var platformMenu by remember { mutableStateOf(false) }
-                        DButton(stringResource(R.string.search_deepseek_platform), { platformMenu = true }, variant = BtnVariant.Ghost)
-                        DMenu(platformMenu, { platformMenu = false }) {
-                            listOf(R.string.search_deepseek_keys to "/api_keys", R.string.search_deepseek_usage to "/usage",
-                                R.string.search_deepseek_top_up to "/top_up").forEach { (label, path) ->
-                                MenuItem(stringResource(label), {
-                                    platformMenu = false
-                                    open(AccountUi.PLATFORM + path)
-                                })
-                            }
-                        }
-                    }
+                    SettingsRow(
+                        stringResource(R.string.deepseek_official_title),
+                        stringResource(if (officialKeySaved) R.string.search_key_saved else R.string.search_key_enter),
+                        onClick = onManageOfficial,
+                    )
                 } else {
                     Text(stringResource(R.string.search_address), style = DshType.xs13)
                     DInput(address, { value ->
@@ -410,11 +470,13 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                     }, Modifier.fillMaxWidth(), placeholder = if (source == SearchSource.Magpie) "http://192.168.1.2:3425/v1" else "https://api.tavily.com",
                         keyboardType = KeyboardType.Uri)
                 }
-                Text(stringResource(R.string.search_key), style = DshType.xs13)
-                DInput(form.key, { if (!operation.busy) { form.key = it; form.clearKey = false } }, Modifier.fillMaxWidth(), secret = true,
-                    placeholder = stringResource(if (savedKeyMatchesAddress) R.string.search_key_saved else R.string.search_key_enter))
-                if (form.keySaved) DButton(stringResource(if (form.clearKey) R.string.search_key_cleared_pending else R.string.search_key_clear),
-                    { form.clearKey = !form.clearKey; form.key = "" }, variant = BtnVariant.Ghost, enabled = !operation.busy)
+                if (source != SearchSource.DeepSeek) {
+                    Text(stringResource(R.string.search_key), style = DshType.xs13)
+                    DInput(form.key, { if (!operation.busy) { form.key = it; form.clearKey = false } }, Modifier.fillMaxWidth(), secret = true,
+                        placeholder = stringResource(if (savedKeyMatchesAddress) R.string.search_key_saved else R.string.search_key_enter))
+                    if (form.keySaved) DButton(stringResource(if (form.clearKey) R.string.search_key_cleared_pending else R.string.search_key_clear),
+                        { form.clearKey = !form.clearKey; form.key = "" }, variant = BtnVariant.Ghost, enabled = !operation.busy)
+                }
             }
             if (canTest) {
                 Box {
@@ -430,7 +492,7 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DButton(stringResource(R.string.search_save), {
                     viewModel.save(draft, form.key, form.clearKey, form::saved)
-                }, enabled = !operation.busy && !missingGateway)
+                }, enabled = !operation.busy && !missingGateway && (source != SearchSource.DeepSeek || officialKeySaved))
                 if (canTest) DButton(stringResource(when {
                     draft.builtinGateway || draft.prefersBuiltin -> R.string.search_test_magpie_integrated
                     builtin -> R.string.search_test_builtin
@@ -438,7 +500,7 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
                     else -> R.string.search_test
                 }),
                     { viewModel.test(draft, form.key, form.clearKey) },
-                    variant = BtnVariant.Outline, enabled = !operation.busy)
+                    variant = BtnVariant.Outline, enabled = !operation.busy && (source != SearchSource.DeepSeek || officialKeySaved))
                 if (operation.busy && operation.cancellable) DButton(stringResource(R.string.search_cancel), viewModel::cancel, variant = BtnVariant.Ghost)
             }
             operation.message?.let { Text(it, style = DshType.xs13, color = if (operation.failed) color.error else color.labelSecondary) }

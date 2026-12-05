@@ -20,9 +20,16 @@ internal object SvgPreviewDocument {
         "animate", "animatemotion", "animatetransform", "set", "discard")
     private val cssImport = Regex("@import", RegexOption.IGNORE_CASE)
     private val cssUrl = Regex("url\\s*\\(([^)]*)", RegexOption.IGNORE_CASE)
+    private val drawingElements = setOf("svg", "g", "rect", "circle", "ellipse", "line", "polyline", "polygon", "path", "text", "tspan")
+    private val drawingAttributes = setOf(
+        "viewBox", "width", "height", "x", "y", "x1", "y1", "x2", "y2", "dx", "dy", "rx", "ry", "cx", "cy", "r", "d", "points",
+        "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap", "stroke-linejoin",
+        "opacity", "transform", "font-size", "font-weight", "text-anchor", "dominant-baseline",
+    )
+    private val unsafeDrawingValue = Regex("url\\s*\\(|[:;\\\\]", RegexOption.IGNORE_CASE)
 
-    fun sanitizeXml(svg: String): String {
-        require(svg.length <= 262_144) { "SVG exceeds the preview limit" }
+    fun sanitizeXml(svg: String, drawing: Boolean = false): String {
+        require(svg.length <= if (drawing) 6_000 else 262_144) { "SVG exceeds the preview limit" }
         require(!Regex("<!\\s*(?:DOCTYPE|ENTITY)", RegexOption.IGNORE_CASE).containsMatchIn(svg)) {
             "SVG document declarations are not supported in preview"
         }
@@ -46,6 +53,7 @@ internal object SvgPreviewDocument {
         require(root.localName == "svg" && (root.namespaceURI.isNullOrEmpty() || root.namespaceURI == SVG_NAMESPACE)) {
             "The selected file is not SVG"
         }
+        if (drawing) validateDrawing(root)
         val addNamespace = root.namespaceURI.isNullOrEmpty()
         val cleanedRoot = sanitize(root, addNamespace)
         if (addNamespace) cleanedRoot.setAttributeNS(XMLConstants.XMLNS_ATTRIBUTE_NS_URI, "xmlns", SVG_NAMESPACE)
@@ -56,6 +64,29 @@ internal object SvgPreviewDocument {
             transform(DOMSource(cleanedRoot), StreamResult(output))
         }
         return output.toString()
+    }
+
+    private fun validateDrawing(root: Element) {
+        var count = 0
+        fun visit(element: Element, depth: Int) {
+            require(depth <= 8 && ++count <= 96 && element.localName in drawingElements &&
+                (element === root || element.localName != "svg") && element.prefix == null &&
+                element.namespaceURI == root.namespaceURI) { "Unsupported drawing element" }
+            for (index in 0 until element.attributes.length) {
+                val attribute = element.attributes.item(index)
+                if (element === root && attribute.nodeName == "xmlns" && attribute.nodeValue == SVG_NAMESPACE) continue
+                require(attribute.namespaceURI == null && attribute.nodeName in drawingAttributes &&
+                    attribute.nodeValue.length <= 960 && !unsafeDrawingValue.containsMatchIn(attribute.nodeValue)) {
+                    "Unsupported drawing attribute"
+                }
+            }
+            for (index in 0 until element.childNodes.length) {
+                val child = element.childNodes.item(index)
+                if (child is Element) visit(child, depth + 1)
+                else require(child.nodeType == Node.TEXT_NODE || child.nodeType == Node.COMMENT_NODE) { "Unsupported drawing content" }
+            }
+        }
+        visit(root, 0)
     }
 
     private fun sanitize(original: Element, addNamespace: Boolean, depth: Int = 0): Element {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_visualize_reply">Схема</string>
+    <string name="canvas_visualize_request">Объяснить ответ на схеме</string>
+    <string name="canvas_expand">Развернуть холст</string>
+    <string name="canvas_collapse">Свернуть холст</string>
+    <string name="canvas_zoom_out">Уменьшить</string>
+    <string name="canvas_zoom_in">Увеличить</string>
+    <string name="canvas_zoom_reset">Вписать холст</string>
+</resources>

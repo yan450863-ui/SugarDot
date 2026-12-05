@@ -36,6 +36,7 @@ import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
@@ -129,18 +130,18 @@ class CapabilityHub @Inject constructor(
     /** `capability/cancel { callId, sessionId? }`: the plugin timed out or the turn was aborted. */
     fun cancel(callId: String, sessionId: String?, reason: String = "cancelled by the engine") {
         val keys = if (sessionId != null) listOf(callKey(sessionId, callId)) else inFlight.keys.filter { it.endsWith("\u0000$callId") }
-        keys.forEach { k -> inFlight.remove(k)?.let { Log.i(TAG, "cancel $k: $reason"); it.cancel(CancellationException(reason)) } }
+        keys.forEach { k -> inFlight[k]?.let { Log.i(TAG, "cancel $k: $reason"); it.cancel(CancellationException(reason)) } }
     }
 
     /** Cancels every in-flight call of a session tree (the user pressed stop, the session was closed). */
     fun cancelSession(sessionId: String, reason: String = "session stopped") {
         inFlight.keys.filter { it.substringBefore('\u0000').let { s -> s == sessionId || s.startsWith("$sessionId/") } }
-            .forEach { k -> inFlight.remove(k)?.cancel(CancellationException(reason)) }
+            .forEach { k -> inFlight[k]?.cancel(CancellationException(reason)) }
     }
 
     /** Cancels every in-flight bridge call (engine loss / teardown). */
     fun cancelAll(reason: String) {
-        inFlight.keys.toList().forEach { k -> inFlight.remove(k)?.cancel(CancellationException(reason)) }
+        inFlight.values.toList().forEach { it.cancel(CancellationException(reason)) }
     }
 
     /** Bridge notifications (EngineManager routes the capability channel's notifications here). */
@@ -177,8 +178,12 @@ class CapabilityHub @Inject constructor(
         val key = callKey(sessionId, callId)
         // Own job (so capability/cancel can target this call), linked both ways to the engine request:
         // the request's cancellation (EngineCalls: teardown / EOF) cancels it below, and it keeps the Call element.
-        val job = scope.async(currentCoroutineContext()[io.github.jackwener.dsh.core.engine.EngineCalls.Call] ?: kotlin.coroutines.EmptyCoroutineContext) { invoke(params, viaEngine = true) }
-        inFlight.put(key, job)?.cancel(CancellationException("superseded by a new call with the same id"))
+        val callContext = currentCoroutineContext()[io.github.jackwener.dsh.core.engine.EngineCalls.Call] ?: kotlin.coroutines.EmptyCoroutineContext
+        val job = scope.async(callContext, start = CoroutineStart.LAZY) { invoke(params, viaEngine = true) }
+        if (inFlight.putIfAbsent(key, job) != null) {
+            job.cancel()
+            return ToolResult.error("call_in_progress", "The original tool call is still running. Wait for its result before retrying.")
+        }
         return try {
             job.await()
         } catch (e: CancellationException) {
@@ -186,7 +191,7 @@ class CapabilityHub @Inject constructor(
             withSoftwareGuidance(sessionId, params.str("tool").orEmpty(), ToolResult.error("result_unknown",
                 "The call was interrupted. Verify its outcome before repeating an action that changes anything."), viaEngine = true)
         } finally {
-            inFlight.remove(key, job)
+            job.invokeOnCompletion { inFlight.remove(key, job) }
         }
     }
 

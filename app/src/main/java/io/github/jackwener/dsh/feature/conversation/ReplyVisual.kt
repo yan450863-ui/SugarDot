@@ -1,0 +1,136 @@
+package io.github.jackwener.dsh.feature.conversation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.DshMarkdown
+import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.HDivider
+import io.github.jackwener.dsh.core.designsystem.Hairline
+import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.session.CanvasRegion
+import io.github.jackwener.dsh.feature.sessiondetails.SvgPreview
+
+@Composable
+internal fun ReplyMarkdown(
+    text: String, streaming: Boolean = false, canvas: Map<String, CanvasRegion> = emptyMap(),
+    expandedRegion: String? = null, onCanvasToggle: (String) -> Unit = {},
+) {
+    val parts = remember(text, streaming) { replyParts(text, streaming) }
+    if (parts.isEmpty()) return
+    val onlyMarkdown = parts.singleOrNull() as? ReplyPart.Markdown
+    if (onlyMarkdown != null) {
+        DshMarkdown(onlyMarkdown.text)
+        return
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        parts.forEach { part ->
+            when (part) {
+                is ReplyPart.Markdown -> if (part.text.isNotBlank()) DshMarkdown(part.text)
+                is ReplyPart.Visual -> ReplyVisualCard(part)
+                is ReplyPart.Relationship -> ReplyRelationship(part)
+                is ReplyPart.Drawing -> SvgPreview(part.svg, drawingFallback = part.fallback)
+                is ReplyPart.Canvas -> {
+                    val region = canvas[part.region]
+                    if (region == null) Text(part.fallback, style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                    else ReplyCanvas(region, expandedRegion == part.region, onToggle = { onCanvasToggle(part.region) })
+                }
+                is ReplyPart.Fallback -> Text(part.text ?: stringResource(R.string.sd_reply_visual_unavailable),
+                    style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                ReplyPart.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplyRelationship(relationship: ReplyPart.Relationship) {
+    val colors = Dsh.colors
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(colors.bgModule)
+        .border(Hairline, colors.borderL2, Radius.lg).padding(12.dp)) {
+        Text(relationship.root, Modifier.fillMaxWidth().clip(Radius.md).background(colors.info.copy(alpha = .12f))
+            .padding(12.dp), style = DshType.s14m, color = colors.labelPrimary)
+        relationship.targets.forEachIndexed { index, target ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Canvas(Modifier.width(26.dp).fillMaxHeight()) {
+                    val middle = (size.height + 8.dp.toPx()) / 2
+                    val rail = size.width / 3
+                    val stroke = 1.5.dp.toPx()
+                    val arrow = 4.dp.toPx()
+                    val railEnd = if (index == relationship.targets.lastIndex) middle else size.height
+                    drawLine(colors.info, Offset(rail, 0f), Offset(rail, railEnd), stroke)
+                    drawLine(colors.info, Offset(rail, middle), Offset(size.width, middle), stroke)
+                    drawLine(colors.info, Offset(size.width - arrow, middle - arrow), Offset(size.width, middle), stroke)
+                    drawLine(colors.info, Offset(size.width - arrow, middle + arrow), Offset(size.width, middle), stroke)
+                }
+                VisualItemContent(target, Modifier.weight(1f).padding(top = 8.dp)
+                    .clip(Radius.md).background(colors.bgBase).padding(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReplyVisualCard(visual: ReplyPart.Visual) {
+    val colors = Dsh.colors
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(Radius.lg)
+        .background(colors.bgModule).border(Hairline, colors.borderL2, Radius.lg)) {
+        val comparison = visual.kind == VisualKind.Comparison
+        val sideBySide = comparison && visual.items.size == 2 && maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.25f
+        if (sideBySide) {
+            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                visual.items.forEach { item ->
+                    VisualItemContent(item, Modifier.weight(1f).clip(Radius.md).background(colors.bgBase).padding(12.dp))
+                }
+            }
+        } else {
+            Column {
+                visual.items.forEachIndexed { index, item ->
+                    if (index > 0) HDivider()
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (!comparison) Box(Modifier.size(24.dp).clip(CircleShape)
+                            .background(colors.info.copy(alpha = if (colors.isDark) .21f else .13f)), contentAlignment = Alignment.Center) {
+                            Text((index + 1).toString(), style = DshType.xxs12m, color = colors.labelPrimary)
+                        }
+                        VisualItemContent(item, Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VisualItemContent(item: VisualItem, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(item.title, style = DshType.s14m, color = Dsh.colors.labelPrimary)
+        if (item.text.isNotBlank()) Text(item.text, style = DshType.xs13, color = Dsh.colors.labelSecondary)
+    }
+}

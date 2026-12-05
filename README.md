@@ -1,14 +1,14 @@
 # SugarDot
 
-SugarDot 是开源 Android AI Agent，让你用自己选择的模型查资料、处理文件和运行 Linux 工具，在手机对话里查看结果。
+SugarDot 是开源 Android AI 助手。登录 DeepSeek 官方账号，或接入自己的模型，即可在手机上搜索网页、处理文件和运行 Linux 工具。流程和关系可以在回复里直接画出来。
 
-**当前版本 3.1.3** · Android 10 及以上 · ARM64 手机 · [Apache-2.0](LICENSE)
+**当前版本 3.1.4** · Android 10 及以上 · ARM64 手机和 x86_64 模拟器 · [Apache-2.0](LICENSE)
 
-[下载 3.1.3](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.3) · [最新版本](https://github.com/yan450863-ui/SugarDot/releases/latest) · [安装与更新](#安装与更新) · [配套应用](#配套应用) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
+[下载 SugarDot 3.1.4](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.4) · [最新版本](https://github.com/yan450863-ui/SugarDot/releases/latest) · [安装与更新](#安装与更新) · [配套应用](#配套应用) · [问题反馈](https://github.com/yan450863-ui/SugarDot/issues)
 
 首次安装需要 APK 和对应架构的 v1 Linux 依赖包。已导入 v1 依赖的设备更新 APK 即可。
 
-| 对话首页 | 设置页 |
+| 对话首页（3.1.3 实拍） | 设置页（3.1.3 实拍） |
 | --- | --- |
 | <img src="docs/screenshots/chat-home.png" alt="SugarDot 3.1.3 对话首页" width="320"> | <img src="docs/screenshots/settings.png" alt="SugarDot 3.1.3 设置页" width="320"> |
 
@@ -23,6 +23,7 @@ flowchart LR
     Search --> Result[对话回复与文件结果]
     Linux --> Result
     Files --> Result
+    Result --> Canvas[打开图解或生成的文件]
 ```
 
 添加模型供应商并选好模型后，在对话里描述任务。小点按可用工具和已授予权限执行，你可以查看过程、停止任务，或打开生成的文件。
@@ -30,6 +31,7 @@ flowchart LR
 | 想完成的事 | 可以这样发起 |
 | --- | --- |
 | 查资料 | “查一下这个项目最近的更新，附来源链接。” |
+| 画流程或关系 | “画出手机直连电脑和经云中转的差别。” |
 | 整理文件 | “查看这个已授权目录，整理文件清单并保存为表格文件。” |
 | 运行脚本 | “用 Python 汇总这份 CSV，输出结果文件。” |
 | 继续项目 | “读取这个项目的文件和进度，列出下一步。” |
@@ -40,11 +42,12 @@ flowchart LR
 
 工具能否完成任务取决于模型能力、网络、文件内容和已安装的命令。需要手机操作或跨应用能力时，在设置中授予对应权限。
 
-## 3.1.3 更新
+## 3.1.4 更新
 
-- 设置首页新增搜索，五组设置使用不同底色，模型服务直接列出供应商。
-- 统一设置子页图标和分隔线，空供应商列表提供添加按钮。
-- 悬浮糖点贴边收起时，三角尖端朝屏幕内。
+- **会话画布**。回复里的图可以原位展开和缩放。「图解」使用原问题和所选回复重新组织流程与关系，也可以请模型修改已有画布。
+- **DeepSeek 官方**。设置首页首张账号卡显示登录状态。账号页支持浏览器登录、余额与用量入口，也可配置模型 API Key 和独立搜索 Key。
+- **我的记录**。主对话右栏可管理笔记、置顶注意事项、偏好和带时间的计划提醒。
+- **运行状态**。工具结束后及时收起残留状态，拦截仍在执行的重复桥接调用。
 
 保留已有的任务恢复、回复分支、项目文件、Linux 环境与多应用联通能力。
 
@@ -91,12 +94,12 @@ flowchart LR
 
 ## 安装与更新
 
-从 [3.1.3 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.3) 下载对应设备的 APK 和首次安装所需的 v1 Linux 依赖。ARM64 用于手机，x86_64 用于对应架构的模拟器。已导入 v1 依赖的用户只需下载 APK。后续版本使用 [统一更新入口](https://github.com/yan450863-ui/SugarDot/releases/latest)。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
+从 [SugarDot 3.1.4 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.4) 下载对应设备的 APK 和首次安装所需的 v1 Linux 依赖。ARM64 用于手机，x86_64 用于对应架构的模拟器。已导入 v1 依赖的用户只需下载 APK。后续版本使用 [统一更新入口](https://github.com/yan450863-ui/SugarDot/releases/latest)。也可按 [Linux 构建说明](docs/BUILD-LINUX.md) 自行构建。
 
 所有后续更新均核对 SugarDot 2.7 的证书指纹 `7733d5dc51949ba56fb4981bc493dabffbe2043450113b34d19c2ba94a933910`。三款应用各自安装、各自保存数据，通过授权后的接口衔接能力。
 
 1. 在 Android 10 及以上的 ARM64 手机上安装 APK，首次打开时导入对应的 v1 Linux 依赖包。
-2. 在「设置 → 模型服务」添加供应商，检测接口并选择要启用的模型，再回到对话选择模型。
+2. 在设置首页打开「DeepSeek 官方」登录或配置 API Key，也可以在「模型服务」添加自己的供应商。连接后回到对话选择模型。
 3. 后续在「设置 → 诊断与维护 → 应用更新」检查 GitHub 更新，或选择同签名的新版本 APK。完整更新和补丁提醒可分别设置。更多细节见[应用更新说明](docs/RELEASE.md)。
 
 

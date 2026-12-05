@@ -7,24 +7,25 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import io.github.jackwener.dsh.core.session.Block
+import io.github.jackwener.dsh.core.session.SessionActivityKind
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.Turn
 import io.github.jackwener.dsh.core.session.TurnStatus
+import io.github.jackwener.dsh.core.session.sessionActivity
 import kotlinx.coroutines.delay
 
 internal fun runningMascotAction(live: SessionLive, latest: Turn?, modelActive: Boolean): MascotAction? {
-    val turn = latest?.takeIf { it.status == TurnStatus.Running }
-    return when {
-        live.hasPendingRequest || live.waitingForUnlock -> MascotAction.NeedsAction
-        live.waitingForNetwork -> null
-        live.startingEngine -> MascotAction.Loading
-        !live.assistantPreview?.text.isNullOrEmpty() || (turn?.blocks?.lastOrNull() as? Block.Text)?.streaming == true ->
-            MascotAction.Replying
-        RunPhase.of(turn) is RunPhase.Tool -> null
-        modelActive && turn?.blocks.orEmpty().any { it is Block.Reasoning || it is Block.Tool || it is Block.Text } ->
-            MascotAction.Thinking
-        modelActive || turn == null -> MascotAction.Loading
-        else -> null
+    return when (sessionActivity(live, latest).kind) {
+        SessionActivityKind.Unlock, SessionActivityKind.Takeover, SessionActivityKind.Approval, SessionActivityKind.Question -> MascotAction.NeedsAction
+        SessionActivityKind.Starting -> MascotAction.Loading
+        SessionActivityKind.Replying -> MascotAction.Replying
+        SessionActivityKind.Thinking, SessionActivityKind.NextStep -> MascotAction.Thinking.takeIf { modelActive }
+        SessionActivityKind.WaitingModel -> when {
+            !modelActive -> null
+            latest?.blocks.orEmpty().any { it is Block.Reasoning || it is Block.Tool || it is Block.Text } -> MascotAction.Thinking
+            else -> MascotAction.Loading
+        }
+        SessionActivityKind.Idle, SessionActivityKind.Offline, SessionActivityKind.Tool -> null
     }
 }
 

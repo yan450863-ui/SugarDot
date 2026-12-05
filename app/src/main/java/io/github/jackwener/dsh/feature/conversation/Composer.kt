@@ -418,7 +418,7 @@ fun Composer(
                     }
                     if (deepseek.isNotEmpty()) {
                         if (shown.isNotEmpty()) MenuDivider()
-                        MenuSectionTitle("DeepSeek")
+                        MenuSectionTitle(stringResource(R.string.deepseek_official_title))
                         deepseek.forEach { (id, label) -> MenuItem(label, { modelOpen = false; onModel("", id) }, R.drawable.dsw_data_outline, selected = model.isDeepSeek && id == model.model) }
                     }
                     if (deepseek.isEmpty() && shown.isEmpty()) MenuItem(stringResource(R.string.search_models_none), {}, enabled = false)

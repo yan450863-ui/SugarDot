@@ -69,7 +69,12 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
             InSettings(nav, e) { top -> if (section != null) SettingsSectionScreen(section, home(), onBack = { nav.up(e) }, open = open, onTop = top, function = route.function) }
         }
         composable<ProviderRoute> { e ->
-            InSettings(nav, e) { SettingsSectionScreen(SettingsSection.Model, home(), onBack = { nav.up(e) }, open = open) }
+            val route = e.toRoute<ProviderRoute>()
+            InSettings(nav, e) {
+                if (route.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || route.preset == "deepseek") {
+                    ProviderScreen(route, onBack = { nav.up(e) }, open = open, onDone = { nav.up(e) })
+                } else SettingsSectionScreen(SettingsSection.Model, home(), onBack = { nav.up(e) }, open = open)
+            }
         }
         composable<MagpieRoute> { entry ->
             InSettings(nav, entry) { top ->

@@ -3,7 +3,7 @@
     <string name="search_status_title">搜索来源状态</string>
     <string name="search_status_off">已关闭</string>
     <string name="search_status_native_only">自动选择可用的联网搜索。没有可用来源时改用搜索引擎。</string>
-    <string name="search_builtin_ready">内置 Magpie 已有搜索来源，可测试。支持原生搜索的模型仍优先使用原生搜索。</string>
+    <string name="search_builtin_ready">内置 Magpie 已有可用搜索来源。</string>
     <string name="search_builtin_no_source">内置 Magpie 没有可用来源时，自动搜索可使用 Bing 和 360。</string>
     <string name="search_builtin_unavailable">内置 Magpie 搜索未就绪。引擎可运行时仍可测试搜索引擎。</string>
     <string name="search_test_builtin">测试自动搜索</string>
@@ -18,7 +18,7 @@
     <string name="search_mode_auto">自动</string>
     <string name="search_mode_gateway">走网关</string>
     <string name="search_mode_independent">独立搜索</string>
-    <string name="search_auto_help">优先使用可用的原生搜索或已配置来源。没有可用来源时使用 Bing，必要时改用 360。搜索引擎跟随系统代理。</string>
+    <string name="search_auto_help">使用已配置的非 DeepSeek 来源，或使用 Bing、360 搜索。不会自动调用 DeepSeek 官方搜索。</string>
     <string name="search_auto_fallback">自选搜索服务</string>
     <string name="search_gateway_provider">Magpie 网关</string>
     <string name="search_gateway_help">选用已配置的 Magpie，沿用它的地址和当前密钥。由网关处理搜索路由。</string>
@@ -52,11 +52,11 @@
     <string name="search_test_ok">搜索成功，返回 %1$d 条结果。</string>
     <string name="search_test_timeout">搜索超时，请检查服务连接后重试。</string>
     <string name="search_test_failed">搜索失败，请检查服务设置。</string>
-    <string name="search_source_deepseek">DeepSeek 官方搜索</string>
+    <string name="search_source_deepseek">DeepSeek 独立搜索</string>
     <string name="search_priority">搜索优先级</string>
     <string name="search_priority_native">模型原生优先</string>
     <string name="search_priority_custom">所选来源优先</string>
-    <string name="search_deepseek_help">使用自己的 DeepSeek 开放平台 API Key。成功返回结果的搜索按次计费，测试也可能计费。</string>
+    <string name="search_deepseek_help">使用官方 API Key。每 1,000 次有结果的搜索 ¥5，测试也可能收费。不同于官方模型自带的联网工具。</string>
     <string name="search_deepseek_platform">DeepSeek 开放平台</string>
     <string name="search_deepseek_keys">管理 API Key</string>
     <string name="search_deepseek_usage">查看用量</string>
@@ -67,4 +67,12 @@
     <string name="search_magpie_integrated_no_source">Magpie 没有可用的搜索上游，请检查模型服务中的供应商。</string>
     <string name="search_magpie_integrated_unavailable">内置 Magpie 搜索未就绪。</string>
     <string name="search_test_magpie_integrated">测试 Magpie 整合搜索</string>
+    <string name="search_official_manual_only">保存 Key 不会开启搜索。仅在「联网搜索 → 独立搜索」手动选择后才会使用，按次计费。</string>
+    <string name="search_official_open_settings">打开联网搜索设置</string>
+    <string name="search_official_key_failed">搜索密钥未保存，请检查后重试。</string>
+    <string name="search_official_select">设为官方搜索</string>
+    <string name="search_official_selected">已设为官方搜索</string>
+    <string name="search_official_selected_off">已选官方搜索，联网搜索总开关仍关闭。</string>
+    <string name="search_official_select_failed">未能切换到官方搜索，请确认已保存搜索 Key。</string>
+    <string name="search_official_balance_title">搜索 Key 账户余额</string>
 </resources>

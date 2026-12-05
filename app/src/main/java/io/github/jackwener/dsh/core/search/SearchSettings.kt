@@ -6,6 +6,8 @@ enum class SearchSource(val id: String, val secretName: String?) {
     Auto("auto", null), Off("off", null), Magpie("magpie", "search-magpie"), Tavily("tavily", "search-tavily"),
     DeepSeek("deepseek-search", "search-deepseek"), BuiltinMagpie("builtin-magpie", null);
 
+    val allowedInAuto: Boolean get() = this == Magpie || this == Tavily || this == BuiltinMagpie
+
     companion object {
         fun of(id: String?): SearchSource = entries.firstOrNull { it.id == id } ?: Auto
     }
@@ -35,6 +37,12 @@ data class SearchSettings(
     val independentSource: SearchSource = if (source == SearchSource.DeepSeek) SearchSource.DeepSeek else SearchSource.Tavily,
     val autoPreferConfigured: Boolean = false,
 ) {
+    val usesOfficialSearch: Boolean
+        get() = mode == SearchMode.Independent && independentSource == SearchSource.DeepSeek
+
+    /** Explicit source choice. The master switch and other providers stay as configured. */
+    fun withOfficialSearch() = copy(mode = SearchMode.Independent, independentSource = SearchSource.DeepSeek)
+
     val builtinGateway: Boolean
         get() = mode == SearchMode.Gateway && gatewayProviderId == BUILTIN_GATEWAY_ID
 
@@ -43,7 +51,7 @@ data class SearchSettings(
 
     val manualSource: SearchSource
         get() = when (mode) {
-            SearchMode.Auto -> autoFallback.takeIf { it.secretName != null } ?: SearchSource.Off
+            SearchMode.Auto -> autoFallback.takeIf { it.allowedInAuto && it.secretName != null } ?: SearchSource.Off
             SearchMode.Gateway -> if (gatewayProviderId == null) SearchSource.Magpie else SearchSource.Off
             SearchMode.Independent -> if (independentSource == SearchSource.DeepSeek) SearchSource.DeepSeek else SearchSource.Tavily
         }
@@ -60,10 +68,11 @@ data class SearchSettings(
 
     fun validated(): SearchSettings {
         require(maxResults in 1..10) { "搜索结果数量须为 1–10" }
-        return when (manualSource) {
-            SearchSource.Magpie -> copy(magpieBaseUrl = normalizeSearchUrl(magpieBaseUrl))
-            SearchSource.Tavily -> copy(tavilyBaseUrl = normalizeSearchUrl(tavilyBaseUrl))
-            else -> this
+        val clean = if (autoFallback.allowedInAuto) this else copy(autoFallback = SearchSource.Off)
+        return when (clean.manualSource) {
+            SearchSource.Magpie -> clean.copy(magpieBaseUrl = normalizeSearchUrl(magpieBaseUrl))
+            SearchSource.Tavily -> clean.copy(tavilyBaseUrl = normalizeSearchUrl(tavilyBaseUrl))
+            else -> clean
         }
     }
 
@@ -84,7 +93,7 @@ data class SearchSettings(
                 enabled = enabled ?: (source != SearchSource.Off),
                 mode = SearchMode.entries.firstOrNull { it.id == modeId } ?: SearchMode.forSource(source),
                 gatewayProviderId = gatewayProviderId?.takeIf { it.isNotBlank() },
-                autoFallback = SearchSource.of(autoFallbackId).takeIf { it.secretName != null || it == SearchSource.BuiltinMagpie } ?: SearchSource.Off,
+                autoFallback = SearchSource.of(autoFallbackId).takeIf { it.allowedInAuto } ?: SearchSource.Off,
                 independentSource = if (SearchSource.of(independentSourceId ?: sourceId) == SearchSource.DeepSeek)
                     SearchSource.DeepSeek else SearchSource.Tavily,
                 autoPreferConfigured = autoPreferConfigured,

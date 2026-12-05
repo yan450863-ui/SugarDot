@@ -27,6 +27,7 @@ import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.engine.MainMemory
+import io.github.jackwener.dsh.core.mainchat.containsSecret
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -49,13 +50,14 @@ internal fun MainMemorySetting() {
 }
 
 @Composable
-private fun SurfaceMemoryNotes(onClose: () -> Unit) {
+internal fun SurfaceMemoryNotes(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var notes by remember { mutableStateOf<MainMemory.Notes?>(null) }
     var editing by remember { mutableStateOf<MainMemory.Note?>(null) }
     var deleting by remember { mutableStateOf<MainMemory.Note?>(null) }
     var draft by remember { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(true) }
     var failed by remember { mutableStateOf(false) }
     suspend fun load(operation: JSONObject? = null) {
@@ -65,6 +67,7 @@ private fun SurfaceMemoryNotes(onClose: () -> Unit) {
             notes = MainMemory.notes(context, notes?.revision, operation)
             editing = null
             deleting = null
+            adding = false
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -83,6 +86,20 @@ private fun SurfaceMemoryNotes(onClose: () -> Unit) {
         } else if (notes?.entries?.isEmpty() == true) {
             Text(stringResource(R.string.surface_memory_empty), style = DshType.s14)
         }
+        if (!busy && !failed && notes != null && MainMemory.enabled(context)) {
+            if (adding) {
+                DInput(draft, { if (it.codePointCount(0, it.length) <= 240) draft = it }, singleLine = false)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DButton(stringResource(R.string.cancel), { adding = false }, variant = BtnVariant.Outline)
+                    DButton(stringResource(R.string.save), {
+                        val entry = JSONObject().put("section", "preferences").put("text", draft.trim()).put("kind", "user_stated")
+                        scope.launch { load(JSONObject().put("op", "append").put("entry", entry)) }
+                    }, enabled = draft.isNotBlank() && !containsSecret(draft) && notes?.entries.orEmpty().none { it.text == draft.trim() })
+                }
+            } else DButton(stringResource(R.string.chat_add_memory), {
+                editing = null; deleting = null; draft = ""; adding = true
+            }, variant = BtnVariant.Outline)
+        }
         notes?.entries?.asReversed()?.forEach { note ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (editing?.id == note.id) {
@@ -93,12 +110,13 @@ private fun SurfaceMemoryNotes(onClose: () -> Unit) {
                             val entry = JSONObject().put("section", "preferences").put("text", draft.trim()).put("kind", "user_stated")
                             val op = JSONObject().put("op", "edit").put("entry_id", note.id).put("entry", entry)
                             scope.launch { load(op) }
-                        }, enabled = !busy && !failed && draft.isNotBlank())
+                        }, enabled = !busy && !failed && draft.isNotBlank() && !containsSecret(draft) &&
+                            notes?.entries.orEmpty().none { it.id != note.id && it.text == draft.trim() })
                     }
                 } else {
                     Text(note.text, style = DshType.s14)
                     if (!note.locked) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DButton(stringResource(R.string.surface_memory_edit), { editing = note; deleting = null; draft = note.text },
+                        DButton(stringResource(R.string.surface_memory_edit), { editing = note; deleting = null; adding = false; draft = note.text },
                             variant = BtnVariant.Outline, enabled = !busy && !failed)
                         if (deleting?.id == note.id) {
                             DButton(stringResource(R.string.surface_memory_confirm_delete), {

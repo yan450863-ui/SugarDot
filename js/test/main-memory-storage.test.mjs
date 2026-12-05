@@ -75,14 +75,15 @@ test('embedded memory keeps explicit changes after process restarts and purges f
   await stopActive()
 
   const second = await start()
-  assert.match(await second.prepare('你好'), /蓝色测试标签/)
+  assert.doesNotMatch(await second.prepare('你好'), /蓝色测试标签/)
+  assert.match(await second.prepare('设计测试标签'), /蓝色测试标签/)
   await second.prepare('修改记忆：我喜欢蓝色测试标签 → 我喜欢灰色测试标签')
   assert.match(await second.execute(), /updated in surface memory/)
   assert.equal((await second.scope(mainId))[0].entry_id, original.entry_id)
   await stopActive()
 
   const third = await start()
-  assert.match(await third.prepare('你好'), /灰色测试标签/)
+  assert.match(await third.prepare('设计测试标签'), /灰色测试标签/)
   await third.prepare('忘掉：我喜欢灰色测试标签')
   assert.match(await third.execute(), /removed from surface memory/)
   assert.deepEqual(await third.scope(mainId), [])

@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chat_records">Мои записи</string>
+    <string name="chat_note">Заметки</string>
+    <string name="chat_caution">Важное</string>
+    <string name="chat_memory">Память</string>
+    <string name="chat_plan">Планы</string>
+    <string name="chat_calendar">Календарь</string>
+    <string name="chat_search">Поиск записей</string>
+    <string name="chat_empty">Нет записей</string>
+    <string name="chat_add_note">Добавить заметку</string>
+    <string name="chat_add_plan">Добавить план</string>
+    <string name="chat_edit">Изменить запись</string>
+    <string name="chat_original">Исходный текст</string>
+    <string name="chat_pin">Закрепить</string>
+    <string name="chat_done">Готово</string>
+    <string name="chat_date">Дата (ГГГГ-ММ-ДД, необязательно)</string>
+    <string name="chat_time">Напоминание (ЧЧ:ММ, необязательно)</string>
+    <string name="chat_saved">Сохранено</string>
+    <string name="chat_duplicate">Уже сохранено</string>
+    <string name="chat_undone">Отменено</string>
+    <string name="chat_undo">Отменить</string>
+    <string name="chat_invalid">Проверьте текст и дату</string>
+    <string name="chat_need_time">Укажите точное время напоминания.</string>
+    <string name="chat_scheduled">Напоминание запланировано</string>
+    <string name="chat_approximate">Запланировано, возможна задержка</string>
+    <string name="chat_blocked">План сохранён, напоминание отключено</string>
+    <string name="chat_past">Время напоминания прошло</string>
+    <string name="chat_delivered">Уведомление отправлено</string>
+    <string name="chat_reminder_title">Напоминание SugarDot</string>
+    <string name="chat_reminder_open">Нажмите, чтобы открыть план</string>
+    <string name="chat_read_error">Не удалось прочитать записи. Откройте панель снова.</string>
+    <string name="chat_notification_settings">Настройки уведомлений</string>
+    <string name="chat_attachments">Записи пока не поддерживают вложения</string>
+    <string name="chat_all_dates">Все даты</string>
+    <string name="chat_choose_date">Выбрать дату</string>
+    <string name="chat_delete_confirm">Удалить эту запись?</string>
+    <string name="chat_deleted">Удалено</string>
+    <string name="chat_memory_off">Память отключена</string>
+    <string name="chat_missing">Этот план был удалён</string>
+    <string name="chat_add_memory">Добавить предпочтение</string>
+</resources>

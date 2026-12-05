@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -69,37 +70,54 @@ fun NativeDeepSeekBalanceCard(
 ) {
     if (!provider.isNativeDeepSeek) return
     key(provider.id, provider.selectedCredentialId, provider.activeCredential) {
+        DeepSeekPlatformBalanceCard(
+            title = R.string.provider_balance_title,
+            hasKey = provider.activeCredential != null,
+            credentialName = provider.activeCredential?.name,
+            showCard = showCard,
+            refresh = { viewModel.refresh(provider) },
+        )
+    }
+}
+
+@Composable
+internal fun DeepSeekPlatformBalanceCard(title: Int, hasKey: Boolean, credentialName: String? = null,
+                                         showCard: Boolean = true, loadOnEntry: Boolean = true,
+                                         refresh: suspend () -> ProviderBalance) {
+    if (hasKey) {
         val colors = Dsh.colors
         val scope = rememberCoroutineScope()
         var balance by remember { mutableStateOf<ProviderBalance?>(null) }
         var updatedAt by remember { mutableStateOf<Long?>(null) }
         var busy by remember { mutableStateOf(false) }
         var problem by remember { mutableStateOf<ProviderBalanceProblem?>(null) }
+        suspend fun loadBalance() {
+            if (busy) return
+            busy = true
+            problem = null
+            try {
+                balance = refresh()
+                updatedAt = System.currentTimeMillis()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: ProviderBalanceException) {
+                problem = error.problem
+            } finally {
+                busy = false
+            }
+        }
+        LaunchedEffect(loadOnEntry) { if (loadOnEntry) loadBalance() }
         val content: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth().padding(if (showCard) 16.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.provider_balance_title), Modifier.weight(1f), style = DshType.s14m, color = colors.labelPrimary)
+                    Text(stringResource(title), Modifier.weight(1f), style = DshType.s14m, color = colors.labelPrimary)
                     if (busy) Spinner(14.dp)
-                    DButton(stringResource(R.string.provider_balance_refresh), {
-                        busy = true
-                        problem = null
-                        scope.launch {
-                            try {
-                                balance = viewModel.refresh(provider)
-                                updatedAt = System.currentTimeMillis()
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (error: ProviderBalanceException) {
-                                problem = error.problem
-                            } finally {
-                                busy = false
-                            }
-                        }
-                    }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy && provider.activeCredential != null)
+                    DButton(stringResource(R.string.provider_balance_refresh), { scope.launch { loadBalance() } },
+                        variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy)
                 }
-                provider.activeCredential?.let { credential ->
-                    Text(credential.name, style = DshType.xs13, color = colors.labelSecondary)
+                credentialName?.takeIf { it.isNotBlank() }?.let { name ->
+                    Text(name, style = DshType.xs13, color = colors.labelSecondary)
                 }
                 balance?.amounts?.forEach { amount ->
                     Text(stringResource(R.string.provider_balance_total, amount.currency, amount.total), style = DshType.s14m, color = colors.labelPrimary)
@@ -108,8 +126,7 @@ fun NativeDeepSeekBalanceCard(
                 }
                 if (balance?.available == false) Text(stringResource(R.string.provider_balance_unavailable), style = DshType.xs13, color = colors.amber)
                 updatedAt?.let { Text(stringResource(R.string.provider_balance_updated, Fmt.dateTime(it)), style = DshType.xxs12, color = colors.labelTertiary) }
-                if (balance == null && problem == null) Text(stringResource(
-                    if (provider.activeCredential == null) R.string.provider_balance_missing_key else R.string.provider_balance_not_loaded),
+                if (balance == null && problem == null && !busy) Text(stringResource(R.string.provider_balance_not_loaded),
                     style = DshType.xs13, color = colors.labelTertiary)
                 problem?.let { issue ->
                     val message = when (issue) {

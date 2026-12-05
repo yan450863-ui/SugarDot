@@ -1,3 +1,7 @@
 <resources>
+    <string name="deepseek_official_signed_in">Вход выполнен</string>
     <string name="provider_empty_title">Поставщиков пока нет</string>
+    <string name="deepseek_official_title">DeepSeek (официальный)</string>
+    <string name="deepseek_official_settings_summary">Вход · API-ключ · Баланс</string>
+    <string name="deepseek_official_chat_switch">После подключения выберите DeepSeek в меню моделей в чате.</string>
 </resources>

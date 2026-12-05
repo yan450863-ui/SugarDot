@@ -44,62 +44,46 @@ test('DeepSeek posts only to the official endpoint, does not follow redirects an
   assert.equal(calls, 1)
 })
 
-test('automatic priority is configurable without duplicate queries on success or charge failures', async t => {
+test('official search uses its key only after manual selection and never silently retries another provider', async t => {
   scoped(t)
-  const calls = []
-  let officialStatus = 200
-  let officialEmpty = false
-  let nativeEmpty = false
+  let count = 0
+  let responseStatus = 200
   let registered
-  let status
   apply({
     web: {
       registerSearchProvider(value) { registered = value },
-      searchReadyWithProvider(_id, route) { return route === 'deepseek-account' },
-      async searchWithProvider() { calls.push('native'); return { sources: nativeEmpty ? [] : [{ title: 'fixture topic', url: 'https://example.test/native' }] } },
+      searchReadyWithProvider() { assert.fail('auto must not check official model search') },
+      searchWithProvider() { assert.fail('auto must not call official model search') },
     },
-    provide(name, fn) { if (name === 'androidSearchStatus') status = fn },
-    on() {},
-    effect() {},
+    on() {}, effect() {},
   })
   globalThis[hook] = async (_url, _init, { providerId }) => {
     assert.equal(providerId, 'deepseek-search')
-    calls.push('configured')
-    return Response.json({ results: officialEmpty ? [] : [officialResult] }, { status: officialStatus })
+    count++
+    return Response.json({ results: [officialResult] }, { status: responseStatus })
   }
-  const cfg = (options = {}) => {
-    process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode: 'auto', engineFallback: true, ...options })
+  const set = mode => {
+    process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode, service, preferConfigured: true })
   }
   process.env.DSH_ANDROID_SEARCH_KEY = 'fixture-key'
-  cfg()
-  assert.equal((await registered.search(kw)).sources[0].url, 'https://example.test/native')
-  assert.deepEqual(calls.splice(0), ['native'])
-  cfg({ service })
-  nativeEmpty = true
+  for (const mode of ['auto', 'gateway']) {
+    set(mode)
+    assert.equal(await registered.ready(kw.llmProvider), false)
+    await assert.rejects(registered.search(kw), { code: 'WEB_PROVIDER_UNAVAILABLE' })
+  }
+  assert.equal(count, 0)
+  set('independent')
   assert.equal((await registered.search(kw)).sources[0].url, officialResult.url)
-  assert.deepEqual(calls.splice(0), ['native', 'configured'])
-  cfg({ service, preferConfigured: true })
-  nativeEmpty = false
-  assert.equal((await registered.search(kw)).sources[0].url, officialResult.url)
-  assert.deepEqual(calls.splice(0), ['configured'])
-  officialEmpty = true
-  assert.equal((await registered.search(kw)).sources[0].url, 'https://example.test/native')
-  assert.deepEqual(calls.splice(0), ['configured', 'native'])
-  officialStatus = 402
+  responseStatus = 402
   await assert.rejects(registered.search(kw), { code: 'WEB_SEARCH_QUOTA' })
-  assert.deepEqual(calls.splice(0), ['configured'])
-  officialStatus = 401
+  responseStatus = 401
   await assert.rejects(registered.search(kw), { code: 'WEB_PROVIDER_CREDENTIAL_MISSING' })
-  assert.deepEqual(calls.splice(0), ['configured'])
-  cfg({ service, mode: 'independent' })
   delete process.env.DSH_ANDROID_SEARCH_KEY
-  assert.deepEqual(await status(kw.llmProvider), { reason: 'missing_key' })
-  assert.equal(await registered.ready(kw.llmProvider), false)
   await assert.rejects(registered.search(kw), { code: 'WEB_PROVIDER_CREDENTIAL_MISSING' })
-  assert.deepEqual(calls.splice(0), [])
+  assert.equal(count, 3)
 })
 
-test('automatic DeepSeek opt-in retains configured built-in Magpie as a fallback', async t => {
+test('automatic ignores a legacy paid DeepSeek fallback and uses Magpie instead', async t => {
   scoped(t)
   const calls = []
   let registered
@@ -120,7 +104,7 @@ test('automatic DeepSeek opt-in retains configured built-in Magpie as a fallback
   }
   const query = { ...kw, llmProvider: 'another-model' }
   assert.equal((await registered.search(query)).sources[0].url, 'https://example.test/magpie')
-  assert.deepEqual(calls.splice(0), [['deepseek-search', 'POST'], ['magpie', 'GET'], ['magpie', 'POST']])
+  assert.deepEqual(calls.splice(0), [['magpie', 'GET'], ['magpie', 'POST']])
   process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ ...config, mode: 'independent' })
   assert.deepEqual((await registered.search(query)).sources, [])
   assert.deepEqual(calls, [['deepseek-search', 'POST']])

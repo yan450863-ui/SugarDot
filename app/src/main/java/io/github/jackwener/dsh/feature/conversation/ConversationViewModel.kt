@@ -484,6 +484,8 @@ class HomeViewModel @Inject constructor(
         }
     }
 
+    internal val requestedMainRecord = MutableStateFlow<String?>(null)
+
     override fun open(id: String) {
         leaveTemporary()
         super.open(id)

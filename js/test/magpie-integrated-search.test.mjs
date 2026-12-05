@@ -42,8 +42,8 @@ test('explicit Magpie uses the local unified upstream and never silently substit
   assert.equal((await provider.search(query)).sources[0].url, 'https://example.org/magpie')
   assert.deepEqual(calls.splice(0), ['GET', 'POST'])
   set('auto')
-  assert.equal((await provider.search(query)).sources[0].url, 'https://example.org/native')
-  assert.deepEqual(calls.splice(0), ['native'])
+  assert.equal((await provider.search(query)).sources[0].url, 'https://example.org/magpie')
+  assert.deepEqual(calls.splice(0), ['GET', 'POST'])
   ready = false
   await assert.rejects(resolve('android/search/test')({ requestId: 'only-magpie', builtin: true, builtinOnly: true, maxResults: 3 }), { code: 'WEB_PROVIDER_UNAVAILABLE' })
   set('gateway')

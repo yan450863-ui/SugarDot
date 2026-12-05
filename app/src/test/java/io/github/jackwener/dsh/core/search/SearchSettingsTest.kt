@@ -97,13 +97,32 @@ class SearchSettingsTest {
         }
     }
 
+    @Test fun officialSearchShortcutOnlyChangesTheIndependentSource() {
+        val original = SearchSettings(enabled = false, maxResults = 10, autoFallback = SearchSource.Tavily)
+        val selected = original.withOfficialSearch()
+        assertTrue(selected.usesOfficialSearch)
+        assertEquals(SearchSource.DeepSeek, selected.manualSource)
+        assertFalse(selected.enabled)
+        assertEquals(10, selected.maxResults)
+        assertEquals(SearchSource.Tavily, selected.autoFallback)
+        assertFalse(selected.copy(mode = SearchMode.Auto).usesOfficialSearch)
+        assertEquals(SearchSource.Tavily, selected.copy(mode = SearchMode.Auto).manualSource)
+    }
+
     @Test fun deepSeekIsOptInAndHasAnIsolatedKey() {
         val previous = SearchSettings.fromStored("tavily", true, "", "https://api.tavily.com", 6, "independent")
         assertEquals(SearchSource.Tavily, previous.manualSource)
-        val selected = SearchSettings.fromStored("auto", true, "", "https://api.tavily.com", 6, "auto",
+        val auto = SearchSettings.fromStored("auto", true, "", "https://api.tavily.com", 6, "auto",
             autoFallbackId = "deepseek-search", autoPreferConfigured = true)
+        assertEquals(SearchSource.Off, auto.autoFallback)
+        for (config in listOf(auto, auto.copy(autoFallback = SearchSource.DeepSeek))) {
+            val automatic = env(config) { error("Auto must not read the official search key") }
+            assertNull(wire(automatic)["service"])
+            assertNull(automatic[SearchEngineInputs.KEY_ENV])
+        }
+        val selected = auto.copy(mode = SearchMode.Independent, independentSource = SearchSource.DeepSeek)
         val inputs = env(selected) { name -> assertEquals("search-deepseek", name); "test-key" }
-        assertEquals("true", wire(inputs)["preferConfigured"]!!.jsonPrimitive.content)
+        assertEquals("test-key", inputs[SearchEngineInputs.KEY_ENV])
         assertEquals("https://api.deepseek.com", wire(inputs)["service"]!!.jsonObject["baseUrl"]!!.jsonPrimitive.content)
         assertFalse(inputs.getValue(SearchEngineInputs.CONFIG_ENV).contains("test-key"))
         assertTrue(env(selected.copy(enabled = false)) { error("disabled search must not read keys") }.isEmpty())

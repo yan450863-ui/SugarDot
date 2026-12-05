@@ -283,6 +283,7 @@ data class Conversation(
     val usage: Usage = Usage(),
     /** The conversation's working directory when it changed from the starting one (home), else null (#76). */
     val cwd: String? = null,
+    val canvas: Map<String, CanvasRegion> = emptyMap(),
 ) {
     val isEmpty get() = turns.isEmpty()
     fun tool(callId: String): Block.Tool? = turns.asSequence().flatMap { it.blocks }.filterIsInstance<Block.Tool>().firstOrNull { it.callId == callId }
@@ -317,6 +318,7 @@ object Projector {
 
     fun conversation(events: List<LoggedEvent>, running: Boolean): Conversation {
         val turns = mutableListOf<TurnB>()
+        val canvas = linkedMapOf<String, CanvasRegion>()
         val turnStarts = HashMap<Long, TurnB>()
         var todos: List<TodoItem>? = null
         var context = 0L
@@ -325,7 +327,7 @@ object Projector {
         fun open(): TurnB? = turns.lastOrNull()?.takeIf { it.end == null }
         fun close(t: TurnB, time: Long, status: TurnStatus) {
             t.end = time; t.status = status
-            if (status != TurnStatus.Completed && status != TurnStatus.Steered) t.blocks.replaceAll { b ->
+            if (status != TurnStatus.Steered) t.blocks.replaceAll { b ->
                 if (b is Block.Tool && b.state == ToolState.Running) b.copy(state = ToolState.Stopped, endTime = time) else b
             }
         }
@@ -343,6 +345,7 @@ object Projector {
         for (e in events) {
             val d = e.data
             when (e.type) {
+                CANVAS_UPDATE_EVENT -> canvas.applyCanvasPatch(d)
                 "turn/start" -> {
                     val into = resumeInto
                     resumeInto = null
@@ -417,8 +420,10 @@ object Projector {
                     if (e.isReplacement()) continue
                     val msg = d.o("message")
                     val callId = msg?.s("toolCallId") ?: continue
-                    val t = turns.lastOrNull { tb -> tb.blocks.any { it is Block.Tool && it.callId == callId } } ?: continue
-                    val index = t.blocks.indexOfLast { it is Block.Tool && it.callId == callId }
+                    val t = turns.lastOrNull { tb ->
+                        tb.blocks.any { it is Block.Tool && it.callId == callId && it.state == ToolState.Running }
+                    } ?: continue
+                    val index = t.blocks.indexOfLast { it is Block.Tool && it.callId == callId && it.state == ToolState.Running }
                     val call = t.blocks[index] as Block.Tool
                     val err = d.o("error")
                     val isError = msg.b("isError") == true || err != null
@@ -510,7 +515,7 @@ object Projector {
             }
         }
         if (!running) open()?.let { t -> close(t, events.lastOrNull()?.time ?: t.start, TurnStatus.Stopped) }
-        return Conversation(turns.map { it.build() }, todos, context, total, cwd)
+        return Conversation(turns.map { it.build() }, todos, context, total, cwd, canvas)
     }
 
     // ---- trajectory projection (port of dsh ui-trajectory, phone subset) -----------------------
@@ -565,8 +570,8 @@ object Projector {
                     if (e.isReplacement()) continue
                     val msg = d.o("message")
                     val callId = msg?.s("toolCallId") ?: continue
-                    val t = toolTurn[callId] ?: continue
-                    val idx = toolIndex[callId] ?: continue
+                    val t = toolTurn.remove(callId) ?: continue
+                    val idx = toolIndex.remove(callId) ?: continue
                     val failed = msg.b("isError") == true || d.o("error") != null
                     t.records[idx] = t.records[idx].copy(end = e.time, status = if (failed) RecordStatus.Failed else RecordStatus.Ok,
                         output = textOf(msg["content"]).ifBlank { d.o("error")?.s("reason") ?: "" }, resultRaw = d)
@@ -600,8 +605,9 @@ object Projector {
                 } else if (e.type == "tool/result" && !e.isReplacement()) {
                     val msg = d.o("message") ?: continue
                     val id = msg.s("toolCallId") ?: continue
-                    childCalls[id] = childCalls[id]?.copy(end = e.time, output = textOf(msg["content"]),
-                        status = if (msg.b("isError") == true) RecordStatus.Failed else RecordStatus.Ok, resultRaw = d) ?: continue
+                    val record = childCalls[id]?.takeIf { it.status == RecordStatus.Pending } ?: continue
+                    childCalls[id] = record.copy(end = e.time, output = textOf(msg["content"]),
+                        status = if (msg.b("isError") == true || d.o("error") != null) RecordStatus.Failed else RecordStatus.Ok, resultRaw = d)
                 }
             }
             childCalls.values.forEach { r ->
@@ -610,7 +616,11 @@ object Projector {
             }
         }
         val built = allTurns.filter { it.records.isNotEmpty() }.map { t ->
-            val recs = t.records.sortedWith(compareBy({ it.start }, { it.seq }))
+            val recs = t.records.map { record ->
+                if (record.status == RecordStatus.Pending && (t.end != null || !running))
+                    record.copy(status = RecordStatus.Interrupted, end = t.end)
+                else record
+            }.sortedWith(compareBy({ it.start }, { it.seq }))
             TrajTurn(if (t.number == null) "between" else "turn${t.number}_${t.start}", t.number, recs, t.start,
                 t.end ?: recs.maxOfOrNull { it.end ?: it.start }, recs.fold(Usage()) { total, record ->
                     total + (record.usage ?: Usage(missingCacheReports = if (record.kind == RecordKind.Assistant) 1 else 0))
@@ -628,7 +638,7 @@ object Projector {
 }
 
 enum class RecordKind { User, Context, Assistant, Tool, Subtool, Compaction, Error }
-enum class RecordStatus { Ok, Failed, Pending }
+enum class RecordStatus { Ok, Failed, Pending, Interrupted }
 
 data class TrajRecord(
     val id: String,

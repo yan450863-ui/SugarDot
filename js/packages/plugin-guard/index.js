@@ -388,8 +388,8 @@ export function apply(ctx, config = {}) {
       if (preset !== PRESETS.full && decision.kind === 'allow') return resolveAsk(exec,
         { kind: 'ask', reason: 'Save project progress in the current project folder.' }, { root, unattended, preset })
     }
-    if (exec.name === 'generate_data_chart' && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
-      if (!root || unattended) return { kind: 'deny', reason: 'Data charts can only be generated in an active local chat.' }
+    if ((exec.name === 'generate_data_chart' || exec.name === 'canvas_update') && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: 'Visuals can only be drawn in an active local chat.' }
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
     }
     if ((AGENT_EXPORT_TOOLS.has(exec.name) || exec.name === BROWSER_DOWNLOAD) && bridge()?.descriptorOf?.(exec.name) !== undefined &&
@@ -504,6 +504,8 @@ export function apply(ctx, config = {}) {
         shell: scope === undefined || visible('bash'),
         deviceTools: shown.length > 0 || all.length === 0,
         webSearch: visible('web_search'),
+        canvas: visible('canvas_read') && visible('canvas_update') &&
+          presets.get(rootSessionId(ctx, context?.agent)) !== PRESETS.readOnly,
       })
     })
     sp.section({ name: 'android:phone-context', order: 130, text: '{{android_phone_context}}' })

@@ -28,11 +28,11 @@ import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
-internal fun SvgPreview(text: String, modifier: Modifier = Modifier) {
-    val rendered by produceState<Result<ImageBitmap>?>(null, text) {
+internal fun SvgPreview(text: String, modifier: Modifier = Modifier, drawingFallback: String? = null) {
+    val rendered by produceState<Result<ImageBitmap>?>(null, text, drawingFallback) {
         value = null
         try {
-            value = Result.success(withContext(Dispatchers.Default) { renderSvgPreview(text).asImageBitmap() })
+            value = Result.success(withContext(Dispatchers.Default) { renderSvgPreview(text, drawing = drawingFallback != null).asImageBitmap() })
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -46,11 +46,11 @@ internal fun SvgPreview(text: String, modifier: Modifier = Modifier) {
         when {
             image != null -> {
                 var expanded by remember(image) { mutableStateOf(false) }
-                WidthFittedPreviewImage(image) { expanded = true }
+                WidthFittedPreviewImage(image, contentDescription = drawingFallback) { expanded = true }
                 if (expanded) PreviewBitmapLightbox(image) { expanded = false }
             }
             rendered == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            else -> Text(stringResource(R.string.sd_svg_unavailable), Modifier.padding(12.dp),
+            else -> Text(drawingFallback ?: stringResource(R.string.sd_svg_unavailable), Modifier.padding(12.dp),
                 style = DshType.xs13, color = Dsh.colors.labelSecondary)
         }
     }
@@ -58,8 +58,8 @@ internal fun SvgPreview(text: String, modifier: Modifier = Modifier) {
 
 private const val MAX_RASTER_EDGE = 1024
 
-internal fun renderSvgPreview(text: String): Bitmap {
-    val xml = SvgPreviewDocument.sanitizeXml(text)
+internal fun renderSvgPreview(text: String, drawing: Boolean = false): Bitmap {
+    val xml = SvgPreviewDocument.sanitizeXml(text, drawing)
     val svg = xml.byteInputStream(Charsets.UTF_8).use { SVG.getFromInputStream(it) }
     val aspectRatio = svg.documentAspectRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
     val width = if (aspectRatio >= 1f) MAX_RASTER_EDGE else (MAX_RASTER_EDGE * aspectRatio).roundToInt().coerceAtLeast(1)

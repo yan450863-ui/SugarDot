@@ -113,7 +113,9 @@ import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.EndReason
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.SteerMessage
-import io.github.jackwener.dsh.core.session.ToolState
+import io.github.jackwener.dsh.core.session.SessionActivity
+import io.github.jackwener.dsh.core.session.SessionActivityKind
+import io.github.jackwener.dsh.core.session.sessionActivity
 import io.github.jackwener.dsh.core.session.Turn
 import io.github.jackwener.dsh.core.provider.NetDiagnose
 import io.github.jackwener.dsh.core.session.TurnError
@@ -163,8 +165,10 @@ internal fun ChatStream(
     agentScreenActive: Boolean = false,
     showRunStatusInStream: Boolean = true,
     runOutlineReducedMotion: Boolean = false,
+    onVisualizeReply: ((String) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    var expandedCanvas by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     val expanded = rememberSaveable(live.sessionId, saver = mapSaver(
         save = { it.toMap() },
         restore = { restored -> mutableStateMapOf<String, Boolean>().apply { restored.forEach { (key, value) -> put(key, value as Boolean) } } },
@@ -317,16 +321,8 @@ internal fun ChatStream(
                         }) else null
                         val latest = turn.key == conv.turns.lastOrNull()?.key
                         val outline = if (showRunStatusInStream) null else modelRunOutline(turn, live, latest)
-                        val runningLabel = if (latest && live.running && turn.status == TurnStatus.Running) {
-                            when {
-                                live.waitingForNetwork -> R.string.waiting_network
-                                live.startingEngine -> R.string.preparing_turn
-                                else -> when (val phase = RunPhase.of(turn)) {
-                                    is RunPhase.Tool -> ToolPresentation.info(phase.tool.name).activity.live
-                                    else -> modelActivityLabel(live, turn)
-                                }
-                            }
-                        } else R.string.reply_process_running
+                        val runningLabel = if (latest && live.running && turn.status == TurnStatus.Running)
+                            sessionActivityLabel(sessionActivity(live, turn)) else R.string.reply_process_running
                         TurnHeader(turn, row.expanded, onToggle, outline, runOutlineReducedMotion, runningLabel)
                     }
                     is ConversationRow.Outcome -> Column {
@@ -360,13 +356,26 @@ internal fun ChatStream(
                     }
                     is ConversationRow.Text -> Column(Modifier.padding(top = 10.dp, bottom = 2.dp)) {
                         ReplyLinkPreview {
-                            val reply: @Composable () -> Unit = { SelectionContainer { DshMarkdown(row.block.text) } }
+                            val reply: @Composable () -> Unit = {
+                                val prefix = "${row.block.key}/"
+                                SelectionContainer {
+                                    ReplyMarkdown(row.block.text, streaming = row.block.streaming, canvas = conv.canvas,
+                                        expandedRegion = expandedCanvas?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix),
+                                        onCanvasToggle = { region ->
+                                            pauseFollowing()
+                                            val anchor = prefix + region
+                                            expandedCanvas = anchor.takeUnless { it == expandedCanvas }
+                                        })
+                                }
+                            }
                             if (row.isReply && artifacts != null) {
                                 WorkspaceReplyLinks(artifacts, turn.endTime, artifactDirectories[turn.key], reply)
                             } else reply()
                         }
                     }
-                    is ConversationRow.Footer -> TurnFooter(turn, rowActions)
+                    is ConversationRow.Footer -> TurnFooter(turn, rowActions,
+                        onVisualize = onVisualizeReply?.takeIf { live.hostId == null },
+                        visualizeEnabled = !live.running)
                 }
                 }
             }
@@ -451,11 +460,12 @@ private fun TurnOutcome(
 }
 
 @Composable
-private fun TurnFooter(turn: Turn, actions: TurnActions?) {
+private fun TurnFooter(turn: Turn, actions: TurnActions?, onVisualize: ((String) -> Unit)?, visualizeEnabled: Boolean) {
     val running = turn.status == TurnStatus.Running
     Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
         if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null)) {
-            ReplyActions(turn, actions?.let { it::fork }, forkEnabled = actions?.enabled == true)
+            ReplyActions(turn, actions?.let { it::fork }, forkEnabled = actions?.enabled == true,
+                onVisualize = onVisualize, visualizeEnabled = visualizeEnabled)
         }
     }
 }
@@ -566,7 +576,10 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                         if (u.files > 0) Tag(stringResource(R.string.files_n, u.files))
                     }
                 }
-                if (u.text.isNotBlank()) UserBubble(u.text, Modifier.widthIn(max = maxW), onLongPress = longPress, onDisclosure = onDisclosure)
+                if (u.text.isNotBlank()) {
+                    val shown = if (u.text.startsWith(VISUALIZE_REPLY_INTRO)) stringResource(R.string.canvas_visualize_request) else u.text
+                    UserBubble(shown, Modifier.widthIn(max = maxW), onLongPress = longPress, onDisclosure = onDisclosure)
+                }
             }
             if (actions != null) DMenu(menu, { menu = false }) {
                 if (actions.canReplaceSource) {
@@ -770,37 +783,17 @@ private fun EndCard(turn: Turn, end: EndReason, canContinue: Boolean, onContinue
     }
 }
 
-/**
- * What a running turn is doing, for the status line (#76). dsh logs a step only when it ends, so between
- * tool calls the model is reading the results and writing its next step: that is said, with the count of
- * steps done, instead of the bare 深度求索中 a long multi-tool run used to show throughout.
- */
-sealed interface RunPhase {
-    /** No tool yet: the model works on the request. */
-    data object Thinking : RunPhase
-    /** A tool call runs. */
-    data class Tool(val tool: Block.Tool) : RunPhase
-    /** Between steps: [done] tool calls have finished; the model decides the next one. */
-    data class NextStep(val done: Int) : RunPhase
-
-    companion object {
-        fun of(turn: Turn?): RunPhase {
-            val blocks = turn?.takeIf { it.status == TurnStatus.Running }?.blocks ?: return Thinking
-            (blocks.lastOrNull { it is Block.Tool && it.state == ToolState.Running } as Block.Tool?)?.let { return Tool(it) }
-            val done = blocks.count { it is Block.Tool }
-            return if (done == 0) Thinking else NextStep(done)
-        }
-    }
-}
-
-private fun modelActivityLabel(live: SessionLive, turn: Turn?): Int {
-    val lastBlock = turn?.takeIf { it.status == TurnStatus.Running }?.blocks?.lastOrNull()
-    return when {
-        !live.assistantPreview?.text.isNullOrEmpty() || (lastBlock as? Block.Text)?.streaming == true ->
-            R.string.sugar_generating_reply
-        lastBlock is Block.Reasoning -> R.string.sugar_generating_thinking
-        else -> R.string.run_waiting_model
-    }
+private fun sessionActivityLabel(activity: SessionActivity): Int = when (activity.kind) {
+    SessionActivityKind.Starting -> R.string.preparing_turn
+    SessionActivityKind.Unlock -> R.string.waiting_unlock
+    SessionActivityKind.Offline -> R.string.waiting_network
+    SessionActivityKind.Takeover -> R.string.takeover_title
+    SessionActivityKind.Approval -> R.string.waiting_approval_inline
+    SessionActivityKind.Question -> R.string.waiting_answer_inline
+    SessionActivityKind.Replying -> R.string.sugar_generating_reply
+    SessionActivityKind.Thinking, SessionActivityKind.NextStep -> R.string.sugar_generating_thinking
+    SessionActivityKind.Tool -> activity.tool?.let { ToolPresentation.info(it.name).activity.live } ?: R.string.run_waiting_model
+    else -> R.string.run_waiting_model
 }
 
 /** Current run status. It stays on one line while the conversation scrolls or the keyboard opens. */
@@ -815,34 +808,25 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
     val start = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let { it.user?.time ?: it.startTime } ?: live.runStartedAt ?: now
     val reducedMotion = LocalReducedMotion.current
     val generating = docked && lastTurn != null && modelRunOutline(lastTurn, live, true) == ModelRunOutline.Generating
-    val modelActivity = modelActivityLabel(live, lastTurn)
-    var working = false
-    val status = when {
-        live.startingEngine -> stringResource(if (live.hostId == null && engineState == io.github.jackwener.dsh.core.engine.EngineState.Starting)
+    val activity = sessionActivity(live, lastTurn)
+    val working = activity.kind in setOf(SessionActivityKind.Tool, SessionActivityKind.NextStep,
+        SessionActivityKind.Thinking, SessionActivityKind.WaitingModel)
+    val runningTool = activity.tool
+    val status = when (activity.kind) {
+        SessionActivityKind.Starting -> stringResource(if (live.hostId == null && engineState == io.github.jackwener.dsh.core.engine.EngineState.Starting)
             R.string.starting_engine else R.string.preparing_turn)
-        live.waitingForUnlock -> stringResource(R.string.waiting_unlock)
-        live.waitingForNetwork -> stringResource(R.string.waiting_network)
-        live.takeover != null -> stringResource(R.string.takeover_title)
-        live.approval != null || live.permission != null -> stringResource(R.string.waiting_approval_inline)
-        live.question != null -> stringResource(R.string.waiting_answer_inline)
-        modelActivity == R.string.sugar_generating_reply ->
-            stringResource(if (docked) modelActivity else R.string.run_replying)
-        else -> {
-            working = true
-            when (val phase = RunPhase.of(lastTurn)) {
-                RunPhase.Thinking -> stringResource(modelActivity)
-                is RunPhase.NextStep -> stringResource(R.string.run_next_step, phase.done)
-                is RunPhase.Tool -> {
-                    val activity = stringResource(ToolPresentation.info(phase.tool.name).activity.live)
-                    ToolPresentation.runningSummary(context, phase.tool)
-                        ?.let { stringResource(R.string.run_tool, activity, it) } ?: activity
-                }
-            }
+        SessionActivityKind.Replying -> stringResource(if (docked) R.string.sugar_generating_reply else R.string.run_replying)
+        SessionActivityKind.NextStep -> stringResource(R.string.run_next_step, activity.completedTools)
+        SessionActivityKind.Tool -> {
+            val label = stringResource(sessionActivityLabel(activity))
+            runningTool?.let { ToolPresentation.runningSummary(context, it) }
+                ?.let { stringResource(R.string.run_tool, label, it) } ?: label
         }
+        else -> stringResource(sessionActivityLabel(activity))
     }
-    val text = if (agentScreenActive && working && RunPhase.of(lastTurn).let { phase ->
-            phase is RunPhase.Tool && (phase.tool.name.startsWith("screen_") || phase.tool.name in setOf("app_launch", "app_open_link")) &&
-                (phase.tool.args?.get("screen") as? JsonPrimitive)?.contentOrNull != "main"
+    val text = if (agentScreenActive && runningTool != null && runningTool.let { tool ->
+            (tool.name.startsWith("screen_") || tool.name in setOf("app_launch", "app_open_link")) &&
+                (tool.args?.get("screen") as? JsonPrimitive)?.contentOrNull != "main"
         }) stringResource(R.string.run_agent_screen, status) else status
     // The turn's card above already separates this line from the work (对照稿 v1): no divider.
     Column(Modifier.padding(top = 2.dp, start = 4.dp)) {
@@ -860,11 +844,12 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
 
 private fun modelRunOutline(turn: Turn, live: SessionLive, isLatest: Boolean): ModelRunOutline? = when {
     turn.status == TurnStatus.Failed || (turn.status != TurnStatus.Running && turn.error != null) -> ModelRunOutline.Error
-    !isLatest || !live.running || turn.status != TurnStatus.Running -> null
-    live.takeover != null || live.approval != null || live.permission != null || live.question != null ||
-        live.waitingForUnlock -> ModelRunOutline.NeedsAction
-    live.startingEngine || live.waitingForNetwork || RunPhase.of(turn) is RunPhase.Tool -> null
-    else -> ModelRunOutline.Generating
+    !isLatest || turn.status != TurnStatus.Running -> null
+    else -> when (sessionActivity(live, turn).kind) {
+        SessionActivityKind.Takeover, SessionActivityKind.Approval, SessionActivityKind.Question, SessionActivityKind.Unlock -> ModelRunOutline.NeedsAction
+        SessionActivityKind.Idle, SessionActivityKind.Starting, SessionActivityKind.Offline, SessionActivityKind.Tool -> null
+        else -> ModelRunOutline.Generating
+    }
 }
 
 /**

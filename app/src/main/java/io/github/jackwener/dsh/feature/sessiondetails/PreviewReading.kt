@@ -108,10 +108,10 @@ internal fun PreviewRaster(file: File, isChangedAt: Long) {
 }
 
 @Composable
-internal fun WidthFittedPreviewImage(image: ImageBitmap, onExpand: () -> Unit) {
+internal fun WidthFittedPreviewImage(image: ImageBitmap, contentDescription: String? = null, onExpand: () -> Unit) {
     // Extreme panoramas get a usable tap target; tall images don't create an unbounded layout.
     val ratio = (image.width.toFloat() / image.height).coerceIn(0.05f, 16f)
-    Image(image, stringResource(R.string.file_preview_zoom), Modifier.fillMaxWidth().aspectRatio(ratio)
+    Image(image, contentDescription ?: stringResource(R.string.file_preview_zoom), Modifier.fillMaxWidth().aspectRatio(ratio)
         .clickable(role = Role.Button, onClick = onExpand), contentScale = ContentScale.Fit)
 }
 

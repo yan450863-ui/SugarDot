@@ -5,13 +5,16 @@ import { parseQuery } from './query.js'
 export const name = 'android-search'
 export const inject = ['web']
 
-const nativeSearchProvider = 'deepseek-official'
-const nativeRoutes = new Set(['deepseek-official', 'deepseek-account'])
-
 function configured(env) {
   try {
     const value = JSON.parse(env.DSH_ANDROID_SEARCH_CONFIG || '{}')
-    if (['auto', 'gateway', 'independent'].includes(value?.mode)) return value
+    if (['auto', 'gateway', 'independent'].includes(value?.mode)) {
+      if (value.mode !== 'independent' && value.service?.source === 'deepseek-search') {
+        // Older or externally supplied preferences must never activate paid official search.
+        return { ...value, service: undefined }
+      }
+      return value
+    }
     // Older host fixtures and app builds exported the service directly.
     if (value?.source === 'magpie' || value?.source === 'tavily') {
       return { mode: value.source === 'magpie' ? 'gateway' : 'independent', service: value }
@@ -26,11 +29,8 @@ export function apply(ctx) {
     try { normalizeConfig(config.service); return true } catch { return false }
   }
   const available = () => current().mode !== undefined
-  const nativeReady = (config, route) => config.mode === 'auto' && nativeRoutes.has(route) &&
-    typeof ctx.web.searchWithProvider === 'function' && typeof ctx.web.searchReadyWithProvider === 'function' &&
-    ctx.web.searchReadyWithProvider(nativeSearchProvider, route)
   const serviceKey = () => process.env.DSH_ANDROID_SEARCH_KEY?.trim()
-  const status = async route => {
+  const status = async () => {
     const config = current()
     if (!config.mode) return { reason: 'disabled' }
     const service = usableService(config)
@@ -42,7 +42,6 @@ export function apply(ctx) {
           await builtinSearchStatus() === 'ready') return { source: 'builtin-magpie' }
     }
     if (config.mode === 'auto' && config.preferConfigured === true && service && serviceKey()) return { source: config.service.source }
-    if (await nativeReady(config, route)) return { source: 'deepseek' }
     if (service && serviceKey()) return { source: config.service.source }
     if (config.mode === 'independent' && config.service?.source === 'deepseek-search') {
       return { reason: service ? 'missing_key' : 'configuration' }
@@ -51,13 +50,13 @@ export function apply(ctx) {
       const builtin = await builtinSearchStatus()
       if (builtin === 'ready') return { source: 'builtin-magpie' }
       if (config.engineFallback === true) return { source: 'bing' }
-      return { reason: nativeRoutes.has(route) ? 'native_unavailable' : builtin }
+      return { reason: builtin }
     }
     if (config.engineFallback === true) return { source: 'bing' }
     if (usableService(config)) return { reason: 'missing_key' }
     return { reason: 'configuration' }
   }
-  const ready = async route => Boolean((await status(route)).source)
+  const ready = async () => Boolean((await status()).source)
   ctx.provide?.('androidSearchStatus', status)
   ctx.provide?.('androidSearchOptions', (args, queries) => {
     const n = args.n ?? current().maxResults ?? current().service?.maxResults ?? 6
@@ -78,7 +77,7 @@ export function apply(ctx) {
       signal?.throwIfAborted()
       const config = current()
       const plan = parseQuery(request.query)
-      const selection = await status(request.llmProvider)
+      const selection = await status()
       signal?.throwIfAborted()
       const maximum = Math.min(20, request.maxResults ?? config.maxResults ?? config.service?.maxResults ?? 6)
       const candidates = Math.min(20, Math.max(maximum * 2, 10))
@@ -86,9 +85,6 @@ export function apply(ctx) {
       const engines = () => searchEngine(plan.wire, signal, process.env, value => rank(value).sources.length > 0)
       let result
       switch (selection.source) {
-        case 'deepseek':
-          result = await ctx.web.searchWithProvider(nativeSearchProvider, { ...request, maxResults: candidates }, signal)
-          break
         case 'builtin-magpie':
           try { result = await builtinSearch(plan.wire, candidates, signal) }
           catch (error) {
@@ -109,23 +105,7 @@ export function apply(ctx) {
       }
       const ranked = rank(result)
       if (ranked.sources.length || selection.source === 'bing' || config.engineFallback !== true || config.mode !== 'auto') return ranked
-      if (selection.source === 'builtin-magpie' && config.builtinSelected === true && config.preferConfigured === true &&
-          await nativeReady(config, request.llmProvider)) {
-        signal?.throwIfAborted()
-        const fallback = rank(await ctx.web.searchWithProvider(nativeSearchProvider, { ...request, maxResults: candidates }, signal))
-        if (fallback.sources.length) return fallback
-      }
-      if (selection.source === 'deepseek' && usableService(config) && serviceKey()) {
-        const secondary = rank(await search({ ...config.service, maxResults: candidates }, serviceKey(), plan.wire, { signal }))
-        if (secondary.sources.length) return secondary
-      }
-      if (config.preferConfigured === true && ['magpie', 'tavily', 'deepseek-search'].includes(selection.source)
-          && await nativeReady(config, request.llmProvider)) {
-        signal?.throwIfAborted()
-        const secondary = rank(await ctx.web.searchWithProvider(nativeSearchProvider, { ...request, maxResults: candidates }, signal))
-        if (secondary.sources.length) return secondary
-      }
-      if ((config.builtinSelected === true || config.service?.source === 'deepseek-search') && selection.source !== 'builtin-magpie' &&
+      if (config.builtinSelected === true && selection.source !== 'builtin-magpie' &&
           await builtinSearchStatus() === 'ready') {
         signal?.throwIfAborted()
         try {

@@ -15,6 +15,8 @@
 // source events copied (0: nothing to keep, no session is written and the app's prompt creates it);
 // `closers` are the child's synthetic closing events, which the app logs after its copy of the prefix.
 
+import { MAIN_CONVERSATION_ID } from './session-title.js'
+
 export const METHOD = 'android/session/fork'
 
 /** Events that make a turn's content: a human message after one of them is not the turn's first. */
@@ -46,6 +48,8 @@ export function normalizeForkParams(params) {
   if (typeof sessionId !== 'string' || sessionId === '') throw new TypeError(`${METHOD} requires a sessionId string`)
   if (typeof childSessionId !== 'string' || childSessionId === '' || childSessionId === sessionId)
     throw new TypeError(`${METHOD} requires a new childSessionId string`)
+  if (sessionId === MAIN_CONVERSATION_ID || childSessionId === MAIN_CONVERSATION_ID)
+    throw new TypeError('The main conversation is not forkable')
   if (beforeMessageId !== undefined && beforeMessageId !== null && (typeof beforeMessageId !== 'string' || beforeMessageId === ''))
     throw new TypeError(`${METHOD}: beforeMessageId must be a non-empty string when given`)
   return { sessionId, childSessionId, beforeMessageId: beforeMessageId ?? undefined }

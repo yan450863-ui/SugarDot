@@ -15,60 +15,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DButton
-import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
-import io.github.jackwener.dsh.core.designsystem.SettingsRow
-import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
 import io.github.jackwener.dsh.core.provider.parseCompactionPercent
 import kotlinx.coroutines.launch
 
 @Composable
-fun DeepSeekProviderPage(vm: SettingsViewModel) {
+fun DeepSeekProviderPage(vm: SettingsViewModel, onSearch: (() -> Unit)? = null) {
+    val searchVm: SearchSettingsViewModel = hiltViewModel()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    val account by vm.account.state.collectAsStateWithLifecycle()
-    val nativeDeepSeekAvailable by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
+    val hasKey by vm.hasKeyFlow.collectAsStateWithLifecycle()
     val provider = vm.deepSeekProvider
     val scope = rememberCoroutineScope()
     val auth = settings.deepSeekAuth.takeUnless { it == "auto" }
-        ?: if (!vm.hasKey && account.signedIn) "account" else "key"
+        ?: if (!hasKey) "account" else "key"
     var compact by remember(provider.compactionPercent) { mutableStateOf(provider.compactionPercent?.toString().orEmpty()) }
     var saved by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
-    SettingsGroupTitle("DeepSeek")
+    io.github.jackwener.dsh.feature.account.AccountSettingsSection(vm.account, usingApiKey = false)
     SettingsCard {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.provider_unified_auth), style = DshType.xs13m)
-            Segmented(listOf(stringResource(R.string.api_key_label), stringResource(R.string.provider_unified_account)),
-                if (auth == "account") 1 else 0, { vm.setDeepSeekAuth(if (it == 0) "key" else "account") })
-            Text(stringResource(R.string.provider_unified_auth_note), style = DshType.xxs12, color = Dsh.colors.labelTertiary)
+            Segmented(listOf(stringResource(R.string.provider_unified_account), stringResource(R.string.api_key_label)),
+                if (auth == "account") 0 else 1, { vm.setDeepSeekAuth(if (it == 0) "account" else "key") })
         }
     }
-    if (auth == "account") {
-        io.github.jackwener.dsh.feature.account.AccountSettingsSection(vm.account, usingApiKey = false)
-    } else {
+    if (auth == "key") {
         ProviderCredentialsCard(vm, provider)
+        NativeDeepSeekBalanceCard(provider)
     }
 
-    if (nativeDeepSeekAvailable) {
-        SettingsGroupTitle(stringResource(R.string.provider_unified_default))
-        SettingsCard {
-            DEEPSEEK_MODELS.forEachIndexed { index, (id, name) ->
-                SettingsRow(name, onClick = { vm.setModel("", id) }, divider = index > 0,
-                    trailing = {
-                        if (settings.choice.isDeepSeek && settings.choice.model == id)
-                            DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = Dsh.colors.labelPrimary)
-                    })
-            }
-        }
-    }
-    SettingsGroupTitle(stringResource(R.string.provider_unified_context))
+    OfficialSearchCredentialsCard(searchVm, onSearch)
     SettingsCard {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NativeDeepSeekContextEditor(compact) { compact = it; saved = false; error = null }

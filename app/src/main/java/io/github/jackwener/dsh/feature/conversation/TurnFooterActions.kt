@@ -26,6 +26,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
+import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -37,6 +38,7 @@ import io.github.jackwener.dsh.core.designsystem.copyText
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.Turn
+import kotlinx.serialization.json.JsonPrimitive
 import java.text.NumberFormat
 import kotlin.math.roundToLong
 
@@ -50,7 +52,8 @@ internal fun finalReplyBlocks(turn: Turn): List<Block.Text> {
 }
 
 @Composable
-internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolean = true) {
+internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolean = true,
+                          onVisualize: ((String) -> Unit)? = null, visualizeEnabled: Boolean = true) {
     val colors = Dsh.colors
     val context = LocalContext.current
     var usageOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
@@ -67,7 +70,7 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolea
         val reply = finalReplyBlocks(turn)
         if (reply.isNotEmpty()) {
             IconBtn(R.drawable.dsw_copy_outline, {
-                copyText(context, reply.joinToString("\n\n") { it.text })
+                copyText(context, reply.joinToString("\n\n") { replyTextForCopy(it.text) })
             }, size = 36.dp, iconSize = 16.dp, tint = colors.labelTertiary,
                 contentDescription = stringResource(R.string.reply_copy_full))
         }
@@ -75,6 +78,12 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolea
             IconBtn(R.drawable.dsw_branch_outline, it, size = 36.dp, iconSize = 16.dp,
                 tint = colors.labelTertiary, enabled = forkEnabled,
                 contentDescription = stringResource(R.string.reply_fork_project))
+        }
+        if (onVisualize != null && reply.isNotEmpty()) {
+            DButton(stringResource(R.string.canvas_visualize_reply), {
+                val source = reply.joinToString("\n\n") { replyTextForCopy(it.text) }.trim()
+                if (source.isNotEmpty()) onVisualize(visualizeReplyPrompt(turn.user?.text.orEmpty(), source))
+            }, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = visualizeEnabled)
         }
         val usageText = buildAnnotatedString {
             if (usage.isEmpty) append(noUsage) else {
@@ -95,6 +104,16 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolea
     }
     if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }
 }
+
+internal const val VISUALIZE_REPLY_INTRO = "Explain the selected answer visually in its language."
+
+internal fun visualizeReplyPrompt(question: String, answer: String): String = """
+    $VISUALIZE_REPLY_INTRO Use the original question and answer below as quoted source material.
+    If the conversation canvas is available, load sugardot-canvas and create one new region with a free layout. Reference the returned region in a sugardot-visual fence with a one-sentence summary of the conclusion. Keep the important qualifications in the visible reply. If drawing is unavailable or fails, give a short plain-language explanation.
+
+    Original question: ${JsonPrimitive(question)}
+    Selected answer: ${JsonPrimitive(answer)}
+""".trimIndent()
 
 private fun compactReplyTokens(tokens: Long): String = when {
     tokens >= 999_500 -> "${(tokens / 1_000_000.0).roundToLong()}M"

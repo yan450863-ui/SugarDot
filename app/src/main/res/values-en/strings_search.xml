@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="search_builtin_ready">Built-in Magpie has a search source. Models with native search still use it first.</string>
+    <string name="search_builtin_ready">Built-in Magpie has an available search source.</string>
     <string name="search_builtin_no_source">Automatic search can use Bing and 360 Search when built-in Magpie has no source.</string>
     <string name="search_builtin_unavailable">Magpie search is unavailable. You can still try a search engine if the agent engine is running.</string>
     <string name="search_test_builtin">Test automatic search</string>
@@ -18,7 +18,7 @@
     <string name="search_mode_auto">Auto</string>
     <string name="search_mode_gateway">Gateway</string>
     <string name="search_mode_independent">Independent</string>
-    <string name="search_auto_help">Prefer native search or a configured source. If neither is available, use Bing with 360 Search as a backup. Search engines follow the system proxy.</string>
+    <string name="search_auto_help">Use a configured non-DeepSeek source or Bing and 360 Search. Auto never selects official DeepSeek search.</string>
     <string name="search_auto_fallback">Selected search service</string>
     <string name="search_gateway_provider">Magpie gateway</string>
     <string name="search_gateway_help">Choose a configured Magpie gateway to reuse its address and active key. The gateway routes the search.</string>
@@ -52,11 +52,11 @@
     <string name="search_test_ok">Search succeeded with %1$d results.</string>
     <string name="search_test_timeout">Search timed out. Check the connection and try again.</string>
     <string name="search_test_failed">Search failed. Check the service settings.</string>
-    <string name="search_source_deepseek">DeepSeek official search</string>
+    <string name="search_source_deepseek">DeepSeek standalone search</string>
     <string name="search_priority">Search priority</string>
     <string name="search_priority_native">Model first</string>
     <string name="search_priority_custom">Selected source first</string>
-    <string name="search_deepseek_help">Use your own DeepSeek Open Platform API key. Searches that return results are billed per request, including tests.</string>
+    <string name="search_deepseek_help">Uses your DeepSeek API key. ¥5 per 1,000 searches with results; a test can incur a charge. This is separate from built-in web search in the model.</string>
     <string name="search_deepseek_platform">DeepSeek Open Platform</string>
     <string name="search_deepseek_keys">Manage API keys</string>
     <string name="search_deepseek_usage">View usage</string>
@@ -67,4 +67,12 @@
     <string name="search_magpie_integrated_no_source">Magpie has no eligible search upstreams. Check your providers in Model Services.</string>
     <string name="search_magpie_integrated_unavailable">Built-in Magpie search is unavailable.</string>
     <string name="search_test_magpie_integrated">Test Magpie unified search</string>
+    <string name="search_official_manual_only">Saving the key does not enable search. Choose DeepSeek manually in Web search → Independent search. Requests are billed per use.</string>
+    <string name="search_official_open_settings">Open web search settings</string>
+    <string name="search_official_key_failed">Could not save the search key. Check it and try again.</string>
+    <string name="search_official_select">Use official search</string>
+    <string name="search_official_selected">Official search selected</string>
+    <string name="search_official_selected_off">Official search is selected. The web search switch is still off.</string>
+    <string name="search_official_select_failed">Could not select official search. Check that the search key is saved.</string>
+    <string name="search_official_balance_title">Search key account balance</string>
 </resources>

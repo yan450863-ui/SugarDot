@@ -255,9 +255,9 @@ internal fun DefaultModelCard(vm: SettingsViewModel, nativeDeepSeekAvailable: Bo
 
 /** Add (preset list → [onPreset] opens the editor for it) or edit one provider ([presetId]: the new provider's preset). */
 @Composable
-fun ProviderPage(vm: SettingsViewModel, target: String, presetId: String?, onPreset: (String) -> Unit, onDone: () -> Unit) {
+fun ProviderPage(vm: SettingsViewModel, target: String, presetId: String?, onPreset: (String) -> Unit, onDone: () -> Unit, onOfficialSearch: (() -> Unit)? = null) {
     if (target == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || presetId == "deepseek") {
-        DeepSeekProviderPage(vm)
+        DeepSeekProviderPage(vm, onOfficialSearch)
         return
     }
     val s by vm.settings.collectAsStateWithLifecycle()

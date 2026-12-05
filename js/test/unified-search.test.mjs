@@ -37,8 +37,7 @@ test('search prefers configured sources, keeps the switch, and ranks merged resu
   }
   process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({ mode: 'auto', engineFallback: true, maxResults: 2 })
   const native = await tool.search(request)
-  assert.deepEqual(native.sources.map(item => item.url), [official.url, duplicate.url])
-  assert.equal(native.sources[1].snippet.length, 320)
+  assert.deepEqual(native.sources.map(item => item.url), [official.url])
   assert.equal(services.get('androidSearchOptions')({ n: 12, site: 'example.gov' }, ['public test']).n, 12)
   assert.throws(() => services.get('androidSearchOptions')({ n: 21 }, ['public test']), { code: 'WEB_SEARCH_INVALID_QUERY' })
   assert.equal((await tool.search({ ...request, llmProvider: 'custom' })).sources[0].url, official.url)

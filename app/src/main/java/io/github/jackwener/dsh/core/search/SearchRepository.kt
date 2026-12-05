@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.data.SecretStore
 import io.github.jackwener.dsh.core.provider.ProviderCredentialsRepository
+import io.github.jackwener.dsh.core.provider.ProviderBalanceException
+import io.github.jackwener.dsh.core.provider.ProviderBalanceProblem
+import io.github.jackwener.dsh.core.provider.fetchDeepSeekBalance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +28,55 @@ class SearchRepository @Inject constructor(
     private val mutableSettings = MutableStateFlow(readSettings())
     private val mutex = Mutex()
     val settings = mutableSettings.asStateFlow()
+    private val officialKeyState = MutableStateFlow(key(SearchSource.DeepSeek) != null)
+    val officialKeySaved = officialKeyState.asStateFlow()
+    private val officialRevision = MutableStateFlow(0)
+    val officialKeyRevision = officialRevision.asStateFlow()
+
+    suspend fun selectOfficialSearch() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            require(!key(SearchSource.DeepSeek).isNullOrBlank())
+            val previous = current()
+            val updated = previous.withOfficialSearch().validated()
+            if (updated != previous) {
+                if (!writeSettings(updated).commit()) {
+                    writeSettings(previous).commit()
+                    throw IOException("搜索来源保存失败")
+                }
+                mutableSettings.value = updated
+            }
+        }
+    }
+
+    suspend fun officialSearchBalance() = withContext(Dispatchers.IO) {
+        val (revision, secret) = mutex.withLock {
+            officialRevision.value to (key(SearchSource.DeepSeek)?.takeIf { it.isNotBlank() }
+                ?: throw ProviderBalanceException(ProviderBalanceProblem.MissingKey))
+        }
+        val balance = fetchDeepSeekBalance(secret)
+        mutex.withLock {
+            if (officialRevision.value != revision || key(SearchSource.DeepSeek) != secret)
+                throw ProviderBalanceException(ProviderBalanceProblem.Unavailable)
+        }
+        balance
+    }
+
+    /** Store only the search credential. Never change the selected search mode or enable search. */
+    suspend fun saveOfficialSearchKey(newKey: String?) = withContext(Dispatchers.IO) {
+        require(newKey == null || (newKey.isNotBlank() && !newKey.contains('\r') && !newKey.contains('\n'))) {
+            "搜索密钥不能为空或包含换行"
+        }
+        val value = newKey?.trim()
+        val name = checkNotNull(SearchSource.DeepSeek.secretName)
+        mutex.withLock {
+            val before = secrets.read(name)
+            if (value == null) secrets.clear(name) else secrets.write(name, value)
+            val actual = secrets.read(name)
+            officialKeyState.value = actual != null
+            if (actual != before) officialRevision.value++
+            check(actual == value) { "搜索密钥保存失败" }
+        }
+    }
 
     fun current(): SearchSettings = mutableSettings.value
 
@@ -83,6 +135,8 @@ class SearchRepository @Inject constructor(
                 }
                 if (!writeSettings(validated).commit()) throw IOException("搜索设置保存失败，请重试")
                 mutableSettings.value = validated
+                officialKeyState.value = key(SearchSource.DeepSeek) != null
+                if (source == SearchSource.DeepSeek && changesKey) officialRevision.value++
             } catch (error: Exception) {
                 if (changesKey) {
                     runCatching {

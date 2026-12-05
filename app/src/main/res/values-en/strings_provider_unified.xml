@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="deepseek_official_signed_in">Signed in</string>
     <string name="provider_unified_list">Your providers</string>
     <string name="provider_empty_title">No providers yet</string>
     <string name="provider_unified_add">Add model service</string>
@@ -14,4 +15,7 @@
     <string name="provider_unified_pending">Model settings are saved and will apply after running tasks finish. Finish those tasks, then retry.</string>
     <string name="provider_unified_credential_title">Selected authentication is unavailable</string>
     <string name="provider_unified_credential_body">Open Model services → DeepSeek and check the selected account sign-in or API key.</string>
+    <string name="deepseek_official_title">Official DeepSeek</string>
+    <string name="deepseek_official_settings_summary">Sign in · API key · Balance</string>
+    <string name="deepseek_official_chat_switch">Once connected, switch to DeepSeek from the model picker in chat.</string>
 </resources>

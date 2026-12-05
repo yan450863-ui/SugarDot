@@ -72,6 +72,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.session.Conversation
+import io.github.jackwener.dsh.core.mainchat.ChatRecords
 import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.feature.browser.ReplyLinkBrowserActivity
@@ -167,9 +168,34 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         }
     }
     val retryDownload: (String) -> Unit = { id -> scope.launch { vm.downloads.retry(id) } }
+    var recordsRequest by remember { mutableStateOf<ChatRecordsRequest?>(null) }
+    var recordReceipt by remember { mutableStateOf<ChatRecordReceipt?>(null) }
+    val pendingRecord by vm.requestedMainRecord.collectAsStateWithLifecycle()
+    val displayRecords: (ChatRecordsRequest) -> Unit = { request ->
+        if (MainConversation.isMain(vm.id) && vm.temporary.value == null) {
+            focusManager.clearFocus()
+            keyboard?.hide()
+            recordsRequest = request
+            scope.launch { if (drawer.isOpen) drawer.close(); rightDrawer.open() }
+        }
+    }
+    LaunchedEffect(currentId, temporary, pendingRecord) {
+        if (!MainConversation.isMain(currentId) || temporary != null) {
+            if (recordsRequest != null) rightDrawer.close()
+            recordsRequest = null
+            recordReceipt = null
+        } else pendingRecord?.let { id ->
+            displayRecords(ChatRecordsRequest(id = id))
+            vm.requestedMainRecord.value = null
+        }
+    }
     val leftActive = drawer.isOpen || drawer.targetValue == DrawerValue.Open
     val rightActive = rightDrawer.isOpen || rightDrawer.targetValue == DrawerValue.Open
-    LaunchedEffect(rightActive) { if (!rightActive) focusedDownloadId = null }
+    var hadRightDrawer by remember { mutableStateOf(false) }
+    LaunchedEffect(rightActive) {
+        if (hadRightDrawer && !rightActive) { focusedDownloadId = null; recordsRequest = null }
+        hadRightDrawer = rightActive
+    }
     BackHandler(rightActive) { scope.launch { rightDrawer.close() } }
     BackHandler(leftActive) {
         focusManager.clearFocus()
@@ -194,7 +220,11 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                     drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
                     if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-                        BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
+                        val request = recordsRequest?.takeIf { MainConversation.isMain(currentId) && temporary == null }
+                        if (request != null) ChatRecordsPanel(request, { scope.launch { rightDrawer.close() } }) {
+                            recordReceipt = it
+                            if (it.label != R.string.chat_missing) scope.launch { rightDrawer.close() }
+                        } else BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
                             tasks = visibleTasks,
                             onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
                             onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
@@ -266,7 +296,8 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             keyboard?.hide()
             scope.launch { drawer.open() }
         }, onSettings = onSettings, onAutomation = onAutomation, downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
-            locateDownload = locateDownload)
+            locateDownload = locateDownload, displayRecords = displayRecords,
+            receipt = recordReceipt, onReceipt = { if (MainConversation.isMain(vm.id) && vm.temporary.value == null) recordReceipt = it })
         }
     } }
     }
@@ -294,10 +325,16 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
 @Composable
 private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                              onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
-                             downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
+                             downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit,
+                             displayRecords: (ChatRecordsRequest) -> Unit, receipt: ChatRecordReceipt?,
+                             onReceipt: (ChatRecordReceipt?) -> Unit) {
     val c = Dsh.colors
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val mainConversation = MainConversation.isMain(currentId)
+    val recordsScope = rememberCoroutineScope()
+    val recordsContext = androidx.compose.ui.platform.LocalContext.current
+    val receiptSink by rememberUpdatedState(onReceipt)
+    val recordsController = remember { ChatRecordsController { receiptSink(it) } }
     val live by vm.live.collectAsStateWithLifecycle()
     val projection by vm.conversationBySession.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -307,6 +344,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     val artifacts by vm.workspaceArtifacts.collectAsStateWithLifecycle()
     val engineState by vm.engineState.collectAsStateWithLifecycle()
     val requestedFile by vm.requestedWorkspaceFile.collectAsStateWithLifecycle()
+    var diagramDispatch by remember(currentId) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val composer = rememberComposerState(live.sessionId)
     composer.resolveWorkspace = { java.io.File(vm.ensureWorkspace(composer.sessionId).rootPath) }
     val takePicture = rememberSugarPhotoCapture(draftFor(currentId), view == SessionView.Chat) {
@@ -420,6 +458,11 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             // Remote mode (#51): which computer this conversation runs on, and its link.
             val remote by vm.remote.collectAsStateWithLifecycle()
             remote?.let { RemoteBadge(it, onDisconnect = { vm.disconnectRemote() }, onHostSettings = { onSettings("Remote") }) }
+            if (mainConversation && live.hostId == null) {
+                IconBtn(R.drawable.dsw_list_pen_outline, { displayRecords(ChatRecordsRequest()) },
+                    size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary,
+                    contentDescription = stringResource(R.string.chat_records))
+            }
             if (browserAvailable) {
                 IconBtn(R.drawable.dsw_globe_outline, openBrowser,
                     size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary,
@@ -440,14 +483,48 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                 else -> streams.SaveableStateProvider("chat/$currentId") {
                     ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) }, modifier = Modifier.fillMaxSize(),
                         // Message versions create another session; the fixed main history stays one conversation.
-                        actions = actions.takeIf { live.hostId == null }, lineage = lineage, onOpenSession = vm::open,
+                        actions = actions.takeIf { live.hostId == null && !mainConversation },
+                        lineage = if (mainConversation) io.github.jackwener.dsh.core.session.Lineage() else lineage, onOpenSession = vm::open,
                         artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
+                        onVisualizeReply = { prompt ->
+                            if (vm.id == currentId && vm.live.value.sessionId == currentId &&
+                                !vm.live.value.running && diagramDispatch?.isActive != true) {
+                                diagramDispatch = vm.send(prompt)
+                            }
+                        },
                         showRunStatusInStream = false, runOutlineReducedMotion = reducedMotion)
                 }
             }
         }
-        if (conv != null && view == SessionView.Chat) BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
-            engineState, agentDisplay != null, downloads, locateDownload)
+        if (conv != null && view == SessionView.Chat) {
+            if (mainConversation && receipt != null) {
+                val undo = receipt.record?.takeIf { receipt.undo }?.let { row ->
+                    {
+                        recordsScope.launch {
+                            try {
+                                val removed = ChatRecords.remove(recordsContext, MainConversation.ID, row.id, expected = row)
+                                onReceipt(ChatRecordReceipt(if (removed) R.string.chat_undone else R.string.chat_invalid))
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                            catch (_: Exception) { onReceipt(ChatRecordReceipt(R.string.chat_invalid)) }
+                        }
+                        Unit
+                    }
+                }
+                ChatReceiptView(receipt, displayRecords, undo, { onReceipt(null) })
+            }
+            BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
+                engineState, agentDisplay != null, downloads, locateDownload, intercept = {
+                    if (!mainConversation || vm.temporary.value != null || live.hostId != null ||
+                        live.sessionId != vm.id || composer.editing != null) false
+                    else {
+                        val original = composer.text
+                        recordsController.submit(recordsContext, vm.id, composer.sessionId, original,
+                            composer.images.isNotEmpty() || composer.files.isNotEmpty(), recordsScope, displayRecords) {
+                            if (composer.text == original && composer.images.isEmpty() && composer.files.isEmpty()) composer.clear()
+                        }
+                    }
+                })
+        }
         else if (view == SessionView.Trajectory && live.running) {
             Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
                 io.github.jackwener.dsh.core.designsystem.DButton(stringResource(R.string.stop_generating), { vm.stop(live.sessionId) },
@@ -589,7 +666,8 @@ private fun HomeSection(title: String) {
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
                        engineState: io.github.jackwener.dsh.core.engine.EngineState, agentScreenActive: Boolean,
-                       downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
+                       downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit,
+                       intercept: () -> Boolean) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
         QueueDock(live.queue, onEdit = { q -> vm.removeQueued(q.id); composer.text = q.text }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
@@ -599,7 +677,7 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
         DownloadChips(downloads, locateDownload)
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
-                sugarSettings = onSettings, onTakePicture = onTakePicture)
+                sugarSettings = onSettings, onTakePicture = onTakePicture, intercept = intercept)
         }
     }
 }
@@ -611,7 +689,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
                  sugarSettings: ((String?) -> Unit)? = null,
                  onTakePicture: (() -> Unit)? = null,
                  honorDraftFocusRequests: Boolean = true,
-                 prepare: (String) -> String = { it }) {
+                 intercept: () -> Boolean = { false }, prepare: (String) -> String = { it }) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val modelChangePending by vm.modelChangePending.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
@@ -626,7 +704,8 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         if (dir == null) android.widget.Toast.makeText(context, R.string.workdir_outside, android.widget.Toast.LENGTH_LONG).show()
         else vm.setWorkingDirectory(dir.path) { ok -> if (!ok) android.widget.Toast.makeText(context, R.string.workdir_failed, android.widget.Toast.LENGTH_LONG).show() }
     }
-    val send: () -> Unit = {
+    val send: () -> Unit = send@{
+        if (intercept()) return@send
         val text = prepare(composer.outgoingText(context))
         val images = composer.images.map { it.mime to it.base64 }
         val editing = composer.editing
@@ -645,7 +724,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         stringResource(R.string.session_model_gone, modelLabel(it.model), modelLabel(model.choice.model))
     }
     val actions = ComposerActions(
-        onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
+        onNewSession = if (conv.isEmpty || MainConversation.isMain(live.sessionId)) null else ({ vm.newSession() }),
         onTrajectory = if (conv.isEmpty) null else ({ vm.view.value = SessionView.Trajectory }),
         onAutomation = onAutomation,
         onWorkingDirectory = if (remote != null) null else ({
