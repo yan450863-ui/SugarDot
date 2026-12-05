@@ -38,12 +38,12 @@ internal fun MainMemorySetting() {
     var enabled by remember(context) { mutableStateOf(MainMemory.enabled(context)) }
     var managing by remember { mutableStateOf(false) }
     SettingsCard(Modifier.padding(top = 12.dp)) {
-        SettingsRow(stringResource(R.string.main_memory), stringResource(R.string.main_memory_desc)) {
+        SettingsRow(stringResource(R.string.main_memory), stringResource(R.string.main_memory_desc), divider = false) {
             DSwitch(enabled, { value ->
                 if (runCatching { MainMemory.setEnabled(context, value) }.isSuccess) enabled = value
             })
         }
-        SettingsRow(stringResource(R.string.surface_memory_manage), divider = false, onClick = { managing = true })
+        SettingsRow(stringResource(R.string.surface_memory_manage), onClick = { managing = true })
     }
     if (managing) SurfaceMemoryNotes { managing = false }
 }

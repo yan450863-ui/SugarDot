@@ -84,9 +84,9 @@ internal fun NetworkDiagnosisSection() {
                 NetworkDiagnosis.Route.ExplicitProxy -> R.string.network_diagnosis_explicit
                 NetworkDiagnosis.Route.NoExplicitProxy -> R.string.network_diagnosis_no_explicit
                 NetworkDiagnosis.Route.Unknown -> R.string.network_diagnosis_unknown
-            }), divider = false)
+            }))
         }
-        SettingsRow(stringResource(R.string.network_diagnosis_endpoint), NetworkDiagnosis.ENDPOINT, divider = false)
+        SettingsRow(stringResource(R.string.network_diagnosis_endpoint), NetworkDiagnosis.ENDPOINT)
         Box(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
             DButton(stringResource(if (checking) R.string.network_diagnosis_checking else R.string.network_diagnosis_run), {
                 checking = true

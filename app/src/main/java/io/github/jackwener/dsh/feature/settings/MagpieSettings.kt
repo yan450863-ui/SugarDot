@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,7 +61,6 @@ import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
-import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
@@ -72,6 +71,7 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.engine.LinuxDependencyMissingException
 import io.github.jackwener.dsh.core.magpie.MagpieGateway
@@ -272,13 +272,44 @@ private fun MagpieUsageCard(title: String, provider: String?, usage: JSONObject)
 
 @Composable
 internal fun MagpieSettings(open: (Route) -> Unit, vm: MagpieSettingsViewModel = hiltViewModel()) {
-    MagpieContent(vm) { _, _ ->
-        SettingsCard {
-            listOf(MagpiePageKind.Providers, MagpiePageKind.Groups).forEach { page ->
-                SettingsRow(stringResource(page.title), onClick = { open(MagpieRoute(page.name)) })
-            }
-            SettingsRow(stringResource(R.string.magpie_refresh), onClick = vm::refresh)
+    MagpieContent(vm) { snapshot, working ->
+        MagpieProviders(snapshot.rows("providers"), working, vm::setProviderEnabled) { id ->
+            open(MagpieRoute(MagpiePageKind.Provider.name, id))
         }
+        SettingsCard {
+            SettingsRow(stringResource(R.string.magpie_groups), snapshot.rows("groups").size.toString(), divider = false,
+                leading = { SettingsRowIcon(R.drawable.dsw_branch_outline) },
+                onClick = { open(MagpieRoute(MagpiePageKind.Groups.name)) })
+            SettingsRow(stringResource(R.string.magpie_refresh), leading = { SettingsRowIcon(R.drawable.dsw_refresh_outline) },
+                dividerInset = 62.dp, onClick = if (working) null else vm::refresh)
+        }
+    }
+}
+
+@Composable
+private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnabled: (String, Boolean) -> Unit,
+                            openProvider: (String?) -> Unit) {
+    val providers = vendors.filterNot { it.optBoolean("plugin") }
+    if (providers.isEmpty()) {
+        ProviderEmptyState(onAdd = { openProvider(null) }, enabled = !working)
+    } else SettingsCard {
+        providers.forEachIndexed { index, item ->
+            val id = item.getString("id")
+            val name = item.getString("name")
+            val enabled = !item.optBoolean("off")
+            SettingsRow(name,
+                if (enabled) stringResource(R.string.magpie_models_selected, item.strings("enabledModels").size, item.strings("models").size)
+                else stringResource(R.string.magpie_provider_stopped), divider = index > 0,
+                onClick = if (working) null else ({ openProvider(id) }),
+                trailing = {
+                    Box(Modifier.semantics { contentDescription = name }) {
+                        DSwitch(enabled, { setEnabled(id, it) }, enabled = !working)
+                    }
+                })
+        }
+        SettingsRow(stringResource(R.string.magpie_add_provider),
+            leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) }, dividerInset = 62.dp,
+            onClick = if (working) null else ({ openProvider(null) }))
     }
 }
 
@@ -293,13 +324,15 @@ internal fun MagpieImageSettings(open: (Route) -> Unit, hasDirectDefault: Boolea
             else -> selected
         }
         SettingsCard {
-            SettingsRow(stringResource(R.string.magpie_image_default), summary,
+            SettingsRow(stringResource(R.string.magpie_image_default), summary, divider = false,
+                leading = { SettingsRowIcon(R.drawable.dsw_sliders_two_outline) },
                 onClick = if (working) null else ({ open(MagpieRoute(MagpiePageKind.ImageModel.name)) }))
             if (hasDirectDefault) SettingsRow(stringResource(
                 if (selected.isNotBlank() && selected != "off") R.string.magpie_image_uses_explicit
-                else R.string.magpie_image_uses_direct), divider = false)
+                else R.string.magpie_image_uses_direct))
             if (selected != "off" && drawer.isNotBlank()) SettingsRow(stringResource(R.string.magpie_preview),
-                drawer, onClick = { open(MagpieRoute(MagpiePageKind.Preview.name)) })
+                drawer, leading = { SettingsRowIcon(R.drawable.dsw_browse_outline) }, dividerInset = 62.dp,
+                onClick = { open(MagpieRoute(MagpiePageKind.Preview.name)) })
         }
     }
 }
@@ -383,11 +416,10 @@ internal fun MagpiePage(
                             style = DshType.s14, color = Dsh.colors.labelSecondary)
                     } else SettingsCard {
                         groups.forEachIndexed { index, group ->
-                            if (index > 0) HDivider(Modifier.padding(horizontal = 14.dp))
                             val id = group.getString("id")
                             val name = group.optString("name").ifBlank { id }
                             if (group.optBoolean("hidden")) {
-                                SettingsRow(name, trailing = {
+                                SettingsRow(name, divider = index > 0, trailing = {
                                     DButton(stringResource(R.string.magpie_group_restore), {
                                         vm.changeGroup(JSONObject().put("id", id).put("action", "restore"))
                                     }, variant = BtnVariant.Ghost, enabled = !working)
@@ -395,6 +427,7 @@ internal fun MagpiePage(
                             } else {
                                 val memberCount = group.strings("members").size
                                 SettingsRow(name, stringResource(R.string.magpie_model_count, memberCount),
+                                    divider = index > 0,
                                     onClick = if (working) null else ({ next(MagpiePageKind.Group, id) }), trailing = {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             if (!group.optBoolean("auto")) {
@@ -427,41 +460,27 @@ internal fun MagpiePage(
                         vm.changeGroup(JSONObject().put("action", "remove").put("id", route.providerId), back)
                     }, variant = BtnVariant.Danger, enabled = !working)
                 }
-                MagpiePageKind.Providers -> SettingsCard {
-                    // A plugin's provider is signed in to and listed on the
-                    // plugin page: its address is the plugin's, not one to
-                    // probe here.
-                    vendors.filterNot { it.optBoolean("plugin") }.forEach { item ->
-                        val id = item.getString("id")
-                        val name = item.getString("name")
-                        val enabled = !item.optBoolean("off")
-                        SettingsRow(name,
-                            if (enabled) stringResource(R.string.magpie_models_selected, item.strings("enabledModels").size, item.strings("models").size)
-                            else stringResource(R.string.magpie_provider_stopped),
-                            onClick = if (working) null else ({ next(MagpiePageKind.Provider, id) }),
-                            trailing = {
-                                Box(Modifier.semantics { contentDescription = name }) {
-                                    DSwitch(enabled, { vm.setProviderEnabled(id, it) }, enabled = !working)
-                                }
-                            })
-                    }
-                    SettingsRow(stringResource(R.string.magpie_add_provider), onClick = { next(MagpiePageKind.Provider) })
+                MagpiePageKind.Providers -> MagpieProviders(vendors, working, vm::setProviderEnabled) { id ->
+                    next(MagpiePageKind.Provider, id)
                 }
                 MagpiePageKind.Provider -> Unit
                 MagpiePageKind.Key -> if (vendor != null && selectedKey != null) {
                     val id = vendor.getString("id")
                     val ref = selectedKey.getString("id")
                     SettingsCard {
-                        SettingsRow(selectedKey.optString("name").ifBlank { selectedKey.optString("masked") }, trailing = {
+                        SettingsRow(selectedKey.optString("name").ifBlank { selectedKey.optString("masked") }, divider = false, trailing = {
                             DSwitch(selectedKey.optBoolean("on"), { vm.updateKey(id, ref, "on", it) }, enabled = !working)
                         })
                         SettingsRow(stringResource(R.string.magpie_key_protocol),
                             magpieKeyProtocols().firstOrNull { it.first == selectedKey.optString("protocol") }?.second,
+                            leading = { SettingsRowIcon(R.drawable.dsw_api_outline) }, dividerInset = 62.dp,
                             onClick = { next(MagpiePageKind.KeyProtocol, id, ref) })
                         if (selectedKey.optBoolean("active")) {
-                            SettingsRow(stringResource(R.string.magpie_key_primary))
+                            SettingsRow(stringResource(R.string.magpie_key_primary),
+                                leading = { SettingsRowIcon(R.drawable.dsw_check_circle_outline) }, dividerInset = 62.dp)
                         } else {
                             SettingsRow(stringResource(R.string.magpie_key_make_primary),
+                                leading = { SettingsRowIcon(R.drawable.dsw_pin_outline) }, dividerInset = 62.dp,
                                 onClick = if (working) null else ({ vm.updateKey(id, ref, "primary") }))
                         }
                     }
@@ -524,6 +543,7 @@ internal fun MagpieRedactionWords(enabled: Boolean, vm: MagpieSettingsViewModel 
     val editable = enabled && state.snapshot != null && !state.working && !state.loading && state.error == null
     SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.magpie_words), stringResource(R.string.privacy_custom_scope), divider = false,
+            leading = { SettingsRowIcon(R.drawable.dsw_list_pen_outline) },
             titleColor = if (editable) Dsh.colors.labelPrimary else Dsh.colors.labelTertiary)
         Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             SettingsField(value, { value = it }, stringResource(R.string.magpie_words_hint), enabled = editable, minLines = 2, maxLines = 5)
@@ -749,18 +769,21 @@ private fun MagpieProviderForm(
             },
             expandedContent = if (!keysExpanded || addKey == null || editKey == null) null else {
                 {
-                    initial.rows("keys").forEach { item ->
+                    val keys = initial.rows("keys")
+                    keys.forEachIndexed { index, item ->
                         val label = item.optString("name").ifBlank { item.optString("masked") }
                         val state = when {
                             item.optBoolean("active") -> R.string.magpie_key_primary
                             item.optBoolean("on") -> R.string.on
                             else -> R.string.off
                         }
-                        SettingsRow(label, stringResource(state), onClick = if (canEdit) ({
+                        SettingsRow(label, stringResource(state), divider = index > 0, onClick = if (canEdit) ({
                             leave { editKey(item.getString("id")) }
                         }) else null)
                     }
-                    SettingsRow(stringResource(R.string.magpie_add_key), onClick = if (canEdit) ({ leave(addKey) }) else null)
+                    SettingsRow(stringResource(R.string.magpie_add_key), divider = keys.isNotEmpty(),
+                        leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) }, dividerInset = 62.dp,
+                        onClick = if (canEdit) ({ leave(addKey) }) else null)
                 }
             })
         pendingMessage?.takeIf { showProbing && it != R.string.magpie_fetching_balance }?.let { message ->
@@ -772,7 +795,7 @@ private fun MagpieProviderForm(
         }
         if (listingFailed) Text(stringResource(R.string.magpie_listing_failed), style = DshType.xs13, color = Dsh.colors.error)
         if (results.isNotEmpty()) SettingsCard {
-            results.forEach { row -> MagpieProbeResult(row) }
+            results.forEachIndexed { index, row -> MagpieProbeResult(row, divider = index > 0) }
         }
         val modelsSummary = stringResource(R.string.magpie_models_selected, selectedModels.count { it in modelChoices }, modelChoices.size)
         val colors = Dsh.colors
@@ -805,14 +828,15 @@ private fun MagpieProviderForm(
             Text(modelsSummary, style = DshType.xxs12, color = colors.labelSecondary, modifier = Modifier.padding(horizontal = 4.dp))
             if (modelChoices.size > 6) MagpieField(modelSearch, { modelSearch = it }, stringResource(R.string.search_models))
             if (modelChoices.isNotEmpty()) SettingsRow(stringResource(R.string.magpie_probe_model),
-                activeProbe ?: stringResource(R.string.magpie_auto), trailing = {
+                activeProbe ?: stringResource(R.string.magpie_auto), divider = false,
+                leading = { SettingsRowIcon(R.drawable.dsw_search_outline) }, trailing = {
                     if (activeProbe != null) DButton(stringResource(R.string.magpie_auto), { probeModel = null },
                         variant = BtnVariant.Ghost, enabled = canEdit)
                 })
             LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                items(modelChoices.filter { it.contains(modelSearch.trim(), ignoreCase = true) }, key = { it }) { id ->
+                itemsIndexed(modelChoices.filter { it.contains(modelSearch.trim(), ignoreCase = true) }, key = { _, id -> id }) { index, id ->
                     val enabledModel = id in selectedModels
-                    SettingsRow(id, onClick = if (canEdit) ({ editingModel = id }) else null, trailing = {
+                    SettingsRow(id, divider = index > 0, onClick = if (canEdit) ({ editingModel = id }) else null, trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             val isProbe = activeProbe == id
                             IconBtn(R.drawable.dsw_search_outline, { probeModel = if (isProbe) null else id },
@@ -847,9 +871,10 @@ private fun MagpieProviderForm(
                 listingFailed = false
                 query(R.string.magpie_probe_running) { detect(true, connectionRequest(), modelChoices) }
             }, variant = BtnVariant.Ghost, enabled = hasAddress && canEdit)
-            for (row in eachModel) {
+            eachModel.forEachIndexed { index, row ->
                 val supported = row.rows("results").filter { it.optBoolean("ok") }.joinToString { it.optString("protocol") }
-                SettingsRow(row.optString("model"), supported.ifBlank { stringResource(R.string.magpie_detect_no_reply) })
+                SettingsRow(row.optString("model"), supported.ifBlank { stringResource(R.string.magpie_detect_no_reply) },
+                    divider = index > 0)
             }
           }
         }
@@ -867,6 +892,7 @@ private fun MagpieProviderForm(
                 imageModels = next
             }, stringResource(R.string.magpie_image_ids), enabled = canEdit, minLines = 2, maxLines = 5)
             SettingsRow(stringResource(R.string.magpie_routing), routing.ifBlank { stringResource(R.string.magpie_auto) },
+                divider = false, leading = { SettingsRowIcon(R.drawable.dsw_branch_outline) },
                 onClick = { routingMenu = !routingMenu })
             if (routingMenu) MagpieRoutingOptions(routing) { routing = it; routingMenu = false }
             MagpieField(media, { media = it }, stringResource(R.string.magpie_media))
@@ -874,7 +900,8 @@ private fun MagpieProviderForm(
                 "openai" -> "OpenAI Images"
                 "ark" -> stringResource(R.string.magpie_ark)
                 else -> stringResource(R.string.magpie_auto)
-            }, onClick = { mediaMenu = !mediaMenu })
+            }, leading = { SettingsRowIcon(R.drawable.dsw_sliders_two_outline) }, dividerInset = 62.dp,
+                onClick = { mediaMenu = !mediaMenu })
             if (mediaMenu) MagpieOptions(listOf("" to stringResource(R.string.magpie_auto), "openai" to "OpenAI Images", "ark" to stringResource(R.string.magpie_ark)), mediaApi, false) { mediaApi = it; mediaMenu = false }
            }
           }
@@ -897,7 +924,8 @@ private fun MagpieProviderForm(
                     balanceFailed -> Text(stringResource(R.string.magpie_balance_unavailable), style = DshType.xs13,
                         color = Dsh.colors.error)
                 }
-                detectedBalanceUrl?.let { SettingsRow(stringResource(R.string.magpie_balance_detected), it) }
+                detectedBalanceUrl?.let { SettingsRow(stringResource(R.string.magpie_balance_detected), it,
+                    divider = false, leading = { SettingsRowIcon(R.drawable.dsw_link_outline) }) }
                 SettingsField(balanceUrl, { balanceUrl = it }, stringResource(R.string.magpie_balance_url),
                     enabled = canEdit, placeholder = stringResource(R.string.magpie_balance_auto_lookup))
                 SettingsField(balancePath, { balancePath = it }, stringResource(R.string.magpie_balance_path),
@@ -905,6 +933,7 @@ private fun MagpieProviderForm(
                 SettingsField(balanceToken, { balanceToken = it }, stringResource(R.string.magpie_balance_token),
                     enabled = canEdit, secret = true, placeholder = stringResource(R.string.magpie_balance_default_key))
                 SettingsRow(stringResource(R.string.magpie_balance_method), balanceMethod.ifBlank { "GET" },
+                    leading = { SettingsRowIcon(R.drawable.dsw_sliders_two_outline) }, dividerInset = 62.dp,
                     onClick = if (canEdit) ({ balanceMethod = if (balanceMethod == "POST") "GET" else "POST" }) else null)
                 DButton(stringResource(R.string.magpie_refresh), { queryBalance() },
                     variant = BtnVariant.Ghost, enabled = canQueryBalance && canEdit)
@@ -938,7 +967,7 @@ private fun MagpieProviderForm(
 }
 
 @Composable
-private fun MagpieProbeResult(row: JSONObject) {
+private fun MagpieProbeResult(row: JSONObject, divider: Boolean) {
     val status = row.optInt("status")
     val ok = row.optBoolean("ok")
     val result = when {
@@ -965,7 +994,7 @@ private fun MagpieProbeResult(row: JSONObject) {
         else -> name
     }
     val testedModel = row.optString("model").takeIf { it.isNotBlank() }
-    SettingsRow(protocol, listOfNotNull(result, testedModel).joinToString(" · "), leading = {
+    SettingsRow(protocol, listOfNotNull(result, testedModel).joinToString(" · "), divider = divider, leading = {
         DIcon(if (ok) R.drawable.dsw_check_circle_outline else R.drawable.dsw_warning_triangle_outline, size = 17.dp,
             tint = if (ok) Dsh.colors.success else Dsh.colors.warn)
     })
@@ -988,11 +1017,12 @@ private fun GroupForm(initial: JSONObject?, catalog: List<String>, working: Bool
     MagpieField(name, { name = it }, stringResource(R.string.magpie_group_name))
     SettingsField(members, { members = it }, stringResource(R.string.magpie_group_members), enabled = !working,
         minLines = 2, maxLines = 8)
-    SettingsRow(stringResource(R.string.model), onClick = { showModels = !showModels })
+    SettingsRow(stringResource(R.string.model), divider = false,
+        leading = { SettingsRowIcon(R.drawable.dsw_flat_list_outline) }, onClick = { showModels = !showModels })
     if (showModels) {
         SettingsCard {
-            catalog.filterNot { it == "group/$id" }.forEach { model ->
-                SettingsRow(model, trailing = {
+            catalog.filterNot { it == "group/$id" }.forEachIndexed { index, model ->
+                SettingsRow(model, divider = index > 0, trailing = {
                     DSwitch(model in selected, { on ->
                         members = (if (on) (selected + model).distinct() else selected - model).joinToString("\n")
                     }, enabled = !working)
@@ -1001,6 +1031,7 @@ private fun GroupForm(initial: JSONObject?, catalog: List<String>, working: Bool
         }
     }
     SettingsRow(stringResource(R.string.magpie_group_strategy), routing.ifBlank { stringResource(R.string.magpie_auto) },
+        leading = { SettingsRowIcon(R.drawable.dsw_branch_outline) }, dividerInset = 62.dp,
         onClick = { showRouting = !showRouting })
     if (showRouting) MagpieRoutingOptions(routing) { routing = it; showRouting = false }
     DButton(stringResource(R.string.save), {

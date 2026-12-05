@@ -518,7 +518,7 @@ fun DInput(
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val c = Dsh.colors
-    val shape = if (LocalSugarSettings.current) Modifier.clip(Radius.lg).background(c.bgLayer1)
+    val shape = if (LocalSugarSettings.current) Modifier.clip(Radius.xl).background(c.bgLayer1).border(Hairline, c.borderL3, Radius.xl)
         else Modifier.clip(Radius.xl).background(c.bgLayer2).border(Hairline, c.borderL4, Radius.xl)
     Column(modifier.fillMaxWidth().then(shape), content = content)
 }
@@ -528,6 +528,15 @@ fun SettingsGroupTitle(text: String) {
     val sugar = LocalSugarSettings.current
     Text(text, Modifier.padding(start = 4.dp, top = if (sugar) 12.dp else 20.dp, bottom = if (sugar) 4.dp else 8.dp),
         style = DshType.xs13m, color = if (sugar) Dsh.colors.labelSecondary else Dsh.colors.labelTertiary)
+}
+
+@Composable
+fun SettingsRowIcon(@DrawableRes icon: Int, tint: Color = Dsh.colors.info) {
+    val colors = Dsh.colors
+    Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = if (colors.isDark) .21f else .13f)),
+        contentAlignment = Alignment.Center) {
+        DIcon(icon, size = 18.dp, tint = colors.labelPrimary)
+    }
 }
 
 /**
@@ -543,28 +552,30 @@ fun SettingsRow(
     stacked: Boolean = false,
     titleColor: Color = Dsh.colors.labelPrimary,
     leading: (@Composable () -> Unit)? = null,
+    dividerInset: Dp = 16.dp,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val c = Dsh.colors
     val sugar = LocalSugarSettings.current
     val descriptionStyle = if (sugar) DshType.xxs12 else DshType.xs13
     val descriptionColor = if (sugar) c.labelSecondary else c.labelTertiary
+    val titleStyle = if (sugar) DshType.s14m else DshType.s14
     Column {
-        if (divider && !sugar) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(Hairline).background(c.borderL2))
+        if (divider) Box(Modifier.padding(start = dividerInset).fillMaxWidth().height(Hairline).background(c.borderL2))
         val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .then(if (onClick != null) Modifier.clip(Radius.md).clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 8.dp)
-        else Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
+            else Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
         if (stacked) Column(base, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = DshType.s14, color = titleColor)
+                Text(title, style = titleStyle, color = titleColor)
                 if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
             trailing?.invoke()
         } else Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             leading?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = DshType.s14, color = titleColor)
+                Text(title, style = titleStyle, color = titleColor)
                 if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
             trailing?.invoke()

@@ -273,14 +273,14 @@ internal fun MagpiePluginsPage(onBack: () -> Unit) {
                     listOf(entry.name, entry.id, entry.summary).any { it.contains(filter, ignoreCase = true) }
                 }
                 SettingsCard {
-                    matches.forEach { entry ->
+                    matches.forEachIndexed { index, entry ->
                         val supported = entry.id == WEB_SEARCH_PACKAGE || entry.id in supportedPackages
                         val label = when {
                             !supported -> ""
                             inventory[entry.id]?.optBoolean("installed") == true -> stringResource(R.string.magpie_plugin_installed)
                             else -> stringResource(R.string.magpie_plugin_mobile)
                         }
-                        SettingsRow(entry.name, label, onClick = { selected = entry.id })
+                        SettingsRow(entry.name, label, divider = index > 0, onClick = { selected = entry.id })
                     }
                     if (matches.isEmpty() && catalog != null) {
                         SettingsRow(stringResource(R.string.magpie_plugin_no_results), divider = false)
@@ -353,14 +353,14 @@ private fun MagpiePluginDetails(
         if (installed && providers.isNotEmpty()) {
             SettingsGroupTitle(stringResource(R.string.magpie_plugin_providers))
             SettingsCard {
-                providers.forEach { provider ->
+                providers.forEachIndexed { index, provider ->
                     val user = provider.optString("user")
                     val status = if (provider.optBoolean("signedIn")) {
                         stringResource(R.string.magpie_plugin_signed_in_as, user.ifBlank { provider.optString("name") })
                     } else {
                         stringResource(R.string.magpie_plugin_not_signed_in)
                     }
-                    SettingsRow(provider.optString("name"), status,
+                    SettingsRow(provider.optString("name"), status, divider = index > 0,
                         onClick = if (busy != null || signIn != null) null else ({ chooseSignIn(provider, vm, { choosing = it }, { keyFor = it }) }))
                 }
             }
@@ -380,13 +380,13 @@ private fun MagpiePluginDetails(
             SettingsGroupTitle(stringResource(R.string.magpie_plugin_sources))
             SettingsCard {
                 sources.sortedWith(compareByDescending<JSONObject> { it.optBoolean("enabled") }
-                    .thenByDescending { it.optBoolean("keyOptional") }.thenBy { it.optString("name") }).forEach { source ->
+                    .thenByDescending { it.optBoolean("keyOptional") }.thenBy { it.optString("name") }).forEachIndexed { index, source ->
                     val status = when {
                         source.optBoolean("enabled") -> R.string.magpie_plugin_enabled
                         source.optBoolean("keyOptional") -> R.string.magpie_plugin_no_key
                         else -> R.string.magpie_plugin_needs_key
                     }
-                    SettingsRow(source.optString("name"), stringResource(status),
+                    SettingsRow(source.optString("name"), stringResource(status), divider = index > 0,
                         onClick = if (busy != null) null else ({ sourceId = source.optString("id") }))
                 }
             }

@@ -296,8 +296,9 @@ class FloatingBallService : Service() {
         val v = view ?: return
         val touchSizePx = dp(BALL_TOUCH_SIZE_DP)
         val iconSizePx = BALL_ICON_SIZE_DP * resources.displayMetrics.density
-        val direction = if (dockRight) 1f else -1f
-        val tuckPx = iconSizePx * 0.15f * tuckFraction
+        val tuckDirection = if (dockRight) 1f else -1f
+        val pointDirection = -tuckDirection
+        val tuckPx = iconSizePx * 0.55f * tuckFraction
         val left = if (dockRight) touchSizePx - iconSizePx else 0f
         val top = (touchSizePx - iconSizePx) / 2f
         v.scaleType = ImageView.ScaleType.MATRIX
@@ -305,8 +306,8 @@ class FloatingBallService : Service() {
             val art = v.drawable
             if (art != null && art.intrinsicWidth > 0 && art.intrinsicHeight > 0) {
                 setScale(iconSizePx / art.intrinsicWidth, iconSizePx / art.intrinsicHeight)
-                postRotate(direction * 90f * tuckFraction, iconSizePx / 2f, iconSizePx / 2f)
-                postTranslate(left + direction * tuckPx, top)
+                postRotate(pointDirection * 90f * tuckFraction, iconSizePx / 2f, iconSizePx / 2f)
+                postTranslate(left + tuckDirection * tuckPx, top)
             }
         }
     }

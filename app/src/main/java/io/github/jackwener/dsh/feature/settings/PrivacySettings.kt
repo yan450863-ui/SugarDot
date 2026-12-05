@@ -1,8 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,8 +9,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,7 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -37,13 +32,13 @@ import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
-import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
@@ -139,10 +134,8 @@ fun PrivacySettings(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
     SettingsCard {
         SettingsRow(stringResource(R.string.privacy_enabled), stringResource(R.string.privacy_enabled_description), divider = false,
             leading = {
-                Box(Modifier.size(38.dp).clip(CircleShape).background(colors.selector), contentAlignment = Alignment.Center) {
-                    DIcon(R.drawable.dsw_shield_outline, size = 21.dp,
-                        tint = if (enabled && state.failure == null) colors.success else colors.labelSecondary)
-                }
+                SettingsRowIcon(R.drawable.dsw_shield_outline,
+                    tint = if (enabled && state.failure == null) colors.success else colors.labelSecondary)
             },
             trailing = {
                 DSwitch(enabled, viewModel::setEnabled, enabled = canChange)
@@ -169,7 +162,7 @@ fun PrivacySettings(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
     SettingsCard {
         SettingsRow(stringResource(R.string.privacy_credentials), stringResource(R.string.privacy_credentials_desc), divider = false,
             titleColor = if (enabled) colors.labelPrimary else colors.labelSecondary)
-        SettingsRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description), divider = false,
+        SettingsRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
             titleColor = if (enabled) colors.labelPrimary else colors.labelSecondary,
             trailing = {
                 DSwitch(config?.personal == true, viewModel::setPersonal,
@@ -183,7 +176,7 @@ fun PrivacySettings(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
     if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) MagpieRedactionWords(enabled && canChange)
     SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.privacy_notice_title), stringResource(R.string.privacy_notice_desc), divider = false,
-            leading = { DIcon(R.drawable.dsw_shield_outline, size = 18.dp, tint = colors.labelSecondary) })
+            leading = { SettingsRowIcon(R.drawable.dsw_shield_outline) })
         SettingsDisclosure(R.string.privacy_scope_title, stringResource(R.string.privacy_scope_title)) {
             Text(stringResource(R.string.privacy_scope), Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
                 style = DshType.xs13, color = colors.labelSecondary)
@@ -280,7 +273,7 @@ private fun PrivacyStatisticsCard(row: PrivacyStatsRow, name: String) {
     val kind = stringResource(if (search) R.string.privacy_stats_search_kind else R.string.privacy_stats_model_kind)
     SettingsCard {
         SettingsRow(name, kind, divider = false, leading = {
-            DIcon(if (search) R.drawable.dsw_search_outline else R.drawable.dsw_agent_preset_outline, size = 18.dp, tint = Dsh.colors.info)
+            SettingsRowIcon(if (search) R.drawable.dsw_search_outline else R.drawable.dsw_agent_preset_outline)
         })
         Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             PrivacyStatisticsLine(R.string.privacy_stats_checked, row.checked)

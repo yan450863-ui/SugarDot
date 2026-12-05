@@ -52,6 +52,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.provider.CUSTOM
 import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
@@ -126,8 +127,13 @@ fun ProvidersCard(vm: SettingsViewModel, onOpen: (String) -> Unit, legacyOnly: B
     val account by vm.account.state.collectAsStateWithLifecycle()
     val hasKey by vm.hasKeyFlow.collectAsStateWithLifecycle()
     val providers = if (legacyOnly) s.providers.filterNot { it.preset == MAGPIE_PRESET } else s.providers
-    SettingsGroupTitle(stringResource(R.string.provider_unified_list))
+    val hasDeepSeek = s.deepSeekProvider != null || hasKey || account.signedIn
     val check by vm.modelCheck.collectAsStateWithLifecycle()
+    if (providers.isEmpty() && !hasDeepSeek && !legacyOnly) {
+        ProviderEmptyState(onAdd = { onOpen(NEW_PROVIDER) })
+        return
+    }
+    SettingsGroupTitle(stringResource(R.string.provider_unified_list))
     SettingsCard {
         providers.forEachIndexed { i, p ->
             SettingsRow(p.name, stringResource(R.string.prov_models_count, p.models.size) + " · " + (Uri.parse(p.baseUrl).host ?: p.baseUrl),
@@ -145,7 +151,7 @@ fun ProvidersCard(vm: SettingsViewModel, onOpen: (String) -> Unit, legacyOnly: B
                 mine?.message?.let { CheckMessage(it, mine.ok) }
             }
         }
-        if (s.deepSeekProvider != null || hasKey || account.signedIn) {
+        if (hasDeepSeek) {
             val accountMode = when (s.deepSeekAuth) {
                 "account" -> true
                 "key" -> false
@@ -155,8 +161,21 @@ fun ProvidersCard(vm: SettingsViewModel, onOpen: (String) -> Unit, legacyOnly: B
                 R.string.provider_unified_account else R.string.api_key_label), onClick = { onOpen(io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK) },
                 divider = providers.isNotEmpty(), trailing = { chevron() })
         }
-        if (!legacyOnly) SettingsRow(stringResource(R.string.prov_add), onClick = { onOpen(NEW_PROVIDER) }, divider = providers.isNotEmpty(), titleColor = c.link,
-            leading = { DIcon(R.drawable.dsw_plus_outline, size = 16.dp, tint = c.link) })
+        if (!legacyOnly) SettingsRow(stringResource(R.string.prov_add), onClick = { onOpen(NEW_PROVIDER) },
+            divider = providers.isNotEmpty() || hasDeepSeek, titleColor = c.link,
+            leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) }, dividerInset = 62.dp)
+    }
+}
+
+@Composable
+internal fun ProviderEmptyState(onAdd: () -> Unit, enabled: Boolean = true) {
+    SettingsCard {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            DIcon(R.drawable.dsw_database_outline, size = 32.dp, tint = Dsh.colors.labelTertiary)
+            Text(stringResource(R.string.provider_empty_title), style = DshType.s14m, color = Dsh.colors.labelPrimary)
+            DButton(stringResource(R.string.prov_add), onAdd, size = BtnSize.Md, enabled = enabled)
+        }
     }
 }
 

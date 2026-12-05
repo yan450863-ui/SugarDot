@@ -37,6 +37,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
@@ -66,9 +67,9 @@ fun SkillsTab(vm: ExtensionsViewModel) {
     SettingsCard {
         SettingsRow(stringResource(R.string.ext_skills_import_file), null, divider = false,
             onClick = { pick.launch(arrayOf("text/markdown", "text/plain", "application/zip", "application/octet-stream", "*/*")) },
-            leading = { DIcon(R.drawable.dsw_folder_open_outline, size = 16.dp, tint = c.labelSecondary) })
-        SettingsRow(stringResource(R.string.ext_skills_import_url), null, onClick = { linkDialog = true },
-            leading = { DIcon(R.drawable.dsw_link_outline, size = 16.dp, tint = c.labelSecondary) })
+            leading = { SettingsRowIcon(R.drawable.dsw_folder_open_outline) })
+        SettingsRow(stringResource(R.string.ext_skills_import_url), null, dividerInset = 62.dp, onClick = { linkDialog = true },
+            leading = { SettingsRowIcon(R.drawable.dsw_link_outline) })
     }
     if (!loading) error?.let {
         Notice(ExtText.error(context, it), Tone.Warn) {

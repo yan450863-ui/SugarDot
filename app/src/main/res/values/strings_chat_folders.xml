@@ -3,9 +3,13 @@
     <string name="chat_folders_internal">内部默认文件夹</string>
     <string name="chat_folders_external">外部默认文件夹</string>
     <string name="chat_folders_external_path">导出至 %1$s</string>
-    <string name="settings_group_chat">会话</string>
-    <string name="settings_group_tools">工具与反馈</string>
-    <string name="settings_group_appearance">外观</string>
-    <string name="settings_group_advanced">高级</string>
+    <string name="settings_group_chat">模型与对话</string>
+    <string name="settings_group_tools">能力与工具</string>
+    <string name="settings_group_appearance">外观与入口</string>
+    <string name="settings_group_advanced">诊断与维护</string>
+    <string name="settings_group_permissions">权限与联通</string>
+    <string name="settings_search_hint">搜索设置</string>
+    <string name="settings_search_clear">清除搜索</string>
+    <string name="settings_search_none">没有匹配的设置项</string>
     <string name="chat_folders_unavailable">无法创建目录，请检查可用空间或同名文件</string>
 </resources>

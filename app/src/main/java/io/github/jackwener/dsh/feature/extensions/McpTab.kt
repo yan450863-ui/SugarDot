@@ -44,6 +44,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.designsystem.Tone
@@ -91,14 +92,14 @@ fun McpTab(vm: ExtensionsViewModel, open: (io.github.jackwener.dsh.nav.Route) ->
         style = DshType.xxs12, color = c.labelTertiary)
     SettingsGroupTitle(stringResource(R.string.ext_mcp_new))
     SettingsCard {
-        SettingsRow(stringResource(R.string.ext_mcp_magpie_add), onClick = { connectMagpie = true },
-            leading = { DIcon(R.drawable.dsw_link_outline, size = 18.dp, tint = c.labelSecondary) },
+        SettingsRow(stringResource(R.string.ext_mcp_magpie_add), divider = false, onClick = { connectMagpie = true },
+            leading = { SettingsRowIcon(R.drawable.dsw_link_outline) },
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
-        SettingsRow(stringResource(R.string.aa_add), onClick = { connectAnywhere = true },
-            leading = { DIcon(R.drawable.dsw_workspace_tree_outline, size = 18.dp, tint = c.labelSecondary) },
+        SettingsRow(stringResource(R.string.aa_add), dividerInset = 62.dp, onClick = { connectAnywhere = true },
+            leading = { SettingsRowIcon(R.drawable.dsw_workspace_tree_outline) },
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         SettingsDisclosure(R.string.ext_mcp_other_add, stringResource(R.string.ext_mcp_other_add), icon = R.drawable.dsw_plus_outline) { close ->
-            SettingsRow(stringResource(R.string.ext_mcp_add_form), onClick = { close(); open(io.github.jackwener.dsh.nav.McpRoute()) })
+            SettingsRow(stringResource(R.string.ext_mcp_add_form), divider = false, onClick = { close(); open(io.github.jackwener.dsh.nav.McpRoute()) })
             SettingsRow(stringResource(R.string.ext_mcp_add_json), onClick = { close(); paste = true })
             SettingsRow(stringResource(R.string.ext_mcp_add_npm), onClick = { close(); open(io.github.jackwener.dsh.nav.McpRoute(npm = true)) })
         }

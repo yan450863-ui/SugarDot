@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="provider_unified_list">Your providers</string>
+    <string name="provider_empty_title">No providers yet</string>
     <string name="provider_unified_add">Add model service</string>
     <string name="provider_unified_welcome">Choose a provider and connect your model service.</string>
     <string name="provider_unified_account">Account sign-in</string>

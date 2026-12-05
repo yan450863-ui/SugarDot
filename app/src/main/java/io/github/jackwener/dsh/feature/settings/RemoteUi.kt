@@ -44,6 +44,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.provider.DEFAULT_DEEPSEEK_MODEL
@@ -192,7 +193,7 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
                 trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         }
         SettingsRow(stringResource(R.string.remote_add), null, divider = hosts.isNotEmpty(), onClick = { onHost(null) },
-            leading = { DIcon(R.drawable.dsw_plus_outline, size = 16.dp, tint = c.labelSecondary) })
+            dividerInset = 62.dp, leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) })
     }
     Text(stringResource(R.string.remote_scope_note), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
 }

@@ -302,7 +302,7 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
     SettingsCard {
         SettingsRow(stringResource(R.string.search_enabled), stringResource(R.string.search_enabled_help), divider = false,
             trailing = { DSwitch(saved.enabled, viewModel::setEnabled, enabled = !operation.busy) })
-        configuredStatus?.let { SettingsRow(stringResource(R.string.search_status_title), it, divider = false) }
+        configuredStatus?.let { SettingsRow(stringResource(R.string.search_status_title), it) }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.search_mode), style = DshType.s14, color = color.labelPrimary)
             Segmented(SearchMode.entries.map { modeLabel(it) }, draft.mode.ordinal, { index ->

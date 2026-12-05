@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="provider_unified_list">已添加的供应商</string>
+    <string name="provider_empty_title">还没有供应商</string>
     <string name="provider_unified_add">添加模型服务</string>
     <string name="provider_unified_welcome">选择供应商，连接你自己的模型服务。</string>
     <string name="provider_unified_account">账号登录</string>

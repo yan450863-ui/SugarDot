@@ -53,6 +53,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.designsystem.Tag
@@ -270,7 +271,7 @@ private fun PluginsTab(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     val direct = remember(query) { InstallSource.looksInstallable(query) }
     if (direct != null && direct.kind != SourceKind.Unknown) SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.ext_install_spec, direct.spec.take(80)), null, divider = false, onClick = { vm.install.start(query) },
-            leading = { DIcon(R.drawable.dsw_download_outline, size = 16.dp, tint = c.business) })
+            leading = { SettingsRowIcon(R.drawable.dsw_download_outline) })
     }
 
     val plugins = list?.plugins.orEmpty().filter { query.isBlank() || direct != null || MarketIndex.matches(query, listOf(it.name) + it.title?.all.orEmpty() + it.description?.all.orEmpty()) }

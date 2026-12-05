@@ -45,6 +45,7 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 
 private class DisclosureState {
     var current by mutableStateOf<Int?>(null)
@@ -129,7 +130,10 @@ internal fun SettingsDisclosureHeader(
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        icon?.let { DIcon(it, size = 18.dp, tint = colors.labelSecondary) }
+        icon?.let {
+            if (group) DIcon(it, size = 18.dp, tint = colors.labelSecondary)
+            else SettingsRowIcon(it)
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = if (group) DshType.xxs12m else DshType.s14m,
                 color = if (group) colors.labelSecondary else colors.labelPrimary)

@@ -77,7 +77,7 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
         DButton("管理授权", { managing = !managing }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
         if (managing) SettingsCard {
             DefaultApprovalRow(settings.defaultPreset, vm::setDefaultPreset)
-            SettingsRow("允许简应用调用默认模型", "开启后，同签名简应用提交的文档选区可直接交给当前默认模型，可能产生模型用量。可随时关闭。", divider = false,
+            SettingsRow("允许简应用调用默认模型", "开启后，同签名简应用提交的文档选区可直接交给当前默认模型，可能产生模型用量。可随时关闭。",
                 trailing = { DSwitch(modelSharing, { if (it) confirmSharing = true else vm.multiApp.setModelSharing(false) }, enabled = enabled) })
             SettingsRow("公开附件下载", "首次或授权过期时在简应用授予能力权限。免逐次确认需同时开启本对话完全访问，以及简应用 → 多应用联通 → 管理授权中的公开附件完全访问。",
                 onClick = if (enabled) ({ vm.authorizeDownloads() }) else null)
@@ -112,8 +112,9 @@ internal fun CapabilityChecks(vm: SettingsViewModel, open: (SettingsSection) -> 
             SettingsRow(stringResource(R.string.multi_app_title), "检查配套应用开关、安装、签名和能力授权", onClick = { open(SettingsSection.MultiApp) })
         }
         SettingsCard {
-            checks.forEach { check ->
+            checks.forEachIndexed { index, check ->
                 SettingsRow(check.title, (when (check.ok) { true -> "正常 · "; false -> "需要处理 · "; null -> "未检查 · " }) + Redactor.redact(check.detail),
+                    divider = index > 0,
                     onClick = check.fix?.let { intent -> { runCatching { context.startActivity(intent) }; } })
             }
         }

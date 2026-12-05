@@ -3,9 +3,13 @@
     <string name="chat_folders_internal">Default internal folder</string>
     <string name="chat_folders_external">Default external folder</string>
     <string name="chat_folders_external_path">Export to %1$s</string>
-    <string name="settings_group_chat">Chat</string>
-    <string name="settings_group_tools">Tools and feedback</string>
-    <string name="settings_group_appearance">Appearance</string>
-    <string name="settings_group_advanced">Advanced</string>
+    <string name="settings_group_chat">Models and chat</string>
+    <string name="settings_group_tools">Capabilities and tools</string>
+    <string name="settings_group_appearance">Appearance and entry</string>
+    <string name="settings_group_advanced">Diagnostics and maintenance</string>
+    <string name="settings_group_permissions">Permissions and linking</string>
+    <string name="settings_search_hint">Search settings</string>
+    <string name="settings_search_clear">Clear search</string>
+    <string name="settings_search_none">No matching settings</string>
     <string name="chat_folders_unavailable">Cannot create the folders. Check storage space and files with the same name.</string>
 </resources>
