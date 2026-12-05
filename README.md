@@ -8,9 +8,9 @@ SugarDot 是开源 Android AI 助手。登录 DeepSeek 官方账号，或接入�
 
 首次安装需要 APK 和对应架构的 v1 Linux 依赖包。已导入 v1 依赖的设备更新 APK 即可。
 
-| 对话首页（3.1.3 实拍） | 设置页（3.1.3 实拍） |
-| --- | --- |
-| <img src="docs/screenshots/chat-home.png" alt="SugarDot 3.1.3 对话首页" width="320"> | <img src="docs/screenshots/settings.png" alt="SugarDot 3.1.3 设置页" width="320"> |
+| 对话首页 | 设置首页 | DeepSeek 官方 |
+| --- | --- | --- |
+| <img src="docs/screenshots/chat-home-3.1.4.png" alt="SugarDot 3.1.4 对话首页" width="260"> | <img src="docs/screenshots/settings-3.1.4.png" alt="SugarDot 3.1.4 设置首页，首张卡片有官方登录按钮" width="260"> | <img src="docs/screenshots/official-3.1.4.png" alt="SugarDot 3.1.4 DeepSeek 官方账号页" width="260"> |
 
 ## 怎样使用
 
