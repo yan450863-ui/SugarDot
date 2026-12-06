@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +72,8 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.browser.BrowserController
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
+import io.github.jackwener.dsh.core.designsystem.CapsulePreview
+import io.github.jackwener.dsh.core.designsystem.copyText
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DMenu
@@ -78,7 +82,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.MenuItem
+import io.github.jackwener.dsh.core.designsystem.CapsuleMenuItem as MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -94,6 +98,7 @@ internal fun BrowserScreen(
     modifier: Modifier,
     request: ReplyWebLink? = null,
     containerColor: Color = Dsh.colors.bgBase,
+    floating: Boolean = false,
     onClose: (() -> Unit)? = null,
 ) {
     val linkViewer = request != null
@@ -113,6 +118,8 @@ internal fun BrowserScreen(
     var addressFocused by remember(sessionId) { mutableStateOf(false) }
     var addressEdited by rememberSaveable(sessionId) { mutableStateOf(false) }
     var options by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var titleOptions by remember(sessionId) { mutableStateOf(false) }
+    var expandedReading by rememberSaveable(ownerId) { mutableStateOf(false) }
     var confirmClear by rememberSaveable(sessionId) { mutableStateOf(false) }
     var busy by remember(sessionId) { mutableStateOf(false) }
     var actionError by remember(sessionId) { mutableStateOf<String?>(null) }
@@ -223,7 +230,8 @@ internal fun BrowserScreen(
         }
     }
 
-    Column(modifier.background(containerColor)) {
+    val body: @Composable ColumnScope.() -> Unit = {
+        if (!floating) {
         if (linkViewer) {
             val canNavigate = page.supported && page.manualControl && !busy
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 4.dp),
@@ -346,6 +354,7 @@ internal fun BrowserScreen(
             if (page.loading) Box(Modifier.fillMaxWidth((page.progress / 100f).coerceIn(0.03f, 1f)).height(2.dp).background(colors.brandPrimary))
         }
         HDivider()
+        }
         val error = actionError ?: page.error
         if (error != null && page.supported) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -413,14 +422,97 @@ internal fun BrowserScreen(
                 } else if (web == null || !hasPage) {
                     Column(Modifier.align(Alignment.Center).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.browser_empty_title), style = DshType.l20, color = colors.labelPrimary)
-                        Text(stringResource(if (mainTab) R.string.browser_empty_hint else R.string.sugar_browser_tab_empty),
-                            style = DshType.s14, color = colors.labelTertiary)
+                        Text(stringResource(R.string.browser_empty_title), style = DshType.s14, color = colors.labelSecondary)
                     }
                 }
             }
         }
     }
+
+    if (floating) {
+        val canNavigate = page.supported && page.manualControl && !busy
+        val title = page.title.ifBlank {
+            android.net.Uri.parse(page.url.ifBlank { request?.url.orEmpty() }).host.orEmpty()
+                .ifBlank { stringResource(R.string.browser_title) }
+        }
+        CapsulePreview(title, onClose ?: {}, icon = R.drawable.dsw_globe_outline,
+            onTitle = { titleOptions = true }, expandedReading = expandedReading,
+            progress = if (page.loading) page.progress / 100f else null,
+            titleMenu = {
+                DMenu(titleOptions, { titleOptions = false }, Modifier.widthIn(max = 320.dp)) {
+                    val state = when {
+                        page.loading -> R.string.browser_frame_loading
+                        frameTimedOut && page.error == null -> R.string.browser_frame_pending
+                        page.manualControl -> R.string.browser_manual_active
+                        else -> R.string.browser_agent_active
+                    }
+                    Text(stringResource(state), Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        .semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.xs13, color = colors.labelSecondary)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(address, {
+                            address = it
+                            addressEdited = true
+                        }, Modifier.weight(1f).onFocusChanged { addressFocused = it.isFocused },
+                            readOnly = !page.manualControl || busy, singleLine = true, textStyle = DshType.s14,
+                            label = { Text(stringResource(R.string.browser_address)) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = { titleOptions = false; openAddress() }))
+                        IconBtn(R.drawable.dsw_right_up_outline, { titleOptions = false; openAddress() }, size = 48.dp,
+                            contentDescription = stringResource(R.string.browser_go), enabled = canNavigate && address.isNotBlank())
+                    }
+                    val currentUrl = page.url.takeUnless { it == "about:blank" }.orEmpty().ifBlank { request?.url.orEmpty() }
+                    MenuItem(stringResource(R.string.capsule_copy_address), {
+                        copyText(context, currentUrl)
+                        titleOptions = false
+                    }, R.drawable.dsw_copy_outline, enabled = currentUrl.isNotBlank())
+                    if (!linkViewer && mainTab) MenuItem(
+                        stringResource(if (page.manualControl) R.string.browser_resume_agent else R.string.browser_take_over), {
+                            titleOptions = false
+                            leaveCurrentTab()
+                            runAction { controller.setManualControl(sessionId, !page.manualControl) }
+                        }, R.drawable.dsw_user_outline, enabled = page.supported && !busy)
+                    MenuItem(stringResource(R.string.browser_forward), {
+                        titleOptions = false
+                        runAction { controller.forward(sessionId) }
+                    }, R.drawable.dsw_chevron_right_outline, enabled = canNavigate && page.canGoForward)
+                    MenuItem(stringResource(if (expandedReading) R.string.capsule_collapse else R.string.capsule_expand), {
+                        titleOptions = false
+                        expandedReading = !expandedReading
+                    }, R.drawable.dsw_fullscreen_outline)
+                    if (!linkViewer) {
+                        layout.ids.forEachIndexed { index, tabId ->
+                            MenuItem(if (index == 0) stringResource(R.string.sugar_browser_main_tab)
+                                else stringResource(R.string.sugar_browser_numbered_tab, index + 1), {
+                                titleOptions = false
+                                if (tabId != sessionId) { leaveCurrentTab(); controller.selectTab(ownerId, tabId) }
+                            }, R.drawable.dsw_globe_outline, selected = tabId == sessionId, enabled = !busy)
+                        }
+                        MenuItem(stringResource(R.string.sugar_browser_new_tab), {
+                            titleOptions = false
+                            leaveCurrentTab()
+                            controller.addTab(ownerId)
+                        }, R.drawable.dsw_plus_outline, enabled = page.supported && layout.canAdd && !busy)
+                        if (!mainTab) MenuItem(stringResource(R.string.sugar_browser_close_tab), {
+                            titleOptions = false
+                            leaveCurrentTab()
+                            controller.closeTab(ownerId, sessionId)
+                        }, R.drawable.dsw_close_outline, enabled = !busy)
+                        MenuItem(stringResource(R.string.browser_options), {
+                            titleOptions = false
+                            options = true
+                        }, R.drawable.dsw_settings_outline)
+                    }
+                }
+            }, actions = {
+                IconBtn(R.drawable.dsw_chevron_left_outline, { runAction { controller.back(sessionId) } },
+                    size = 48.dp, iconSize = 21.dp, contentDescription = stringResource(R.string.browser_back),
+                    enabled = canNavigate && page.canGoBack)
+                IconBtn(R.drawable.dsw_refresh_outline, { runAction { controller.reload(sessionId) } },
+                    size = 48.dp, iconSize = 21.dp, contentDescription = stringResource(R.string.browser_reload),
+                    enabled = canNavigate && hasPage)
+            }, content = body)
+    } else Column(modifier.background(containerColor), content = body)
 
     popup?.let { active ->
         BrowserPopupDialog(active) { controller.closePopup(sessionId, active) }
@@ -433,8 +525,10 @@ internal fun BrowserScreen(
             Text(stringResource(R.string.browser_shared_data), Modifier.weight(1f), style = DshType.s14, color = colors.labelPrimary)
             DSwitch(shared, { value -> runAction { controller.setSharedData(value) } }, enabled = page.supported && !busy)
         }
-        Text(stringResource(if (shared) R.string.browser_shared_on else R.string.browser_shared_off), style = DshType.xs13)
-        Text(stringResource(R.string.browser_switch_data_body), style = DshType.xxs12, color = colors.labelTertiary)
+        if (!floating) {
+            Text(stringResource(if (shared) R.string.browser_shared_on else R.string.browser_shared_off), style = DshType.xs13)
+            Text(stringResource(R.string.browser_switch_data_body), style = DshType.xxs12, color = colors.labelTertiary)
+        }
         DButton(stringResource(R.string.browser_clear_data), { options = false; confirmClear = true }, variant = BtnVariant.Danger,
             enabled = page.supported && !busy)
         if (busy) Text(stringResource(R.string.browser_working), style = DshType.xs13)

@@ -26,6 +26,7 @@ import io.github.jackwener.dsh.core.engine.EngineStartException
 import io.github.jackwener.dsh.core.engine.JsonRpcException
 import io.github.jackwener.dsh.core.engine.NoCredentialsException
 import io.github.jackwener.dsh.core.engine.RpcJson
+import io.github.jackwener.dsh.core.engine.RouteUnavailableException
 import io.github.jackwener.dsh.core.engine.SdkEngine
 import io.github.jackwener.dsh.core.remote.RemoteEngine
 import io.github.jackwener.dsh.core.remote.RemoteEngines
@@ -566,9 +567,12 @@ class SessionStore @Inject constructor(
         } catch (e: NoCredentialsException) {
             if (wasStopped()) return false
             fail(sessionId, "no_credentials", e.message ?: "", null, retryText)
+        } catch (e: RouteUnavailableException) {
+            if (wasStopped()) return false
+            fail(sessionId, modelRouteErrorKind(e), e.message.orEmpty(), null, retryText)
         } catch (e: SessionModelRefused) {
             if (wasStopped()) return false
-            fail(sessionId, "engine", context.getString(R.string.err_session_model, e.label, e.message ?: ""), null, retryText)
+            fail(sessionId, MODEL_ROUTE_ERROR, context.getString(R.string.err_session_model, e.label, e.message ?: ""), null, retryText)
         } catch (e: EngineBackgroundStartException) {
             if (wasStopped()) return false
             // Android 12+ refused the engine's foreground service from the background (e.g. battery

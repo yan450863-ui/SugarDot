@@ -99,7 +99,7 @@ import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.provider.ModelSearch
-import io.github.jackwener.dsh.feature.account.AccountAvatar
+import io.github.jackwener.dsh.feature.account.DeepSeekOfficialMark
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.nav.AppNotesRoute
 import io.github.jackwener.dsh.nav.AutomationRoute
@@ -304,7 +304,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
     val officialSummary = stringResource(R.string.deepseek_official_settings_summary)
     val openOfficial = { open(ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) }
     val official = SettingsIndexEntry(officialTitle, summary = officialSummary, keywords = "DeepSeek API OAuth") {
-        SettingsIndexRow(officialTitle, R.drawable.dsw_user_outline, summary = officialSummary, onClick = openOfficial)
+        SettingsIndexRow(officialTitle, R.drawable.deepseek_official_mark, summary = officialSummary, onClick = openOfficial)
     }
     val modelServices = stringResource(SettingsSection.Model.label)
     val modelEntries = listOfNotNull(
@@ -349,7 +349,7 @@ private fun OfficialAccountCard(vm: SettingsViewModel, onOpen: () -> Unit) {
     SettingsCard {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AccountAvatar(vm.account, size = 42.dp, signedIn = state.signedIn)
+            DeepSeekOfficialMark(36.dp)
             Text(stringResource(R.string.deepseek_official_title), Modifier.weight(1f),
                 style = DshType.base16m, color = Dsh.colors.labelPrimary)
             DButton(stringResource(action), onOpen, size = BtnSize.Sm,
@@ -411,7 +411,7 @@ private fun SettingsIndexRow(title: String, icon: Int, badge: Int = 0, summary: 
     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SettingsIndexIcon(icon)
+        if (icon == R.drawable.deepseek_official_mark) DeepSeekOfficialMark(36.dp) else SettingsIndexIcon(icon)
         if (summary.isNullOrBlank()) Text(title, Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary)
         else {
             Text(title, Modifier.weight(.57f), style = DshType.base16m, color = c.labelPrimary)
@@ -509,6 +509,7 @@ private fun GeneralSection(vm: SettingsViewModel) {
             })
         SettingsRow(stringResource(R.string.allow_external_apps), stringResource(R.string.allow_external_apps_desc),
             trailing = { DSwitch(s.allowExternalApps, { vm.setAllowExternalApps(it) }) })
+        ReadAloudVoiceSetting()
     }
 }
 

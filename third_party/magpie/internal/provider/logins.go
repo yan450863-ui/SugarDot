@@ -220,6 +220,10 @@ var (
 
 // parseLogins is logins.json's accounts.
 func parseLogins(b []byte) ([]savedLogin, error) {
+	var err error
+	if b, err = openMobileAccountData(b); err != nil {
+		return nil, err
+	}
 	var out []savedLogin
 	if err := json.Unmarshal(b, &out); err != nil {
 		return nil, err
@@ -347,7 +351,7 @@ func writeLoginsTold(ls []savedLogin, tell bool) error {
 	if !tell {
 		write = writePrivateQuiet
 	}
-	if err := write(loginsPath(), b); err != nil {
+	if err := write(loginsPath(), sealMobileAccountData(b)); err != nil {
 		return err
 	}
 	lastLoginsMu.Lock()

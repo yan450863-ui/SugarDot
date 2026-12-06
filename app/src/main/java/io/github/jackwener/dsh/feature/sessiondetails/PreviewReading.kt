@@ -4,8 +4,6 @@ import android.graphics.ImageDecoder
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
@@ -20,19 +18,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -46,7 +40,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.Lightbox
+import io.github.jackwener.dsh.core.designsystem.imageZoom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -98,9 +92,10 @@ internal fun PreviewRaster(file: File, isChangedAt: Long) {
     val image = rendered?.getOrNull()
     when {
         image != null -> {
-            var expanded by remember(file) { mutableStateOf(false) }
-            WidthFittedPreviewImage(image) { expanded = true }
-            if (expanded) Lightbox(file) { expanded = false }
+            Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+                Image(image, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize()
+                    .imageZoom(file to isChangedAt, image.width.toFloat() / image.height), contentScale = ContentScale.Fit)
+            }
         }
         rendered == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
         else -> Text(stringResource(R.string.file_preview_image_unavailable), Modifier.padding(12.dp), style = DshType.xs13)
@@ -118,16 +113,9 @@ internal fun WidthFittedPreviewImage(image: ImageBitmap, contentDescription: Str
 @Composable
 internal fun PreviewBitmapLightbox(image: ImageBitmap, onDismiss: () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        var scale by remember { mutableFloatStateOf(1f) }
-        var offset by remember { mutableStateOf(Offset.Zero) }
-        val state = rememberTransformableState { zoom, pan, _ ->
-            scale = (scale * zoom).coerceIn(1f, 6f)
-            offset = if (scale == 1f) Offset.Zero else offset + pan
-        }
         Box(Modifier.fillMaxSize().background(Color(0xE0000000)).clipToBounds(), contentAlignment = Alignment.Center) {
-            Image(image, null, Modifier.fillMaxSize().transformable(state).graphicsLayer {
-                scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
-            }, contentScale = ContentScale.Fit)
+            Image(image, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize()
+                .imageZoom(image, image.width.toFloat() / image.height), contentScale = ContentScale.Fit)
             IconBtn(R.drawable.dsw_close_outline, onDismiss, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
                 size = 48.dp, iconSize = 20.dp, tint = Color.White, contentDescription = stringResource(R.string.close))
         }

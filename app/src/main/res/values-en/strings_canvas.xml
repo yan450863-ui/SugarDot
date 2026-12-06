@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="canvas_visualize_reply">Diagram</string>
     <string name="canvas_visualize_request">Visually explain this reply</string>
     <string name="canvas_expand">Expand canvas</string>
     <string name="canvas_collapse">Collapse canvas</string>

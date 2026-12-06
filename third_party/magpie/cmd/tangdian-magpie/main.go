@@ -68,8 +68,9 @@ type vendor struct {
 	Routing       string                               `json:"routing"`
 	// Plugin is set for a provider a plugin signs in to: its models come
 	// from the plugin, so the phone doesn't offer its HTTP fields.
-	Plugin bool `json:"plugin,omitempty"`
-	Keys          []provider.KeyInfo                   `json:"keys"`
+	Plugin  bool               `json:"plugin,omitempty"`
+	Account bool               `json:"account,omitempty"`
+	Keys    []provider.KeyInfo `json:"keys"`
 }
 
 func main() {
@@ -179,6 +180,11 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	manage("POST /android/provider/remove", removeVendor)
 	manage("POST /android/group", changeGroup)
 	manage("GET /android/usage", modelUsage)
+	manage("GET /android/accounts", mobileAccounts)
+	manage("POST /android/accounts", changeMobileAccount)
+	manage("POST /android/accounts/signin", startMobileAccountSignIn)
+	manage("GET /android/accounts/signin", mobileAccountSignInStatus)
+	manage("POST /android/accounts/signin/cancel", cancelMobileAccountSignIn)
 	manage("GET /android/plugins", mobilePluginStateHandler)
 	mux.Handle("GET /android/plugins/market", authenticated(cfg.Management, http.HandlerFunc(mobilePluginMarket)))
 	mux.Handle("GET /android/plugins/readme", authenticated(cfg.Management, http.HandlerFunc(mobilePluginReadme)))

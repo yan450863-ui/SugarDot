@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chatgpt_codex_device">Codex · Device code</string>
+    <string name="chatgpt_codex_browser">Codex · Browser</string>
+    <string name="chatgpt_working">Working…</string>
+    <string name="chatgpt_expired">Sign in again</string>
+    <string name="chatgpt_copy_code">Copy sign-in code</string>
+    <string name="chatgpt_use">Use this account</string>
+    <string name="chatgpt_remove">Remove account</string>
+    <string name="chatgpt_test_chat">Test chat</string>
+    <string name="chatgpt_test_image">Test image</string>
+    <string name="chatgpt_chat_ok">Chat and tool calls work</string>
+    <string name="chatgpt_image_ok">Image generated</string>
+    <string name="chatgpt_test_failed">Test failed. Check account access and network.</string>
+</resources>

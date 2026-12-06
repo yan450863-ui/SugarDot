@@ -1,0 +1,7 @@
+<resources>
+    <string name="reply_status_done_short">完成</string>
+    <string name="reply_process_kind_count">%1$s%2$d</string>
+    <string name="sugar_activity_command">命令</string>
+    <string name="reply_branch_short">分支</string>
+    <string name="reply_more">更多</string>
+</resources>

@@ -63,13 +63,85 @@ test('canvas update estimates layout from the merged drawing and flags short lab
     ],
   })
   assert.deepEqual(created.bounds, { x: 4, y: 12, width: 136, height: 33 })
-  assert.deepEqual(created.warnings, [{ id: 'title', code: 'short_text_box', height: 20, suggestedHeight: 56 }])
+  assert.deepEqual(created.warnings, [{ id: 'title', code: 'short_text_box', height: 20, suggestedHeight: 56, estimatedLines: 1 }])
   const edited = await call('canvas_update', { region: created.region, revision: created.revision,
     elements: [{ id: 'title', height: 56 }] })
   assert.equal(edited.revision, 2)
   assert.equal(edited.elements, 2)
   assert.deepEqual(edited.bounds, { x: 4, y: 12, width: 136, height: 56 })
-  assert.deepEqual(edited.warnings, [])
+  assert.deepEqual(edited.warnings, [{ id: 'path', code: 'connector_crosses_element', otherId: 'title' }])
+})
+
+test('phone feedback: bound and free connectors warn when crossing a third box', async () => {
+  const { call } = engine()
+  const created = await call('canvas_update', {
+    fallback: '竖线经过两个端点和中间节点。',
+    elements: [
+      { ...shape('top', 320, 'rounded'), y: 16, height: 52 },
+      { ...shape('bottom', 320, 'rounded'), y: 200, height: 52 },
+      { ...shape('middle', 300, 'rounded'), y: 100, width: 160, height: 52 },
+      { id: 'bound', type: 'arrow', from: 'top', to: 'bottom' },
+      { id: 'free', type: 'line', points: [{ x: 380, y: 90 }, { x: 380, y: 165 }] },
+    ],
+  })
+  assert.deepEqual(created.warnings, [
+    { id: 'bound', code: 'connector_crosses_element', otherId: 'middle' },
+    { id: 'free', code: 'connector_crosses_element', otherId: 'middle' },
+  ])
+  const routed = await call('canvas_update', { region: created.region, revision: created.revision,
+    elements: [
+      { id: 'bound', points: [{ x: 470, y: 80 }, { x: 470, y: 175 }] },
+      { id: 'free', points: [{ x: 460, y: 90 }, { x: 460, y: 165 }] },
+    ],
+  })
+  assert.deepEqual(routed.warnings, [])
+})
+
+test('replacing an element checks the final layout for overlaps and permits touching edges', async () => {
+  const { call } = engine()
+  const created = await call('canvas_update', {
+    fallback: '相邻的两个节点。',
+    elements: [shape('left', 20), shape('right', 140)],
+  })
+  assert.deepEqual(created.warnings, [])
+  const replaced = await call('canvas_update', { region: created.region, revision: created.revision,
+    remove: ['right'], elements: [{ ...shape('replacement', 120), text: '替换' }] })
+  assert.deepEqual(replaced.warnings, [{ id: 'replacement', code: 'overlapping_elements', otherId: 'left' }])
+  const moved = await call('canvas_update', { region: replaced.region, revision: replaced.revision,
+    elements: [{ id: 'replacement', x: 140 }] })
+  assert.deepEqual(moved.warnings, [])
+})
+
+test('narrow text estimates wrapping and reports the height it needs', async () => {
+  const { call } = engine()
+  const created = await call('canvas_update', { fallback: '窄框文字。',
+    elements: [{ id: 'label', type: 'text', x: 16, y: 12, width: 80, height: 40, text: '汉字汉字汉字汉字' }] })
+  assert.deepEqual(created.warnings, [
+    { id: 'label', code: 'text_wrap', width: 80, estimatedLines: 2, suggestedWidth: 150 },
+    { id: 'label', code: 'short_text_box', height: 40, suggestedHeight: 65, estimatedLines: 2 },
+  ])
+  const taller = await call('canvas_update', { region: created.region, revision: created.revision,
+    elements: [{ id: 'label', height: 65 }] })
+  assert.deepEqual(taller.warnings.map(warning => warning.code), ['text_wrap'])
+  const wider = await call('canvas_update', { region: taller.region, revision: taller.revision,
+    elements: [{ id: 'label', width: 150 }] })
+  assert.deepEqual(wider.warnings, [])
+})
+
+test('phone feedback: a 27-character Chinese label exceeds a 120 by 40 box', async () => {
+  const { call } = engine()
+  const drawing = await call('canvas_update', { fallback: '窄框测试。',
+    elements: [{ id: 'label', type: 'text', x: 16, y: 12, width: 120, height: 40, text: '字'.repeat(27) }] })
+  const warning = drawing.warnings.find(warning => warning.code === 'short_text_box')
+  assert.ok(warning?.estimatedLines >= 4)
+  assert.ok(warning.suggestedHeight > 40)
+})
+
+test('explicit line breaks count towards the renderer line limit', async () => {
+  const { call } = engine()
+  const created = await call('canvas_update', { fallback: '五行说明。',
+    elements: [{ id: 'note', type: 'text', x: 16, y: 12, width: 200, height: 200, text: '一\r\n二\n三\n四\n五' }] })
+  assert.deepEqual(created.warnings, [{ id: 'note', code: 'text_line_limit', estimatedLines: 5, maxLines: 4 }])
 })
 
 test('invalid geometry, dangling links and stale edits leave the event log unchanged', async () => {

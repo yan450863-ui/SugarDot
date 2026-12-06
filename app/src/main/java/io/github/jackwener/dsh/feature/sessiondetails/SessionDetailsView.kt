@@ -10,8 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -81,7 +78,6 @@ import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.KeyValue
-import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Segmented
@@ -481,11 +477,10 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
 
 @Composable
 private fun FileSearchField(open: Boolean, query: String, onChange: (String) -> Unit, modifier: Modifier) {
-    val reducedMotion = LocalReducedMotion.current
     Box(modifier, contentAlignment = Alignment.CenterEnd) {
         AnimatedVisibility(open,
-            enter = if (reducedMotion) EnterTransition.None else expandHorizontally(expandFrom = Alignment.End),
-            exit = if (reducedMotion) ExitTransition.None else shrinkHorizontally(shrinkTowards = Alignment.End)) {
+            enter = expandHorizontally(expandFrom = Alignment.End),
+            exit = shrinkHorizontally(shrinkTowards = Alignment.End)) {
             val focus = remember { FocusRequester() }
             val keyboard = LocalSoftwareKeyboardController.current
             DInput(query, onChange, Modifier.focusRequester(focus), placeholder = stringResource(R.string.sd_search), minHeight = 36.dp)

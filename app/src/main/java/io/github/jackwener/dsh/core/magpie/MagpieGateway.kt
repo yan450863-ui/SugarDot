@@ -123,6 +123,15 @@ class MagpieGateway @Inject constructor(
         request("/android/search", timeout = 1_500, model = true).getBoolean("ready")
 
     internal suspend fun plugins(): JSONObject = request("/plugins")
+    internal suspend fun accounts(): JSONObject = request("/accounts", timeout = 30_000)
+    internal suspend fun startAccountSignIn(agent: String, site: String, user: String = ""): JSONObject =
+        request("/accounts/signin", JSONObject().put("agent", agent).put("site", site).put("user", user), 40_000)
+    internal suspend fun accountSignInStatus(id: String): JSONObject =
+        request("/accounts/signin?id=${android.net.Uri.encode(id)}", timeout = 30_000)
+    internal suspend fun cancelAccountSignIn(id: String): JSONObject =
+        request("/accounts/signin/cancel", JSONObject().put("id", id))
+    internal suspend fun changeAccount(agent: String, user: String, action: String): JSONObject =
+        request("/accounts", JSONObject().put("agent", agent).put("user", user).put("action", action), 40_000)
     internal suspend fun pluginMarket(): JSONObject = request("/plugins/market", timeout = 15_000)
     internal suspend fun pluginReadme(name: String, language: String): JSONObject = request(
         "/plugins/readme?name=${android.net.Uri.encode(name)}&lang=${android.net.Uri.encode(language)}", timeout = 15_000,
@@ -195,9 +204,10 @@ class MagpieGateway @Inject constructor(
         catalogLoaded = true
     }
 
-    suspend fun previewImage(prompt: String): android.graphics.Bitmap = withContext(Dispatchers.IO) {
+    suspend fun previewImage(prompt: String, model: String? = null): android.graphics.Bitmap = withContext(Dispatchers.IO) {
         val input = JSONObject().put("prompt", prompt.trim()).put("n", 1)
             .put("response_format", "b64_" + "json")
+        model?.let { input.put("model", it) }
         val result = request("/v1/images/generations", input, 180_000, model = true)
         val encoded = result.getJSONArray("data").getJSONObject(0).getString("b64_" + "json")
         val bytes = Base64.decode(encoded, Base64.DEFAULT)

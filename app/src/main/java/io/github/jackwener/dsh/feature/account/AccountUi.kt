@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -71,6 +72,16 @@ import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.platform.Browser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun DeepSeekOfficialMark(size: Dp) {
+    Image(
+        painter = painterResource(R.drawable.deepseek_official_mark),
+        contentDescription = null,
+        modifier = Modifier.size(size),
+        contentScale = ContentScale.Fit,
+    )
+}
 
 /** The account service for composables (null outside MainActivity, e.g. the quick panel). */
 val LocalAccount = staticCompositionLocalOf<AccountRepository?> { null }
@@ -139,6 +150,7 @@ fun SignInDialog(account: AccountRepository, onUseApiKey: () -> Unit) {
             else -> DButton(stringResource(if (expired || error) R.string.acct_retry else R.string.acct_sign_in), { account.startSignIn() })
         }
     }) {
+        DeepSeekOfficialMark(36.dp)
         if (waiting) {
             val url = account.authorizeUrl()
             val linkText = stringResource(if (copied) R.string.acct_copied_link else R.string.acct_copy_link)
@@ -216,6 +228,7 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
         Card {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                DeepSeekOfficialMark(28.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(stringResource(R.string.acct_settings_signed_out_title), style = DshType.s14m, color = c.labelPrimary)
                     Text(stringResource(if (s.loginFailed) R.string.acct_failed else R.string.acct_settings_signed_out_desc), style = DshType.xs13, color = c.labelTertiary)
@@ -353,7 +366,8 @@ fun DrawerAccountRow(account: AccountRepository, onSettings: () -> Unit) {
                 DIcon(R.drawable.dsw_settings_outline, size = 16.dp, tint = c.labelSecondary)
                 Text(stringResource(R.string.settings), style = DshType.s14, color = c.labelPrimary)
             }
-            DButton(stringResource(R.string.acct_sign_in), { account.startSignIn() }, variant = BtnVariant.Outline, size = BtnSize.Sm, icon = R.drawable.dsw_user_outline)
+            DButton(stringResource(R.string.acct_sign_in), { account.startSignIn() }, variant = BtnVariant.Outline,
+                size = BtnSize.Sm, icon = R.drawable.deepseek_official_mark, iconTint = Color.Unspecified)
         }
         return
     }

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="canvas_visualize_reply">图解</string>
     <string name="canvas_visualize_request">图解这条回复</string>
     <string name="canvas_expand">展开画布</string>
     <string name="canvas_collapse">收起画布</string>

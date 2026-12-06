@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -46,7 +45,6 @@ import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.hairline
@@ -77,7 +75,7 @@ fun AgentPreview(vm: HomeViewModel, displayId: Int) {
     var open by remember(displayId) { mutableStateOf(false) }
     val frame = rememberAgentFrame(vm, displayId, FULL_WIDTH)
     var busy by remember(displayId) { mutableStateOf(false) }
-    val animation = if (LocalReducedMotion.current) Modifier else Modifier.animateContentSize()
+    val animation = Modifier.animateContentSize()
     val viewerHeight = (LocalConfiguration.current.screenHeightDp * .46f).coerceIn(120f, 460f).dp
     BackHandler(open) { open = false }
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(Radius.md)

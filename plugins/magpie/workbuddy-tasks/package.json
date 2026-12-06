@@ -1,0 +1,19 @@
+{
+  "name": "@sugardot/tools-workbuddy-tasks",
+  "version": "0.1.0",
+  "description": "Magpie tools for the official WorkBuddy cloud tasks API",
+  "type": "module",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "index.mjs",
+  "exports": "./index.mjs",
+  "files": [
+    "index.mjs",
+    "client.mjs",
+    "README.md"
+  ],
+  "magpie": {
+    "name": "WorkBuddy 云端任务",
+    "summary": "通过官方授权创建和查询 WorkBuddy 云端任务"
+  }
+}

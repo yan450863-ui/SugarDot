@@ -46,13 +46,13 @@ internal fun ReplyMarkdown(
     if (parts.isEmpty()) return
     val onlyMarkdown = parts.singleOrNull() as? ReplyPart.Markdown
     if (onlyMarkdown != null) {
-        DshMarkdown(onlyMarkdown.text)
+        DshMarkdown(onlyMarkdown.text, chat = true)
         return
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEach { part ->
             when (part) {
-                is ReplyPart.Markdown -> if (part.text.isNotBlank()) DshMarkdown(part.text)
+                is ReplyPart.Markdown -> if (part.text.isNotBlank()) DshMarkdown(part.text, chat = true)
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
                 is ReplyPart.Drawing -> SvgPreview(part.svg, drawingFallback = part.fallback)

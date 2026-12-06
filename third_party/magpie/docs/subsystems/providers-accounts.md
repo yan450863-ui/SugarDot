@@ -1,5 +1,7 @@
 # Providers and accounts
 
+The SugarDot Android entry point exposes its own `chatgpt-api` and `codex` accounts through authenticated private-socket handlers in [`accounts.go`](../../cmd/tangdian-magpie/accounts.go). Sign-in reuses `StartSignInWith`, with device-code and browser flows, and account JSON excludes credentials. With the Android private store enabled, [`private_store.go`](../../internal/provider/private_store.go) encrypts remembered logins and the active Codex credential with the supplied AES-GCM key. Account read paths decrypt before parsing. Existing plaintext account records can be read and are encrypted on their next write. Desktop storage retains its existing format.
+
 The gateway can send a request to three kinds of upstream:
 
 - A **provider** in `providers.json`: an endpoint with one or more API keys. Google Vertex AI's is signed with the user's Google credentials, or with one API key (express mode).

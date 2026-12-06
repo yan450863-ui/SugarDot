@@ -7,24 +7,14 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -36,17 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
@@ -54,12 +36,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.tools.hasAllFilesAccess
 import io.github.jackwener.dsh.core.designsystem.DMenu
+import io.github.jackwener.dsh.core.designsystem.CapsulePreview
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.MenuItem
-import io.github.jackwener.dsh.core.designsystem.PreviewDialog
+import io.github.jackwener.dsh.core.designsystem.CapsuleMenuItem as MenuItem
 import io.github.jackwener.dsh.core.designsystem.copyText
 import io.github.jackwener.dsh.core.platform.WorkspaceProvider
 import io.github.jackwener.dsh.core.workspace.AgentExportDestination
@@ -109,7 +90,6 @@ internal fun WorkspaceFilePreview(
     var choosingAgent by rememberSaveable(sessionId, rootPath, relativePath) { mutableStateOf(false) }
     var selectedRender by rememberSaveable(sessionId, rootPath, relativePath) { mutableStateOf<Boolean?>(null) }
     var selectedWrap by rememberSaveable(sessionId, rootPath, relativePath) { mutableStateOf<Boolean?>(null) }
-    var actionsExpanded by remember { mutableStateOf(false) }
     var browsers by remember(sessionId, rootPath, relativePath) { mutableStateOf<List<PreviewBrowser>>(emptyList()) }
     var agentError by remember(sessionId, rootPath, relativePath) { mutableStateOf<String?>(null) }
     var agentDestination by remember(sessionId, rootPath, relativePath) { mutableStateOf<String?>(null) }
@@ -191,14 +171,11 @@ internal fun WorkspaceFilePreview(
     val render = format != null && (selectedRender ?: format.defaultRender)
     val wrap = selectedWrap ?: remember(text) { text == null || !prefersFixedPreviewLayout(text.text) }
     val colors = Dsh.colors
-    PreviewDialog(dismiss) {
-            PreviewToolbar(preview?.entry?.name ?: relativePath.substringAfterLast('/'), text != null, format != null,
-                render, wrap, { selectedRender = it }, { selectedWrap = it }, actions = {
-                    if (preview != null) Box {
-                        IconBtn(R.drawable.dsw_ellipsis_outline, { actionsExpanded = true }, size = 44.dp, iconSize = 16.dp,
-                            contentDescription = stringResource(R.string.more_actions), enabled = !busy)
-                        DMenu(actionsExpanded, { actionsExpanded = false }) {
-                            fun menuAction(action: () -> Unit) = { actionsExpanded = false; action() }
+    FilePreviewWindow(preview?.entry?.name ?: relativePath.substringAfterLast('/'), text != null, format != null,
+        render, wrap, { selectedRender = it }, { selectedWrap = it }, dismiss, enabled = !busy,
+        menuActions = { closeMenu ->
+                    if (preview != null) {
+                            fun menuAction(action: () -> Unit) = { closeMenu(); action() }
                             if (text?.truncated == false) MenuItem(stringResource(R.string.file_preview_copy_source), menuAction { copyText(context, text.text) },
                                 R.drawable.dsw_copy_outline)
                             MenuItem(stringResource(R.string.agent_export_copy), menuAction {
@@ -223,10 +200,8 @@ internal fun WorkspaceFilePreview(
                             })
                             onRename?.let { rename -> MenuItem(stringResource(R.string.sd_rename), menuAction { rename(preview.entry) }) }
                             onDelete?.let { delete -> MenuItem(stringResource(R.string.sd_delete), menuAction { delete(preview.entry) }, danger = true) }
-                        }
                     }
-            })
-            HDivider()
+        }) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             if (preview != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth()) {
                 when {
@@ -271,6 +246,14 @@ internal fun FilePreviewBody(text: WorkspaceText?, format: PreviewFormat?, rende
         }
         return
     }
+    if (render && format == PreviewFormat.Svg && text != null) {
+        SvgPreview(text.text, modifier.fillMaxSize(), zoomable = true)
+        return
+    }
+    if (text == null) {
+        Column(modifier, content = { fallback() })
+        return
+    }
     Column(modifier.verticalScroll(if (render) renderedScroll else if (wrap) wrappedScroll else sourceScroll)) {
         if (text?.truncated == true) Text(stringResource(R.string.sd_preview_truncated), Modifier.padding(12.dp), style = DshType.xxs12)
         when {
@@ -283,67 +266,39 @@ internal fun FilePreviewBody(text: WorkspaceText?, format: PreviewFormat?, rende
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
-internal fun PreviewToolbar(name: String, hasText: Boolean, hasRender: Boolean, render: Boolean, wrap: Boolean,
-                            onRender: (Boolean) -> Unit, onWrap: (Boolean) -> Unit, actions: (@Composable () -> Unit)? = null) {
-    val colors = Dsh.colors
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 10.dp, end = if (actions == null) 10.dp else 3.dp)) {
-        val wrapModes = listOf(stringResource(R.string.file_preview_layout), stringResource(R.string.file_preview_wrap))
-        val displayModes = if (hasRender) listOf(stringResource(R.string.file_preview_source), stringResource(R.string.file_preview_render)) else emptyList()
-        val textMeasure = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val labelStyle = DshType.xxxs11.copy(fontWeight = FontWeight.Bold)
-        val switchWidth = (displayModes + wrapModes).fold(0.dp) { acc, label ->
-            val width = with(density) { textMeasure.measure(label, labelStyle, maxLines = 1).size.width.toDp() }
-            acc + (width + 10.dp).coerceAtLeast(36.dp)
-        } + if (hasRender) 5.dp else 0.dp
-        val toolbarReserve = 28.dp + 5.dp + if (actions == null) 0.dp else 49.dp
-        val controlsFit = switchWidth + toolbarReserve <= maxWidth
-        val controls: @Composable () -> Unit = {
-            if (hasRender) PreviewSwitch(R.string.file_preview_source, R.string.file_preview_render, render, onSelected = onRender)
-            PreviewSwitch(R.string.file_preview_layout, R.string.file_preview_wrap, wrap, enabled = !render, onSelected = onWrap)
-        }
-        Column {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(name, Modifier.weight(1f), style = DshType.xxs12m, color = colors.labelPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (hasText && controlsFit) controls()
-                actions?.invoke()
-            }
-            if (hasText && !controlsFit) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                controls()
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewSwitch(first: Int, second: Int, secondSelected: Boolean, enabled: Boolean = true, onSelected: (Boolean) -> Unit) {
-    val colors = Dsh.colors
-    Box {
-        Box(Modifier.matchParentSize().padding(vertical = 8.dp).clip(CircleShape).background(colors.bgLayer3))
-        Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-            for ((choice, res) in listOf(false to first, true to second)) {
-                val selected = choice == secondSelected
-                val label = stringResource(res)
-                val plain = DshType.xxxs11
-                val bold = plain.copy(fontWeight = FontWeight.Bold)
-                Box(Modifier.widthIn(min = 36.dp).height(44.dp).clip(CircleShape)
-                    .selectable(selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelected(choice) })
-                    .padding(horizontal = 5.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
-                    // Reserve the bold label width so changing the selection cannot move either capsule.
-                    Text(label, Modifier.alpha(0f).clearAndSetSemantics {}, style = bold, maxLines = 1)
-                    val color = when {
-                        !enabled -> colors.labelSecondary.copy(alpha = 0.62f)
-                        selected -> colors.success
-                        else -> colors.labelSecondary
-                    }
-                    Text(label, color = color, style = if (selected && enabled) bold else plain, maxLines = 1)
+internal fun FilePreviewWindow(
+    name: String, hasText: Boolean, hasRender: Boolean, render: Boolean, wrap: Boolean,
+    onRender: (Boolean) -> Unit, onWrap: (Boolean) -> Unit, onClose: () -> Unit,
+    enabled: Boolean = true,
+    menuActions: @Composable ColumnScope.(closeMenu: () -> Unit) -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    var menu by remember(name) { mutableStateOf(false) }
+    var expandedReading by rememberSaveable(name) { mutableStateOf(false) }
+    CapsulePreview(name, onClose, icon = R.drawable.dsw_deliver_doc, onTitle = { menu = true },
+        dismissEnabled = enabled, expandedReading = expandedReading,
+        actions = {
+            if (hasRender) IconBtn(if (render) R.drawable.dsw_code_outline else R.drawable.dsw_browse_outline,
+                { onRender(!render) }, size = 48.dp, iconSize = 21.dp, enabled = enabled,
+                contentDescription = stringResource(if (render) R.string.file_preview_source else R.string.file_preview_render))
+            Box {
+                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 21.dp,
+                    contentDescription = stringResource(R.string.more_actions), enabled = enabled)
+                DMenu(menu, { menu = false }) {
+                    Text(name, Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                        style = DshType.s14m, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (hasText) MenuItem(stringResource(if (wrap) R.string.file_preview_layout else R.string.file_preview_wrap), {
+                        menu = false
+                        onWrap(!wrap)
+                    }, R.drawable.dsw_wrap_lines_outline, enabled = enabled && !render)
+                    MenuItem(stringResource(if (expandedReading) R.string.capsule_collapse else R.string.capsule_expand), {
+                        menu = false
+                        expandedReading = !expandedReading
+                    }, R.drawable.dsw_fullscreen_outline)
+                    menuActions { menu = false }
                 }
             }
-        }
-    }
+        }, content = content)
 }
 
 internal fun workspaceExportIntent(name: String, mime: String): Intent =

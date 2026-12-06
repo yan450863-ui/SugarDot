@@ -68,18 +68,20 @@ import kotlinx.serialization.json.contentOrNull
 
 private val Pretty = Json { prettyPrint = true }
 
-internal enum class SugarActivity(val candy: SugarCandy) {
-    Thinking(SugarCandy.Think),
-    Tool(SugarCandy.Tool),
-    Search(SugarCandy.Search),
-    Context(SugarCandy.Context),
-    File(SugarCandy.File),
-    Attention(SugarCandy.Confirm),
+internal enum class SugarActivity(val candy: SugarCandy, val glyph: Int) {
+    Thinking(SugarCandy.Think, R.drawable.dsw_ellipsis_outline),
+    Tool(SugarCandy.Tool, R.drawable.dsw_settings_outline),
+    Command(SugarCandy.Command, R.drawable.sugar_command_symbol),
+    Search(SugarCandy.Search, R.drawable.dsw_search_outline),
+    Context(SugarCandy.Context, R.drawable.dsw_sliders_two_outline),
+    File(SugarCandy.File, R.drawable.dsw_folder_close),
+    Attention(SugarCandy.Confirm, R.drawable.dsw_warning_outline),
 }
 
 internal fun ToolInfo.sugarActivity(): SugarActivity = when (activity) {
     Activity.Search, Activity.WebSearch, Activity.WebFetch -> SugarActivity.Search
     Activity.Read, Activity.Edit, Activity.Write, Activity.Files -> SugarActivity.File
+    Activity.Command -> SugarActivity.Command
     Activity.Question -> SugarActivity.Attention
     else -> SugarActivity.Tool
 }
@@ -96,38 +98,15 @@ internal fun Block.sugarActivity(): SugarActivity? = when (this) {
 internal fun SugarActivity.label(): Int = when (this) {
     SugarActivity.Thinking -> R.string.think
     SugarActivity.Tool -> R.string.sugar_activity_tool
+    SugarActivity.Command -> R.string.sugar_activity_command
     SugarActivity.Search -> R.string.sugar_activity_search
     SugarActivity.Context -> R.string.sugar_activity_context
     SugarActivity.File -> R.string.sugar_activity_file
     SugarActivity.Attention -> R.string.sugar_activity_attention
 }
 
-/**
- * A finished turn's folded process (对照稿 v1): the first kinds of step with their candies, the step
- * count and the disclosure, on one soft pill under the reply.
- */
-@Composable
-internal fun SugarStepStrip(process: List<Block>, expanded: Boolean, onToggle: () -> Unit) {
-    val c = Dsh.colors
-    val steps = remember(process) { process.mapNotNull { it.sugarActivity() } }
-    val kinds = remember(steps) { steps.distinct().take(3) }
-    val state = stringResource(if (expanded) R.string.reply_process_expanded else R.string.reply_process_collapsed)
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(Radius.md).background(c.bgLayer1)
-        .pressable(onToggle, Radius.md).semantics { role = Role.Button; stateDescription = state }
-        .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (kinds.isEmpty()) Text(stringResource(R.string.reply_process_label), style = DshType.xxs12, color = c.labelSecondary)
-            kinds.forEachIndexed { index, kind ->
-                if (index > 0) Text("·", style = DshType.xxs12, color = c.labelCaption)
-                SugarCandyMark(kind.candy, 13.dp)
-                Text(stringResource(kind.label()), style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        if (steps.isNotEmpty()) Text(androidx.compose.ui.res.pluralStringResource(R.plurals.sugar_steps, steps.size, steps.size),
-            style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
-        Chevron(open = expanded, tint = c.labelTertiary)
-    }
-}
+internal fun processCounts(process: List<Block>): Map<SugarActivity, Int> =
+    process.mapNotNull { it.sugarActivity() }.groupingBy { it }.eachCount()
 
 fun prettyJson(raw: String?): String = raw?.let {
     runCatching { Pretty.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), Json.parseToJsonElement(it)) }.getOrDefault(it)
@@ -275,7 +254,7 @@ internal fun StepGroupHeader(tools: List<Block.Tool>, live: Boolean, expanded: B
         tools.any { ToolPresentation.issueLabel(it.state) != null } -> c.amber
         else -> c.labelTertiary
     }
-    SugarActivityRow(candy, stringResource(if (candy == SugarActivity.Search) R.string.sugar_activity_search else R.string.sugar_activity_tool),
+    SugarActivityRow(candy, stringResource(candy.label()),
         title, expanded, onToggle, live, summaryColor = issueColor)
 }
 
@@ -341,7 +320,7 @@ internal fun SugarActivityRow(
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 34.dp).then(disclosure).padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SugarCandyMark(candy.candy, 14.dp)
+        SugarCandyMark(candy.candy, 14.dp, glyph = candy.glyph)
         if (summary.isNullOrEmpty()) {
             Text(title, Modifier.weight(1f), style = DshType.xxs12, color = summaryColor)
         } else {

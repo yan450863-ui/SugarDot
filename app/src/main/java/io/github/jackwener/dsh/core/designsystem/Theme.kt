@@ -1,6 +1,5 @@
 package io.github.jackwener.dsh.core.designsystem
 
-import android.provider.Settings
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -12,11 +11,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -44,8 +41,9 @@ object DshType {
     val tiny10 = style(10, 16)
     /** Process rows (DisclosureRow): 13/24. */
     val row13 = style(13, 24)
-    /** Markdown body 14/24. */
-    val body = style(14, 24)
+    val body = style(16, 26)
+    val chatBody = body
+    val chatInput = style(15, 23)
     val mono11 = style(11, 16, family = FontFamily.Monospace)
     val mono12 = style(12, 19, family = FontFamily.Monospace)
     val mono13 = style(13, 20, family = FontFamily.Monospace)
@@ -81,15 +79,11 @@ private val M3Shapes = Shapes(extraSmall = Radius.xs, small = Radius.sm, medium 
 /** The DSH hairline: 0.5 px borders become 0.5 dp. */
 val Hairline = 0.5.dp
 
-/** True when the user turned animations off (dsh disables shimmer/whale/spinners under reduced motion). */
-val LocalReducedMotion = staticCompositionLocalOf { false }
-
 /** Keep the persisted theme argument compatible with older installs. Sugar uses one light palette. */
 @Composable
 fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
     val colors = SugarDsh
     val context = LocalContext.current
-    val reduced = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
     // System-bar icons follow the in-app theme, not the system night mode (enableEdgeToEdge's default).
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
@@ -99,7 +93,6 @@ fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, c
     }
     CompositionLocalProvider(
         LocalDshColors provides colors,
-        LocalReducedMotion provides reduced,
         LocalTextSelectionColors provides TextSelectionColors(colors.business, Color(0x663B82F6)),
     ) {
         MaterialTheme(colorScheme = schemeOf(colors), typography = M3Typography, shapes = M3Shapes, content = content)

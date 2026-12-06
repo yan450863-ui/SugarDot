@@ -243,8 +243,14 @@ fun endReasonOf(status: TurnStatus, outcome: TurnOutcome?, todos: TodoCounts?): 
     }
 }
 
-/** kind: llm | engine | engine_lost | no_credentials (legacy no_key) | budget. [retryText] re-sends a prompt that never reached the engine. */
+/** [retryText] re-sends a prompt that never reached the engine. */
 data class TurnError(val kind: String, val message: String, val code: String?, val retryText: String?)
+
+internal const val MODEL_ROUTE_ERROR = "model_route"
+internal const val MODEL_SETTINGS_PENDING = "model_settings_pending"
+
+internal fun modelRouteErrorKind(error: io.github.jackwener.dsh.core.engine.RouteUnavailableException): String =
+    if (error.settingsPending) MODEL_SETTINGS_PENDING else MODEL_ROUTE_ERROR
 
 internal const val BROWSER_DOWNLOAD_SAVED = "app/browser-download-saved"
 data class SavedBrowserAttachment(val rootPath: String, val relativePath: String)

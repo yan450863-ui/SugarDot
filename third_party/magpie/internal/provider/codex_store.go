@@ -520,6 +520,14 @@ func readCodexLogin(home string, fresh bool) ([]byte, codexStore, error) {
 	if discoveryOff() {
 		return nil, st, errAccountDiscoveryOff
 	}
+	if privateStore != nil {
+		b, err := readAccountFile(st.file())
+		if err != nil {
+			return nil, st, err
+		}
+		b, err = openMobileAccountData(b)
+		return b, st, err
+	}
 	s, err := readCodexStoreSetting(home)
 	if err != nil {
 		b, err := readAccountFile(st.file())
@@ -575,7 +583,7 @@ func (s codexStore) write(b []byte) error {
 		// the user's own sign-in, which Codex CLI and the Codex app
 		// read: written beside it, flushed and renamed in, never
 		// truncated in place (#2239, #1505)
-		return writePrivate(s.file(), append(bytes.TrimSpace(b), '\n'))
+		return writePrivate(s.file(), sealMobileAccountData(append(bytes.TrimSpace(b), '\n')))
 	}
 	var one bytes.Buffer
 	if err := json.Compact(&one, b); err != nil {

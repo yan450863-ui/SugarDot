@@ -48,6 +48,7 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <permission android:name="${applicationId}.permission.JIAN_MODEL_BRIDGE" android:protectionLevel="signature" />
     <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="cn.jianapp.offline" />
         <package android:name="cn.jianbrowser.smartcookielab" />
         <provider android:authorities="cn.jianapp.offline.multiapp;cn.jianbrowser.smartcookielab.multiapp" />
@@ -153,7 +154,7 @@
             android:name=".feature.browser.ReplyLinkBrowserActivity"
             android:exported="false"
             android:launchMode="singleTop"
-            android:theme="@style/Theme.Dsh.BrowserPopup"
+            android:theme="@style/Theme.Dsh.Quick"
             android:windowSoftInputMode="adjustResize" />
 
         <activity

@@ -9,6 +9,13 @@ const fonts = ['body', 'title', 'label', 'mono', 'art']
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/
 const maxElements = 64
 const maxCoordinate = 4096
+const maxOverlapWarnings = 24
+const maxCrossingWarnings = 24
+const maxTextLines = 4
+const wordSegments = new Intl.Segmenter(undefined, { granularity: 'word' })
+const glyphSegments = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+const fullWidthGlyph = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u
+const textSizes = { body: 18, label: 14, mono: 18, title: 24, art: 23 }
 const string = (maxLength, description) => ({ type: 'string', maxLength, description })
 const number = { type: 'number', minimum: 0, maximum: maxCoordinate }
 const choice = values => ({ type: 'string', enum: values })
@@ -77,21 +84,160 @@ function validateScene(elements) {
   }
 }
 
+function glyphWidth(glyph, font) {
+  if (fullWidthGlyph.test(glyph)) return 1
+  if (glyph === '\t') return 1.4
+  if (font === 'mono') return 0.62
+  if (/^\s$/u.test(glyph)) return 0.34
+  if (/^[ilI1.,'!|]$/u.test(glyph)) return 0.34
+  if (/^[MW@%]$/u.test(glyph)) return 0.9
+  return 0.6
+}
+
+function estimateTextLine(text, availableWidth, font, fontSize) {
+  let lines = 1
+  let lineWidth = 0
+  let unwrappedWidth = 0
+  let gap = 0
+  for (const { segment } of wordSegments.segment(text)) {
+    const widths = Array.from(glyphSegments.segment(segment), ({ segment: glyph }) => glyphWidth(glyph, font) * fontSize)
+    const width = widths.reduce((sum, value) => sum + value, 0)
+    unwrappedWidth += width
+    if (/^\s+$/u.test(segment)) {
+      gap += width
+      continue
+    }
+    if (lineWidth && lineWidth + gap + width > availableWidth) {
+      lines++
+      lineWidth = 0
+    } else {
+      lineWidth += gap
+    }
+    gap = 0
+    if (width <= availableWidth) {
+      lineWidth += width
+      continue
+    }
+    for (const advance of widths) {
+      if (lineWidth && lineWidth + advance > availableWidth) {
+        lines++
+        lineWidth = 0
+      }
+      lineWidth += advance
+    }
+  }
+  return { lines, unwrappedWidth }
+}
+
+function inspectText(item, warnings) {
+  const font = item.font ?? 'body'
+  const fontSize = textSizes[font]
+  const standalone = item.type === 'text'
+  const maxPadding = standalone ? 3 : 9
+  const padding = Math.min(maxPadding, Math.min(item.width, item.height) / (standalone ? 8 : 5))
+  const availableWidth = Math.floor(item.width - 2 * padding)
+  const paragraphs = item.text.split(/\r\n?|[\n\u2028\u2029]/u)
+    .map(line => estimateTextLine(line, availableWidth, font, fontSize))
+  const estimatedLines = paragraphs.reduce((sum, paragraph) => sum + paragraph.lines, 0)
+  const unwrappedWidth = Math.max(...paragraphs.map(paragraph => paragraph.unwrappedWidth))
+  if (unwrappedWidth > availableWidth) {
+    warnings.push({ id: item.id, code: 'text_wrap', width: item.width, estimatedLines,
+      suggestedWidth: Math.ceil(unwrappedWidth + 2 * maxPadding) })
+  }
+  if (estimatedLines > maxTextLines) {
+    warnings.push({ id: item.id, code: 'text_line_limit', estimatedLines, maxLines: maxTextLines })
+  }
+  const baseHeight = font === 'title' || font === 'art' ? 56 : 40
+  const suggestedHeight = baseHeight + (Math.min(estimatedLines, maxTextLines) - 1) * Math.ceil(fontSize * 1.35)
+  if (item.height < suggestedHeight) {
+    warnings.push({ id: item.id, code: 'short_text_box', height: item.height, suggestedHeight, estimatedLines })
+  }
+}
+
+function boxCenter(item) {
+  return { x: item.x + item.width / 2, y: item.y + item.height / 2 }
+}
+
+function connectorAnchor(item, toward) {
+  const center = boxCenter(item)
+  const dx = toward.x - center.x
+  const dy = toward.y - center.y
+  if (Math.hypot(dx, dy) < 0.001) return center
+  const diameter = Math.min(item.width, item.height)
+  const horizontal = 2 * Math.abs(dx) / (item.shape === 'circle' ? diameter : item.width)
+  const vertical = 2 * Math.abs(dy) / (item.shape === 'circle' ? diameter : item.height)
+  const distance = ['ellipse', 'circle', 'ring'].includes(item.shape) ? Math.hypot(horizontal, vertical)
+    : item.shape === 'diamond' ? horizontal + vertical : Math.max(horizontal, vertical)
+  return { x: center.x + dx / distance, y: center.y + dy / distance }
+}
+
+function connectorPoints(item, elements) {
+  const via = item.points ?? []
+  if (item.from === undefined) return via
+  const from = elements.get(item.from)
+  const to = elements.get(item.to)
+  return [connectorAnchor(from, via[0] ?? boxCenter(to)), ...via, connectorAnchor(to, via.at(-1) ?? boxCenter(from))]
+}
+
+function crossesBox(start, end, box) {
+  if (start.x === end.x && start.y === end.y) return false
+  let enter = 0
+  let leave = 1
+  for (const [axis, size] of [['x', 'width'], ['y', 'height']]) {
+    const delta = end[axis] - start[axis]
+    const min = box[axis]
+    const max = min + box[size]
+    if (delta === 0) {
+      if (start[axis] <= min || start[axis] >= max) return false
+      continue
+    }
+    const first = (min - start[axis]) / delta
+    const last = (max - start[axis]) / delta
+    enter = Math.max(enter, Math.min(first, last))
+    leave = Math.min(leave, Math.max(first, last))
+    if (enter >= leave) return false
+  }
+  return true
+}
+
 function inspectLayout(elements) {
   const corners = []
   const warnings = []
+  const boxes = []
+  const connectors = []
+  let overlaps = 0
   for (const item of elements.values()) {
     if (item.type === 'shape' || item.type === 'text') {
       corners.push({ x: item.x, y: item.y }, { x: item.x + item.width, y: item.y + item.height })
-      if (item.text?.trim()) {
-        const height = item.font === 'title' || item.font === 'art' ? 56 : 40
-        if (item.height < height) {
-          warnings.push({ id: item.id, code: 'short_text_box', height: item.height, suggestedHeight: height })
-        }
+      if (item.text?.trim()) inspectText(item, warnings)
+      for (const other of boxes) {
+        const width = Math.min(item.x + item.width, other.x + other.width) - Math.max(item.x, other.x)
+        const height = Math.min(item.y + item.height, other.y + other.height) - Math.max(item.y, other.y)
+        if (width <= 0 || height <= 0) continue
+        if (overlaps < maxOverlapWarnings) warnings.push({ id: item.id, code: 'overlapping_elements', otherId: other.id })
+        overlaps++
       }
+      boxes.push(item)
     } else {
-      corners.push(...(item.points ?? []))
+      connectors.push(item)
     }
+  }
+  if (overlaps > maxOverlapWarnings) {
+    warnings.push({ code: 'more_overlaps', count: overlaps - maxOverlapWarnings })
+  }
+  let crossings = 0
+  for (const connector of connectors) {
+    const points = connectorPoints(connector, elements)
+    corners.push(...points)
+    for (const box of boxes) {
+      if (box.id === connector.from || box.id === connector.to) continue
+      if (!points.some((point, index) => index > 0 && crossesBox(points[index - 1], point, box))) continue
+      if (crossings < maxCrossingWarnings) warnings.push({ id: connector.id, code: 'connector_crosses_element', otherId: box.id })
+      crossings++
+    }
+  }
+  if (crossings > maxCrossingWarnings) {
+    warnings.push({ code: 'more_connector_crossings', count: crossings - maxCrossingWarnings })
   }
   const xs = corners.map(point => point.x)
   const ys = corners.map(point => point.y)
@@ -193,10 +339,11 @@ export function registerCanvas(ctx, ownerOf, writer) {
       const region = args.region ?? randomUUID()
       const revision = (previous?.revision ?? 0) + 1
       const originY = previous?.originY ?? scene.size * (maxCoordinate + 64)
+      const layout = inspectLayout(merged)
       signal?.throwIfAborted()
       append(session, canvasEvent, { region, revision, originY, fallback: fallback.trim(), elements, remove })
       scene.set(region, { revision, originY, fallback: fallback.trim(), elements: merged })
-      return { region, revision, elements: merged.size, ...inspectLayout(merged) }
+      return { region, revision, elements: merged.size, ...layout }
     },
   })
 }

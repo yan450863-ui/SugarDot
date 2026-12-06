@@ -32,7 +32,6 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.ecosystem.DownloadPhase
 import kotlinx.coroutines.delay
@@ -63,7 +62,6 @@ internal fun DownloadChips(downloads: List<BackgroundDownload>, onOpen: (String)
 @Composable
 private fun DownloadChip(task: BackgroundDownload, modifier: Modifier, onOpen: () -> Unit) {
     val colors = Dsh.colors
-    val reducedMotion = LocalReducedMotion.current
     val complete = task.phase == DownloadPhase.Complete
     val attention = !complete && !task.pending
     val tint = if (attention) colors.warn else colors.labelPrimary
@@ -75,14 +73,14 @@ private fun DownloadChip(task: BackgroundDownload, modifier: Modifier, onOpen: (
             Box(Modifier.size(23.dp), contentAlignment = Alignment.Center) {
                 if (task.pending) {
                     val progress = task.progress?.div(100f)
-                    if (progress != null || reducedMotion) {
-                        CircularProgressIndicator(progress = { progress ?: 0f }, modifier = Modifier.size(22.dp), strokeWidth = 1.5.dp)
+                    if (progress != null) {
+                        CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(22.dp), strokeWidth = 1.5.dp)
                     } else CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 1.5.dp)
                 }
                 DIcon(if (complete) R.drawable.dsw_check_outline else R.drawable.dsw_download_outline, size = 12.dp, tint = tint)
             }
             Text(task.file?.substringAfterLast('/') ?: task.name,
-                if (reducedMotion) Modifier else Modifier.basicMarquee(iterations = 1, initialDelayMillis = 700, velocity = 24.dp),
+                Modifier.basicMarquee(iterations = 1, initialDelayMillis = 700, velocity = 24.dp),
                 color = tint, style = DshType.xxs12m, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

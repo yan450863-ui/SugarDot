@@ -2,7 +2,7 @@ package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
@@ -30,27 +30,34 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
     val context = LocalContext.current
     val restriction = remember { defaultPresets(context).getString("restriction") }
     val messages = chat.messages
+    val readAloud = rememberReadAloud(chat)
     var editing by remember { mutableStateOf(false) }
     val scroll = rememberLazyListState()
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) scroll.scrollToItem(messages.lastIndex) }
     val prompt = stringResource(R.string.temporary_instruction)
     val bubbleWidth = (LocalConfiguration.current.screenWidthDp * .82f).dp
-    Column(Modifier.fillMaxSize().chatBackground(messages.isEmpty()).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().chatBackground().statusBarsPadding().navigationBarsPadding().imePadding()) {
         ChatTopBar(stringResource(R.string.temporary_chat_title), onMenu, onTitle = { editing = !editing })
         Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (messages.isEmpty() || editing) Text(restriction, style = DshType.xs13, color = Dsh.colors.labelSecondary)
             if (editing) DInput(chat.instruction, { chat.instruction = it }, placeholder = prompt, singleLine = false)
             LazyColumn(Modifier.weight(1f), state = scroll, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(messages) { (role, text) ->
+                itemsIndexed(messages) { index, (role, text) ->
                     if (role == "user") Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         UserBubble(text, Modifier.widthIn(max = bubbleWidth), onDisclosure = {})
-                    } else ReplyLinkPreview { SelectionContainer { ReplyMarkdown(text) } }
+                    } else Column {
+                        ReplyLinkPreview { SelectionContainer { ReplyMarkdown(text) } }
+                        ReadAloudButton(readAloud, index.toString()) { replyTextForCopy(text) }
+                    }
                 }
                 if (chat.busy) item { WaitingCandies() }
             }
             if (chat.error.isNotEmpty()) Text(chat.error, color = Dsh.colors.error)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.weight(1f)) { DInput(chat.input, { chat.input = it }, placeholder = stringResource(R.string.sugar_composer_hint), singleLine = false) }
+                Box(Modifier.weight(1f)) {
+                    DInput(chat.input, { chat.input = it }, placeholder = stringResource(R.string.sugar_composer_hint),
+                        singleLine = false, inputStyle = DshType.chatInput)
+                }
                 DButton(stringResource(R.string.send_message), send, enabled = !chat.busy && chat.input.isNotBlank())
             }
         }

@@ -93,7 +93,7 @@ data class EngineRoute(val provider: String, val model: String, val effort: Stri
 }
 
 /** The selected third-party route could not be initialized (engine fell back to DeepSeek). */
-class RouteUnavailableException(message: String) : Exception(message)
+class RouteUnavailableException(message: String, val settingsPending: Boolean = false) : Exception(message)
 
 /**
  * Owns the `:engine` process from the app side: prewarms it in the foreground, wires the SDK and capability
@@ -344,13 +344,13 @@ class EngineManager @Inject constructor(
         settings.ensureModelService()
         val st = settings.current()
         val requested = route ?: wantedRoute(st)
-        if (!canRun(st, requested)) throw RouteUnavailableException(context.getString(io.github.jackwener.dsh.R.string.function_model_unavailable))
+        if (!canRun(st, requested)) throw RouteUnavailableException(context.getString(io.github.jackwener.dsh.R.string.model_route_unavailable_body))
         val peer = sdk?.takeIf { _state.value == EngineState.Ready }?.let { peer ->
             val want = controlRoute(st)
             when {
                 sessions.get().hasEngineRuns() -> {
                     if (profileFingerprint(st) != activeFingerprint)
-                        throw RouteUnavailableException(context.getString(io.github.jackwener.dsh.R.string.provider_unified_pending))
+                        throw RouteUnavailableException(context.getString(io.github.jackwener.dsh.R.string.provider_unified_pending), settingsPending = true)
                     peer
                 }
                 // The device time zone changed since start: a new process picks it up (when idle, like a route change).

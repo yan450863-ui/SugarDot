@@ -9,16 +9,6 @@ class ReplyVisualBlocksTest {
     private val payload = """{"type":"steps","items":[{"title":"选文件","text":"在对话里打开。"},{"title":"导出","text":"保存副本到手机。"}]}"""
     private val visual = "```sugardot-visual\n$payload\n```"
 
-    @Test fun diagramRequestQuotesBothSourceMessagesAndAsksForOneRegion() {
-        val question = "连接方式？"
-        val answer = "第一段。\n\n第二段含 \"引号\"。"
-        val prompt = visualizeReplyPrompt(question, answer)
-        assertTrue(prompt.startsWith(VISUALIZE_REPLY_INTRO))
-        assertTrue(prompt.contains("create one new region"))
-        assertTrue(prompt.contains("Original question: \"连接方式？\""))
-        assertTrue(prompt.contains("Selected answer: \"第一段。\\n\\n第二段含 \\\"引号\\\"。\""))
-    }
-
     @Test fun completedTemplateKeepsItsPlaceInTheReplyAndCopiesAsText() {
         val reply = "文件先留在对话里。\n\n$visual\n\n原件保留。"
         val parts = replyParts(reply, streaming = true)

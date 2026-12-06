@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chatgpt_codex_device">Codex · Код устройства</string>
+    <string name="chatgpt_codex_browser">Codex · Браузер</string>
+    <string name="chatgpt_working">Обработка…</string>
+    <string name="chatgpt_expired">Войдите снова</string>
+    <string name="chatgpt_copy_code">Копировать код входа</string>
+    <string name="chatgpt_use">Использовать аккаунт</string>
+    <string name="chatgpt_remove">Удалить аккаунт</string>
+    <string name="chatgpt_test_chat">Проверить чат</string>
+    <string name="chatgpt_test_image">Проверить изображение</string>
+    <string name="chatgpt_chat_ok">Чат и вызовы инструментов работают</string>
+    <string name="chatgpt_image_ok">Изображение создано</string>
+    <string name="chatgpt_test_failed">Сбой проверки. Проверьте доступ аккаунта и сеть.</string>
+</resources>

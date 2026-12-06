@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.feature.browser
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,7 +21,6 @@ import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.data.ThemeMode
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshTheme
-import io.github.jackwener.dsh.core.designsystem.PreviewDialog
 import io.github.jackwener.dsh.core.platform.AppLanguage
 import java.util.UUID
 import javax.inject.Inject
@@ -41,11 +41,11 @@ class ReplyLinkBrowserActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         accept(intent)
         if (target == null) { finish(); return }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         setContent {
             val preferences by settings.settings.collectAsStateWithLifecycle(null)
             val browser = target ?: return@setContent
             DshTheme(preferences?.theme ?: ThemeMode.System) {
-                PreviewDialog(::finish, framed = browser.link != null) {
                     key(browser.sessionId) {
                         BrowserScreen(
                             controller = if (browser.link != null) browsers.replyLinks else browsers,
@@ -54,10 +54,10 @@ class ReplyLinkBrowserActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                             request = browser.link,
                             containerColor = if (browser.link != null) Dsh.colors.bgModule else Dsh.colors.bgLayer2,
-                            onClose = if (browser.link != null) ({ finish() }) else null,
+                            floating = true,
+                            onClose = { finish() },
                         )
                     }
-                }
             }
         }
     }

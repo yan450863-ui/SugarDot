@@ -1,12 +1,18 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,30 +21,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
-import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.copyText
-import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.Turn
-import kotlinx.serialization.json.JsonPrimitive
 import java.text.NumberFormat
 import kotlin.math.roundToLong
 
@@ -52,68 +53,86 @@ internal fun finalReplyBlocks(turn: Turn): List<Block.Text> {
 }
 
 @Composable
-internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, forkEnabled: Boolean = true,
-                          onVisualize: ((String) -> Unit)? = null, visualizeEnabled: Boolean = true) {
+internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAloud, forkEnabled: Boolean = true) {
     val colors = Dsh.colors
     val context = LocalContext.current
     var usageOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
-    val usage = turn.usage
-    val cacheRate = usage.cacheHitRate?.let(Fmt::percent) ?: stringResource(R.string.reply_usage_unknown_short)
-    val noUsage = stringResource(R.string.reply_usage_no_data_short)
-    val input = compactReplyTokens(usage.input)
-    val output = compactReplyTokens(usage.output)
-    val usageLabel = stringResource(R.string.reply_usage_details)
-    val usageSummary = if (usage.isEmpty) noUsage else stringResource(R.string.reply_usage_summary, input, output, cacheRate)
+    var menuOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
 
-    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         val reply = finalReplyBlocks(turn)
         if (reply.isNotEmpty()) {
             IconBtn(R.drawable.dsw_copy_outline, {
                 copyText(context, reply.joinToString("\n\n") { replyTextForCopy(it.text) })
-            }, size = 36.dp, iconSize = 16.dp, tint = colors.labelTertiary,
+            }, size = 32.dp, iconSize = 15.dp, tint = colors.labelSecondary,
                 contentDescription = stringResource(R.string.reply_copy_full))
+            ReadAloudButton(readAloud, turn.key, size = 32.dp) { reply.joinToString("\n\n") { replyTextForCopy(it.text) } }
         }
-        onFork?.let {
-            IconBtn(R.drawable.dsw_branch_outline, it, size = 36.dp, iconSize = 16.dp,
-                tint = colors.labelTertiary, enabled = forkEnabled,
-                contentDescription = stringResource(R.string.reply_fork_project))
-        }
-        if (onVisualize != null && reply.isNotEmpty()) {
-            DButton(stringResource(R.string.canvas_visualize_reply), {
-                val source = reply.joinToString("\n\n") { replyTextForCopy(it.text) }.trim()
-                if (source.isNotEmpty()) onVisualize(visualizeReplyPrompt(turn.user?.text.orEmpty(), source))
-            }, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = visualizeEnabled)
-        }
-        val usageText = buildAnnotatedString {
-            if (usage.isEmpty) append(noUsage) else {
-                withStyle(SpanStyle(color = colors.info)) { append("↑") }
-                append(input)
-                append("  ")
-                withStyle(SpanStyle(color = colors.success)) { append("↓") }
-                append(output)
-                append("  ·  ")
-                append(cacheRate)
+        if (onFork != null) Box {
+            IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 32.dp, iconSize = 17.dp,
+                tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
+            DropdownMenu(menuOpen, { menuOpen = false }, modifier = Modifier.widthIn(max = 152.dp),
+                containerColor = ChatPalette.title) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.reply_branch_short), style = DshType.xs13m) },
+                    onClick = { menuOpen = false; onFork() },
+                    enabled = forkEnabled,
+                    leadingIcon = { DIcon(R.drawable.dsw_branch_outline, size = 16.dp) },
+                    contentPadding = PaddingValues(horizontal = 12.dp))
             }
         }
-        Box(Modifier.weight(1f, fill = false).pressable({ usageOpen = true }, CircleShape).background(colors.selector)
-            .semantics { contentDescription = "$usageLabel, $usageSummary" }.padding(horizontal = 7.dp, vertical = 4.dp)) {
-            Text(usageText, style = DshType.xxs12, color = colors.labelSecondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!turn.usage.isEmpty) {
+            ReplyUsageLine(turn, Modifier.weight(1f, fill = false).padding(start = 4.dp)) { usageOpen = true }
+        }
+        turn.endTime?.let {
+            Text(Fmt.stamp(context, it), Modifier.padding(start = 5.dp), style = DshType.xxxs11,
+                color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
         }
     }
     if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }
 }
 
-internal const val VISUALIZE_REPLY_INTRO = "Explain the selected answer visually in its language."
+@Composable
+private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val decimal = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
+    val input = compactReplyTokens(turn.usage.input)
+    val output = compactReplyTokens(turn.usage.output)
+    val speed = turn.outputTokensPerSecond?.let(decimal::format)
+    val elapsed = turn.endTime?.let { (it - (turn.user?.time ?: turn.startTime)).coerceAtLeast(0L) }
+    val elapsedText = elapsed?.let {
+        if (it < 60_000) "${decimal.format(it / 1_000.0)}s" else Fmt.duration(context, it)
+    }
+    val unknown = stringResource(R.string.reply_usage_unknown_short)
+    val inputLabel = stringResource(R.string.usage_input)
+    val outputLabel = stringResource(R.string.usage_output)
+    val speedLabel = stringResource(R.string.reply_usage_output_rate)
+    val speedDescription = speed?.let { stringResource(R.string.reply_usage_tokens_per_second, it) } ?: unknown
+    val elapsedDescription = elapsed?.let { stringResource(R.string.run_elapsed, Fmt.duration(context, it)) }
+    val summary = listOfNotNull("$inputLabel $input", "$outputLabel $output", "$speedLabel $speedDescription",
+        elapsedDescription).joinToString("，")
 
-internal fun visualizeReplyPrompt(question: String, answer: String): String = """
-    $VISUALIZE_REPLY_INTRO Use the original question and answer below as quoted source material.
-    If the conversation canvas is available, load sugardot-canvas and create one new region with a free layout. Reference the returned region in a sugardot-visual fence with a one-sentence summary of the conclusion. Keep the important qualifications in the visible reply. If drawing is unavailable or fails, give a short plain-language explanation.
+    Surface(onClick = onClick, modifier = modifier, shape = CircleShape, color = Color.Transparent,
+        contentColor = ChatPalette.usageInk) {
+        Box(Modifier.horizontalScroll(rememberScrollState())) {
+            Row(Modifier.clearAndSetSemantics { contentDescription = summary },
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                UsageMetric(R.drawable.dsw_upload_outline, input)
+                UsageMetric(R.drawable.dsw_download_outline, output)
+                UsageMetric(R.drawable.dsw_bolt_outline, speed?.let { "$it/s" } ?: unknown)
+                elapsedText?.let { UsageMetric(R.drawable.dsw_clock_outline, it) }
+            }
+        }
+    }
+}
 
-    Original question: ${JsonPrimitive(question)}
-    Selected answer: ${JsonPrimitive(answer)}
-""".trimIndent()
+@Composable
+private fun UsageMetric(icon: Int, value: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        DIcon(icon, size = 12.dp, tint = ChatPalette.usageIcon)
+        Text(value, style = DshType.xxxs11, maxLines = 1, softWrap = false)
+    }
+}
 
 private fun compactReplyTokens(tokens: Long): String = when {
     tokens >= 999_500 -> "${(tokens / 1_000_000.0).roundToLong()}M"

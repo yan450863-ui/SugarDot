@@ -12,6 +12,8 @@ import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,10 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.border
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.drawscope.clipRect
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
 import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import androidx.compose.foundation.shape.CircleShape
@@ -65,8 +64,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -83,6 +86,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -102,7 +106,6 @@ import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.Radius
-import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.designsystem.copyText
@@ -164,10 +167,10 @@ internal fun ChatStream(
     engineState: io.github.jackwener.dsh.core.engine.EngineState? = null,
     agentScreenActive: Boolean = false,
     showRunStatusInStream: Boolean = true,
-    runOutlineReducedMotion: Boolean = false,
-    onVisualizeReply: ((String) -> Unit)? = null,
+    fadeTopEdge: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
+    val readAloud = rememberReadAloud(live.sessionId)
     var expandedCanvas by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     val expanded = rememberSaveable(live.sessionId, saver = mapSaver(
         save = { it.toMap() },
@@ -286,44 +289,44 @@ internal fun ChatStream(
             }
         }
     }
-    val scrolling by remember(listState) { derivedStateOf { listState.isScrollInProgress } }
-
-    val reduceMotion = LocalReducedMotion.current
     // Avoid stretching the chat or a tool output when it has no more content in that direction.
     CompositionLocalProvider(
-        LocalReducedMotion provides (reduceMotion || scrolling),
         LocalOverscrollFactory provides null,
     ) {
     Box(modifier) {
-        LazyColumn(Modifier.fillMaxSize().nestedScroll(scrollIntent),
+        val topFade = fadeTopEdge && listState.canScrollBackward
+        val listModifier = if (topFade) Modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }.drawWithCache {
+            val mask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black),
+                endY = minOf(20.dp.toPx(), size.height).coerceAtLeast(1f))
+            onDrawWithContent {
+                drawContent()
+                drawRect(mask, blendMode = BlendMode.DstIn)
+            }
+        } else Modifier
+        LazyColumn(Modifier.fillMaxSize().then(listModifier).nestedScroll(scrollIntent),
             state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
             if (!lineage.isEmpty) item(key = "lineage") { LineageRow(lineage, onOpenSession) }
             // Forking needs the conversation at rest (no turn running, no fork being made).
             val turnActions = actions?.takeIf { !live.running }
-            itemsIndexed(rows, key = { _, it -> it.key }, contentType = { _, it -> it.javaClass }) { index, row ->
+            items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
                 val turn = row.turn
                 val rowActions = actions?.let { TurnActions(it, conv.turns, turn, turnActions != null) }
-                // 对照稿 v1: everything after the user's message is one white card per turn, drawn row by row.
-                val previous = rows.getOrNull(index - 1)
-                val cardTop = previous == null || previous is ConversationRow.User || previous.turn.key != turn.key
-                val cardBottom = row is ConversationRow.Footer
-                Box(if (row is ConversationRow.User) Modifier else Modifier.fillMaxWidth().turnCard(cardTop, cardBottom)) {
                 when (row) {
                     is ConversationRow.User -> turn.user?.let { user ->
                         if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
-                    is ConversationRow.Header -> Column(Modifier.padding(bottom = if (row.expanded) 4.dp else 0.dp)) {
-                        // Finished turns fold their process into the step strip under the reply.
-                        val onToggle: (() -> Unit)? = if (row.hasProcess && turn.status == TurnStatus.Running) ({
+                    is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = if (row.expanded) 4.dp else 0.dp)) {
+                        val onToggle: (() -> Unit)? = if (row.hasProcess) ({
                             pauseFollowing()
                             expanded[processExpansionKey(turn)] = !row.expanded
                         }) else null
                         val latest = turn.key == conv.turns.lastOrNull()?.key
-                        val outline = if (showRunStatusInStream) null else modelRunOutline(turn, live, latest)
                         val runningLabel = if (latest && live.running && turn.status == TurnStatus.Running)
                             sessionActivityLabel(sessionActivity(live, turn)) else R.string.reply_process_running
-                        TurnHeader(turn, row.expanded, onToggle, outline, runOutlineReducedMotion, runningLabel)
+                        TurnHeader(turn, row.process, row.expanded, onToggle, runningLabel)
                     }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
@@ -335,12 +338,6 @@ internal fun ChatStream(
                             )
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
-                    }
-                    is ConversationRow.Steps -> Box(Modifier.padding(top = 10.dp, bottom = if (row.expanded) 4.dp else 0.dp)) {
-                        SugarStepStrip(row.process, row.expanded) {
-                            pauseFollowing()
-                            expanded[processExpansionKey(turn)] = !row.expanded
-                        }
                     }
                     is ConversationRow.Group -> StepGroupHeader(row.tools, row.live, row.expanded) {
                         pauseFollowing()
@@ -373,10 +370,7 @@ internal fun ChatStream(
                             } else reply()
                         }
                     }
-                    is ConversationRow.Footer -> TurnFooter(turn, rowActions,
-                        onVisualize = onVisualizeReply?.takeIf { live.hostId == null },
-                        visualizeEnabled = !live.running)
-                }
+                    is ConversationRow.Footer -> TurnFooter(turn, rowActions, readAloud)
                 }
             }
             // Sent into the running turn, not logged yet: the logged user/message takes its place.
@@ -397,7 +391,7 @@ internal fun ChatStream(
             val last = conv.turns.lastOrNull()
             val failed = !live.running && (last?.status == TurnStatus.Failed || last?.error != null)
             val completed = !live.running && !failed && last?.status == TurnStatus.Completed
-            BackToBottomButton(running, failed, completed, reduceMotion) {
+            BackToBottomButton(running, failed, completed) {
                 follow = true
                 scope.launch {
                     val last = listState.layoutInfo.totalItemsCount - 1
@@ -410,9 +404,9 @@ internal fun ChatStream(
 }
 
 @Composable
-private fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, reduceMotion: Boolean, onClick: () -> Unit) {
+private fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, onClick: () -> Unit) {
     val c = Dsh.colors
-    val angle = if (running && !reduceMotion) rememberInfiniteTransition(label = "return-to-bottom").animateFloat(
+    val angle = if (running) rememberInfiniteTransition(label = "return-to-bottom").animateFloat(
         0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "border-angle",
     ) else null
     val label = stringResource(R.string.back_to_bottom)
@@ -460,42 +454,18 @@ private fun TurnOutcome(
 }
 
 @Composable
-private fun TurnFooter(turn: Turn, actions: TurnActions?, onVisualize: ((String) -> Unit)?, visualizeEnabled: Boolean) {
+private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) {
     val running = turn.status == TurnStatus.Running
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp)) {
-        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null)) {
-            ReplyActions(turn, actions?.let { it::fork }, forkEnabled = actions?.enabled == true,
-                onVisualize = onVisualize, visualizeEnabled = visualizeEnabled)
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp)) {
+        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null || turn.endTime != null)) {
+            ReplyActions(turn, actions?.let { it::fork }, readAloud, forkEnabled = actions?.enabled == true)
         }
     }
 }
 
-/**
- * One row of a turn's card: [top] and [bottom] round its ends,
- * so the rows of one turn read as a single card while staying separate lazy items.
- */
-@Composable
-private fun Modifier.turnCard(top: Boolean, bottom: Boolean): Modifier {
-    val c = Dsh.colors
-    val edge = c.borderL2
-    val fill = if (c.isDark) c.bgLayer2 else Color.White
-    return padding(top = if (top) 10.dp else 0.dp, bottom = if (bottom) 12.dp else 0.dp).drawBehind {
-        val radius = 20.dp.toPx()
-        val stroke = 1.dp.toPx()
-        val start = if (top) 0f else -radius * 2
-        val end = if (bottom) size.height else size.height + radius * 2
-        clipRect {
-            drawRoundRect(fill, Offset(0f, start), Size(size.width, end - start), CornerRadius(radius))
-            drawRoundRect(edge, Offset(stroke / 2, start + stroke / 2), Size(size.width - stroke, end - start - stroke),
-                CornerRadius(radius), style = Stroke(stroke))
-        }
-    }.padding(start = 14.dp, end = 14.dp, top = if (top) 10.dp else 0.dp, bottom = if (bottom) 4.dp else 0.dp)
-}
-
 /** Elapsed time and disclosure of the turn's process. */
 @Composable
-private fun TurnHeader(turn: Turn, open: Boolean, onToggle: (() -> Unit)?,
-                       outline: ModelRunOutline?, reduceOutline: Boolean, runningLabel: Int) {
+private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?, runningLabel: Int) {
     val context = LocalContext.current
     val running = turn.status == TurnStatus.Running
     var now by remember(turn.key) { mutableLongStateOf(System.currentTimeMillis()) }
@@ -506,10 +476,9 @@ private fun TurnHeader(turn: Turn, open: Boolean, onToggle: (() -> Unit)?,
         }
     }
     val c = Dsh.colors
-    // 对照稿 v1 status row: the state in its own colour, the time it took, the clock time it ended.
     val (label, candy, tone) = when (turn.status) {
         TurnStatus.Completed -> if (turn.endReason?.continuable == true) Triple(R.string.turn_stopped, SugarCandy.Think, c.amber)
-            else Triple(R.string.turn_done, SugarCandy.Done, c.success)
+            else Triple(R.string.reply_status_done_short, SugarCandy.Done, SugarCandy.Done.ink)
         TurnStatus.MaxTokens -> Triple(R.string.output_cap, SugarCandy.Context, c.amber)
         TurnStatus.Failed -> Triple(R.string.sugar_status_failed, SugarCandy.Confirm, c.error)
         TurnStatus.Stopped -> Triple(R.string.turn_stopped, SugarCandy.Think, c.labelSecondary)
@@ -517,30 +486,42 @@ private fun TurnHeader(turn: Turn, open: Boolean, onToggle: (() -> Unit)?,
         TurnStatus.Running -> Triple(runningLabel, SugarCandy.Tool, c.info)
     }
     val duration = (if (running) now else turn.endTime)?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
-    val ended = turn.endTime?.takeIf { !running }?.let { Fmt.stamp(context, it) }
+    val glyph = when (candy) {
+        SugarCandy.Done -> R.drawable.dsw_check_outline
+        SugarCandy.Confirm -> R.drawable.dsw_warning_outline
+        SugarCandy.Context -> SugarActivity.Context.glyph
+        SugarCandy.Think -> R.drawable.dsw_stop_fill
+        else -> SugarActivity.Tool.glyph
+    }
+    val counts = remember(process) { processCounts(process) }
+    val steps = counts.values.sum()
     val disclosure = if (onToggle == null) Modifier else {
         val state = stringResource(if (open) R.string.reply_process_expanded else R.string.reply_process_collapsed)
-        Modifier.pressable(onToggle, Radius.sm).semantics {
+        Modifier.pressable(onToggle, CircleShape).semantics {
             role = androidx.compose.ui.semantics.Role.Button
             stateDescription = state
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).then(disclosure).padding(vertical = 4.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).background(ChatPalette.detail.copy(alpha = .72f))
+        .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (outline == null) {
-            SugarCandyMark(candy, 15.dp)
-            Text(stringResource(label), style = DshType.xs13.copy(fontWeight = FontWeight(600)), color = tone, maxLines = 1)
-        } else {
-            val capsuleLabel = when (outline) {
-                ModelRunOutline.Generating -> label
-                ModelRunOutline.NeedsAction -> R.string.sugar_generation_needs_action
-                ModelRunOutline.Error -> label
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                SugarCandyMark(candy, 16.dp, glyph = glyph)
+                Text(stringResource(label), style = DshType.xxs12.copy(fontWeight = FontWeight.SemiBold), color = tone, maxLines = 1)
             }
-            ModelRunCapsule(stringResource(capsuleLabel), outline, reduceOutline)
+            duration?.let { Text(it, style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1) }
+            if (steps > 0) Text(pluralStringResource(R.plurals.sugar_steps, steps, steps),
+                style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1)
+            counts.forEach { (kind, count) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SugarCandyMark(kind.candy, 15.dp, glyph = kind.glyph)
+                    Text(stringResource(R.string.reply_process_kind_count, stringResource(kind.label()), count),
+                        style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1)
+                }
+            }
         }
-        Text(duration?.let { stringResource(R.string.sugar_elapsed, it) }.orEmpty(), Modifier.weight(1f), style = DshType.xxs12,
-            color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        ended?.let { Text(it, style = DshType.xxs12, color = c.labelTertiary, maxLines = 1) }
         if (onToggle != null) Chevron(open = open, tint = c.labelTertiary)
     }
 }
@@ -577,7 +558,8 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
                     }
                 }
                 if (u.text.isNotBlank()) {
-                    val shown = if (u.text.startsWith(VISUALIZE_REPLY_INTRO)) stringResource(R.string.canvas_visualize_request) else u.text
+                    val shown = if (u.text.startsWith("Explain the selected answer visually in its language. Use the original question and answer below as quoted source material.\n"))
+                        stringResource(R.string.canvas_visualize_request) else u.text
                     UserBubble(shown, Modifier.widthIn(max = maxW), onLongPress = longPress, onDisclosure = onDisclosure)
                 }
             }
@@ -596,7 +578,7 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
         }
         if (!compact) Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(remember(context, u.time) { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(u.time)) },
-                Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
+                Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = ChatPalette.mutedInk)
             if (u.text.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, u.text) }, size = 34.dp, iconSize = 15.dp,
                 tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
             if (actions != null) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, size = 34.dp, iconSize = 15.dp,
@@ -616,15 +598,15 @@ private fun Modifier.longPress(onLongPress: () -> Unit): Modifier =
 @Composable
 internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, onDisclosure: () -> Unit) {
     val c = Dsh.colors
-    val bubble = Color(0xFF2A2D35) // 对照稿 v1：淡黑底白字
-    val foreground = Color.White
+    val bubble = ChatPalette.userBubble
+    val foreground = ChatPalette.userInk
     val bubbleColors = remember(c) {
         c.copy(labelPrimary = foreground, labelSecondary = Color(0xFFD4D3D9), link = Color(0xFFB5C7FF),
             codeBlock = Color(0xFF202127), inlineCode = Color(0xFF3C3F48), borderL2 = Color(0xFF52545C),
             bgModule = Color(0xFF353740))
     }
     val density = LocalDensity.current
-    val foldPx = with(density) { (DshType.body.lineHeight * USER_FOLD_LINES).roundToPx() + 12.dp.roundToPx() }
+    val foldPx = with(density) { DshType.chatBody.lineHeight.roundToPx() * USER_FOLD_LINES + 12.dp.roundToPx() }
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var long by remember(text) { mutableStateOf(false) }
     val folded = long && !expanded
@@ -644,8 +626,8 @@ internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress
                 layout(p.width, if (isLong && !expanded) foldPx else p.height) { p.place(0, 0) }
             }) {
             CompositionLocalProvider(LocalDshColors provides bubbleColors) {
-                if (onLongPress != null) DshMarkdown(text, breaks = true)
-                else SelectionContainer { DshMarkdown(text, breaks = true) }
+                if (onLongPress != null) DshMarkdown(text, breaks = true, chat = true)
+                else SelectionContainer { DshMarkdown(text, breaks = true, chat = true) }
             }
         }
         if (long) Text(stringResource(if (expanded) R.string.user_msg_collapse else R.string.user_msg_expand),
@@ -675,16 +657,20 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
     val c = Dsh.colors
     val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
     val openPlatform = io.github.jackwener.dsh.feature.account.rememberPlatformOpener()
+    val modelRoute = e.kind == io.github.jackwener.dsh.core.session.MODEL_ROUTE_ERROR
+    val modelPending = e.kind == io.github.jackwener.dsh.core.session.MODEL_SETTINGS_PENDING
     // No credential at all, or the account route refused the request (dsh modelSignInRequired).
     val needsSignIn = e.kind == "no_credentials" || e.kind == "no_key" || e.code == "ACCOUNT_SIGN_IN_REQUIRED" || e.code == "ACCOUNT_TOKEN_INVALID"
     val accountQuota = e.code == "ACCOUNT_QUOTA"
     // A third-party endpoint that could not be reached: what it means + what to check (js patch 14).
-    val net = remember(e) { NetDiagnose.ofEngineError(e.code, e.message) }
+    val net = remember(e) { if (modelRoute || modelPending) null else NetDiagnose.ofEngineError(e.code, e.message) }
     // The provider answered in a shape the adapter cannot read (js patch 16): not the network.
     val format = remember(e) { NetDiagnose.formatErrorOf(e.code, e.message) }
     // The account has not enabled the model (js patch 18): not the key, not the network.
     val unavailable = remember(e) { NetDiagnose.modelUnavailableOf(e.code, e.message) }
     val title = when {
+        modelRoute -> stringResource(R.string.model_route_unavailable_title)
+        modelPending -> stringResource(R.string.model_route_pending_title)
         needsSignIn -> stringResource(R.string.provider_unified_credential_title)
         net != null -> stringResource(R.string.net_title)
         unavailable != null -> stringResource(R.string.err_model_unavailable_title)
@@ -695,6 +681,7 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
         else -> stringResource(R.string.turn_error_title)
     }
     val message = when {
+        modelRoute || modelPending -> e.message
         e.kind == "no_credentials" || e.kind == "no_key" -> stringResource(R.string.provider_unified_credential_body)
         needsSignIn -> ""
         accountQuota -> stringResource(R.string.acct_quota_desc)
@@ -729,7 +716,7 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
                         DButton(stringResource(R.string.acct_quota_top_up), { openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up") }, size = BtnSize.Sm)
                         DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
                     }
-                    unavailable != null -> {
+                    modelRoute || unavailable != null && !modelPending -> {
                         DButton(stringResource(R.string.err_open_model_settings), { onOpenSettings("Model") }, size = BtnSize.Sm)
                         DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
                     }
@@ -806,7 +793,6 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val start = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let { it.user?.time ?: it.startTime } ?: live.runStartedAt ?: now
-    val reducedMotion = LocalReducedMotion.current
     val generating = docked && lastTurn != null && modelRunOutline(lastTurn, live, true) == ModelRunOutline.Generating
     val activity = sessionActivity(live, lastTurn)
     val working = activity.kind in setOf(SessionActivityKind.Tool, SessionActivityKind.NextStep,
@@ -833,9 +819,9 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
         Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             runningMascotAction(live, lastTurn, modelActive = generating || working)?.let { SugarMascotAction(it) }
             val label = Modifier.weight(1f, fill = false)
-            Text(text, if (reducedMotion) label else label.basicMarquee(iterations = Int.MAX_VALUE),
+            Text(text, label.basicMarquee(iterations = Int.MAX_VALUE),
                 style = DshType.xxs12, color = c.deepDiving, maxLines = 1, softWrap = false,
-                overflow = if (reducedMotion) TextOverflow.Ellipsis else TextOverflow.Clip)
+                overflow = TextOverflow.Clip)
             if (working && lastTurn?.status != TurnStatus.Running) Text(stringResource(R.string.run_elapsed, Fmt.duration(context, now - start)),
                 style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
         }

@@ -11,8 +11,9 @@ internal sealed interface ConversationRow {
     val turn: Turn
 
     data class User(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/user" }
-    data class Header(override val turn: Turn, val expanded: Boolean, val hasProcess: Boolean) : ConversationRow {
+    data class Header(override val turn: Turn, val expanded: Boolean, val process: List<Block>) : ConversationRow {
         override val key = "${turn.key}/header"
+        val hasProcess get() = process.isNotEmpty() || turn.status == TurnStatus.Running
     }
     data class Group(override val turn: Turn, val tools: List<Block.Tool>, val live: Boolean, val expanded: Boolean, val expansionKey: String) : ConversationRow {
         override val key = expansionKey
@@ -25,10 +26,6 @@ internal sealed interface ConversationRow {
     }
     /** A finished turn's files, end card and error, right under its reply (对照稿 v1). */
     data class Outcome(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/outcome" }
-    /** A finished turn's folded step strip; its process opens below it, under the reply. */
-    data class Steps(override val turn: Turn, val process: List<Block>, val expanded: Boolean) : ConversationRow {
-        override val key = "${turn.key}/steps"
-    }
     data class Footer(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/footer" }
 }
 
@@ -52,7 +49,9 @@ internal fun conversationRows(conversation: Conversation, details: WorkDetails, 
             val replyKeys = replies.mapTo(hashSetOf()) { it.key }
             turn.blocks.filterNot { it is Block.Text && it.key in replyKeys }
         }
-        if (process.isNotEmpty() || replies.isNotEmpty() || running) add(ConversationRow.Header(turn, open, process.isNotEmpty() || running))
+        if (process.isNotEmpty() || replies.isNotEmpty() || running || turn.error != null || turn.endReason != null) {
+            add(ConversationRow.Header(turn, open, process))
+        }
         fun addProcess() {
             var position = 0
             while (position < process.size) {
@@ -74,19 +73,9 @@ internal fun conversationRows(conversation: Conversation, details: WorkDetails, 
                 if (!grouped || groupOpen) tools.forEach { add(ConversationRow.Step(turn, it, live, grouped)) }
             }
         }
-        // Running: the work streams above the reply being written. Finished (对照稿 v1): the reply and its
-        // outcome come first, the process folds into a step strip below them.
-        if (running) {
-            if (open) addProcess()
-            replies.forEach { add(ConversationRow.Text(turn, it, isReply = true)) }
-        } else {
-            replies.forEach { add(ConversationRow.Text(turn, it, isReply = true)) }
-            add(ConversationRow.Outcome(turn))
-            if (process.isNotEmpty()) {
-                add(ConversationRow.Steps(turn, process, open))
-                if (open) addProcess()
-            }
-        }
+        if (open) addProcess()
+        replies.forEach { add(ConversationRow.Text(turn, it, isReply = true)) }
+        if (!running) add(ConversationRow.Outcome(turn))
         add(ConversationRow.Footer(turn))
     }
 }

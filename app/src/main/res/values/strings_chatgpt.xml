@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chatgpt_codex_device">Codex · 设备码</string>
+    <string name="chatgpt_codex_browser">Codex · 浏览器</string>
+    <string name="chatgpt_working">处理中…</string>
+    <string name="chatgpt_expired">需重新登录</string>
+    <string name="chatgpt_copy_code">复制登录码</string>
+    <string name="chatgpt_use">使用此账号</string>
+    <string name="chatgpt_remove">移除账号</string>
+    <string name="chatgpt_test_chat">测试对话</string>
+    <string name="chatgpt_test_image">测试生图</string>
+    <string name="chatgpt_chat_ok">对话与工具调用正常</string>
+    <string name="chatgpt_image_ok">生图成功</string>
+    <string name="chatgpt_test_failed">测试未通过，请检查账号权限和网络。</string>
+</resources>

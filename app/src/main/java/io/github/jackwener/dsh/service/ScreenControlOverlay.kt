@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -18,11 +17,8 @@ import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -94,11 +90,6 @@ internal class ScreenControlOverlay(
     private var edgeMist: EdgeMist? = null
     private var capsule: TextView? = null
     private var motion: ValueAnimator? = null
-    private val motionSetting = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) {
-            refreshVisibleMistMotion()
-        }
-    }
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
@@ -148,9 +139,6 @@ internal class ScreenControlOverlay(
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
-        service.contentResolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, motionSetting,
-        )
     }
 
     private fun dp(n: Int) = (n * service.resources.displayMetrics.density + 0.5f).toInt()
@@ -231,9 +219,7 @@ internal class ScreenControlOverlay(
         edgeMist?.takeIf { it.visibility == View.VISIBLE }?.let(::updateMistMotion)
     }
 
-    private fun systemAllowsMotion(): Boolean =
-        !power.isPowerSaveMode &&
-            Settings.Global.getFloat(service.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    private fun systemAllowsMotion(): Boolean = !power.isPowerSaveMode
 
     private fun updateMistMotion(mist: EdgeMist) {
         if (phase != Phase.Active || !motionAllowed) {
@@ -346,7 +332,6 @@ internal class ScreenControlOverlay(
         monitor.cancel()
         // A stop already requested by the user is allowed to finish on unbind.
         service.unregisterReceiver(screenEvents)
-        service.contentResolver.unregisterContentObserver(motionSetting)
         detach()
     }
 

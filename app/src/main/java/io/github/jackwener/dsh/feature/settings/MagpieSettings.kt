@@ -272,6 +272,7 @@ private fun MagpieUsageCard(title: String, provider: String?, usage: JSONObject)
 
 @Composable
 internal fun MagpieSettings(open: (Route) -> Unit, vm: MagpieSettingsViewModel = hiltViewModel()) {
+    MagpieAccountsCard(onChanged = vm::refresh)
     MagpieContent(vm) { snapshot, working ->
         MagpieProviders(snapshot.rows("providers"), working, vm::setProviderEnabled) { id ->
             open(MagpieRoute(MagpiePageKind.Provider.name, id))
@@ -289,7 +290,7 @@ internal fun MagpieSettings(open: (Route) -> Unit, vm: MagpieSettingsViewModel =
 @Composable
 private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnabled: (String, Boolean) -> Unit,
                             openProvider: (String?) -> Unit) {
-    val providers = vendors.filterNot { it.optBoolean("plugin") }
+    val providers = vendors.filterNot { it.optBoolean("plugin") || it.optBoolean("account") }
     if (providers.isEmpty()) {
         ProviderEmptyState(onAdd = { openProvider(null) }, enabled = !working)
     } else SettingsCard {

@@ -8,8 +8,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,9 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureScope
@@ -49,6 +45,8 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
@@ -60,6 +58,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import com.mikepenz.markdown.annotator.annotatorSettings
+import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.MarkdownSuccess
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
@@ -80,6 +80,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
+import org.intellij.markdown.MarkdownElementTypes
 
 fun copyText(context: Context, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("dsh", text))
@@ -96,6 +97,7 @@ private data class MarkdownHeightKey(
     val direction: LayoutDirection,
     val compact: Boolean,
     val breaks: Boolean,
+    val chat: Boolean,
 )
 
 // Reuse measurements after the entire conversation view is disposed. Keep no Markdown text here.
@@ -111,46 +113,76 @@ private fun markdownFingerprint(text: String): Long {
 }
 
 /**
- * dsh MarkdownText: 14/24 body, h1 21/30 … h4 14/24, R16 code blocks on the code-block fill,
+ * dsh MarkdownText: 16/26 body, h1 21/30 … h4 14/24, R16 code blocks on the code-block fill,
  * inline code on the inline-code fill. [compact] is the thinking style (13/20 tertiary).
  * [breaks]: every line break is kept (what people type, e.g. a user's message), not only paragraph breaks.
  */
 @Composable
 fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = if (compact) Dsh.colors.labelTertiary else Dsh.colors.labelPrimary,
-                breaks: Boolean = false, offlinePreview: Boolean = false) {
+                breaks: Boolean = false, offlinePreview: Boolean = false, chat: Boolean = false) {
     val c = Dsh.colors
-    val body = (if (compact) DshType.xs13 else DshType.body).copy(color = color)
+    val body = when {
+        compact -> DshType.xs13
+        chat -> DshType.chatBody
+        else -> DshType.body
+    }.copy(color = color)
     fun h(size: Int, line: Int, w: Int) = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(w))
     val code = DshType.mono12.copy(fontSize = 11.sp, lineHeight = 19.sp, color = c.labelPrimary)
+    val inlineCode = body.copy(fontFamily = FontFamily.Monospace, fontSize = body.fontSize * 0.875f)
+    val links = TextLinkStyles(SpanStyle(color = c.link, fontWeight = FontWeight.Medium))
+    val colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = c.inlineCode,
+        dividerColor = c.borderL2, tableBackground = c.bgModule)
+    val references = remember(text) { ReferenceLinkHandlerImpl() }
+    val config = markdownAnnotatorConfig(eolAsNewLine = breaks)
+    val defaultAnnotator = markdownAnnotator(config)
+    val annotator = if (!compact) {
+        val strongStyle = SpanStyle(fontWeight = FontWeight.ExtraBold)
+        val settings = annotatorSettings(
+            linkTextSpanStyle = links,
+            codeSpanStyle = inlineCode.copy(background = c.inlineCode, fontWeight = FontWeight.ExtraBold).toSpanStyle(),
+            annotator = defaultAnnotator,
+            referenceLinkHandler = references,
+            highlightSpanStyle = SpanStyle(color = colors.highlightText, background = colors.highlightBackground),
+        )
+        markdownAnnotator(config) { content, node ->
+            if (node.type != MarkdownElementTypes.STRONG) false
+            else {
+                pushStyle(strongStyle)
+                buildMarkdownAnnotatedString(content, node, settings)
+                pop()
+                true
+            }
+        }
+    } else defaultAnnotator
     val markdownState = rememberMarkdownState(
         content = text,
         retainState = true,
         // The previous render can still resolve its links while a new version is parsed.
-        referenceLinkHandler = remember(text) { ReferenceLinkHandlerImpl() },
+        referenceLinkHandler = references,
     )
     val density = LocalDensity.current
     val fingerprint = remember(text) { markdownFingerprint(text) }
     fun MeasureScope.heightKey(constraints: Constraints) = MarkdownHeightKey(
-        fingerprint, text.length, constraints, this.density, fontScale, layoutDirection, compact, breaks,
+        fingerprint, text.length, constraints, this.density, fontScale, layoutDirection, compact, breaks, chat,
     )
     // A lazy row can be disposed while offscreen. Keep its height until Markdown is parsed again.
-    var lastHeight by rememberSaveable(compact, breaks, density.density, density.fontScale) { mutableIntStateOf(0) }
+    var lastHeight by rememberSaveable(compact, breaks, chat, density.density, density.fontScale) { mutableIntStateOf(0) }
     Markdown(
         markdownState = markdownState,
         imageTransformer = LocalDshMarkdownImages.current,
-        colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = c.inlineCode, dividerColor = c.borderL2, tableBackground = c.bgModule),
+        colors = colors,
         typography = markdownTypography(
             h1 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(21, 30, 700),
             h2 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(19, 28, 700),
             h3 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(18, 26, 700),
             h4 = body.copy(fontWeight = FontWeight(600)), h5 = body.copy(fontWeight = FontWeight(600)), h6 = body.copy(fontWeight = FontWeight(600)),
-            text = body, code = code, inlineCode = body.copy(fontFamily = FontFamily.Monospace, fontSize = body.fontSize * 0.875f),
+            text = body, code = code, inlineCode = inlineCode,
             quote = body.copy(color = c.labelSecondary), paragraph = body, ordered = body, bullet = body, list = body,
-            textLink = androidx.compose.ui.text.TextLinkStyles(androidx.compose.ui.text.SpanStyle(color = c.link, fontWeight = FontWeight(500))),
+            textLink = links,
             table = body.copy(fontSize = 13.sp, lineHeight = 22.sp),
         ),
         padding = markdownPadding(block = if (compact) 2.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
-        annotator = markdownAnnotator(markdownAnnotatorConfig(eolAsNewLine = breaks)),
+        annotator = annotator,
         components = if (offlinePreview) markdownComponents(
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             table = { DshTable(it.content, it.node, it.typography.table) },
@@ -276,16 +308,17 @@ fun Screenshot(file: File, modifier: Modifier = Modifier, maxHeight: Dp = 240.dp
     if (open) Lightbox(file) { open = false }
 }
 
-/** dsh ImageLightbox: black 88 % mask, pinch to zoom, tap to close. */
+/** Image preview with the same bounded pinch/pan and double-tap gestures as file previews. */
 @Composable
 fun Lightbox(file: File, onDismiss: () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        var scale by remember { mutableFloatStateOf(1f) }
-        var offset by remember { mutableStateOf(Offset.Zero) }
-        val state = rememberTransformableState { z, p, _ -> scale = (scale * z).coerceIn(1f, 6f); offset += p }
-        Box(Modifier.fillMaxSize().background(Color(0xE0000000)).clickable { onDismiss() }, contentAlignment = Alignment.Center) {
-            AsyncImage(file, null, Modifier.fillMaxSize().transformable(state)
-                .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }, contentScale = ContentScale.Fit)
+        var ratio by remember(file) { mutableFloatStateOf(1f) }
+        Box(Modifier.fillMaxSize().background(Color(0xE0000000)), contentAlignment = Alignment.Center) {
+            AsyncImage(file, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize().imageZoom(file, ratio),
+                contentScale = ContentScale.Fit, onSuccess = {
+                    val size = it.painter.intrinsicSize
+                    if (size.width > 0f && size.height > 0f) ratio = size.width / size.height
+                })
             IconBtn(R.drawable.dsw_close_outline, onDismiss, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp), size = 40.dp, iconSize = 20.dp, tint = Color.White, contentDescription = stringResource(R.string.close))
         }
     }

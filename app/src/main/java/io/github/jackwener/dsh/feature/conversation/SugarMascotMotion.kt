@@ -41,30 +41,28 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import kotlin.math.PI
 import kotlin.math.sin
 
 @Composable
-internal fun SugarMascotMotion(size: Dp) {
+internal fun SugarMascotMotion(size: Dp, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("sugar_mascot", Context.MODE_PRIVATE) }
     var palette by remember(preferences) {
         val saved = preferences.getString(MascotPaletteKey, null)
         mutableStateOf(SugarMascotPalette.entries.firstOrNull { it.name == saved } ?: SugarMascotPalette.entries.first())
     }
-    val reducedMotion = LocalReducedMotion.current
     val motion = remember { Animatable(MascotPose(), MascotPoseConverter) }
-    LaunchedEffect(reducedMotion, palette) {
+    LaunchedEffect(palette) {
         motion.snapTo(MascotPose())
-        if (!reducedMotion) motion.animateTo(MascotPose(yaw = 360f), MascotSequence)
+        motion.animateTo(MascotPose(yaw = 360f), MascotSequence)
     }
 
     val brand = stringResource(R.string.sugar_brand)
     val switchLabel = stringResource(R.string.sugar_mascot_switch)
     val currentColor = stringResource(palette.labelRes)
-    val pose = if (reducedMotion) MascotPose() else motion.value
-    Box(Modifier.size(size + 4.dp), contentAlignment = Alignment.Center) {
+    val pose = motion.value
+    Box(modifier.size(size + 4.dp), contentAlignment = Alignment.Center) {
         SugarMascotVolume(
             palette = palette,
             yaw = pose.yaw,
@@ -74,7 +72,7 @@ internal fun SugarMascotMotion(size: Dp) {
                 translationY = pose.y.dp.toPx()
             },
         )
-        Box(Modifier.matchParentSize().clip(CircleShape)
+        Box(Modifier.size(size * .67f).clip(CircleShape)
             .clickable(role = Role.Button, onClickLabel = switchLabel) {
                 val options = SugarMascotPalette.entries
                 palette = options[(palette.ordinal + 1) % options.size]
@@ -88,10 +86,9 @@ internal enum class MascotAction { Loading, Thinking, Replying, NeedsAction, Com
 
 @Composable
 internal fun SugarMascotAction(action: MascotAction) {
-    val reduced = LocalReducedMotion.current
     val (palette, motion) = when (action) {
         MascotAction.Loading -> {
-            MascotLoadingWave(reduced)
+            MascotLoadingWave()
             return
         }
         MascotAction.Thinking -> SugarMascotPalette.OceanBlue to ThinkingMotion
@@ -102,15 +99,14 @@ internal fun SugarMascotAction(action: MascotAction) {
     }
     val rest = if (action == MascotAction.NeedsAction) ConfirmationPose else MascotPose()
     val pose = remember { Animatable(MascotPose(), MascotPoseConverter) }
-    LaunchedEffect(action, reduced) {
-        if (reduced) return@LaunchedEffect
+    LaunchedEffect(action) {
         val thinking = action == MascotAction.Thinking
         do {
             pose.snapTo(MascotPose())
             pose.animateTo(if (thinking) MascotPose(yaw = 360f) else rest, motion)
         } while (thinking || action == MascotAction.Replying)
     }
-    val current = if (reduced) rest else pose.value
+    val current = pose.value
     Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
         SugarMascotVolume(palette, current.yaw, current.pitch, Modifier.size(26.dp).graphicsLayer {
             translationX = current.x.dp.toPx()
@@ -120,8 +116,8 @@ internal fun SugarMascotAction(action: MascotAction) {
 }
 
 @Composable
-private fun MascotLoadingWave(reduced: Boolean) {
-    val phase = if (reduced) null else rememberInfiniteTransition(label = "mascot loading").animateFloat(
+private fun MascotLoadingWave() {
+    val phase = rememberInfiniteTransition(label = "mascot loading").animateFloat(
         0f, 1f, infiniteRepeatable(tween(1450, easing = LinearEasing)), label = "wave",
     )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -131,7 +127,7 @@ private fun MascotLoadingWave(reduced: Boolean) {
             val order = if (rtl) 4 - index else index
             SugarMascotVolume(SugarMascotPalette.OceanBlue, yaw = 0f, pitch = RestingPitch,
                 modifier = Modifier.size(14.dp).graphicsLayer {
-                    val progress = phase?.let { (it.value - order * .13f) / .40f } ?: 0f
+                    val progress = (phase.value - order * .13f) / .40f
                     translationY = if (progress in 0f..1f) -5.dp.toPx() * sin(progress * PI).toFloat() else 0f
                 },
             )

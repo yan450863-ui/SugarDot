@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -120,7 +119,6 @@ import io.github.jackwener.dsh.core.designsystem.candyCapsule
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
-import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.provider.ModelChoice
@@ -225,12 +223,11 @@ internal fun SugarComposer(
     val contextPercent = (contextFraction * 100).toInt().coerceAtLeast(if (contextTokens > 0) 1 else 0)
     val contextDescription = stringResource(R.string.sugar_context_percent, contextPercent)
     val permissionDescription = stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(preset)))
-    val reducedMotion = LocalReducedMotion.current
     val fallbackProgress = animateFloatAsState(
         if (editing && hardwareFallback && !keyboardWasVisible) 1f else 0f,
-        animationSpec = if (reducedMotion) snap() else tween(180), label = "composer-height",
+        animationSpec = tween(180), label = "composer-height",
     )
-    val progress = remember(state, ime, imeFrom, imeTo, density, fallbackProgress, reducedMotion, modelPicker) {
+    val progress = remember(state, ime, imeFrom, imeTo, density, fallbackProgress, modelPicker) {
         derivedStateOf {
             if (modelPicker?.open == true) return@derivedStateOf modelPicker.editorProgress
             if (modelPicker?.returningToEditor == true) return@derivedStateOf 1f
@@ -238,7 +235,6 @@ internal fun SugarComposer(
             val actual = ime.getBottom(density)
             val trackingIme = editing || focused || keyboardWasVisible
             when {
-                reducedMotion -> if (editing) 1f else 0f
                 trackingIme && extent > 0 -> (actual.toFloat() / extent).coerceIn(0f, 1f)
                 trackingIme && actual > 0 -> 1f
                 keyboardWasVisible -> 0f
@@ -318,9 +314,9 @@ internal fun SugarComposer(
     Surface(
         modifier = Modifier.onGloballyPositioned { outsideTap?.bounds = it.boundsInRoot() },
         shape = RoundedCornerShape(24.dp),
-        color = colors.floating,
+        color = ChatPalette.composer,
         contentColor = colors.labelPrimary,
-        shadowElevation = 6.dp,
+        shadowElevation = 4.dp,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
@@ -358,7 +354,7 @@ internal fun SugarComposer(
                     BasicTextField(
                         value = state.editorValue,
                         onValueChange = { state.editorValue = it },
-                        textStyle = DshType.s14.copy(color = colors.labelPrimary),
+                        textStyle = DshType.chatInput.copy(color = colors.labelPrimary),
                         cursorBrush = SolidColor(colors.info),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 76.dp, max = 176.dp).padding(horizontal = 12.dp, vertical = 10.dp)
                             .focusRequester(focus).onFocusChanged { next ->
@@ -367,7 +363,7 @@ internal fun SugarComposer(
                             },
                         decorationBox = { inner ->
                             Box {
-                                if (state.text.isEmpty()) Text(placeholder, style = DshType.s14, color = colors.labelSecondary)
+                                if (state.text.isEmpty()) Text(placeholder, style = DshType.chatInput, color = colors.labelSecondary)
                                 inner()
                             }
                         },
@@ -403,7 +399,7 @@ internal fun SugarComposer(
                                 .clickable(role = Role.Button) { editing = true }.padding(horizontal = 4.dp),
                             contentAlignment = Alignment.CenterStart,
                         ) {
-                            Text(compactPreview, style = DshType.s14,
+                            Text(compactPreview, style = DshType.chatInput,
                                 color = if (compactPreview == placeholder) colors.labelSecondary else colors.labelPrimary,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else if (remoteLabel != null) {

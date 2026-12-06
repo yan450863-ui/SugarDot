@@ -16,6 +16,8 @@
 
 ## 设计和接口依据
 
+- 官方登录入口使用 [DeepSeek 官方鲸鱼图标](https://github.com/deepseek-ai/awesome-deepseek-integration/blob/main/docs/_logo%20svg/ICON.svg)，保留原路径、比例与颜色，离线随包。仅标识所接入的服务，遵循 [品牌素材使用规范](https://github.com/deepseek-ai/awesome-deepseek-integration/blob/main/docs/_logo%20svg/guidelines.md)，不表示与 DeepSeek 有合作或背书。
+
 - [官方 API 入门](https://api-docs.deepseek.com/zh-cn/) 与 [Harness 官方账号服务](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/account.zh.md)
 - [DSH Go 的账号／供应商设计](https://github.com/ccch1mneyyy/dsh-Go/blob/main/docs/guide/en/02-models.md)；保留本地 DSH-Android 浏览器授权实现，不复制其他客户端的登录凭据。
 - [DeepSeek 搜索计费](https://api-docs.deepseek.com/zh-cn/guides/search/#计费)：模型服务端搜和读不另计工具费，结果算模型输入 Token；独立 Search 或 Fetch 为 ¥5／1,000 次有结果的成功请求。

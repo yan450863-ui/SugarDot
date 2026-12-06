@@ -171,17 +171,17 @@ class ConversationRowsTest {
         assertFalse(userClosed.any { it is ConversationRow.Step })
     }
 
-    @Test fun finishedTurnPutsReplyAndOutcomeAboveTheStepStrip() {
+    @Test fun finishedTurnExpandsProcessFromTheHeaderAboveTheReply() {
         val conv = conversation(false)
         val folded = conversationRows(conv, WorkDetails.Detailed, emptyMap())
-        assertEquals(listOf("Header", "Text", "Outcome", "Steps", "Footer"), folded.map { it.javaClass.simpleName })
-        val strip = folded.filterIsInstance<ConversationRow.Steps>().single()
-        assertFalse(strip.expanded)
-        assertEquals(3, strip.process.size)
+        assertEquals(listOf("Header", "Text", "Outcome", "Footer"), folded.map { it.javaClass.simpleName })
+        val status = header(folded)
+        assertFalse(status.expanded)
+        assertEquals(3, status.process.size)
         val open = conversationRows(conv, WorkDetails.Detailed, mapOf(processExpansionKey(conv.turns.single()) to true))
-        val stripAt = open.indexOfFirst { it is ConversationRow.Steps }
-        assertTrue(open.withIndex().filter { it.value is ConversationRow.Step }.all { it.index > stripAt })
-        assertTrue(open.indexOfFirst { it is ConversationRow.Text } < stripAt)
+        val headerAt = open.indexOfFirst { it is ConversationRow.Header }
+        val replyAt = open.indexOfFirst { it is ConversationRow.Text }
+        assertTrue(open.withIndex().filter { it.value is ConversationRow.Step }.all { it.index in (headerAt + 1) until replyAt })
         assertTrue(open.last() is ConversationRow.Footer)
     }
 
@@ -220,16 +220,16 @@ class ConversationRowsTest {
         val text = rows.filterIsInstance<ConversationRow.Text>().single()
         assertTrue(text.isReply)
         assertEquals("reply", text.block.text)
-        val strip = rows.indexOfFirst { it is ConversationRow.Steps }
-        assertTrue(rows.indexOf(text) < strip)
-        assertTrue(rows.indexOfFirst { it is ConversationRow.Step && it.block.key == "compact" } > strip)
+        val headerAt = rows.indexOfFirst { it is ConversationRow.Header }
+        val compactAt = rows.indexOfFirst { it is ConversationRow.Step && it.block.key == "compact" }
+        assertTrue(compactAt in (headerAt + 1) until rows.indexOf(text))
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
     }
 
     @Test fun runningTurnKeepsItsProcessAboveTheStreamingReplyWithoutAStrip() {
         val running = conversation(true)
         val open = conversationRows(running, WorkDetails.Detailed, mapOf(processExpansionKey(running.turns.single()) to true))
-        assertFalse(open.any { it is ConversationRow.Steps || it is ConversationRow.Outcome })
+        assertFalse(open.any { it is ConversationRow.Outcome })
         assertTrue(open.indexOfLast { it is ConversationRow.Step } < open.indexOfFirst { it is ConversationRow.Text })
     }
 
@@ -237,5 +237,12 @@ class ConversationRowsTest {
         val conv = conversation(false).let { it.copy(turns = it.turns.map { t -> t.copy(blocks = t.blocks.takeLast(1)) }) }
         val rows = conversationRows(conv, WorkDetails.Standard, emptyMap())
         assertEquals(listOf("Header", "Text", "Outcome", "Footer"), rows.map { it.javaClass.simpleName })
+        assertFalse(header(rows).hasProcess)
+    }
+
+    @Test fun processCountsClassifyCommandsSeparatelyFromOrdinaryTools() {
+        assertEquals(SugarActivity.Command, ToolPresentation.info("bash").sugarActivity())
+        assertEquals(SugarActivity.Command, ToolPresentation.info("adb_shell").sugarActivity())
+        assertEquals(SugarActivity.Tool, ToolPresentation.info("browser_open").sugarActivity())
     }
 }

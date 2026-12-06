@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capsule_expand">展开阅读</string>
+    <string name="capsule_collapse">收起阅读</string>
+    <string name="capsule_copy_address">复制网址</string>
+    <string name="release_note_sugar_3_1_5">统一柔和蓝紫聊天背景、阅读字号和 MD3 组件。浏览器与文件预览从标题胶囊展开，支持复制网址；图片和 SVG 支持双指缩放、拖动及双击还原。回复状态与用量更紧凑，新增系统朗读及 ChatGPT/Codex 账号入口，移除减少动态效果适配。</string>
+</resources>

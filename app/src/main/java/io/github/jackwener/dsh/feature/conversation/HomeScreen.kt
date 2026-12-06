@@ -17,12 +17,14 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DrawerValue
@@ -34,8 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import io.github.jackwener.dsh.core.designsystem.LocalReducedMotion
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -47,14 +47,16 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
@@ -75,22 +77,27 @@ import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.mainchat.ChatRecords
 import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.SessionLive
-import io.github.jackwener.dsh.feature.browser.ReplyLinkBrowserActivity
+import io.github.jackwener.dsh.feature.browser.BrowserScreen
+import io.github.jackwener.dsh.feature.browser.ReplyWebLink
+import io.github.jackwener.dsh.core.designsystem.CapsulePreviewHost
 import io.github.jackwener.dsh.feature.sessiondetails.ProjectPicker
 import io.github.jackwener.dsh.feature.trajectory.TrajectoryView
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Calendar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import io.github.jackwener.dsh.core.designsystem.Fmt
@@ -210,6 +217,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         io.github.jackwener.dsh.core.session.PanelSession.leftApp(context, vm.id.takeIf { !vm.conversation.value.isEmpty })
     }
     val physicalDirection = LocalLayoutDirection.current
+    CapsulePreviewHost {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         ModalNavigationDrawer(
             drawerState = rightDrawer,
@@ -319,6 +327,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             )
         }
     }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -344,7 +353,6 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     val artifacts by vm.workspaceArtifacts.collectAsStateWithLifecycle()
     val engineState by vm.engineState.collectAsStateWithLifecycle()
     val requestedFile by vm.requestedWorkspaceFile.collectAsStateWithLifecycle()
-    var diagramDispatch by remember(currentId) { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val composer = rememberComposerState(live.sessionId)
     composer.resolveWorkspace = { java.io.File(vm.ensureWorkspace(composer.sessionId).rootPath) }
     val takePicture = rememberSugarPhotoCapture(draftFor(currentId), view == SessionView.Chat) {
@@ -377,11 +385,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     val conv = projection?.second?.takeIf { projection?.first == currentId && live.sessionId == currentId }
     val empty = conv?.isEmpty == true && !live.running
     // …and 轨迹, a view of the same session (not a page): Back returns to 对话.
-    // While the run waits on the user (approval / question / permission / takeover card) nothing is
-    // happening, so stop the "working" animations: the UI settles to idle, which also lets
-    // accessibility services and UI automation read the card's buttons.
     val waitingOnUser = live.approval != null || live.question != null || live.permission != null || live.takeover != null
-    val reducedMotion = LocalReducedMotion.current
     val composerOutsideTap = remember(composer) { ComposerOutsideTap() }
     val modelPicker = remember(currentId, composer) { ModelPickerDock() }
     val pickerAllowed = conv != null && view == SessionView.Chat && !waitingOnUser
@@ -391,6 +395,9 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     val ime = WindowInsets.ime
     val imeTarget = WindowInsets.imeAnimationTarget
     val navBars = WindowInsets.navigationBars
+    val overlapHomeDock = empty && view == SessionView.Chat && !pickerOpen &&
+        !modelPicker.returningToEditor && !waitingOnUser && live.queue.isEmpty() && downloads.isEmpty() &&
+        (!mainConversation || receipt == null) && ime.getBottom(density) <= navBars.getBottom(density)
     val closeModelPicker = {
         focusManager.clearFocus()
         keyboard?.hide()
@@ -400,11 +407,15 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         modelPicker.returnToEditor()
         composer.focusRequest++
     }
-    val browserContext = androidx.compose.ui.platform.LocalContext.current
+    val browserScope = rememberCoroutineScope()
+    var browserOpen by rememberSaveable(currentId) { mutableStateOf(false) }
+    var browserLink by rememberSaveable(currentId) { mutableStateOf<String?>(null) }
+    val replyRequest = remember(browserLink) { browserLink?.let { ReplyWebLink(it, java.util.UUID.randomUUID().toString()) } }
     val openBrowser = {
         closeModelPicker()
+        browserLink = null
         vm.browsers.acknowledgePanel(currentId)
-        browserContext.startActivity(ReplyLinkBrowserActivity.sessionIntent(browserContext, currentId))
+        browserOpen = true
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val latestOpenBrowser by rememberUpdatedState(openBrowser)
@@ -416,6 +427,12 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                     latestOpenBrowser()
                 }
             }
+        }
+    }
+    LaunchedEffect(requestedFile) {
+        if (requestedFile?.sessionId == currentId) {
+            closeModelPicker()
+            browserOpen = false
         }
     }
     BackHandler(pickerOpen && !drawerOpen, onBack = closeModelPicker)
@@ -436,11 +453,15 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         }
     }
     CompositionLocalProvider(
-        LocalReducedMotion provides (reducedMotion || waitingOnUser),
         LocalComposerOutsideTap provides composerOutsideTap,
         LocalModelPickerDock provides modelPicker,
+        LocalReplyLinkOpener provides { url ->
+            closeModelPicker()
+            browserLink = url
+            browserOpen = true
+        },
     ) {
-    Box(Modifier.fillMaxSize().chatBackground(empty).statusBarsPadding().navigationBarsPadding()
+    Box(Modifier.fillMaxSize().chatBackground().statusBarsPadding().navigationBarsPadding()
         .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
     val bottomSpace = when {
         pickerOpen -> Modifier.padding(bottom = with(density) { modelPicker.reservedHeightPx.toDp() })
@@ -454,7 +475,8 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             conv?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.sugar_new_conversation)
         }
-        ChatTopBar(title, onMenu, { if (view == SessionView.Trajectory) vm.closeDetails() else vm.openDetails() }) {
+        ChatTopBar(title, onMenu, { if (view == SessionView.Trajectory) vm.closeDetails() else vm.openDetails() },
+            plainTitle = empty && view == SessionView.Chat) {
             // Remote mode (#51): which computer this conversation runs on, and its link.
             val remote by vm.remote.collectAsStateWithLifecycle()
             remote?.let { RemoteBadge(it, onDisconnect = { vm.disconnectRemote() }, onHostSettings = { onSettings("Remote") }) }
@@ -472,31 +494,31 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxWidth().then(if (overlapHomeDock) Modifier.layout { measurable, constraints ->
+            // Extend the backdrop under the dock while preserving the space it occupies in the column.
+            val overlap = 18.dp.roundToPx()
+            val child = measurable.measure(constraints.offset(vertical = overlap))
+            layout(child.width, constraints.constrainHeight(child.height - overlap)) { child.placeRelative(0, 0) }
+        } else Modifier)) {
             when {
                 conv == null -> Unit
                 view == SessionView.Trajectory -> TrajectoryView(vm)
-                empty -> EmptyHero(vm, onQuickStart = { text ->
+                empty -> EmptyHero(vm, overlapHomeDock, onQuickStart = { text ->
                     composer.text = text
                     composer.focusRequest++
                 })
                 else -> streams.SaveableStateProvider("chat/$currentId") {
-                    ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) }, modifier = Modifier.fillMaxSize(),
-                        // Message versions create another session; the fixed main history stays one conversation.
+                    ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
+                        onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) }, modifier = Modifier.fillMaxSize(),
                         actions = actions.takeIf { live.hostId == null && !mainConversation },
                         lineage = if (mainConversation) io.github.jackwener.dsh.core.session.Lineage() else lineage, onOpenSession = vm::open,
                         artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
-                        onVisualizeReply = { prompt ->
-                            if (vm.id == currentId && vm.live.value.sessionId == currentId &&
-                                !vm.live.value.running && diagramDispatch?.isActive != true) {
-                                diagramDispatch = vm.send(prompt)
-                            }
-                        },
-                        showRunStatusInStream = false, runOutlineReducedMotion = reducedMotion)
+                        showRunStatusInStream = false, fadeTopEdge = true)
                 }
             }
         }
         if (conv != null && view == SessionView.Chat) {
+            Column(Modifier.padding(top = if (empty) 0.dp else 6.dp)) {
             if (mainConversation && receipt != null) {
                 val undo = receipt.record?.takeIf { receipt.undo }?.let { row ->
                     {
@@ -524,6 +546,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                         }
                     }
                 })
+            }
         }
         else if (view == SessionView.Trajectory && live.running) {
             Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
@@ -549,6 +572,15 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     }
     }
     }
+    if (browserOpen) BrowserScreen(
+        controller = if (replyRequest != null) vm.browsers.replyLinks else vm.browsers,
+        ownerId = if (replyRequest != null) "model-reply-link-viewer" else currentId,
+        scope = browserScope,
+        modifier = Modifier.fillMaxSize(),
+        request = replyRequest,
+        floating = true,
+        onClose = { browserOpen = false },
+    )
     requestedFile?.takeIf { it.sessionId == currentId && view == SessionView.Chat }?.let { file ->
         io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
             repository = vm.workspaceRepository,
@@ -561,9 +593,8 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     }
 }
 
-/** 对照稿 v1 home: the mascot and greeting, the conversation to pick up again, and a few ways to start. */
 @Composable
-private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
+private fun EmptyHero(vm: HomeViewModel, overlapDock: Boolean, onQuickStart: (String) -> Unit) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
@@ -571,94 +602,107 @@ private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
         sessions.filter { !MainConversation.isMain(it.id) && it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
             .maxByOrNull { it.updatedAt }
     }
-    var hour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
-    LifecycleResumeEffect(Unit) {
-        hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-        onPauseOrDispose {}
-    }
-    val prompt = when (hour) {
-        in 0..4 -> R.string.sugar_prompt_night
-        in 11..12 -> R.string.sugar_prompt_noon
-        else -> R.string.sugar_prompt_day
-    }
-    // Remote mode (#51): the new conversation runs on this computer.
     val remote by vm.remote.collectAsStateWithLifecycle()
-    HomeHero(R.string.sugar_default_greeting, prompt, remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle,
+    HomeHero(remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle, overlapDock,
         onOpen = vm::open, onQuickStart = onQuickStart)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun HomeHero(
-    greeting: Int, prompt: Int, remoteHost: String?,
+private fun HomeHero(
+    remoteHost: String?,
     recent: io.github.jackwener.dsh.core.data.SessionEntity?, recentStatus: RowStatus,
+    overlapDock: Boolean,
     onOpen: (String) -> Unit, onQuickStart: (String) -> Unit,
 ) {
     val c = Dsh.colors
     val context = androidx.compose.ui.platform.LocalContext.current
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-    val mascotSize = minOf(200.dp, (maxHeight * .45f).coerceAtLeast(100.dp))
-    Column(Modifier.fillMaxWidth().heightIn(min = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        HomeMascot(mascotSize)
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(greeting), style = DshType.l20.copy(fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight(600)), color = c.labelPrimary, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Text(stringResource(prompt), color = c.labelSecondary, style = DshType.s14, textAlign = TextAlign.Center)
-        remoteHost?.let { name ->
-            Text(stringResource(R.string.remote_hero, name), Modifier.padding(top = 8.dp), style = DshType.xs13, color = c.labelTertiary)
-        }
-        recent?.let { s ->
-            HomeSection(stringResource(R.string.sugar_home_continue))
-            val row = recentStatus
-            val candy = when (row) {
-                RowStatus.Running -> SugarCandy.Tool
-                RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
-                RowStatus.Idle -> SugarCandy.Done
-            }
-            val state = when (row) {
-                RowStatus.Running -> stringResource(R.string.reply_process_running)
-                RowStatus.Approval, RowStatus.Question -> stringResource(R.string.waiting_approval)
-                RowStatus.Idle -> null
-            }
-            val time = remember(s.updatedAt) { Fmt.relative(context, s.updatedAt) }
-            val shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
-            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(shape).background(c.floating.copy(alpha = .88f))
-                .pressable({ onOpen(s.id) }, shape).padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SugarCandyMark(candy, 22.dp)
-                Column(Modifier.weight(1f)) {
-                    Text(s.title, style = DshType.s14m.copy(fontWeight = FontWeight(600)), color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(state, time).joinToString(" · "), style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
+    val shortcuts = remember {
+        listOf(
+            Triple(R.string.sugar_quick_files, R.string.sugar_quick_files_prompt, SugarCandy.File),
+            Triple(R.string.sugar_quick_research, R.string.sugar_quick_research_prompt, SugarCandy.Search),
+            Triple(R.string.sugar_quick_script, R.string.sugar_quick_script_prompt, SugarCandy.Tool),
+            Triple(R.string.sugar_quick_summary, R.string.sugar_quick_summary_prompt, SugarCandy.Context),
+        )
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
+        val compact = maxHeight < 390.dp
+        val columns = if (maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.5f) 1 else 2
+        val mascotSize = if (compact) (maxWidth * .45f).coerceIn(120.dp, 175.dp)
+            else (maxWidth * .88f).coerceIn(210.dp, 330.dp)
+        val titleSize = if (compact) 25.sp else 35.sp
+        val viewportHeight = maxHeight
+        val heroHeight = if (compact) 130.dp else (maxHeight * .64f).coerceIn(245.dp, 360.dp)
+        val titleWidth = maxWidth * if (compact) .66f else .60f
+        val shortcutPanel = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
+        val shortcutShape = RoundedCornerShape(16.dp)
+        val panelBrush = Brush.linearGradient(listOf(Color(0xFFE7F1FF), Color(0xFFB8D2FF), Color(0xFFD6E9FE)))
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight),
+            verticalArrangement = Arrangement.Bottom) {
+            Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).zIndex(1f)) {
+                Box(Modifier.matchParentSize()) {
+                    HomeMascot(mascotSize, Modifier.align(Alignment.BottomEnd)
+                        .wrapContentSize(Alignment.BottomEnd, unbounded = true)
+                        .offset(x = mascotSize * .33f, y = mascotSize * if (compact) .22f else .28f)
+                        .graphicsLayer { rotationZ = -21f })
                 }
-                io.github.jackwener.dsh.core.designsystem.DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.labelTertiary)
+                Column(Modifier.width(titleWidth)
+                    .padding(start = 24.dp, top = if (compact) 14.dp else 27.dp, bottom = 10.dp)) {
+                    Text(stringResource(R.string.sugar_default_greeting),
+                        style = DshType.xl24.copy(fontSize = titleSize, lineHeight = if (compact) 31.sp else 41.sp),
+                        color = c.labelPrimary)
+                    remoteHost?.let { name ->
+                        Text(stringResource(R.string.remote_hero, name), Modifier.padding(top = 6.dp),
+                            style = DshType.xs13, color = c.labelSecondary)
+                    }
+                }
             }
-        }
-        HomeSection(stringResource(R.string.sugar_home_quick))
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                Triple(R.string.sugar_quick_files, R.string.sugar_quick_files_prompt, SugarCandy.File),
-                Triple(R.string.sugar_quick_research, R.string.sugar_quick_research_prompt, SugarCandy.Search),
-                Triple(R.string.sugar_quick_script, R.string.sugar_quick_script_prompt, SugarCandy.Tool),
-                Triple(R.string.sugar_quick_summary, R.string.sugar_quick_summary_prompt, SugarCandy.Context),
-            ).forEach { (label, prompt, candy) ->
-                val text = stringResource(prompt)
-                Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).background(c.floating.copy(alpha = .72f))
-                    .pressable({ onQuickStart(text) }, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SugarCandyMark(candy, 15.dp)
-                    Text(stringResource(label), style = DshType.xs13, color = c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).background(panelBrush, shortcutPanel)
+                .padding(start = 10.dp, end = 10.dp, top = if (compact) 21.dp else 40.dp,
+                    bottom = if (overlapDock) 29.dp else 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                recent?.let { session ->
+                    val candy = when (recentStatus) {
+                        RowStatus.Running -> SugarCandy.Tool
+                        RowStatus.Approval, RowStatus.Question -> SugarCandy.Confirm
+                        RowStatus.Idle -> SugarCandy.Done
+                    }
+                    val state = when (recentStatus) {
+                        RowStatus.Running -> stringResource(R.string.reply_process_running)
+                        RowStatus.Approval, RowStatus.Question -> stringResource(R.string.waiting_approval)
+                        RowStatus.Idle -> null
+                    }
+                    val time = remember(session.updatedAt) { Fmt.relative(context, session.updatedAt) }
+                    Row(Modifier.fillMaxWidth().heightIn(min = 51.dp).clip(shortcutShape)
+                        .background(Color.White.copy(alpha = .50f)).pressable({ onOpen(session.id) }, shortcutShape)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        SugarCandyMark(candy, 18.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(session.title, style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(state, time).joinToString(" · "), style = DshType.xxs12, color = c.labelSecondary)
+                        }
+                        io.github.jackwener.dsh.core.designsystem.DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.labelSecondary)
+                    }
+                }
+                shortcuts.chunked(columns).forEach { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        row.forEach { (label, prompt, candy) ->
+                            val text = stringResource(prompt)
+                            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(shortcutShape)
+                                .pressable({ onQuickStart(text) }, shortcutShape).padding(horizontal = 6.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Box(Modifier.size(27.dp).background(candy.softBrush, RoundedCornerShape(9.dp)),
+                                    contentAlignment = Alignment.Center) {
+                                    SugarCandyMark(candy, 15.dp)
+                                }
+                                Text(stringResource(label), Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-    }
-}
-
-@Composable
-private fun HomeSection(title: String) {
-    Text(title, Modifier.fillMaxWidth().padding(start = 4.dp, top = 24.dp, bottom = 8.dp),
-        style = DshType.xxs12.copy(fontWeight = FontWeight(600)), color = Dsh.colors.labelTertiary)
 }
 
 /** Bottom dock: [todo dock | queue dock] above the composer slot (approval ▸ permission ▸ question ▸ composer). */

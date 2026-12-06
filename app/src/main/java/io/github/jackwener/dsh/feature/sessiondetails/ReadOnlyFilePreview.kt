@@ -5,9 +5,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,14 +25,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshTheme
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.HDivider
-import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.MenuItem
-import io.github.jackwener.dsh.core.designsystem.PreviewDialog
+import io.github.jackwener.dsh.core.designsystem.CapsuleMenuItem as MenuItem
 import io.github.jackwener.dsh.core.platform.WorkspaceProvider
 import io.github.jackwener.dsh.core.workspace.WorkspaceFiles
 import io.github.jackwener.dsh.core.workspace.WorkspaceText
@@ -61,22 +57,17 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
     val format = document?.let { previewFormat(it.name, it.mime) }?.takeIf { text?.truncated == false }
     var renderChoice by rememberSaveable(identity) { mutableStateOf<Boolean?>(null) }
     var wrapChoice by rememberSaveable(identity) { mutableStateOf<Boolean?>(null) }
-    var menu by remember(identity) { mutableStateOf(false) }
     var browsers by remember(identity) { mutableStateOf<List<PreviewBrowser>>(emptyList()) }
     var browserError by remember(identity) { mutableStateOf(false) }
     val browserMime = document?.let { previewBrowserMime(it.name, it.mime) }
     val render = format != null && (renderChoice ?: format.defaultRender)
     val wrap = wrapChoice ?: remember(text) { text == null || !prefersFixedPreviewLayout(text.text) }
     val colors = Dsh.colors
-    PreviewDialog(onClose) {
-        PreviewToolbar(document?.name ?: name, text != null, format != null, render, wrap, { renderChoice = it }, { wrapChoice = it },
-            actions = if (browserUri != null && document != null && browserMime != null) ({
-                Box {
-                    IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 44.dp, iconSize = 16.dp,
-                        contentDescription = stringResource(R.string.more_actions))
-                    DMenu(menu, { menu = false }) {
+    FilePreviewWindow(document?.name ?: name, text != null, format != null, render, wrap,
+        { renderChoice = it }, { wrapChoice = it }, onClose, menuActions = { closeMenu ->
+                if (browserUri != null && document != null && browserMime != null) {
                         MenuItem(stringResource(R.string.file_preview_open_browser), {
-                            menu = false
+                            closeMenu()
                             scope.launch {
                                 browserError = false
                                 try {
@@ -86,10 +77,8 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
                                 catch (_: Exception) { browserError = true }
                             }
                         }, R.drawable.dsw_globe_outline)
-                    }
                 }
-            }) else null)
-        HDivider()
+        }) {
         if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (result != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -130,6 +119,7 @@ class FilePreviewActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val uri = intent.data?.takeIf { intent.action == Intent.ACTION_VIEW && it.scheme == ContentResolver.SCHEME_CONTENT }
         if (uri == null) { finish(); return }
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         val requestedMime = intent.type.orEmpty()
         setContent {
             DshTheme {

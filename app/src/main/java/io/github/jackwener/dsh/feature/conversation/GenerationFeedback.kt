@@ -25,14 +25,14 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 internal enum class ModelRunOutline { Generating, NeedsAction, Error }
 
 @Composable
-internal fun ModelRunCapsule(text: String, status: ModelRunOutline, reducedMotion: Boolean) {
+internal fun ModelRunCapsule(text: String, status: ModelRunOutline) {
     val colors = Dsh.colors
     val color = when (status) {
         ModelRunOutline.Generating -> colors.info
         ModelRunOutline.NeedsAction -> colors.amber
         ModelRunOutline.Error -> colors.error
     }
-    val phase = if (reducedMotion || status == ModelRunOutline.Error) null else
+    val phase = if (status == ModelRunOutline.Error) null else
         rememberInfiniteTransition(label = "model status").animateFloat(
             0f, 1f, infiniteRepeatable(tween(1550, easing = LinearEasing)), label = "capsule outline",
         )
