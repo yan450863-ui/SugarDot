@@ -509,7 +509,15 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                 })
                 else -> streams.SaveableStateProvider("chat/$currentId") {
                     ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
-                        onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) }, modifier = Modifier.fillMaxSize(),
+                        onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
+                        modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
+                            // The 40 dp title sits in a 56 dp bar: lift the fade across its 8 dp bottom gap.
+                            val overlap = 8.dp.roundToPx()
+                            val placeable = measurable.measure(constraints.offset(vertical = overlap))
+                            layout(placeable.width, constraints.constrainHeight(placeable.height - overlap)) {
+                                placeable.placeRelative(0, -overlap)
+                            }
+                        },
                         actions = actions.takeIf { live.hostId == null && !mainConversation },
                         lineage = if (mainConversation) io.github.jackwener.dsh.core.session.Lineage() else lineage, onOpenSession = vm::open,
                         artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
@@ -795,6 +803,11 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             onTakePicture = onTakePicture, actions = actions,
             modelNotice = modelNotice, remoteLabel = remote?.label,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
+            defaultPreset = settings.defaultPreset.takeIf {
+                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
+            },
+            followsDefault = live.presetOverride == null &&
+                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId),
         )
         else -> Composer(
             composer, live.running, live.preset, vm::setPreset, model.choice, settings.providers, vm::setModel, conv.contextTokens,
@@ -810,6 +823,12 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             remoteLabel = remote?.label,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
             honorDraftFocusRequests = honorDraftFocusRequests,
+            defaultPreset = settings.defaultPreset.takeIf {
+                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
+            },
+            followsDefault = live.presetOverride == null &&
+                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId),
+            onDefault = { vm.setPreset(null) },
         )
     }
 }

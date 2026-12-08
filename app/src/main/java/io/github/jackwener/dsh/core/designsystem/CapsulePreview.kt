@@ -42,8 +42,7 @@ import io.github.jackwener.dsh.R
 internal class PreviewCapsuleAnchor {
     var bounds by mutableStateOf<Rect?>(null)
     var title by mutableStateOf("")
-    var plain by mutableStateOf(false)
-    var previews by mutableIntStateOf(0)
+    var titleVisibility by mutableFloatStateOf(1f)
 }
 
 internal val LocalPreviewCapsuleAnchor = staticCompositionLocalOf<PreviewCapsuleAnchor?> { null }
@@ -133,8 +132,6 @@ internal fun CapsulePreview(
 ) {
     val anchor = LocalPreviewCapsuleAnchor.current
     val origin = remember(anchor) { anchor?.bounds }
-    val oldTitle = remember(anchor) { anchor?.title.orEmpty() }
-    val oldPlain = remember(anchor) { anchor?.plain ?: false }
     val visibility = remember { MutableTransitionState(false).apply { targetState = true } }
     val transition = updateTransition(visibility, label = "preview capsule")
     val spatial = spring<Float>(dampingRatio = .9f, stiffness = 400f)
@@ -147,6 +144,8 @@ internal fun CapsulePreview(
     val opacity by transition.animateFloat(
         transitionSpec = { effects }, label = "opacity",
     ) { if (it) 1f else 0f }
+    // Reveal the actual chat capsule continuously; no copy-to-host handoff on dialog disposal.
+    SideEffect { anchor?.titleVisibility = 1f - expansion }
     val latestClose by rememberUpdatedState(onClose)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -158,10 +157,9 @@ internal fun CapsulePreview(
         }
     }
     DisposableEffect(anchor) {
-        anchor?.let { it.previews++ }
         focus.clearFocus()
         keyboard?.hide()
-        onDispose { anchor?.let { it.previews-- } }
+        onDispose { anchor?.titleVisibility = 1f }
     }
     LaunchedEffect(visibility.isIdle, visibility.currentState, visibility.targetState) {
         if (visibility.isIdle && !visibility.currentState && !visibility.targetState) latestClose()
@@ -169,7 +167,11 @@ internal fun CapsulePreview(
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         dismissOnBackPress = true, dismissOnClickOutside = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect { window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND) }
+        SideEffect {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            // Compose owns the whole transition, including restoring the host title.
+            window?.setWindowAnimations(0)
+        }
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val density = LocalDensity.current
             val safeTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -202,9 +204,6 @@ internal fun CapsulePreview(
                         IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp, iconSize = 22.dp,
                             enabled = dismissEnabled, contentDescription = stringResource(R.string.browser_close))
                     }, trailing = actions, titleMenu = titleMenu)
-                if (expansion < 1f && oldTitle.isNotEmpty()) {
-                    TitleCapsule(oldTitle, Modifier.fillMaxSize().graphicsLayer { alpha = 1f - expansion }, plain = oldPlain)
-                }
                 if (progress != null && expansion > 0f) Box(Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth(.8f).height(2.dp).clip(CircleShape)) {
                     Box(Modifier.fillMaxWidth(progress.coerceIn(.03f, 1f)).fillMaxHeight().background(Dsh.colors.brandPrimary))

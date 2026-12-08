@@ -114,6 +114,16 @@ internal val SugarDsh = LightDsh.copy(
 /** Flat rows and compact typography are specific to the Settings screens. */
 internal val LocalSugarSettings = staticCompositionLocalOf { false }
 
+/** Settings use distinct opaque surfaces, so fields never disappear into the blue-violet canvas. */
+internal val SettingsDsh = SugarDsh.copy(
+    bgBase = Color(0xFFDCE0ED), bgLayer1 = Color(0xFFF3F1F8), bgLayer2 = Color(0xFFF8F7FC),
+    bgLayer3 = Color(0xFFE8E3F0), bgModule = Color(0xFFFDFCFF), inputMajor = Color(0xFFFDFCFF), selector = Color(0xFFE5DDED),
+    sidebarActive = Color(0xFFD9CDEE), buttonPrimaryDimmed = Color(0xFFE0D9ED),
+    labelPrimary = Color(0xFF303444), labelSecondary = Color(0xFF5B6072),
+    brandPrimary = Color(0xFF5C4898), business = Color(0xFF5C4898), info = Color(0xFF5C4898),
+    businessTertiary = Color(0xFFE2D8F0), inlineCode = Color(0xFFFDFCFF),
+)
+
 val DarkDsh = DshColors(
     isDark = true,
     labelPrimary = Color(0xFFF9FAFB), labelSecondary = Color(0xFFCFD3D6), labelTertiary = Color(0xFFADB2B8), labelCaption = Color(0xFF81858C),

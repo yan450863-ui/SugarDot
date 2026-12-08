@@ -12,4 +12,11 @@
     <string name="chatgpt_chat_ok">对话与工具调用正常</string>
     <string name="chatgpt_image_ok">生图成功</string>
     <string name="chatgpt_test_failed">测试未通过，请检查账号权限和网络。</string>
+    <string name="chatgpt_models_failed">文字模型获取失败，请重试。</string>
+    <string name="chatgpt_models_auth">文字模型获取失败：登录失效。</string>
+    <string name="chatgpt_models_denied">文字模型获取被拒绝（403）。</string>
+    <string name="chatgpt_models_quota">文字模型获取受限：配额或频率限制。</string>
+    <string name="chatgpt_models_network">文字模型获取超时或网络不可达。</string>
+    <string name="chatgpt_models_empty">暂无可选文字模型。</string>
+    <string name="chatgpt_auth_failed">账号授权失效，请重新登录。</string>
 </resources>

@@ -60,8 +60,8 @@ test('ask-before-call turns an allowed plugin tool call into an approval request
   assert.deepEqual(requests, ['hello_world', 'mcp__gh__create_issue'])
 })
 
-test('Android file actions require local confirmation and preserve read-only, automation, and denials', async () => {
-  const toolNames = new Set(['file_export_to_agent', 'file_move_to_agent', 'browser_download'])
+test('Android target approvals run once and preserve read-only, automation, and denials', async () => {
+  const toolNames = new Set(['file_export_to_agent', 'file_move_to_agent', 'browser_download', 'jian_browser_click'])
   const { ctx, listeners } = fakeContext({
     androidBridge: { descriptorOf: name => toolNames.has(name) ? { name } : undefined },
     approval: { request: () => assert.fail('Android file actions must not ask twice') },
@@ -73,6 +73,8 @@ test('Android file actions require local confirmation and preserve read-only, au
   for (const name of toolNames) {
     preset({ sessionId: 'local', preset: 'danger-full-access' })
     assert.deepEqual(await run(name, 'local'), { kind: 'allow' })
+    preset({ sessionId: 'local', preset: 'workspace-write' })
+    assert.deepEqual(await run(name, 'local'), { kind: 'allow' }, 'Android resolves Ask once for the exact target')
     assert.deepEqual(await run(name, 'local', { kind: 'deny', reason: 'prior decision' }), { kind: 'deny', reason: 'prior decision' })
     assert.equal((await run(name, 'auto_1')).kind, 'deny')
     assert.equal((await run(name, undefined)).kind, 'deny')

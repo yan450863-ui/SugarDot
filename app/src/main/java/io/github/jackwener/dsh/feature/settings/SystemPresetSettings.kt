@@ -37,15 +37,13 @@ private const val PresetByteLimit = 65_536
 
 @Composable
 internal fun SystemPresetSettings() {
-    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((kind, title) in listOf("main" to R.string.system_preset_main, "project" to R.string.system_preset_project,
-            "temporary" to R.string.temporary_chat_title)) {
-            key(kind) {
-                PresetEditor(kind, stringResource(title), expanded == kind) {
-                    expanded = kind.takeUnless { expanded == it }
-                }
-            }
+    var selected by rememberSaveable { mutableIntStateOf(0) }
+    val kinds = listOf("main" to R.string.system_preset_main, "project" to R.string.system_preset_project,
+        "temporary" to R.string.temporary_chat_title)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        io.github.jackwener.dsh.core.designsystem.Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it })
+        kinds.forEachIndexed { index, (kind, title) ->
+            key(kind) { PresetEditor(kind, stringResource(title), selected == index) {} }
         }
     }
 }
@@ -92,10 +90,8 @@ private fun PresetEditor(kind: String, title: String, expanded: Boolean, onToggl
         custom -> R.string.system_preset_custom
         else -> R.string.effort_default
     }
-    SettingsCard {
-        SettingsDisclosureHeader(title, summary?.let { stringResource(it) }, expanded,
-            icon = if (temporary) R.drawable.dsw_shield_outline else R.drawable.dsw_agent_preset_outline, onToggle = onToggle)
-        if (expanded) Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+    if (expanded) SettingsCard {
+        Column(Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when {
                 saved == null && notice == null -> Text(stringResource(R.string.loading), style = DshType.s14, color = Dsh.colors.labelSecondary)

@@ -233,7 +233,7 @@ private fun JSONObject.pluginRows(key: String): List<JSONObject> = optJSONArray(
 }.orEmpty()
 
 @Composable
-internal fun MagpiePluginsPage(onBack: () -> Unit) {
+internal fun MagpiePluginsPage(onBack: () -> Unit, embedded: Boolean = false) {
     val vm: MagpiePluginsViewModel = hiltViewModel()
     val inventory by vm.state.collectAsStateWithLifecycle()
     val catalog by vm.entries.collectAsStateWithLifecycle()
@@ -246,6 +246,7 @@ internal fun MagpiePluginsPage(onBack: () -> Unit) {
     val uri = LocalUriHandler.current
     val searchEntry = MagpiePluginEntry(WEB_SEARCH_PACKAGE, WEB_SEARCH_NAME, stringResource(R.string.magpie_plugin_search_summary))
     var query by rememberSaveable { mutableStateOf("") }
+    var showMarket by rememberSaveable { mutableStateOf(!embedded) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var marketAttempt by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(vm) { vm.refresh() }
@@ -261,22 +262,30 @@ internal fun MagpiePluginsPage(onBack: () -> Unit) {
     val closeDetail = { selected = null }
     BackHandler(detail != null, closeDetail)
     if (detail != null) {
-        SettingsPage(detail.name, closeDetail) {
+        val content: @Composable () -> Unit = {
+            if (embedded) DButton(stringResource(R.string.back), closeDetail, variant = BtnVariant.Ghost)
             MagpiePluginDetails(detail, locale.toLanguageTag(), inventory, busy, error, signIn, supportedPackages, vm)
         }
+        if (embedded) content() else SettingsPage(detail.name, closeDetail, content = content)
     } else {
-        SettingsPage(stringResource(R.string.magpie_plugins), onBack) {
+        val content: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DButton(stringResource(if (showMarket) R.string.ext_tab_plugins else R.string.settings_plugin_market),
+                        { showMarket = !showMarket }, variant = BtnVariant.Outline)
+                    DButton(stringResource(R.string.magpie_refresh), vm::refresh, variant = BtnVariant.Ghost, enabled = busy == null)
+                }
                 SettingsField(query, { query = it }, stringResource(R.string.magpie_plugin_filter))
                 val filter = query.trim()
                 val matches = entries.filter { entry ->
-                    listOf(entry.name, entry.id, entry.summary).any { it.contains(filter, ignoreCase = true) }
+                    (showMarket || inventory[entry.id]?.optBoolean("installed") == true) &&
+                        listOf(entry.name, entry.id, entry.summary).any { it.contains(filter, ignoreCase = true) }
                 }
                 SettingsCard {
                     matches.forEachIndexed { index, entry ->
                         val supported = entry.id == WEB_SEARCH_PACKAGE || entry.id in supportedPackages
                         val label = when {
-                            !supported -> ""
+                            !supported -> stringResource(R.string.settings_unverified)
                             inventory[entry.id]?.optBoolean("installed") == true -> stringResource(R.string.magpie_plugin_installed)
                             else -> stringResource(R.string.magpie_plugin_mobile)
                         }
@@ -292,6 +301,7 @@ internal fun MagpiePluginsPage(onBack: () -> Unit) {
                 }
             }
         }
+        if (embedded) content() else SettingsPage(stringResource(R.string.magpie_plugins), onBack, content = content)
     }
 }
 

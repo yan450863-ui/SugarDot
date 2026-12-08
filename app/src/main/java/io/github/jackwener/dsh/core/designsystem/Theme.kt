@@ -104,6 +104,13 @@ object Dsh {
         @Composable @ReadOnlyComposable get() = LocalDshColors.current
 }
 
+@Composable
+internal fun SettingsTheme(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalDshColors provides SettingsDsh, LocalSugarSettings provides true) {
+        MaterialTheme(colorScheme = schemeOf(SettingsDsh), content = content)
+    }
+}
+
 fun android.content.Context.findActivity(): android.app.Activity? {
     var c: android.content.Context? = this
     while (c is android.content.ContextWrapper) { if (c is android.app.Activity) return c; c = c.baseContext }

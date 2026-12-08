@@ -267,12 +267,17 @@ an offset past its log (`LogSeqs`), never treating a seq as a cross-generation i
 - Approval friction (plugin-guard, before anything reaches the app): read-only shell commands (`ls`, `cat`, `grep`,
   `getprop`, `dumpsys`, `settings get`, `pm list`, … with no output redirect; hardline-parsed) run without asking in
   every mode; `write`/`edit` inside `HOME`/`TMPDIR` run without asking unless the mode is 仅可查看 or unknown; a
-  `sensitive` device tool asks once per conversation (after one `allowed-once`, later calls of that tool in the same
-  root session run directly; the `reason` says so). `dangerous` tools always ask.
+  `sensitive` device read runs directly in an attended conversation. Destructive operations follow the current
+  preset; hardline denials remain final. Exact file exports, browser downloads and Jian Browser clicks resolve
+  their target and approval in Android once instead of asking in both the engine and the device capability.
 - What reaches the app is answered by the conversation's mode (`SessionStore.approve`): `read-only` rejects,
-  `danger-full-access` allows everything but `dangerous`, `workspace-write` shows a card (允许一次 / 本会话允许 / 拒绝).
+  `danger-full-access` automatically runs enabled operations, except SMS and notification replies;
+  `workspace-write` shows a card for writes (允许一次 / 本会话允许 / 拒绝).
   本会话允许 is app-side: later requests for that tool in the same root session are answered `allowed-once` without a
-  card. `dangerous` tools always show a card.
+  card. Destructive operations do not offer a session grant in Ask mode. Switching the current preset also settles
+  pending ordinary approvals; it does not grant new Android or companion-app access. The current mode is sent to
+  both the engine guard and the model's runtime context. Local chats without an override follow the live default;
+  the composer shield can clear an override with 跟随默认. Explicit chat overrides, remote sessions and rules stay scoped.
 - Unattended (`auto_…`) sessions: the model gets a runtime-context note (nobody is watching, only the rule's tools run,
   unlock-waiting tools listed from metadata, finish with a notification-sized result); `user-question/ask` is never sent
   for them — plugin-guard answers "nobody is available" itself. No engine-side auto-allow of writes there.

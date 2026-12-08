@@ -64,12 +64,23 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         val defaultSummary = if (settings.followLastConversationModel) stringResource(R.string.function_model_follow_last)
             else if (defaultModel.isDeepSeek && !nativeDeepSeekAvailable) stringResource(R.string.function_model_unavailable)
             else textModelLabel(settings, SessionModel(defaultModel.provider?.id.orEmpty(), defaultModel.model))
-        FunctionSettingsGroup(stringResource(R.string.set_default_model), defaultSummary, R.drawable.dsw_data_outline) {
+        FunctionSettingsGroup(stringResource(R.string.settings_chat_model), defaultSummary, R.drawable.dsw_data_outline) {
             DefaultModelCard(vm, nativeDeepSeekAvailable)
             if (!nativeDeepSeekAvailable && settings.providers.none { it.enabled && it.models.isNotEmpty() }) {
                 DButton(stringResource(R.string.prov_add), onAddProvider, variant = BtnVariant.Outline)
             }
         }
+        FunctionSettingsGroup(stringResource(R.string.routing_image), null,
+            R.drawable.dsw_apps_add_outline, initialGroup == FunctionModelGroup.Image) {
+            MagpieImageSettings(open, false)
+        }
+        FunctionSettingsGroup(stringResource(R.string.search_settings_title), searchSummary(search, settings),
+            R.drawable.dsw_search_outline, initialGroup == FunctionModelGroup.Search) {
+            SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
+                open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK))
+            }
+        }
+        FunctionSettingsGroup(stringResource(R.string.settings_auxiliary_models), null, R.drawable.dsw_sliders_two_outline) {
         FunctionSettingsGroup(stringResource(R.string.title_group),
             if (settings.autoTitle) textModelLabel(settings, titleModel) else stringResource(R.string.off), R.drawable.dsw_edit_outline) {
             TitleSettings(settings, titleModel, nativeDeepSeekAvailable, vm)
@@ -85,15 +96,6 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 FunctionModelHint(stringResource(R.string.function_compaction_hint))
             }
         }
-        FunctionSettingsGroup(stringResource(R.string.search_settings_title), searchSummary(search, settings),
-            R.drawable.dsw_search_outline, initialGroup == FunctionModelGroup.Search) {
-            SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
-                open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK))
-            }
-        }
-        FunctionSettingsGroup(stringResource(R.string.routing_image), null,
-            R.drawable.dsw_apps_add_outline, initialGroup == FunctionModelGroup.Image) {
-            MagpieImageSettings(open, false)
         }
         FunctionSettingsGroup(stringResource(R.string.app_authorization_model), stringResource(PresetUi.label(settings.defaultPreset)),
             R.drawable.dsw_shield_outline, initialGroup == FunctionModelGroup.Approval) {

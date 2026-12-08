@@ -55,7 +55,7 @@ class ExtensionsViewModel @Inject constructor(
     private val language: String get() = context.resources.configuration.locales[0].toLanguageTag()
 
     /** 插件 · 技能 · MCP 服务 (0, 1, 2); here so other flows can switch it (an MCP config pasted as a plugin). */
-    val tab = MutableStateFlow(0)
+    val tab = MutableStateFlow(1)
 
     /** In-place failure of the last plugin action (switch, update, uninstall …), keyed by plugin name. */
     val actionErrors = MutableStateFlow<Map<String, UserError>>(emptyMap())
@@ -75,7 +75,7 @@ class ExtensionsViewModel @Inject constructor(
     fun open() {
         if (refreshing?.isActive == true) return
         refreshing = viewModelScope.launch {
-            if (store.refresh() != null) viewModelScope.launch { store.checkUpdates() }
+            store.refresh()
         }
     }
 

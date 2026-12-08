@@ -35,11 +35,11 @@ To place a successful drawing in the reply, insert this fence with the actual re
 Keep important facts and limitations in the visible answer. If the tool fails, give a clear text explanation. Use the chart tool for a chart of real data when available.`,
 }
 
-export function replyVisualGuidance(canvas = false) {
+export function replyVisualGuidance(canvas = false, chart = false) {
   return `# Visual replies
 Lead with a plain-language answer. Use clear text for simple questions and respect requests for a specific format.
 ${canvas ? 'For a requested diagram, meaningful comparison, multi-step process or relationship that is easier to see, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. For a small drawing the canvas tool schemas are enough to proceed if the skill loader is unavailable. When canvas_update succeeds, place its returned region where the illustration belongs in a sugardot-visual fence with version 1, type canvas, region and fallback.' : ''}
-Use generate_data_chart for verified data when readers need to see a trend, proportion, or numerical pattern and the tool is available. Use a small Markdown table for simple side-by-side facts or precise values. Keep sources, dates, units and uncertainty visible. Do not invent numbers or sources.`
+${chart ? 'Use generate_data_chart for verified data when readers need to see a trend, proportion, or numerical pattern.' : ''} Use a small Markdown table for simple side-by-side facts or precise values. Keep sources, dates, units and uncertainty visible. Do not invent numbers or sources.`
 }
 
 export const temporaryVisualGuidance = 'Use clear plain text and Markdown. Use a small table or a short list when it makes the answer easier to read.'

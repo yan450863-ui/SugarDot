@@ -1,11 +1,76 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"net"
 	"net/http"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/yetone/magpie/internal/provider"
 )
+
+// The phone serves Handler on its own socket, without ListenAndServe's model
+// maintenance. Wait for the official discovery before publishing the catalog;
+// its saved lists and failed-list retry gate also cover upgrades and restarts.
+func mobileSettings(w http.ResponseWriter, r *http.Request) {
+	provider.FetchNew(8 * time.Second)
+	snapshot(w, r)
+}
+
+// A user-requested check or completed sign-in can retry immediately, even when
+// automatic discovery is backing off. Fetch persists the account's own list.
+func refreshMobileAccountModels(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Agent string }
+	if !decodeInput(w, r, &in) {
+		return
+	}
+	if !mobileAccountAgent(in.Agent) {
+		http.Error(w, "unsupported account", http.StatusBadRequest)
+		return
+	}
+	p, err := provider.Find(in.Agent)
+	if err != nil || p.Account == nil || !p.Ready() || p.Off {
+		accountSnapshot(w, map[string]string{in.Agent: "unavailable"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	models, err := p.Fetch(ctx)
+	modelErrors := map[string]string{}
+	if err != nil {
+		modelErrors[in.Agent] = mobileModelError(err)
+	} else if len(models) == 0 {
+		modelErrors[in.Agent] = "empty"
+	}
+	accountSnapshot(w, modelErrors)
+}
+
+// Return only stable categories. Upstream errors may contain credentials,
+// signed URLs or account details and must never be sent to the phone verbatim.
+func mobileModelError(err error) string {
+	var network net.Error
+	text := strings.ToLower(err.Error())
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, provider.ErrSIWCSignIn), strings.Contains(text, "401"),
+		strings.Contains(text, "invalid_grant"), strings.Contains(text, "revoked"):
+		return "auth"
+	case strings.Contains(text, "403"):
+		return "denied"
+	case strings.Contains(text, "429"), strings.Contains(text, "402"):
+		return "quota"
+	case errors.As(err, &network):
+		return "network"
+	case strings.Contains(text, "listed no"), strings.Contains(text, "lists no"):
+		return "empty"
+	default:
+		return "failed"
+	}
+}
 
 // Only the phone's own OpenAI sign-ins are exposed, without their credentials.
 func mobileAccountAgent(agent string) bool {

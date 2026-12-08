@@ -229,6 +229,7 @@ class SessionStore @Inject constructor(
                 val live = state.value
                 if (!usesLocalPermissionDefault(id, live.hostId) || live.presetOverride != null || live.preset == default) continue
                 state.update { it.copy(preset = default) }
+                settlePresetApprovals(state.value)
                 if (live.exists && resumedIn[id] == engine.generation) {
                     engine.sdkIfReady()?.let { sendPreset(it, id, default) }
                 }
@@ -865,6 +866,7 @@ class SessionStore @Inject constructor(
             val actual = effectivePermission(preset, settings.defaultPermission())
             if (dao.get(sessionId) != null) dao.setPreset(sessionId, preset?.id)
             state.update { it.copy(preset = actual, presetOverride = preset) }
+            settlePresetApprovals(state.value)
             // Remote sessions are gated in approve(); their engine never inherits these settings.
             if (live.hostId == null && resumedIn[sessionId] == engine.generation) {
                 engine.sdkIfReady()?.let { sendPreset(it, sessionId, actual) }
@@ -962,6 +964,22 @@ class SessionStore @Inject constructor(
             sendPreset(sdk, sessionId, actual)
         }
     }
+
+    private fun settlePresetApprovals(live: SessionLive) {
+        for (card in live.approvals) {
+            val outcome = presetApprovalOutcome(live.preset, card) ?: continue
+            approvals[card.requestKey]?.complete(outcome)
+        }
+    }
+
+    private suspend fun currentPermission(sessionId: String): PermissionPreset {
+        val live = flowOf(sessionId).value
+        return if (usesLocalPermissionDefault(sessionId, live.hostId) && live.presetOverride == null)
+            settings.defaultPermission() else live.preset
+    }
+
+    internal suspend fun allowsDeviceMutation(sessionId: String): Boolean =
+        currentPermission(rootOf(sessionId)) != PermissionPreset.ReadOnly
 
     private suspend fun sendPreset(sdk: JsonRpcPeer, sessionId: String, preset: PermissionPreset) {
         runCatching { sdk.request("android/session/permission", buildJsonObject { put("sessionId", sessionId); put("preset", preset.id) }) }
@@ -1339,18 +1357,10 @@ class SessionStore @Inject constructor(
             val spec = rules.get(ruleId)?.let { RpcJson.decodeFromString(RuleSpec.serializer(), it.specJson) }
             return if (spec != null && tool in spec.allowedTools) "allowed-once" else "rejected"
         }
-        val live = flowOf(sessionId).value
-        val preset = if (usesLocalPermissionDefault(sessionId, live.hostId) && live.presetOverride == null)
-            settings.defaultPermission() else live.preset
+        val preset = currentPermission(sessionId)
         val risk = capabilities.descriptor(tool)?.risk ?: Risk.write
         android.util.Log.i(TAG, "approval $tool (risk $risk) for $sessionId (from ${p.s("sessionId")}), preset ${preset.id}")
-        when (preset) {
-            PermissionPreset.ReadOnly -> return "rejected"
-            // Full access asks only before messaging other people (SMS, notification replies).
-            PermissionPreset.Full -> if (tool !in OUTWARD_TOOLS) return "allowed-once"
-            // Reading the phone's own data (location, notifications, …) never asks.
-            PermissionPreset.Ask -> if (risk == Risk.sensitive || risk == Risk.read) return "allowed-once"
-        }
+        automaticToolApproval(preset, tool, risk)?.let { return if (it) "allowed-once" else "rejected" }
         if (sessionGrants[sessionId]?.contains(tool) == true && risk != Risk.dangerous) return "allowed-once"
         val key = UUID.randomUUID().toString()
         val callId = p.s("callId")
@@ -1368,7 +1378,7 @@ class SessionStore @Inject constructor(
         }
     }
 
-    /** The Android capability confirms this exact transfer, regardless of the engine's approval policy. */
+    /** File grants and workspace identity still apply in Full; Ask confirms the exact transfer. */
     internal suspend fun approveAgentExport(
         sessionId: String, callId: String, path: String, move: Boolean,
         destinationDirectory: suspend (WorkspaceBinding) -> String,
@@ -1378,8 +1388,14 @@ class SessionStore @Inject constructor(
         if (entity.parentId != null || entity.hostId != null || entity.ruleId != null || ruleIdOfSession(owner) != null) return null
         val state = flowOf(owner)
         val binding = workspaces.binding(owner) ?: return null
-        if (!state.value.running || state.value.preset == PermissionPreset.ReadOnly) return null
+        if (!state.value.running || currentPermission(owner) == PermissionPreset.ReadOnly) return null
         val directory = destinationDirectory(binding)
+        if (currentPermission(owner) == PermissionPreset.Full) {
+            return (binding to directory).takeIf {
+                owner !in deletedIds && state.value.running && workspaces.binding(owner) == binding &&
+                    currentPermission(owner) == PermissionPreset.Full
+            }
+        }
         val tool = if (move) AgentExportTools.MOVE else AgentExportTools.COPY
         val risk = if (move) Risk.dangerous else Risk.write
         val key = UUID.randomUUID().toString()
@@ -1390,7 +1406,7 @@ class SessionStore @Inject constructor(
             if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         return (binding to directory).takeIf {
-            outcome == ApprovalOutcome.AllowOnce && state.value.running && state.value.preset != PermissionPreset.ReadOnly &&
+            outcome == ApprovalOutcome.AllowOnce && state.value.running && currentPermission(owner) != PermissionPreset.ReadOnly &&
                 workspaces.binding(owner) == binding
         }
     }
@@ -1424,7 +1440,8 @@ class SessionStore @Inject constructor(
                     offer.size?.let { android.text.format.Formatter.formatShortFileSize(context, it) } ?: context.getString(R.string.browser_download_unknown))
                 val tool = BrowserTools.DOWNLOAD
                 approvals[key] = answer
-                awaitCard(owner, PendingApproval(key, owner, tool, callId, headline, null, Risk.write, canAlwaysAllow = false), key, approvals, answer) {
+                awaitCard(owner, PendingApproval(key, owner, tool, callId, headline, null, Risk.write,
+                    canAlwaysAllow = false, followsPreset = false), key, approvals, answer) {
                     if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
                 }
             }
@@ -1453,6 +1470,7 @@ class SessionStore @Inject constructor(
         val started = android.os.SystemClock.elapsedRealtime()
         try {
             mutate(owner) { it.withPending(card) }
+            if (card is PendingApproval) settlePresetApprovals(flowOf(owner).value)
             announce()
             return deferred.await()
         } finally {
@@ -1477,6 +1495,20 @@ class SessionStore @Inject constructor(
     }
 
     fun answerApproval(requestKey: String, outcome: ApprovalOutcome) { approvals[requestKey]?.complete(outcome) }
+
+    internal suspend fun approveJianClick(sessionId: String, callId: String, origin: String, label: String): Boolean {
+        val owner = rootOf(sessionId)
+        val live = flowOf(owner)
+        if (ruleIdOfSession(owner) != null || live.value.hostId != null || !live.value.running) return false
+        val outcome = approve(buildJsonObject {
+            put("sessionId", owner)
+            put("callId", callId)
+            put("toolName", "jian_browser_click")
+            put("reason", context.getString(R.string.jian_agent_click_detail, origin, label))
+        })
+        return outcome == "allowed-once" && owner !in deletedIds && live.value.running &&
+            currentPermission(owner) != PermissionPreset.ReadOnly
+    }
 
     /** First-party card. Its choices go neither to the model nor the notification preview. */
     internal suspend fun pickJianOption(sessionId: String, title: String, options: List<String>, detail: String? = null): Int? {
@@ -1753,7 +1785,6 @@ class SessionStore @Inject constructor(
         val ASSISTANT_SETTLEMENTS = setOf("assistant/message", "assistant/attempt")
         const val RESUME_RETRY_MS = 1_000L
         /** Tools that send messages to other people; the only ones full access still asks about. */
-        val OUTWARD_TOOLS = setOf("sms_send", "notification_reply")
 
         /** Model error codes of a request that could not reach the provider (dsh LlmError). */
         val NETWORK_CODES = setOf("TRANSPORT", "TIMEOUT")

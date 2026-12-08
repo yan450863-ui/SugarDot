@@ -6,16 +6,16 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/yetone/magpie/internal/lazyre"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 )
 
-var npmPackageName = regexp.MustCompile(`^(@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*$`)
+var npmPackageName = lazyre.New(`^(@[a-z0-9._-]+/)?[a-z0-9][a-z0-9._-]*$`)
 
 const (
 	webSearchPackage    = "@guotree/magpie-websearch"

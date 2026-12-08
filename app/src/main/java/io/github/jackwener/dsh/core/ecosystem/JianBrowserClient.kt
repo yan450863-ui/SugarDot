@@ -39,16 +39,11 @@ class JianBrowserClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val access: MultiAppAccess,
 ) {
-    private data class Control(val token: String, val deadline: Long, val snapshot: String = "", val targets: List<String> = emptyList())
+    private data class Control(val token: String, val deadline: Long, val existing: Boolean = false,
+        val snapshot: String = "", val targets: List<String> = emptyList())
     private val controls = ConcurrentHashMap<String, Control>()
     private val binderWorker = ThreadPoolExecutor(1, 1, 15, TimeUnit.SECONDS, SynchronousQueue()).apply {
         allowCoreThreadTimeOut(true)
-    }
-
-    internal suspend fun readExisting(maxChars: Int, choose: suspend (List<String>) -> Int?): JSONObject {
-        val grant = selectExisting(false, choose)
-        val text = remoteCall { readBody(it.readPage(grant)) } ?: throw controlLost()
-        return pageResult(text, maxChars)
     }
 
     internal suspend fun controlSnapshot(
@@ -59,17 +54,20 @@ class JianBrowserClient @Inject constructor(
             if (!url.isNullOrBlank()) return openBackground(owner, url, maxChars)
             val current = controls[owner]?.takeIf { SystemClock.elapsedRealtime() < it.deadline }
                 ?: return openBackground(owner, "", maxChars)
-            return snapshot(owner, current, maxChars)
+            return awaitSnapshot(owner, current, maxChars)
+        }
+        controls[owner]?.takeIf { it.existing && SystemClock.elapsedRealtime() < it.deadline }?.let {
+            return awaitSnapshot(owner, it, maxChars)
         }
         val token = selectExisting(true, choose) { revoke(owner) }
-        val control = Control(token, SystemClock.elapsedRealtime() + 60_000L)
+        val control = Control(token, SystemClock.elapsedRealtime() + TASK_IDLE_MS, existing = true)
         controls[owner] = control
-        return snapshot(owner, control, maxChars)
+        return awaitSnapshot(owner, control, maxChars)
     }
 
     private suspend fun requireAgentConsent() {
-        if (!supports("browser.consent.in_agent")) throw BrowserFailure("jian_browser_confirmation_unavailable",
-            "This paired Jian Browser does not support confirmation inside SugarDot. No browser window was opened.")
+        if (!supports("browser.consent.in_agent", "browser.control.renewable")) throw BrowserFailure("jian_browser_update_required",
+            "请更新配套简浏览器以使用任务授权续期。")
     }
 
     private suspend fun selectExisting(
@@ -104,6 +102,8 @@ class JianBrowserClient @Inject constructor(
             "当前简浏览器尚不支持默认新建空白任务页，请更新配套版本。可以直接提供公开 HTTPS 链接新建后台页。")
         if (!supports("browser.background.open")) throw BrowserFailure("jian_browser_background_unavailable",
             "Jian Browser background tabs could not be reached or verified. Check Multi-app connectivity. For a public URL you may use SugarDot's built-in browser.")
+        if (!supports("browser.background.shared", "browser.control.renewable")) throw BrowserFailure("jian_browser_update_required",
+            "请更新配套简浏览器以沿用网站登录和任务授权。")
         try { revoke(owner) } catch (cancelled: CancellationException) { throw cancelled } catch (_: BrowserFailure) { /* Expired read-only session. */ }
         val reply = withTimeoutOrNull(6_000L) {
             var response = remoteCall { it.openBackground(url) }
@@ -117,20 +117,11 @@ class JianBrowserClient @Inject constructor(
         val token = reply?.getString("session")?.takeIf { it.length in 1..256 }
         if (status != "LOADING" || token == null) throw BrowserFailure("jian_browser_background_failed",
             "Jian Browser could not open a background tab ($status). Check the result before retrying.")
-        val control = Control(token, SystemClock.elapsedRealtime() + 60_000L)
+        val control = Control(token, SystemClock.elapsedRealtime() + TASK_IDLE_MS)
         controls[owner] = control
         var opened = false
         try {
-            val end = SystemClock.elapsedRealtime() + 20_000L
-            while (true) {
-                val page = snapshot(owner, control, maxChars, opening = true)
-                if (page.optString("status") != "loading") {
-                    opened = true
-                    return page
-                }
-                if (SystemClock.elapsedRealtime() >= end) throw backgroundLoadFailed("TIMEOUT")
-                delay(250)
-            }
+            return awaitSnapshot(owner, control, maxChars).also { opened = true }
         } finally {
             if (!opened) withContext(NonCancellable) {
                 controls.remove(owner, control)
@@ -142,7 +133,7 @@ class JianBrowserClient @Inject constructor(
     internal suspend fun scroll(owner: String, delta: Int): JSONObject {
         val control = current(owner)
         if (remoteCall { it.scroll(control.token, delta).getString("status") } != "OK") throw controlLost()
-        return snapshot(owner, control, 2500)
+        return awaitSnapshot(owner, control, 2500)
     }
 
     internal suspend fun click(owner: String, snapshot: String, index: Int, confirm: suspend (String, String) -> Boolean): JSONObject {
@@ -152,17 +143,25 @@ class JianBrowserClient @Inject constructor(
         val action = remoteCall { it.prepareClick(control.token, snapshot, target) }
             ?.takeIf { it.getString("status") == "OK" }?.getString("actionGrant")
             ?.takeIf { it.length in 1..256 } ?: throw controlLost()
+        var finished = false
+        var clicked = false
         try {
             val details = remoteCall { it.describeClick(action) }?.takeIf { it.getString("status") == "OK" }
                 ?: throw controlLost()
             val site = details.getString("origin")?.takeIf { it.isNotBlank() && it.length <= 256 } ?: throw controlLost()
             val label = details.getString("label")?.takeIf { it.isNotBlank() && it.length <= 140 } ?: throw controlLost()
-            val approved = withTimeoutOrNull(12_000L) { confirm(site, label) } == true
+            val approved = withTimeoutOrNull(50_000L) { confirm(site, label) } == true
             val status = remoteCall { it.finishClick(action, approved).getString("status") }
+            finished = true
             if (!approved) throw BrowserFailure("jian_browser_action_rejected", "The click was not approved inside SugarDot.")
             if (status != "OK") throw controlLost()
+            clicked = true
         } finally {
-            controls.replace(owner, control, control.copy(snapshot = "", targets = emptyList()))
+            controls.replace(owner, control, control.copy(snapshot = "", targets = emptyList(),
+                deadline = if (clicked) SystemClock.elapsedRealtime() + TASK_IDLE_MS else control.deadline))
+            if (!finished) withContext(NonCancellable) {
+                remoteCall(allowDisabled = true) { it.finishClick(action, false) }
+            }
         }
         return JSONObject().put("source", "jian_browser").put("status", "dispatched")
     }
@@ -174,7 +173,17 @@ class JianBrowserClient @Inject constructor(
 
     private data class SnapshotReply(val status: String, val body: String = "", val id: String = "", val targets: List<Bundle> = emptyList(), val nextAction: String? = null)
 
-    private suspend fun snapshot(owner: String, control: Control, maxChars: Int, opening: Boolean = false): JSONObject {
+    private suspend fun awaitSnapshot(owner: String, control: Control, maxChars: Int): JSONObject {
+        val end = SystemClock.elapsedRealtime() + 20_000L
+        while (true) {
+            val page = snapshot(owner, control, maxChars)
+            if (page.optString("status") != "loading") return page
+            if (SystemClock.elapsedRealtime() >= end) throw backgroundLoadFailed("TIMEOUT")
+            delay(250)
+        }
+    }
+
+    private suspend fun snapshot(owner: String, control: Control, maxChars: Int): JSONObject {
         val data = remoteCall { service ->
             val reply = service.getSnapshot(control.token)
             val status = reply.getString("status").orEmpty()
@@ -188,14 +197,16 @@ class JianBrowserClient @Inject constructor(
             throw controlLost()
         }
         val (status, body, id, targets) = data
-        if (opening && status in setOf("LOADING", "BUSY")) return JSONObject().put("status", "loading")
+        if (status in setOf("LOADING", "BUSY")) return JSONObject().put("status", "loading")
         if (status != "OK") {
             controls.remove(owner, control)
-            throw if (opening) backgroundLoadFailed(status) else controlLost()
+            throw controlLost()
         }
         if (id.length !in 1..256) throw controlLost()
         val ids = targets.map { it.getString("id").orEmpty() }
-        if (ids.any { it.length !in 1..256 } || !controls.replace(owner, control, control.copy(snapshot = id, targets = ids))) throw controlLost()
+        val deadline = if (data.nextAction == "jian_browser_open") control.deadline else SystemClock.elapsedRealtime() + TASK_IDLE_MS
+        if (ids.any { it.length !in 1..256 } || !controls.replace(owner, control,
+                control.copy(deadline = deadline, snapshot = id, targets = ids))) throw controlLost()
         val elements = JSONArray()
         targets.forEachIndexed { index, target ->
             elements.put(JSONObject().put("id", index + 1).put("role", target.getString("kind"))
@@ -316,5 +327,6 @@ class JianBrowserClient @Inject constructor(
         const val CAPABILITY = "browser.read"
         const val VERSION = 2
         const val MAX_BYTES = 262_144
+        const val TASK_IDLE_MS = 5 * 60_000L
     }
 }

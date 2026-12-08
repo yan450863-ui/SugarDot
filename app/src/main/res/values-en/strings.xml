@@ -114,7 +114,7 @@
     <string name="preset_ask_desc">Usually asks before changes; file writes within the home and temporary folders can run directly</string>
     <string name="preset_full_desc">Runs enabled tools automatically. SMS and notification replies still require confirmation.</string>
     <string name="full_confirm_title">Enable automatic execution?</string>
-    <string name="full_confirm_body">The agent can run enabled tools directly, including changing and deleting files. Public attachments already authorized by Jian App can download in the background. SMS, notification replies, and webpage clicks that can cause changes still require confirmation. Make sure you trust the task before continuing.</string>
+    <string name="full_confirm_body">Automatically run webpage actions, file changes, deletion and exports to authorized folders. SMS, notification replies, and first-time system or companion permissions still require confirmation.</string>
     <string name="full_confirm_check">I understand the risk and want to continue</string>
     <string name="full_confirm_ok">Enable automatic execution</string>
     <string name="context_used">Context used</string>

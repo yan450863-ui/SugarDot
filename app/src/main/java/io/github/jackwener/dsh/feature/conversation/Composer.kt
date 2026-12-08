@@ -268,6 +268,9 @@ fun Composer(
     remoteLabel: String? = null,
     nativeDeepSeekAvailable: Boolean,
     honorDraftFocusRequests: Boolean = true,
+    defaultPreset: PermissionPreset? = null,
+    followsDefault: Boolean = false,
+    onDefault: (() -> Unit)? = null,
 ) {
     val c = Dsh.colors
     val context = LocalContext.current
@@ -385,7 +388,8 @@ fun Composer(
                 }
             }
             if (showChips) androidx.compose.runtime.key(state) {
-                ApprovalChip(preset, narrow, onPreset, approvalOpen, { approvalOpen = it }, settled)
+                ApprovalChip(preset, narrow, onPreset, approvalOpen, { approvalOpen = it }, settled,
+                    defaultPreset, followsDefault, onDefault)
             }
             // The context ring and model chip take only the space left, so Send always stays on screen.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {

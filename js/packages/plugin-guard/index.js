@@ -40,6 +40,7 @@ import { setupContinuation } from './continuation.js'
 import { setupSessionModel } from './session-model.js'
 import { setupSessionFork } from './session-fork.js'
 import { setupObservations } from './observations.js'
+import { guideDefinition, scopedCapabilities } from './guidance.js'
 
 export { checkCommand, isReadOnlyCommand, refusalText } from './hardline.js'
 
@@ -67,8 +68,9 @@ const DEVICE_SHELL_TOOLS = new Map([
 ])
 /** Built-in file tools whose `file_path` may be auto-allowed inside the app's own directories. */
 const FILE_WRITE_TOOLS = new Set(['write', 'edit'])
-// These device tools confirm the exact transfer in Android, even in Full mode.
+// These tools resolve their precise target and current permission in Android, avoiding a second ask.
 const BROWSER_DOWNLOAD = 'browser_download'
+const JIAN_CLICK = 'jian_browser_click'
 
 /** dsh / app permission presets (app PermissionPreset ids). */
 export const PRESETS = Object.freeze({ readOnly: 'read-only', ask: 'workspace-write', full: 'danger-full-access' })
@@ -392,13 +394,14 @@ export function apply(ctx, config = {}) {
       if (!root || unattended) return { kind: 'deny', reason: 'Visuals can only be drawn in an active local chat.' }
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
     }
-    if ((AGENT_EXPORT_TOOLS.has(exec.name) || exec.name === BROWSER_DOWNLOAD) && bridge()?.descriptorOf?.(exec.name) !== undefined &&
+    if ((AGENT_EXPORT_TOOLS.has(exec.name) || exec.name === BROWSER_DOWNLOAD || exec.name === JIAN_CLICK) && bridge()?.descriptorOf?.(exec.name) !== undefined &&
         (decision?.kind === 'ask' || decision?.kind === 'allow')) {
       if (!root || unattended) return { kind: 'deny', reason: exec.name === BROWSER_DOWNLOAD
         ? 'Only a person in an active local chat can approve a browser download.'
+        : exec.name === JIAN_CLICK ? 'Only a person in an active local chat can use an authorized Jian Browser tab.'
         : 'Only a person in an active local chat can approve an Agent export.' }
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
-      // Android resolves the actual file and requires a fresh one-time confirmation before writing it.
+      // Android applies the current preset after resolving the actual page, file or companion grant.
       return { kind: 'allow' }
     }
     let ask
@@ -490,22 +493,17 @@ export function apply(ctx, config = {}) {
   // ── 4. System prompt ───────────────────────────────────────────────────────
   ctx.inject(['systemPrompt'], child => {
     const sp = child.get('systemPrompt')
+    ctx.tools.register(guideDefinition(agent => scopedCapabilities(ctx, agent, descriptors())))
     // The section text depends on descriptor metadata and the tools available to the calling agent.
     sp.variable('android_phone_context', context => {
-      const scope = context?.scope
-      // A tool loaded on demand counts as visible: the section must not
-      // change when the conversation loads it (that would re-send the cached system prompt).
-      const deferred = name => { try { return ctx.get('androidToolScope')?.deferred?.(name, scope) === true } catch { return false } }
-      const visible = name => { try { return ctx.tools.get(name, scope) !== undefined || deferred(name) } catch { return true } }
-      const all = descriptors()
-      const shown = scope === undefined ? all : all.filter(d => visible(d.name))
-      return systemPromptSection(locale, shown, {
+      const capabilities = scopedCapabilities(ctx, context?.scope ?? context?.agent, descriptors())
+      return systemPromptSection(locale, capabilities.descriptors, {
+        ...capabilities,
         homeWrites: presetsReported,
-        shell: scope === undefined || visible('bash'),
-        deviceTools: shown.length > 0 || all.length === 0,
-        webSearch: visible('web_search'),
-        canvas: visible('canvas_read') && visible('canvas_update') &&
+        permissionPreset: presets.get(rootSessionId(ctx, context?.agent)),
+        canvas: capabilities.canvas &&
           presets.get(rootSessionId(ctx, context?.agent)) !== PRESETS.readOnly,
+        chart: capabilities.chart && presets.get(rootSessionId(ctx, context?.agent)) !== PRESETS.readOnly,
       })
     })
     sp.section({ name: 'android:phone-context', order: 130, text: '{{android_phone_context}}' })

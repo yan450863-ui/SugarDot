@@ -145,15 +145,12 @@ fun ExtensionsSubPage(route: Route, onBack: () -> Unit, toSection: () -> Unit, o
 private fun ExtensionsTabs(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     Spacer(Modifier.height(8.dp))
-    Segmented(listOf(stringResource(R.string.ext_tab_plugins), stringResource(R.string.ext_tab_skills), stringResource(R.string.ext_tab_mcp)), tab, { vm.tab.value = it })
+    Segmented(listOf(stringResource(R.string.ext_tab_skills), stringResource(R.string.ext_tab_plugins), stringResource(R.string.ext_tab_mcp)), listOf(1, 0, 2).indexOf(tab), { vm.tab.value = listOf(1, 0, 2)[it] })
     if (tab != 1) EngineGate(vm)
     StatusBanners(vm)
     if (tab == 0) KeepAliveHint(vm)
     when (tab) {
-        0 -> {
-            BetaEntry()
-            PluginsTab(vm, open)
-        }
+        0 -> io.github.jackwener.dsh.feature.settings.MagpiePluginsPage(onBack = {}, embedded = true)
         1 -> SkillsTab(vm)
         2 -> McpTab(vm, open)
     }
@@ -239,100 +236,6 @@ internal fun Notice(text: String, tone: Tone, busy: Boolean = false, action: (@C
 }
 
 // ---- 插件 tab ---------------------------------------------------------------------------------------
-
-@Composable
-private fun PluginsTab(vm: ExtensionsViewModel, open: (Route) -> Unit) {
-    val c = Dsh.colors
-    val context = LocalContext.current
-    val list by vm.store.list.collectAsStateWithLifecycle()
-    val market by vm.market.state.collectAsStateWithLifecycle()
-    val engine by vm.engineState.collectAsStateWithLifecycle()
-    val busy by vm.busy.collectAsStateWithLifecycle()
-    val errors by vm.actionErrors.collectAsStateWithLifecycle()
-    val lang = language()
-    val query = market.query
-    var menu by remember { mutableStateOf(false) }
-    var linkDialog by remember { mutableStateOf(false) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.installFile(it) } }
-    LaunchedEffect(Unit) { vm.market.open() }
-
-    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { DInput(query, vm.market::query, placeholder = stringResource(R.string.ext_search_hint)) }
-        Box {
-            IconBtn(R.drawable.dsw_plus_outline, { menu = true }, contentDescription = stringResource(R.string.ext_add_menu_link), tint = c.labelPrimary)
-            DMenu(menu, { menu = false }) {
-                MenuItem(stringResource(R.string.ext_add_menu_link), { menu = false; linkDialog = true }, icon = R.drawable.dsw_link_outline)
-                MenuItem(stringResource(R.string.ext_add_menu_file), { menu = false; pick.launch(arrayOf("application/gzip", "application/x-gzip", "application/x-tar", "application/zip", "application/octet-stream")) }, icon = R.drawable.dsw_folder_open_outline)
-                MenuItem(stringResource(R.string.ext_add_menu_index), { menu = false; open(IndexesRoute) }, icon = R.drawable.dsw_flat_list_outline)
-            }
-        }
-    }
-    // A name or link in the box: installing it is the first result.
-    val direct = remember(query) { InstallSource.looksInstallable(query) }
-    if (direct != null && direct.kind != SourceKind.Unknown) SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.ext_install_spec, direct.spec.take(80)), null, divider = false, onClick = { vm.install.start(query) },
-            leading = { SettingsRowIcon(R.drawable.dsw_download_outline) })
-    }
-
-    val plugins = list?.plugins.orEmpty().filter { query.isBlank() || direct != null || MarketIndex.matches(query, listOf(it.name) + it.title?.all.orEmpty() + it.description?.all.orEmpty()) }
-    val updates = list?.updates.orEmpty()
-    if (updates.isNotEmpty() && query.isBlank()) SettingsCard(Modifier.padding(top = 12.dp)) {
-        SettingsRow(stringResource(R.string.ext_updates_title, updates.size), updates.joinToString(", ") { "${it.displayTitle} ${it.update?.version}" },
-            divider = false, trailing = { DButton(stringResource(R.string.ext_update_all), { vm.updateAll() }, size = BtnSize.Sm) })
-    }
-    SettingsGroupTitle(stringResource(R.string.ext_installed, list?.plugins?.size ?: 0))
-    SettingsCard {
-        if (list == null && engine == EngineState.Stopped) {
-            SettingsRow(stringResource(R.string.ext_installed_unloaded), null, divider = false,
-                trailing = { DButton(stringResource(R.string.ext_catalog_refresh), { vm.retry() }, size = BtnSize.Sm, variant = BtnVariant.Outline) })
-        } else if (list != null && plugins.isEmpty()) EmptyNote(stringResource(R.string.ext_none_installed))
-        plugins.forEachIndexed { i, p ->
-            PluginRow(p, divider = i > 0, busy = p.name in busy, onOpen = { open(PluginRoute(p.name)) }, onToggle = { vm.setEnabled(p.name, it) })
-            errors[p.name]?.let { e -> Text(ExtText.error(context, e), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), style = DshType.xxs12, color = c.error) }
-        }
-    }
-
-    // 发现: every configured index.
-    val installedNames = list?.plugins.orEmpty().map { it.name }.toSet()
-    val discoveryTitle = when (market.indexes.size) {
-        0 -> stringResource(R.string.ext_discover)
-        1 -> {
-            val index = market.indexes.single()
-            val name = if (MarketIndex.isDefault(index.url)) stringResource(R.string.ext_indexes_default)
-                else market.results[index.url]?.title?.get(lang) ?: index.title?.get(lang) ?: index.url
-            stringResource(R.string.ext_discover_from, name)
-        }
-        else -> stringResource(R.string.ext_discover_from, market.indexes.size.toString())
-    }
-    Row(Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(discoveryTitle, Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
-        Box(Modifier.width(24.dp), contentAlignment = Alignment.Center) {
-            if (market.loading || market.searching) Spinner(12.dp)
-        }
-        DButton(stringResource(R.string.ext_catalog_refresh), { vm.market.load(refresh = true) },
-            size = BtnSize.Sm, variant = BtnVariant.Ghost, icon = R.drawable.dsw_refresh_outline,
-            enabled = market.initialized && !market.loading && (market.indexes.isNotEmpty() || market.errors.isNotEmpty()))
-        Text(stringResource(R.string.ext_manage_indexes), Modifier.clip(Radius.sm).pressable({ open(IndexesRoute) }, Radius.sm).padding(horizontal = 6.dp, vertical = 2.dp),
-            style = DshType.xs13, color = c.link)
-    }
-    val entries = market.entries
-    SettingsCard {
-        market.errors.forEach { (url, err) ->
-            val name = if (MarketIndex.isDefault(url)) stringResource(R.string.ext_indexes_default) else market.indexes.firstOrNull { it.url == url }?.title?.get(lang) ?: url
-            SettingsRow(if (url.isEmpty()) stringResource(R.string.ext_market_error_list) else stringResource(R.string.ext_market_error, name), ExtText.error(context, err), divider = false, leading = { StateDot(DotKind.Warn) },
-                trailing = { DButton(stringResource(R.string.retry), { vm.market.load(refresh = true) }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !market.loading) })
-        }
-        if (entries.isEmpty() && !market.loading && !market.searching && market.errors.isEmpty()) EmptyNote(stringResource(R.string.ext_market_empty))
-        entries.forEachIndexed { i, (url, e) ->
-            MarketRow(e, lang, installed = e.name in installedNames || e.installed, divider = i > 0 || market.errors.isNotEmpty(),
-                onOpen = { open(if (e.name in installedNames) PluginRoute(e.name) else MarketEntryRoute(url, e.name)) },
-                onInstall = { e.installVersion?.let { v -> vm.install.start(MarketIndex.installSpec(e.name, v)) } })
-        }
-    }
-    RegistryCard(vm)
-
-    if (linkDialog) LinkDialog(onDismiss = { linkDialog = false }, onSubmit = { linkDialog = false; vm.install.start(it) })
-}
 
 @Composable
 internal fun PluginRow(p: ExtPlugin, divider: Boolean, busy: Boolean, onOpen: () -> Unit, onToggle: (Boolean) -> Unit) {

@@ -84,7 +84,7 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         }
         composable<MagpiePluginsRoute> { entry ->
             InSettings(nav, entry) {
-                if (BuildConfig.HAS_MAGPIE) io.github.jackwener.dsh.feature.settings.MagpiePluginsPage { nav.up(entry) }
+                if (BuildConfig.HAS_MAGPIE) io.github.jackwener.dsh.feature.settings.MagpiePluginsPage(onBack = { nav.up(entry) })
             }
         }
         composable<RemoteHostRoute> { e -> InSettings(nav, e) { io.github.jackwener.dsh.feature.settings.RemoteHostScreen(e.toRoute<RemoteHostRoute>().id, onBack = { nav.up(e) }) } }

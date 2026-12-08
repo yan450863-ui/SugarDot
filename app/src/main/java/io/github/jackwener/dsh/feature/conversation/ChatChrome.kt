@@ -45,19 +45,22 @@ internal fun Modifier.chatBackground(): Modifier = drawBehind {
 
 @Composable
 internal fun ChatTopBar(title: String, onMenu: () -> Unit, onTitle: (() -> Unit)? = null,
-                        plainTitle: Boolean = false, right: @Composable () -> Unit = {}) {
+                        plainTitle: Boolean = false, right: @Composable RowScope.() -> Unit = {}) {
     val c = Dsh.colors
     val anchor = LocalPreviewCapsuleAnchor.current
-    SideEffect { anchor?.title = title; anchor?.plain = plainTitle }
+    SideEffect { anchor?.title = title }
     BoxWithConstraints(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp)) {
-        val side = (maxWidth * .24f).coerceIn(48.dp, 110.dp)
+        // Reserve two independent 48 dp targets for records and browser on the main chat.
+        val side = (maxWidth * .24f).coerceIn(96.dp, 110.dp)
         IconBtn(R.drawable.sugar_menu, onMenu, modifier = Modifier.align(Alignment.CenterStart),
             size = 48.dp, iconSize = 24.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.open_sidebar))
-        Box(Modifier.align(Alignment.CenterEnd).widthIn(max = side), contentAlignment = Alignment.CenterEnd) { right() }
+        Row(Modifier.align(Alignment.CenterEnd).widthIn(max = side),
+            horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+            content = right)
         TitleCapsule(title, Modifier.align(Alignment.Center)
             .width((maxWidth - side * 2).coerceIn(1.dp, 152.dp)).height(40.dp)
             .onGloballyPositioned { coordinates ->
                 anchor?.bounds = coordinates.boundsInWindow()
-            }.alpha(if ((anchor?.previews ?: 0) > 0) 0f else 1f), onTitle, plain = plainTitle)
+            }.alpha(anchor?.titleVisibility ?: 1f), onTitle, plain = plainTitle)
     }
 }

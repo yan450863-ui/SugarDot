@@ -37,7 +37,7 @@ const RISK_NOTE = {
   read: 'read-only',
   write: 'changes the phone',
   sensitive: 'private data',
-  dangerous: 'destructive; always asks',
+  dangerous: 'destructive; follows the current permission mode',
 }
 
 // SDK mode reserves stdout for JSON-RPC; plugin diagnostics go to stderr (the app logs it).

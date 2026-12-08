@@ -300,7 +300,7 @@ open class ConversationController(
     fun answerTakeover(requestKey: String, answer: TakeoverAnswer) = store.answerTakeover(requestKey, answer)
     fun removeQueued(id: String) = store.removeQueued(sessionId.value, id)
     fun sendQueuedNow(id: String) = viewModelScope.launch { store.sendQueuedNow(sessionId.value, id) }
-    fun setPreset(p: PermissionPreset) = viewModelScope.launch { store.setPreset(sessionId.value, p) }
+    fun setPreset(p: PermissionPreset?) = viewModelScope.launch { store.setPreset(sessionId.value, p) }
     /** This conversation's model ([provider] "" = DeepSeek); the default (设置 → 模型服务) stays as it is. */
     fun setModel(provider: String, m: String) = viewModelScope.launch {
         val id = sessionId.value

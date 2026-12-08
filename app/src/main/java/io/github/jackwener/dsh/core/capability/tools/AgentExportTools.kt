@@ -25,7 +25,7 @@ import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Exposes only the user's selected export folder, with a fresh confirmation for each file. */
+/** Exposes only the user's selected export folder, following the current chat's approval mode. */
 @Singleton
 class AgentExportTools @Inject constructor(
     @ApplicationContext context: Context,
@@ -41,9 +41,9 @@ class AgentExportTools @Inject constructor(
         risk = if (move) Risk.dangerous else Risk.write,
         needsUnlock = false,
         description = if (move) {
-            "Move one named file from the current workspace into the user's authorized export folder. Use only for an explicit move. After the copy is verified, remove the original. The user must approve each file."
+            "Move one named file from the current workspace into the user's authorized export folder. Use only for an explicit move. After the copy is verified, remove the original. Full runs directly; Ask confirms each file."
         } else {
-            "Copy one named file from the current workspace into the user's authorized export folder, keeping the original. Use only for an explicit request to copy outside the app. The user must approve each file."
+            "Copy one named file from the current workspace into the user's authorized export folder, keeping the original. Use only for an explicit request to copy outside the app. Full runs directly; Ask confirms each file."
         },
         schema = {
             string("path", "Exact path relative to the workspace root, without URL encoding.", required = true)

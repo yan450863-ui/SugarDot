@@ -12,4 +12,11 @@
     <string name="chatgpt_chat_ok">Чат и вызовы инструментов работают</string>
     <string name="chatgpt_image_ok">Изображение создано</string>
     <string name="chatgpt_test_failed">Сбой проверки. Проверьте доступ аккаунта и сеть.</string>
+    <string name="chatgpt_models_failed">Не удалось получить модели чата. Повторите.</string>
+    <string name="chatgpt_models_auth">Не удалось получить модели чата: вход истёк.</string>
+    <string name="chatgpt_models_denied">Доступ к списку моделей чата запрещён (403).</string>
+    <string name="chatgpt_models_quota">Список моделей чата: квота или лимит запросов.</string>
+    <string name="chatgpt_models_network">Список моделей чата: тайм-аут или нет подключения.</string>
+    <string name="chatgpt_models_empty">Нет доступных моделей чата.</string>
+    <string name="chatgpt_auth_failed">Авторизация истекла. Войдите снова.</string>
 </resources>

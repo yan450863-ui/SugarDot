@@ -161,7 +161,7 @@ internal val LocalComposerOutsideTap = staticCompositionLocalOf<ComposerOutsideT
 internal fun SugarComposer(
     state: ComposerState,
     preset: PermissionPreset,
-    onPreset: (PermissionPreset) -> Unit,
+    onPreset: (PermissionPreset?) -> Unit,
     model: ModelChoice,
     contextTokens: Long,
     onSend: () -> Unit,
@@ -173,9 +173,12 @@ internal fun SugarComposer(
     modelNotice: String?,
     remoteLabel: String?,
     nativeDeepSeekAvailable: Boolean,
+    defaultPreset: PermissionPreset? = null,
+    followsDefault: Boolean = false,
 ) {
     val colors = Dsh.colors
     var overlay by remember(state) { mutableStateOf<SugarOverlay?>(null) }
+    var fullFollowsDefault by remember(state) { mutableStateOf(false) }
     var focused by remember(state) { mutableStateOf(false) }
     var editing by remember(state) { mutableStateOf(false) }
     var keyboardWasVisible by remember(state) { mutableStateOf(false) }
@@ -471,12 +474,32 @@ internal fun SugarComposer(
                     SugarOverlay.Permission -> SugarPopup(286.dp, popupHeight, false, closeOverlay) {
                         SugarPermissionHeader(showPrivacy = remoteLabel == null, onHelp = { overlay = SugarOverlay.PermissionHelp })
                         Column(Modifier.selectableGroup()) {
+                            defaultPreset?.let { inherited ->
+                                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(18.dp))
+                                    .background(if (followsDefault) colors.selector else colors.floating)
+                                    .selectable(followsDefault, role = Role.RadioButton) {
+                                        if (inherited == PermissionPreset.Full && preset != PermissionPreset.Full) {
+                                            fullFollowsDefault = true
+                                            overlay = SugarOverlay.ConfirmFull
+                                        } else {
+                                            onPreset(null)
+                                            closeOverlay()
+                                        }
+                                    }.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    DIcon(PresetUi.icon(inherited), size = 18.dp)
+                                    Text(stringResource(R.string.permission_follow_default,
+                                        stringResource(sugarPermissionLabel(inherited))), Modifier.weight(1f), style = DshType.s14m)
+                                    if (followsDefault) DIcon(R.drawable.dsw_check_outline, size = 18.dp)
+                                }
+                            }
                             PermissionPreset.entries.forEach { candidate ->
-                                val selected = preset == candidate
+                                val selected = !followsDefault && preset == candidate
                                 Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
                                     .background(if (selected) colors.selector else colors.floating)
                                     .selectable(selected, role = Role.RadioButton) {
-                                        if (candidate == PermissionPreset.Full && !selected) {
+                                        if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
+                                            fullFollowsDefault = false
                                             overlay = SugarOverlay.ConfirmFull
                                         } else {
                                             if (!selected) onPreset(candidate)
@@ -544,7 +567,7 @@ internal fun SugarComposer(
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                                 TextButton(onClick = { overlay = SugarOverlay.Permission }) { Text(stringResource(R.string.cancel)) }
                                 TextButton(enabled = checked, onClick = {
-                                    onPreset(PermissionPreset.Full)
+                                    onPreset(if (fullFollowsDefault) null else PermissionPreset.Full)
                                     closeOverlay()
                                 }) {
                                     Text(stringResource(R.string.full_confirm_ok))

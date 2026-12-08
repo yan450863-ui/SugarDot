@@ -81,7 +81,7 @@ test('picker guidance only when screen_set_wheel is registered', () => {
 })
 
 test('long tasks track progress and verify uncertain actions before retrying', () => {
-  const text = systemPromptSection('zh-CN', [screen])
+  const text = systemPromptSection('zh-CN', [screen], { todo: true })
   for (const s of ['todo_write', 'A retry needs a specific correction', 'verify its outcome before repeating it', 'report any remaining blocker'])
     assert.ok(text.includes(s), s)
 })
@@ -118,7 +118,8 @@ test('build or conversion preflight uses the available shell without expanding i
   assert.match(text, /intended working directory, use the existing bash tool and approvals for short, read-only probes/)
   assert.match(text, /wrappers that may download dependencies, even for a version check/)
   assert.match(text, /Don't install packages, access the network, or modify the environment during preflight/)
-  assert.match(text, /get approval before installing or fetching anything/)
+  assert.match(text, /install or fetch only within the user-approved scope and current tool permissions/)
+  assert.match(text, /without re-asking for an already approved step/)
   assert.doesNotMatch(systemPromptSection('zh-CN', [], { shell: false }), /Before building or converting/)
 })
 
@@ -139,7 +140,8 @@ test('math is asked for as plain text: the app renders Markdown but not LaTeX (#
 test('feature guidance reflects the tools offered to the current conversation', () => {
   const descriptors = ['browser_open', 'jian_browser_open', 'browser_download', 'jian_download_status'].map(name => ({ name, group: 'browser' }))
   const text = systemPromptSection('zh-CN', descriptors, { webSearch: true })
-  assert.match(text, /jian_browser_open\(url\).*background tab/)
+  assert.match(text, /jian_browser_open\(url\).*task tab sharing.*website data and sign-ins/)
+  assert.match(text, /asks for the target once and reuses it during the task/)
   assert.match(text, /browser_download\(downloadId\).*Background tasks/)
   assert.match(text, /same downloadId with jian_download_status/)
   assert.doesNotMatch(systemPromptSection('zh-CN', [descriptors[2]]), /jian_download_status|browser_download\(url\)/)

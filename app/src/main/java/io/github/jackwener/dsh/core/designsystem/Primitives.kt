@@ -546,6 +546,7 @@ fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
 @Composable
 fun SettingsGroupTitle(text: String) {
     val sugar = LocalSugarSettings.current
+    if (sugar) { Spacer(Modifier.height(12.dp)); return }
     Text(text, Modifier.padding(start = 4.dp, top = if (sugar) 12.dp else 20.dp, bottom = if (sugar) 4.dp else 8.dp),
         style = DshType.xs13m, color = if (sugar) Dsh.colors.labelSecondary else Dsh.colors.labelTertiary)
 }

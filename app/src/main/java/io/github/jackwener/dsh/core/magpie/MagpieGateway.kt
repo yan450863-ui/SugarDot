@@ -82,7 +82,7 @@ class MagpieGateway @Inject constructor(
     internal suspend fun ensureCatalog() {
         ensureRunning()
         if (catalogLoaded) return
-        catalogLock.withLock { if (!catalogLoaded) request("/settings").also(::updateCatalog) }
+        catalogLock.withLock { if (!catalogLoaded) request("/settings", timeout = 30_000).also(::updateCatalog) }
     }
 
     fun environment(): Map<String, String> = synchronized(lock) {
@@ -91,15 +91,17 @@ class MagpieGateway @Inject constructor(
     }
 
     // Publish management snapshots in request order, including background reads of the catalog.
-    private suspend fun catalogRequest(path: String, body: JSONObject? = null): JSONObject =
-        catalogLock.withLock { request(path, body).also(::updateCatalog) }
+    private suspend fun catalogRequest(path: String, body: JSONObject? = null, timeout: Int = 10_000): JSONObject =
+        catalogLock.withLock { request(path, body, timeout).also(::updateCatalog) }
 
-    suspend fun settings(): JSONObject = catalogRequest("/settings")
+    suspend fun settings(): JSONObject = catalogRequest("/settings", timeout = 30_000)
+    internal suspend fun refreshAccountModels(agent: String): JSONObject =
+        catalogRequest("/accounts/models", JSONObject().put("agent", agent), timeout = 30_000)
     internal suspend fun checkSelectedModel(model: String): io.github.jackwener.dsh.core.provider.VerifyFailure? {
         val body = JSONObject(io.github.jackwener.dsh.core.provider.probeBody(model, forceTool = true))
             .put("stream", false).apply { remove("stream_options") }
         return try {
-            val reply = request("/v1/chat/completions", body, timeout = 30_000, model = true)
+            val reply = request("/v1/chat/completions", body, timeout = 90_000, model = true)
             magpieModelCheck(reply)
         } catch (failure: MagpieHttpException) {
             io.github.jackwener.dsh.core.provider.VerifyErrors.classify(failure.status, failure.message.orEmpty())
@@ -117,6 +119,7 @@ class MagpieGateway @Inject constructor(
     suspend fun probe(body: JSONObject): JSONObject = request("/probe", body, 125_000)
     suspend fun listModels(body: JSONObject): JSONObject = request("/models", body, 30_000)
     suspend fun balance(body: JSONObject): JSONObject = request("/balance", body, 20_000)
+    suspend fun providerIcon(body: JSONObject): JSONObject = request("/icons", body, 30_000)
     internal suspend fun usage(since: Long?): JSONObject =
         request(if (since == null) "/usage" else "/usage?since=$since", timeout = 30_000)
     internal suspend fun searchReady(): Boolean =
@@ -171,7 +174,7 @@ class MagpieGateway @Inject constructor(
 
     internal fun imageProvider() = ProviderConfig(IMAGE_DISPATCH_ID, MAGPIE_PRESET, "Magpie", MAGPIE_API, emptyList())
 
-    private fun updateCatalog(snapshot: JSONObject) {
+    internal fun updateCatalog(snapshot: JSONObject) {
         val drawers = snapshot.optJSONArray("drawers")
         imageSelection.value = listOf(snapshot.optString("imageGen"), snapshot.optString("drawer")) +
             List(drawers?.length() ?: 0) { drawers!!.optString(it) }
@@ -201,7 +204,7 @@ class MagpieGateway @Inject constructor(
                         id to if (owner == "group") entry.optString("name").ifBlank { id.substringAfter('/') } else entry.optString("model").ifBlank { id }
                     })
             }
-        catalogLoaded = true
+        catalogLoaded = !snapshot.optBoolean("accountModelsPending")
     }
 
     suspend fun previewImage(prompt: String, model: String? = null): android.graphics.Bitmap = withContext(Dispatchers.IO) {

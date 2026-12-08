@@ -114,7 +114,7 @@
     <string name="preset_ask_desc">改动通常需要确认；工作目录和临时目录内的文件写入可直接执行</string>
     <string name="preset_full_desc">自动执行已启用工具的操作，发送短信和回复通知仍需确认。</string>
     <string name="full_confirm_title">启用自动执行？</string>
-    <string name="full_confirm_body">智能体可直接使用已启用的工具，包括修改和删除文件。简应用已获授权的公开附件可直接后台下载。发送短信、回复通知和有副作用的网页点击仍需确认。请确认你信任即将执行的任务。</string>
+    <string name="full_confirm_body">自动执行网页操作、文件修改、删除和已授权目录导出。短信、通知回复及系统和配套应用首次授权仍需确认。</string>
     <string name="full_confirm_check">我已了解风险，并愿意继续</string>
     <string name="full_confirm_ok">启用自动执行</string>
     <string name="context_used">上下文已用</string>

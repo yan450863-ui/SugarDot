@@ -38,7 +38,11 @@ import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.copyText
+import io.github.jackwener.dsh.core.diagnostics.Redactor
 import io.github.jackwener.dsh.core.magpie.MagpieGateway
+import io.github.jackwener.dsh.core.magpie.MagpieHttpException
+import io.github.jackwener.dsh.core.provider.VerifyErrors
+import io.github.jackwener.dsh.core.provider.VerifyFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,8 +59,11 @@ internal data class MagpieAccountsState(
     val busy: Boolean = false,
     val signIn: AccountSignIn? = null,
     val error: Int? = null,
+    val failure: VerifyFailure? = null,
+    val errorAgent: String? = null,
     val result: Int? = null,
     val image: android.graphics.Bitmap? = null,
+    val catalogVersion: Int = 0,
 )
 
 @HiltViewModel
@@ -67,21 +74,26 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
     private var operation: Job? = null
 
     fun refresh() {
-        if (operation?.isActive == true) return
+        if (operation?.isActive == true || mutable.value.busy || mutable.value.signIn != null) return
+        mutable.value = mutable.value.copy(busy = true)
         operation = viewModelScope.launch {
             try {
                 adopt(gateway.accounts())
+                gateway.settings()
+                catalogChanged()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 mutable.value = mutable.value.copy(error = R.string.magpie_failed)
+            } finally {
+                mutable.value = mutable.value.copy(busy = false)
             }
         }
     }
 
     fun signIn(agent: String, site: String = "", user: String = "") {
         if (mutable.value.busy || mutable.value.signIn != null) return
-        mutable.value = mutable.value.copy(busy = true, error = null, result = null)
+        mutable.value = mutable.value.copy(busy = true, error = null, failure = null, errorAgent = null, result = null)
         operation = viewModelScope.launch {
             try {
                 val start = gateway.startAccountSignIn(agent, site, user)
@@ -113,7 +125,7 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
 
     fun change(account: MagpieAccount, action: String) {
         if (mutable.value.busy || mutable.value.signIn != null) return
-        mutable.value = mutable.value.copy(busy = true, error = null, result = null)
+        mutable.value = mutable.value.copy(busy = true, error = null, failure = null, errorAgent = null, result = null)
         operation = viewModelScope.launch {
             try {
                 val result = gateway.changeAccount(account.agent, account.user, action)
@@ -121,7 +133,10 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
                     mutable.value = mutable.value.copy(error = R.string.magpie_failed)
                 } else {
                     adopt(result)
-                    gateway.settings()
+                    if (action == "use") syncModels(account.agent) else {
+                        gateway.settings()
+                        catalogChanged()
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -135,10 +150,9 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
 
     fun test(account: MagpieAccount, image: Boolean) {
         if (mutable.value.busy || mutable.value.signIn != null) return
-        mutable.value = mutable.value.copy(busy = true, error = null, result = null, image = null)
+        mutable.value = mutable.value.copy(busy = true, error = null, failure = null, errorAgent = account.agent, result = null, image = null)
         operation = viewModelScope.launch {
             try {
-                val snapshot = gateway.settings()
                 if (image) {
                     val bitmap = gateway.previewImage(
                         "A small blue sugar crystal mascot on a pale lavender background. No text.",
@@ -146,19 +160,23 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
                     )
                     mutable.value = mutable.value.copy(image = bitmap, result = R.string.chatgpt_image_ok)
                 } else {
+                    val snapshot = syncModels(account.agent) ?: return@launch
                     val entries = snapshot.optJSONArray("entries")
                     val model = (0 until (entries?.length() ?: 0)).mapNotNull { entries?.optJSONObject(it) }
                         .firstOrNull { it.optString("owner") == account.agent }?.optString("id")
-                    if (model.isNullOrBlank() || gateway.checkSelectedModel(model) != null) {
-                        mutable.value = mutable.value.copy(error = R.string.chatgpt_test_failed)
+                    if (model.isNullOrBlank()) {
+                        mutable.value = mutable.value.copy(error = R.string.chatgpt_models_empty)
                     } else {
-                        mutable.value = mutable.value.copy(result = R.string.chatgpt_chat_ok)
+                        val failure = gateway.checkSelectedModel(model)
+                        mutable.value = mutable.value.copy(failure = failure,
+                            result = if (failure == null) R.string.chatgpt_chat_ok else null)
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
-                mutable.value = mutable.value.copy(error = R.string.chatgpt_test_failed)
+            } catch (failure: Exception) {
+                mutable.value = mutable.value.copy(failure = if (failure is MagpieHttpException)
+                    VerifyErrors.classify(failure.status, failure.message.orEmpty()) else VerifyErrors.ofThrowable(failure))
             } finally {
                 mutable.value = mutable.value.copy(busy = false)
             }
@@ -181,14 +199,16 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
             }
             when (status.optString("state")) {
                 "done" -> {
-                    mutable.value = mutable.value.copy(signIn = null)
+                    mutable.value = mutable.value.copy(signIn = null, busy = true)
                     try {
                         adopt(gateway.accounts())
-                        gateway.settings()
+                        syncModels(status.getString("agent"))
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         mutable.value = mutable.value.copy(error = R.string.magpie_failed)
+                    } finally {
+                        mutable.value = mutable.value.copy(busy = false)
                     }
                     return
                 }
@@ -208,8 +228,39 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
             MagpieAccount(it.getString("agent"), it.getString("user"), it.optString("plan"),
                 it.optBoolean("active"), it.optString("lapsed").isNotBlank())
         }
-        mutable.value = mutable.value.copy(accounts = accounts, error = null)
+        mutable.value = mutable.value.copy(accounts = accounts, error = null, failure = null, errorAgent = null)
     }
+
+    private fun catalogChanged() {
+        mutable.value = mutable.value.copy(catalogVersion = mutable.value.catalogVersion + 1)
+    }
+
+    private suspend fun syncModels(agent: String): JSONObject? {
+        val snapshot = try {
+            gateway.refreshAccountModels(agent)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            mutable.value = mutable.value.copy(error = R.string.chatgpt_models_failed, errorAgent = agent)
+            return null
+        }
+        catalogChanged()
+        val error = accountModelsError(snapshot, agent)
+        if (error != null) mutable.value = mutable.value.copy(error = error, errorAgent = agent)
+        return snapshot.takeIf { error == null }
+    }
+}
+
+internal fun accountModelsError(snapshot: JSONObject, agent: String): Int? = when (
+    snapshot.optJSONObject("accountModelErrors")?.optString(agent).orEmpty()
+) {
+    "" -> null
+    "auth" -> R.string.chatgpt_models_auth
+    "denied" -> R.string.chatgpt_models_denied
+    "quota" -> R.string.chatgpt_models_quota
+    "network", "timeout" -> R.string.chatgpt_models_network
+    "empty" -> R.string.chatgpt_models_empty
+    else -> R.string.chatgpt_models_failed
 }
 
 private fun openAIAccountUrl(raw: String): Boolean {
@@ -218,7 +269,7 @@ private fun openAIAccountUrl(raw: String): Boolean {
 }
 
 @Composable
-internal fun MagpieAccountsCard(onChanged: () -> Unit, vm: MagpieAccountsViewModel = hiltViewModel()) {
+internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false, onDeepSeek: (() -> Unit)? = null, vm: MagpieAccountsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -226,7 +277,7 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, vm: MagpieAccountsViewMod
     var selected by remember { mutableStateOf<MagpieAccount?>(null) }
     var removing by remember { mutableStateOf<MagpieAccount?>(null) }
     LifecycleResumeEffect(vm) { vm.refresh(); onPauseOrDispose {} }
-    LaunchedEffect(state.accounts) { onChanged() }
+    LaunchedEffect(state.accounts, state.catalogVersion) { onChanged() }
     fun openBrowser(url: String) {
         if (openAIAccountUrl(url)) runCatching { uri.openUri(url) }
     }
@@ -234,13 +285,23 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, vm: MagpieAccountsViewMod
     LaunchedEffect(signIn?.id) { signIn?.let { openBrowser(it.url) } }
     val enabled = !state.busy && signIn == null
     SettingsCard {
-        SettingsRow("ChatGPT", if (state.busy) stringResource(R.string.chatgpt_working) else null,
+        if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f)) {
+                SettingsRow("ChatGPT", divider = false, leading = { ProviderMark("builtin:openai", "ChatGPT") },
+                    onClick = if (enabled) ({ methods = true }) else null)
+            }
+            Column(Modifier.weight(1f)) {
+                SettingsRow("DeepSeek", divider = false, leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") }, onClick = onDeepSeek)
+            }
+        }
+        if (!compact) SettingsRow("ChatGPT", if (state.busy) stringResource(R.string.chatgpt_working) else null,
+            leading = { ProviderMark("builtin:openai", "ChatGPT") },
             divider = false, onClick = if (enabled) ({ methods = true }) else null,
             trailing = {
                 IconBtn(R.drawable.dsw_plus_outline, { methods = true }, enabled = enabled,
                     contentDescription = stringResource(R.string.magpie_plugin_sign_in))
             })
-        state.accounts.forEach { account ->
+        if (!compact) state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
             SettingsRow(account.user,
                 listOfNotNull(label, account.plan.takeIf(String::isNotBlank),
@@ -256,7 +317,14 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, vm: MagpieAccountsViewMod
                 })
             DButton(stringResource(R.string.magpie_plugin_sign_in_cancel), vm::cancel, variant = BtnVariant.Ghost)
         }
-        state.error?.let { Text(stringResource(it), Modifier.padding(12.dp), style = DshType.xs13, color = Dsh.colors.error) }
+        val error = state.error?.let { stringResource(it) } ?: state.failure?.let {
+            if (it is VerifyFailure.KeyInvalid) stringResource(R.string.chatgpt_auth_failed) else describeFailure(context, it)
+        }
+        error?.let {
+            val agent = state.errorAgent?.let { if (it == "codex") "Codex" else "ChatGPT" }
+            Text(listOfNotNull(agent, Redactor.redact(it).take(500)).joinToString(" · "),
+                Modifier.padding(12.dp), style = DshType.xs13, color = Dsh.colors.error)
+        }
         state.result?.let { Text(stringResource(it), Modifier.padding(12.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary) }
         state.image?.let { Image(it.asImageBitmap(), stringResource(R.string.chatgpt_image_ok),
             Modifier.fillMaxWidth().heightIn(max = 320.dp).padding(12.dp)) }

@@ -297,6 +297,10 @@ class CapabilityHub @Inject constructor(
             while (result == null) {
                 // Re-check right before acting: a call cancelled while it waited must never run late.
                 io.github.jackwener.dsh.core.engine.EngineCalls.ensureCallActive()
+                if (call.viaEngine && !call.unattended && sessionId.isNotBlank() &&
+                    tool.risk in setOf(Risk.write, Risk.dangerous) && !sessions.get().allowsDeviceMutation(sessionId)) {
+                    return ToolResult.error("not_authorized", "The current conversation is read-only. This action did not run.")
+                }
                 try {
                     result = tool.invoke(args, call)
                 } catch (e: io.github.jackwener.dsh.core.platform.ShellUnavailableException) {

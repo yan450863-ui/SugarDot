@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +27,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -71,14 +73,22 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
         if (onFork != null) Box {
             IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 32.dp, iconSize = 17.dp,
                 tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
-            DropdownMenu(menuOpen, { menuOpen = false }, modifier = Modifier.widthIn(max = 152.dp),
-                containerColor = ChatPalette.title) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.reply_branch_short), style = DshType.xs13m) },
+            if (menuOpen) Popup(alignment = Alignment.BottomStart,
+                onDismissRequest = { menuOpen = false }, properties = PopupProperties(focusable = true)) {
+                FilledTonalButton(
                     onClick = { menuOpen = false; onFork() },
-                    enabled = forkEnabled,
-                    leadingIcon = { DIcon(R.drawable.dsw_branch_outline, size = 16.dp) },
-                    contentPadding = PaddingValues(horizontal = 12.dp))
+                    modifier = Modifier.heightIn(min = 48.dp), enabled = forkEnabled, shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = ChatPalette.title,
+                        contentColor = colors.labelPrimary),
+                    elevation = ButtonDefaults.filledTonalButtonElevation(defaultElevation = 3.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        DIcon(R.drawable.dsw_branch_outline, size = 16.dp,
+                            tint = androidx.compose.material3.LocalContentColor.current)
+                        Text(stringResource(R.string.reply_branch_short), style = DshType.xs13m, maxLines = 1)
+                    }
+                }
             }
         }
         if (!turn.usage.isEmpty) {

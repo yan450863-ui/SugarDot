@@ -91,12 +91,12 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
 }
 
 @Composable
-internal fun CapabilityChecks(vm: SettingsViewModel, open: (SettingsSection) -> Unit) {
+internal fun CapabilityChecks(vm: SettingsViewModel, open: (SettingsSection) -> Unit, modelOnly: Boolean = false) {
     val checks by vm.doctor.collectAsStateWithLifecycle()
     val modelCheck by vm.modelCheck.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    LaunchedEffect(Unit) { vm.runDoctor() }
+    LaunchedEffect(Unit) { if (!modelOnly) vm.runDoctor() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsCard {
             val choice = settings.choice
@@ -111,13 +111,13 @@ internal fun CapabilityChecks(vm: SettingsViewModel, open: (SettingsSection) -> 
             SettingsRow("模型服务设置", "调整地址、密钥、协议与模型", onClick = { open(SettingsSection.Model) })
             SettingsRow(stringResource(R.string.multi_app_title), "检查配套应用开关、安装、签名和能力授权", onClick = { open(SettingsSection.MultiApp) })
         }
-        SettingsCard {
+        if (!modelOnly) SettingsCard {
             checks.forEachIndexed { index, check ->
                 SettingsRow(check.title, (when (check.ok) { true -> "正常 · "; false -> "需要处理 · "; null -> "未检查 · " }) + Redactor.redact(check.detail),
                     divider = index > 0,
                     onClick = check.fix?.let { intent -> { runCatching { context.startActivity(intent) }; } })
             }
         }
-        DButton("重新检查本机状态", { vm.runDoctor() }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
+        if (!modelOnly) DButton("重新检查本机状态", { vm.runDoctor() }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
     }
 }

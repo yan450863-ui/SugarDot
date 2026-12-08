@@ -43,7 +43,8 @@ func vendorOf(p provider.Provider) vendor {
 		models = *p.ModelChoices
 	}
 	return vendor{
-		ID: p.ID, Name: p.Name, Chat: p.Chat, Responses: p.Responses, Anthropic: p.Anthropic,
+		ID: p.ID, Name: p.Name, Icon: &p.Icon, IconData: mobileIconData(p.Icon), Headers: p.Headers,
+		Chat: p.Chat, Responses: p.Responses, Anthropic: p.Anthropic,
 		Gemini: p.Gemini, Decide: p.Decide, ModelsURL: p.ModelsURL, MediaURL: p.MediaURL, MediaAPI: p.MediaAPI,
 		BalanceURL: p.BalanceURL, BalancePath: p.BalancePath, BalanceMethod: p.BalanceMethod,
 		Models: models, EnabledModels: &p.Models, ModelLimits: p.MobileModelLimits, Off: p.Off, HasKey: p.Key != "" || len(p.Keys) > 0,
@@ -64,6 +65,12 @@ func draftProvider(in vendorEdit) (*provider.Provider, error) {
 		}
 	}
 	p.Name, p.Chat, p.Responses, p.Anthropic = in.Name, in.Chat, in.Responses, in.Anthropic
+	if in.Icon != nil {
+		p.Icon = *in.Icon
+	}
+	if in.Headers != nil {
+		p.Headers = in.Headers
+	}
 	p.Gemini, p.Decide, p.ModelsURL = in.Gemini, in.Decide, in.ModelsURL
 	p.MediaURL, p.MediaAPI, p.Models, p.Off = in.MediaURL, provider.MediaAPIOf(in.MediaAPI), in.Models, in.Off
 	if in.EnabledModels != nil {

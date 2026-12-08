@@ -62,8 +62,6 @@ fun SkillsTab(vm: ExtensionsViewModel) {
         if (engine == EngineState.Ready || vm.skills.skills.value == null && vm.skills.error.value == null) vm.skills.load()
     }
 
-    SoftwareSkillBookEntry()
-    Text(stringResource(R.string.ext_skills_desc), Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
     SettingsCard {
         SettingsRow(stringResource(R.string.ext_skills_import_file), null, divider = false,
             onClick = { pick.launch(arrayOf("text/markdown", "text/plain", "application/zip", "application/octet-stream", "*/*")) },
@@ -95,7 +93,7 @@ fun SkillsTab(vm: ExtensionsViewModel) {
         }
     }
     if (others.isNotEmpty()) {
-        SettingsGroupTitle(stringResource(R.string.ext_skills_others))
+
         SettingsCard {
             others.forEachIndexed { i, s ->
                 SettingsRow(s.name, s.description.take(140).ifEmpty { null }, divider = i > 0, trailing = {

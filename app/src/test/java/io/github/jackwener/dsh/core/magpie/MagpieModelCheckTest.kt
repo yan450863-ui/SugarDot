@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.core.magpie
 
 import io.github.jackwener.dsh.core.provider.VerifyFailure
+import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.core.data.SecretStore
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -11,6 +13,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class MagpieModelCheckTest {
+    @Test fun `discovered account models replace the empty catalog without changing accounts`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val gateway = MagpieGateway(context, SecretStore(context))
+        val snapshot = JSONObject("""{"providers":[{"id":"codex","name":"ChatGPT","account":true}],"entries":[],"drawers":["codex/gpt-image-2"],"accountModelsPending":true}""")
+        gateway.updateCatalog(snapshot)
+        assertTrue(gateway.catalog.value.isEmpty())
+        snapshot.put("entries", org.json.JSONArray("""[{"id":"codex/gpt-fixture","model":"gpt-fixture","owner":"codex","context":128000,"efforts":["low"]}]"""))
+            .put("accountModelsPending", false)
+        gateway.updateCatalog(snapshot)
+        val provider = gateway.catalog.value.single()
+        assertEquals("magpie-core-codex", provider.id)
+        assertEquals(listOf("codex/gpt-fixture"), provider.models)
+        assertTrue(gateway.imageChanges.value.contains("codex/gpt-image-2"))
+    }
+
     @Test fun `a generation without the requested tool is reported separately`() {
         val reply = JSONObject("""{"choices":[{"message":{"content":"synthetic reply"}}]}""")
         val failure = magpieModelCheck(reply)

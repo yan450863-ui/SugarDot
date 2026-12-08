@@ -17,6 +17,8 @@ data class PendingApproval(
     val risk: Risk,
     /** dsh shows 始终允许 only when the host offers it; we offer a per-session grant except for dangerous tools. */
     val canAlwaysAllow: Boolean,
+    /** Exact companion-app submissions can have additional authorization requirements. */
+    val followsPreset: Boolean = true,
 )
 
 data class PendingQuestion(

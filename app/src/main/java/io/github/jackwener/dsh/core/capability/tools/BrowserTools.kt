@@ -100,7 +100,7 @@ class BrowserTools @Inject constructor(
                     if (url != null && existing) throw InvalidArgsException("Use a public URL or selectExistingTab, not both.")
                     val page = when {
                         url != null -> jianBrowser.openBackground(call.browserSession, url, maxChars)
-                        existing -> jianBrowser.readExisting(maxChars) { chooseTab(call, it) }
+                        existing -> jianBrowser.controlSnapshot(call.browserSession, maxChars, existing = true) { chooseTab(call, it) }
                         else -> jianBrowser.controlSnapshot(call.browserSession, maxChars, existing = false) { chooseTab(call, it) }
                     }
                     return@result ToolResult.text(page.toString())
@@ -110,7 +110,7 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool("jian_browser_open", ToolGroup.Browser, Risk.read, false,
-            "Open a public HTTPS URL in a temporary, isolated Jian Browser background tab and return its first snapshot. Use when the user asks to use Jian Browser. No tab selection is needed. Existing signed-in tabs require separate user permission.", {
+            "Open an HTTPS URL in a new Jian Browser task tab using the browser's normal website data and sign-ins. Return its first snapshot. Existing tabs stay untouched. Use selectExistingTab in jian_browser_snapshot only to work in a particular already-open tab.", {
                 string("url", "Public HTTPS page URL", required = true)
                 int("maxChars", "Maximum page text characters, default 2500, maximum 40000")
             }) {
@@ -120,7 +120,7 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool("jian_browser_snapshot", ToolGroup.Browser, Risk.read, false,
-            "Read the current task tab. If none exists, create a new isolated background tab. Supply url to open the requested public page directly. Existing signed-in tabs are selected only when the user explicitly asks for them.", {
+            "Read the current authorized task tab. If none exists, create a new background tab sharing normal website data and sign-ins. Supply url to open the requested HTTPS page. Set selectExistingTab only to select a particular already-open tab; the selection is reused for this task.", {
                 string("url", "Public HTTPS URL to open in a new background tab")
                 int("maxChars", "Maximum page text characters, default 2500, maximum 40000")
                 bool("selectExistingTab", "True only when the user asks for an already open Jian Browser tab")
@@ -142,7 +142,7 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool("jian_browser_click", ToolGroup.Browser, Risk.write, false,
-            "Request one user-confirmed click in the authorized Jian Browser tab. Use the latest snapshot ID and target. Never repeat an unconfirmed action automatically.", {
+            "Click in the authorized Jian Browser task tab using the latest snapshot ID and target. SugarDot applies the current chat's permission mode: Full runs directly, Ask requests approval. Never retry a refused action.", {
                 string("snapshotId", "ID from jian_browser_snapshot or jian_browser_scroll", required = true)
                 int("id", "Target ID from that snapshot", required = true)
             }) {
@@ -151,9 +151,7 @@ class BrowserTools @Inject constructor(
                 val id = args.int("id")?.takeIf { it in 1..24 } ?: throw InvalidArgsException("id")
                 ToolResult.text(jianBrowser.click(call.browserSession, args.reqStr("snapshotId"), id) { origin, label ->
                     call.waitFor("confirm Jian Browser click inside SugarDot") {
-                        sessions.get().pickJianOption(call.browserSession, context.getString(R.string.jian_agent_confirm_click),
-                            listOf(context.getString(R.string.jian_agent_click_once)),
-                            context.getString(R.string.jian_agent_click_detail, origin, label)) == 0
+                        sessions.get().approveJianClick(call.browserSession, call.callId, origin, label)
                     }
                 }.toString())
             }

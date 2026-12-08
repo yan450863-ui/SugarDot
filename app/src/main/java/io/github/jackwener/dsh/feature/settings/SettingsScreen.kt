@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -86,6 +87,9 @@ import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
+import io.github.jackwener.dsh.core.designsystem.LocalDshColors
+import io.github.jackwener.dsh.core.designsystem.SettingsDsh
+import io.github.jackwener.dsh.core.designsystem.schemeOf
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
@@ -123,14 +127,14 @@ fun isZh(): Boolean = LocalConfiguration.current.locales[0].language == "zh"
 
 enum class SettingsSection(val label: Int, val icon: Int) {
     Account(R.string.acct_nav, R.drawable.dsw_user_outline), General(R.string.set_entry_points, R.drawable.dsw_panel_left_outline),
-    Model(R.string.set_model, R.drawable.dsw_database_outline), Agent(R.string.set_agent, R.drawable.dsw_skill_outline),
+    Model(R.string.set_model, R.drawable.dsw_database_outline), Agent(R.string.settings_agent_experience, R.drawable.dsw_skill_outline),
     Magpie(R.string.magpie_gateway, R.drawable.dsw_api_outline),
     LegacyProviders(R.string.magpie_legacy_providers, R.drawable.dsw_archive_off_outline),
     Routing(R.string.routing_balance, R.drawable.dsw_branch_outline),
     WebSearch(R.string.search_settings_title, R.drawable.dsw_search_outline),
     ChatFolders(R.string.chat_folders_title, R.drawable.dsw_folder_open_outline),
     SystemPresets(R.string.system_presets_title, R.drawable.dsw_agent_preset_outline),
-    FunctionModels(R.string.set_function_models, R.drawable.dsw_context_injection_outline),
+    FunctionModels(R.string.settings_default_capabilities, R.drawable.dsw_context_injection_outline),
     Extensions(R.string.set_extensions, R.drawable.dsw_cordis_plugin_outline),
     /** 远程主机 (#51): computers whose dsh the app drives over SSH. */
     Remote(R.string.set_remote, R.drawable.dsw_workspace_tree_outline),
@@ -155,30 +159,35 @@ enum class SettingsSection(val label: Int, val icon: Int) {
  */
 @Composable
 fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
-                 overview: Boolean = false, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalSugarSettings provides true) {
+                 overview: Boolean = false, footer: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides SettingsDsh) {
+      MaterialTheme(colorScheme = schemeOf(SettingsDsh)) {
         SettingsDisclosureHost { modifier ->
-            Column(modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding(),
+            Column(modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                if (overview) {
                     Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
                         contentAlignment = Alignment.Center) {
-                        Text(title, style = DshType.l20, color = Dsh.colors.labelPrimary)
+                        Text(title, Modifier.widthIn(max = 220.dp).clip(CircleShape)
+                            .background(Dsh.colors.bgLayer1).padding(horizontal = 18.dp, vertical = 8.dp),
+                            style = DshType.base16m, color = Dsh.colors.labelPrimary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape)
                             .background(Dsh.colors.bgLayer1).clickable(role = Role.Button, onClick = onBack),
                             contentAlignment = Alignment.Center) {
                             DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
                                 contentDescription = stringResource(R.string.back))
                         }
+                        Box(Modifier.align(Alignment.CenterEnd)) { actions() }
                     }
-                } else DTopBar(title, onBack) { actions() }
                 // Apply IME insets before scrolling so visible editor controls stay above the keyboard.
-                Column(Modifier.widthIn(max = 640.dp).fillMaxSize().imePadding().verticalScroll(rememberScrollState())
-                    .navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp)) {
+                Column(Modifier.widthIn(max = 640.dp).weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)) {
                     content()
                 }
+                Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().navigationBarsPadding()) { footer() }
             }
         }
+      }
     }
 }
 
@@ -193,6 +202,7 @@ fun SettingsIndexScreen(onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsV
 @Composable
 fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null) =
     SettingsPage(stringResource(when {
+        section == SettingsSection.CapabilityChecks -> R.string.settings_model_test
         section == SettingsSection.WebSearch -> R.string.set_function_models
         section == SettingsSection.Magpie && BuildConfig.HAS_MAGPIE -> R.string.set_model
         else -> section.label
@@ -203,8 +213,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
             SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open)
             SettingsSection.Agent -> {
-                AgentSection(vm) { open(AppNotesRoute) }
-                MainMemorySetting()
+                LaunchedEffect(Unit) { open(AppNotesRoute) }
             }
             SettingsSection.WebSearch -> FunctionModelsSection(vm, addProvider, open, FunctionModelGroup.Search)
             SettingsSection.ChatFolders -> ChatFolderSettings(vm.workspaces, home)
@@ -225,7 +234,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             SettingsSection.ReleaseHistory -> ReleaseHistorySection()
             SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
             SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
-            SettingsSection.CapabilityChecks -> CapabilityChecks(vm) { open(SectionRoute(it)) }
+            SettingsSection.CapabilityChecks -> CapabilityChecks(vm, { open(SectionRoute(it)) }, modelOnly = true)
             SettingsSection.Backup -> BackupSettings()
         }
     }
@@ -254,9 +263,6 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
     val groups = listOf(
         SettingsHomeGroup(R.string.settings_group_chat, colors.brandPrimary,
             if (colors.isDark) Color(0xFF1E2A44) else Color(0xFFEAF0FF), listOf(
-                settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName,
-                    keywords = stringResource(R.string.routing_balance)),
-                settingsIndexEntry(SettingsSection.FunctionModels, onOpen),
                 settingsIndexEntry(SettingsSection.SystemPresets, onOpen),
                 settingsIndexEntry(SettingsSection.ChatFolders, onOpen),
                 SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = stringResource(R.string.busy_queue)) {
@@ -265,14 +271,12 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
             )),
         SettingsHomeGroup(R.string.settings_group_tools, colors.success,
             if (colors.isDark) Color(0xFF1F2E22) else Color(0xFFEAF4E2), listOfNotNull(
-                settingsIndexEntry(SettingsSection.Agent, onOpen),
+                SettingsIndexEntry(stringResource(R.string.settings_agent_experience)) {
+                    SettingsIndexRow(stringResource(R.string.settings_agent_experience), R.drawable.dsw_skill_outline) { open(AppNotesRoute) }
+                },
                 SettingsIndexEntry(stringResource(R.string.automation)) {
                     SettingsIndexRow(stringResource(R.string.automation), R.drawable.dsw_clock_outline) { open(AutomationRoute) }
                 },
-                settingsIndexEntry(SettingsSection.Extensions, onOpen, badge = settings.extUpdateBadge),
-                if (BuildConfig.HAS_MAGPIE) SettingsIndexEntry(stringResource(R.string.magpie_plugins)) {
-                    SettingsIndexRow(stringResource(R.string.magpie_plugins), R.drawable.dsw_plugin_pinwheel_outline) { open(MagpiePluginsRoute) }
-                } else null,
             )),
         SettingsHomeGroup(R.string.settings_group_permissions, colors.warn,
             if (colors.isDark) Color(0xFF33261F) else Color(0xFFFCEDE9), listOf(
@@ -285,19 +289,17 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.General, onOpen),
                 SettingsIndexEntry(stringResource(R.string.set_work_details)) {
-                    WorkDetailsChoice(settings.workDetails, vm::setWorkDetails, disclosure = query.isNotBlank())
+                    WorkDetailsChoice(settings.workDetails, vm::setWorkDetails)
                 },
             )),
         SettingsHomeGroup(R.string.settings_group_advanced, colors.info,
             if (colors.isDark) Color(0xFF232B31) else Color(0xFFE8EEF2), listOf(
                 settingsIndexEntry(SettingsSection.Usage, onOpen),
-                settingsIndexEntry(SettingsSection.CapabilityChecks, onOpen),
                 settingsIndexEntry(SettingsSection.NetworkDiagnosis, onOpen),
                 settingsIndexEntry(SettingsSection.Remote, onOpen),
                 settingsIndexEntry(SettingsSection.Backup, onOpen),
-                settingsIndexEntry(SettingsSection.AppUpdate, onOpen, summary = BuildConfig.VERSION_NAME),
                 settingsIndexEntry(SettingsSection.About, onOpen,
-                    keywords = "GitHub ${stringResource(R.string.optimization_feedback)}"),
+                    keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.capability_check_title)}"),
             )),
     )
     val officialTitle = stringResource(R.string.deepseek_official_title)
@@ -322,14 +324,16 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
                     contentDescription = stringResource(R.string.settings_search_clear))
             })
         if (query.isBlank()) {
-            OfficialAccountCard(vm, openOfficial)
+            SettingsHomeHero(vm) { onOpen(SettingsSection.Model) }
+            SettingsHomeShortcuts({ onOpen(SettingsSection.FunctionModels) }, { onOpen(SettingsSection.Extensions) })
             groups.forEach { group ->
                 SettingsIndexGroup(group.title, group.tint, group.surface) {
                     group.entries.forEach { entry -> entry.content() }
                 }
             }
         } else {
-            val results = (listOf(official) + groups.flatMap { it.entries } + modelEntries).filter {
+            val results = (listOf(official, settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName),
+                settingsIndexEntry(SettingsSection.FunctionModels, onOpen), settingsIndexEntry(SettingsSection.Extensions, onOpen)) + groups.flatMap { it.entries } + modelEntries).filter {
                 ModelSearch.matches(query, it.title, it.summary, it.keywords)
             }
             if (results.isEmpty()) EmptyNote(stringResource(R.string.settings_search_none))
@@ -376,8 +380,7 @@ private data class SettingsHomeGroup(
 private fun SettingsIndexGroup(title: Int, tint: Color, surface: Color, content: @Composable () -> Unit) {
     val c = Dsh.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(title), Modifier.padding(start = 8.dp), style = DshType.s14m, color = c.labelSecondary)
-        Column(Modifier.fillMaxWidth().clip(Radius.xl).background(surface).border(Hairline, c.borderL3, Radius.xl).padding(vertical = 4.dp)) {
+        Column(Modifier.fillMaxWidth().clip(Radius.xl).background(c.bgLayer1).padding(vertical = 4.dp)) {
             CompositionLocalProvider(LocalSettingsIconTint provides tint, content = content)
         }
     }
@@ -437,30 +440,28 @@ private fun LanguageChoice() {
 }
 
 @Composable
-private fun WorkDetailsChoice(details: WorkDetails, onSelect: (WorkDetails) -> Unit, disclosure: Boolean = false) {
-    val options = listOf(stringResource(R.string.details_compact), stringResource(R.string.details_standard),
-        stringResource(R.string.details_detailed))
-    val title = stringResource(R.string.set_work_details)
-    if (disclosure || LocalConfiguration.current.fontScale >= 1.3f) {
-        SettingsChoice(R.string.set_work_details, title, null, options, details.ordinal, icon = R.drawable.dsw_checklist_outline) {
-            onSelect(WorkDetails.entries[it])
-        }
-    } else Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsIndexIcon(R.drawable.dsw_checklist_outline)
-            Text(title, style = DshType.base16m, color = Dsh.colors.labelPrimary)
-        }
-        Segmented(options, details.ordinal, { onSelect(WorkDetails.entries[it]) },
-            Modifier.fillMaxWidth().padding(start = 46.dp))
-    }
+private fun WorkDetailsChoice(details: WorkDetails, onSelect: (WorkDetails) -> Unit) {
+    InlineSettingsChoice(stringResource(R.string.set_work_details), R.drawable.dsw_checklist_outline,
+        listOf(stringResource(R.string.details_compact), stringResource(R.string.details_standard), stringResource(R.string.details_detailed)),
+        details.ordinal) { onSelect(WorkDetails.entries[it]) }
 }
 
 @Composable
 private fun BusySendChoice(behavior: BusySend, onSelect: (BusySend) -> Unit) {
-    SettingsChoice(R.string.set_busy_send, stringResource(R.string.set_busy_send), stringResource(R.string.set_busy_send_desc),
-        listOf(stringResource(R.string.busy_queue), stringResource(R.string.busy_steer)), behavior.ordinal, icon = R.drawable.dsw_send_outline) {
+    InlineSettingsChoice(stringResource(R.string.set_busy_send), R.drawable.dsw_send_outline,
+        listOf(stringResource(R.string.busy_queue), stringResource(R.string.busy_steer)), behavior.ordinal) {
         onSelect(BusySend.entries[it])
+    }
+}
+
+@Composable
+private fun InlineSettingsChoice(title: String, icon: Int, options: List<String>, selected: Int, select: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsIndexIcon(icon)
+            Text(title, style = DshType.base16m, color = Dsh.colors.labelPrimary)
+        }
+        Segmented(options, selected, select, Modifier.fillMaxWidth())
     }
 }
 
@@ -696,7 +697,6 @@ private fun AboutSection(vm: SettingsViewModel, openUpdate: () -> Unit, openFeed
         SettingsLink(stringResource(R.string.upd_app_title), icon = R.drawable.dsw_download_outline, onClick = openUpdate)
         SettingsLink(stringResource(R.string.optimization_feedback), description = "GitHub", icon = R.drawable.dsw_edit_outline, onClick = openFeedback)
     }
-    SettingsGroupTitle(stringResource(R.string.doctor))
     SettingsCard {
         SettingsLink(stringResource(R.string.sugar_diagnostics_report), stringResource(R.string.diag_entry_desc),
             icon = R.drawable.dsw_inspect_outline, divider = false, onClick = { vm.openDiagnostics() })
@@ -714,7 +714,7 @@ private fun AboutSection(vm: SettingsViewModel, openUpdate: () -> Unit, openFeed
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         FunctionSettingsGroup(stringResource(R.string.doctor), checkSummary, R.drawable.dsw_checklist_outline,
             initiallyExpanded = engine is EngineState.Failed) {
-            checks.forEach { ch ->
+            checks.filterNot { it.fix != null }.forEach { ch ->
                 SettingsRow(ch.title, ch.detail, divider = false,
                     leading = { StateDot(when (ch.ok) { true -> DotKind.Done; false -> DotKind.Error; null -> DotKind.Idle }) },
                     onClick = ch.fix?.let { f -> { runCatching { vm.context.startActivity(Intent(f).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } })

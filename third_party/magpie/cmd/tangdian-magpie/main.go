@@ -48,6 +48,9 @@ type preferences struct {
 type vendor struct {
 	ID            string                               `json:"id"`
 	Name          string                               `json:"name"`
+	Icon          *string                              `json:"icon,omitempty"`
+	IconData      string                               `json:"iconData,omitempty"`
+	Headers       map[string]string                    `json:"headers,omitempty"`
 	Chat          string                               `json:"chat"`
 	Responses     string                               `json:"responses"`
 	Anthropic     string                               `json:"anthropic"`
@@ -168,7 +171,7 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 		})))
 	}
 	manage := func(pattern string, handler http.HandlerFunc) { locked(pattern, &edits, handler) }
-	manage("GET /android/settings", snapshot)
+	manage("GET /android/settings", mobileSettings)
 	manage("POST /android/settings", updatePreferences)
 	manage("POST /android/provider", saveVendor)
 	manage("POST /android/provider/enabled", setVendorEnabled)
@@ -177,11 +180,13 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	manage("POST /android/probe", probeVendor)
 	manage("POST /android/models", fetchVendorModels)
 	manage("POST /android/balance", vendorBalance)
+	manage("POST /android/icons", mobileProviderIcon)
 	manage("POST /android/provider/remove", removeVendor)
 	manage("POST /android/group", changeGroup)
 	manage("GET /android/usage", modelUsage)
 	manage("GET /android/accounts", mobileAccounts)
 	manage("POST /android/accounts", changeMobileAccount)
+	manage("POST /android/accounts/models", refreshMobileAccountModels)
 	manage("POST /android/accounts/signin", startMobileAccountSignIn)
 	manage("GET /android/accounts/signin", mobileAccountSignInStatus)
 	manage("POST /android/accounts/signin/cancel", cancelMobileAccountSignIn)
@@ -252,15 +257,25 @@ func authenticated(token string, next http.Handler) http.Handler {
 }
 
 func snapshot(w http.ResponseWriter, _ *http.Request) {
+	accountSnapshot(w, nil)
+}
+
+func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 	st, err := settings.LoadChecked()
 	if err != nil || provider.FileError() != nil {
 		http.Error(w, "settings unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	vendors, draw := []vendor{}, []string{}
+	accountModelsPending := false
 	for _, p := range provider.All() {
 		vendors = append(vendors, vendorOf(p))
 		if p.On() {
+			if p.Account != nil && mobileAccountAgent(p.Account.Agent) {
+				if _, listed := p.Listed(); !listed {
+					accountModelsPending = true
+				}
+			}
 			for _, model := range gateway.Drawers(p) {
 				draw = append(draw, p.ID+"/"+model.ID)
 			}
@@ -291,13 +306,15 @@ func snapshot(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, struct {
 		preferences
-		Providers []vendor         `json:"providers"`
-		Models    []string         `json:"models"`
-		Drawers   []string         `json:"drawers"`
-		Drawer    string           `json:"drawer"`
-		Entries   []modelEntry     `json:"entries"`
-		Groups    []provider.Group `json:"groups"`
-	}{preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups()})
+		Providers            []vendor          `json:"providers"`
+		Models               []string          `json:"models"`
+		Drawers              []string          `json:"drawers"`
+		Drawer               string            `json:"drawer"`
+		Entries              []modelEntry      `json:"entries"`
+		Groups               []provider.Group  `json:"groups"`
+		AccountModelsPending bool              `json:"accountModelsPending"`
+		AccountModelErrors   map[string]string `json:"accountModelErrors,omitempty"`
+	}{preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
 }
 
 func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {
