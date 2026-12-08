@@ -6,20 +6,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.paint
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 
 internal object ChatPalette {
-    val background = Brush.linearGradient(listOf(Color(0xFFD5CAE8), Color(0xFFDCE0ED), Color(0xFFC1D5E8)))
     val title = Color(0xFFE9E6F1)
     val composer = Color(0xFFE5EBF4)
     val detail = Color(0xFFE3E8F0)
@@ -39,9 +39,11 @@ internal fun HomeMascot(size: Dp, modifier: Modifier = Modifier) {
 internal fun WaitingCandies() = SugarMascotAction(MascotAction.Loading)
 
 @Composable
-internal fun Modifier.chatBackground(): Modifier = drawBehind {
-    drawRect(ChatPalette.background)
-}
+internal fun Modifier.chatBackground(): Modifier = paint(
+    painter = painterResource(R.drawable.sugar_chat_background),
+    sizeToIntrinsics = false,
+    contentScale = ContentScale.Crop,
+)
 
 @Composable
 internal fun ChatTopBar(title: String, onMenu: () -> Unit, onTitle: (() -> Unit)? = null,
