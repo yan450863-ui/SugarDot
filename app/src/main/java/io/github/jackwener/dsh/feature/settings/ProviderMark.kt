@@ -42,8 +42,12 @@ internal fun ProviderMark(icon: String, name: String, size: Dp = 36.dp) {
                     else -> return@runCatching null
                 }
                 if (bytes.take(256).toByteArray().toString(Charsets.UTF_8).contains("<svg")) {
+                    val svg = SVG.getFromInputStream(bytes.inputStream()).apply {
+                        setDocumentWidth(96f)
+                        setDocumentHeight(96f)
+                    }
                     Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { target ->
-                        Canvas(target).drawPicture(SVG.getFromInputStream(bytes.inputStream()).renderToPicture(96, 96))
+                        Canvas(target).drawPicture(svg.renderToPicture(96, 96))
                     }
                 } else {
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
