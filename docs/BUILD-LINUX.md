@@ -70,7 +70,7 @@ T:\python\python.exe R:\tools\build-python-layers.py `
 
 ## APK 与签名
 
-糖点Dot 2.0.2 包名为 `io.github.jackwener.dsh.linux.standalone`，可与上游包并排安装。应用版本与输出名称由 `tools/release.properties` 决定，依赖包为 `DSH-Linux-Dependencies-v1-<abi>.zip`。
+SugarDot 2.0.2 包名为 `io.github.jackwener.dsh.linux.standalone`，可与上游包并排安装。应用版本与输出名称由 `tools/release.properties` 决定，依赖包为 `DSH-Linux-Dependencies-v1-<abi>.zip`。
 
 本机实验包使用 Android Debug RSA 2048 签名，并启用 v1、v2、v3。证书 SHA-256 为 `7733d5dc51949ba56fb4981bc493dabffbe2043450113b34d19c2ba94a933910`。密钥保存在 `toolchains/android-user/debug.keystore`。再次编译安装时应继续使用同一个密钥。签名验证可以执行 SDK 的 `apksigner.jar verify --verbose --print-certs <APK>`。
 

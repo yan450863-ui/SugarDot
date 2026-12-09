@@ -287,6 +287,6 @@ npmmirror installs from mainland networks.
 
 「设置 → 扩展 → MCP 服务 → 连接 Agents Anywhere」使用 [Agents Anywhere v3 官方 MCP 接口](https://github.com/anywhere-labs/Agents-Anywhere/blob/main/server-v3/README.md#已实现功能)。输入 HTTPS 控制服务根地址或 `/mcp` 端点。实例需要配置网页授权入口，工作电脑需要使用普通模式并允许外部 Agent 控制。用户在浏览器选定电脑并批准访问。
 
-糖点通过 PKCE 授权码取得访问令牌，测试 MCP 工具列表后保存连接，随现有 MCP 服务加载。默认申请设备和会话读取权限。打开「允许下发和停止任务」会额外申请会话写权限，并沿用糖点的 MCP 调用前询问。令牌保存在 `SecretStore`。上游当前使用授权码交换，令牌到期后在连接详情中重新授权。糖点的删除操作清除本地连接与凭据，服务端授权在 Agents Anywhere 的 MCP 授权管理中撤销。
+SugarDot通过 PKCE 授权码取得访问令牌，测试 MCP 工具列表后保存连接，随现有 MCP 服务加载。默认申请设备和会话读取权限。打开「允许下发和停止任务」会额外申请会话写权限，并沿用SugarDot的 MCP 调用前询问。令牌保存在 `SecretStore`。上游当前使用授权码交换，令牌到期后在连接详情中重新授权。SugarDot的删除操作清除本地连接与凭据，服务端授权在 Agents Anywhere 的 MCP 授权管理中撤销。
 
-Android Debug 编译、5 项 OAuth 单测和 9 项 MCP 配置回归已通过。集成验收需使用已授权的 v3 实例和电脑，核对浏览器允许或拒绝后返回糖点、只读工具可用、显式授权后在选定电脑执行并查看一个无副作用任务、服务端撤销后的调用失败，以及过期后重新授权。
+Android Debug 编译、5 项 OAuth 单测和 9 项 MCP 配置回归已通过。集成验收需使用已授权的 v3 实例和电脑，核对浏览器允许或拒绝后返回SugarDot、只读工具可用、显式授权后在选定电脑执行并查看一个无副作用任务、服务端撤销后的调用失败，以及过期后重新授权。

@@ -1,4 +1,4 @@
-# SugarDot · 糖点
+# SugarDot
 
 **Android AI Agent / 手机智能体 / 免 Root**
 
@@ -6,7 +6,7 @@
 
 Android 10+ · ARM64 手机 / x86_64 模拟器 · Debian + PRoot · [Apache-2.0](LICENSE)
 
-[下载 3.1.5](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.5) · [安装](#安装) · [配套应用](#配套应用) · [构建](docs/BUILD-LINUX.md) · [反馈](https://github.com/yan450863-ui/SugarDot/issues)
+[下载 3.1.6](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.6) · [安装](#安装) · [配套应用](#配套应用) · [构建](docs/BUILD-LINUX.md) · [反馈](https://github.com/yan450863-ui/SugarDot/issues)
 
 首次安装：**APK + 同架构 v1 Linux 依赖**。已导入 v1 的设备只更新 APK。
 
@@ -34,7 +34,7 @@ Android 10+ · ARM64 手机 / x86_64 模拟器 · Debian + PRoot · [Apache-2.0]
 - **更柔和的对话**：统一蓝紫背景、灰蓝文字和浅色快捷键，正文放大、重点字加粗；状态与用量收在紧凑的一行，长标题滚动显示。
 - **胶囊预览**：主标题向两侧展开为浏览器工具栏，网页向下展开；后退、刷新直接可点，地址、复制网址、接管和标签页放进标题菜单。
 - **图片直接放大**：文件预览内双指缩放、拖动，双击放大或还原；图片、SVG 与大图使用同一套手势。
-- **统一控件**：沿用 Material 3 官方组件与糖点配色，文件预览共用标题胶囊，次要操作收进菜单。
+- **统一控件**：沿用 Material 3 官方组件与SugarDot配色，文件预览共用标题胶囊，次要操作收进菜单。
 - **账号入口**：保留 DeepSeek 官方入口，新增 ChatGPT / Codex 账号接入。后者的模型、工具和生图权限以实际授权结果为准，真实账号完整流程仍在验证。
 
 [全部版本](https://github.com/yan450863-ui/SugarDot/releases) · [ChatGPT 账号接入说明](docs/CHATGPT-ACCOUNTS.md)
@@ -49,12 +49,12 @@ Android 10+ · ARM64 手机 / x86_64 模拟器 · Debian + PRoot · [Apache-2.0]
 
 ## 配套应用
 
-糖点可独立使用。需要更多网页、下载、文件和文档能力时，再连接配套应用。
+SugarDot可独立使用。需要更多网页、下载、文件和文档能力时，再连接配套应用。
 
 | 应用 | 用途 | 下载 |
 | --- | --- | --- |
 | 简浏览器 2.21 | Gecko 浏览、多标签；Agent 可在独立后台标签读取网页，用户可旁观和接管 | [发行页](https://github.com/yan450863-ui/jian-app/releases/tag/browser-v2.21) |
-| 简应用 1.7.6 | 后台下载、文件管理、文档工具和可选模块；返回进度与文件，文档可按授权调用糖点模型 | [发行页](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6) |
+| 简应用 1.7.6 | 后台下载、文件管理、文档工具和可选模块；返回进度与文件，文档可按授权调用SugarDot模型 | [发行页](https://github.com/yan450863-ui/jian-app/releases/tag/app-v1.7.6) |
 
 各应用在「设置 → 多应用联通」分别开启连接，并检查版本、签名和授权。三款应用独立安装、各自保存数据；操作受当前权限和授权有效期约束。
 
@@ -73,7 +73,7 @@ Android 10+ · ARM64 手机 / x86_64 模拟器 · Debian + PRoot · [Apache-2.0]
 
 会话、项目和配置保存在手机。云模型请求会发送到你配置的服务；搜索、网页、插件和配套应用按各自功能联网。Linux 运行环境在本机，模型推理是否联网取决于所选服务。
 
-本机脱敏可在发送前替换接入通道中识别到的密钥、令牌和密码，个人信息规则可选。图片像素、插件直接联网等不在文本规则的覆盖范围内。文件和手机操作遵循 Android 权限及糖点授权设置。
+本机脱敏可在发送前替换接入通道中识别到的密钥、令牌和密码，个人信息规则可选。图片像素、插件直接联网等不在文本规则的覆盖范围内。文件和手机操作遵循 Android 权限及SugarDot授权设置。
 
 加密备份可保存会话、草稿、私有项目和部分配置，可选包含供应商密钥；不包含登录态、外部工作区、系统授权及配套应用数据。任务能否完成取决于模型、网络、文件、工具和设备权限。
 
