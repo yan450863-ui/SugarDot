@@ -8,7 +8,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -27,7 +26,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,8 +63,8 @@ internal fun TitleCapsule(
     trailing: @Composable RowScope.() -> Unit = {},
     titleMenu: @Composable () -> Unit = {},
 ) {
-    Surface(modifier, shape = CircleShape, color = if (plain) Color.Transparent else Color(0xFFE9E6F1),
-        shadowElevation = if (plain) 0.dp else 2.dp) {
+    Surface(modifier, shape = CircleShape, color = if (plain) Color.Transparent else SugarChatSurface.title,
+        shadowElevation = 0.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             leading?.invoke()
             Box(Modifier.weight(1f).fillMaxHeight()
@@ -76,10 +74,9 @@ internal fun TitleCapsule(
                     horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (icon != null) DIcon(icon, size = 16.dp, tint = Dsh.colors.labelSecondary)
                     key(title) {
-                        Text(title, Modifier.weight(1f, fill = false)
-                            .basicMarquee(initialDelayMillis = 900, velocity = 24.dp),
+                        Text(title, Modifier.weight(1f, fill = false),
                             style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 1, softWrap = false,
-                            overflow = TextOverflow.Clip)
+                            overflow = TextOverflow.Ellipsis)
                     }
                     if (onTitle != null && leading != null) DIcon(R.drawable.dsw_chevron_down_outline, size = 10.dp)
                 }
@@ -179,12 +176,13 @@ internal fun CapsulePreview(
                 .let { with(density) { it.toDp() } }
             val originTop = origin?.let { with(density) { it.top.toDp() } } ?: (safeTop + 8.dp)
             val top = originTop.coerceIn(safeTop, maxOf(safeTop, maxHeight - safeBottom - 112.dp))
-            val targetWidth = (maxWidth - if (expandedReading) 16.dp else 24.dp).coerceIn(1.dp, 760.dp)
+            val targetWidth = (maxWidth - 16.dp).coerceIn(1.dp, 760.dp)
+            val capsuleTargetWidth = (targetWidth - 48.dp).coerceAtLeast(152.dp)
             val fromWidth = origin?.let { with(density) { it.width.toDp() } } ?: 152.dp
-            val width = lerp(fromWidth.coerceAtMost(targetWidth), targetWidth, expansion)
-            val height = lerp(40.dp, 48.dp, expansion)
-            val panelTop = top + 48.dp + 14.dp
-            val bottomGap = if (expandedReading || safeBottom > 48.dp) 12.dp else 84.dp
+            val width = lerp(fromWidth.coerceAtMost(capsuleTargetWidth), capsuleTargetWidth, expansion)
+            val height = lerp(40.dp, 44.dp, expansion)
+            val panelTop = top + 44.dp + 14.dp
+            val bottomGap = 24.dp
             val panelHeight = (maxHeight - safeBottom - panelTop - bottomGap).coerceAtLeast(1.dp)
             Box(Modifier.fillMaxSize().background(Color(0xFF39465E).copy(alpha = .34f * opacity))
                 .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
@@ -194,16 +192,12 @@ internal fun CapsulePreview(
                     alpha = opacity
                     scaleY = expansion.coerceAtLeast(.001f)
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f)
-                }, shape = Radius.panel, color = Color(0xFFF3F5FA), shadowElevation = 8.dp) {
+                }, shape = Radius.xl, color = SugarChatSurface.composer, shadowElevation = 0.dp) {
                 Column(content = content)
             }
             Box(Modifier.align(Alignment.TopCenter).offset(y = top).width(width).height(height)) {
                 TitleCapsule(title, Modifier.fillMaxSize().graphicsLayer { alpha = expansion }, onTitle,
-                    icon = icon,
-                    leading = {
-                        IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp, iconSize = 22.dp,
-                            enabled = dismissEnabled, contentDescription = stringResource(R.string.browser_close))
-                    }, trailing = actions, titleMenu = titleMenu)
+                    trailing = actions, titleMenu = titleMenu)
                 if (progress != null && expansion > 0f) Box(Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth(.8f).height(2.dp).clip(CircleShape)) {
                     Box(Modifier.fillMaxWidth(progress.coerceIn(.03f, 1f)).fillMaxHeight().background(Dsh.colors.brandPrimary))

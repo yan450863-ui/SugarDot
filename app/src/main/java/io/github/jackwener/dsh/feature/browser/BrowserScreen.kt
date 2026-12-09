@@ -435,7 +435,7 @@ internal fun BrowserScreen(
             android.net.Uri.parse(page.url.ifBlank { request?.url.orEmpty() }).host.orEmpty()
                 .ifBlank { stringResource(R.string.browser_title) }
         }
-        CapsulePreview(title, onClose ?: {}, icon = R.drawable.dsw_globe_outline,
+        CapsulePreview(title, onClose ?: {},
             onTitle = { titleOptions = true }, expandedReading = expandedReading,
             progress = if (page.loading) page.progress / 100f else null,
             titleMenu = {

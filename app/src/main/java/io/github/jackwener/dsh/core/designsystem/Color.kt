@@ -111,6 +111,14 @@ internal val SugarDsh = LightDsh.copy(
     success = Color(0xFF14996A), warn = Color(0xFF865D20), warnLabel = Color(0xFF865D20), error = Color(0xFFD93A2B),
 )
 
+/** Opaque chat surfaces from the approved SugarDot frontend direction. */
+internal object SugarChatSurface {
+    val background = Color(0xFFE9EDF4)
+    val title = Color(0xFFF3F5FA)
+    val composer = Color(0xFFF3F5FA)
+    val detail = Color(0xFFEDF1F7)
+}
+
 /** Flat rows and compact typography are specific to the Settings screens. */
 internal val LocalSugarSettings = staticCompositionLocalOf { false }
 

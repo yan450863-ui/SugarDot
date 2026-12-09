@@ -502,7 +502,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
             stateDescription = state
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).background(ChatPalette.detail.copy(alpha = .72f))
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).background(ChatPalette.detail)
         .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
