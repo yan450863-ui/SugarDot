@@ -60,7 +60,7 @@ SugarDot可独立使用。需要更多网页、下载、文件和文档能力时
 
 ## 安装
 
-1. 打开 [3.1.5 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.5)，手机选 ARM64，模拟器选 x86_64。
+1. 打开 [3.1.6 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.6)，手机选 ARM64，模拟器选 x86_64。
 2. 安装 APK。首次启动导入**相同架构**的 v1 Linux 依赖 ZIP，建议预留至少 1.5 GB 存储。
 3. 在设置中配置模型供应商，或打开官方账号入口，回到对话选择模型。
 4. 需要文件、屏幕或跨应用操作时，再授予对应权限。
