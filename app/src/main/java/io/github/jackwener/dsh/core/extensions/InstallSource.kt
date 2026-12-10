@@ -21,8 +21,6 @@ enum class SourceKind {
     Zip,
     /** A local `.tgz` / `.tar.gz` / `.zip` already copied into the app (SAF / share → cache/ext-staging). */
     File,
-    /** `{"mcpServers": …}` or a single server object: belongs in the MCP tab. */
-    McpJson,
     /** Recognized, but cannot work on a phone (git/ssh transports). */
     Rejected,
     /** Not a package name or a link we understand. */
@@ -54,7 +52,6 @@ object InstallSource {
     fun classify(raw: String): InstallInput {
         val text = raw.trim().removeSurrounding("`").removeSurrounding("\"").removeSurrounding("'").trim()
         if (text.isEmpty()) return InstallInput(SourceKind.Unknown, "")
-        if (text.startsWith("{") || text.startsWith("\"mcpServers\"")) return InstallInput(SourceKind.McpJson, text)
         // Pasted shell commands: `npm i foo`, `pnpm add foo@1`, `dsh plugin add foo`.
         val stripped = COMMAND.find(text)?.let { text.substring(it.range.last + 1).trim().split(Regex("\\s+")).firstOrNull().orEmpty() } ?: text
         if (stripped.isEmpty()) return InstallInput(SourceKind.Unknown, text)
@@ -143,7 +140,7 @@ object InstallSource {
         val c = classify(raw)
         return when (c.kind) {
             SourceKind.Npm -> c.takeIf { raw.trim().contains('@') || raw.trim().contains('/') || raw.trim().contains('-') || raw.trim().startsWith("http") || COMMAND.containsMatchIn(raw.trim()) }
-            SourceKind.Github, SourceKind.Tarball, SourceKind.Zip, SourceKind.File, SourceKind.Rejected, SourceKind.McpJson -> c
+            SourceKind.Github, SourceKind.Tarball, SourceKind.Zip, SourceKind.File, SourceKind.Rejected -> c
             SourceKind.Unknown -> null
         }
     }

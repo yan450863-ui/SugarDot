@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.feature.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
 import io.github.jackwener.dsh.core.provider.ModelSearch
@@ -38,10 +38,9 @@ import io.github.jackwener.dsh.core.search.SearchSettings
 import io.github.jackwener.dsh.core.session.SessionCompaction
 import io.github.jackwener.dsh.core.session.SessionModel
 import io.github.jackwener.dsh.core.session.SessionTitles
-import io.github.jackwener.dsh.feature.conversation.PresetUi
 import io.github.jackwener.dsh.nav.Route
 
-internal enum class FunctionModelGroup { Approval, Search, Image }
+internal enum class FunctionModelGroup { Search, Image }
 
 @Composable
 internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> Unit, open: (Route) -> Unit, initialGroup: FunctionModelGroup? = null) {
@@ -64,42 +63,46 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         val defaultSummary = if (settings.followLastConversationModel) stringResource(R.string.function_model_follow_last)
             else if (defaultModel.isDeepSeek && !nativeDeepSeekAvailable) stringResource(R.string.function_model_unavailable)
             else textModelLabel(settings, SessionModel(defaultModel.provider?.id.orEmpty(), defaultModel.model))
-        FunctionSettingsGroup(stringResource(R.string.settings_chat_model), defaultSummary, R.drawable.dsw_data_outline) {
-            DefaultModelCard(vm, nativeDeepSeekAvailable)
-            if (!nativeDeepSeekAvailable && settings.providers.none { it.enabled && it.models.isNotEmpty() }) {
-                DButton(stringResource(R.string.prov_add), onAddProvider, variant = BtnVariant.Outline)
+        var chatPicker by remember { mutableStateOf(false) }
+        val chatTitle = stringResource(R.string.settings_chat_model)
+        SettingsCard {
+            SettingsRow(chatTitle, defaultSummary, divider = false, onClick = { chatPicker = true },
+                leading = { SettingsRowIcon(R.drawable.dsw_data_outline) },
+                trailing = { ModelPickerIcon() })
+        }
+        if (chatPicker) {
+            val dismiss = { chatPicker = false }
+            DDialog(dismiss, chatTitle, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+                DefaultModelCard(vm, nativeDeepSeekAvailable)
+                if (!nativeDeepSeekAvailable && settings.providers.none { it.enabled && it.models.isNotEmpty() }) {
+                    DButton(stringResource(R.string.prov_add), { dismiss(); onAddProvider() }, variant = BtnVariant.Outline)
+                }
             }
         }
-        FunctionSettingsGroup(stringResource(R.string.routing_image), null,
-            R.drawable.dsw_apps_add_outline, initialGroup == FunctionModelGroup.Image) {
-            MagpieImageSettings(open, false)
+        MagpieImageSettings(open, false, initiallyPicking = initialGroup == FunctionModelGroup.Image)
+        val searchTitle = stringResource(R.string.search_settings_title)
+        var searchOpen by remember { mutableStateOf(initialGroup == FunctionModelGroup.Search) }
+        SettingsCard {
+            SettingsRow(searchTitle, searchSummary(search, settings), divider = false,
+                onClick = { searchOpen = true }, leading = { SettingsRowIcon(R.drawable.dsw_search_outline) },
+                trailing = { ModelPickerIcon() })
         }
-        FunctionSettingsGroup(stringResource(R.string.search_settings_title), searchSummary(search, settings),
-            R.drawable.dsw_search_outline, initialGroup == FunctionModelGroup.Search) {
-            SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
-                open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK))
+        if (searchOpen) {
+            val dismiss = { searchOpen = false }
+            DDialog(dismiss, searchTitle, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+                SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
+                    dismiss()
+                    open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK))
+                }
             }
         }
-        FunctionSettingsGroup(stringResource(R.string.settings_auxiliary_models), null, R.drawable.dsw_sliders_two_outline) {
-        FunctionSettingsGroup(stringResource(R.string.title_group),
-            if (settings.autoTitle) textModelLabel(settings, titleModel) else stringResource(R.string.off), R.drawable.dsw_edit_outline) {
-            TitleSettings(settings, titleModel, nativeDeepSeekAvailable, vm)
-        }
-        FunctionSettingsGroup(stringResource(R.string.function_compaction), compactionSummary, R.drawable.dsw_context_injection_outline) {
-            SettingsCard {
-                TextModelPicker(stringResource(R.string.function_compaction_model), settings, compactionModel,
-                    nativeDeepSeekAvailable,
-                    summary = compactionSummary, followsConversation = !compactionUnavailable && compactionModel == null,
-                    divider = false, filter = { candidate ->
-                        SessionCompaction.pinned(settings.copy(compactionProvider = candidate.provider, compactionModel = candidate.model)) != null
-                    }, onSelect = vm::setCompactionModel)
-                FunctionModelHint(stringResource(R.string.function_compaction_hint))
-            }
-        }
-        }
-        FunctionSettingsGroup(stringResource(R.string.app_authorization_model), stringResource(PresetUi.label(settings.defaultPreset)),
-            R.drawable.dsw_shield_outline, initialGroup == FunctionModelGroup.Approval) {
-            SettingsCard { DefaultApprovalRow(settings.defaultPreset, vm::setDefaultPreset) }
+        TitleSettings(settings, titleModel, nativeDeepSeekAvailable, vm)
+        SettingsCard {
+            TextModelPicker(stringResource(R.string.function_compaction), settings, compactionModel, nativeDeepSeekAvailable,
+                summary = compactionSummary, followsConversation = !compactionUnavailable && compactionModel == null,
+                divider = false, icon = R.drawable.dsw_context_injection_outline, filter = { candidate ->
+                    SessionCompaction.pinned(settings.copy(compactionProvider = candidate.provider, compactionModel = candidate.model)) != null
+                }, onSelect = vm::setCompactionModel)
         }
     }
 }
@@ -107,7 +110,8 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
 @Composable
 private fun TitleSettings(settings: Settings, pinned: SessionModel?, nativeDeepSeekAvailable: Boolean, vm: SettingsViewModel) {
     SettingsCard {
-        SettingsRow(stringResource(R.string.title_auto), divider = false,
+        SettingsRow(stringResource(R.string.title_group), divider = false,
+            leading = { SettingsRowIcon(R.drawable.dsw_edit_outline) },
             trailing = { DSwitch(settings.autoTitle, vm::setAutoTitle) })
         if (settings.autoTitle) {
             TextModelPicker(stringResource(R.string.title_model), settings, pinned, nativeDeepSeekAvailable, onSelect = vm::setTitleModel)
@@ -127,7 +131,6 @@ private fun TitleSettings(settings: Settings, pinned: SessionModel?, nativeDeepS
                     }
                 }
             }
-            FunctionModelHint(stringResource(R.string.title_model_hint))
         }
     }
 }
@@ -141,11 +144,13 @@ private fun TextModelPicker(
     summary: String = textModelLabel(settings, selected),
     followsConversation: Boolean = selected == null,
     divider: Boolean = true,
+    icon: Int? = null,
     filter: (SessionModel) -> Boolean = { true },
     onSelect: (String?, String?) -> Unit,
 ) {
     var picking by remember { mutableStateOf(false) }
-    SettingsRow(title, summary, divider = divider, onClick = { picking = true }, trailing = { ModelPickerIcon() })
+    SettingsRow(title, summary, divider = divider, onClick = { picking = true },
+        leading = { icon?.let { SettingsRowIcon(it) } }, trailing = { ModelPickerIcon() })
     if (!picking) return
     val groupName = stringResource(R.string.magpie_groups)
     val options = buildList {
@@ -172,8 +177,12 @@ private fun TextModelPicker(
         if (ModelSearch.shown(options.size)) SettingsField(query, { query = it }, stringResource(R.string.search_models))
         Column {
             FunctionModelOptionRow(stringResource(R.string.title_model_follow), null, followsConversation) { choose(null) }
-            shown.forEach { option ->
-                FunctionModelOptionRow(option.label, option.provider, option.model == selected) { choose(option.model) }
+            shown.groupBy { it.provider }.forEach { (provider, models) ->
+                Text(provider, Modifier.padding(start = 14.dp, top = 10.dp),
+                    style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+                models.forEach { option ->
+                    FunctionModelOptionRow(option.label, null, option.model == selected) { choose(option.model) }
+                }
             }
             if (shown.isEmpty()) SettingsRow(stringResource(R.string.search_models_none), divider = false)
         }
@@ -190,11 +199,6 @@ private fun FunctionModelOptionRow(label: String, detail: String?, selected: Boo
 
 @Composable
 private fun ModelPickerIcon() = DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
-
-@Composable
-private fun FunctionModelHint(text: String) = Text(text,
-    Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-    style = DshType.xxs12, color = Dsh.colors.labelTertiary)
 
 @Composable
 private fun textModelLabel(settings: Settings, model: SessionModel?): String = when {

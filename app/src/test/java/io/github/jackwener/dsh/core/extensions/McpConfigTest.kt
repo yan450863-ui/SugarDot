@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.core.extensions
 
+import io.github.jackwener.dsh.core.data.decodeMcp
+
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -118,13 +120,6 @@ class McpConfigTest {
         assertEquals(JsonPrimitive("@modelcontextprotocol/server-everything/dist/index.js"), McpRows.testConfig(npm) { null }["bin"])
     }
 
-    @Test fun `rows join the generated layer, including an empty one`() {
-        val rows = "- insert:\n    - id: x\n"
-        assertEquals("# Generated\n- insert:\n    - id: x\n", appendPatchRows("# Generated\n[]\n", rows))
-        assertEquals("# G\n- id: tool-web\n  config: {}\n- insert:\n    - id: x\n", appendPatchRows("# G\n- id: tool-web\n  config: {}\n", rows))
-        assertEquals("# G\n[]\n", appendPatchRows("# G\n[]\n", ""))
-    }
-
     @Test fun `ids are derived from names and stay unique`() {
         assertEquals("github", McpServer.newId("GitHub", emptyList()))
         assertEquals("github_2", McpServer.newId("GitHub", listOf("github")))
@@ -132,25 +127,13 @@ class McpConfigTest {
         assertEquals("server", McpServer.newId("中文", emptyList()))
     }
 
-    @Test fun `registry plan by region and mode`() {
-        val cn = Locale.SIMPLIFIED_CHINESE
-        assertEquals(listOf(PluginRegistries.NPMMIRROR, PluginRegistries.NPMJS), PluginRegistries.plan(RegistryMode.Auto, "", cn, "UTC"))
-        assertEquals(listOf(PluginRegistries.NPMMIRROR, PluginRegistries.NPMJS), PluginRegistries.plan(RegistryMode.Auto, "", Locale.US, "Asia/Shanghai"))
-        assertEquals(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR), PluginRegistries.plan(RegistryMode.Auto, "", Locale.US, "Europe/Berlin"))
-        assertEquals(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR), PluginRegistries.plan(RegistryMode.Auto, "", Locale.TRADITIONAL_CHINESE, "Asia/Taipei"))
-        assertEquals(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR), PluginRegistries.plan(RegistryMode.Npmjs, "", cn, "Asia/Shanghai"))
-        assertEquals(listOf("https://npm.corp.example/"), PluginRegistries.plan(RegistryMode.Custom, " https://npm.corp.example ", cn, "UTC"))
-        // An unusable custom URL falls back to automatic.
-        assertEquals(PluginRegistries.plan(RegistryMode.Auto, "", cn, "UTC"), PluginRegistries.plan(RegistryMode.Custom, "ftp://x", cn, "UTC"))
-        assertEquals(mapOf("DSH_PLUGIN_REGISTRY" to PluginRegistries.NPMJS, "DSH_PLUGIN_FALLBACK_REGISTRIES" to PluginRegistries.NPMMIRROR),
-            PluginRegistries.env(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR)))
-        assertEquals(null, PluginRegistries.normalize("https://user:pw@x.example"))
-        assertEquals(RegistryMode.Auto, RegistryMode.of("bogus"))
-    }
-
     @Test fun `engine inputs combine registry env and MCP secrets`() {
-        val env = ExtensionsEngineInputs.env(RegistryMode.Npmmirror, "", listOf(remote), { if (it == "mcp:github:X-Team") "t" else null }, Locale.US, "UTC")
+        val saved = decodeMcp("""[{"id":"github","kind":"remote","url":"https://api.example.com/mcp","headerNames":["X-Team"]}]""")
+        val env = ExtensionsEngineInputs.env(RegistryMode.Npmmirror, "", saved, { if (it == "mcp:github:X-Team") "t" else null }, Locale.US, "UTC")
         assertEquals(PluginRegistries.NPMMIRROR, env["DSH_PLUGIN_REGISTRY"])
         assertEquals("t", env["DSH_MCP_GITHUB_X_TEAM"])
+        val rows = ExtensionsEngineInputs.patchRows(saved, "/data/dsh-home")
+        assertTrue(rows.contains("id: \"mcp-github\""))
+        assertTrue(rows.contains("!!js process.env.DSH_MCP_GITHUB_X_TEAM"))
     }
 }

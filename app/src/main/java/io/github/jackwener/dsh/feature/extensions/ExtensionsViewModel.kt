@@ -10,7 +10,6 @@ import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.engine.EngineManager
 import io.github.jackwener.dsh.core.engine.EngineState
-import io.github.jackwener.dsh.core.extensions.AgentsAnywhereConnection
 import io.github.jackwener.dsh.core.extensions.ChangeView
 import io.github.jackwener.dsh.core.extensions.DetailResult
 import io.github.jackwener.dsh.core.extensions.ExtException
@@ -18,10 +17,6 @@ import io.github.jackwener.dsh.core.extensions.ExtensionsRepository
 import io.github.jackwener.dsh.core.extensions.InstallFlow
 import io.github.jackwener.dsh.core.extensions.LogResult
 import io.github.jackwener.dsh.core.extensions.MarketCatalog
-import io.github.jackwener.dsh.core.extensions.McpCandidate
-import io.github.jackwener.dsh.core.extensions.McpServer
-import io.github.jackwener.dsh.core.extensions.McpStatusResult
-import io.github.jackwener.dsh.core.extensions.McpTestResult
 import io.github.jackwener.dsh.core.extensions.PluginRegistries
 import io.github.jackwener.dsh.core.extensions.RegistryMode
 import io.github.jackwener.dsh.core.extensions.UserError
@@ -35,7 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-/** 设置 → 扩展 (插件 · 技能 · MCP 服务). Thin glue: the logic lives in ExtensionsStore / InstallFlow / the *State classes. */
+/** 设置 → 扩展 (插件 · 技能). Thin glue: the logic lives in ExtensionsStore / InstallFlow / the *State classes. */
 @HiltViewModel
 class ExtensionsViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -43,7 +38,6 @@ class ExtensionsViewModel @Inject constructor(
     private val settingsRepo: SettingsRepository,
     private val engine: EngineManager,
     catalog: MarketCatalog,
-    val agentsAnywhere: AgentsAnywhereConnection,
 ) : ViewModel() {
     val store = repo.store
     private val client = repo.client
@@ -54,7 +48,7 @@ class ExtensionsViewModel @Inject constructor(
     val skills = SkillsState(client, viewModelScope)
     private val language: String get() = context.resources.configuration.locales[0].toLanguageTag()
 
-    /** 插件 · 技能 · MCP 服务 (0, 1, 2); here so other flows can switch it (an MCP config pasted as a plugin). */
+    /** 插件 · 技能 (0, 1). Shared imports select the matching tab. */
     val tab = MutableStateFlow(1)
 
     /** In-place failure of the last plugin action (switch, update, uninstall …), keyed by plugin name. */
@@ -153,51 +147,4 @@ class ExtensionsViewModel @Inject constructor(
         runCatching { repo.stage(uri) }.onSuccess { skills.preview(it.path) }
     }
 
-    // ---- MCP ----
-
-    val mcpStatus = MutableStateFlow<McpStatusResult?>(null)
-    fun loadMcpStatus() = viewModelScope.launch { mcpStatus.value = repo.mcpStatus() }
-
-    suspend fun testMcp(server: McpServer, headers: Map<String, String>): McpTestResult = repo.testMcp(server, headers)
-
-    internal fun magpieMcpDraft(url: String, hasKey: Boolean) = McpServer(
-        id = McpServer.newId("magpie", settings.value.mcpServers.map { it.id }),
-        name = "Magpie",
-        url = url,
-        headerNames = if (hasKey) listOf("Authorization") else emptyList(),
-        askBeforeCall = true,
-    )
-
-    internal suspend fun saveMagpieMcp(server: McpServer, headers: Map<String, String>) {
-        val existing = repo.servers()
-        check(existing.none { it.url == server.url || it.id == server.id })
-        client.askBeforeCall("mcp:${server.id}", true)
-        repo.saveMcp(server, headers)
-    }
-
-    suspend fun saveRemoteMcp(server: McpServer, headers: Map<String, String>) = repo.saveMcp(server, headers)
-
-    suspend fun addNpmMcp(server: McpServer): Result<McpServer> = repo.installNpmMcp(server)
-
-    /** Adds the supported entries of a pasted `mcpServers` JSON; returns how many were added. */
-    suspend fun addCandidates(list: List<McpCandidate>): Int {
-        var added = 0
-        val taken = settings.value.mcpServers.map { it.id }.toMutableList()
-        for (c in list) {
-            val id = McpServer.newId(c.name, taken).also { taken += it }
-            when (c) {
-                is McpCandidate.Remote -> { repo.saveMcp(McpServer(id, c.name, McpServer.KIND_REMOTE, url = c.url, headerNames = c.headers.keys.toList()), c.headers); added++ }
-                is McpCandidate.Npm -> if (repo.installNpmMcp(McpServer(id, c.name, McpServer.KIND_NPM, `package` = c.pkg, args = c.args, env = c.env)).isSuccess) added++
-                is McpCandidate.Unsupported -> {}
-            }
-        }
-        return added
-    }
-
-    /** false: the local-server limit is reached. */
-    suspend fun setMcpEnabled(id: String, on: Boolean): Boolean = repo.setMcpEnabled(id, on)
-    fun setMcpAsk(id: String, on: Boolean) = viewModelScope.launch { repo.setMcpAskBeforeCall(id, on) }
-    fun removeMcp(id: String) = viewModelScope.launch { repo.removeMcp(id) }
-
-    internal suspend fun deleteEditedMcp(id: String) = repo.removeMcp(id)
 }

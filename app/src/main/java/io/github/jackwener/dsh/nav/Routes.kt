@@ -49,7 +49,8 @@ sealed interface Route
 /** 模型服务 → an existing provider ([id]), the preset picker (both null), or a new provider from [preset] (opened from the picker). */
 @Serializable data class ProviderRoute(val id: String? = null, val preset: String? = null) : Route
 
-@Serializable data class MagpieRoute(val page: String, val providerId: String? = null, val keyId: String? = null) : Route
+@Serializable data class MagpieRoute(val page: String, val providerId: String? = null, val keyId: String? = null,
+                                    val preset: String? = null) : Route
 @Serializable data object MagpiePluginsRoute : Route
 /** 远程主机 → a host ([id]) or a new one (null). */
 @Serializable data class RemoteHostRoute(val id: String? = null) : Route
@@ -59,8 +60,6 @@ sealed interface Route
 @Serializable data class MarketEntryRoute(val url: String, val name: String) : Route
 /** 扩展 → 管理索引. */
 @Serializable data object IndexesRoute : Route
-/** 扩展 → MCP editor: a server ([id]) or a new one (remote, or npm with [npm]). */
-@Serializable data class McpRoute(val id: String? = null, val npm: Boolean = false) : Route
 /** 能力 → App 经验. */
 @Serializable data object AppNotesRoute : Route
 /** App 经验 → one app's notes. */
@@ -105,7 +104,6 @@ fun NavController.openSettings(section: String?): Boolean {
 fun NavController.toHome() { popBackStack(HomeRoute, inclusive = false) }
 
 /** Back to the settings section a sub-page belongs to (provider 完成 from picker → editor, the install sheet's MCP button). */
-fun NavController.toSection() { popBackStack<SectionRoute>(inclusive = false) }
 
 /** Up one level from [entry]: the toolbar arrow and in-page 完成 / 取消; a no-op once [entry] is no longer on top. */
 fun NavController.up(entry: NavBackStackEntry) {

@@ -222,15 +222,14 @@ class ExtensionsRepository @Inject constructor(
     }
 }
 
-/** Where a shared item goes: a plugin install, a skill import, or the MCP paste box. */
+/** Where a shared item goes: a plugin install or a skill import. */
 enum class ShareTarget {
-    Plugin, Skill, Mcp;
+    Plugin, Skill;
     companion object {
         fun of(input: String): ShareTarget {
             val t = input.trim()
             val lower = t.lowercase()
             return when {
-                t.startsWith("{") -> Mcp
                 lower.endsWith(".md") || lower.endsWith(".skill") || lower.endsWith("/skill.md") -> Skill
                 else -> Plugin
             }

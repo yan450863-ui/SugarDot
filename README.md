@@ -4,13 +4,13 @@
 
 SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，把网页、文件和命令放进同一个对话。免 Root，支持 Android 10 及以上的 ARM64 手机。
 
-[下载 3.1.7](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.7) · [安装](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈](https://github.com/yan450863-ui/SugarDot/issues)
+[下载 3.1.8](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.8) · [安装](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈](https://github.com/yan450863-ui/SugarDot/issues)
 
 | 首页 | 设置 | 模型服务 |
 | --- | --- | --- |
 | <img src="docs/screenshots/home-3.1.7.png" width="260" alt="SugarDot 3.1.7 首页实拍"> | <img src="docs/screenshots/settings-3.1.7.png" width="260" alt="SugarDot 3.1.7 设置实拍"> | <img src="docs/screenshots/models-3.1.7.png" width="260" alt="SugarDot 3.1.7 模型服务实拍"> |
 
-截图来自模拟器，列表中的服务为测试配置。
+截图来自 3.1.7 模拟器，列表中的服务为测试配置。
 
 ## 能做什么
 
@@ -27,22 +27,21 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 
 生成的文件保存在本机工作区。从对话标题进入文件列表，预览后导出到手机授权目录。内部工作区与外部目录不自动同步。
 
-## 3.1.7 更新
+## 3.1.8 更新
 
-- 更新聊天配色、标题胶囊、输入栏和预览浮层。
-- 模型列表更紧凑，命令按类别折叠。
-- 调整附件、发送和模型选择入口图标。
-- 更新弹窗只显示本次改动。
+- 更新设置首页、模型服务、应用授权、隐私保护和关于页。
+- 扩展页集中管理技能和扩展，已启用的 MCP 连接继续加载。
+- 调整模型选择器中的思考强度提示。
 
 ## 模型与扩展
 
 模型服务支持 OpenAI 兼容接口和 Responses，保留 ChatGPT / Codex、DeepSeek 官方账号入口。内置 Magpie 管理模型目录、路由和用量；搜索与生图可单独配置。账号能用哪些模型和工具，以服务端权限与实际授权为准。
 
-扩展页集中管理技能、插件和 MCP。主对话可保存本机笔记、偏好和计划；记忆可查看、修改、删除。模型、网络和工具是否可用，会影响任务结果。
+扩展页集中管理技能和插件。主对话可保存本机笔记、偏好和计划；记忆可查看、修改、删除。模型、网络和工具是否可用，会影响任务结果。
 
 ## 安装
 
-1. 在 [3.1.7 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.7) 下载 ARM64 APK。
+1. 在 [3.1.8 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.8) 下载 ARM64 APK。
 2. 首次安装还需下载并导入 **ARM64 v1 Linux 依赖 ZIP**，建议预留至少 1.5 GB 空间。
 3. 在「设置 → 模型服务」登录支持的账号或添加 API 服务，再选择模型开始对话。
 4. 根据任务需要授予文件、屏幕或跨应用权限。

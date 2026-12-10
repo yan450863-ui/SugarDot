@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -320,30 +321,48 @@ private fun RowScope.ReasoningRail(options: List<Pair<String, String>>, level: S
     val steps: List<Pair<String?, String>> = listOf(null to defaultLabel) + options
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
     val visibleValue = steps[index].second
-    Slider(
-        value = index.toFloat(),
-        onValueChange = { onPick(steps[it.roundToInt().coerceIn(steps.indices)].first) },
-        valueRange = 0f..steps.lastIndex.toFloat(),
-        steps = steps.size - 2,
-        modifier = Modifier.weight(1f).height(40.dp)
-            .semantics { contentDescription = label; stateDescription = visibleValue },
-        thumb = {
-            Box(Modifier.size(34.dp).background(Color.White, CircleShape)
-                .border(1.dp, colors.borderL2, CircleShape))
-        },
-        track = { state ->
-            Canvas(Modifier.fillMaxWidth().height(24.dp)) {
-                val reversed = layoutDirection == LayoutDirection.Rtl
-                fun point(fraction: Float) = Offset(size.width * (if (reversed) 1f - fraction else fraction), center.y)
-                val fraction = (state.value / steps.lastIndex).coerceIn(0f, 1f)
-                val trackWidth = 24.dp.toPx()
-                drawLine(Color(0xFFE7E8EA), point(0f), point(1f), strokeWidth = trackWidth, cap = StrokeCap.Round)
-                if (fraction > 0f) drawLine(Color(0xFF14161C), point(0f), point(fraction), strokeWidth = trackWidth, cap = StrokeCap.Round)
-                for (step in steps.indices) {
-                    val tick = step.toFloat() / steps.lastIndex
-                    drawCircle(Color(0xFFC4C6CA), radius = 3.dp.toPx(), center = point(tick))
+    var dragging by remember { mutableStateOf(false) }
+    Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
+        Slider(
+            value = index.toFloat(),
+            onValueChange = {
+                dragging = true
+                onPick(steps[it.roundToInt().coerceIn(steps.indices)].first)
+            },
+            onValueChangeFinished = { dragging = false },
+            valueRange = 0f..steps.lastIndex.toFloat(),
+            steps = steps.size - 2,
+            modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = label; stateDescription = visibleValue },
+            thumb = {
+                Box(Modifier.size(34.dp).background(Color.White, CircleShape)
+                    .border(1.dp, colors.borderL2, CircleShape))
+            },
+            track = { state ->
+                Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+                    val reversed = layoutDirection == LayoutDirection.Rtl
+                    fun point(fraction: Float) = Offset(size.width * (if (reversed) 1f - fraction else fraction), center.y)
+                    val fraction = (state.value / steps.lastIndex).coerceIn(0f, 1f)
+                    val trackWidth = 24.dp.toPx()
+                    drawLine(Color(0xFFE7E8EA), point(0f), point(1f), strokeWidth = trackWidth, cap = StrokeCap.Round)
+                    if (fraction > 0f) drawLine(Color(0xFF14161C), point(0f), point(fraction), strokeWidth = trackWidth, cap = StrokeCap.Round)
+                    for (step in steps.indices) {
+                        val tick = step.toFloat() / steps.lastIndex
+                        drawCircle(Color(0xFFC4C6CA), radius = 3.dp.toPx(), center = point(tick))
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
+        if (dragging) {
+            Text(
+                visibleValue,
+                Modifier.align(Alignment.TopCenter).offset(y = (-18).dp)
+                    .clip(RoundedCornerShape(6.dp)).background(Color(0xFF14161C))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                style = DshType.xxs12m,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+    }
 }

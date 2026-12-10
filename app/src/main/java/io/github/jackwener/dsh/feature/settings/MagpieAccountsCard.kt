@@ -269,7 +269,8 @@ private fun openAIAccountUrl(raw: String): Boolean {
 }
 
 @Composable
-internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false, onDeepSeek: (() -> Unit)? = null, vm: MagpieAccountsViewModel = hiltViewModel()) {
+internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false, onDeepSeek: (() -> Unit)? = null,
+                                requestSignIn: Boolean = false, onSignInPrompt: () -> Unit = {}, vm: MagpieAccountsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -284,6 +285,12 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
     val signIn = state.signIn
     LaunchedEffect(signIn?.id) { signIn?.let { openBrowser(it.url) } }
     val enabled = !state.busy && signIn == null
+    LaunchedEffect(requestSignIn) {
+        if (requestSignIn) {
+            if (enabled) methods = true
+            onSignInPrompt()
+        }
+    }
     SettingsCard {
         if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.weight(1f)) {
@@ -296,11 +303,7 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
         }
         if (!compact) SettingsRow("ChatGPT", if (state.busy) stringResource(R.string.chatgpt_working) else null,
             leading = { ProviderMark("builtin:openai", "ChatGPT") },
-            divider = false, onClick = if (enabled) ({ methods = true }) else null,
-            trailing = {
-                IconBtn(R.drawable.dsw_plus_outline, { methods = true }, enabled = enabled,
-                    contentDescription = stringResource(R.string.magpie_plugin_sign_in))
-            })
+            divider = false, onClick = if (enabled) ({ methods = true }) else null)
         if (!compact) state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
             SettingsRow(account.user,

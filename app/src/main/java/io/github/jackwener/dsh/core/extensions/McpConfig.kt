@@ -233,16 +233,3 @@ object McpRows {
 
     private fun q(s: String) = JsonPrimitive(s).toString()
 }
-
-/**
- * Appends [rows] (YAML list items) to a rendered patch layer: the generated layer is `[]` when it
- * has nothing of its own, which must become a list the rows can join.
- */
-fun appendPatchRows(base: String, rows: String): String {
-    if (rows.isBlank()) return base
-    val lines = base.trimEnd('\n').lines()
-    val body = lines.dropWhile { it.startsWith("#") }
-    val header = lines.takeWhile { it.startsWith("#") }
-    val keep = if (body.all { it.isBlank() || it.trim() == "[]" }) emptyList() else body
-    return (header + keep).joinToString("\n").let { if (it.isEmpty()) it else "$it\n" } + rows.trimEnd('\n') + "\n"
-}

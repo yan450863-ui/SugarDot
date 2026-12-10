@@ -4,10 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,10 +48,7 @@ internal fun SettingsHomeShortcuts(capabilities: () -> Unit, extensions: () -> U
             SettingsCard(Modifier.weight(1f).clickable(role = Role.Button, onClick = action)) {
                 Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     DIcon(icon, size = 24.dp, tint = if (index == 0) Dsh.colors.business else Dsh.colors.success)
-                    Spacer(Modifier.height(3.dp))
                     Text(stringResource(label), style = DshType.base16m, color = Dsh.colors.labelPrimary)
-                    Text(stringResource(if (index == 0) R.string.settings_capability_summary else R.string.settings_extension_summary),
-                        style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                 }
             }
         }

@@ -271,8 +271,9 @@ internal fun MagpiePluginsPage(onBack: () -> Unit, embedded: Boolean = false) {
         val content: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DButton(stringResource(if (showMarket) R.string.ext_tab_plugins else R.string.settings_plugin_market),
-                        { showMarket = !showMarket }, variant = BtnVariant.Outline)
+                    io.github.jackwener.dsh.core.designsystem.Segmented(
+                        listOf(stringResource(R.string.ext_installed_tag), stringResource(R.string.ext_market_tab)),
+                        if (showMarket) 1 else 0, { showMarket = it == 1 }, modifier = Modifier.weight(1f))
                     DButton(stringResource(R.string.magpie_refresh), vm::refresh, variant = BtnVariant.Ghost, enabled = busy == null)
                 }
                 SettingsField(query, { query = it }, stringResource(R.string.magpie_plugin_filter))

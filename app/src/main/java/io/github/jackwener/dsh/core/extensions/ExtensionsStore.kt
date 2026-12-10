@@ -238,7 +238,6 @@ class InstallFlow(private val store: ExtensionsStore, private val scope: Corouti
         job?.cancel()
         when (input.kind) {
             SourceKind.Rejected -> { _state.value = State.Failed(input, UserError(input.code ?: "needs-git")); return }
-            SourceKind.McpJson -> { _state.value = State.Failed(input, UserError("mcp-json")); return }
             SourceKind.Unknown -> { _state.value = State.Failed(input, UserError("bad-input")); return }
             else -> {}
         }

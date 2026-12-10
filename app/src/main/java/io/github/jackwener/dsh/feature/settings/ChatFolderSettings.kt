@@ -22,18 +22,15 @@ import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.workspace.SharedDirectoryState
 import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
-import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
-import io.github.jackwener.dsh.feature.sessiondetails.ProjectPicker
 import io.github.jackwener.dsh.feature.sessiondetails.rememberConfigureAgentFolder
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun ChatFolderSettings(repository: WorkspaceRepository, home: HomeViewModel) {
+internal fun ChatFolderSettings(repository: WorkspaceRepository) {
     val exportModel: AgentExportModel = hiltViewModel()
     val scope = rememberCoroutineScope()
     val status by repository.sharedDirectoryState.collectAsStateWithLifecycle()
-    val workspace by home.workspace.collectAsStateWithLifecycle()
     var externalFolder by remember(exportModel) { mutableStateOf(exportModel.export.destinationLabel()) }
     val refreshExternal = { externalFolder = exportModel.export.destinationLabel() }
     val configureExternal = rememberConfigureAgentFolder(onChanged = refreshExternal)
@@ -56,14 +53,5 @@ internal fun ChatFolderSettings(repository: WorkspaceRepository, home: HomeViewM
         SettingsRow(stringResource(R.string.chat_folders_external), externalDescription, trailing = {
             DButton(stringResource(R.string.settings), configureExternal, variant = BtnVariant.Outline, size = BtnSize.Sm)
         })
-    }
-    if (workspace == null) {
-        Spacer(Modifier.height(8.dp))
-        ProjectPicker(home) { _, attachFolder, feedback ->
-            SettingsCard {
-                SettingsRow(stringResource(R.string.drawer_attach_project_folder), divider = false, onClick = attachFolder)
-            }
-            feedback()
-        }
     }
 }

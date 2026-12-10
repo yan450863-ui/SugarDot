@@ -1,6 +1,6 @@
 # Plugins contract (engine ↔ app)
 
-Plugins, skills and MCP servers on the phone (issue #17; design: `PLUGINS-DESIGN.md`). This file is the single source
+Plugins, skills and MCP servers on the phone (issue #17; design: `PLUGINS-DESIGN.md`). The settings UI exposes skills and extensions. MCP management APIs remain available to the app and enabled saved connections still load. This file is the single source
 of truth for what the app writes, what the engine reads, and every `android/ext/*` method. It extends
 [`ENGINE-CONTRACT.md`](ENGINE-CONTRACT.md) (§1 launch, §1.1 settings layer, §2.5 deferred tools, §2.6 pointer here).
 
@@ -270,23 +270,5 @@ which only its web client opens. Not worth a web stack on the phone.
 ## 8. Needs device verification
 
 exec of `libdshnode.so` from `:engine` (SELinux), `AT_SECURE` in the child, pnpm peak RSS (< 250 MB target),
-`.pnpmfile.cjs` + `packageImportMethod: copy` on app storage, stdio MCP children under the phantom-process limit, real
+`.pnpmfile.cjs` + `packageImportMethod: copy` on app storage, real
 npmmirror installs from mainland networks.
-
-## 桌面 Magpie MCP
-
-在「设置 → 扩展 → MCP 服务 → 连接 Magpie」输入手机能访问的桌面网关地址。网关根地址和 `/v1` 会自动转换到 `/mcp/magpie/hub`；也可直接输入 Magpie 给出的特定客户端路由地址。局域网访问需要 Magpie 为该客户端配置的网关密钥，模型供应商的密钥不用于这里。
-
-「试连」只初始化连接并读取工具列表。连接成功后再保存；保存的密钥由现有 SecretStore 管理，新连接默认在调用前询问。能握手但工具数为零时，先在桌面 Magpie 的库中检查 MCP 路由、所需服务和调用密钥的访问范围。云盘服务的授权在提供该服务的一侧完成。
-
-桌面 Magpie 本机握手及工具列表请求通过；Codex 临时进程也读到该连接，当前均返回零个工具。没有改动桌面配置。Android 编译及 MCP 配置回归通过；手机局域网连接、WorkBuddy 和真实工具调用尚未验证。
-
-通用远程服务编辑同样分为测试和保存。编辑地址或请求头后，之前的测试结果不再有效；原密钥只会沿用在同一地址。Magpie 路由已通过模拟服务的只读工具调用和网关密钥检查，这不代表真实云盘已接通。
-
-## Agents Anywhere v3
-
-「设置 → 扩展 → MCP 服务 → 连接 Agents Anywhere」使用 [Agents Anywhere v3 官方 MCP 接口](https://github.com/anywhere-labs/Agents-Anywhere/blob/main/server-v3/README.md#已实现功能)。输入 HTTPS 控制服务根地址或 `/mcp` 端点。实例需要配置网页授权入口，工作电脑需要使用普通模式并允许外部 Agent 控制。用户在浏览器选定电脑并批准访问。
-
-SugarDot通过 PKCE 授权码取得访问令牌，测试 MCP 工具列表后保存连接，随现有 MCP 服务加载。默认申请设备和会话读取权限。打开「允许下发和停止任务」会额外申请会话写权限，并沿用SugarDot的 MCP 调用前询问。令牌保存在 `SecretStore`。上游当前使用授权码交换，令牌到期后在连接详情中重新授权。SugarDot的删除操作清除本地连接与凭据，服务端授权在 Agents Anywhere 的 MCP 授权管理中撤销。
-
-Android Debug 编译、5 项 OAuth 单测和 9 项 MCP 配置回归已通过。集成验收需使用已授权的 v3 实例和电脑，核对浏览器允许或拒绝后返回SugarDot、只读工具可用、显式授权后在选定电脑执行并查看一个无副作用任务、服务端撤销后的调用失败，以及过期后重新授权。

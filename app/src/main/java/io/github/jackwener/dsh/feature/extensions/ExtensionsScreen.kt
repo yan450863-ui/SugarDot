@@ -74,14 +74,13 @@ import io.github.jackwener.dsh.core.extensions.SourceKind
 import io.github.jackwener.dsh.core.extensions.UserError
 import io.github.jackwener.dsh.nav.IndexesRoute
 import io.github.jackwener.dsh.nav.MarketEntryRoute
-import io.github.jackwener.dsh.nav.McpRoute
 import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.launch
 
 /*
  * 设置 → 扩展 (PLUGINS-DESIGN §9): the section page has the three tabs; each sub-page (an installed
- * plugin, an index entry, 管理索引, an MCP server) is a destination of its own (nav.Routes), so Back
+ * plugin, an index entry, 管理索引) is a destination of its own (nav.Routes), so Back
  * always returns to the page it was opened from. All of them share the settings graph's
  * [ExtensionsViewModel], and each shows the install sheet while it is on top.
  */
@@ -95,19 +94,16 @@ fun ExtensionsSection(open: (Route) -> Unit, onTop: Boolean = true, vm: Extensio
     LaunchedEffect(vm) { vm.openOnce() }
     // Shared to DSH (分享 → 安装为 DSH 扩展): start the matching flow once (the share opened this page).
     val shared by vm.repo.pendingInput.collectAsStateWithLifecycle()
-    var sharedJson by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(shared) {
         val input = shared ?: return@LaunchedEffect
         vm.repo.pendingInput.value = null
         when (io.github.jackwener.dsh.core.extensions.ShareTarget.of(input)) {
             io.github.jackwener.dsh.core.extensions.ShareTarget.Plugin -> { vm.tab.value = 0; vm.install.start(input) }
             io.github.jackwener.dsh.core.extensions.ShareTarget.Skill -> { vm.tab.value = 1; vm.skills.preview(input) }
-            io.github.jackwener.dsh.core.extensions.ShareTarget.Mcp -> { vm.tab.value = 2; sharedJson = input }
         }
     }
-    sharedJson?.let { json -> PasteJsonDialog(vm, initial = json) { sharedJson = null } }
     ExtensionsTabs(vm, open)
-    if (onTop) InstallSheet(vm, onOpenMcp = { vm.tab.value = 2 })
+    if (onTop) InstallSheet(vm)
 }
 
 /** The top bar title of an extensions sub-page. */
@@ -119,40 +115,36 @@ fun extensionsPageTitle(route: Route, vm: ExtensionsViewModel = hiltViewModel())
         is PluginRoute -> list?.plugins?.firstOrNull { it.name == route.name }?.displayTitle ?: route.name
         is MarketEntryRoute -> vm.market.state.value.entries.firstOrNull { it.second.name == route.name }?.second?.title(lang) ?: route.name
         IndexesRoute -> stringResource(R.string.ext_manage_indexes)
-        is McpRoute -> route.id?.let { id -> vm.settings.value.mcpServers.firstOrNull { it.id == id }?.name ?: id } ?: stringResource(R.string.ext_mcp_new)
         else -> stringResource(R.string.set_extensions)
     }
 }
 
 /**
  * An extensions sub-page's content. [onBack] is up one level (done / uninstalled / installed);
- * [toSection] returns to the tabs (the install sheet's MCP button).
  */
 @Composable
-fun ExtensionsSubPage(route: Route, onBack: () -> Unit, toSection: () -> Unit, onTop: Boolean, vm: ExtensionsViewModel = hiltViewModel()) {
+fun ExtensionsSubPage(route: Route, onBack: () -> Unit, onTop: Boolean, vm: ExtensionsViewModel = hiltViewModel()) {
     LaunchedEffect(vm) { vm.openOnce() }
     when (route) {
         is PluginRoute -> PluginDetailPage(vm, route.name, onBack = onBack)
         is MarketEntryRoute -> MarketEntryPage(vm, route.url, route.name, onInstalled = onBack)
         IndexesRoute -> IndexesPage(vm)
-        is McpRoute -> McpEditorPage(vm, route.id, route.npm, onDone = onBack)
         else -> {}
     }
-    if (onTop) InstallSheet(vm, onOpenMcp = { vm.tab.value = 2; toSection() })
+    if (onTop) InstallSheet(vm)
 }
 
 @Composable
 private fun ExtensionsTabs(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     Spacer(Modifier.height(8.dp))
-    Segmented(listOf(stringResource(R.string.ext_tab_skills), stringResource(R.string.ext_tab_plugins), stringResource(R.string.ext_tab_mcp)), listOf(1, 0, 2).indexOf(tab), { vm.tab.value = listOf(1, 0, 2)[it] })
+    Segmented(listOf(stringResource(R.string.ext_tab_skills), stringResource(R.string.ext_tab_plugins)), listOf(1, 0).indexOf(tab), { vm.tab.value = listOf(1, 0)[it] })
     if (tab != 1) EngineGate(vm)
     StatusBanners(vm)
     if (tab == 0) KeepAliveHint(vm)
     when (tab) {
         0 -> io.github.jackwener.dsh.feature.settings.MagpiePluginsPage(onBack = {}, embedded = true)
         1 -> SkillsTab(vm)
-        2 -> McpTab(vm, open)
     }
 }
 

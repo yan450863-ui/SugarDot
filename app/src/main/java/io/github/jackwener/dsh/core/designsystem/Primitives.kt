@@ -101,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.jackwener.dsh.R
@@ -552,7 +553,7 @@ fun SettingsGroupTitle(text: String) {
 }
 
 @Composable
-fun SettingsRowIcon(@DrawableRes icon: Int, tint: Color = Dsh.colors.info) {
+fun SettingsRowIcon(@DrawableRes icon: Int, tint: Color = Dsh.colors.labelSecondary) {
     val colors = Dsh.colors
     Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = if (colors.isDark) .21f else .13f)),
         contentAlignment = Alignment.Center) {
@@ -580,10 +581,10 @@ fun SettingsRow(
     val sugar = LocalSugarSettings.current
     val descriptionStyle = if (sugar) DshType.xxs12 else DshType.xs13
     val descriptionColor = if (sugar) c.labelSecondary else c.labelTertiary
-    val titleStyle = if (sugar) DshType.s14m else DshType.s14
+    val titleStyle = if (sugar) DshType.base16m.copy(fontSize = 17.sp) else DshType.s14
     Column {
         if (divider) HDivider(Modifier.padding(start = dividerInset))
-        val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 60.dp)
             .then(if (onClick != null) Modifier.clip(Radius.md).clickable(role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = 14.dp, vertical = 8.dp)
             else Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
