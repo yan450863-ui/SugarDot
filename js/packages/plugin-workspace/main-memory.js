@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { mainId } from './session-policy.js'
 
@@ -66,9 +66,21 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
   const disabled = join(home, 'android', 'main-memory-off')
   const turns = new WeakMap()
   const enabled = (session, selection) => isMain(session) && !isBeta(selection) && !existsSync(disabled)
+  // The endpoint file is stable for an app session. Cache it between turns, but
+  // invalidate automatically when the launcher rotates the port/token file.
+  let endpointState
+  function readSurfaceConfig() {
+    const info = statSync(endpoint)
+    if (endpointState && endpointState.mtimeMs === info.mtimeMs && endpointState.size === info.size) {
+      return endpointState.value
+    }
+    const value = JSON.parse(readFileSync(endpoint, 'utf8'))
+    endpointState = { mtimeMs: info.mtimeMs, size: info.size, value }
+    return value
+  }
 
   async function surface(signal, patch) {
-    const { port, token } = JSON.parse(readFileSync(endpoint, 'utf8'))
+    const { port, token } = readSurfaceConfig()
     if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof token !== 'string') throw new Error('Surface memory is unavailable.')
     const timeout = AbortSignal.timeout(1500)
     const response = await fetcher(`http://127.0.0.1:${port}${surfaceRoute}`, {
