@@ -491,6 +491,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             }
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
+        val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
         Box(Modifier.weight(1f).fillMaxWidth().then(if (overlapHomeDock) Modifier.layout { measurable, constraints ->
@@ -542,7 +543,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                 ChatReceiptView(receipt, displayRecords, undo, { onReceipt(null) })
             }
             BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
-                engineState, agentDisplay != null, downloads, locateDownload, intercept = {
+                engineState, screenRoute, downloads, locateDownload, intercept = {
                     if (!mainConversation || vm.temporary.value != null || live.hostId != null ||
                         live.sessionId != vm.id || composer.editing != null) false
                     else {
@@ -716,14 +717,14 @@ private fun HomeHero(
 @Composable
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
-                       engineState: io.github.jackwener.dsh.core.engine.EngineState, agentScreenActive: Boolean,
+                       engineState: io.github.jackwener.dsh.core.engine.EngineState, screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute,
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit,
                        intercept: () -> Boolean) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
         QueueDock(live.queue, onEdit = { q -> vm.removeQueued(q.id); composer.text = q.text }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
         if (live.running) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            RunningIndicator(live, conv.turns.lastOrNull(), engineState, agentScreenActive, docked = true)
+            RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute, docked = true)
         }
         DownloadChips(downloads, locateDownload)
         Box(Modifier.padding(horizontal = 12.dp)) {

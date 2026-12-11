@@ -19,6 +19,7 @@ import io.github.jackwener.dsh.core.capability.reqStr
 import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.ecosystem.JianBrowserClient
 import io.github.jackwener.dsh.core.ecosystem.JianDownloadClient
+import io.github.jackwener.dsh.core.ecosystem.JianPublicDownloadConsent
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownloads
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
@@ -99,7 +100,7 @@ class BrowserTools @Inject constructor(
                     val existing = args.bool("selectExistingTab") == true
                     if (url != null && existing) throw InvalidArgsException("Use a public URL or selectExistingTab, not both.")
                     val page = when {
-                        url != null -> jianBrowser.openBackground(call.browserSession, url, maxChars)
+                        url != null -> jianBrowser.controlSnapshot(call.browserSession, maxChars, existing = false, url = url) { chooseTab(call, it) }
                         existing -> jianBrowser.controlSnapshot(call.browserSession, maxChars, existing = true) { chooseTab(call, it) }
                         else -> jianBrowser.controlSnapshot(call.browserSession, maxChars, existing = false) { chooseTab(call, it) }
                     }
@@ -194,8 +195,11 @@ class BrowserTools @Inject constructor(
                     if (directOffer != null && !supportsBackground) {
                         throw BrowserFailure("jian_download_unavailable", "The paired Jian Downloader does not support background downloads.")
                     }
+                    val consent = if (supportsBackground && offer.url.isHttps) jianDownload.publicDownloadConsent()
+                        else JianPublicDownloadConsent.Unknown
                     sessions.get().approveBrowserDownload(call.callId, offer,
-                        allowAutomaticBackground = supportsBackground && offer.url.isHttps && jianDownload.allowsAutomaticPublicDownload()) {
+                        allowAutomaticBackground = consent == JianPublicDownloadConsent.Automatic,
+                        missingCompanionGrant = consent == JianPublicDownloadConsent.NeedsGrant) {
                         call.waitFor("approve the attachment download", it)
                     }
                 }

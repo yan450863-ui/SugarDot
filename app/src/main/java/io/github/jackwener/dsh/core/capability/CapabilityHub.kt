@@ -298,6 +298,7 @@ class CapabilityHub @Inject constructor(
         }
         return try {
             var attempt = 0
+            val promptedSystemPermissions = mutableSetOf<String>()
             var result: ToolResult? = null
             while (result == null) {
                 // Re-check right before acting: a call cancelled while it waited must never run late.
@@ -317,7 +318,8 @@ class CapabilityHub @Inject constructor(
                     // waits there and is retried once the user comes back from the system settings page.
                     if (call.unattended || sessionId.isEmpty()) return ToolResult.error("permission_missing",
                         "Missing permission: ${e.what}. Automations cannot ask the user for it; skip this step and report that SugarDot needs '${e.what}' (SugarDot → Settings → App permissions).")
-                    if (attempt++ >= 3 || !call.waitFor("grant '${e.what}'") { sessions.get().requestPermission(sessionId, name, e.what) })
+                    if (attempt++ >= 3 || !promptedSystemPermissions.add(e.what) ||
+                        !call.waitFor("grant '${e.what}'") { sessions.get().requestPermission(sessionId, name, e.what) })
                         return ToolResult.error("permission_missing", "Missing permission: ${e.what}. The required system access is still unavailable. Continue without this capability or explain what is needed.")
                 }
             }

@@ -9,6 +9,8 @@ import android.graphics.BitmapFactory
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.jackwener.dsh.core.capability.AgentScreen
+import io.github.jackwener.dsh.core.capability.ScreenRoute
+import io.github.jackwener.dsh.core.capability.routeFor
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.data.SettingsRepository
@@ -512,9 +514,22 @@ class HomeViewModel @Inject constructor(
     val agentDisplay: StateFlow<Int?> = combine(currentId, agentScreen.displays) { id, m -> m[id] }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** One preview frame of the agent screen, [maxWidth] px wide; null when there is none. */
-    suspend fun agentFrame(displayId: Int, maxWidth: Int): ImageBitmap? = agentScreen.frame(displayId, maxWidth)?.let { jpeg ->
-        withContext(Dispatchers.Default) { BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }
+    val screenRoute = combine(currentId, agentScreen.operations) { id, active -> active.values.routeFor(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ScreenRoute.Unknown)
+
+    /** Preview frames are publishable only for the conversation's currently owned display. */
+    suspend fun agentFrame(displayId: Int, maxWidth: Int): ImageBitmap? {
+        val sessionId = currentId.value
+        if (agentScreen.current(sessionId) != displayId) return null
+        val jpeg = agentScreen.frame(displayId, maxWidth) ?: return null
+        return withContext(Dispatchers.Default) {
+            val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return@withContext null
+            if (currentId.value != sessionId || agentScreen.current(sessionId) != displayId ||
+                io.github.jackwener.dsh.core.capability.tools.ScreenTools.isBlank(bitmap)) {
+                bitmap.recycle()
+                null
+            } else bitmap.asImageBitmap()
+        }
     }
 
     /** 我来接管: the agent screen's app moves to the user's screen; the agent stops acting there until the user writes. */

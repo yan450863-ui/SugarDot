@@ -10,6 +10,7 @@ import io.github.jackwener.dsh.core.feedback.GitHubFeedbackApi
 import io.github.jackwener.dsh.core.feedback.OptimizationDraft
 import io.github.jackwener.dsh.core.feedback.OptimizationDraftStore
 import io.github.jackwener.dsh.core.model.Risk
+import io.github.jackwener.dsh.core.model.PUBLIC_FEEDBACK_TOOL
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.platform.AppVisibility
 import javax.inject.Inject
@@ -45,14 +46,14 @@ class OptimizationFeedbackTools @Inject internal constructor(store: Optimization
             return ToolResult.text("Saved a local draft. Open Settings → Suggest improvement to review and continue to GitHub.")
         }
     }, object : Tool(
-        name = "publish_optimization_feedback",
+        name = PUBLIC_FEEDBACK_TOOL,
         group = ToolGroup.System,
         risk = Risk.write,
         needsUnlock = false,
         description = "Publish exactly one public issue to yan450863-ui/SugarDot with the already connected GitHub account. " +
-            "Use only when the user explicitly asks in this turn to publish a SugarDot issue or feedback. " +
+            "Use only when the user explicitly asks in this turn to publish to the SugarDot GitHub repository by name, in one direct sentence. If the repository is not explicit, clarify or save a draft. " +
             "Never publish a proposed idea automatically, and never include chat history, credentials, logs or private details. " +
-            "Full permission sends without a duplicate confirmation; Ask uses the app approval card. " +
+            "Full permission sends without a duplicate confirmation; Ask uses one approval card for this issue only. " +
             "Only a returned Issue number and URL confirm publication. Do not retry an uncertain result.",
         schema = {
             string("title", "Public issue title, at most 100 characters.", required = true)

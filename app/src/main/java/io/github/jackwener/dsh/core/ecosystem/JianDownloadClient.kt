@@ -23,6 +23,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
+internal enum class JianPublicDownloadConsent { Unknown, NeedsGrant, PerTransfer, Automatic }
+
 @Singleton
 class JianDownloadClient @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -52,12 +54,15 @@ class JianDownloadClient @Inject constructor(
     internal suspend fun authorizeBackground(): Boolean =
         exchange(request("tools.authorize")) { it() }.optString("code") == "OK"
 
-    internal suspend fun allowsAutomaticPublicDownload(): Boolean {
+    internal suspend fun publicDownloadConsent(): JianPublicDownloadConsent {
         access.requireEnabled()
-        val state = access.peerStatus(PACKAGE) ?: return false
-        return state.getString("code") == "OK" && state.getBoolean("enabled") &&
-            state.getBoolean("publicAttachmentAuthorized") && !state.getBoolean("publicAttachmentConfirmationRequired", true) &&
-            state.getLong("publicAttachmentExpiresAt") > System.currentTimeMillis()
+        val state = access.peerStatus(PACKAGE) ?: return JianPublicDownloadConsent.Unknown
+        if (state.getString("code") != "OK" || !state.getBoolean("enabled") ||
+            !state.has("publicAttachmentAuthorized")) return JianPublicDownloadConsent.Unknown
+        if (!state.getBoolean("publicAttachmentAuthorized") ||
+            state.getLong("publicAttachmentExpiresAt") <= System.currentTimeMillis()) return JianPublicDownloadConsent.NeedsGrant
+        return if (state.getBoolean("publicAttachmentConfirmationRequired", true)) JianPublicDownloadConsent.PerTransfer
+            else JianPublicDownloadConsent.Automatic
     }
 
     internal fun availabilityProblem(): String? = when {

@@ -181,7 +181,7 @@ class AppTools @Inject constructor(
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 val target = args.str("package")?.let { intent.setPackage(it) } ?: Intent.createChooser(intent, null)
-                return launcher.launchResult("Share sheet opened: ", target, expect = args.str("package"))
+                return launcher.openOnMain(call, "Share sheet opened: ", target, expect = args.str("package"))
             }
         },
     )

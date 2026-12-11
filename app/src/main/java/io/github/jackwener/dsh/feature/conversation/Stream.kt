@@ -165,7 +165,7 @@ internal fun ChatStream(
     onOpenSession: (String) -> Unit = {},
     artifacts: WorkspaceArtifacts? = null,
     engineState: io.github.jackwener.dsh.core.engine.EngineState? = null,
-    agentScreenActive: Boolean = false,
+    screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown,
     showRunStatusInStream: Boolean = true,
     fadeTopEdge: Boolean = false,
 ) {
@@ -378,7 +378,7 @@ internal fun ChatStream(
             item(key = "tail") {
                 Box(Modifier.fillMaxWidth().heightIn(min = 8.dp)) {
                     if (showRunStatusInStream && live.running) {
-                        RunningIndicator(live, conv.turns.lastOrNull(), engineState, agentScreenActive)
+                        RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute)
                     } else if (mascotOutcome != null) {
                         SugarMascotAction(mascotOutcome)
                     }
@@ -787,7 +787,7 @@ private fun sessionActivityLabel(activity: SessionActivity): Int = when (activit
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.jackwener.dsh.core.engine.EngineState? = null,
-                     agentScreenActive: Boolean = false, docked: Boolean = false) {
+                     screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown, docked: Boolean = false) {
     val c = Dsh.colors
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -810,10 +810,11 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
         }
         else -> stringResource(sessionActivityLabel(activity))
     }
-    val text = if (agentScreenActive && runningTool != null && runningTool.let { tool ->
-            (tool.name.startsWith("screen_") || tool.name in setOf("app_launch", "app_open_link")) &&
-                (tool.args?.get("screen") as? JsonPrimitive)?.contentOrNull != "main"
-        }) stringResource(R.string.run_agent_screen, status) else status
+    val text = if (working) when (screenRoute) {
+        io.github.jackwener.dsh.core.capability.ScreenRoute.Agent -> stringResource(R.string.run_agent_screen, status)
+        io.github.jackwener.dsh.core.capability.ScreenRoute.Main -> stringResource(R.string.run_main_screen, status)
+        else -> status
+    } else status
     // The turn's card above already separates this line from the work (对照稿 v1): no divider.
     Column(Modifier.padding(top = 2.dp, start = 4.dp)) {
         Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

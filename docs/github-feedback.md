@@ -8,11 +8,14 @@ the issue or to verify who opened it. The app remembers the last tracked issue.
 
 App sign-in is under **Settings → GitHub sign-in**, directly below Model service. Draft review, explicit public submission, and issue receipts remain under Optimization feedback.
 
-In an active local chat, explicitly ask to publish a SugarDot Issue (for example,
-“请把这条优化建议提交到 GitHub”). Full permission submits directly using the
-connected account; Ask shows the existing conversation approval card once.
-Read-only and background automation cannot publish. Discussion or draft
-requests never authorize an Issue. Keep only material meant to be public.
+In an active local chat, explicitly name the SugarDot GitHub repository in one
+direct publication instruction (for example, “请把这条优化建议提交到糖点 GitHub”).
+Full permission submits directly using the connected account; Ask shows a
+one-time approval card for the exact issue, with no session-wide grant.
+Read-only and background automation cannot publish. Vague, multiline,
+different-repository, discussion, and draft requests do not authorize this
+shortcut; use the draft or feedback screen for review. Keep only material
+meant to be public.
 After successful submission the tool returns the Issue number and link.
 
 ## Enable in-app submission (release maintainer only)

@@ -4,7 +4,7 @@ import { createPrivacyFetch } from '../packages/bundle-android/privacy-fetch.mjs
 import { apply } from '../packages/plugin-search/index.js'
 import { searchEngine } from '../packages/plugin-search/search.js'
 import { parseQuery } from '../packages/plugin-search/query.js'
-import { rankSearchResults } from '../packages/plugin-search/results.js'
+import { mergeRankedSearchResults, rankSearchResults } from '../packages/plugin-search/results.js'
 
 const hook = Symbol.for('dsh.android.privacyFetch')
 
@@ -105,4 +105,15 @@ test('engine selects Bing by proxy, falls back to 360, and masks queries before 
   assert.deepEqual(calls, ['cn.bing.com', 'www.bing.com', 'www.so.com'])
   assert.equal(viaProxy.sources[0].url, 'https://example.gov/direct')
   assert.equal(viaProxy.sources[0].snippet, 'Source excerpt')
+})
+
+test('empty search distinguishes no upstream sources from candidates filtered out', () => {
+  const query = parseQuery('android browser documentation')
+  const noUpstream = rankSearchResults({ sources: [] }, 6, query)
+  const filtered = rankSearchResults({ sources: [{ url: 'https://example.test', title: 'A calendar' }] }, 6, query)
+  assert.match(mergeRankedSearchResults([noUpstream], 6).content, /returned no source candidates/)
+  const empty = mergeRankedSearchResults([noUpstream, filtered], 6)
+  assert.match(empty.content, /with 1 provider candidates, but none passed/)
+  assert.deepEqual(empty.sources, [])
+  assert.equal(empty.candidateCount, 1)
 })

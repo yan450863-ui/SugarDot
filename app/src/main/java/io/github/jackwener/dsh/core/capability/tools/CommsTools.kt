@@ -234,10 +234,11 @@ class CommsTools @Inject constructor(
 
             private fun fmtDay(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         },
-        object : Tool("sms_send", ToolGroup.Comms, Risk.dangerous, false, "Send an SMS. Always confirm recipient and text with the user first.", {
+        object : Tool("sms_send", ToolGroup.Comms, Risk.dangerous, false, "Send an SMS to the specified recipient. Use the app's one-time confirmation card, even in Full; do not ask again in chat if the recipient and text are clear. Not available to unattended automations.", {
             string("to", "Phone number", required = true); string("text", "Message", required = true)
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
+                if (call.unattended) return ToolResult.error("not_authorized", "Sending an SMS requires a person in chat. Automations cannot send SMS.")
                 need(Manifest.permission.SEND_SMS, "Send SMS")
                 val to = args.reqStr("to"); val text = args.reqStr("text")
                 @Suppress("DEPRECATION")

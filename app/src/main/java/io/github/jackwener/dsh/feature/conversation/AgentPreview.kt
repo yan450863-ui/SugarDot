@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -53,17 +54,25 @@ import kotlinx.coroutines.delay
 
 /** Live frames of the agent screen (~2 per second) while the screen is started. */
 @Composable
-private fun rememberAgentFrame(vm: HomeViewModel, displayId: Int, maxWidth: Int): ImageBitmap? {
+private fun rememberAgentFrame(vm: HomeViewModel, displayId: Int, maxWidth: Int): Pair<ImageBitmap?, Boolean> {
     val owner = LocalLifecycleOwner.current
-    val frame by produceState<ImageBitmap?>(null, displayId, maxWidth, owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                vm.agentFrame(displayId, maxWidth)?.let { value = it }
-                delay(500)
+    return key(vm, displayId, maxWidth, owner) {
+        val frame by produceState<Pair<ImageBitmap?, Boolean>>(null to true) {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var misses = 0
+                try {
+                    while (true) {
+                        val next = vm.agentFrame(displayId, maxWidth)
+                        misses = if (next != null) 0 else (misses + 1).coerceAtMost(3)
+                        // Always clear a previous image on a failed, black or no-longer-owned frame.
+                        value = next to (next == null && misses < 3)
+                        delay(if (misses >= 3) 1_500 else 500)
+                    }
+                } finally { value = null to true }
             }
         }
+        frame
     }
-    return frame
 }
 
 /**
@@ -73,7 +82,7 @@ private fun rememberAgentFrame(vm: HomeViewModel, displayId: Int, maxWidth: Int)
 fun AgentPreview(vm: HomeViewModel, displayId: Int) {
     val c = Dsh.colors
     var open by remember(displayId) { mutableStateOf(false) }
-    val frame = rememberAgentFrame(vm, displayId, FULL_WIDTH)
+    val (frame, waiting) = rememberAgentFrame(vm, displayId, FULL_WIDTH)
     var busy by remember(displayId) { mutableStateOf(false) }
     val animation = Modifier.animateContentSize()
     val viewerHeight = (LocalConfiguration.current.screenHeightDp * .46f).coerceIn(120f, 460f).dp
@@ -81,7 +90,7 @@ fun AgentPreview(vm: HomeViewModel, displayId: Int) {
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(Radius.md)
         .background(c.bgModule).then(animation).padding(8.dp)) {
         if (open) {
-            ReadOnlyAgentImage(frame, Modifier.fillMaxWidth().height(viewerHeight))
+            ReadOnlyAgentImage(frame, waiting, Modifier.fillMaxWidth().height(viewerHeight))
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 DButton(stringResource(R.string.agent_preview_close), { open = false }, variant = BtnVariant.Outline)
                 DButton(stringResource(R.string.agent_preview_take_over), {
@@ -92,18 +101,19 @@ fun AgentPreview(vm: HomeViewModel, displayId: Int) {
         } else Row(Modifier.fillMaxWidth().pressable({ open = true }, Radius.sm), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.height(56.dp).aspectRatio(frame?.let { it.width.toFloat() / it.height } ?: .46f)
                 .clip(Radius.sm).background(c.bgBase).hairline(Radius.sm, c.borderL2), contentAlignment = Alignment.Center) {
-                if (frame != null) Image(frame, null, contentScale = ContentScale.Fit) else Spinner()
+                if (frame != null) Image(frame, null, contentScale = ContentScale.Fit) else if (waiting) Spinner()
             }
             Spacer(Modifier.width(10.dp))
             Box(Modifier.size(7.dp).background(c.brandPrimary, CircleShape))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.agent_preview_working), style = DshType.xs13m, color = c.labelPrimary)
+            Text(stringResource(if (frame != null || waiting) R.string.agent_preview_working else R.string.agent_preview_unavailable),
+                style = DshType.xs13m, color = c.labelPrimary)
         }
     }
 }
 
 @Composable
-private fun ReadOnlyAgentImage(frame: ImageBitmap?, modifier: Modifier) {
+private fun ReadOnlyAgentImage(frame: ImageBitmap?, waiting: Boolean, modifier: Modifier) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -115,7 +125,10 @@ private fun ReadOnlyAgentImage(frame: ImageBitmap?, modifier: Modifier) {
     }
     Box(modifier.clip(Radius.sm).background(Dsh.colors.bgBase).onSizeChanged { viewport = it }
         .transformable(transform), contentAlignment = Alignment.Center) {
-        if (frame == null) Spinner() else Image(frame, null,
+        if (frame == null) {
+            if (waiting) Spinner() else Text(stringResource(R.string.agent_preview_unavailable),
+                style = DshType.xs13m, color = Dsh.colors.labelPrimary)
+        } else Image(frame, null,
             Modifier.matchParentSize().graphicsLayer {
                 scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
             }, contentScale = ContentScale.Fit)

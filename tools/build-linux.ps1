@@ -208,6 +208,9 @@ try {
         throw 'Sources changed during the build. The package was not delivered. Build again after the active edits finish.'
     }
     $apk = Join-Path $repo "app/build/outputs/apk/$variant/app-$variant.apk"
+    $canvasCheck = & $python (Join-Path $PSScriptRoot 'verify-canvas-bundle.py') --apk $apk --source-root $repo --staged-engine (Join-Path $engineOut 'engine.zip')
+    if ($LASTEXITCODE -ne 0) { throw 'Embedded engine or canvas source verification failed. Rebuild the engine without -SkipEngine.' }
+    $canvasProvenance = $canvasCheck | ConvertFrom-Json
     if ($BuildType -eq 'Release') {
         $apksigner = Get-ChildItem -Path (Join-Path $toolRoot 'sdk/build-tools/*/apksigner.bat') |
             Sort-Object FullName -Descending | Select-Object -First 1
@@ -254,7 +257,8 @@ try {
         buildType = $variant
         published = [bool]$Publish
         source = $sourceAfter
-        engineSha256 = (Get-FileHash -LiteralPath (Join-Path $engineOut 'engine.zip') -Algorithm SHA256).Hash
+        engineSha256 = $canvasProvenance.engineSha256.ToUpperInvariant()
+        canvasBundle = $canvasProvenance.canvasBundle
         apk = @{ file = [IO.Path]::GetFileName($target); sha256 = $apkHash; bytes = (Get-Item -LiteralPath $apk).Length }
         dependencies = @{ version = $release.dependencyVersion; file = [IO.Path]::GetFileName($dependency); sha256 = $dependencyHash }
     }

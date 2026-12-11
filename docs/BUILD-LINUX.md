@@ -41,6 +41,16 @@ MuMu 使用相同版本的 x86_64 包，将 `-Architecture arm64` 改为 `-Archi
 
 每个 `.build.json` 保存版本、ABI、buildType、Git 基线、已跟踪差异 SHA-256、含未提交新文件的全源码 SHA-256、引擎 ZIP 摘要、依赖包摘要及 APK 摘要。文件内容或 Git 基线变化都会生成不同来源记录，便于辨认各个测试包。
 
+APK 交付前会检查实际内嵌的 `engine.zip`、校验标记和暂存引擎是否一致，并核对内嵌画布工具及提示与对应源码的摘要（兼容 Windows CRLF 换行）。`.build.json` 的 `canvasBundle` 保存这两份源码的规范化 SHA-256。不匹配时先去掉 `-SkipEngine` 重建，不要用文件名判断包的版本。
+
+如果手机复测画布没给出预期提示，使用实测 APK 与对应源码检查，不要把另一版本的 APK 当作实测包：
+
+```powershell
+python .\tools\verify-canvas-bundle.py --apk <APK路径> --source-root <对应源码目录> --build-record <可选的同名.build.json路径>
+```
+
+没有同名构建记录时可去掉 `--build-record`。该检查不会运行 APK，也不能证明设备实际加载了哪个包。另留存应用显示的版本号与 build number、原始 `canvas_update` 入参及工具回执；`canvas_read` 返回的是元素，不返回布局警告。回执中的 `bounds` 是逻辑坐标，文字和穿框提示为启发式估计，不等于手机截图的像素边界。
+
 如果复用了早期中文临时路径生成的 AIDL 缓存，先用相同环境执行一次 `gradlew.bat :app:compileDebugAidl --rerun-tasks --no-build-cache`，再构建 APK。
 
 ## 固定来源与校验

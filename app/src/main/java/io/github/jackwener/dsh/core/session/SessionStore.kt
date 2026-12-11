@@ -36,6 +36,7 @@ import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.RuleSpec
 import io.github.jackwener.dsh.core.model.ruleIdOfSession
+import io.github.jackwener.dsh.core.model.requiresAttendedSend
 import io.github.jackwener.dsh.core.platform.AppVisibility
 import io.github.jackwener.dsh.core.platform.Connectivity
 import io.github.jackwener.dsh.core.platform.DeferredRuns
@@ -122,6 +123,7 @@ class SessionStore @Inject constructor(
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<ApprovalOutcome>>()
     private val questions = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     private val permissions = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    private val systemPermissionRequests = PendingSystemPermissions()
     private val takeovers = ConcurrentHashMap<String, CompletableDeferred<TakeoverAnswer>>()
     /**
      * Sessions whose task was already continued automatically once (after an engine loss or an
@@ -1369,6 +1371,8 @@ class SessionStore @Inject constructor(
         val tool = p.s("toolName") ?: return "rejected"
         val ruleId = ruleIdOfSession(sessionId)
         if (ruleId != null) {
+            // An automation allowlist cannot answer an interactive outgoing-message review.
+            if (requiresAttendedSend(tool)) return "rejected"
             // Unattended: never prompt; allow only what the rule's owner approved.
             val spec = rules.get(ruleId)?.let { RpcJson.decodeFromString(RuleSpec.serializer(), it.specJson) }
             return if (spec != null && tool in spec.allowedTools) "allowed-once" else "rejected"
@@ -1376,20 +1380,28 @@ class SessionStore @Inject constructor(
         val preset = currentPermission(sessionId)
         val risk = capabilities.descriptor(tool)?.risk ?: Risk.write
         android.util.Log.i(TAG, "approval $tool (risk $risk) for $sessionId (from ${p.s("sessionId")}), preset ${preset.id}")
-        automaticToolApproval(preset, tool, risk)?.let { return if (it) "allowed-once" else "rejected" }
-        if (sessionGrants[sessionId]?.contains(tool) == true && risk != Risk.dangerous) return "allowed-once"
+        val originalReason = p.s("reason")
+        val extensionReason = extensionApprovalReason(originalReason, tool)
+        val explicitAsk = extensionReason != null
+        val allowSession = canGrantToolForSession(tool, risk, explicitAsk)
+        automaticToolApproval(preset, tool, risk, explicitAsk)?.let { return if (it) "allowed-once" else "rejected" }
+        if (allowSession && sessionGrants[sessionId]?.contains(tool) == true) return "allowed-once"
         val key = UUID.randomUUID().toString()
         val callId = p.s("callId")
         val args = callArguments(sessionId, p.s("sessionId"), callId)
         val deferred = CompletableDeferred<ApprovalOutcome>()
         approvals[key] = deferred
-        val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, tool, callId, p.s("reason"), args, risk, risk != Risk.dangerous), key, approvals, deferred) {
+        val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, tool, callId, extensionReason ?: originalReason,
+            args, risk, canAlwaysAllow = allowSession, followsPreset = !explicitAsk), key, approvals, deferred) {
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         android.util.Log.i(TAG, "approval $tool answered $outcome; preset now ${flowOf(sessionId).value.preset.id}")
         return when (outcome) {
             ApprovalOutcome.AllowOnce -> "allowed-once"
-            ApprovalOutcome.AllowSession -> { sessionGrants.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(tool); "allowed-once" }
+            ApprovalOutcome.AllowSession -> if (allowSession) {
+                sessionGrants.getOrPut(sessionId) { ConcurrentHashMap.newKeySet() }.add(tool)
+                "allowed-once"
+            } else "rejected"
             ApprovalOutcome.Reject -> "rejected"
         }
     }
@@ -1431,6 +1443,7 @@ class SessionStore @Inject constructor(
         callId: String,
         offer: BrowserAttachmentOffer,
         allowAutomaticBackground: Boolean,
+        missingCompanionGrant: Boolean = false,
         waitForConfirmation: suspend (suspend () -> ApprovalOutcome) -> ApprovalOutcome,
     ): BrowserAttachmentApproval? {
         val owner = offer.binding.sessionId
@@ -1440,7 +1453,13 @@ class SessionStore @Inject constructor(
         val attempt = attempts[owner]
         fun currentTurnStart(): Long? = state.value.events.lastOrNull { it.type == "turn/start" }?.seq
         val turnStart = currentTurnStart() ?: return null
-        val automatic = allowAutomaticBackground && state.value.preset == PermissionPreset.Full
+        val preset = currentPermission(owner)
+        if (!state.value.running || preset == PermissionPreset.ReadOnly) return null
+        if (preset == PermissionPreset.Full && missingCompanionGrant) {
+            throw BrowserFailure("jian_download_authorization_required",
+                "简应用的公开附件下载尚未授权或已过期。请到 SugarDot → 设置 → 多应用联通 → 授权下载，一次授权后返回；本次未提交下载，也无需先确认同一文件。")
+        }
+        val automatic = allowAutomaticBackground && preset == PermissionPreset.Full
         fun isCurrent(): Boolean = owner !in deletedIds && state.value.running && state.value.preset != PermissionPreset.ReadOnly &&
             (!automatic || state.value.preset == PermissionPreset.Full) &&
             attempts[owner] == attempt && currentTurnStart() == turnStart && workspaces.binding(owner) == offer.binding
@@ -1604,11 +1623,12 @@ class SessionStore @Inject constructor(
      */
     suspend fun requestPermission(sessionId: String, toolName: String, what: String): Boolean {
         val owner = rootOf(sessionId)
-        val key = UUID.randomUUID().toString()
-        val deferred = CompletableDeferred<Boolean>()
-        permissions[key] = deferred
-        return awaitCard(owner, PendingPermission(key, owner, toolName, permissionIdFor(what), what), key, permissions, deferred) {
-            if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.perm_card_strip), what)
+        return systemPermissionRequests.request(owner, what) { deferred ->
+            val key = UUID.randomUUID().toString()
+            permissions[key] = deferred
+            awaitCard(owner, PendingPermission(key, owner, toolName, permissionIdFor(what), what), key, permissions, deferred) {
+                if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.perm_card_strip), what)
+            }
         }
     }
 

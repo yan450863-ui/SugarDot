@@ -46,7 +46,7 @@ test('ask-before-call turns an allowed plugin tool call into an approval request
   const agent = { id: 'a1', session: { id: 's1', header: {} } }
   const services = {
     androidExtensions: { askBeforeCall: name => name === 'hello_world' || name.startsWith('mcp__gh__') },
-    approval: { request: async r => { requests.push(r.toolName); return 'rejected' } },
+    approval: { request: async r => { requests.push(r); return 'rejected' } },
     agents: { list: () => [agent] },
   }
   const { ctx, listeners } = fakeContext(services)
@@ -57,7 +57,48 @@ test('ask-before-call turns an allowed plugin tool call into an approval request
   assert.equal((await run('hello_world')).kind, 'deny')
   assert.equal((await run('mcp__gh__create_issue')).kind, 'deny')
   assert.deepEqual((await run('other_plugin_tool')), { kind: 'allow' })
-  assert.deepEqual(requests, ['hello_world', 'mcp__gh__create_issue'])
+  const match = /@sugardot\/approval:extension-confirm\/v1\n/
+  assert.deepEqual(requests.map(r => r.toolName), ['hello_world', 'mcp__gh__create_issue'])
+  assert.ok(requests.every(r => match.test(r.reason)))
+
+  const preset = listeners.get('sdk-extensions/resolve')[0]('android/session/permission')
+  preset({ sessionId: 's1', preset: 'danger-full-access' })
+  assert.equal((await run('hello_world')).kind, 'deny', 'Full still requests explicit extension consent')
+  const explicit = await pre({ name: 'hello_world', arguments: {}, agent, callId: 'c' }, async () => ({ kind: 'ask' }))
+  assert.equal(explicit.kind, 'deny')
+  assert.equal(requests.length, 4)
+  assert.ok(requests.slice(-2).every(r => match.test(r.reason)))
+  const priorDenial = { kind: 'deny', reason: 'Blocked by earlier policy' }
+  assert.deepEqual(await pre({ name: 'hello_world', agent }, async () => priorDenial), priorDenial)
+  const rule = { session: { id: 'auto_7_abc', header: {} } }
+  const background = await pre({ name: 'hello_world', agent: rule }, allow)
+  assert.match(background.reason, /interactive approval/)
+  preset({ sessionId: 's1', preset: 'read-only' })
+  assert.match((await run('hello_world')).reason, /read-only/)
+  assert.equal(requests.length, 4, 'denials never prompt')
+})
+
+test('SMS and replies cannot use unattended approval; an attended send still uses one card', async () => {
+  const approvals = []
+  const guards = []
+  const { ctx, listeners } = fakeContext({
+    androidBridge: { descriptorOf: name => ({ name, risk: 'dangerous' }) },
+    approval: { request: async request => { approvals.push(request.toolName); return 'allowed-once' } },
+  })
+  ctx.tools.guard = fn => { guards.push(fn); return () => {} }
+  apply(ctx)
+  const preset = listeners.get('sdk-extensions/resolve')[0]('android/session/permission')
+  const pre = listeners.get('tools/pre-execute')[0]
+  const auto = { session: { id: 'auto_7_rule', header: {} } }
+  const local = { session: { id: 'local', header: {} } }
+  preset({ sessionId: 'local', preset: 'danger-full-access' })
+  for (const name of ['sms_send', 'notification_reply']) {
+    const ask = async () => ({ kind: 'ask', reason: 'Review content' })
+    assert.match((await pre({ name, agent: auto }, ask)).reason, /automation cannot send/)
+    assert.match(guards[0]({ name, agent: auto }), /automation cannot send/)
+    assert.deepEqual(await pre({ name, agent: local, callId: name }, ask), { kind: 'allow' })
+  }
+  assert.deepEqual(approvals, ['sms_send', 'notification_reply'])
 })
 
 test('Android target approvals run once and preserve read-only, automation, and denials', async () => {
@@ -148,7 +189,14 @@ test('GitHub public feedback follows full, ask and read-only without duplicate a
   const call = (decision = { kind: 'ask' }, exec = tool) => pre(exec, async () => decision)
   preset({ sessionId: session.id, preset: 'danger-full-access' })
   for (const event of [
-    user('请把这条优化建议提交到 GitHub', 'runtime-context'),
+    user('请把这条优化建议提交到 SugarDot GitHub', 'runtime-context'),
+    user('请把这条优化建议提交到 GitHub'),
+    user('请把 SugarDot 的优化建议提交到 somebody/Another 的 GitHub Issue'),
+    user('请将建议发到 GitHub 的 somebody/SugarDot 仓库'),
+    user('请把优化建议发到 SugarDot GitHub\n先别发布，给我预览'),
+    user('请提交一条 SugarDot GitHub Issue\n实际请发到别处'),
+    user('请写一篇怎么提交 SugarDot GitHub Issue 的说明'),
+    user('Please post a GitHub issue on https://example.com/yan450863-ui/SugarDot'),
     user('可以自动发到 GitHub 吗？'),
     user('先别提交 GitHub Issue'),
     user('请把这条优化建议发给群里'),
@@ -158,32 +206,38 @@ test('GitHub public feedback follows full, ask and read-only without duplicate a
     events = [start, event]
     assert.equal((await call()).kind, 'deny')
   }
-  events = [start, user('请把这条优化建议提交到 GitHub')]
+  events = [start, user('请把这条优化建议提交到 SugarDot GitHub')]
   assert.match(guards[0](tool), /explicitly ask/)
   assert.deepEqual(await call(), { kind: 'allow' })
   assert.equal(guards[0](tool), undefined)
   assert.match(guards[0]({ ...tool, callId: 'different' }), /explicitly ask/)
   assert.match((await call()).reason, /Already attempted/)
   assert.equal(requests.length, 0)
-  events = [start, user('请发个 GitHub Issue')]
+  events = [start, user('请发个糖点 GitHub Issue')]
   const priorDeny = { kind: 'deny', reason: 'prior policy' }
   assert.deepEqual(await call(priorDeny), priorDeny)
   preset({ sessionId: session.id, preset: 'workspace-write' })
   assert.deepEqual(await call({ kind: 'allow' }), { kind: 'allow' })
   assert.equal(requests.length, 1)
   assert.match(requests[0].reason, /public Issue to yan450863-ui\/SugarDot/)
-  events = [start, user('Please post a GitHub Issue')]
+  events = [start, user('Please post a GitHub Issue to yan450863-ui/SugarDot')]
   approvalResult = 'rejected'
   assert.equal((await call()).kind, 'deny')
   assert.equal(requests.length, 2)
+  assert.match((await call()).reason, /Already attempted/)
+  assert.equal(requests.length, 2, 'a refusal does not reopen the approval card')
+  assert.match(guards[0](tool), /explicitly ask/)
   preset({ sessionId: session.id, preset: 'read-only' })
   assert.match((await call()).reason, /read-only/)
   assert.equal(requests.length, 2)
   const subagent = { session: { ...session, header: { parentSession: session.id } } }
   assert.equal((await call(undefined, { ...tool, agent: subagent })).kind, 'deny')
-  events = [start, user('请发布 GitHub Issue'), user('先别发')]
+  events = [start, user('请发布 SugarDot GitHub Issue'), user('先别发')]
   preset({ sessionId: session.id, preset: 'danger-full-access' })
   assert.equal((await call()).kind, 'deny')
-  events = [start, user('请发布 GitHub Issue'), { type: 'turn/end' }]
+  events = [start, user('请发布 SugarDot GitHub Issue'), { type: 'turn/end' }]
   assert.equal((await call()).kind, 'deny')
+  events = [start, user('请将建议提交到 https://github.com/yan450863-ui/SugarDot/issues')]
+  assert.deepEqual(await call(), { kind: 'allow' })
+  assert.equal(requests.length, 2, 'Full approval covers this exact repo without repeating the card')
 })

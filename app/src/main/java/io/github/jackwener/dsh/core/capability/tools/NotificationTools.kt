@@ -130,11 +130,12 @@ class NotificationTools @Inject constructor(
         },
         object : Tool("notification_reply", ToolGroup.Notifications, Risk.dangerous, false,
             "Reply to a chat notification through its inline Reply action (WeChat, QQ, Telegram, WhatsApp, SMS…) without opening the app. " +
-                "Confirm the text with the user first. Only works when notification_list shows an action marked (reply).", {
+                "Use the app's one-time confirmation card, even in Full; do not ask again in chat when the target and text are clear. Not available to unattended automations. Only works when notification_list shows an action marked (reply).", {
                 string("key", "Key from notification_list", required = true)
                 string("text", "Reply text", required = true)
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
+                if (call.unattended) return ToolResult.error("not_authorized", "Replying requires a person in chat. Automations cannot send notification replies.")
                 val sbn = find(args.reqStr("key"))
                 val text = args.reqStr("text")
                 val action = sbn.notification.actions.orEmpty().firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }

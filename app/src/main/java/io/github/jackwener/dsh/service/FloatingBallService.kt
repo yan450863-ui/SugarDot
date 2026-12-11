@@ -40,8 +40,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.MainActivity
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.AgentScreen
-import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.LiveCall
+import io.github.jackwener.dsh.core.capability.ScreenRoute
+import io.github.jackwener.dsh.core.capability.routeFor
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.ActivityStarts
 import io.github.jackwener.dsh.core.platform.Notifications
@@ -83,7 +84,6 @@ class FloatingBallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
     @Inject lateinit var store: SessionStore
     @Inject lateinit var settings: SettingsRepository
-    @Inject lateinit var hub: CapabilityHub
     @Inject lateinit var agentScreen: AgentScreen
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var wm: WindowManager
@@ -370,12 +370,12 @@ class FloatingBallService : Service() {
             val prev = focused
             focused = id
             if (id == null) {
-                val end = prev?.let { AgentStatus.of(store.state(it).value, false) as? CapsuleStatus.Ended }
+                val end = prev?.let { AgentStatus.of(store.state(it).value) as? CapsuleStatus.Ended }
                 if (prev != null && end != null) { showCapsule(prev, end, null); delay(AgentStatus.ENDED_MS) }
                 showCapsule(null, null, null)
                 return@collectLatest
             }
-            combine(store.state(id), agentScreen.displays.map { id in it }) { live, agent -> AgentStatus.of(live, agent) }
+            combine(store.state(id), agentScreen.operations) { live, calls -> AgentStatus.of(live, calls.values.routeFor(id)) }
                 .distinctUntilChanged()
                 .map { st -> st to (st as? CapsuleStatus.Working)?.takeIf { it.background }?.let { backgroundApp(id) } }
                 .flowOn(Dispatchers.Default)
@@ -414,6 +414,8 @@ class FloatingBallService : Service() {
             val step = s.step?.let(::stepText)
             when {
                 s.background && app != null -> if (step != null) getString(R.string.status_background_step, app, step) else getString(R.string.status_background, app)
+                s.route == ScreenRoute.Agent -> getString(R.string.run_agent_screen, step ?: getString(R.string.status_thinking))
+                s.route == ScreenRoute.Main -> getString(R.string.run_main_screen, step ?: getString(R.string.status_thinking))
                 else -> step ?: getString(R.string.status_thinking)
             }
         }
@@ -432,7 +434,10 @@ class FloatingBallService : Service() {
     private suspend fun followControl() {
         var onMain = emptyMap<Long, LiveCall>()
         val lastActed = HashMap<String, Long>()
-        combine(hub.liveCalls, store.status, ::Pair).collectLatest { (calls, status) ->
+        combine(agentScreen.operations, store.status, ::Pair).collectLatest { (operations, status) ->
+            val calls = operations.mapValues { (_, op) ->
+                LiveCall(op.sessionId, "screen", op.route == ScreenRoute.Main, op.mutates)
+            }
             val now = SystemClock.elapsedRealtime()
             onMain.filterKeys { it !in calls }.values.filter { it.acts && it.sessionId.isNotEmpty() }
                 .forEach { lastActed[it.sessionId.substringBefore('/')] = now }

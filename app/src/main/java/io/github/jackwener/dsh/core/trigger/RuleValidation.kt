@@ -4,6 +4,7 @@ import io.github.jackwener.dsh.core.model.Condition
 import io.github.jackwener.dsh.core.model.RuleAction
 import io.github.jackwener.dsh.core.model.RuleSpec
 import io.github.jackwener.dsh.core.model.Trigger
+import io.github.jackwener.dsh.core.model.requiresAttendedSend
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -86,6 +87,8 @@ fun validateRule(
             allowed = allowed + a.steps.map { it.tool }
         }
     }
+    val attendedSends = allowed.filter(::requiresAttendedSend).distinct()
+    if (attendedSends.isNotEmpty()) p += "${attendedSends.joinToString()} require a live chat review and cannot run in an automation"
     // allowedTools may also name engine built-ins (web_search, read, …), so unknown names are not an error.
     if (p.isNotEmpty()) throw RuleSpecException(p)
     return spec.copy(trigger = trigger, conditions = conditions, allowedTools = allowed.distinct())

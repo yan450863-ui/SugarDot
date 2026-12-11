@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -64,7 +65,30 @@ data class TaskRow(val taskId: Int, val displayId: Int, val packageName: String,
  * Where a screen/app call acts: the session's agent display, or the user's screen ([note] says why).
  * [off]: the agent display is off and could not be brought back; the call should fail with agent_display_off and this message.
  */
-data class ScreenTarget(val displayId: Int, val agent: Boolean, val note: String? = null, val off: String? = null)
+data class ScreenTarget(val displayId: Int, val agent: Boolean, val note: String? = null, val off: String? = null) {
+    internal val route: ScreenRoute get() = when {
+        off != null -> ScreenRoute.Unavailable
+        agent -> ScreenRoute.Agent
+        else -> ScreenRoute.Main
+    }
+}
+
+/** The runtime's resolved destination, not a model's requested tool argument. */
+enum class ScreenRoute { Unknown, Main, Agent, Unavailable }
+
+data class ScreenOperation(val sessionId: String, val route: ScreenRoute, val mutates: Boolean)
+
+/** During parallel calls, any real main-screen operation takes precedence over the background label. */
+internal fun Collection<ScreenOperation>.routeFor(sessionId: String): ScreenRoute {
+    val active = filter { it.sessionId.substringBefore('/') == sessionId.substringBefore('/') }
+    return when {
+        active.any { it.route == ScreenRoute.Main } -> ScreenRoute.Main
+        active.any { it.route == ScreenRoute.Agent } -> ScreenRoute.Agent
+        active.any { it.route == ScreenRoute.Unavailable } -> ScreenRoute.Unavailable
+        else -> ScreenRoute.Unknown
+    }
+}
+
 
 /**
  * The agent's own screen (docs/AGENT-SCREEN-V2.md §1): one virtual display per conversation,
@@ -90,6 +114,16 @@ class AgentScreen @Inject constructor(
         @Volatile var handedOver: TaskRow? = null
         /** The user took the app over from the preview; agent-screen actions stop until they speak. */
         @Volatile var userTookOver = false
+    }
+
+    private val operationSeq = AtomicLong()
+    private val _operations = MutableStateFlow<Map<Long, ScreenOperation>>(emptyMap())
+    val operations = _operations.asStateFlow()
+
+    internal suspend fun <T> operating(sessionId: String, route: ScreenRoute, mutates: Boolean, action: suspend () -> T): T {
+        val id = operationSeq.incrementAndGet()
+        _operations.update { it + (id to ScreenOperation(sessionId, route, mutates)) }
+        try { return action() } finally { _operations.update { it - id } }
     }
 
     private val slots = ConcurrentHashMap<String, Slot>()
@@ -434,10 +468,19 @@ class AgentScreen @Inject constructor(
     // ---- frames --------------------------------------------------------------------------------
 
     /** Latest frame as JPEG ([maxWidth] 0 = full size), or null. */
-    suspend fun frame(displayId: Int, maxWidth: Int = 0): ByteArray? =
-        runCatching { withContext(Dispatchers.IO) { shizuku.service().captureDisplay(displayId, maxWidth) } }.getOrNull()
+    suspend fun frame(displayId: Int, maxWidth: Int = 0): ByteArray? {
+        if (!alive(displayId) || displayOff(state(displayId))) return null
+        return try {
+            withContext(Dispatchers.IO) { shizuku.service().captureDisplay(displayId, maxWidth) }
+                ?.takeIf { alive(displayId) && !displayOff(state(displayId)) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
 
-    /** An app window is there but two frames 300 ms apart are all black: a protected (FLAG_SECURE) page. */
+    /** An app window is present but samples stay uniformly black. This may be a protected page; do not act blind. */
     suspend fun showsProtected(displayId: Int): Boolean {
         if (runCatching { DshAccessibilityService.instance?.snapshot(displayId)?.packageName }.getOrNull() == null) return false
         suspend fun blank() = runCatching { withContext(Dispatchers.IO) { shizuku.service().frameBlank(displayId) } }.getOrDefault(-1) == 1

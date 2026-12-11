@@ -382,7 +382,10 @@ export function apply(ctx, config = {}) {
   }
 
   const feedbackAttempts = new WeakMap()
-  const feedbackNeedsRequest = 'To publish a public SugarDot Issue, the user must explicitly ask for it in this turn. Otherwise save a local draft.'
+  const feedbackNeedsRequest = 'To publish a public SugarDot Issue, the user must explicitly ask to publish to the SugarDot GitHub repository in this turn. Otherwise save a local draft.'
+  const unattendedSendRefusal = 'SMS and notification replies need an active chat and a one-time confirmation; an automation cannot send them.'
+  const isAttendedSend = name => name === 'sms_send' || name === 'notification_reply'
+  const extensionAskPrefix = '@sugardot/approval:extension-confirm/v1\n'
   ctx.on('tools/pre-execute', async (exec, next) => {
     const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
     if (modeDenial) return { kind: 'deny', reason: modeDenial }
@@ -396,6 +399,9 @@ export function apply(ctx, config = {}) {
     const root = rootSessionId(ctx, exec.agent)
     const unattended = isUnattended(root)
     const preset = unattended ? undefined : presets.get(root)
+    if (unattended && isAttendedSend(exec.name) && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      return { kind: 'deny', reason: unattendedSendRefusal }
+    }
     if (exec.name === PUBLISH_FEEDBACK && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
       if (!root || unattended) return { kind: 'deny', reason: feedbackNeedsRequest }
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
@@ -403,19 +409,22 @@ export function apply(ctx, config = {}) {
       const request = feedbackPublishRequest(session)
       if (request === null || !exec.callId) return { kind: 'deny', reason: feedbackNeedsRequest }
       if (feedbackAttempts.get(session)?.request === request) {
-        return { kind: 'deny', reason: 'Already attempted publication for this request. Check the saved GitHub receipt instead of retrying.' }
+        return { kind: 'deny', reason: 'Already attempted publication for this request. Do not ask again after a refusal; if it was authorized, check the saved GitHub receipt instead of retrying.' }
       }
-      const approval = preset === PRESETS.full ? { kind: 'allow' } : await resolveAsk(exec, {
+      const permit = { request, callId: exec.callId, full: preset === PRESETS.full, approved: false }
+      // Record before awaiting the card: competing calls and rejections cannot open another card.
+      feedbackAttempts.set(session, permit)
+      const approval = permit.full ? { kind: 'allow' } : await resolveAsk(exec, {
         kind: 'ask',
         reason: `Publish a public Issue to yan450863-ui/SugarDot: ${argText(exec.arguments)}`,
       }, { root, unattended, preset })
       if (approval.kind !== 'allow') return approval
       if (exec.signal?.aborted) return { kind: 'cancel' }
-      if (feedbackPublishRequest(session) !== request || feedbackAttempts.get(session)?.request === request) {
+      if (feedbackPublishRequest(session) !== request || feedbackAttempts.get(session) !== permit) {
         return { kind: 'deny', reason: 'The request changed or was already submitted. Check the receipt; nothing was sent by this call.' }
       }
       if (presets.get(root) === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
-      feedbackAttempts.set(session, { request, callId: exec.callId, full: preset === PRESETS.full })
+      permit.approved = true
       return approval
     }
     if (exec.name === 'project_progress' && exec.arguments?.operation === 'save' && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
@@ -438,13 +447,21 @@ export function apply(ctx, config = {}) {
       // Android applies the current preset after resolving the actual page, file or companion grant.
       return { kind: 'allow' }
     }
+    if ((decision?.kind === 'allow' || decision?.kind === 'ask') && askBeforeCall(exec.name)) {
+      // The user's explicit setting wins over the default preset. The SDK transports reason
+      // unchanged; the host recognizes this one restrictive policy marker and hides it in UI.
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      if (!root || unattended || ctx.get('approval') === undefined || exec.agent === undefined) {
+        return { kind: 'deny', reason: 'The extension requires an interactive approval for every call, but none is available.' }
+      }
+      return resolveAsk(exec, {
+        kind: 'ask', reason: `${extensionAskPrefix}${exec.name}: ${argText(exec.arguments)}`,
+      }, { root, unattended, preset })
+    }
     let ask
     if (decision?.kind === 'ask') ask = decision
     else if (decision?.kind === 'allow' && askTools.has(exec.name)) {
       if (autoAllowed(exec, preset, unattended)) return decision
-      ask = { kind: 'ask', reason: `${exec.name}: ${argText(exec.arguments)}` }
-    } else if (decision?.kind === 'allow' && askBeforeCall(exec.name)) {
-      // The user turned on "ask before call" for this tool's plugin or MCP server.
       ask = { kind: 'ask', reason: `${exec.name}: ${argText(exec.arguments)}` }
     } else return decision
     const sensitive = bridge()?.descriptorOf?.(exec.name)?.risk === 'sensitive'
@@ -458,11 +475,12 @@ export function apply(ctx, config = {}) {
     ctx.tools.guard(exec => {
       const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
       if (modeDenial) return modeDenial
+      if (isAttendedSend(exec.name) && isUnattended(rootSessionId(ctx, exec.agent))) return unattendedSendRefusal
       if (exec.name === PUBLISH_FEEDBACK) {
         const session = exec.agent?.session
         const request = feedbackPublishRequest(session)
         const permit = session && feedbackAttempts.get(session)
-        if (request === null || permit?.request !== request || permit.callId !== exec.callId) return feedbackNeedsRequest
+        if (request === null || !permit?.approved || permit.request !== request || permit.callId !== exec.callId) return feedbackNeedsRequest
         const permission = presets.get(rootSessionId(ctx, exec.agent))
         if (permission === PRESETS.readOnly || (permit.full && permission !== PRESETS.full)) {
           return 'Permission mode changed. This call did not publish anything.'

@@ -218,7 +218,7 @@ class ScreenTools @Inject constructor(
             .withOutcome(if (noEffect) ActionOutcome.NoEffect else ActionOutcome.Effective, r.frame.fingerprint)
     }
 
-    private companion object {
+    internal companion object {
         const val ERROR_INTERVAL_TOO_SHORT = 3 // AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
         const val ERROR_SECURE_WINDOW = 6 /* AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW (API 34) */
         const val KINDS = "login, captcha, payment, secure_page, choose, other"
@@ -246,8 +246,8 @@ class ScreenTools @Inject constructor(
     /** A protected (FLAG_SECURE) page cannot be seen, so it is not operated blind: it goes to the user. */
     private suspend fun protectedScreen(call: CallContext, t: ScreenTarget, toolName: String): ToolResult {
         val pkg = DshAccessibilityService.instance?.snapshot(t.displayId)?.packageName ?: "this app"
-        return takeover(call, t, toolName, "${agent.label(pkg)} 的当前页面禁止截图（支付、密码等安全页面），需要你在手机上完成这一步。", "secure_page",
-            "The screen of $pkg is protected (screenshots are blocked)")
+        return takeover(call, t, toolName, "${agent.label(pkg)} 的当前页面无法取得可用画面，可能受系统保护。请在手机上完成这一步。", "secure_page",
+            "No usable preview of $pkg; its screen may be protected")
     }
 
     /**
@@ -358,7 +358,9 @@ class ScreenTools @Inject constructor(
             t.off?.let { return ToolResult.error("agent_display_off", it) }
             if (t.agent && risk != Risk.read && agent.userTookOver(call.sessionId)) return ToolResult.error("user_took_over",
                 "The user took the app over from the agent screen and is using it on their own screen. Do not operate it; wait for their message or ask them.")
-            val r = run(args, call, t)
+            if (t.agent && risk != Risk.read && agent.showsProtected(t.displayId))
+                return ToolResult.error("screen_not_visible", "The background screen is black or protected. Nothing was changed. Ask the user to handle the step; do not act blind.")
+            val r = agent.operating(call.sessionId, t.route, risk != Risk.read) { run(args, call, t) }
             return t.note?.let { r.prependText(it) } ?: r
         }
     }

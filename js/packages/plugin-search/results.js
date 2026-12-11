@@ -31,7 +31,8 @@ function trust(url) {
 
 export function rankSearchResults(result, maximum, plan) {
   const byUrl = new Map()
-  for (const item of result.sources ?? []) {
+  const candidates = Array.isArray(result.sources) ? result.sources : []
+  for (const item of candidates) {
     const url = sourceUrl(item?.url)
     if (!url) continue
     if (plan && !matchSearchSource(plan, url, item)) continue
@@ -53,6 +54,7 @@ export function rankSearchResults(result, maximum, plan) {
   const content = plan ? undefined : compact(result.content, 600)
   return {
     ...(content && { content }),
+    candidateCount: candidates.length,
     sources: sorted.slice(0, maximum).map(({ url, title, snippet, publishedAt }) => ({
       url, ...(title && { title }), ...(snippet && { snippet }), ...(publishedAt && { publishedAt }),
     })),
@@ -67,6 +69,15 @@ export function mergeRankedSearchResults(results, maximum) {
     for (const result of results) if (result.sources[index]) sources.push(result.sources[index])
   }
   const content = [...new Set(results.map(result => result.content).filter(Boolean))].join(' ')
-  return rankSearchResults({ sources, content, truncated: results.some(result => result.truncated) }, maximum)
+  const result = rankSearchResults({ sources, content, truncated: results.some(result => result.truncated) }, maximum)
+  result.candidateCount = results.reduce((count, entry) => count +
+    (Number.isSafeInteger(entry.candidateCount) && entry.candidateCount >= entry.sources.length ? entry.candidateCount : entry.sources.length), 0)
+  if (result.sources.length === 0) {
+    const reason = result.candidateCount === 0
+      ? 'Search completed, but the provider returned no source candidates.'
+      : `Search completed with ${result.candidateCount} provider candidates, but none passed the query and source checks.`
+    result.content = result.content ? `${reason} ${result.content}` : reason
+  }
+  return result
 }
 

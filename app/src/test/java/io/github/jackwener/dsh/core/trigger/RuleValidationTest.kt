@@ -59,6 +59,22 @@ class RuleValidationTest {
         assertEquals("08:05", RuleTime.parse("8：05")?.let(RuleTime::format))
     }
 
+    @Test fun unattendedRulesCannotSendSmsOrNotificationReplies() {
+        for (tool in listOf("sms_send", "notification_reply")) {
+            val trigger = Trigger.Time(at = "07:00")
+            val static = RuleSpec("x", trigger, emptyList(), steps(tool))
+            val agent = RuleSpec("y", trigger, emptyList(), RuleAction.Agent("Send reply"), listOf(tool))
+            for (spec in listOf(static, agent)) {
+                try {
+                    validateRule(spec, tools + tool)
+                    fail("unattended action was allowed: $tool")
+                } catch (e: RuleSpecException) {
+                    assertTrue(e.problems.any { "$tool require a live chat review" in it })
+                }
+            }
+        }
+    }
+
     @Test fun adbShellIsNeverADirectStep() {
         val withAdb = tools + "adb_shell"
         try {
