@@ -10,14 +10,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -187,16 +185,9 @@ internal fun SugarModelPicker(
             .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            val headerOptions = validDraft?.let { draftRoute ->
-                if (draftRoute.id.isEmpty()) Effort.entries.map { it.id to it.label }
-                else draftRoute.provider?.let { provider -> ReasoningLevels.of(provider, draft.model, settings.reasoningCatalog) }
-                    ?.levels.orEmpty().map { it.id to it.name }
-            }.orEmpty()
             Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (headerOptions.isNotEmpty()) {
-                    ReasoningRail(headerOptions, draft.level) { draft = draft.copy(level = it, effortChanged = true) }
-                } else Spacer(Modifier.weight(1f))
+                Spacer(Modifier.weight(1f))
                 TextButton(onClick = onManage, modifier = Modifier.height(30.dp).clip(CircleShape)
                     .background(colors.info.copy(alpha = .10f)), contentPadding = PaddingValues(horizontal = 12.dp)) {
                     Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = colors.info, maxLines = 1)
@@ -306,6 +297,15 @@ internal fun SugarModelPicker(
                 Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
                     Text(stringResource(R.string.beta_effort), color = colors.labelSecondary, style = DshType.xs13m)
                 }
+            } else if (validDraft != null) {
+                val options = if (validDraft.id.isEmpty()) Effort.entries.map { it.id to it.label }
+                    else validDraft.provider?.let { ReasoningLevels.of(it, draft.model, settings.reasoningCatalog) }
+                        ?.levels.orEmpty().map { it.id to it.name }
+                if (options.size >= 2) {
+                    key(draft.provider, draft.model) {
+                        ReasoningRail(options, draft.level) { draft = draft.copy(level = it, effortChanged = true) }
+                    }
+                }
             }
         }
     }
@@ -313,8 +313,7 @@ internal fun SugarModelPicker(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun RowScope.ReasoningRail(options: List<Pair<String, String>>, level: String?, onPick: (String?) -> Unit) {
-    if (options.size < 2) return
+private fun ReasoningRail(options: List<Pair<String, String>>, level: String?, onPick: (String?) -> Unit) {
     val colors = Dsh.colors
     val label = stringResource(R.string.sugar_reasoning_strength)
     val defaultLabel = stringResource(R.string.sugar_reasoning_default)
@@ -322,7 +321,20 @@ private fun RowScope.ReasoningRail(options: List<Pair<String, String>>, level: S
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
     val visibleValue = steps[index].second
     var dragging by remember { mutableStateOf(false) }
-    Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
+    Column(Modifier.fillMaxWidth()) {
+        // Reserve space inside the footer so the value never overlaps the model list or clips.
+        Box(Modifier.fillMaxWidth().heightIn(min = 22.dp), contentAlignment = Alignment.Center) {
+            if (dragging) {
+                Text(
+                    visibleValue,
+                    Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF14161C))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    style = DshType.xxs12m,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
+        }
         Slider(
             value = index.toFloat(),
             onValueChange = {
@@ -332,7 +344,7 @@ private fun RowScope.ReasoningRail(options: List<Pair<String, String>>, level: S
             onValueChangeFinished = { dragging = false },
             valueRange = 0f..steps.lastIndex.toFloat(),
             steps = steps.size - 2,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().height(40.dp)
                 .semantics { contentDescription = label; stateDescription = visibleValue },
             thumb = {
                 Box(Modifier.size(34.dp).background(Color.White, CircleShape)
@@ -353,16 +365,5 @@ private fun RowScope.ReasoningRail(options: List<Pair<String, String>>, level: S
                 }
             },
         )
-        if (dragging) {
-            Text(
-                visibleValue,
-                Modifier.align(Alignment.TopCenter).offset(y = (-18).dp)
-                    .clip(RoundedCornerShape(6.dp)).background(Color(0xFF14161C))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                style = DshType.xxs12m,
-                color = Color.White,
-                maxLines = 1,
-            )
-        }
     }
 }
