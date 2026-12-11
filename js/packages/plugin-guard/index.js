@@ -38,6 +38,7 @@ import { setupExperience } from './experience.js'
 import { forwardAssistantReplies } from './assistant-reply.js'
 import { setupContinuation } from './continuation.js'
 import { activeTaskMode, taskModePrompt, taskModeRefusal } from './task-mode.js'
+import { feedbackPublishRequest, PUBLISH_FEEDBACK } from './feedback-publish.js'
 import { setupSessionModel } from './session-model.js'
 import { setupSessionFork } from './session-fork.js'
 import { setupObservations } from './observations.js'
@@ -380,6 +381,8 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  const feedbackAttempts = new WeakMap()
+  const feedbackNeedsRequest = 'To publish a public SugarDot Issue, the user must explicitly ask for it in this turn. Otherwise save a local draft.'
   ctx.on('tools/pre-execute', async (exec, next) => {
     const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
     if (modeDenial) return { kind: 'deny', reason: modeDenial }
@@ -393,6 +396,28 @@ export function apply(ctx, config = {}) {
     const root = rootSessionId(ctx, exec.agent)
     const unattended = isUnattended(root)
     const preset = unattended ? undefined : presets.get(root)
+    if (exec.name === PUBLISH_FEEDBACK && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: feedbackNeedsRequest }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      const session = exec.agent?.session
+      const request = feedbackPublishRequest(session)
+      if (request === null || !exec.callId) return { kind: 'deny', reason: feedbackNeedsRequest }
+      if (feedbackAttempts.get(session)?.request === request) {
+        return { kind: 'deny', reason: 'Already attempted publication for this request. Check the saved GitHub receipt instead of retrying.' }
+      }
+      const approval = preset === PRESETS.full ? { kind: 'allow' } : await resolveAsk(exec, {
+        kind: 'ask',
+        reason: `Publish a public Issue to yan450863-ui/SugarDot: ${argText(exec.arguments)}`,
+      }, { root, unattended, preset })
+      if (approval.kind !== 'allow') return approval
+      if (exec.signal?.aborted) return { kind: 'cancel' }
+      if (feedbackPublishRequest(session) !== request || feedbackAttempts.get(session)?.request === request) {
+        return { kind: 'deny', reason: 'The request changed or was already submitted. Check the receipt; nothing was sent by this call.' }
+      }
+      if (presets.get(root) === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      feedbackAttempts.set(session, { request, callId: exec.callId, full: preset === PRESETS.full })
+      return approval
+    }
     if (exec.name === 'project_progress' && exec.arguments?.operation === 'save' && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
       if (!root || unattended) return { kind: 'deny', reason: 'Project progress is saved from an active local project conversation.' }
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
@@ -433,6 +458,16 @@ export function apply(ctx, config = {}) {
     ctx.tools.guard(exec => {
       const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
       if (modeDenial) return modeDenial
+      if (exec.name === PUBLISH_FEEDBACK) {
+        const session = exec.agent?.session
+        const request = feedbackPublishRequest(session)
+        const permit = session && feedbackAttempts.get(session)
+        if (request === null || permit?.request !== request || permit.callId !== exec.callId) return feedbackNeedsRequest
+        const permission = presets.get(rootSessionId(ctx, exec.agent))
+        if (permission === PRESETS.readOnly || (permit.full && permission !== PRESETS.full)) {
+          return 'Permission mode changed. This call did not publish anything.'
+        }
+      }
       const v = hardlineVerdict(exec)
       return v === undefined ? undefined : refusalText(v)
     })

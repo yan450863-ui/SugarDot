@@ -280,7 +280,7 @@ internal fun GitHubLoginSection(vm: OptimizationFeedbackViewModel = hiltViewMode
                 Text(stringResource(R.string.optimization_github_device_hint), style = DshType.xs13)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     DButton(stringResource(R.string.optimization_github_device_open), {
-                        openError = !Browser.openExternal(context, GitHubFeedbackApi.DEVICE_PAGE)
+                        openError = !Browser.openSignIn(context, GitHubFeedbackApi.DEVICE_PAGE, colors.isDark, colors.bgBase.toArgb())
                     }, size = BtnSize.Sm)
                     DButton(stringResource(R.string.cancel), vm::cancelSignIn, size = BtnSize.Sm, variant = BtnVariant.Outline)
                 }

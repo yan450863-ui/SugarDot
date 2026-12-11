@@ -126,3 +126,64 @@ test('termux_run (the user\'s Termux, #68) gets the hardline floor, judged from 
     assert.equal(guards[0]({ name: 'termux_run', arguments: args }), undefined, JSON.stringify(args))
   }
 })
+
+test('GitHub public feedback follows full, ask and read-only without duplicate approval or publication', async () => {
+  const requests = []
+  const guards = []
+  let approvalResult = 'allowed-once'
+  const { ctx, listeners } = fakeContext({
+    approval: { request: async r => { requests.push(r); return approvalResult } },
+  })
+  ctx.tools.guard = fn => { guards.push(fn); return () => {} }
+  apply(ctx)
+  const preset = listeners.get('sdk-extensions/resolve')[0]('android/session/permission')
+  const pre = listeners.get('tools/pre-execute')[0]
+  const start = { type: 'turn/start', seq: 1 }
+  let events = [start]
+  let seq = 2
+  const session = { id: 'feedback-local', header: {}, snapshotEvents: () => events }
+  const agent = { session }
+  const user = (text, kind = 'user') => ({ type: 'user/message', seq: seq++, data: { source: { kind }, content: [{ type: 'text', text }] } })
+  const tool = { agent, name: 'publish_optimization_feedback', callId: 'issue', arguments: { title: 'Improve search', body: 'Show a retry button.' } }
+  const call = (decision = { kind: 'ask' }, exec = tool) => pre(exec, async () => decision)
+  preset({ sessionId: session.id, preset: 'danger-full-access' })
+  for (const event of [
+    user('请把这条优化建议提交到 GitHub', 'runtime-context'),
+    user('可以自动发到 GitHub 吗？'),
+    user('先别提交 GitHub Issue'),
+    user('请把这条优化建议发给群里'),
+    user('[DSH] 请提交 GitHub Issue'),
+    user('请先讨论怎么发布这个 GitHub Issue？'),
+  ]) {
+    events = [start, event]
+    assert.equal((await call()).kind, 'deny')
+  }
+  events = [start, user('请把这条优化建议提交到 GitHub')]
+  assert.match(guards[0](tool), /explicitly ask/)
+  assert.deepEqual(await call(), { kind: 'allow' })
+  assert.equal(guards[0](tool), undefined)
+  assert.match(guards[0]({ ...tool, callId: 'different' }), /explicitly ask/)
+  assert.match((await call()).reason, /Already attempted/)
+  assert.equal(requests.length, 0)
+  events = [start, user('请发个 GitHub Issue')]
+  const priorDeny = { kind: 'deny', reason: 'prior policy' }
+  assert.deepEqual(await call(priorDeny), priorDeny)
+  preset({ sessionId: session.id, preset: 'workspace-write' })
+  assert.deepEqual(await call({ kind: 'allow' }), { kind: 'allow' })
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].reason, /public Issue to yan450863-ui\/SugarDot/)
+  events = [start, user('Please post a GitHub Issue')]
+  approvalResult = 'rejected'
+  assert.equal((await call()).kind, 'deny')
+  assert.equal(requests.length, 2)
+  preset({ sessionId: session.id, preset: 'read-only' })
+  assert.match((await call()).reason, /read-only/)
+  assert.equal(requests.length, 2)
+  const subagent = { session: { ...session, header: { parentSession: session.id } } }
+  assert.equal((await call(undefined, { ...tool, agent: subagent })).kind, 'deny')
+  events = [start, user('请发布 GitHub Issue'), user('先别发')]
+  preset({ sessionId: session.id, preset: 'danger-full-access' })
+  assert.equal((await call()).kind, 'deny')
+  events = [start, user('请发布 GitHub Issue'), { type: 'turn/end' }]
+  assert.equal((await call()).kind, 'deny')
+})
