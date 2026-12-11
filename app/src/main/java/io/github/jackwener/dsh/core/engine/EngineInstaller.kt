@@ -7,6 +7,9 @@ import java.util.zip.ZipInputStream
 /** Unpacks assets/engine.zip into files/engine/<sha> once per engine build. Runs in :engine. */
 object EngineInstaller {
     fun install(context: Context): File {
+        val updates = io.github.jackwener.dsh.core.update.EngineUpdates(context)
+        updates.activate()
+        updates.selected()?.let { return updates.store.directory(it) }
         val sha = context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
         val root = File(context.filesDir, "engine")
         val dir = File(root, sha)

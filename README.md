@@ -4,7 +4,7 @@
 
 SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，把网页、文件和命令放进同一个对话。免 Root，支持 Android 10 及以上的 ARM64 手机。
 
-[下载 3.1.9](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.9) · [安装](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈](https://github.com/yan450863-ui/SugarDot/issues)
+[下载 3.1.10](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.10) · [安装](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈](https://github.com/yan450863-ui/SugarDot/issues)
 
 | 首页 | 设置 | 模型服务 |
 | --- | --- | --- |
@@ -27,11 +27,12 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 
 生成的文件保存在本机工作区。从对话标题进入文件列表，预览后导出到手机授权目录。内部工作区与外部目录不自动同步。
 
-## 3.1.8 更新
+## 3.1.10 更新
 
-- 更新设置首页、模型服务、应用授权、隐私保护和关于页。
-- 扩展页集中管理技能和扩展，已启用的 MCP 连接继续加载。
-- 调整模型选择器中的思考强度提示。
+- 模型服务改为“获取模型”，拉取列表后不再自动检测。
+- 整理思考强度、GitHub 登录和 DeepSeek 账号操作入口。
+- 关于页增加 Agent 执行引擎更新，下载校验后在任务空闲时覆盖启用。
+- 完善简浏览器视口和滚动回执，接入简应用网页模块安装与打开；需配套应用支持相应接口。
 
 ## 模型与扩展
 
@@ -41,7 +42,7 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 
 ## 安装
 
-1. 在 [3.1.8 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.9) 下载 ARM64 APK。
+1. 在 [3.1.10 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.10) 下载 ARM64 APK。
 2. 首次安装时可在应用内自动从 GitHub 下载 **ARM64 v1 Linux 依赖 ZIP**，也可手动下载后选择「本地导入」。建议预留至少 1.5 GB 空间。
 3. 在「设置 → 模型服务」登录支持的账号或添加 API 服务，再选择模型开始对话。
 4. 根据任务需要授予文件、屏幕或跨应用权限。

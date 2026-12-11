@@ -133,7 +133,7 @@ class BrowserTools @Inject constructor(
             }
         },
         object : Tool("jian_browser_scroll", ToolGroup.Browser, Risk.read, false,
-            "Scroll the authorized Jian Browser tab and read a new snapshot.", {
+            "Scroll the authorized Jian Browser tab and read a new snapshot. Read scroll.state and scroll.verified for measured movement or a boundary; an acknowledgement alone is unverified. Text is full-page, so it may be unchanged after scrolling. Do not scroll when targetState is viewport_unavailable or document_not_ready, or repeat the same scroll at a boundary or after no_movement.", {
                 int("deltaY", "Vertical CSS pixels, from -1000 to 1000, nonzero", required = true)
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {

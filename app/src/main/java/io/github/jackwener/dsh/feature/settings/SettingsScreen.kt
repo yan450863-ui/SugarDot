@@ -146,6 +146,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     OptimizationFeedback(R.string.optimization_feedback, R.drawable.dsw_edit_outline),
     GitHubLogin(R.string.settings_github_login, R.drawable.dsw_globe_outline),
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
+    EngineUpdate(R.string.engine_update_title, R.drawable.dsw_download_outline),
     ReleaseHistory(R.string.release_history_title, R.drawable.dsw_flat_list_outline),
     NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_inspect_outline),
     Maintenance(R.string.sugar_diagnostics_report, R.drawable.dsw_inspect_outline),
@@ -245,6 +246,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
             SettingsSection.About -> AboutSection(
                 openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) },
+                openEngineUpdate = { open(SectionRoute(SettingsSection.EngineUpdate)) },
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
                 openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
                 openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
@@ -253,6 +255,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             SettingsSection.GitHubLogin -> GitHubLoginSection()
             SettingsSection.AppUpdate -> AppUpdateSection(vm,
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
+            SettingsSection.EngineUpdate -> io.github.jackwener.dsh.feature.update.EngineUpdateSection(vm.engineUpdater)
             SettingsSection.ReleaseHistory -> ReleaseHistorySection()
             SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
             SettingsSection.Maintenance -> MaintenanceSection(vm)
@@ -343,7 +346,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                 settingsIndexEntry(SettingsSection.ExportFolders, onOpen),
                 settingsIndexEntry(SettingsSection.Maintenance, onOpen),
                 settingsIndexEntry(SettingsSection.About, onOpen,
-                    keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.network_diagnosis_title)}"),
+                    keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.engine_update_title)} ${stringResource(R.string.network_diagnosis_title)}"),
         ),
     )
     val officialTitle = stringResource(R.string.deepseek_official_title)
@@ -720,7 +723,7 @@ private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
 }
 
 @Composable
-private fun AboutSection(openUpdate: () -> Unit, openHistory: () -> Unit,
+private fun AboutSection(openUpdate: () -> Unit, openEngineUpdate: () -> Unit, openHistory: () -> Unit,
                          openNetwork: () -> Unit, openFeedback: () -> Unit) {
     val uri = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -732,6 +735,7 @@ private fun AboutSection(openUpdate: () -> Unit, openHistory: () -> Unit,
         }
         SettingsCard {
             SettingsLink(stringResource(R.string.upd_app_title), icon = R.drawable.dsw_download_outline, divider = false, onClick = openUpdate)
+            SettingsLink(stringResource(R.string.engine_update_title), icon = R.drawable.dsw_download_outline, onClick = openEngineUpdate)
             SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = openHistory)
             SettingsLink(stringResource(R.string.network_diagnosis_title), icon = R.drawable.dsw_inspect_outline, onClick = openNetwork)
         }

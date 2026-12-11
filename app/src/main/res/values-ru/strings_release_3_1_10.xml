@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_10">Загрузка моделей больше не запускает автоматическую проверку. Улучшены настройки рассуждений и вход в GitHub и DeepSeek. Добавлены отдельные обновления движка Agent, отчёты о прокрутке и области просмотра Jian Browser, установка и открытие веб-модулей Jian App.</string>
+</resources>

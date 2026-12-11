@@ -48,7 +48,7 @@
     <string name="magpie_words_hint">每行一个词</string>
     <string name="magpie_word_count">%1$d 个词</string>
     <string name="magpie_base">接口地址</string>
-    <string name="magpie_fetch_models">获取并检测</string>
+    <string name="magpie_fetch_models">获取模型</string>
     <string name="magpie_listing_failed">未能获取模型列表</string>
     <string name="magpie_use_probe_model">用 %1$s 检测接口</string>
     <string name="magpie_probe_models">检测每个模型的接口</string>

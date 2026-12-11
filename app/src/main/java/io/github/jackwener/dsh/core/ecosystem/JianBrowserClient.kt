@@ -40,7 +40,8 @@ class JianBrowserClient @Inject constructor(
     private val access: MultiAppAccess,
 ) {
     private data class Control(val token: String, val deadline: Long, val existing: Boolean = false,
-        val snapshot: String = "", val targets: List<String> = emptyList(), val requestedUrl: String? = null)
+        val snapshot: String = "", val targets: List<String> = emptyList(), val requestedUrl: String? = null,
+        val targetState: String? = null)
     private val controls = ConcurrentHashMap<String, Control>()
     private val binderWorker = ThreadPoolExecutor(1, 1, 15, TimeUnit.SECONDS, SynchronousQueue()).apply {
         allowCoreThreadTimeOut(true)
@@ -144,9 +145,29 @@ class JianBrowserClient @Inject constructor(
     }
 
     internal suspend fun scroll(owner: String, delta: Int): JSONObject {
-        val control = current(owner)
-        if (remoteCall { it.scroll(control.token, delta).getString("status") } != "OK") throw controlLost()
-        return awaitSnapshot(owner, control, 2500)
+        var control = current(owner)
+        if (jianLayoutUnavailable(control.targetState)) {
+            // Read the same page once to allow recovery, but never send scroll to a known unusable viewport.
+            val page = awaitSnapshot(owner, control, 2500)
+            val state = page.optString("targetState")
+            if (jianLayoutUnavailable(state)) return JianScrollReport(state, false).addTo(page, delta, dispatched = false)
+            control = current(owner)
+        }
+        val reply = remoteCall { it.scroll(control.token, delta) }
+        val status = reply?.getString("status")
+        val after = control.copy(snapshot = "", targets = emptyList(),
+            deadline = if (status == "OK") SystemClock.elapsedRealtime() + TASK_IDLE_MS else control.deadline)
+        if (status != "OK") {
+            if (jianSnapshotDropsControl(status)) {
+                controls.remove(owner, control)
+                throw controlLost()
+            }
+            controls.replace(owner, control, after)
+            throw BrowserFailure("jian_browser_scroll_unconfirmed",
+                "Jian Browser did not confirm the scroll. Keep the current tab and read it with jian_browser_snapshot before another action. Do not automatically repeat a scroll after a timeout.")
+        }
+        if (!controls.replace(owner, control, after)) throw controlLost()
+        return JianScrollReport.from(reply!!, delta).addTo(awaitSnapshot(owner, after, 2500), delta)
     }
 
     internal suspend fun click(owner: String, snapshot: String, index: Int, confirm: suspend (String, String) -> Boolean): JSONObject {
@@ -184,12 +205,15 @@ class JianBrowserClient @Inject constructor(
         if (remoteCall(allowDisabled = true) { it.revoke(control.token).getString("status") } != "OK") throw controlLost()
     }
 
-    private data class SnapshotReply(val status: String, val body: String = "", val id: String = "", val targets: List<Bundle> = emptyList(), val nextAction: String? = null, val targetState: String? = null)
+    private data class SnapshotReply(val status: String, val body: String = "", val id: String = "", val targets: List<Bundle> = emptyList(),
+        val nextAction: String? = null, val targetState: String? = null,
+        val metrics: JianPageMetrics = JianPageMetrics(null, null, null, null, null, null))
 
     private suspend fun awaitSnapshot(owner: String, control: Control, maxChars: Int): JSONObject {
         val end = SystemClock.elapsedRealtime() + 20_000L
         while (true) {
-            val page = snapshot(owner, control, maxChars)
+            val live = current(owner).takeIf { it.token == control.token } ?: throw controlLost()
+            val page = snapshot(owner, live, maxChars)
             if (page.optString("status") != "loading") return page
             if (SystemClock.elapsedRealtime() >= end) throw backgroundLoadFailed("TIMEOUT")
             delay(250)
@@ -205,12 +229,12 @@ class JianBrowserClient @Inject constructor(
             @Suppress("DEPRECATION")
             val items = reply.getParcelableArrayList<Bundle>("targets").orEmpty().take(24)
             SnapshotReply(status, text, reply.getString("snapshot").orEmpty(), items,
-                reply.getString("nextAction"), reply.getString("targetState"))
+                reply.getString("nextAction"), reply.getString("targetState"), JianPageMetrics.from(reply))
         } ?: run {
             controls.replace(owner, control, control.copy(snapshot = "", targets = emptyList()))
             throw bridgeUnavailable()
         }
-        val (status, body, id, targets) = data
+        val (status, body, id) = data
         if (status in setOf("LOADING", "BUSY")) return JSONObject().put("status", "loading")
         if (status != "OK") {
             if (!jianSnapshotDropsControl(status)) {
@@ -221,10 +245,13 @@ class JianBrowserClient @Inject constructor(
             throw controlLost()
         }
         if (id.length !in 1..256) throw controlLost()
+        val targetState = jianSnapshotTargetState(if (data.metrics.unavailable) "viewport_unavailable" else data.targetState,
+            data.targets.isNotEmpty())
+        val targets = if (jianLayoutUnavailable(targetState)) emptyList() else data.targets
         val ids = targets.map { it.getString("id").orEmpty() }
         val deadline = if (data.nextAction == "jian_browser_open") control.deadline else SystemClock.elapsedRealtime() + TASK_IDLE_MS
         if (ids.any { it.length !in 1..256 } || !controls.replace(owner, control,
-                control.copy(deadline = deadline, snapshot = id, targets = ids))) throw controlLost()
+                control.copy(deadline = deadline, snapshot = id, targets = ids, targetState = targetState))) throw controlLost()
         val elements = JSONArray()
         targets.forEachIndexed { index, target ->
             val label = target.getString("label").orEmpty().take(140)
@@ -236,9 +263,7 @@ class JianBrowserClient @Inject constructor(
                 put("status", "blank")
                 put("nextAction", "Call jian_browser_open with the user's public HTTPS URL to load a page in the background. The empty task tab is ready.")
             } else {
-                put("targetState", jianSnapshotTargetState(data.targetState, targets.isNotEmpty()))
-                if (targets.isEmpty()) put("nextAction",
-                    "No valid click targets in this snapshot. Keep the current tab: try scrolling and take a fresh snapshot, or report that no target is visible. Do not guess element IDs or reopen a live task tab just to read it.")
+                jianAddSnapshotDiagnostics(this, targetState, data.metrics)
             }
         }
     }

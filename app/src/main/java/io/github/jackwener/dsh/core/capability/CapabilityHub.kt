@@ -15,6 +15,7 @@ import io.github.jackwener.dsh.core.capability.tools.KnowledgeTools
 import io.github.jackwener.dsh.core.capability.tools.MediaTools
 import io.github.jackwener.dsh.core.capability.tools.NotificationTools
 import io.github.jackwener.dsh.core.capability.tools.OptimizationFeedbackTools
+import io.github.jackwener.dsh.core.capability.tools.JianPersonalModuleTools
 import io.github.jackwener.dsh.core.capability.tools.PublicJsonTools
 import io.github.jackwener.dsh.core.capability.tools.RuleTools
 import io.github.jackwener.dsh.core.capability.tools.ScreenTools
@@ -83,6 +84,7 @@ class CapabilityHub @Inject constructor(
     comms: CommsTools, media: MediaTools, clipboard: ClipboardTools, browser: BrowserTools, ruleTools: RuleTools,
     knowledge: KnowledgeTools,
     agentExports: AgentExportTools, publicJson: PublicJsonTools, optimizationFeedback: OptimizationFeedbackTools,
+    jianPersonalModules: JianPersonalModuleTools,
     private val shellGate: ShellGate,
     private val guard: ActionGuard,
     private val agentScreen: AgentScreen,
@@ -92,7 +94,7 @@ class CapabilityHub @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val allTools: Map<String, Tool> = listOf(files, apps, screen, system, notifications, comms, media, clipboard, browser,
-        ruleTools, knowledge, agentExports, publicJson, optimizationFeedback)
+        ruleTools, knowledge, agentExports, publicJson, optimizationFeedback, jianPersonalModules)
         .flatMap { it.tools }.associateBy { it.name }
     @Volatile private var bridge: JsonRpcPeer? = null
     private val liveSeq = java.util.concurrent.atomic.AtomicLong()

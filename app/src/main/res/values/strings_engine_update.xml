@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="engine_update_title">引擎更新</string>
+    <string name="engine_update_current">当前引擎</string>
+    <string name="engine_update_none">暂无更新</string>
+    <string name="engine_update_found">发现新引擎</string>
+    <string name="engine_update_downloading">下载中</string>
+    <string name="engine_update_waiting">等待任务结束</string>
+    <string name="engine_update_applying">重启引擎中</string>
+    <string name="engine_update_installed">引擎已更新</string>
+    <string name="engine_update_incompatible">与当前应用不兼容</string>
+    <string name="engine_update_network">连接失败</string>
+    <string name="engine_update_space">存储空间不足</string>
+    <string name="engine_update_invalid">引擎包校验失败</string>
+    <string name="engine_update_start_failed">引擎启动失败</string>
+</resources>

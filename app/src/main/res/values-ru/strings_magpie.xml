@@ -50,7 +50,7 @@
     <string name="magpie_words_hint">По одному слову в строке</string>
     <string name="magpie_word_count">Слов: %1$d</string>
     <string name="magpie_base">Адрес API</string>
-    <string name="magpie_fetch_models">Загрузить и проверить</string>
+    <string name="magpie_fetch_models">Загрузить модели</string>
     <string name="magpie_listing_failed">Не удалось загрузить список моделей</string>
     <string name="magpie_use_probe_model">Проверить интерфейсы с моделью %1$s</string>
     <string name="magpie_probe_models">Проверить интерфейсы каждой модели</string>

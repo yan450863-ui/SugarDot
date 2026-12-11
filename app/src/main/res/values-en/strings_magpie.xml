@@ -49,7 +49,7 @@
     <string name="magpie_words_hint">One word per line</string>
     <string name="magpie_word_count">%1$d words</string>
     <string name="magpie_base">Endpoint URL</string>
-    <string name="magpie_fetch_models">Fetch and test</string>
+    <string name="magpie_fetch_models">Fetch models</string>
     <string name="magpie_listing_failed">Could not fetch the model list</string>
     <string name="magpie_use_probe_model">Test endpoints with %1$s</string>
     <string name="magpie_probe_models">Detect interfaces for each model</string>

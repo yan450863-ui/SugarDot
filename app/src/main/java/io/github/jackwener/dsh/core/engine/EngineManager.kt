@@ -664,6 +664,23 @@ class EngineManager @Inject constructor(
         }
     }
 
+    /** Shares the prompt/start lock. Busy local turns keep their current engine until they end. */
+    internal suspend fun applyPendingEngineUpdate(onApplying: () -> Unit): Boolean = mutex.withLock {
+        if (sessions.get().hasRunning(null)) return@withLock false
+        onApplying()
+        // No rollback: stop the old child before replacing and deleting its package.
+        val dying = death
+        shutdownLocked()
+        killEngineProcess()
+        withTimeoutOrNull(5_000) { dying?.await() }
+        withContext(Dispatchers.IO) { io.github.jackwener.dsh.core.update.EngineUpdates(context).activate() }
+        if (withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
+            startLocked(settings.current())
+            scheduleIdleShutdown()
+        }
+        true
+    }
+
     /** Give the Linux child a chance to exit and close its pipes before falling back to a forced stop. */
     private suspend fun shutdownLocked() = withContext(NonCancellable) {
         expectedExit = generation

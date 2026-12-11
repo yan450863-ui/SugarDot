@@ -25,3 +25,20 @@
 | 硬拦截、取消和接管 | 保留拒绝；旧点击目标不重试；取消时释放尚未执行的点击 |
 
 验证记录见项目 `验收资料/浏览器与权限修复-20261208/验收.md`。真实手机的登录兼容、跨站登录跳转及长期任务需要配套版本试用；合成策略检查不能代替真实账号登录验收。
+
+## 后台视口与滚动回执（2026-12-11）
+
+SugarDot 保留正文与操作目标的区别：`textScope=page` 表示正文是整篇过滤文本，`elementScope=viewport` 表示元素仅为可见安全链接/独立按钮（最多 24 个）。纯文本、表单与跨站链接不会因为正文可读而成为点击目标，滚动后的全文也不一定改变。
+
+快照的 `targetState`、`status` 区分 `viewport_unavailable`、`document_not_ready` 和成功读取但无安全可见目标。前两者不生成可用点击 ID，不建议滚动或重开页面；同一授权页可以继续读取以等待恢复。若上次状态不可布局，滚动工具先重读原标签一次；仍不可布局时 `scroll.dispatched=false`，不下发滚动。传输超时/忙碌清空旧目标但保留授权，不自动重复可能已执行的滚动。
+
+两端原 AIDL 方法与事务顺序保持。简浏览器新增能力 `browser.scroll.report`，通过 Bundle 追加有限且非负的 CSS 像素观测值：
+
+| 回执 | 字段 |
+| --- | --- |
+| `getSnapshot` | `viewportWidth`、`viewportHeight`、`scrollX`、`scrollY`、`scrollMaxX`、`scrollMaxY` |
+| `scroll` | `scrollState=moved/at_boundary/no_movement/viewport_unavailable/document_not_ready`；`beforeX`、`beforeY`、`afterX`、`afterY`、`maxX`、`maxY`、`viewportWidth`、`viewportHeight` |
+
+SugarDot 对快照输出 `viewport={width,height}`、`scrollPosition={x,y,maxX,maxY}`。滚动输出 `scroll={state,verified,dispatched,requestedDeltaY,before,after,range,actualDeltaY}`，缺失观测不伪造为零。`moved` 需实测方向和位移一致；`at_boundary` 需无位移且位于该方向边界。老浏览器只回 `status=OK` 时为 `unverified`，不宣称滚动成功。边界、无位移和视口异常分别给出后续动作，避免诱发反复滚动。
+
+本次仅修改源码，暂未出新包。简浏览器端负责实际 Gecko 渲染表面与位移核验，SugarDot 负责状态转换、保留授权和回执展示。相关单测只能验证协议与判断逻辑；实际后台视口、滚动和两端联调以配套设备验收为准。

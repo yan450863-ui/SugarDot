@@ -74,6 +74,7 @@ class SettingsViewModel @Inject constructor(
     private val sessionDao: io.github.jackwener.dsh.core.data.SessionDao,
     private val agentScreen: io.github.jackwener.dsh.core.capability.AgentScreen,
     val updater: io.github.jackwener.dsh.core.update.AppUpdater,
+    val engineUpdater: io.github.jackwener.dsh.core.update.EngineUpdater,
     val workspaces: io.github.jackwener.dsh.core.workspace.WorkspaceRepository,
     private val triggerHub: dagger.Lazy<io.github.jackwener.dsh.core.trigger.TriggerHub>,
     val multiApp: io.github.jackwener.dsh.core.ecosystem.MultiAppAccess,

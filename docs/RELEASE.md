@@ -2,7 +2,7 @@
 
 三款应用只维护一套版本，统一使用 SugarDot 2.7 已有的签名。证书 SHA-256 固定在 `tools/signing-certificate.sha256`，签名材料保留在现有本地工具链中。构建入口只读取已有材料并核对证书。
 
-版本由 `tools/release.properties` 管理，每次发布提高 `versionCode`，在应用内更新记录中记录用户可见改动。同一源码分别构建 ARM64 与 x86_64 Release，架构名称用于选择设备。
+版本由 `tools/release.properties` 管理，每次发布提高 `versionCode`，在应用内更新记录中记录用户可见改动。公开发行只构建 ARM64 Release；x86_64 仅在确需模拟器专项验收时内部构建。
 
 1. 通过 `tools/build-linux.ps1` 构建。脚本检查现有签名材料和成品证书，生成 APK 与 `.build.json`。
 2. 核对应用 ID、版本、架构、APK 摘要、固定签名及依赖摘要，完成本次修改相关检查。

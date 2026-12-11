@@ -790,7 +790,7 @@ private fun MagpieProviderForm(
         }
     }
 
-    fun fetchAndDetect() = query(R.string.magpie_fetching_models) {
+    fun fetchModelList() = query(R.string.magpie_fetching_models) {
         val draft = connectionRequest()
         listingFailed = false
         results = emptyList()
@@ -810,11 +810,6 @@ private fun MagpieProviderForm(
         }
         if (modelChoices.isEmpty()) selectedModels = loaded.toSet()
         models = (models + loaded).distinct()
-        val candidates = (modelChoices + loaded).distinct()
-        draft.put("models", JSONArray(candidates))
-            .put("enabledModels", JSONArray(candidates.filter(selectedModels::contains)))
-        pendingMessage = R.string.magpie_probe_running
-        detect(false, draft, candidates)
     }
 
     val hasAddress = listOf(base, chat, responses, anthropic, gemini, decide).any(String::isNotBlank)
@@ -915,7 +910,7 @@ private fun MagpieProviderForm(
         val chosenState = stringResource(if (choosingModels) R.string.sugar_settings_expanded else R.string.sugar_settings_collapsed)
         Column(Modifier.fillMaxWidth()) {
           Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { fetchAndDetect() }, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp),
+            OutlinedButton(onClick = { fetchModelList() }, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), enabled = hasAddress && canEdit,
                 shape = Radius.lg, colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.labelPrimary)) {
                 Text(stringResource(R.string.magpie_fetch_models), style = DshType.xs13m, textAlign = TextAlign.Center)
