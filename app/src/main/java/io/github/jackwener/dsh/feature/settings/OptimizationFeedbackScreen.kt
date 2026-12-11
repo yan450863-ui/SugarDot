@@ -45,7 +45,11 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun OptimizationFeedbackSection(vm: OptimizationFeedbackViewModel = hiltViewModel()) {
+internal fun OptimizationFeedbackSection(
+    openGitHubLogin: () -> Unit,
+    onTop: Boolean,
+    vm: OptimizationFeedbackViewModel = hiltViewModel(),
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val colors = Dsh.colors
@@ -84,7 +88,7 @@ internal fun OptimizationFeedbackSection(vm: OptimizationFeedbackViewModel = hil
         openError = false
         copyError = false
     }
-    LaunchedEffect(vm) { refresh(); vm.reload() }
+    LaunchedEffect(vm, onTop) { if (onTop) { refresh(); vm.reload() } }
     LaunchedEffect(vm.sentDraft) {
         val sent = vm.sentDraft ?: return@LaunchedEffect
         if (draft == sent) { title = ""; body = "" }
@@ -128,23 +132,13 @@ internal fun OptimizationFeedbackSection(vm: OptimizationFeedbackViewModel = hil
         SettingsCard {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val login = github?.login
-                Text(stringResource(if (login == null) {
-                    if (vm.githubConfigured) R.string.optimization_github_signed_out else R.string.optimization_github_browser_only
-                } else R.string.optimization_github_signed_in, login.orEmpty()), style = DshType.s14m)
-                if (vm.githubConfigured && vm.deviceCode == null) {
-                    DButton(stringResource(if (login == null) R.string.optimization_github_sign_in else R.string.optimization_github_sign_out),
-                        { if (login == null) vm.signIn() else vm.signOut() },
-                        size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !vm.githubBusy)
-                }
-                vm.deviceCode?.let { code ->
-                    SelectionContainer { Text(code, style = DshType.l20) }
-                    Text(stringResource(R.string.optimization_github_device_hint), style = DshType.xs13)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DButton(stringResource(R.string.optimization_github_device_open), {
-                            openError = !Browser.openExternal(context, GitHubFeedbackApi.DEVICE_PAGE)
-                        }, size = BtnSize.Sm)
-                        DButton(stringResource(R.string.cancel), vm::cancelSignIn, size = BtnSize.Sm, variant = BtnVariant.Outline)
-                    }
+                if (login != null) {
+                    Text(stringResource(R.string.optimization_github_signed_in, login), style = DshType.s14m)
+                } else if (vm.githubConfigured) {
+                    DButton(stringResource(R.string.settings_github_login), openGitHubLogin,
+                        size = BtnSize.Sm, variant = BtnVariant.Outline)
+                } else {
+                    Text(stringResource(R.string.optimization_github_browser_only), style = DshType.xs13, color = colors.labelSecondary)
                 }
                 vm.errorText?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
                 if (github == null && !vm.githubBusy) {
@@ -258,6 +252,44 @@ internal fun OptimizationFeedbackSection(vm: OptimizationFeedbackViewModel = hil
             DButton(stringResource(R.string.optimization_use_draft), { useSuggestion(suggestion); replace = null })
         }) {
             Text(stringResource(R.string.optimization_replace_body), style = DshType.s14)
+        }
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun GitHubLoginSection(vm: OptimizationFeedbackViewModel = hiltViewModel()) {
+    val context = LocalContext.current
+    val colors = Dsh.colors
+    var openError by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(vm) { if (vm.githubConfigured) vm.reload() }
+    SettingsCard {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val login = vm.snapshot?.login
+            Text(stringResource(if (login == null) {
+                if (vm.githubConfigured) R.string.optimization_github_signed_out else R.string.optimization_github_browser_only
+            } else R.string.optimization_github_signed_in, login.orEmpty()), style = DshType.s14m)
+            if (vm.githubConfigured && vm.deviceCode == null && vm.snapshot != null) {
+                DButton(stringResource(if (login == null) R.string.optimization_github_sign_in else R.string.optimization_github_sign_out),
+                    { if (login == null) vm.signIn() else vm.signOut() },
+                    size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !vm.githubBusy)
+            }
+            vm.deviceCode?.let { code ->
+                SelectionContainer { Text(code, style = DshType.l20) }
+                Text(stringResource(R.string.optimization_github_device_hint), style = DshType.xs13)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DButton(stringResource(R.string.optimization_github_device_open), {
+                        openError = !Browser.openExternal(context, GitHubFeedbackApi.DEVICE_PAGE)
+                    }, size = BtnSize.Sm)
+                    DButton(stringResource(R.string.cancel), vm::cancelSignIn, size = BtnSize.Sm, variant = BtnVariant.Outline)
+                }
+            }
+            vm.errorText?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
+            if (openError) Text(stringResource(R.string.optimization_open_error), style = DshType.xs13, color = colors.error)
+            if (vm.githubConfigured && vm.snapshot == null && !vm.githubBusy) {
+                DButton(stringResource(R.string.privacy_reload), vm::reload, size = BtnSize.Sm, variant = BtnVariant.Outline)
+            }
         }
     }
 }

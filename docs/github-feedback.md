@@ -6,6 +6,8 @@ SugarDot Issue by URL or number. Tracking verifies that the public issue exists
 and displays whether it is open or closed; it does not claim to have submitted
 the issue or to verify who opened it. The app remembers the last tracked issue.
 
+App sign-in is under **Settings → GitHub sign-in**, directly below Model service. Draft review, explicit public submission, and issue receipts remain under Optimization feedback.
+
 ## Enable in-app submission (release maintainer only)
 
 1. Register a **GitHub App**, not an OAuth App. Enable **Device Flow** and keep

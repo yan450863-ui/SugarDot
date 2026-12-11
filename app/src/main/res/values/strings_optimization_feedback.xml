@@ -55,4 +55,5 @@
     <string name="optimization_github_unlock">解除提交锁定</string>
     <string name="optimization_github_unlock_hint">请先核对 GitHub。如果上一条已创建，用它的链接追踪；如果没有，再重新提交。</string>
     <string name="optimization_github_unlock_confirm">我已核对</string>
+    <string name="settings_github_login">GitHub 登录</string>
 </resources>

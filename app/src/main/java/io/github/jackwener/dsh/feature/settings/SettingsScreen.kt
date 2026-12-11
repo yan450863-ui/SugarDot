@@ -144,6 +144,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     Usage(R.string.set_usage, R.drawable.dsw_gauge_outline), Privacy(R.string.privacy_title, R.drawable.dsw_shield_outline), Phone(R.string.app_authorization, R.drawable.dsw_perm_full_access),
     About(R.string.set_about, R.drawable.dsw_info_outline),
     OptimizationFeedback(R.string.optimization_feedback, R.drawable.dsw_edit_outline),
+    GitHubLogin(R.string.settings_github_login, R.drawable.dsw_globe_outline),
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
     ReleaseHistory(R.string.release_history_title, R.drawable.dsw_flat_list_outline),
     NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_inspect_outline),
@@ -249,7 +250,9 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
                 openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
                 openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
-            SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection()
+            SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection(
+                openGitHubLogin = { open(SectionRoute(SettingsSection.GitHubLogin)) }, onTop = onTop)
+            SettingsSection.GitHubLogin -> GitHubLoginSection()
             SettingsSection.AppUpdate -> AppUpdateSection(vm,
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
             SettingsSection.ReleaseHistory -> ReleaseHistorySection()
@@ -352,6 +355,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     val official = SettingsIndexEntry(officialTitle, summary = officialSummary, keywords = "DeepSeek API OAuth") {
         SettingsIndexRow(officialTitle, R.drawable.deepseek_official_mark, summary = officialSummary, onClick = openOfficial)
     }
+    val githubLogin = settingsIndexEntry(SettingsSection.GitHubLogin, onOpen, keywords = "GitHub")
     val modelServices = stringResource(SettingsSection.Model.label)
     val modelEntries = listOfNotNull(
         if (BuildConfig.HAS_MAGPIE) SettingsIndexEntry(stringResource(R.string.magpie_groups), keywords = modelServices) {
@@ -363,6 +367,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(21.dp)) {
         if (query.isBlank()) {
             SettingsHomeHero(vm) { onOpen(SettingsSection.Model) }
+            SettingsCard { githubLogin.content() }
             SettingsHomeShortcuts({ onOpen(SettingsSection.FunctionModels) }, { onOpen(SettingsSection.Extensions) })
             groups.forEach { group ->
                 SettingsCard {
@@ -370,7 +375,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                 }
             }
         } else {
-            val results = (listOf(official, settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName),
+            val results = (listOf(official, settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName), githubLogin,
                 settingsIndexEntry(SettingsSection.FunctionModels, onOpen), settingsIndexEntry(SettingsSection.Extensions, onOpen)) + groups.flatten() + modelEntries).filter {
                 ModelSearch.matches(query, it.title, it.summary, it.keywords)
             }

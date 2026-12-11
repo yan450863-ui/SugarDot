@@ -55,4 +55,5 @@
     <string name="optimization_github_unlock">Разблокировать отправку</string>
     <string name="optimization_github_unlock_hint">Сначала проверьте GitHub. Если Issue уже создано, сохраните ссылку. Если нет, отправьте предложение снова.</string>
     <string name="optimization_github_unlock_confirm">GitHub проверен</string>
+    <string name="settings_github_login">Вход в GitHub</string>
 </resources>
