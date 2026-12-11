@@ -58,7 +58,7 @@ class JianDownloadClient @Inject constructor(
         access.requireEnabled()
         val state = access.peerStatus(PACKAGE) ?: return JianPublicDownloadConsent.Unknown
         if (state.getString("code") != "OK" || !state.getBoolean("enabled") ||
-            !state.has("publicAttachmentAuthorized")) return JianPublicDownloadConsent.Unknown
+            !state.containsKey("publicAttachmentAuthorized")) return JianPublicDownloadConsent.Unknown
         if (!state.getBoolean("publicAttachmentAuthorized") ||
             state.getLong("publicAttachmentExpiresAt") <= System.currentTimeMillis()) return JianPublicDownloadConsent.NeedsGrant
         return if (state.getBoolean("publicAttachmentConfirmationRequired", true)) JianPublicDownloadConsent.PerTransfer
