@@ -2,7 +2,6 @@ import { readFileSync, statSync } from 'node:fs'
 import { createVault, PLACEHOLDER_PREFIX } from './privacy-core.mjs'
 import { createPrivacyStats } from './privacy-stats.mjs'
 import { isMagpieModelUrl, isMagpieSearchUrl, magpieFetch } from './magpie-transport.mjs'
-import { betaEndpoint, betaFetch, betaPayload } from './beta-transport.mjs'
 
 const MAX_CONFIG_BYTES = 64 * 1024
 const MAX_BODY_BYTES = 16 * 1024 * 1024
@@ -358,22 +357,16 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
       init = { ...init, redirect: 'error' }
     }
     if (isMagpieModelUrl(endpoint)) return magpieFetch(input, init)
-    const beta = endpoint === betaEndpoint && options.providerId === 'sugardot-beta'
-    if (beta) {
-      const payload = betaPayload(options.beta)
-      if (!payload) return new Response(JSON.stringify({ error: { message: '内测模型只用于对话正文。' } }), { status: 400 })
-      init = { ...init, body: JSON.stringify(payload) }
-    }
-    if (!beta && !officialDeepSeek && process.env.DSH_MAGPIE_ONLY === '1' && options.providerId && !options.kind) {
+    if (!officialDeepSeek && process.env.DSH_MAGPIE_ONLY === '1' && options.providerId && !options.kind) {
       throw new PrivacyTransportError('MODEL_SERVICE_REQUIRED', 'The selected model must use the built-in model service')
     }
     const transaction = options.trackStatistics === false ? undefined : statistics.begin(options)
     const outcome = { enabled: false, maskedValues: 0, ok: false }
-    try { return await send(input, init, options, outcome, beta) }
+    try { return await send(input, init, options, outcome) }
     finally { transaction?.finish(outcome) }
   }
 
-  async function send(input, init, options, outcome, beta) {
+  async function send(input, init, options, outcome) {
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined)
     abortIfNeeded(signal)
     let config
@@ -430,7 +423,7 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
         input = endpoint
         outgoing = { ...outgoing, method: 'GET', body: undefined }
       }
-      response = beta ? await betaFetch(outgoing, upstream) : options.kind === 'search' && isMagpieSearchUrl(endpoint)
+      response = options.kind === 'search' && isMagpieSearchUrl(endpoint)
         ? await magpieFetch(input, outgoing) : await upstream(input, outgoing)
     }
     catch (error) {

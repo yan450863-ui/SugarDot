@@ -328,7 +328,7 @@ open class ConversationController(
             if (SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
             return@launch
         }
-        val supportedLevel = effortChanged && level != null && provider != io.github.jackwener.dsh.core.extensions.BETA_PROVIDER &&
+        val supportedLevel = effortChanged && level != null &&
             if (picked.isDeepSeek) io.github.jackwener.dsh.core.data.Effort.entries.any { it.id == level }
             else SessionModels.resolve(picked, st).reasoning(st.reasoningCatalog)?.level(level) != null
         val followsFixedDefault = sameModel && resolved.followsDefault && !SessionModels.prefersLastModel(live, st)

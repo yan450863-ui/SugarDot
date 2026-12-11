@@ -12,7 +12,7 @@
  				signal,
  				redirect: "error"
 -			});
-+			}, { providerId: profile.provider, ...(profile.provider === 'sugardot-beta' && { beta: { sessionId: options.sessionId, messages: options.messages } }) });
++			}, { providerId: profile.provider });
  			if (response.ok) break;
 --- a/@deepseek-ai/dsh-llm-deepseek/lib/index.js
 +++ b/@deepseek-ai/dsh-llm-deepseek/lib/index.js

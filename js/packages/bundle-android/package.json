@@ -12,7 +12,6 @@
     "privacy-core.mjs",
     "privacy-fetch.mjs",
     "magpie-transport.mjs",
-    "beta-transport.mjs",
     "privacy-stats.mjs",
     "main.mjs"
   ],

@@ -74,7 +74,6 @@ import io.github.jackwener.dsh.core.designsystem.SugarMainBrush
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
-import io.github.jackwener.dsh.core.extensions.BETA_PROVIDER
 import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
 import io.github.jackwener.dsh.core.provider.ModelChoice
 import io.github.jackwener.dsh.core.provider.ModelSearch
@@ -293,11 +292,7 @@ internal fun SugarModelPicker(
 
             if (modelPending) Text(stringResource(R.string.model_applies_next), color = colors.labelSecondary,
                 style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (validDraft?.id == BETA_PROVIDER) {
-                Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
-                    Text(stringResource(R.string.beta_effort), color = colors.labelSecondary, style = DshType.xs13m)
-                }
-            } else if (validDraft != null) {
+            if (validDraft != null) {
                 val options = if (validDraft.id.isEmpty()) Effort.entries.map { it.id to it.label }
                     else validDraft.provider?.let { ReasoningLevels.of(it, draft.model, settings.reasoningCatalog) }
                         ?.levels.orEmpty().map { it.id to it.name }

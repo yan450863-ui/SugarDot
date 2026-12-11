@@ -32,7 +32,6 @@ MuMu 使用相同版本的 x86_64 包，将 `-Architecture arm64` 改为 `-Archi
 
 主对话记忆原生库由 [SugarDot-Memory](../SugarDot-Memory/) 构建。将该目录映射到 `M:`，使用 `scripts/setup-rust.ps1` 准备工具链，再用 `rustup target add --toolchain 1.92.0 aarch64-linux-android` 安装 ARM64 目标（模拟器用 `x86_64-linux-android`），运行 `scripts/build-android.ps1`。Android 构建入口自动拾取工具链的 `out/memory-native/<ABI>/`，也可用 `-MemoryNativeOut` 指定。未提供时仍可构建 Android 应用，产物不包含记忆原生库。
 
-内测包传入 `-BetaRelayUrl`（手机可访问的 Relay HTTPS 源）、`-BetaModel`、`-BetaModelName`。上游 API 密钥只配置在 Relay。模型参数与 Relay 部署配置需一致。
 
 版本唯一来源是 `tools/release.properties`，由 Gradle 和 PowerShell 构建入口共同读取。新一轮发布提高 `versionCode`；仅当运行环境发生实质变化时提高依赖版本。
 

@@ -988,4 +988,5 @@
     <string name="lineage_newer">这个对话有更新的版本</string>
     <string name="lineage_open_newer">查看新版本</string>
     <string name="engine_stop_unconfirmed">未能确认已停止，其他对话和引擎仍保持运行。</string>
+    <string name="err_retired_model_route">此会话原用的模型已下线，请先手动选择一个模型再发送。消息未发送。</string>
 </resources>

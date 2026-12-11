@@ -158,12 +158,8 @@ private val catalogMap = MapSerializer(String.serializer(), ModelReasoning.seria
 class SettingsRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val magpie: MagpieGateway,
-    private val beta: io.github.jackwener.dsh.core.extensions.BetaAccess,
 ) {
-    internal constructor(context: Context) : this(context, MagpieGateway(context, SecretStore(context)),
-        io.github.jackwener.dsh.core.extensions.BetaAccess(context, SecretStore(context)))
-
-    internal fun betaEnvironment() = beta.environment()
+    internal constructor(context: Context) : this(context, MagpieGateway(context, SecretStore(context)))
 
     private val magpieStartup = if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -217,13 +213,10 @@ class SettingsRepository @Inject constructor(
     internal suspend fun ensureModelService() = magpie.ensureCatalog()
 
     val settings: Flow<Settings> = if (!io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
-        combine(context.store.data, beta.inactive) { prefs, inactive ->
-            val saved = prefs.toSettings()
-            saved.copy(providers = saved.providers + listOfNotNull(beta.provider(inactive)))
-        }
+        context.store.data.map { it.toSettings() }
     } else {
-        combine(context.store.data, magpie.catalog.onStart { magpieStartup?.join() }, beta.inactive) { prefs, native, inactive ->
-            prefs.toSettings().copy(providers = native + listOfNotNull(beta.provider(inactive)))
+        combine(context.store.data, magpie.catalog.onStart { magpieStartup?.join() }) { prefs, native ->
+            prefs.toSettings().copy(providers = native)
         }
     }
 

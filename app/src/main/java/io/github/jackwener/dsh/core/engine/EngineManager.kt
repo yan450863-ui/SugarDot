@@ -186,8 +186,8 @@ class EngineManager @Inject constructor(
         SessionModels.route(SessionModels.default(st), st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(st))
 
     private fun configuredRoutes(st: io.github.jackwener.dsh.core.data.Settings) = st.providers.filter {
-        it.enabled && ((it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET && it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API) ||
-            (it.id == io.github.jackwener.dsh.core.extensions.BETA_PROVIDER && it.baseUrl == io.github.jackwener.dsh.core.extensions.BETA_API))
+        it.enabled && it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET &&
+            it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API
     }
 
     private fun canRun(st: io.github.jackwener.dsh.core.data.Settings, route: EngineRoute) =
@@ -234,7 +234,7 @@ class EngineManager @Inject constructor(
     /** Provider keys and secret header values, plus the extensions' environment (plugin registries, MCP header secrets): env var name → value. */
     private fun providerKeys(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
         val official = if (deepSeekRoute(st) == DEEPSEEK_API_ROUTE) deepSeekKey(st)?.let { mapOf("DEEPSEEK_API_KEY" to it) }.orEmpty() else emptyMap()
-        return magpie.environment() + settings.betaEnvironment() + official +
+        return magpie.environment() + official +
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
     }
 

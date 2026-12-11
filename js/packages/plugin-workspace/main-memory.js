@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { mainId } from './session-policy.js'
 
 const isMain = session => String(session?.id) === mainId && session.header?.parentSession == null
-const isBeta = selection => selection?.provider === 'sugardot-beta'
 const surfaceRoute = `/v1/surface?scope_id=${mainId}`
 
 const allowedText = value => typeof value === 'string' && value.trim() && [...value].length <= 240 &&
@@ -65,7 +64,7 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
   if (!endpoint) return
   const disabled = join(home, 'android', 'main-memory-off')
   const turns = new WeakMap()
-  const enabled = (session, selection) => isMain(session) && !isBeta(selection) && !existsSync(disabled)
+  const enabled = session => isMain(session) && !existsSync(disabled)
   // The endpoint file is stable for an app session. Cache it between turns, but
   // invalidate automatically when the launcher rotates the port/token file.
   let endpointState
@@ -92,8 +91,8 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
   }
 
   ctx.systemPrompt.context({ name: 'android:surface-memory', order: 130, interpolate: false, required: true,
-    text: ({ agent, modelSelection }) => {
-      if (!enabled(agent?.session, modelSelection)) return ''
+    text: ({ agent }) => {
+      if (!enabled(agent?.session)) return ''
       const turn = turns.get(agent.session)
       if (!turn) return ''
       const notes = turn.notes.length
@@ -105,7 +104,7 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
   })
   ctx.on('agent/pre-step', async (input, next) => {
     const session = input.agent?.session
-    if (!enabled(session, input.modelSelection)) return next()
+    if (!enabled(session)) return next()
     const user = input.messages?.findLast(message => message.role === 'user' && message.source?.kind === 'user')
     const previous = turns.get(session)
     const userId = user?.id ?? user
@@ -133,7 +132,7 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
     execute: async (_args, { agent, signal }) => {
       const session = agent?.session
       const turn = turns.get(session)
-      const stillCurrent = () => enabled(session, agent?.model?.current?.()) && turns.get(session) === turn
+      const stillCurrent = () => enabled(session) && turns.get(session) === turn
       if (!stillCurrent() || !turn?.command || turn.handled) {
         return 'No new explicit preference was saved or changed. Use “请记住：偏好”, “修改记忆：旧内容 → 新内容” or “忘掉：原文”.'
       }
@@ -162,5 +161,5 @@ export function setupMainMemory(ctx, home, { endpoint = process.env.DSH_MAIN_MEM
       return op === 'delete' ? 'The preference was removed from surface memory.'
         : op === 'edit' ? 'The preference was updated in surface memory.' : 'The preference is saved in surface memory.'
     },
-  }, { when: ({ agent, modelSelection }) => enabled(agent?.session, modelSelection) })
+  }, { when: ({ agent }) => enabled(agent?.session) })
 }

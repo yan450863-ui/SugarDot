@@ -124,7 +124,7 @@ class AppUpdater @Inject constructor(
     private var started = false
 
     val installedVersionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
-    val localOnly: Boolean get() = BuildConfig.DEBUG || BuildConfig.BETA_RELAY_URL.isNotBlank() ||
+    val localOnly: Boolean get() = BuildConfig.DEBUG ||
         BuildConfig.APP_ABI != UpdateManifest.ARM64 || context.packageName != UpdateManifest.SUGARDOT_PACKAGE
 
     /** Restores a known update and watches foreground entries. */

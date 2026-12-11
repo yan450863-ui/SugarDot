@@ -433,7 +433,6 @@ export function apply(ctx, config = {}) {
     ctx.tools.guard(exec => {
       const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
       if (modeDenial) return modeDenial
-      if (exec.agent?.model?.current?.()?.provider === 'sugardot-beta') return '内测模型仅可回复文字，不能调用工具或修改软件。'
       const v = hardlineVerdict(exec)
       return v === undefined ? undefined : refusalText(v)
     })

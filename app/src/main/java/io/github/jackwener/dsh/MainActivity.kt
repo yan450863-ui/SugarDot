@@ -108,7 +108,6 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var workspaces: WorkspaceRepository
     @Inject lateinit var engine: EngineManager
     @Inject lateinit var ecosystemActivityResults: EcosystemActivityResults
-    @Inject lateinit var beta: io.github.jackwener.dsh.core.extensions.BetaAccess
     private var pendingSession by mutableStateOf<String?>(null)
     /** EXTRA_NEW_SESSION (the 新会话 app shortcut): home on a new conversation. */
     private var pendingNew by mutableStateOf(false)
@@ -171,7 +170,7 @@ class MainActivity : ComponentActivity() {
                         AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.
                         io.github.jackwener.dsh.feature.update.UpdateHost(updater)
-                        if (!(navReady && io.github.jackwener.dsh.feature.extensions.BetaNotice(beta))) LinuxSetupHost(linuxSetup)
+                        LinuxSetupHost(linuxSetup)
                     }
                 }
             }

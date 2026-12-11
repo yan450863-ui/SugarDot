@@ -91,7 +91,6 @@ import javax.inject.Inject
 class QuickActivity : ComponentActivity() {
     @Inject lateinit var settingsRepo: SettingsRepository
     @Inject lateinit var store: SessionStore
-    @Inject lateinit var beta: io.github.jackwener.dsh.core.extensions.BetaAccess
     private val vm: QuickViewModel by viewModels()
     private val incoming: QuickDraftState by viewModels()
     private val receipts by lazy { io.github.jackwener.dsh.core.capability.OperationReceipts(applicationContext) }
@@ -121,7 +120,6 @@ class QuickActivity : ComponentActivity() {
             // Wait for the stored theme: no one-frame flash of the default theme.
             val settings = loaded ?: return@setContent
             DshTheme(settings.theme) {
-                io.github.jackwener.dsh.feature.extensions.BetaNotice(beta, showWelcome = false)
                 val c = Dsh.colors
                 val live by vm.live.collectAsStateWithLifecycle()
                 val conv by vm.conversation.collectAsStateWithLifecycle()

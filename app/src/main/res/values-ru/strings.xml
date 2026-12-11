@@ -987,4 +987,5 @@
     <string name="lineage_newer">У этого диалога есть более новая версия</string>
     <string name="lineage_open_newer">Открыть новую версию</string>
     <string name="engine_stop_unconfirmed">Не удалось подтвердить остановку этого ответа. Движок и другие диалоги продолжают работу.</string>
+    <string name="err_retired_model_route">Модель этой беседы отключена. Выберите другую модель. Сообщение не отправлено.</string>
 </resources>

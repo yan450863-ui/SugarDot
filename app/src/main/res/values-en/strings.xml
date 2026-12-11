@@ -988,4 +988,5 @@
     <string name="lineage_newer">This conversation has a newer version</string>
     <string name="lineage_open_newer">Open the newer version</string>
     <string name="engine_stop_unconfirmed">Could not confirm this reply stopped. The engine and other conversations were left running.</string>
+    <string name="err_retired_model_route">This conversation’s model has been retired. Pick a model before sending. Your message was not sent.</string>
 </resources>

@@ -22,16 +22,6 @@ val githubFeedbackClientId = providers.gradleProperty("dsh.githubFeedbackClientI
 require(githubFeedbackClientId.isEmpty() || Regex("Iv1\\.[a-fA-F0-9]{16}|Iv23[A-Za-z0-9]{16}").matches(githubFeedbackClientId)) {
     "Use the public client ID of a GitHub App (not a token, secret, or OAuth App ID)"
 }
-val betaRelay = providers.gradleProperty("dsh.betaRelayUrl").orElse("").get().trimEnd('/')
-val betaModel = providers.gradleProperty("dsh.betaModel").orElse("gpt-6.1-terra").get()
-val betaModelName = providers.gradleProperty("dsh.betaModelName").orElse("GPT-6.1-Terra").get()
-require(betaRelay.isEmpty() || Regex("https://[A-Za-z0-9.-]+(?::[0-9]+)?").matches(betaRelay)) {
-    "dsh.betaRelayUrl must be an HTTPS Relay origin"
-}
-require(listOf(betaModel, betaModelName).all { Regex("[A-Za-z0-9][A-Za-z0-9._:/+ -]{0,127}").matches(it) }) {
-    "Invalid beta model identifier or display name"
-}
-
 android {
     namespace = "io.github.jackwener.dsh"
     compileSdk {
@@ -43,9 +33,6 @@ android {
         buildConfigField("boolean", "HAS_MAGPIE", (magpieAssets != null).toString())
         buildConfigField("String", "APP_ABI", "\"$appAbi\"")
         buildConfigField("String", "GITHUB_FEEDBACK_CLIENT_ID", "\"$githubFeedbackClientId\"")
-        buildConfigField("String", "BETA_RELAY_URL", "\"$betaRelay\"")
-        buildConfigField("String", "BETA_MODEL_ID", "\"$betaModel\"")
-        buildConfigField("String", "BETA_MODEL_NAME", "\"$betaModelName\"")
         minSdk = 29
         targetSdk = 36
         versionCode = providers.gradleProperty("dsh.versionCode").orElse(releaseConfig.getProperty("versionCode")).get().toInt()

@@ -222,7 +222,7 @@ internal fun DefaultModelCard(vm: SettingsViewModel, nativeDeepSeekAvailable: Bo
                 val mine = check?.takeIf { it.provider == p.id && it.model == m }
                 // Picking an untested model tests it first (ModelVerify.kt); a verified one switches at once.
                 SettingsRow(p.modelNames[m] ?: m, providerName, onClick = {
-                    if (p.preset == MAGPIE_PRESET || p.id == io.github.jackwener.dsh.core.extensions.BETA_PROVIDER) vm.setModel(p.id, m)
+                    if (p.preset == MAGPIE_PRESET) vm.setModel(p.id, m)
                     else vm.checkModel(p, m, select = true)
                 },
                     trailing = {

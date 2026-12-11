@@ -7,9 +7,6 @@ param(
     [string]$NpmCli,
     [string]$GoExe,
     [string]$OutputDirectory,
-    [string]$BetaRelayUrl,
-    [string]$BetaModel,
-    [string]$BetaModelName,
     [string]$MemoryNativeOut,
     [switch]$SkipEngine,
     [switch]$SkipRuntime,
@@ -200,9 +197,6 @@ try {
     )
     $gradleArgs += "-Pdsh.magpieAssets=$MagpieAssets"
     $gradleArgs += '--no-configuration-cache'
-    if ($BetaRelayUrl) { $gradleArgs += "-Pdsh.betaRelayUrl=$BetaRelayUrl" }
-    if ($BetaModel) { $gradleArgs += "-Pdsh.betaModel=$BetaModel" }
-    if ($BetaModelName) { $gradleArgs += "-Pdsh.betaModelName=$BetaModelName" }
     if (!$MemoryNativeOut -and (Test-Path -LiteralPath (Join-Path $toolRoot "out/memory-native/$abi/libsugardot_memory.so"))) {
         $MemoryNativeOut = Join-Path $toolRoot 'out/memory-native'
     }

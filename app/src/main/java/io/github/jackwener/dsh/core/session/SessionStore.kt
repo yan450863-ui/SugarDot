@@ -1001,7 +1001,14 @@ class SessionStore @Inject constructor(
     private suspend fun runModel(sessionId: String): SessionModel {
         if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) settings.ensureModelService()
         val st = settings.current()
-        val r = SessionModels.resolve(flowOf(sessionId).value.model, st)
+        val saved = flowOf(sessionId).value.model
+        // Old conversations stay readable and keep their selection until the user picks another
+        // route. Do not silently send a formerly free conversation to the user's paid default.
+        val provider = saved?.takeUnless { it.reasoningOnly }?.provider ?: st.provider
+        if (provider == "sugardot-beta") {
+            throw RouteUnavailableException(context.getString(R.string.err_retired_model_route))
+        }
+        val r = SessionModels.resolve(saved, st)
         if (r.fellBack) {
             android.util.Log.i(TAG, "session $sessionId: its model is gone; using the default ${r.selection}")
             setModel(sessionId, r.selection)
