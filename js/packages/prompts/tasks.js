@@ -20,9 +20,9 @@ export const CONTINUE_LIMIT = 8
 export function nudgeText({ open, next, nudges, claims }, limit = CONTINUE_LIMIT) {
   const why = open > 0
     ? `your todo list still has ${open} open item(s)${next ? ` (next: ${JSON.stringify(next)})` : ''}`
-    : 'your reply says the work will go on, but nothing runs between turns'
-  return `Automatic continuation ${nudges + 1}/${limit}: you answered without calling a tool, which ends the task, and ${why}. ` +
-    'There is no automatic "next round": work only happens while you call tools. Continue now with the next item. ' +
+    : 'your reply promises more assistant work without a continuing turn'
+  return `Automatic continuation ${nudges + 1}/${limit}: you answered without calling a tool, which can end the current turn, and ${why}. ` +
+    'There is no automatic "next round" after this turn ends. A separately accepted background job can still run; inspect its receipt instead of starting it again. Continue now with the next item if it can proceed. ' +
     'Do not repeat actions that already succeeded (check the todo list and the results above) and keep the todo list current. ' +
     'First reconcile the latest user corrections, pause or cancellation with the active task. Continue only its remaining approved scope; stale todos do not authorize work. ' +
     'A repeated failure is not progress. Retry only with a concrete correction or new evidence. Verify any uncertain write or submission before repeating it, and continue with unrelated items that can proceed. ' +

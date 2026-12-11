@@ -32,7 +32,7 @@ test('a claim to continue without a todo list is continued once', () => {
   for (const text of ['未停止，仍在处理。', 'I will continue in the next round.', 'Still working on it; it will continue automatically.']) {
     const v = assessStop([start, toolCall, say(text)])
     assert.equal(v.continue, true, text)
-    assert.match(nudgeText(v), /nothing runs between turns.*If the task is in fact finished/)
+    assert.match(nudgeText(v), /accepted background job can still run; inspect its receipt.*If the task is in fact finished/)
   }
   assert.equal(assessStop([start, toolCall, say('未停止'), nudge, say('还在处理中，稍后继续')]).reason, 'pending_work')
 })
