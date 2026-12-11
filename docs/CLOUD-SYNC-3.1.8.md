@@ -1,0 +1,34 @@
+# SugarDot 3.1.8 整合记录
+
+本批基于 GitHub `main` 的 `70ef021b`。功能整合点是 `27d5c5d`，位于独立分支 `dot/cloud-sync`；未改 `main`，未发布 APK。
+
+## 主机怎么整合
+
+先在 SugarDot 主机仓库执行：
+
+```sh
+git status --short
+git fetch origin
+git log --oneline HEAD..origin/dot/cloud-sync
+git diff --stat HEAD...origin/dot/cloud-sync
+```
+
+有本地未提交改动时，先保留并处理自己的改动，不要覆盖或重置。主机分支没有独有提交时，可先在验证分支合入：`git merge --ff-only origin/dot/cloud-sync`。如提示不能快进，说明两边分叉，不要强推或用云端整个目录覆盖主机；在验证分支审查冲突并逐项合入。旧的 `649297c` 引擎修复已包含，不需要重复挑选。
+
+## 改动清单
+
+| 模块 | 行为变化与入口 | 关键代码 |
+| --- | --- | --- |
+| 引擎启动和后台画面 | 启动失败及时退出并清理；画面按需建屏，在本地对话结束、失败或取消后释放。无后台屏时不改为操作主屏；手动主屏需显式 `screen: "main"`，无人值守规则不能使用主屏。 | `core/engine/{EngineManager,EngineLaunch,LinuxEngineLauncher}.kt`、`core/capability/{AgentScreen,CapabilityHub}.kt`、`core/session/SessionStore.kt` |
+| 任务和定时规则 | `/plan 任务` 只读调查并输出计划；`/goal 任务` 复用已有阶段待办，受现有权限、预算和停止条件限制。定时任务沿用安卓规则，增加持久化防重复、过期触发校验和一次性任务重排校验。 | `js/packages/plugin-guard/{task-mode,continuation}.js`、`core/trigger/TriggerHub.kt`、`core/data/Database.kt`；详见 [任务模式](TASK-MODES.md) |
+| 首次安装 Linux 依赖 | 保留本地 ZIP 导入；识别到匹配的 ARM64 官方包才显示自动下载。支持取消和续传，校验下载哈希后交给原签名安装器。 | `feature/runtime/LinuxSetup.kt`、`core/engine/LinuxDependencyDownload.kt`、`core/update/UpdateFetch.kt` |
+| GitHub 优化建议 | 保留浏览器提交；可验证 Issue 编号及开关状态。应用内登录/提交需为本仓库配置 GitHub App，授权过期后重登；提交结果不明不会自动重发。 | `core/feedback/GitHubFeedback*.kt`、`feature/settings/OptimizationFeedbackScreen.kt`；详见 [配置步骤](github-feedback.md) |
+| 浏览器和隐私 | 本机书签可保存、打开、删除；按浏览器配置隔离清理指定站点数据。不读取 Cookie 内容，不把已知站点等同于已登录站点。 | `core/browser/{BrowserController,BrowserSavedPages}.kt`、`feature/browser/BrowserSiteDataDialog.kt` |
+
+此前已在 `main` 的两条记忆端点配置缓存提交 `43bc4367`、`a8585b44` 不是本批新增。
+
+## 验收
+
+- 云端 119 项定向 JavaScript 测试通过、1 项跳过；27 项独立 JVM 测试通过。另验证了 SQLite 触发去重及真实官方 Linux ZIP 的哈希、签名，与 3.1.8 原版 APK 内置清单匹配。
+- 全量 Android 测试已尝试，停在 SDK 平台/Build-Tools 安装及许可阶段；未验证 APK、真机 WebView、真实 OAuth 或内置引擎长任务。
+- 主机优先验收：有/无 Shizuku 时的前后台控制、正常结束/取消/失败后预览是否释放；测试同一条定时规则不重复触发；首次安装切换本地导入与自动下载；清理指定站点不影响其他配置；配置 GitHub App 后再测试登录及真实回执。
