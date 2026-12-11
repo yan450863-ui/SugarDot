@@ -675,7 +675,7 @@ class EngineManager @Inject constructor(
         withTimeoutOrNull(5_000) { dying?.await() }
         withContext(Dispatchers.IO) { io.github.jackwener.dsh.core.update.EngineUpdates(context).activate() }
         if (withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
-            startLocked(settings.current())
+            startLocked()
             scheduleIdleShutdown()
         }
         true

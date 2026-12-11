@@ -16,9 +16,9 @@ payload 包括 format=1、递增 revision、version、packageName、hostVersionC
 
 ## 后续发布
 
-本轮只合入源码和定向验证，不生成 APK、不更新正式发行、不预先上传引擎索引。
+3.1.10/code111 开始随 APK 提供此入口，独立引擎索引尚未发布。没有独立更新时保留随 APK 内置的引擎。
 
-1. 下版先打包集成本入口的 APK，记录其 `.build.json`。3.1.9/code110 没有此独立更新入口，不能靠上传引擎包给旧应用增加 UI。
+1. 使用集成本入口的 3.1.10 或后续 APK 及对应 `.build.json`。3.1.9/code110 没有此独立更新入口，不能靠上传引擎包给旧应用增加 UI。
 2. 针对该宿主开发兼容的 Agent 修复，使用现有 `js/build-engine.sh` 重建 ARM64 引擎。复用已发布 APK 的构建记录作为兼容基线，先完成相关回归。
 3. 通过 `tools/enable-release-signing.ps1` 加载现有应用签名环境（JDK 21），运行：
 
