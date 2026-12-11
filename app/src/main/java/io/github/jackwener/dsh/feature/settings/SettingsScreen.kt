@@ -216,7 +216,6 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
     val modelServices = section in setOf(SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
         SettingsSection.LegacyProviders, SettingsSection.Routing)
     var providersOpen by rememberSaveable { mutableStateOf(false) }
-    var chatGptSignIn by remember { mutableStateOf(false) }
     SettingsPage(stringResource(when {
         section == SettingsSection.CapabilityChecks -> R.string.settings_model_test
         section == SettingsSection.WebSearch -> R.string.set_function_models
@@ -230,8 +229,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
         when (section) {
             SettingsSection.General -> GeneralSection(vm)
             SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
-            SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
-                requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false })
+            SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open)
             SettingsSection.Agent -> {
                 LaunchedEffect(Unit) { open(AppNotesRoute) }
             }
@@ -267,23 +265,19 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             AddProviderDialog(
                 dismiss = { providersOpen = false },
                 open = open,
-                signIn = { chatGptSignIn = true },
             )
         }
     }
 }
 
 @Composable
-private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit, signIn: () -> Unit) {
+private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit) {
     val title = stringResource(R.string.magpie_add_provider)
     fun provider(preset: String?) = open(MagpieRoute(MagpiePageKind.Provider.name, preset = preset))
     DDialog(dismiss, title, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
         Column {
             SettingsLink(stringResource(R.string.prov_custom), icon = R.drawable.dsw_plus_outline, divider = false,
                 onClick = { dismiss(); provider(null) })
-            SettingsRow("DeepSeek", leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") },
-                onClick = { dismiss(); open(ProviderRoute(id = NATIVE_DEEPSEEK)) })
-            SettingsRow("ChatGPT", leading = { ProviderMark("builtin:openai", "ChatGPT") }, onClick = { dismiss(); signIn() })
             PRESETS.filterNot { it.id == CUSTOM || it.id == "deepseek" }.forEach { preset ->
                 SettingsRow(preset.name, leading = { ProviderMark("builtin:${preset.id}", preset.name) },
                     onClick = { dismiss(); provider(preset.id) })

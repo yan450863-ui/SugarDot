@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_services_official">官方服务</string>
+    <string name="model_services_third_party">第三方供应商</string>
+    <string name="model_services_tools">模型工具</string>
+    <string name="model_services_third_party_empty">还没有第三方供应商，可从右上角添加。</string>
+    <string name="chatgpt_manage_accounts">管理 ChatGPT 账号</string>
+    <string name="chatgpt_add_account">添加账号</string>
+    <string name="chatgpt_account_count">%1$d 个账号</string>
+</resources>

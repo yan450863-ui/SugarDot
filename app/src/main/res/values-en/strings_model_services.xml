@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_services_official">Official services</string>
+    <string name="model_services_third_party">Third-party providers</string>
+    <string name="model_services_tools">Model tools</string>
+    <string name="model_services_third_party_empty">No third-party providers yet. Add one from the top bar.</string>
+    <string name="chatgpt_manage_accounts">Manage ChatGPT accounts</string>
+    <string name="chatgpt_add_account">Add account</string>
+    <string name="chatgpt_account_count">Accounts: %1$d</string>
+</resources>

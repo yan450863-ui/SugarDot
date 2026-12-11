@@ -37,6 +37,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.copyText
 import io.github.jackwener.dsh.core.diagnostics.Redactor
 import io.github.jackwener.dsh.core.magpie.MagpieGateway
@@ -52,6 +53,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import javax.inject.Inject
 
+internal const val CHATGPT_ACCOUNTS_ROUTE = "chatgpt-accounts"
+
 internal data class MagpieAccount(val agent: String, val user: String, val plan: String, val active: Boolean, val lapsed: Boolean)
 internal data class AccountSignIn(val id: String, val url: String, val code: String)
 internal data class MagpieAccountsState(
@@ -63,7 +66,6 @@ internal data class MagpieAccountsState(
     val errorAgent: String? = null,
     val result: Int? = null,
     val image: android.graphics.Bitmap? = null,
-    val catalogVersion: Int = 0,
 )
 
 @HiltViewModel
@@ -73,14 +75,13 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
     private var pollJob: Job? = null
     private var operation: Job? = null
 
-    fun refresh() {
+    fun refresh(syncCatalog: Boolean = true) {
         if (operation?.isActive == true || mutable.value.busy || mutable.value.signIn != null) return
         mutable.value = mutable.value.copy(busy = true)
         operation = viewModelScope.launch {
             try {
                 adopt(gateway.accounts())
-                gateway.settings()
-                catalogChanged()
+                if (syncCatalog) gateway.settings()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -133,10 +134,7 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
                     mutable.value = mutable.value.copy(error = R.string.magpie_failed)
                 } else {
                     adopt(result)
-                    if (action == "use") syncModels(account.agent) else {
-                        gateway.settings()
-                        catalogChanged()
-                    }
+                    if (action == "use") syncModels(account.agent) else gateway.settings()
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -231,10 +229,6 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
         mutable.value = mutable.value.copy(accounts = accounts, error = null, failure = null, errorAgent = null)
     }
 
-    private fun catalogChanged() {
-        mutable.value = mutable.value.copy(catalogVersion = mutable.value.catalogVersion + 1)
-    }
-
     private suspend fun syncModels(agent: String): JSONObject? {
         val snapshot = try {
             gateway.refreshAccountModels(agent)
@@ -244,7 +238,6 @@ internal class MagpieAccountsViewModel @Inject constructor(private val gateway: 
             mutable.value = mutable.value.copy(error = R.string.chatgpt_models_failed, errorAgent = agent)
             return null
         }
-        catalogChanged()
         val error = accountModelsError(snapshot, agent)
         if (error != null) mutable.value = mutable.value.copy(error = error, errorAgent = agent)
         return snapshot.takeIf { error == null }
@@ -269,8 +262,12 @@ private fun openAIAccountUrl(raw: String): Boolean {
 }
 
 @Composable
-internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false, onDeepSeek: (() -> Unit)? = null,
-                                requestSignIn: Boolean = false, onSignInPrompt: () -> Unit = {}, vm: MagpieAccountsViewModel = hiltViewModel()) {
+internal fun ChatGptAccountsScreen(onBack: () -> Unit) {
+    SettingsPage(stringResource(R.string.chatgpt_manage_accounts), onBack) { MagpieAccountsCard() }
+}
+
+@Composable
+private fun MagpieAccountsCard(vm: MagpieAccountsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val uri = LocalUriHandler.current
@@ -278,33 +275,18 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
     var selected by remember { mutableStateOf<MagpieAccount?>(null) }
     var removing by remember { mutableStateOf<MagpieAccount?>(null) }
     LifecycleResumeEffect(vm) { vm.refresh(); onPauseOrDispose {} }
-    LaunchedEffect(state.accounts, state.catalogVersion) { onChanged() }
     fun openBrowser(url: String) {
         if (openAIAccountUrl(url)) runCatching { uri.openUri(url) }
     }
     val signIn = state.signIn
     LaunchedEffect(signIn?.id) { signIn?.let { openBrowser(it.url) } }
     val enabled = !state.busy && signIn == null
-    LaunchedEffect(requestSignIn) {
-        if (requestSignIn) {
-            if (enabled) methods = true
-            onSignInPrompt()
-        }
-    }
     SettingsCard {
-        if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Column(Modifier.weight(1f)) {
-                SettingsRow("ChatGPT", divider = false, leading = { ProviderMark("builtin:openai", "ChatGPT") },
-                    onClick = if (enabled) ({ methods = true }) else null)
-            }
-            Column(Modifier.weight(1f)) {
-                SettingsRow("DeepSeek", divider = false, leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") }, onClick = onDeepSeek)
-            }
-        }
-        if (!compact) SettingsRow("ChatGPT", if (state.busy) stringResource(R.string.chatgpt_working) else null,
-            leading = { ProviderMark("builtin:openai", "ChatGPT") },
+        SettingsRow(stringResource(R.string.chatgpt_add_account),
+            if (state.busy) stringResource(R.string.chatgpt_working) else null,
+            leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) },
             divider = false, onClick = if (enabled) ({ methods = true }) else null)
-        if (!compact) state.accounts.forEach { account ->
+        state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
             SettingsRow(account.user,
                 listOfNotNull(label, account.plan.takeIf(String::isNotBlank),

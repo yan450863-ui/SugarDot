@@ -30,6 +30,8 @@ import io.github.jackwener.dsh.feature.extensions.ExtensionsSubPage
 import io.github.jackwener.dsh.feature.extensions.extensionsPageTitle
 import io.github.jackwener.dsh.feature.settings.AppNotesScreen
 import io.github.jackwener.dsh.feature.settings.EnhanceStep
+import io.github.jackwener.dsh.feature.settings.CHATGPT_ACCOUNTS_ROUTE
+import io.github.jackwener.dsh.feature.settings.ChatGptAccountsScreen
 import io.github.jackwener.dsh.feature.settings.MagpiePage
 import io.github.jackwener.dsh.feature.settings.NotificationAppsScreen
 import io.github.jackwener.dsh.feature.settings.Onboarding
@@ -71,7 +73,9 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         composable<ProviderRoute> { e ->
             val route = e.toRoute<ProviderRoute>()
             InSettings(nav, e) {
-                if (route.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || route.preset == "deepseek") {
+                if (route.id == CHATGPT_ACCOUNTS_ROUTE) {
+                    ChatGptAccountsScreen(onBack = { nav.up(e) })
+                } else if (route.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || route.preset == "deepseek") {
                     ProviderScreen(route, onBack = { nav.up(e) }, open = open, onDone = { nav.up(e) })
                 } else SettingsSectionScreen(SettingsSection.Model, home(), onBack = { nav.up(e) }, open = open)
             }

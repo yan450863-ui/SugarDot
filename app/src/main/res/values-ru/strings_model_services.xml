@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="model_services_official">Официальные сервисы</string>
+    <string name="model_services_third_party">Сторонние поставщики</string>
+    <string name="model_services_tools">Инструменты для моделей</string>
+    <string name="model_services_third_party_empty">Сторонних поставщиков пока нет. Добавьте поставщика в верхней панели.</string>
+    <string name="chatgpt_manage_accounts">Аккаунты ChatGPT</string>
+    <string name="chatgpt_add_account">Добавить аккаунт</string>
+    <string name="chatgpt_account_count">Аккаунтов: %1$d</string>
+</resources>
