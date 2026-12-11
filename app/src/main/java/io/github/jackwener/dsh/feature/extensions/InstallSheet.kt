@@ -54,7 +54,7 @@ import io.github.jackwener.dsh.core.extensions.UserError
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun InstallSheet(vm: ExtensionsViewModel, onOpenMcp: () -> Unit) {
+fun InstallSheet(vm: ExtensionsViewModel) {
     val state by vm.install.state.collectAsStateWithLifecycle()
     if (state == InstallFlow.State.Idle) return
     val c = Dsh.colors
@@ -94,7 +94,7 @@ fun InstallSheet(vm: ExtensionsViewModel, onOpenMcp: () -> Unit) {
                     }
                 }
                 is InstallFlow.State.Failed -> if (s.info != null && s.error.code == "incompatible-version") ConfirmCard(vm, s.info, s.error)
-                    else FailedCard(vm, s, onOpenMcp)
+                    else FailedCard(vm, s)
                 InstallFlow.State.Idle -> {}
             }
         }
@@ -159,7 +159,7 @@ private fun ConfirmCard(vm: ExtensionsViewModel, info: InspectResult, error: Use
 }
 
 @Composable
-private fun FailedCard(vm: ExtensionsViewModel, s: InstallFlow.State.Failed, onOpenMcp: () -> Unit) {
+private fun FailedCard(vm: ExtensionsViewModel, s: InstallFlow.State.Failed) {
     val c = Dsh.colors
     val context = LocalContext.current
     val log by vm.log.collectAsStateWithLifecycle()
@@ -170,7 +170,6 @@ private fun FailedCard(vm: ExtensionsViewModel, s: InstallFlow.State.Failed, onO
     val actions = s.error.actions
     val networkish = s.error.code in setOf("network", "integrity", "not-found") || UserError.RETRY_MIRROR in actions
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
-        if (s.error.code == "mcp-json" || s.error.code == "not-bundle") DButton(stringResource(R.string.ext_tab_mcp), { vm.install.dismiss(); onOpenMcp() }, variant = BtnVariant.Outline, size = BtnSize.Sm)
         if (UserError.OPEN_LOG in actions || s.error.code == "pnpm-failed" || s.error.logPath != null)
             DButton(stringResource(R.string.ext_view_log_btn), { if (log == null) vm.loadLog(s.info?.name) else vm.closeLog() }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
         DButton(stringResource(R.string.ext_copy_diag), {

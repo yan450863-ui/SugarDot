@@ -91,7 +91,6 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         composable<PluginRoute> { e -> ExtensionsPage(nav, e, e.toRoute<PluginRoute>()) }
         composable<MarketEntryRoute> { e -> ExtensionsPage(nav, e, e.toRoute<MarketEntryRoute>()) }
         composable<IndexesRoute> { e -> ExtensionsPage(nav, e, IndexesRoute) }
-        composable<McpRoute> { e -> ExtensionsPage(nav, e, e.toRoute<McpRoute>()) }
         composable<AppNotesRoute> { e -> InSettings(nav, e) { AppNotesScreen(null, onBack = { nav.up(e) }, onOpen = { open(AppNotesGroupRoute(it)) }) } }
         composable<AppNotesGroupRoute> { e -> InSettings(nav, e) { AppNotesScreen(e.toRoute<AppNotesGroupRoute>().pkg, onBack = { nav.up(e) }) } }
         composable<NotifAppsRoute> { e -> InSettings(nav, e) { NotificationAppsScreen(onBack = { nav.up(e) }) } }
@@ -122,10 +121,10 @@ private fun InSettings(nav: NavHostController, e: NavBackStackEntry, content: @C
     CompositionLocalProvider(LocalViewModelStoreOwner provides graph) { content(top?.id == e.id) }
 }
 
-/** 扩展 sub-pages (plugin, index entry, 管理索引, MCP server). */
+/** 扩展 sub-pages (plugin, index entry, 管理索引). */
 @Composable
 private fun ExtensionsPage(nav: NavHostController, e: NavBackStackEntry, route: Route) = InSettings(nav, e) { top ->
     SettingsPage(extensionsPageTitle(route), onBack = { nav.up(e) }) {
-        ExtensionsSubPage(route, onBack = { nav.up(e) }, toSection = { nav.toSection() }, onTop = top)
+        ExtensionsSubPage(route, onBack = { nav.up(e) }, onTop = top)
     }
 }

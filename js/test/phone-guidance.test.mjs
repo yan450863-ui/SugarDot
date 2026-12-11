@@ -185,3 +185,10 @@ test('documentation lookup does not require a session, network or mutate a capab
   assert.match((await tool.execute({ topic: 'files' })).content[0].text, /does not change the working folder/)
   assert.match((await tool.execute({ topic: 'screen' })).content[0].text, /unavailable/)
 })
+
+test('visual guidance keeps foreground opt-in after a background turn ends', async () => {
+  const text = (await guideDefinition(() => ({ descriptors: device })).execute({ topic: 'screen' })).content[0].text
+  assert.match(text, /explicitly pass screen: "main"/)
+  assert.match(text, /do not silently switch/)
+  assert.match(text, /a finished turn releases the background screen/)
+})

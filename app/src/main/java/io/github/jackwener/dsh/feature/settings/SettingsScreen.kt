@@ -46,19 +46,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -75,6 +75,7 @@ import io.github.jackwener.dsh.core.designsystem.CodeCard
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
+import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.DTopBar
 import io.github.jackwener.dsh.core.designsystem.DotKind
@@ -92,7 +93,6 @@ import io.github.jackwener.dsh.core.designsystem.SettingsDsh
 import io.github.jackwener.dsh.core.designsystem.schemeOf
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Segmented
@@ -103,6 +103,9 @@ import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.provider.ModelSearch
+import io.github.jackwener.dsh.core.provider.PRESETS
+import io.github.jackwener.dsh.core.provider.CUSTOM
+import io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK
 import io.github.jackwener.dsh.feature.account.DeepSeekOfficialMark
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.nav.AppNotesRoute
@@ -144,6 +147,8 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
     ReleaseHistory(R.string.release_history_title, R.drawable.dsw_flat_list_outline),
     NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_inspect_outline),
+    Maintenance(R.string.sugar_diagnostics_report, R.drawable.dsw_inspect_outline),
+    ExportFolders(R.string.app_authorization_storage, R.drawable.dsw_data_outline),
     MultiApp(R.string.multi_app_title, R.drawable.dsw_share_outline),
     CapabilityChecks(R.string.capability_check_title, R.drawable.dsw_check_circle_outline),
     Backup(R.string.backup_title, R.drawable.dsw_archive_outline);
@@ -159,26 +164,23 @@ enum class SettingsSection(val label: Int, val icon: Int) {
  */
 @Composable
 fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
-                 overview: Boolean = false, footer: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+                 footer: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides SettingsDsh) {
       MaterialTheme(colorScheme = schemeOf(SettingsDsh)) {
         SettingsDisclosureHost { modifier ->
             Column(modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.Center) {
-                        Text(title, Modifier.widthIn(max = 220.dp).clip(CircleShape)
-                            .background(Dsh.colors.bgLayer1).padding(horizontal = 18.dp, vertical = 8.dp),
-                            style = DshType.base16m, color = Dsh.colors.labelPrimary,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(CircleShape)
-                            .background(Dsh.colors.bgLayer1).clickable(role = Role.Button, onClick = onBack),
-                            contentAlignment = Alignment.Center) {
-                            DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
-                                contentDescription = stringResource(R.string.back))
-                        }
-                        Box(Modifier.align(Alignment.CenterEnd)) { actions() }
+                Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(Dsh.colors.bgLayer1)
+                        .clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
+                        DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
+                            contentDescription = stringResource(R.string.back))
                     }
+                    Text(title, Modifier.weight(1f), style = DshType.l20, color = Dsh.colors.labelPrimary,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    actions()
+                }
                 // Apply IME insets before scrolling so visible editor controls stay above the keyboard.
                 Column(Modifier.widthIn(max = 640.dp).weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)) {
@@ -193,51 +195,99 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
 
 /** Settings overview with related preferences together and destinations for detailed configuration. */
 @Composable
-fun SettingsIndexScreen(onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) =
-    SettingsPage(stringResource(R.string.settings), onBack, overview = true) {
-        SettingsIndex(vm, open = open)
+fun SettingsIndexScreen(onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsPage(stringResource(R.string.settings), onBack,
+        actions = {
+            SettingsSearchAction(query, searchOpen,
+                onOpen = { searchOpen = true },
+                onChange = { query = it; searchOpen = true },
+                onClose = { query = ""; searchOpen = false })
+        }) {
+        SettingsIndex(vm, open = open, query = query)
     }
+}
 
 /** One settings section page; its sub-pages are opened with [open]. [onTop]: the current page (sheets show on one page only). */
 @Composable
-fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null) =
+fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null) {
+    val modelServices = section in setOf(SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
+        SettingsSection.LegacyProviders, SettingsSection.Routing)
+    var providersOpen by rememberSaveable { mutableStateOf(false) }
+    var chatGptSignIn by remember { mutableStateOf(false) }
     SettingsPage(stringResource(when {
         section == SettingsSection.CapabilityChecks -> R.string.settings_model_test
         section == SettingsSection.WebSearch -> R.string.set_function_models
         section == SettingsSection.Magpie && BuildConfig.HAS_MAGPIE -> R.string.set_model
         else -> section.label
-    }), onBack) {
+    }), onBack, actions = {
+        if (modelServices) DButton(stringResource(R.string.magpie_add_provider), { providersOpen = true },
+            variant = BtnVariant.Outline, size = BtnSize.Sm)
+    }) {
         val addProvider = { open(SectionRoute(SettingsSection.Model)) }
         when (section) {
             SettingsSection.General -> GeneralSection(vm)
             SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
-            SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open)
+            SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
+                requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false })
             SettingsSection.Agent -> {
                 LaunchedEffect(Unit) { open(AppNotesRoute) }
             }
             SettingsSection.WebSearch -> FunctionModelsSection(vm, addProvider, open, FunctionModelGroup.Search)
-            SettingsSection.ChatFolders -> ChatFolderSettings(vm.workspaces, home)
+            SettingsSection.ChatFolders -> ChatFolderSettings(vm.workspaces)
             SettingsSection.SystemPresets -> SystemPresetSettings()
             SettingsSection.FunctionModels -> FunctionModelsSection(vm, addProvider, open,
                 FunctionModelGroup.entries.firstOrNull { it.name == function })
             SettingsSection.Extensions -> io.github.jackwener.dsh.feature.extensions.ExtensionsSection(open, onTop)
             SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
             SettingsSection.Usage -> MagpieUsageSection()
-            SettingsSection.Privacy -> PrivacySettings()
+            SettingsSection.Privacy -> PrivacySettings(vm)
             SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
-            SettingsSection.About -> AboutSection(vm,
+            SettingsSection.About -> AboutSection(
                 openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) },
+                openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
+                openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
                 openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
             SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection()
             SettingsSection.AppUpdate -> AppUpdateSection(vm,
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
             SettingsSection.ReleaseHistory -> ReleaseHistorySection()
             SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
+            SettingsSection.Maintenance -> MaintenanceSection(vm)
+            SettingsSection.ExportFolders -> SettingsCard { io.github.jackwener.dsh.feature.sessiondetails.AgentExportPermissionRows() }
             SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
             SettingsSection.CapabilityChecks -> CapabilityChecks(vm, { open(SectionRoute(it)) }, modelOnly = true)
             SettingsSection.Backup -> BackupSettings()
         }
+        if (providersOpen) {
+            AddProviderDialog(
+                dismiss = { providersOpen = false },
+                open = open,
+                signIn = { chatGptSignIn = true },
+            )
+        }
     }
+}
+
+@Composable
+private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit, signIn: () -> Unit) {
+    val title = stringResource(R.string.magpie_add_provider)
+    fun provider(preset: String?) = open(MagpieRoute(MagpiePageKind.Provider.name, preset = preset))
+    DDialog(dismiss, title, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+        Column {
+            SettingsLink(stringResource(R.string.prov_custom), icon = R.drawable.dsw_plus_outline, divider = false,
+                onClick = { dismiss(); provider(null) })
+            SettingsRow("DeepSeek", leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") },
+                onClick = { dismiss(); open(ProviderRoute(id = NATIVE_DEEPSEEK)) })
+            SettingsRow("ChatGPT", leading = { ProviderMark("builtin:openai", "ChatGPT") }, onClick = { dismiss(); signIn() })
+            PRESETS.filterNot { it.id == CUSTOM || it.id == "deepseek" }.forEach { preset ->
+                SettingsRow(preset.name, leading = { ProviderMark("builtin:${preset.id}", preset.name) },
+                    onClick = { dismiss(); provider(preset.id) })
+            }
+        }
+    }
+}
 
 /** 模型服务 → a provider: the preset picker (a preset opens the editor as the next level), or the editor; [onDone] returns to 模型服务. */
 @Composable
@@ -253,54 +303,48 @@ fun RemoteHostScreen(id: String?, onBack: () -> Unit, vm: RemoteViewModel = hilt
     SettingsPage(stringResource(if (id == null) R.string.remote_add else R.string.remote_edit), onBack) { RemoteHostPage(vm, id, onDone = onBack) }
 
 @Composable
-private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
+private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: String) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val model = settings.choice
     val modelName = model.provider?.modelNames?.get(model.model) ?: model.model.takeIf { model.provider != null }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
-    val colors = Dsh.colors
-    var query by rememberSaveable { mutableStateOf("") }
     val groups = listOf(
-        SettingsHomeGroup(R.string.settings_group_chat, colors.brandPrimary,
-            if (colors.isDark) Color(0xFF1E2A44) else Color(0xFFEAF0FF), listOf(
+        listOf(
                 settingsIndexEntry(SettingsSection.SystemPresets, onOpen),
                 settingsIndexEntry(SettingsSection.ChatFolders, onOpen),
                 SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = stringResource(R.string.busy_queue)) {
                     BusySendChoice(settings.busySend, vm::setBusySend)
                 },
-            )),
-        SettingsHomeGroup(R.string.settings_group_tools, colors.success,
-            if (colors.isDark) Color(0xFF1F2E22) else Color(0xFFEAF4E2), listOfNotNull(
+        ),
+        listOf(
                 SettingsIndexEntry(stringResource(R.string.settings_agent_experience)) {
                     SettingsIndexRow(stringResource(R.string.settings_agent_experience), R.drawable.dsw_skill_outline) { open(AppNotesRoute) }
                 },
                 SettingsIndexEntry(stringResource(R.string.automation)) {
                     SettingsIndexRow(stringResource(R.string.automation), R.drawable.dsw_clock_outline) { open(AutomationRoute) }
                 },
-            )),
-        SettingsHomeGroup(R.string.settings_group_permissions, colors.warn,
-            if (colors.isDark) Color(0xFF33261F) else Color(0xFFFCEDE9), listOf(
+        ),
+        listOf(
                 settingsIndexEntry(SettingsSection.Phone, onOpen),
                 settingsIndexEntry(SettingsSection.MultiApp, onOpen),
                 settingsIndexEntry(SettingsSection.Privacy, onOpen),
-            )),
-        SettingsHomeGroup(R.string.settings_group_appearance, colors.business,
-            if (colors.isDark) Color(0xFF29243A) else Color(0xFFF0EBFA), listOf(
+        ),
+        listOf(
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.General, onOpen),
                 SettingsIndexEntry(stringResource(R.string.set_work_details)) {
                     WorkDetailsChoice(settings.workDetails, vm::setWorkDetails)
                 },
-            )),
-        SettingsHomeGroup(R.string.settings_group_advanced, colors.info,
-            if (colors.isDark) Color(0xFF232B31) else Color(0xFFE8EEF2), listOf(
+        ),
+        listOf(
                 settingsIndexEntry(SettingsSection.Usage, onOpen),
-                settingsIndexEntry(SettingsSection.NetworkDiagnosis, onOpen),
                 settingsIndexEntry(SettingsSection.Remote, onOpen),
                 settingsIndexEntry(SettingsSection.Backup, onOpen),
+                settingsIndexEntry(SettingsSection.ExportFolders, onOpen),
+                settingsIndexEntry(SettingsSection.Maintenance, onOpen),
                 settingsIndexEntry(SettingsSection.About, onOpen,
-                    keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.capability_check_title)}"),
-            )),
+                    keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.network_diagnosis_title)}"),
+        ),
     )
     val officialTitle = stringResource(R.string.deepseek_official_title)
     val officialSummary = stringResource(R.string.deepseek_official_settings_summary)
@@ -317,28 +361,43 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit) {
         } else null,
     )
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(21.dp)) {
-        DInput(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
-            placeholder = stringResource(R.string.settings_search_hint), minHeight = 44.dp,
-            trailing = {
-                if (query.isNotEmpty()) IconBtn(R.drawable.dsw_close_outline, { query = "" }, size = 36.dp,
-                    contentDescription = stringResource(R.string.settings_search_clear))
-            })
         if (query.isBlank()) {
             SettingsHomeHero(vm) { onOpen(SettingsSection.Model) }
             SettingsHomeShortcuts({ onOpen(SettingsSection.FunctionModels) }, { onOpen(SettingsSection.Extensions) })
             groups.forEach { group ->
-                SettingsIndexGroup(group.title, group.tint, group.surface) {
-                    group.entries.forEach { entry -> entry.content() }
+                SettingsCard {
+                    group.forEach { entry -> entry.content() }
                 }
             }
         } else {
             val results = (listOf(official, settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName),
-                settingsIndexEntry(SettingsSection.FunctionModels, onOpen), settingsIndexEntry(SettingsSection.Extensions, onOpen)) + groups.flatMap { it.entries } + modelEntries).filter {
+                settingsIndexEntry(SettingsSection.FunctionModels, onOpen), settingsIndexEntry(SettingsSection.Extensions, onOpen)) + groups.flatten() + modelEntries).filter {
                 ModelSearch.matches(query, it.title, it.summary, it.keywords)
             }
             if (results.isEmpty()) EmptyNote(stringResource(R.string.settings_search_none))
             else SettingsCard { results.forEach { entry -> entry.content() } }
         }
+    }
+}
+
+@Composable
+private fun SettingsSearchAction(
+    query: String,
+    open: Boolean,
+    onOpen: () -> Unit,
+    onChange: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    if (open || query.isNotBlank()) {
+        DInput(query, onChange, Modifier.widthIn(min = 150.dp, max = 220.dp).height(40.dp),
+            placeholder = stringResource(R.string.settings_search_hint), minHeight = 40.dp,
+            trailing = {
+                IconBtn(R.drawable.dsw_close_outline, onClose, size = 36.dp,
+                    contentDescription = stringResource(R.string.settings_search_clear))
+            })
+    } else {
+        IconBtn(R.drawable.dsw_search_outline, onOpen, size = 40.dp,
+            contentDescription = stringResource(R.string.settings_search_hint))
     }
 }
 
@@ -369,30 +428,8 @@ private data class SettingsIndexEntry(
     val content: @Composable () -> Unit,
 )
 
-private data class SettingsHomeGroup(
-    val title: Int,
-    val tint: Color,
-    val surface: Color,
-    val entries: List<SettingsIndexEntry>,
-)
-
 @Composable
-private fun SettingsIndexGroup(title: Int, tint: Color, surface: Color, content: @Composable () -> Unit) {
-    val c = Dsh.colors
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.fillMaxWidth().clip(Radius.xl).background(c.bgLayer1).padding(vertical = 4.dp)) {
-            CompositionLocalProvider(LocalSettingsIconTint provides tint, content = content)
-        }
-    }
-}
-
-private val LocalSettingsIconTint = staticCompositionLocalOf { Color.Unspecified }
-
-@Composable
-private fun SettingsIndexIcon(icon: Int) {
-    val tint = LocalSettingsIconTint.current.takeUnless { it == Color.Unspecified } ?: Dsh.colors.info
-    SettingsRowIcon(icon, tint)
-}
+private fun SettingsIndexIcon(icon: Int) = SettingsRowIcon(icon)
 
 @Composable
 private fun settingsIndexEntry(
@@ -411,13 +448,14 @@ private fun settingsIndexEntry(
 @Composable
 private fun SettingsIndexRow(title: String, icon: Int, badge: Int = 0, summary: String? = null, onClick: () -> Unit) {
     val c = Dsh.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
+    val titleStyle = DshType.base16m.copy(fontSize = 17.sp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon == R.drawable.deepseek_official_mark) DeepSeekOfficialMark(36.dp) else SettingsIndexIcon(icon)
-        if (summary.isNullOrBlank()) Text(title, Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary)
+        if (summary.isNullOrBlank()) Text(title, Modifier.weight(1f), style = titleStyle, color = c.labelPrimary)
         else {
-            Text(title, Modifier.weight(.57f), style = DshType.base16m, color = c.labelPrimary)
+            Text(title, Modifier.weight(.57f), style = titleStyle, color = c.labelPrimary)
             Text(summary, Modifier.weight(.43f, fill = false), style = DshType.xs13, color = c.labelSecondary,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -619,16 +657,10 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
             Triple(item, item.check(context) && !systemBlocked, systemBlocked)
         }
     }
-    SettingsGroupTitle(stringResource(R.string.app_authorization_storage))
-    SettingsCard { io.github.jackwener.dsh.feature.sessiondetails.AgentExportPermissionRows() }
-    Text(stringResource(R.string.app_authorization_scope), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
-    SettingsGroupTitle(stringResource(R.string.app_authorization_permissions))
-    FunctionSettingsGroup(stringResource(R.string.set_phone),
-        stringResource(R.string.sugar_permissions_granted_count, permissions.count { it.second }, permissions.size),
-        R.drawable.dsw_shield_outline) {
+    SettingsCard {
         permissions.forEach { (p, granted, systemBlocked) ->
             val openSettings = p.id in blocked || systemBlocked
-            val detail = if (systemBlocked) stringResource(R.string.permission_system_blocked) else p.why(zh)
+            val detail = if (systemBlocked) stringResource(R.string.permission_system_blocked) else null
             SettingsRow(p.title(zh), detail, divider = false,
                 leading = { StateDot(if (granted) DotKind.Done else if (systemBlocked) DotKind.Error else DotKind.Idle) },
                 trailing = {
@@ -650,8 +682,8 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
         stringResource(R.string.sugar_tools_enabled_count, s.enabledGroups.size, ToolGroup.entries.size),
         icon = R.drawable.dsw_apps_add_outline) {
         ToolGroup.entries.forEach { group ->
-            val (title, description) = groupLabel(group)
-            SettingsRow(stringResource(title), stringResource(description), divider = false,
+            val (title, _) = groupLabel(group)
+            SettingsRow(stringResource(title), divider = false,
                 trailing = { DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) }) })
         }
     }
@@ -660,7 +692,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
     }
     Spacer(Modifier.height(8.dp))
-    FunctionSettingsGroup(stringResource(R.string.sugar_advanced_phone_access), "Shizuku · ADB", R.drawable.dsw_settings_outline) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ShellAccessCard()
         LocalAdbCard()
         SettingsCard {
@@ -684,19 +716,37 @@ private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
 }
 
 @Composable
-private fun AboutSection(vm: SettingsViewModel, openUpdate: () -> Unit, openFeedback: () -> Unit) {
+private fun AboutSection(openUpdate: () -> Unit, openHistory: () -> Unit,
+                         openNetwork: () -> Unit, openFeedback: () -> Unit) {
+    val uri = LocalUriHandler.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.sugar_brand),
+                stringResource(R.string.app_name), Modifier.size(64.dp))
+            Text(stringResource(R.string.version, BuildConfig.VERSION_NAME), Modifier.padding(top = 8.dp),
+                style = DshType.base16m, color = Dsh.colors.labelPrimary)
+        }
+        SettingsCard {
+            SettingsLink(stringResource(R.string.upd_app_title), icon = R.drawable.dsw_download_outline, divider = false, onClick = openUpdate)
+            SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = openHistory)
+            SettingsLink(stringResource(R.string.network_diagnosis_title), icon = R.drawable.dsw_inspect_outline, onClick = openNetwork)
+        }
+        SettingsCard {
+            SettingsLink(stringResource(R.string.optimization_feedback), icon = R.drawable.dsw_edit_outline, divider = false, onClick = openFeedback)
+            SettingsLink("GitHub", icon = R.drawable.dsw_globe_outline, onClick = {
+                runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
+            })
+        }
+    }
+}
+
+@Composable
+private fun MaintenanceSection(vm: SettingsViewModel) {
     val checks by vm.doctor.collectAsStateWithLifecycle()
     val engine by vm.engineState.collectAsStateWithLifecycle()
-    val settings by vm.settings.collectAsStateWithLifecycle()
     val report by vm.diagnostics.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.runDoctor() }
     Spacer(Modifier.height(8.dp))
-    SettingsCard {
-        SettingsRow(stringResource(R.string.app_name), stringResource(R.string.version, BuildConfig.VERSION_NAME), divider = false,
-            leading = { androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.sugar_brand), null, Modifier.size(28.dp)) })
-        SettingsLink(stringResource(R.string.upd_app_title), icon = R.drawable.dsw_download_outline, onClick = openUpdate)
-        SettingsLink(stringResource(R.string.optimization_feedback), description = "GitHub", icon = R.drawable.dsw_edit_outline, onClick = openFeedback)
-    }
     SettingsCard {
         SettingsLink(stringResource(R.string.sugar_diagnostics_report), stringResource(R.string.diag_entry_desc),
             icon = R.drawable.dsw_inspect_outline, divider = false, onClick = { vm.openDiagnostics() })

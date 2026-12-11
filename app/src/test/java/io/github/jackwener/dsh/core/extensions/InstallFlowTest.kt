@@ -44,11 +44,11 @@ class InstallFlowTest {
         assertEquals(RestartState.WaitingForIdle, store.restart.value)
     }
 
-    @Test fun `git URLs and MCP configs are answered without asking the engine`() = runBlocking {
+    @Test fun `unsupported inputs are rejected without asking the engine`() = runBlocking {
         flow.start("git@github.com:o/r.git")
         assertEquals("needs-git", (flow.state.value as InstallFlow.State.Failed).error.code)
         flow.start("""{"mcpServers":{}}""")
-        assertEquals("mcp-json", (flow.state.value as InstallFlow.State.Failed).error.code)
+        assertEquals("bad-input", (flow.state.value as InstallFlow.State.Failed).error.code)
         flow.start("what is this")
         assertEquals("bad-input", (flow.state.value as InstallFlow.State.Failed).error.code)
         assertEquals(0, engine.calls.size)

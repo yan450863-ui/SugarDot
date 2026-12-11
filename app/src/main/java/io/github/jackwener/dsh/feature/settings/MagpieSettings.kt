@@ -83,6 +83,7 @@ import io.github.jackwener.dsh.core.magpie.withMagpieListing
 import io.github.jackwener.dsh.core.provider.ModelLimits
 import io.github.jackwener.dsh.core.provider.ModelRequestProtocol
 import io.github.jackwener.dsh.core.provider.ThirdParty
+import io.github.jackwener.dsh.core.provider.presetOf
 import io.github.jackwener.dsh.nav.MagpieRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.CancellationException
@@ -273,8 +274,9 @@ private fun MagpieUsageCard(title: String, provider: String?, usage: JSONObject)
 }
 
 @Composable
-internal fun MagpieSettings(open: (Route) -> Unit, vm: MagpieSettingsViewModel = hiltViewModel()) {
-    MagpieAccountsCard(onChanged = vm::refresh)
+internal fun MagpieSettings(open: (Route) -> Unit, requestChatGptSignIn: Boolean = false,
+                             onSignInPrompt: () -> Unit = {}, vm: MagpieSettingsViewModel = hiltViewModel()) {
+    MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt)
     SettingsCard {
         SettingsRow("DeepSeek", divider = false, leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") },
             onClick = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
@@ -301,11 +303,9 @@ internal fun MagpieSettings(open: (Route) -> Unit, vm: MagpieSettingsViewModel =
 
 @Composable
 private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnabled: (String, Boolean) -> Unit,
-                            openProvider: (String?) -> Unit) {
+                            openProvider: (String) -> Unit) {
     val providers = vendors.filterNot { it.optBoolean("plugin") || it.optBoolean("account") }
-    if (providers.isEmpty()) {
-        ProviderEmptyState(onAdd = { openProvider(null) }, enabled = !working)
-    } else SettingsCard {
+    if (providers.isNotEmpty()) SettingsCard {
         providers.forEachIndexed { index, item ->
             val id = item.getString("id")
             val name = item.getString("name")
@@ -321,14 +321,13 @@ private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnab
                     }
                 })
         }
-        SettingsRow(stringResource(R.string.magpie_add_provider),
-            leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) }, dividerInset = 62.dp,
-            onClick = if (working) null else ({ openProvider(null) }))
     }
 }
 
 @Composable
-internal fun MagpieImageSettings(open: (Route) -> Unit, hasDirectDefault: Boolean, vm: MagpieSettingsViewModel = hiltViewModel()) {
+internal fun MagpieImageSettings(open: (Route) -> Unit, hasDirectDefault: Boolean, initiallyPicking: Boolean = false,
+                                 vm: MagpieSettingsViewModel = hiltViewModel()) {
+    var picking by rememberSaveable { mutableStateOf(initiallyPicking) }
     MagpieContent(vm) { snapshot, working ->
         val selected = snapshot.optString("imageGen")
         val drawer = snapshot.optString("drawer")
@@ -338,15 +337,24 @@ internal fun MagpieImageSettings(open: (Route) -> Unit, hasDirectDefault: Boolea
             else -> selected
         }
         SettingsCard {
-            SettingsRow(stringResource(R.string.magpie_image_default), summary, divider = false,
-                leading = { SettingsRowIcon(R.drawable.dsw_sliders_two_outline) },
-                onClick = if (working) null else ({ open(MagpieRoute(MagpiePageKind.ImageModel.name)) }))
+            SettingsRow(stringResource(R.string.routing_image), summary, divider = false,
+                leading = { SettingsRowIcon(R.drawable.dsw_apps_add_outline) },
+                onClick = if (working) null else ({ picking = true }),
+                trailing = { DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp) })
             if (hasDirectDefault) SettingsRow(stringResource(
                 if (selected.isNotBlank() && selected != "off") R.string.magpie_image_uses_explicit
                 else R.string.magpie_image_uses_direct))
             if (selected != "off" && drawer.isNotBlank()) SettingsRow(stringResource(R.string.magpie_preview),
                 drawer, leading = { SettingsRowIcon(R.drawable.dsw_browse_outline) }, dividerInset = 62.dp,
                 onClick = { open(MagpieRoute(MagpiePageKind.Preview.name)) })
+        }
+        if (picking) {
+            val dismiss = { picking = false }
+            DDialog(dismiss, stringResource(R.string.routing_image),
+                buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+                MagpieOptions(listOf("" to stringResource(R.string.magpie_auto), "off" to stringResource(R.string.off)) +
+                    snapshot.strings("drawers").distinct().map { it to it }, selected, working) { vm.update("imageGen", it, dismiss) }
+            }
         }
     }
 }
@@ -391,7 +399,18 @@ internal fun MagpiePage(
         val snapshot = state.snapshot
         val vendor = snapshot?.rows("providers")?.firstOrNull { it.optString("id") == route.providerId }
         if (snapshot != null && (route.providerId == null || vendor != null)) {
-            val initial = vendor ?: remember { JSONObject() }
+            val initial = vendor ?: remember(route.preset) {
+                JSONObject().apply {
+                    presetOf(route.preset)?.let { preset ->
+                        put("name", preset.name)
+                        put("icon", preset.id)
+                        val endpoint = if (preset.id == "anthropic") "anthropic" else "chat"
+                        put(endpoint, preset.baseUrl)
+                        put("models", JSONArray(preset.models))
+                        put("enabledModels", JSONArray(preset.models))
+                    }
+                }
+            }
             var draftVersion by remember { mutableStateOf(0) }
             key(draftVersion) {
                 MagpieProviderForm(initial, stringResource(title), back, onTop,

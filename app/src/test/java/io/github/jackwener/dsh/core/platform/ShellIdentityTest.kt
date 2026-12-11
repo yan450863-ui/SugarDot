@@ -44,5 +44,6 @@ class ShellIdentityTest {
         val note = AgentScreen.failureNote("SecurityException: packageName must match the calling uid")
         assertTrue(note, note.contains("后台屏创建失败：SecurityException: packageName must match the calling uid"))
         assertFalse(AgentScreen.failureNote(null).contains("后台屏创建失败"))
+        assertTrue(note.contains("The user's screen was not accessed."))
     }
 }

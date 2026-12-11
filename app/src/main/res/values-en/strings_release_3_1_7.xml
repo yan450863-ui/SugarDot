@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_7">Refine chat colors and surfaces, title capsule, model picker and composer. Group slash commands and update browser and file preview overlays.</string>
+</resources>

@@ -24,6 +24,12 @@ import javax.inject.Singleton
 class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     private val dir = context.noBackupFilesDir
     private val file = File(dir, "deepseek.key")
+    // Named provider slots are offered in explicit key backups. The GitHub OAuth grant must
+    // stay local and must never be bundled with provider credentials or exported to the engine.
+    private val githubFeedback = File(dir, "github-feedback-session.enc")
+    internal fun readGitHubFeedback(): String? = read(githubFeedback)
+    internal fun writeGitHubFeedback(value: String) = write(githubFeedback, value)
+    @Synchronized internal fun clearGitHubFeedback() = AtomicFile(githubFeedback).delete()
     private fun named(name: String) = File(dir, "secret-" + name.filter { it.isLetterOrDigit() || it == '-' || it == '_' } + ".key")
 
     fun read(): String? = read(file)

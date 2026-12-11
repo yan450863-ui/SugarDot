@@ -37,6 +37,7 @@ export { lockFreeExamples, screenSection, systemPromptSection, unattendedContext
 import { setupExperience } from './experience.js'
 import { forwardAssistantReplies } from './assistant-reply.js'
 import { setupContinuation } from './continuation.js'
+import { activeTaskMode, taskModePrompt, taskModeRefusal } from './task-mode.js'
 import { setupSessionModel } from './session-model.js'
 import { setupSessionFork } from './session-fork.js'
 import { setupObservations } from './observations.js'
@@ -278,6 +279,12 @@ export function apply(ctx, config = {}) {
   const askBeforeCall = toolName => { try { return ctx.get('androidExtensions')?.askBeforeCall?.(toolName) === true } catch { return false } }
   const descriptors = () => { try { return bridge()?.tools?.() ?? [] } catch { return [] } }
   const isUnattended = root => typeof root === 'string' && root.startsWith(AUTO_PREFIX)
+  const modeOf = agent => {
+    const root = rootSessionId(ctx, agent)
+    const rootSession = agent?.session?.header?.parentSession === undefined ? agent?.session
+      : ctx.get('agents')?.list?.().find(a => String(a.session.id) === root)?.session
+    return activeTaskMode(rootSession)
+  }
   const sessionCwd = agent => {
     try { return agent === undefined ? undefined : ctx.get('workingDirectory')?.get(agent.session) } catch { return undefined }
   }
@@ -374,6 +381,8 @@ export function apply(ctx, config = {}) {
   }
 
   ctx.on('tools/pre-execute', async (exec, next) => {
+    const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
+    if (modeDenial) return { kind: 'deny', reason: modeDenial }
     const v = hardlineVerdict(exec)
     if (v !== undefined) {
       log(ctx, 'warn', `hardline blocked ${exec.name} (${v.rule})`)
@@ -422,6 +431,8 @@ export function apply(ctx, config = {}) {
   // Backstop: guards run after every pre-execute decision and cannot be overridden.
   if (typeof ctx.tools.guard === 'function') {
     ctx.tools.guard(exec => {
+      const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
+      if (modeDenial) return modeDenial
       if (exec.agent?.model?.current?.()?.provider === 'sugardot-beta') return '内测模型仅可回复文字，不能调用工具或修改软件。'
       const v = hardlineVerdict(exec)
       return v === undefined ? undefined : refusalText(v)
@@ -507,6 +518,13 @@ export function apply(ctx, config = {}) {
       })
     })
     sp.section({ name: 'android:phone-context', order: 130, text: '{{android_phone_context}}' })
+    sp.context({
+      name: 'android:task-mode',
+      order: 131,
+      interpolate: false,
+      required: true,
+      text: context => taskModePrompt(modeOf(context.agent)),
+    })
     sp.context({
       name: 'android:unattended',
       order: 130,

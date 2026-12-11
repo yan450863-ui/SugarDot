@@ -107,7 +107,6 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
             else -> DButton(stringResource(R.string.upd_background), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
         }
     }) {
-        Text(stringResource(R.string.upd_sizes, BuildConfig.VERSION_NAME, size(context, m.apk.size)), style = DshType.xs13, color = c.labelTertiary)
         when (state) {
             is UpdateState.Available -> if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.labelSecondary)
             is UpdateState.Downloading -> Progress(state.done, state.total)
@@ -119,22 +118,16 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
             UpdateState.None -> {}
         }
         if (state is UpdateState.Available || state is UpdateState.Downloading || state is UpdateState.Ready) {
-            Notes(m, updater.installedVersionCode)
+            Notes(m)
         }
     }
 }
 
 @Composable
-private fun Notes(m: UpdateManifest, installedCode: Long) {
-    val notes = m.changesSince(installedCode, LocalConfiguration.current.locales[0].language)
-    Text(stringResource(R.string.upd_whats_new), style = DshType.s14m, color = Dsh.colors.labelPrimary)
-    if (notes.isEmpty()) Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-    else notes.forEach { (version, content) ->
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (notes.size > 1 || version != m.versionName) Text(version, style = DshType.s14m, color = Dsh.colors.labelSecondary)
-            DshMarkdown(content)
-        }
-    }
+private fun Notes(m: UpdateManifest) {
+    val notes = m.notesFor(LocalConfiguration.current.locales[0].language)
+    if (notes.isNullOrBlank()) Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+    else DshMarkdown(notes)
 }
 
 @Composable

@@ -20,9 +20,9 @@
 **现在**：`vscreen_start` 是实验工具，要模型自己建屏、自己传 `displayId`。
 **改成**：后台屏由 App 管，模型不再看到屏幕编号。
 
-- **自动建屏**：Shizuku 可用且设置“在后台屏操作 App”开着（默认开）时，会话里第一次 `app_launch` / `app_open_link` 就在后台屏打开。之后这个会话的 `screen_*` 默认作用于后台屏。会话空闲 10 分钟或 App 退出时释放。
-- **模型只看到两个屏**：工具参数 `screen: "agent" | "main"`，默认 agent（有后台屏时）。需要用户当前屏的内容（“这个怎么回”）用 `main`。
-- **没有 Shizuku**：退回主屏操作，`app_launch` 结果里明确写“在你的屏幕上操作”。设置页给一键引导装 Shizuku。
+- **自动建屏**：Shizuku 可用且设置“在后台屏操作 App”开着（默认开）时，会话里第一次 `app_launch` / `app_open_link` 就在后台屏打开。之后这个会话的 `screen_*` 默认作用于后台屏。对话轮次结束、取消或失败后释放；长时间空闲是兜底。新一轮有需要才重新建屏。
+- **模型只看到两个屏**：工具参数 `screen: "agent" | "main"`，默认 agent。没有后台屏时返回错误，不转到主屏。需要用户当前屏的内容（“这个怎么回”）用 `main`。
+- **没有 Shizuku**：`app_launch` 返回后台屏不可用；在与用户确认后才明确用 `screen: "main"`。无人值守的任务不允许访问主屏。设置页给一键引导装 Shizuku。
 - **建屏参数**（Shizuku 侧，shell 身份）：
   - 基础：`PUBLIC | OWN_CONTENT_ONLY | SUPPORTS_TOUCH | ROTATES_WITH_CONTENT | DESTROY_CONTENT_ON_REMOVAL`
   - Android 13+：`TRUSTED | OWN_DISPLAY_GROUP | ALWAYS_UNLOCKED | TOUCH_FEEDBACK_DISABLED`
@@ -138,5 +138,5 @@ App 侧按会话统计，提醒文字附在工具结果后面，到上限时拒�
 6. 一个自绘界面的 App（如某游戏或 Flutter App）：读屏走文字识别，能按 t 编号点击。
 7. 打开微信（或任一有知识的 App）：第一次进入时结果里附了知识。
 8. 连续“发送”三次：第二、三次前有 8–20 秒间隔。
-9. 不装 Shizuku：退回主屏操作，结果写明。
+9. 不装 Shizuku：后台调用报错，确认主屏无变化；对话结束或取消后，预览消失。
 10. 悬浮球：干活中 / 需要你两种状态；双击把当前屏发进对话。

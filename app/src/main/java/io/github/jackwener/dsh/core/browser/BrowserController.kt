@@ -147,6 +147,7 @@ class BrowserController private constructor(
     }
 
     private val preferences = context.getSharedPreferences(if (replyViewer) "reply-link-browser" else "ai-browser", Context.MODE_PRIVATE)
+    internal val bookmarks by lazy { BrowserBookmarks(preferences) }
     private val mutableShared = MutableStateFlow(!replyViewer && preferences.getBoolean("shared", BrowserDataPolicy.DEFAULT_SHARED))
     val sharedData = mutableShared.asStateFlow()
     private val tabs = LinkedHashMap<String, Tab>()
@@ -545,6 +546,87 @@ class BrowserController private constructor(
                         keys.forEach { savedHistory.remove(it) }
                     }
                     affected.forEach { it.state.value = it.state.value.copy(url = "", title = "", error = null) }
+                }
+            } finally {
+                changingData = false
+                tabs.values.forEach { it.state.value = it.state.value.copy(revision = it.state.value.revision + 1) }
+            }
+        }
+    }
+
+    // A null session denotes the shared AI-browser profile, even if the current user
+    // mode is isolated. Reply previews are never included.
+    internal fun siteDataScope(sessionId: String?): String {
+        check(!replyViewer)
+        return if (sessionId == null) BrowserDataPolicy.SHARED_PROFILE else profileName(sessionId)
+    }
+
+    internal fun supportsSiteDataManagement(): Boolean = !replyViewer &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)
+
+    internal suspend fun listSiteData(targetProfile: String): List<String> = withContext(Dispatchers.Main.immediate) {
+        settingsMutex.withLock {
+            check(supportsSiteDataManagement())
+            // Reuse existing resume URLs to make the list useful even where the legacy
+            // WebStorage enumeration cannot see cookie-only sites. Do not add visit history.
+            val pageKeys = tabs.values.filter { profileName(it.id) == targetProfile }.map { pageKey(it.id) }.toSet()
+            val resumeHosts = preferences.all.entries.mapNotNull { (key, value) ->
+                if (value is String && ownsBrowserPageKey(key, targetProfile, pageKeys)) browserSiteHost(value) else null
+            }
+            val profile = ProfileStore.getInstance().getProfile(targetProfile)
+            val storageHosts = if (profile == null) emptyList() else withTimeoutOrNull(5_000L) {
+                suspendCancellableCoroutine<List<String>> { continuation ->
+                    profile.webStorage.getOrigins { origins ->
+                        if (continuation.isActive) {
+                            continuation.resume(origins?.keys.orEmpty().asSequence().filterIsInstance<String>()
+                                .mapNotNull(::browserSiteHost).toList())
+                        }
+                    }
+                }
+            }.orEmpty()
+            (resumeHosts + storageHosts).distinct().sorted().take(200)
+        }
+    }
+
+    private fun ownsBrowserPageKey(key: String, targetProfile: String, currentPageKeys: Set<String>): Boolean =
+        key in currentPageKeys || key == "url/$targetProfile" ||
+            targetProfile == BrowserDataPolicy.SHARED_PROFILE && key.startsWith(BrowserDataPolicy.SHARED_PAGE_PREFIX)
+
+    internal suspend fun clearSiteData(targetProfile: String, raw: String): String = withContext(Dispatchers.Main.immediate) {
+        val host = requireNotNull(browserSiteHost(raw))
+        settingsMutex.withLock {
+            check(supportsSiteDataManagement())
+            val profile = ProfileStore.getInstance().getProfile(targetProfile)
+            changingData = true
+            dataEpoch++
+            try {
+                val affected = tabs.values.filter { profileName(it.id) == targetProfile }
+                val currentPageKeys = affected.map { pageKey(it.id) }.toSet()
+                affected.forEach {
+                    it.operation?.cancel(CancellationException("Browser site data cleared"))
+                    destroy(it)
+                }
+                withContext(NonCancellable) {
+                    var deletedSite = host
+                    if (profile != null) withTimeout(15_000L) {
+                        suspendCancellableCoroutine<Unit> { continuation ->
+                            deletedSite = WebStorageCompat.deleteBrowsingDataForSite(profile.webStorage, host, Runnable {
+                                if (continuation.isActive) continuation.resume(Unit)
+                            })
+                        }
+                    }
+                    val actualSite = browserSiteHost(deletedSite) ?: host
+                    val keys = preferences.all.filter { (key, value) ->
+                        ownsBrowserPageKey(key, targetProfile, currentPageKeys) && value is String && belongsToBrowserSite(value, actualSite)
+                    }.keys
+                    preferences.edit().apply { keys.forEach { remove(it) } }.apply()
+                    // Discard in-memory history for this profile so a back-stack cannot restore a deleted session.
+                    savedHistory.keys.removeAll { key -> ownsBrowserPageKey(key, targetProfile, currentPageKeys) }
+                    affected.filter { belongsToBrowserSite(it.state.value.url, actualSite) }.forEach {
+                        it.state.value = it.state.value.copy(url = "", title = "", error = null)
+                    }
+                    actualSite
                 }
             } finally {
                 changingData = false

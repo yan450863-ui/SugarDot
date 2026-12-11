@@ -166,42 +166,58 @@ class DigestMismatch(
     val expectedBytes: Long,
 ) : IOException("SHA-256 mismatch from ${hostOf(url)}: got $actual over $bytes of $expectedBytes bytes, expected $expected")
 
+internal data class ReleaseAsset(val size: Long, val sha256: String, val urls: List<String>, val extension: String)
+
+class ApkDownloader(
+    net: UpdateNet,
+    retries: Int = 3,
+    backoffMs: (Int) -> Long = { attempt -> 2_000L * (1 shl attempt) },
+) {
+    private val downloader = ReleaseDownloader(net, retries, backoffMs)
+    private fun asset(apk: UpdateManifest.Apk) = ReleaseAsset(apk.size, apk.sha256, apk.urls, "apk")
+
+    fun finalFile(dir: File, apk: UpdateManifest.Apk) = downloader.finalFile(dir, asset(apk))
+    fun partFile(dir: File, apk: UpdateManifest.Apk) = downloader.partFile(dir, asset(apk))
+    suspend fun download(apk: UpdateManifest.Apk, dir: File, onProgress: (Long, Long) -> Unit): File =
+        downloader.download(asset(apk), dir, onProgress)
+}
+
 /**
- * Resumable APK download into [dir]: bytes go to `<sha256>.part` (so a different release never
+ * Resumable release-asset download into [dir]: bytes go to `<sha256>.part` (so a different release never
  * resumes this one), each attempt continues from the part's length with an HTTP Range request,
  * a URL is retried [retries] times with backoff before the next one is tried, and a complete file
- * is accepted only when its SHA-256 matches; it is then renamed to `<sha256>.apk`. Cancelling the
+ * is accepted only when its SHA-256 matches; it is then renamed to `<sha256>.<extension>`. Cancelling the
  * coroutine stops at the next buffer and keeps the part for later.
  */
-class ApkDownloader(
+internal class ReleaseDownloader(
     private val net: UpdateNet,
     private val retries: Int = 3,
     private val backoffMs: (Int) -> Long = { attempt -> 2_000L * (1 shl attempt) },
 ) {
-    fun finalFile(dir: File, apk: UpdateManifest.Apk) = File(dir, "${apk.sha256}.apk")
-    fun partFile(dir: File, apk: UpdateManifest.Apk) = File(dir, "${apk.sha256}.part")
+    fun finalFile(dir: File, asset: ReleaseAsset) = File(dir, "${asset.sha256}.${asset.extension}")
+    fun partFile(dir: File, asset: ReleaseAsset) = File(dir, "${asset.sha256}.part")
 
     /** [onProgress] (bytes on disk, total) runs on the caller's thread after every buffer. */
-    suspend fun download(apk: UpdateManifest.Apk, dir: File, onProgress: (Long, Long) -> Unit): File {
+    suspend fun download(asset: ReleaseAsset, dir: File, onProgress: (Long, Long) -> Unit): File {
         dir.mkdirs()
-        val done = finalFile(dir, apk)
-        if (done.isFile && done.length() == apk.size && Sha256.of(done) == apk.sha256) return done
+        val done = finalFile(dir, asset)
+        if (done.isFile && done.length() == asset.size && Sha256.of(done) == asset.sha256) return done
         done.delete()
         // Leftovers of other releases.
-        dir.listFiles()?.forEach { if (it.name != partFile(dir, apk).name) it.delete() }
-        val part = partFile(dir, apk)
+        dir.listFiles()?.forEach { if (it.name != partFile(dir, asset).name) it.delete() }
+        val part = partFile(dir, asset)
         val failures = mutableListOf<Pair<String, Throwable>>()
-        for (url in apk.urls) {
+        for (url in asset.urls) {
             var attempt = 0
             while (true) {
                 currentCoroutineContext().ensureActive()
                 try {
-                    fetchInto(url, apk, part, onProgress)
+                    fetchInto(url, asset, part, onProgress)
                     val actual = Sha256.of(part)
-                    if (actual != apk.sha256) {
+                    if (actual != asset.sha256) {
                         val bytes = part.length()
                         part.delete()
-                        throw DigestMismatch(url, apk.sha256, actual, bytes, apk.size)
+                        throw DigestMismatch(url, asset.sha256, actual, bytes, asset.size)
                     }
                     if (!part.renameTo(done)) throw IOException("cannot move the download into place")
                     return done
@@ -216,10 +232,10 @@ class ApkDownloader(
         throw AllSourcesFailed(failures)
     }
 
-    private suspend fun fetchInto(url: String, apk: UpdateManifest.Apk, part: File, onProgress: (Long, Long) -> Unit) {
-        if (part.length() > apk.size) part.delete()
+    private suspend fun fetchInto(url: String, asset: ReleaseAsset, part: File, onProgress: (Long, Long) -> Unit) {
+        if (part.length() > asset.size) part.delete()
         var have = part.length()
-        if (have == apk.size) return
+        if (have == asset.size) return
         val body = try { net.open(url, have) } catch (e: RangeNotSatisfiable) {
             // The part is stale or the server cannot resume it: start over once from zero.
             if (have == 0L) throw e
@@ -228,15 +244,15 @@ class ApkDownloader(
         // A cancel closes the stream, so a read stalled on a dead connection ends now, not at its timeout.
         coroutineScope {
             val closer = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { body.close() } }
-            try { copy(body, apk, part, have, onProgress).also { have = it } } finally { closer.cancel(); body.close() }
+            try { copy(body, asset, part, have, onProgress).also { have = it } } finally { closer.cancel(); body.close() }
         }
-        if (have != apk.size) throw IOException("connection closed at $have of ${apk.size} bytes")
+        if (have != asset.size) throw IOException("connection closed at $have of ${asset.size} bytes")
     }
 
     /** Writes [body] into [part]; returns the bytes on disk afterwards. */
-    private suspend fun copy(body: RangeBody, apk: UpdateManifest.Apk, part: File, had: Long, onProgress: (Long, Long) -> Unit): Long {
+    private suspend fun copy(body: RangeBody, asset: ReleaseAsset, part: File, had: Long, onProgress: (Long, Long) -> Unit): Long {
         var have = had
-        body.total?.let { t -> if (t != apk.size) throw IOException("server reports $t bytes, manifest says ${apk.size}") }
+        body.total?.let { t -> if (t != asset.size) throw IOException("server reports $t bytes, manifest says ${asset.size}") }
         val append = body.start > 0
         if (!append) have = 0
         FileOutputStream(part, append).use { out ->
@@ -245,9 +261,9 @@ class ApkDownloader(
             while (true) {
                 ctx.ensureActive()
                 val n = body.stream.read(buf); if (n < 0) break
-                if (have + n > apk.size) throw IOException("more data than the manifest's ${apk.size} bytes")
+                if (have + n > asset.size) throw IOException("more data than the manifest's ${asset.size} bytes")
                 out.write(buf, 0, n); have += n
-                onProgress(have, apk.size)
+                onProgress(have, asset.size)
             }
             out.fd.sync()
         }

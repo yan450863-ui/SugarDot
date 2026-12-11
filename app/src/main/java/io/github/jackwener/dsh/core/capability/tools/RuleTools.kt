@@ -26,11 +26,14 @@ class RuleTools @Inject constructor(
 ) : ToolSet {
     private fun parse(el: kotlinx.serialization.json.JsonElement?): RuleSpec {
         el ?: throw InvalidArgsException("missing 'rule' (a RuleSpec object)")
-        val spec = runCatching { RpcJson.decodeFromJsonElement(RuleSpec.serializer(), el) }
+        return runCatching { RpcJson.decodeFromJsonElement(RuleSpec.serializer(), el) }
             .getOrElse { throw InvalidArgsException("Invalid rule JSON: ${it.message?.lineSequence()?.firstOrNull()}. Expected the RuleSpec format from rule_create.") }
-        return try { hub.get().validate(spec) } catch (e: RuleSpecException) {
-            throw InvalidArgsException("Invalid rule (nothing was saved): " + e.problems.joinToString("; "))
-        }
+    }
+
+    private suspend fun <T> validateWrite(block: suspend () -> T): T = try {
+        block()
+    } catch (e: RuleSpecException) {
+        throw InvalidArgsException("Invalid rule (nothing was saved): " + e.problems.joinToString("; "))
     }
 
     private fun notes(spec: RuleSpec): String {
@@ -50,7 +53,7 @@ class RuleTools @Inject constructor(
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 if (call.unattended) throw InvalidArgsException("Automations cannot create automations")
                 val spec = parse(args["rule"])
-                val id = hub.get().create(spec)
+                val id = validateWrite { hub.get().create(spec) }
                 return ToolResult.text("Automation #$id \"${spec.name}\" created and enabled. Allowed tools: ${spec.allowedTools}" + notes(spec))
             }
         },
@@ -66,7 +69,7 @@ class RuleTools @Inject constructor(
                 if (call.unattended) throw InvalidArgsException("Automations cannot change automations")
                 val id = args.long("id") ?: throw InvalidArgsException("missing 'id'")
                 val spec = args["rule"]?.let(::parse)
-                val saved = hub.get().update(id, spec, args.bool("enabled")) ?: throw InvalidArgsException("No automation #$id")
+                val saved = validateWrite { hub.get().update(id, spec, args.bool("enabled")) } ?: throw InvalidArgsException("No automation #$id")
                 return ToolResult.text("Updated #$id" + (if (spec != null) ". Allowed tools: ${saved.allowedTools}" + notes(saved) else ""))
             }
         },
@@ -74,6 +77,7 @@ class RuleTools @Inject constructor(
             int("id", "Automation id", required = true)
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
+                if (call.unattended) throw InvalidArgsException("Automations cannot delete automations")
                 hub.get().delete(args.long("id") ?: throw InvalidArgsException("id")); return ToolResult.text("Deleted")
             }
         },

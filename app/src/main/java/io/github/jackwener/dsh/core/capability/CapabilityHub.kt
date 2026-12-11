@@ -218,6 +218,8 @@ class CapabilityHub @Inject constructor(
                 "tool_not_authorized: '$name' is not in this automation's approved tool list.")
         }
         val unattended = ruleId != null
+        if (unattended && args.str("screen") == "main") return ToolResult.error("not_authorized",
+            "This automation cannot access the user's screen. Use screen: agent or skip this step.")
         val requested = params["timeoutMs"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }
         // Bridge calls carry the engine's timeout; rule steps (no engine) may wait longer for an unlock.
         val budget = requested ?: if (sessionId.isEmpty() || unattended && tool.needsUnlock) UNATTENDED_UNLOCK_WAIT_MS else tool.descriptor.timeoutMs
@@ -225,8 +227,8 @@ class CapabilityHub @Inject constructor(
         val budgetMs = (budget - ANSWER_MARGIN_MS).coerceAtLeast(budget / 2)
         val call = CallContext(sessionId, callId, unattended, SystemClock.elapsedRealtime() + budgetMs, viaEngine)
         val liveKey = liveSeq.incrementAndGet()
-        // A screen call without an agent screen to act on works on the user's own screen (AgentScreen.target).
-        val mainScreen = name.startsWith("screen_") && (args.str("screen") == "main" || agentScreen.current(sessionId) == null)
+        // Foreground access is explicit; a missing background display is not a fallback.
+        val mainScreen = args.str("screen") == "main"
         _live.update { it + (liveKey to LiveCall(sessionId, name, mainScreen, acts = tool.descriptor.risk != Risk.read,
             engineManaged = viaEngine && !unattended, dangerous = tool.descriptor.risk == Risk.dangerous)) }
         val result = try {
@@ -252,6 +254,9 @@ class CapabilityHub @Inject constructor(
         // The device bridge joins error.message and content in the model-facing error.
         return completed.appendText(guidance, includeInError = false)
     }
+
+    internal fun releaseScreenAfterTurn(sessionId: String, stillIdle: () -> Boolean) =
+        agentScreen.releaseAfterTurn(sessionId, stillIdle)
 
     internal fun forgetSoftwareSkills(sessionId: String) = softwareSkills.forget(sessionId)
 

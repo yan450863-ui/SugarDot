@@ -475,8 +475,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             conv?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.sugar_new_conversation)
         }
-        ChatTopBar(title, onMenu, { if (view == SessionView.Trajectory) vm.closeDetails() else vm.openDetails() },
-            plainTitle = empty && view == SessionView.Chat) {
+        ChatTopBar(title, onMenu, { if (view == SessionView.Trajectory) vm.closeDetails() else vm.openDetails() }) {
             // Remote mode (#51): which computer this conversation runs on, and its link.
             val remote by vm.remote.collectAsStateWithLifecycle()
             remote?.let { RemoteBadge(it, onDisconnect = { vm.disconnectRemote() }, onHostSettings = { onSettings("Remote") }) }

@@ -108,7 +108,13 @@ class AgentScreen @Inject constructor(
             while (true) {
                 delay(TICK_MS)
                 val now = SystemClock.elapsedRealtime()
-                slots.entries.filter { now - it.value.lastUsed > IDLE_MS && it.value.holds.get() == 0 }.forEach { release(it.key) }
+                slots.forEach { (id, slot) ->
+                    if (now - slot.lastUsed > IDLE_MS && slot.holds.get() == 0) {
+                        mutex.withLock {
+                            if (slots[id] === slot && now - slot.lastUsed > IDLE_MS && slot.holds.get() == 0) releaseLocked(id)
+                        }
+                    }
+                }
                 unmuteOnMain()
             }
         }
@@ -155,13 +161,15 @@ class AgentScreen @Inject constructor(
         // Turning the setting off also ends the agent screens that are open.
         if (current(sessionId) != null && !settings.current().agentScreen) release(sessionId)
         current(sessionId)?.let { touch(sessionId); return awake(sessionId, it) }
-        if (!create) return ScreenTarget(Display.DEFAULT_DISPLAY, false,
-            if (screen == "agent") "There is no agent screen in this conversation yet (app_launch / app_open_link open one); this is the user's screen." else null)
+        if (!create) return unavailableTarget(
+            "No background screen is open. Open an app with app_launch / app_open_link on screen: agent first.")
         val why = unavailableReason()
             ?: return ensure(sessionId)?.let { ScreenTarget(it, true) }
-                ?: ScreenTarget(Display.DEFAULT_DISPLAY, false, failureNote(lastCreateError))
-        return ScreenTarget(Display.DEFAULT_DISPLAY, false, "Working on the user's own screen ($why).")
+                ?: unavailableTarget(failureNote(lastCreateError))
+        return unavailableTarget("Background screen unavailable: $why. The user's screen was not accessed.")
     }
+
+    private fun unavailableTarget(reason: String) = ScreenTarget(Display.INVALID_DISPLAY, true, off = reason)
 
     private suspend fun ensure(sessionId: String): Int? = mutex.withLock {
         current(sessionId)?.let { return it }
@@ -263,7 +271,22 @@ class AgentScreen @Inject constructor(
     }
 
     suspend fun release(sessionId: String) {
-        val s = slots.remove(key(sessionId)) ?: return
+        mutex.withLock { releaseLocked(key(sessionId)) }
+    }
+
+    /** Detach when the turn finishes, but do not close a display used by a newly started turn. */
+    fun releaseAfterTurn(sessionId: String, stillIdle: () -> Boolean) {
+        val k = key(sessionId)
+        val expected = slots[k] ?: return
+        scope.launch {
+            mutex.withLock {
+                if (slots[k] === expected && stillIdle()) releaseLocked(k)
+            }
+        }
+    }
+
+    private suspend fun releaseLocked(key: String) {
+        val s = slots.remove(key) ?: return
         publish()
         s.muted.toList().forEach { unmute(s, it) }
         runCatching { withContext(Dispatchers.IO) { shizuku.service().releaseDisplay(s.displayId) } }.onFailure { Log.w(TAG, "release failed", it) }
@@ -469,10 +492,10 @@ class AgentScreen @Inject constructor(
             (if (mainOff) " because the phone's screen is off (on this device it follows the main screen)"
             else " (Android switched it off after a long idle period) and could not be recreated" + (reason?.let { ": $it" } ?: "")) +
             ". Nothing was done on it. Try the call again in a moment; if it keeps failing, tell the user (restarting SugarDot brings the agent screen back) " +
-            "or pass screen: \"main\" to work on the user's screen."
+            "or get the user's agreement before using screen: \"main\"."
 
-        /** Model-facing note when the call falls back to the user's screen. */
-        fun failureNote(reason: String?): String = "Working on the user's screen: the agent screen could not be created on this device" +
-            (reason?.let { " (后台屏创建失败：$it). Mention this reason to the user once if they wonder why their own screen is used" } ?: "") + "."
+        /** Model-facing error; no operation was made on the user's display. */
+        fun failureNote(reason: String?): String = "The background screen could not be created on this device" +
+            (reason?.let { " (后台屏创建失败：$it)" } ?: "") + ". The user's screen was not accessed."
     }
 }

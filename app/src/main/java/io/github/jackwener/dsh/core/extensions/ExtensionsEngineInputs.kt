@@ -45,18 +45,29 @@ object PluginRegistries {
     )
 }
 
-/**
- * What the extensions settings contribute to an engine start, for EngineManager: the MCP rows of the
- * app's settings layer, and environment (registry plan, MCP header secrets). Both feed the profile
- * fingerprint, so a change restarts the engine when it is idle, like a provider change.
- */
+/** The MCP rows and registry/credential environment included in the engine's restart fingerprint. */
 object ExtensionsEngineInputs {
-    /** [dshHome]: `files/dsh-home` (stdio servers live under its `mcp-servers/`). */
     fun patchRows(servers: List<McpServer>, dshHome: String): String = McpRows.render(servers, "$dshHome/mcp-servers")
 
-    fun env(mode: RegistryMode, custom: String, servers: List<McpServer>, readSecret: (String) -> String?,
-            locale: Locale = Locale.getDefault(), tz: String = java.util.TimeZone.getDefault().id): Map<String, String> =
+    fun env(
+        mode: RegistryMode,
+        custom: String,
+        servers: List<McpServer>,
+        readSecret: (String) -> String?,
+        locale: Locale = Locale.getDefault(),
+        tz: String = java.util.TimeZone.getDefault().id,
+    ): Map<String, String> =
         PluginRegistries.env(PluginRegistries.plan(mode, custom, locale, tz)) + McpRows.secretEnv(servers, readSecret)
+}
+
+/** Adds YAML list items to the profile patch, replacing a generated empty list if necessary. */
+fun appendPatchRows(base: String, rows: String): String {
+    if (rows.isBlank()) return base
+    val lines = base.trimEnd('\n').lines()
+    val body = lines.dropWhile { it.startsWith("#") }
+    val header = lines.takeWhile { it.startsWith("#") }
+    val keep = if (body.all { it.isBlank() || it.trim() == "[]" }) emptyList() else body
+    return (header + keep).joinToString("\n").let { if (it.isEmpty()) it else "$it\n" } + rows.trimEnd('\n') + "\n"
 }
 
 /**

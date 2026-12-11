@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -114,8 +115,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
-import io.github.jackwener.dsh.core.designsystem.SugarMainBrush
-import io.github.jackwener.dsh.core.designsystem.candyCapsule
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
@@ -128,6 +127,13 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class SugarOverlay { Attachments, Permission, Context, PermissionHelp, ConfirmFull }
+
+private data class SugarSlashGroup(
+    val id: String,
+    val title: String,
+    val icon: Int,
+    val commands: List<ComposerCommand>,
+)
 
 internal class ComposerOutsideTap {
     var host: LayoutCoordinates? = null
@@ -178,6 +184,7 @@ internal fun SugarComposer(
 ) {
     val colors = Dsh.colors
     var overlay by remember(state) { mutableStateOf<SugarOverlay?>(null) }
+    var openSlashGroup by remember(state) { mutableStateOf<String?>(null) }
     var fullFollowsDefault by remember(state) { mutableStateOf(false) }
     var focused by remember(state) { mutableStateOf(false) }
     var editing by remember(state) { mutableStateOf(false) }
@@ -283,6 +290,14 @@ internal fun SugarComposer(
         actions.onAutomation?.let { add(ComposerCommand("automation", stringResource(R.string.automation), R.drawable.dsw_clock_outline, run = it)) }
     }
     val slash = SlashCommands.query(state.text)?.let { q -> commands.filter { SlashCommands.matches(q, it.id, it.label) } }.orEmpty()
+    val slashGroups = if (SlashCommands.query(state.text) == null) emptyList() else listOf(
+        SugarSlashGroup("skills", stringResource(R.string.ext_skills), R.drawable.dsw_skill_outline,
+            slash.filter { it.id in setOf("plugins", "approval", "model") }),
+        SugarSlashGroup("workspace", stringResource(R.string.remote_workspace), R.drawable.dsw_workspace_tree_outline,
+            slash.filter { it.id in setOf("new", "trajectory", "cwd", "automation") }),
+        SugarSlashGroup("attachments", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline,
+            slash.filter { it.id in setOf("camera", "image", "file") }),
+    ).filter { it.commands.isNotEmpty() }
     LaunchedEffect(state.focusRequest) {
         if (state.focusRequest != handledFocusRequest) {
             handledFocusRequest = state.focusRequest
@@ -324,8 +339,15 @@ internal fun SugarComposer(
         Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
                 Column {
-                    if (slash.isNotEmpty()) Column(Modifier.fillMaxWidth().heightIn(max = 112.dp).verticalScroll(rememberScrollState())) {
-                        slash.forEach { command -> SugarMenuLine(command.icon, command.label) { state.text = ""; command.run() } }
+                    if (slashGroups.isNotEmpty()) Column(Modifier.fillMaxWidth().heightIn(max = 300.dp)
+                        .verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                        slashGroups.forEach { group ->
+                            SugarSlashGroupRow(group.title, group.icon, group.commands.size, openSlashGroup == group.id,
+                                onClick = { openSlashGroup = if (openSlashGroup == group.id) null else group.id })
+                            if (openSlashGroup == group.id) group.commands.forEach { command ->
+                                SugarMenuLine(command.icon, command.label) { state.text = ""; openSlashGroup = null; command.run() }
+                            }
+                        }
                     }
                     state.editing?.let { target ->
                         EditStrip(target, onCancel = { state.editing = null; state.text = "" },
@@ -346,7 +368,7 @@ internal fun SugarComposer(
                             }
                         }
                         state.files.forEach { attachment ->
-                            SugarAttachment(attachment.name, R.drawable.dsw_paperclip_outline) { state.files.remove(attachment) }
+                            SugarAttachment(attachment.name, R.drawable.sugar_doc_outline) { state.files.remove(attachment) }
                         }
                     }
                     if ((state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
@@ -389,9 +411,8 @@ internal fun SugarComposer(
                 ) {
                     Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button) { overlay = SugarOverlay.Attachments },
                         contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(34.dp).candyCapsule(SugarCandy.File, CircleShape), contentAlignment = Alignment.Center) {
-                            DIcon(R.drawable.dsw_plus_outline, size = 20.dp, tint = SugarCandy.File.ink, contentDescription = stringResource(R.string.plus_hint))
-                        }
+                        DIcon(R.drawable.dsw_plus_outline, size = 24.dp, tint = colors.labelPrimary,
+                            contentDescription = stringResource(R.string.plus_hint))
                     }
                     if (!showCompactPreview) IconButton({ overlay = SugarOverlay.Permission }, Modifier.size(44.dp)) {
                         SugarShield(preset, description = permissionDescription, iconSize = 26.dp)
@@ -418,14 +439,9 @@ internal fun SugarComposer(
                                 Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
                                     .clickable(role = Role.Button, onClickLabel = modelPickerLabel, onClick = openModelPicker)
                                     .padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    if (!modelUnavailable) {
-                                        Text(providerName, Modifier.weight(.4f, fill = false), style = DshType.xs13m,
-                                            color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        Text(" / ", style = DshType.xs13, color = colors.labelSecondary)
-                                    }
-                                    Text(compactModelName, Modifier.weight(.6f, fill = false), style = DshType.xs13m,
+                                    Text(compactModelName, Modifier.weight(1f), style = DshType.s14m,
                                         color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 16.dp, tint = colors.labelSecondary)
+                                    DIcon(R.drawable.dsw_chevron_down_outline, size = 18.dp, tint = colors.labelSecondary)
                                 }
                             }
                         }
@@ -442,7 +458,7 @@ internal fun SugarComposer(
                     val sendIcon = when {
                         stop -> R.drawable.dsw_stop_fill
                         editingMessage -> R.drawable.sugar_resend
-                        else -> R.drawable.sugar_send
+                        else -> R.drawable.sugar_send_arrow
                     }
                     val sendLabel = when {
                         stop -> R.string.stop_generating
@@ -450,8 +466,7 @@ internal fun SugarComposer(
                         else -> R.string.send_message
                     }
                     val sendFill = when {
-                        stop -> Modifier.background(Color(0xFF14161C))
-                        sendEnabled -> Modifier.background(SugarMainBrush)
+                        stop || sendEnabled -> Modifier.background(Color(0xFF14161C))
                         else -> Modifier.background(colors.buttonPrimaryDimmed)
                     }
                     IconButton(onClick = { if (stop) onStop() else { closeEditor(); onSend() } }, enabled = sendEnabled, modifier = Modifier.size(44.dp)) {
@@ -652,6 +667,22 @@ private fun SugarAttachment(label: String, icon: Int, onRemove: () -> Unit) {
         IconButton(onRemove, Modifier.size(44.dp)) {
             DIcon(R.drawable.dsw_close_outline, size = 14.dp, contentDescription = stringResource(R.string.remove_attachment))
         }
+    }
+}
+
+@Composable
+private fun SugarSlashGroupRow(title: String, icon: Int, count: Int, expanded: Boolean, onClick: () -> Unit) {
+    val colors = Dsh.colors
+    Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp))
+        .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        DIcon(icon, size = 24.dp, tint = colors.labelSecondary)
+        Text(title, style = DshType.s14m, color = colors.labelPrimary)
+        Text(count.toString(), style = DshType.xxs12, color = colors.labelSecondary)
+        Spacer(Modifier.weight(1f))
+        Text(stringResource(R.string.inspect), style = DshType.xxs12m, color = colors.link)
+        DIcon(if (expanded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline,
+            size = 16.dp, tint = colors.labelTertiary)
     }
 }
 

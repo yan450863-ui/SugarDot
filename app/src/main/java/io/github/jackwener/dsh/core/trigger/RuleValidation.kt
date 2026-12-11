@@ -27,7 +27,12 @@ class RuleSpecException(val problems: List<String>) : Exception(problems.joinToS
  * Checks a RuleSpec before it is stored, and returns it normalized (times as HH:mm, step tools added
  * to allowedTools). Throws [RuleSpecException] listing every problem in model-readable form.
  */
-fun validateRule(spec: RuleSpec, knownTools: Set<String>, now: Long = System.currentTimeMillis()): RuleSpec {
+fun validateRule(
+    spec: RuleSpec,
+    knownTools: Set<String>,
+    now: Long = System.currentTimeMillis(),
+    existingOnceAt: Long? = null,
+): RuleSpec {
     val p = mutableListOf<String>()
     if (spec.name.isBlank()) p += "name must not be empty"
     fun time(field: String, v: String?): String? {
@@ -44,7 +49,7 @@ fun validateRule(spec: RuleSpec, knownTools: Set<String>, now: Long = System.cur
             if (set != 1) p += "time trigger needs exactly one of \"at\" (HH:mm), \"everyMinutes\" (>=15) or \"onceAtEpochMs\""
             days("trigger.days", t.days)
             if (t.everyMinutes != null && t.everyMinutes < 15) p += "everyMinutes must be at least 15 (Android limits background alarms), got ${t.everyMinutes}"
-            if (t.onceAtEpochMs != null && t.onceAtEpochMs <= now) p += "onceAtEpochMs is in the past"
+            if (t.onceAtEpochMs != null && t.onceAtEpochMs <= now && t.onceAtEpochMs != existingOnceAt) p += "onceAtEpochMs is in the past"
             if (t.days.isNotEmpty() && t.at == null) p += "\"days\" only applies together with \"at\""
             t.copy(at = time("trigger.at", t.at))
         }

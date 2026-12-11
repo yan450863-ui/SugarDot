@@ -1,6 +1,6 @@
 // Unit tests of @dsh-android/plugin-extensions' pure parts: the pnpmfile gate, boot bookkeeping
 // (crash attribution, safe mode, overlay migration, pnpm settings), install-source normalization
-// against a fake GitHub/jsDelivr/registry, archives, MCP classification, error mapping, mirror fetch
+// against a fake GitHub/jsDelivr/registry, archives, error mapping, mirror fetch
 // (fetch-sources: a source that never answers, then one that does) and the index URL migration.
 //   node --test js/test/extensions-unit.test.mjs        (no engine build needed, except where noted)
 import { test } from 'node:test'
@@ -94,7 +94,9 @@ test('boot: safe mode after two unready boots; crash suspension; journal; overla
   assert.match(readFileSync(join(p.profile, 'cordis.patch.yml'), 'utf8'), /^# User layer[\s\S]*\[\]\n$/)
   assert.ok(readdirSync(p.profile).some(f => f.startsWith('cordis.patch.yml.bak-')))
   assert.match(readFileSync(join(p.profile, 'pnpm-workspace.yaml'), 'utf8'), /nodeLinker: hoisted[\s\S]*packageImportMethod: copy[\s\S]*storeDir: /)
-  assert.match(readFileSync(join(p.profile, '.pnpmfile.cjs'), 'utf8'), /require\(".*plugin-extensions\/pnpmfile\.cjs"\)/)
+  assert.ok(readFileSync(join(p.profile, '.pnpmfile.cjs'), 'utf8').includes(
+    `require(${JSON.stringify(require.resolve('../packages/plugin-extensions/pnpmfile.cjs'))})`,
+  ))
   prepareBoot(env)
   assert.equal(readState(p).safeMode.active, false)
   // boot 3: two in a row never became ready → safe mode
@@ -295,13 +297,15 @@ test('sources: resolution against fake GitHub / jsDelivr / registry endpoints', 
     assert.equal((await resolveSource('https://npmmirror.com/package/ds-bot', opts)).spec, 'ds-bot')
     assert.equal((await resolveSource('ds-bot@0.2.4', opts)).kind, 'npm')
     assert.equal((await resolveSource('https://example.com/a/x-1.0.0.tgz', opts)).kind, 'tarball')
-    // local .zip → repacked; a zip without package.json → bad-archive
+    // The Android and Linux runtime only passes POSIX paths for staged files.
     const zipDir = tmp()
-    const tgz = tarballOf({ name: 'local-plugin', version: '3.0.0' }, { 'index.js': '' })
-    writeFileSync(join(zipDir, 'p.tgz'), tgz)
-    assert.equal((await resolveSource(join(zipDir, 'p.tgz'), opts)).spec, `file:${join(zipDir, 'p.tgz')}`)
-    writeFileSync(join(zipDir, 'bad.zip'), Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1'))
-    await assert.rejects(resolveSource(join(zipDir, 'bad.zip'), opts), e => e.code === 'bad-archive')
+    if (zipDir.startsWith('/')) {
+      const tgz = tarballOf({ name: 'local-plugin', version: '3.0.0' }, { 'index.js': '' })
+      writeFileSync(join(zipDir, 'p.tgz'), tgz)
+      assert.equal((await resolveSource(join(zipDir, 'p.tgz'), opts)).spec, `file:${join(zipDir, 'p.tgz')}`)
+      writeFileSync(join(zipDir, 'bad.zip'), Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1'))
+      await assert.rejects(resolveSource(join(zipDir, 'bad.zip'), opts), e => e.code === 'bad-archive')
+    }
     await assert.rejects(resolveSource('not a thing!', opts), e => e.code === 'bad-input')
   } finally {
     for (const k of Object.keys(env)) delete process.env[k]

@@ -19,8 +19,6 @@
     <string name="settings_headers_invalid">请求头需为 JSON 对象，值为文字</string>
     <string name="settings_plugin_market">Magpie 市场</string>
     <string name="settings_unverified">待适配</string>
-    <string name="settings_capability_summary">对话 · 生图 · 搜索</string>
-    <string name="settings_extension_summary">技能 · 插件 · MCP</string>
     <string name="settings_icon_failed">获取失败，请选择图片或内置图标</string>
     <string name="settings_icon_invalid">请选择 1 MB 内的图片</string>
 </resources>

@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -270,8 +271,14 @@ class SessionStore @Inject constructor(
 
     private suspend fun mutate(sessionId: String, f: (SessionLive) -> SessionLive) {
         val flow = flowOf(sessionId)
-        flow.update(f)
+        val previous = flow.getAndUpdate(f)
         val s = flow.value
+        if (previous.running && !s.running && s.hostId == null) {
+            val displayOwner = sessionId.substringBefore('/')
+            capabilities.releaseScreenAfterTurn(displayOwner) {
+                states.none { (id, state) -> id.substringBefore('/') == displayOwner && state.value.running && id !in deletedIds }
+            }
+        }
         checkpoints.capture(s)
         taskStates.update { it + (sessionId to taskPhase(s)) }
         val st = when {
@@ -1047,6 +1054,8 @@ class SessionStore @Inject constructor(
         if (MainConversation.isMain(sessionId)) return
         // Ignore late engine events while removing the app's records.
         deletedIds += sessionId
+        capabilities.cancelSession(sessionId, "session deleted")
+        if ('/' !in sessionId) capabilities.releaseScreenAfterTurn(sessionId) { true }
         dao.children(sessionId).forEach {
             dao.delete(it.id); dao.deleteEvents(it.id); capabilities.forgetSoftwareSkills(it.id)
             checkpoints.remove(it.id)

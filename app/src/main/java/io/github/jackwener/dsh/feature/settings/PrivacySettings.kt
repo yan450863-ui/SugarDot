@@ -28,6 +28,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SettingsRepository
+import io.github.jackwener.dsh.core.browser.BrowserController
+import io.github.jackwener.dsh.feature.browser.BrowserSiteDataDialog
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -36,7 +38,6 @@ import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
@@ -73,6 +74,7 @@ class PrivacySettingsViewModel @Inject constructor(
     private val repository: PrivacyRepository,
     private val statistics: PrivacyStatistics,
     settingsRepository: SettingsRepository,
+    internal val browserController: BrowserController,
 ) : ViewModel() {
     val state = repository.state
 
@@ -122,8 +124,9 @@ class PrivacySettingsViewModel @Inject constructor(
 }
 
 @Composable
-fun PrivacySettings(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
+fun PrivacySettings(settingsViewModel: SettingsViewModel = hiltViewModel(), viewModel: PrivacySettingsViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
     val config = state.config
     val colors = Dsh.colors
     val stats by viewModel.stats.collectAsStateWithLifecycle()
@@ -158,8 +161,7 @@ fun PrivacySettings(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
         }
     }
 
-    SettingsGroupTitle(stringResource(R.string.privacy_rules_title))
-    SettingsCard {
+    SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.privacy_credentials), stringResource(R.string.privacy_credentials_desc), divider = false,
             titleColor = if (enabled) colors.labelPrimary else colors.labelSecondary)
         SettingsRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
@@ -182,8 +184,22 @@ fun PrivacySettings(viewModel: PrivacySettingsViewModel = hiltViewModel()) {
                 style = DshType.xs13, color = colors.labelSecondary)
         }
     }
-    SettingsGroupTitle(stringResource(R.string.privacy_stats_title))
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        DefaultApprovalRow(settings.defaultPreset, settingsViewModel::setDefaultPreset)
+    }
+    Spacer(Modifier.height(8.dp))
     PrivacyStatisticsSection(viewModel, stats)
+    var browserDataOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        SettingsRow(stringResource(R.string.browser_site_data), stringResource(R.string.browser_site_scope_shared), divider = false,
+            leading = { SettingsRowIcon(R.drawable.dsw_globe_outline) },
+            trailing = { DButton(stringResource(R.string.browser_site_data_manage), { browserDataOpen = true },
+                variant = BtnVariant.Outline, size = BtnSize.Sm) })
+    }
+    if (browserDataOpen) {
+        val browser = viewModel.browserController
+        BrowserSiteDataDialog(browser, browser.siteDataScope(null)) { browserDataOpen = false }
+    }
 }
 
 @Composable
@@ -196,6 +212,8 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel, stats:
         viewModel.refreshStats()
     }
     SettingsCard {
+        SettingsRow(stringResource(R.string.privacy_stats_title), divider = false,
+            leading = { SettingsRowIcon(R.drawable.dsw_inspect_outline) })
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (stats.loaded && stats.rows.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PrivacyStatMetric(R.string.privacy_stats_masked_requests, stats.rows.sumOf { it.maskedRequests }, Modifier.weight(1f))

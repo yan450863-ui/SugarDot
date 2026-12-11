@@ -104,7 +104,6 @@ class ExtModelsTest {
         assertEquals(ShareTarget.Plugin, ShareTarget.of("https://github.com/o/r"))
         assertEquals(ShareTarget.Skill, ShareTarget.of("/cache/ext-staging/SKILL.md"))
         assertEquals(ShareTarget.Skill, ShareTarget.of("/cache/ext-staging/pdf.skill"))
-        assertEquals(ShareTarget.Mcp, ShareTarget.of(" {\"mcpServers\":{}}"))
         assertEquals("a_b.tgz", ExtensionsRepository.safeFileName("../x/a:b.tgz").substringAfterLast('/'))
         assertEquals("upload", ExtensionsRepository.safeFileName("  "))
     }

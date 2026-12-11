@@ -275,14 +275,14 @@ internal fun FilePreviewWindow(
 ) {
     var menu by remember(name) { mutableStateOf(false) }
     var expandedReading by rememberSaveable(name) { mutableStateOf(false) }
-    CapsulePreview(name, onClose, icon = R.drawable.dsw_deliver_doc, onTitle = { menu = true },
+    CapsulePreview(name, onClose, onTitle = { menu = true },
         dismissEnabled = enabled, expandedReading = expandedReading,
         actions = {
             if (hasRender) IconBtn(if (render) R.drawable.dsw_code_outline else R.drawable.dsw_browse_outline,
                 { onRender(!render) }, size = 48.dp, iconSize = 21.dp, enabled = enabled,
                 contentDescription = stringResource(if (render) R.string.file_preview_source else R.string.file_preview_render))
             Box {
-                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 21.dp,
+                IconBtn(R.drawable.dsw_ellipsis_vertical_outline, { menu = true }, size = 48.dp, iconSize = 21.dp,
                     contentDescription = stringResource(R.string.more_actions), enabled = enabled)
                 DMenu(menu, { menu = false }) {
                     Text(name, Modifier.widthIn(max = 280.dp).padding(horizontal = 12.dp, vertical = 8.dp),

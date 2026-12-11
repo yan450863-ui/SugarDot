@@ -61,7 +61,7 @@ import kotlin.math.hypot
 
 /**
  * Reading and operating a screen through the accessibility service (Shizuku `input` as fallback):
- * the conversation's agent screen when it has one (AgentScreen), else the user's screen. Element ids
+ * the conversation's agent screen by default (AgentScreen), or the user's screen when explicitly requested. Element ids
  * are stable across reads, reads after an action only send what changed, and every action reports
  * its measured effect (docs/AGENT-SCREEN-V2.md §3).
  */
@@ -257,6 +257,7 @@ class ScreenTools @Inject constructor(
      * a card that times out leaves the app with the user.
      */
     private suspend fun takeover(call: CallContext, t: ScreenTarget, toolName: String, reason: String, kind: String, why: String = "This step needs the user"): ToolResult {
+        t.off?.let { return ToolResult.error("agent_display_off", it) }
         val sid = call.sessionId
         if (call.unattended || sid.isEmpty()) return ToolResult.error("needs_user",
             "$why ($reason). Automations cannot hand steps to the user; stop and report this.")
@@ -279,7 +280,7 @@ class ScreenTools @Inject constructor(
                 val back = agent.takeBack(sid)
                 val now = agent.target(sid, if (t.agent) null else "main")
                 settle()
-                val screen = DshAccessibilityService.instance?.let { "\nScreen now — ${full(call, now, read(call, now.displayId), 6000, forceOcr = false)}" } ?: ""
+                val screen = DshAccessibilityService.instance?.takeIf { now.off == null }?.let { "\nScreen now — ${full(call, now, read(call, now.displayId), 6000, forceOcr = false)}" } ?: ""
                 ToolResult.text("$why; the user handled it and tapped 处理好了." + (if (back) " The app is back on the agent screen." else "") +
                     " Continue from the screen below; do not ask them to repeat it.$screen")
             }

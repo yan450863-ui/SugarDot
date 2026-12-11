@@ -189,7 +189,7 @@ internal object LinuxRuntimeInstaller {
     private fun hasRuntime(rootfs: File): Boolean =
         File(rootfs, "opt/node/bin/node").isFile && File(rootfs, "usr/bin/python3.13").isFile
 
-    private fun runtimeAbi(context: Context): String {
+    fun runtimeAbi(context: Context): String {
         val nativeArch = File(context.applicationInfo.nativeLibraryDir).name
         return when (nativeArch) {
             "arm64" -> "arm64-v8a"

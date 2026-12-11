@@ -87,8 +87,8 @@ class InstallSourceTest {
         assertEquals("ds-bot", c("`ds-bot`").spec)
     }
 
-    @Test fun `mcp json goes to the MCP tab`() {
-        assertEquals(SourceKind.McpJson, c("{\"mcpServers\":{}}").kind)
+    @Test fun `server JSON is not an extension source`() {
+        assertEquals(SourceKind.Unknown, c("{\"mcpServers\":{}}").kind)
         assertFalse(c("{}").installable)
     }
 

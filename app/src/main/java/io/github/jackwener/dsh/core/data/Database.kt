@@ -167,7 +167,21 @@ interface RuleDao {
     @Query("SELECT * FROM rules WHERE id = :id")
     fun observeOne(id: Long): Flow<RuleEntity?>
     @Insert suspend fun insert(r: RuleEntity): Long
-    @Upsert suspend fun upsert(r: RuleEntity)
+    @Query("""
+        UPDATE rules SET specJson = :spec, enabled = COALESCE(:enabled, enabled),
+            lastFiredAt = CASE WHEN :resetFired = 1 THEN NULL ELSE lastFiredAt END
+        WHERE id = :id AND specJson = :expectedSpec
+    """)
+    suspend fun updateRuleSettings(id: Long, expectedSpec: String, spec: String, enabled: Boolean?, resetFired: Boolean): Int
+    @Query("UPDATE rules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean): Int
+    /** Atomic admission, including across Android process restarts and simultaneous callbacks. */
+    @Query("""
+        UPDATE rules SET lastFiredAt = :now
+        WHERE id = :id AND enabled = 1 AND specJson = :expectedSpec
+            AND (lastFiredAt IS NULL OR (:once = 0 AND lastFiredAt <= :notAfter))
+    """)
+    suspend fun claimRun(id: Long, expectedSpec: String, now: Long, notAfter: Long, once: Boolean): Int
     @Query("DELETE FROM rules WHERE id = :id")
     suspend fun delete(id: Long)
     @Insert suspend fun insertRun(r: RuleRunEntity)

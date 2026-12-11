@@ -1,3 +1,4 @@
+import { activeTaskMode, selectedTaskMode } from './task-mode.js'
 import { nudgeText, CONTINUE_LIMIT } from '../prompts/tasks.js'
 export { nudgeText, CONTINUE_LIMIT } from '../prompts/tasks.js'
 
@@ -53,7 +54,7 @@ const APP_PROMPT_PREFIX = '[DSH] '
  * resumed (an app prompt), so 继续 keeps the progress even before the model rewrites the list.
  * @returns `{ continue: true, todos, open, nudges, claims }` or `{ continue: false, reason, todos, nudges }`.
  */
-export function assessStop(events, { limit = CONTINUE_LIMIT, earlier = null } = {}) {
+export function assessStop(events, { limit = CONTINUE_LIMIT, earlier = null, mode = selectedTaskMode(events) } = {}) {
   const resumed = events.some(e => e?.type === 'user/message' && e.data?.source?.kind === 'user' && textOf(e.data?.content).startsWith(APP_PROMPT_PREFIX.trim()))
   let todos = resumed ? earlier : null
   let lastAssistant
@@ -84,8 +85,13 @@ export function assessStop(events, { limit = CONTINUE_LIMIT, earlier = null } = 
   const text = textOf(content)
   const claims = CLAIMS_CONTINUATION.test(text)
   const stop = reason => ({ continue: false, reason, todos: counts, nudges })
+  // A plan ends with a proposal and never nudges the model into execution.
+  if (mode === 'plan') return stop(open || ASKS_USER.test(text) ? 'needs_user' : 'done')
   // A tool concluded the turn (or no answer at all): nothing to judge.
-  if (lastAssistant === undefined || endedByTool) return stop('done')
+  if (lastAssistant === undefined || endedByTool) return stop(mode === 'goal' && (!counts || open) ? 'pending_work' : 'done')
+  if (mode === 'goal' && ASKS_USER.test(text)) return stop('needs_user')
+  // A goal is only tracked to completion when it has an actual checklist.
+  if (mode === 'goal' && (!counts || counts.completed + open === 0)) return stop('pending_work')
   if (open === 0 && !claims) return stop('done')
   if (ASKS_USER.test(text)) return stop('needs_user')
   // The assistant already stopped again after a nudge. Repeating that nudge cannot fix a failed path.
@@ -137,7 +143,7 @@ export function setupContinuation(ctx, { limit = CONTINUE_LIMIT, log = () => {},
     let verdict
     try {
       const { events, earlier } = openTurnEvents(session, turn)
-      verdict = assessStop(events, { limit, earlier })
+      verdict = assessStop(events, { limit, earlier, mode: activeTaskMode(session) })
     } catch (error) {
       log(ctx, 'warn', `continuation check failed: ${error?.message ?? error}`)
       return

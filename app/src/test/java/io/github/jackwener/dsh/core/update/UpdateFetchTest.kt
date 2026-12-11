@@ -139,6 +139,33 @@ class UpdateFetchTest {
         assertEquals(listOf("https://a/x" to 0L, "https://a/x" to 100_000L, "https://a/x" to 170_000L), net.requests)
     }
 
+    @Test fun dependencyZipResumesAndKeepsItsExtension() = runBlocking {
+        val url = "https://a/runtime.zip"
+        val net = FakeNet(mapOf(url to data), cutAfter = mutableListOf(70_000))
+        val downloader = ReleaseDownloader(net, retries = 1, backoffMs = { 1 })
+        val asset = ReleaseAsset(data.size.toLong(), dataSha, listOf(url), "zip")
+        val file = downloader.download(asset, tmp.root) { _, _ -> }
+        assertEquals("$dataSha.zip", file.name)
+        assertArrayEquals(data, file.readBytes())
+        assertEquals(listOf(url to 0L, url to 70_000L), net.requests)
+        assertFalse(downloader.partFile(tmp.root, asset).exists())
+    }
+
+    @Test fun dependencyZipRejectsTamperingBeforeImport() = runBlocking {
+        val url = "https://a/runtime.zip"
+        val tampered = data.copyOf().also { it[0] = 1 }
+        val downloader = ReleaseDownloader(FakeNet(mapOf(url to tampered)), retries = 0)
+        val asset = ReleaseAsset(data.size.toLong(), dataSha, listOf(url), "zip")
+        try {
+            downloader.download(asset, tmp.root) { _, _ -> }
+            fail("tampered ZIP was accepted")
+        } catch (e: AllSourcesFailed) {
+            assertTrue(e.failures.single().second is DigestMismatch)
+        }
+        assertFalse(downloader.finalFile(tmp.root, asset).exists())
+        assertFalse(downloader.partFile(tmp.root, asset).exists())
+    }
+
     @Test fun aServerIgnoringRangeRestartsTheFile() = runBlocking {
         val net = FakeNet(mapOf("https://a/x" to data), cutAfter = mutableListOf(120_000), ignoresRange = setOf("https://a/x"))
         val f = downloader(net).download(apk("https://a/x"), tmp.root) { _, _ -> }

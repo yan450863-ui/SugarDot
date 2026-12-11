@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.browser.BrowserController
+import io.github.jackwener.dsh.core.browser.bookmarkAddress
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.CapsulePreview
@@ -120,6 +121,8 @@ internal fun BrowserScreen(
     var options by rememberSaveable(sessionId) { mutableStateOf(false) }
     var titleOptions by remember(sessionId) { mutableStateOf(false) }
     var expandedReading by rememberSaveable(ownerId) { mutableStateOf(false) }
+    var bookmarksOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
+    var siteDataOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
     var confirmClear by rememberSaveable(sessionId) { mutableStateOf(false) }
     var busy by remember(sessionId) { mutableStateOf(false) }
     var actionError by remember(sessionId) { mutableStateOf<String?>(null) }
@@ -435,7 +438,7 @@ internal fun BrowserScreen(
             android.net.Uri.parse(page.url.ifBlank { request?.url.orEmpty() }).host.orEmpty()
                 .ifBlank { stringResource(R.string.browser_title) }
         }
-        CapsulePreview(title, onClose ?: {}, icon = R.drawable.dsw_globe_outline,
+        CapsulePreview(title, onClose ?: {},
             onTitle = { titleOptions = true }, expandedReading = expandedReading,
             progress = if (page.loading) page.progress / 100f else null,
             titleMenu = {
@@ -529,10 +532,48 @@ internal fun BrowserScreen(
             Text(stringResource(if (shared) R.string.browser_shared_on else R.string.browser_shared_off), style = DshType.xs13)
             Text(stringResource(R.string.browser_switch_data_body), style = DshType.xxs12, color = colors.labelTertiary)
         }
+        DButton(stringResource(R.string.browser_bookmarks), { options = false; bookmarksOpen = true }, variant = BtnVariant.Outline)
+        DButton(stringResource(R.string.browser_site_data), { options = false; siteDataOpen = true },
+            variant = BtnVariant.Outline, enabled = !busy)
         DButton(stringResource(R.string.browser_clear_data), { options = false; confirmClear = true }, variant = BtnVariant.Danger,
             enabled = page.supported && !busy)
         if (busy) Text(stringResource(R.string.browser_working), style = DshType.xs13)
         actionError?.let { Text(it, style = DshType.xs13, color = colors.error) }
+    }
+    if (siteDataOpen && !linkViewer) {
+        BrowserSiteDataDialog(controller, controller.siteDataScope(sessionId)) { siteDataOpen = false }
+    }
+    if (bookmarksOpen && !linkViewer) {
+        val entries by controller.bookmarks.entries.collectAsStateWithLifecycle()
+        val url = remember(page.url) { bookmarkAddress(page.url) }
+        val saved = entries.any { it.url == url }
+        DDialog({ if (!busy) bookmarksOpen = false }, stringResource(R.string.browser_bookmarks), buttons = {
+            DButton(stringResource(R.string.browser_done), { bookmarksOpen = false }, enabled = !busy)
+        }) {
+            Text(stringResource(R.string.browser_bookmarks_scope), style = DshType.xs13)
+            DButton(stringResource(if (saved) R.string.browser_bookmark_saved else R.string.browser_bookmark_add), {
+                val currentUrl = url
+                if (currentUrl != null) runAction { controller.bookmarks.add(currentUrl, page.title) }
+            }, enabled = url != null && !page.loading && !saved && !busy, variant = BtnVariant.Outline)
+            if (!page.manualControl) Text(stringResource(R.string.browser_bookmark_take_over), style = DshType.xs13)
+            if (entries.isEmpty()) Text(stringResource(R.string.browser_bookmarks_empty), style = DshType.s14)
+            for (entry in entries) key(entry.url) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DButton(entry.title, {
+                        runAction {
+                            controller.open(sessionId, entry.url)
+                            bookmarksOpen = false
+                        }
+                    }, modifier = Modifier.weight(1f), enabled = page.supported && page.manualControl && !busy,
+                        variant = BtnVariant.Outline)
+                    IconBtn(R.drawable.dsw_trash_outline, { runAction { controller.bookmarks.remove(entry.url) } },
+                        contentDescription = stringResource(R.string.browser_bookmark_remove, entry.title), enabled = !busy)
+                }
+                Text(entry.url, style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            actionError?.let { Text(it, style = DshType.xs13, color = colors.error) }
+        }
     }
     if (confirmClear) DDialog({ if (!busy) confirmClear = false }, stringResource(R.string.browser_clear_data_title), buttons = {
         DButton(stringResource(R.string.browser_cancel), { confirmClear = false }, variant = BtnVariant.Outline, enabled = !busy)

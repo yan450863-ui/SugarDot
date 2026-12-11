@@ -43,7 +43,7 @@ class BackNavigationTest {
 
     private val routeClasses = listOf(HomeRoute::class, OnboardingRoute::class, OnboardingKeyRoute::class, EnhanceRoute::class, PlatformWebRoute::class,
         AutomationRoute::class, RuleRoute::class, SettingsRoute::class, SectionRoute::class, ProviderRoute::class, MagpieRoute::class, PluginRoute::class,
-        MarketEntryRoute::class, IndexesRoute::class, McpRoute::class, AppNotesRoute::class, AppNotesGroupRoute::class, NotifAppsRoute::class)
+        MarketEntryRoute::class, IndexesRoute::class, AppNotesRoute::class, AppNotesGroupRoute::class, NotifAppsRoute::class)
 
     private fun routeOf(e: NavBackStackEntry): Any = e.toRoute(routeClasses.first { e.destination.hasRoute(it) })
     private fun pages(): List<Any> = nav.currentBackStack.value.filter { it.destination !is NavGraph }.map(::routeOf)
@@ -73,7 +73,6 @@ class BackNavigationTest {
         add(model + ProviderRoute() + ProviderRoute(preset = "openrouter"))
         val ext = settings + section(SettingsSection.Extensions)
         add(ext + PluginRoute("a")); add(ext + MarketEntryRoute("https://x/index.json", "b")); add(ext + IndexesRoute)
-        add(ext + McpRoute("s1")); add(ext + McpRoute()); add(ext + McpRoute(npm = true))
         val agent = settings + section(SettingsSection.Agent)
         add(agent + AppNotesRoute); add(agent + AppNotesRoute + AppNotesGroupRoute("com.example"))
         add(settings + section(SettingsSection.Phone) + NotifAppsRoute)
@@ -200,9 +199,10 @@ class BackNavigationTest {
     }
 
     @Test fun inPageReturns() {
-        // New provider: picker → editor; 完成 / 取消 return to 模型服务, not the picker.
-        nav.openSettings("Model"); nav.navigate(ProviderRoute()); nav.navigate(ProviderRoute(preset = "openrouter"))
-        nav.toSection()
+        // The add-provider dialog opens an editor directly over 模型服务.
+        nav.openSettings("Model")
+        nav.navigate(MagpieRoute("Provider", preset = "openrouter"))
+        nav.up(checkNotNull(nav.currentBackStackEntry))
         assertEquals(settings + section(SettingsSection.Model), pages())
         // A rule's session / 新建: back to the conversation.
         nav.toHome(); nav.navigate(AutomationRoute); nav.navigate(RuleRoute("1")); nav.toHome()

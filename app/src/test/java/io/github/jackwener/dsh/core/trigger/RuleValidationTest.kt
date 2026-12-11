@@ -41,6 +41,17 @@ class RuleValidationTest {
         ).forEach { s -> try { validateRule(s, tools); fail("accepted ${s.name}") } catch (_: RuleSpecException) {} }
     }
 
+    @Test fun existingExpiredOneShotCanBeEditedWithoutCreatingANewPastTrigger() {
+        val old = RuleSpec("rename", Trigger.Time(onceAtEpochMs = 100L), action = steps("sound_mode"))
+        assertEquals(100L, (validateRule(old, tools, now = 200L, existingOnceAt = 100L).trigger as Trigger.Time).onceAtEpochMs ?: -1L)
+        try {
+            validateRule(old.copy(trigger = Trigger.Time(onceAtEpochMs = 101L)), tools, now = 200L, existingOnceAt = 100L)
+            fail("accepted a new time in the past")
+        } catch (_: RuleSpecException) {}
+        assertEquals(300L, (validateRule(old.copy(trigger = Trigger.Time(onceAtEpochMs = 300L)), tools,
+            now = 200L, existingOnceAt = 100L).trigger as Trigger.Time).onceAtEpochMs ?: -1L)
+    }
+
     @Test fun parserNeverThrows() {
         assertNull(RuleTime.parse("7点"))
         assertNull(RuleTime.parse("24:00"))

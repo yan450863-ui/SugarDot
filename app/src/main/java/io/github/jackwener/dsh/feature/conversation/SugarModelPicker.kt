@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +72,7 @@ import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
+import io.github.jackwener.dsh.core.designsystem.SugarMainBrush
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
@@ -178,24 +182,32 @@ internal fun SugarModelPicker(
     val confirm = stringResource(R.string.sugar_model_confirm)
     val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
     Box(modifier.fillMaxWidth().then(if (searchFocused) Modifier.imePadding() else Modifier)) {
-        Column(Modifier.fillMaxWidth().height(height).clip(shape).background(colors.bgLayer1)
+        Column(Modifier.fillMaxWidth().height(height).clip(shape).background(ChatPalette.composer)
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.sugar_select_model), Modifier.weight(1f), style = DshType.l20,
-                    color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = onManage) {
-                    Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, maxLines = 1)
+            val headerOptions = validDraft?.let { draftRoute ->
+                if (draftRoute.id.isEmpty()) Effort.entries.map { it.id to it.label }
+                else draftRoute.provider?.let { provider -> ReasoningLevels.of(provider, draft.model, settings.reasoningCatalog) }
+                    ?.levels.orEmpty().map { it.id to it.name }
+            }.orEmpty()
+            Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (headerOptions.isNotEmpty()) {
+                    ReasoningRail(headerOptions, draft.level) { draft = draft.copy(level = it, effortChanged = true) }
+                } else Spacer(Modifier.weight(1f))
+                TextButton(onClick = onManage, modifier = Modifier.height(30.dp).clip(CircleShape)
+                    .background(colors.info.copy(alpha = .10f)), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                    Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = colors.info, maxLines = 1)
                 }
                 IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged) },
-                    enabled = validDraft != null, modifier = Modifier.size(52.dp).semantics { contentDescription = confirm }) {
-                    Box(Modifier.size(46.dp).clip(CircleShape)
-                        .background(if (validDraft != null) Color(0xFF176BE8) else colors.buttonPrimaryDimmed),
+                    enabled = validDraft != null, modifier = Modifier.size(40.dp).semantics { contentDescription = confirm }) {
+                    Box(Modifier.size(40.dp).clip(CircleShape)
+                        .then(if (validDraft != null) Modifier.background(SugarMainBrush)
+                            else Modifier.background(colors.buttonPrimaryDimmed)),
                         contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_check_outline, size = 26.dp, tint = Color.White)
+                        DIcon(R.drawable.dsw_check_outline, size = 22.dp, tint = Color.White)
                     }
                 }
             }
@@ -227,26 +239,30 @@ internal fun SugarModelPicker(
                 ) {
                     items(routes, key = { it.id }) { candidate ->
                         val selected = candidate.id == route.id
-                        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        val candidateName = if (candidate.id == MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups) else candidate.name
+                        Row(Modifier.fillMaxWidth().height(38.dp)
                             .background(if (selected) colors.selector else Color.Transparent)
                             .selectable(selected, role = Role.Tab) {
                                 tab = candidate.id
                                 focus.clearFocus()
                                 keyboard?.hide()
-                            }, verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(3.dp).height(24.dp).clip(CircleShape)
-                                .background(if (selected) colors.info else Color.Transparent))
-                            Text(if (candidate.id == MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups) else candidate.name,
-                                Modifier.weight(1f).padding(horizontal = 7.dp), style = DshType.xs13m,
+                            }, verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Box(Modifier.padding(start = 6.dp).size(20.dp).clip(CircleShape)
+                                .background(colors.info.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
+                                Text(candidateName.take(1).ifBlank { "·" }, style = DshType.xxs12m, color = colors.info,
+                                    maxLines = 1)
+                            }
+                            Text(candidateName, Modifier.weight(1f).padding(end = 6.dp), style = DshType.xs13m,
                                 color = if (selected) colors.labelPrimary else colors.labelSecondary,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
                 Column(Modifier.weight(.68f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (ModelSearch.shown(route.models.size)) {
                         DInput(query, { query = it }, Modifier.onFocusChanged { searchFocused = it.isFocused },
-                            placeholder = stringResource(R.string.search_models), minHeight = 36.dp)
+                            placeholder = stringResource(R.string.search_models), minHeight = 34.dp)
                     }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth().selectableGroup(), state = listState,
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -255,8 +271,10 @@ internal fun SugarModelPicker(
                         }
                         items(shown, key = { it }) { id ->
                             val selected = draft.provider == route.id && draft.model == id
-                            val card = RoundedCornerShape(11.dp)
-                            Row(Modifier.fillMaxWidth().heightIn(min = 49.dp).clip(card)
+                            val card = RoundedCornerShape(10.dp)
+                            val window = Fmt.tokens(ModelChoice(route.provider, id).contextWindow)
+                                .replace(".0M", "M").replace(".0K", "K")
+                            Row(Modifier.fillMaxWidth().height(40.dp).clip(card)
                                 .background(if (selected) colors.selector else colors.floating)
                                 .border(1.dp, if (selected) colors.info else colors.borderL2, card)
                                 .selectable(selected, role = Role.RadioButton) {
@@ -269,17 +287,13 @@ internal fun SugarModelPicker(
                                     focus.clearFocus()
                                     keyboard?.hide()
                                 }
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                                .padding(horizontal = 9.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(label(id), style = DshType.s14m, color = colors.labelPrimary,
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    val window = Fmt.tokens(ModelChoice(route.provider, id).contextWindow)
-                                    Text(window.replace(".0M", "M").replace(".0K", "K"), style = DshType.mono12,
-                                        color = colors.labelSecondary, maxLines = 1)
-                                }
-                                if (selected) DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = colors.info)
+                                Text(label(id), Modifier.weight(1f), style = DshType.xs13m, color = colors.labelPrimary,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(window, style = DshType.mono11, color = colors.labelSecondary, maxLines = 1)
+                                if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.info)
                             }
                         }
                     }
@@ -292,15 +306,6 @@ internal fun SugarModelPicker(
                 Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
                     Text(stringResource(R.string.beta_effort), color = colors.labelSecondary, style = DshType.xs13m)
                 }
-            } else if (validDraft != null) {
-                val levels = validDraft.provider?.let { ReasoningLevels.of(it, draft.model, settings.reasoningCatalog) }
-                val options = if (validDraft.id.isEmpty()) Effort.entries.map { it.id to it.label }
-                    else levels?.levels.orEmpty().map { it.id to it.name }
-                if (options.isNotEmpty()) {
-                    key(draft.provider, draft.model) {
-                        ReasoningRail(options, draft.level) { draft = draft.copy(level = it, effortChanged = true) }
-                    }
-                }
             }
         }
     }
@@ -308,42 +313,56 @@ internal fun SugarModelPicker(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReasoningRail(options: List<Pair<String, String>>, level: String?, onPick: (String?) -> Unit) {
+private fun RowScope.ReasoningRail(options: List<Pair<String, String>>, level: String?, onPick: (String?) -> Unit) {
+    if (options.size < 2) return
     val colors = Dsh.colors
     val label = stringResource(R.string.sugar_reasoning_strength)
     val defaultLabel = stringResource(R.string.sugar_reasoning_default)
     val steps: List<Pair<String?, String>> = listOf(null to defaultLabel) + options
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
     val visibleValue = steps[index].second
-    Row(Modifier.fillMaxWidth().height(46.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Column(Modifier.width(78.dp)) {
-            Text(label, style = DshType.xxs12, color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(visibleValue, style = DshType.xs13m, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+    var dragging by remember { mutableStateOf(false) }
+    Box(Modifier.weight(1f).height(40.dp), contentAlignment = Alignment.Center) {
         Slider(
             value = index.toFloat(),
-            onValueChange = { onPick(steps[it.roundToInt().coerceIn(steps.indices)].first) },
+            onValueChange = {
+                dragging = true
+                onPick(steps[it.roundToInt().coerceIn(steps.indices)].first)
+            },
+            onValueChangeFinished = { dragging = false },
             valueRange = 0f..steps.lastIndex.toFloat(),
             steps = steps.size - 2,
-            modifier = Modifier.weight(1f).semantics { contentDescription = label; stateDescription = visibleValue },
+            modifier = Modifier.fillMaxWidth()
+                .semantics { contentDescription = label; stateDescription = visibleValue },
             thumb = {
-                Box(Modifier.size(24.dp).background(colors.info, CircleShape)
-                    .border(3.dp, colors.floating, CircleShape))
+                Box(Modifier.size(34.dp).background(Color.White, CircleShape)
+                    .border(1.dp, colors.borderL2, CircleShape))
             },
             track = { state ->
-                Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+                Canvas(Modifier.fillMaxWidth().height(24.dp)) {
                     val reversed = layoutDirection == LayoutDirection.Rtl
                     fun point(fraction: Float) = Offset(size.width * (if (reversed) 1f - fraction else fraction), center.y)
                     val fraction = (state.value / steps.lastIndex).coerceIn(0f, 1f)
-                    drawLine(colors.borderL3, point(0f), point(1f), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-                    if (fraction > 0f) drawLine(colors.info, point(0f), point(fraction), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                    val trackWidth = 24.dp.toPx()
+                    drawLine(Color(0xFFE7E8EA), point(0f), point(1f), strokeWidth = trackWidth, cap = StrokeCap.Round)
+                    if (fraction > 0f) drawLine(Color(0xFF14161C), point(0f), point(fraction), strokeWidth = trackWidth, cap = StrokeCap.Round)
                     for (step in steps.indices) {
                         val tick = step.toFloat() / steps.lastIndex
-                        drawCircle(if (tick <= fraction) colors.info else colors.borderL3, radius = 3.dp.toPx(), center = point(tick))
+                        drawCircle(Color(0xFFC4C6CA), radius = 3.dp.toPx(), center = point(tick))
                     }
                 }
             },
         )
+        if (dragging) {
+            Text(
+                visibleValue,
+                Modifier.align(Alignment.TopCenter).offset(y = (-18).dp)
+                    .clip(RoundedCornerShape(6.dp)).background(Color(0xFF14161C))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                style = DshType.xxs12m,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
     }
 }

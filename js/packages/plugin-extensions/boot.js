@@ -160,13 +160,14 @@ export function registryPlanFromEnv(env = process.env) {
 /** Package names (outermost first) whose files appear on [stack] under [nodeModules]. */
 export function packagesOnStack(stack, nodeModules) {
   const out = []
-  const marker = nodeModules.replace(/\/+$/, '') + '/'
+  const marker = nodeModules.replaceAll('\\', '/').replace(/\/+$/, '') + '/'
   for (const line of String(stack ?? '').split('\n')) {
     let text = line
     try { text = decodeURIComponent(line) } catch {}
-    let i = text.indexOf(marker)
+    text = text.replaceAll('\\', '/')
+    const i = text.indexOf(marker)
     if (i < 0) continue
-    let rest = text.slice(i + marker.length)
+    const rest = text.slice(i + marker.length)
     // nested node_modules (a dependency of a dependency): the outermost package owns the file
     const parts = rest.split('/')
     const name = parts[0].startsWith('@') ? `${parts[0]}/${parts[1]}` : parts[0]
