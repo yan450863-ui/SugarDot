@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deepseek_account_api_key">DeepSeek API Key</string>
+    <string name="deepseek_account_key_set">已设置</string>
+    <string name="deepseek_account_key_unset">未设置</string>
+    <string name="deepseek_account_balance_title">余额</string>
+    <string name="deepseek_account_balance_hint">账号模型的费用从账号余额中扣除。</string>
+</resources>

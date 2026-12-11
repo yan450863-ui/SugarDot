@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deepseek_account_api_key">DeepSeek API Key</string>
+    <string name="deepseek_account_key_set">Configured</string>
+    <string name="deepseek_account_key_unset">Not configured</string>
+    <string name="deepseek_account_balance_title">Balance</string>
+    <string name="deepseek_account_balance_hint">Account model usage is charged to your DeepSeek account balance.</string>
+</resources>

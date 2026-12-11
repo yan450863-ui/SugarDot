@@ -36,14 +36,22 @@ internal class OptimizationFeedbackViewModel @Inject constructor(
         private set
     private var action: Job? = null
     private var authorizing = false
+    private var devicePageOpened = false
 
     fun reload() = runGitHub {}
     fun signIn() {
         if (githubBusy || !githubConfigured) return
         authorizing = true
+        devicePageOpened = false
         runGitHub {
             github.authorize { code -> withContext(Dispatchers.Main.immediate) { deviceCode = code } }
         }
+    }
+
+    fun takeAutomaticDevicePage(): Boolean {
+        if (deviceCode == null || devicePageOpened) return false
+        devicePageOpened = true
+        return true
     }
 
     fun cancelSignIn() {

@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import io.github.jackwener.dsh.R
@@ -32,6 +36,7 @@ import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
@@ -257,39 +262,68 @@ internal fun OptimizationFeedbackSection(
 }
 
 
+@Composable
+internal fun GitHubLoginSection() {
+    SettingsCard { GitHubLoginContent() }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun GitHubLoginSection(vm: OptimizationFeedbackViewModel = hiltViewModel()) {
+internal fun GitHubLoginContent(vm: OptimizationFeedbackViewModel = hiltViewModel()) {
     val context = LocalContext.current
     val colors = Dsh.colors
     var openError by rememberSaveable { mutableStateOf(false) }
+    val login = vm.snapshot?.login
+    val code = vm.deviceCode
+    fun launchSignIn(url: String) {
+        openError = !Browser.openSignIn(context, url, colors.isDark, colors.bgBase.toArgb())
+    }
     LaunchedEffect(vm) { if (vm.githubConfigured) vm.reload() }
-    SettingsCard {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val login = vm.snapshot?.login
-            Text(stringResource(if (login == null) {
-                if (vm.githubConfigured) R.string.optimization_github_signed_out else R.string.optimization_github_browser_only
-            } else R.string.optimization_github_signed_in, login.orEmpty()), style = DshType.s14m)
-            if (vm.githubConfigured && vm.deviceCode == null && vm.snapshot != null) {
-                DButton(stringResource(if (login == null) R.string.optimization_github_sign_in else R.string.optimization_github_sign_out),
-                    { if (login == null) vm.signIn() else vm.signOut() },
-                    size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !vm.githubBusy)
+    LaunchedEffect(vm, code) {
+        if (code != null && vm.takeAutomaticDevicePage()) launchSignIn(GitHubFeedbackApi.DEVICE_PAGE)
+    }
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DIcon(R.drawable.dsw_globe_outline, size = 22.dp, tint = colors.labelSecondary)
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_github_login), style = DshType.base16m, color = colors.labelPrimary)
+                if (login != null) Text("@$login", style = DshType.xs13, color = colors.labelSecondary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            vm.deviceCode?.let { code ->
-                SelectionContainer { Text(code, style = DshType.l20) }
-                Text(stringResource(R.string.optimization_github_device_hint), style = DshType.xs13)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DButton(stringResource(R.string.optimization_github_device_open), {
-                        openError = !Browser.openSignIn(context, GitHubFeedbackApi.DEVICE_PAGE, colors.isDark, colors.bgBase.toArgb())
-                    }, size = BtnSize.Sm)
-                    DButton(stringResource(R.string.cancel), vm::cancelSignIn, size = BtnSize.Sm, variant = BtnVariant.Outline)
+            if (code == null) {
+                TextButton(enabled = !vm.githubBusy, onClick = {
+                    openError = false
+                    when {
+                        login != null -> vm.signOut()
+                        vm.githubConfigured -> vm.signIn()
+                        else -> launchSignIn(GitHubFeedbackApi.SIGN_IN_PAGE)
+                    }
+                }) {
+                    Text(stringResource(if (login == null) R.string.optimization_github_login_action
+                        else R.string.optimization_github_logout_action), style = DshType.xs13m,
+                        color = when {
+                            vm.githubBusy -> colors.labelSecondary
+                            login != null -> colors.error
+                            else -> colors.info
+                        })
                 }
             }
-            vm.errorText?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
-            if (openError) Text(stringResource(R.string.optimization_open_error), style = DshType.xs13, color = colors.error)
-            if (vm.githubConfigured && vm.snapshot == null && !vm.githubBusy) {
-                DButton(stringResource(R.string.privacy_reload), vm::reload, size = BtnSize.Sm, variant = BtnVariant.Outline)
+        }
+        if (!vm.githubConfigured) Text(stringResource(R.string.optimization_github_browser_only),
+            Modifier.padding(bottom = 8.dp), style = DshType.xs13, color = colors.labelSecondary)
+        if (code != null) {
+            SelectionContainer { Text(code, style = DshType.l20) }
+            Text(stringResource(R.string.optimization_github_device_hint), style = DshType.xs13)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(stringResource(R.string.optimization_github_device_open), {
+                    launchSignIn(GitHubFeedbackApi.DEVICE_PAGE)
+                }, size = BtnSize.Sm)
+                DButton(stringResource(R.string.cancel), vm::cancelSignIn, size = BtnSize.Sm, variant = BtnVariant.Outline)
             }
         }
+        vm.errorText?.let { Text(stringResource(it), style = DshType.xs13, color = colors.error) }
+        if (openError) Text(stringResource(R.string.optimization_open_error), style = DshType.xs13, color = colors.error)
     }
 }

@@ -25,6 +25,8 @@
     <string name="release_note_sugar_2_7_0">本地引擎启动后保持运行，停止只影响当前对话。新增后台任务反馈、边缘呼吸灯、Magpie 整合搜索与配套应用指引。</string>
     <string name="release_note_sugar_2_1_3">更新主对话、项目和临时对话的内置提示。回复用量明细新增平均输出速度（Token/秒）。</string>
     <string name="optimization_github_signed_in">已连接 GitHub：@%1$s</string>
+    <string name="optimization_github_login_action">登录</string>
+    <string name="optimization_github_logout_action">退出</string>
     <string name="optimization_github_signed_out">GitHub 未连接</string>
     <string name="optimization_github_browser_only">此版本未配置应用内 GitHub 登录，可在浏览器登录并提交。</string>
     <string name="optimization_github_sign_in">连接 GitHub</string>

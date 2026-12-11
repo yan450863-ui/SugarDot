@@ -6,7 +6,7 @@ SugarDot Issue by URL or number. Tracking verifies that the public issue exists
 and displays whether it is open or closed; it does not claim to have submitted
 the issue or to verify who opened it. The app remembers the last tracked issue.
 
-App sign-in is under **Settings → GitHub sign-in**, directly below Model service. Draft review, explicit public submission, and issue receipts remain under Optimization feedback.
+App sign-in is under **Settings → GitHub sign-in**, directly below Model service. The right-side Sign in action opens GitHub as soon as the app receives a device code; return to SugarDot to see the code or reopen the page if needed. After authorizing, the row shows the account and a red Sign out action. Builds without a Client ID can open the ordinary GitHub login page but cannot display or store an app account. Draft review, explicit public submission, and issue receipts remain under Optimization feedback.
 
 In an active local chat, explicitly name the SugarDot GitHub repository in one
 direct publication instruction (for example, “请把这条优化建议提交到糖点 GitHub”).

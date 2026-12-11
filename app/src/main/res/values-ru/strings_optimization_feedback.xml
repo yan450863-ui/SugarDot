@@ -25,6 +25,8 @@
     <string name="release_note_sugar_2_7_0">Локальный движок продолжает работать при остановке отдельного чата. Добавлены статусы фоновых задач, подсветка краёв экрана, поиск Magpie и подсказки о связанных приложениях.</string>
     <string name="release_note_sugar_2_1_3">Обновлены встроенные инструкции. В деталях расхода токенов видна средняя скорость вывода.</string>
     <string name="optimization_github_signed_in">GitHub подключён: @%1$s</string>
+    <string name="optimization_github_login_action">Войти</string>
+    <string name="optimization_github_logout_action">Выйти</string>
     <string name="optimization_github_signed_out">GitHub не подключён</string>
     <string name="optimization_github_browser_only">В этой сборке нет входа в GitHub через приложение. Войти и отправить предложение можно в браузере.</string>
     <string name="optimization_github_sign_in">Подключить GitHub</string>

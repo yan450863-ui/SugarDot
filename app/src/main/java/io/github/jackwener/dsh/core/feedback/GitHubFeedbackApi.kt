@@ -118,6 +118,7 @@ internal class GitHubFeedbackApi(http: OkHttpClient = OkHttpClient()) {
     private fun JsonObject.number(key: String) = (get(key) as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
 
     companion object {
+        const val SIGN_IN_PAGE = "https://github.com/login"
         const val DEVICE_PAGE = "https://github.com/login/device"
         private const val DEVICE_ENDPOINT = "https://github.com/login/device/code"
         private const val TOKEN_ENDPOINT = "https://github.com/login/oauth/access_token"

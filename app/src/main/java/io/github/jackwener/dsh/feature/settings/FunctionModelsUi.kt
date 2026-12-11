@@ -88,11 +88,13 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 trailing = { ModelPickerIcon() })
         }
         if (searchOpen) {
-            val dismiss = { searchOpen = false }
-            DDialog(dismiss, searchTitle, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-                SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
-                    dismiss()
-                    open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK))
+            var manageOfficial by remember { mutableStateOf(false) }
+            val dismiss = { if (manageOfficial) manageOfficial = false else searchOpen = false }
+            val title = if (manageOfficial) stringResource(R.string.search_source_deepseek) else searchTitle
+            DDialog(dismiss, title, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+                if (manageOfficial) OfficialSearchCredentialsCard(searchVm, onSearch = { manageOfficial = false })
+                else SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
+                    manageOfficial = true
                 }
             }
         }

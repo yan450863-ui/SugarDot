@@ -25,6 +25,8 @@
     <string name="release_note_sugar_2_7_0">The local engine stays running, and Stop affects the current chat. Added background task feedback, screen-edge lighting, integrated Magpie search, and companion app guidance.</string>
     <string name="release_note_sugar_2_1_3">Updated built-in instructions and added average output speed to reply usage details.</string>
     <string name="optimization_github_signed_in">GitHub connected: @%1$s</string>
+    <string name="optimization_github_login_action">Sign in</string>
+    <string name="optimization_github_logout_action">Sign out</string>
     <string name="optimization_github_signed_out">GitHub not connected</string>
     <string name="optimization_github_browser_only">This build has no in-app GitHub login. You can still sign in and submit in the browser.</string>
     <string name="optimization_github_sign_in">Connect GitHub</string>

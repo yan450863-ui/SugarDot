@@ -288,11 +288,14 @@ private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit) {
 
 /** 模型服务 → a provider: the preset picker (a preset opens the editor as the next level), or the editor; [onDone] returns to 模型服务. */
 @Composable
-fun ProviderScreen(route: ProviderRoute, onBack: () -> Unit, open: (Route) -> Unit, onDone: () -> Unit, vm: SettingsViewModel = hiltViewModel()) =
-    SettingsPage(stringResource(if (route.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || route.preset == "deepseek") R.string.deepseek_official_title else R.string.prov_title), onBack) {
-        ProviderPage(vm, route.id ?: NEW_PROVIDER, route.preset, onPreset = { open(ProviderRoute(preset = it)) }, onDone = onDone,
-            onOfficialSearch = { open(SectionRoute(SettingsSection.WebSearch)) })
+fun ProviderScreen(route: ProviderRoute, onBack: () -> Unit, open: (Route) -> Unit, onDone: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+    val official = route.id == io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK || route.preset == "deepseek"
+    SettingsPage(stringResource(if (official) R.string.deepseek_official_title else R.string.prov_title), onBack,
+        actions = { if (official) io.github.jackwener.dsh.feature.account.DeepSeekAccountAction(vm.account) }) {
+        if (official) DeepSeekProviderPage(vm)
+        else ProviderPage(vm, route.id ?: NEW_PROVIDER, route.preset, onPreset = { open(ProviderRoute(preset = it)) }, onDone = onDone)
     }
+}
 
 /** 远程主机 → a host (edit), or a new one (null). */
 @Composable
@@ -349,7 +352,9 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     val official = SettingsIndexEntry(officialTitle, summary = officialSummary, keywords = "DeepSeek API OAuth") {
         SettingsIndexRow(officialTitle, R.drawable.deepseek_official_mark, summary = officialSummary, onClick = openOfficial)
     }
-    val githubLogin = settingsIndexEntry(SettingsSection.GitHubLogin, onOpen, keywords = "GitHub")
+    val githubLogin = SettingsIndexEntry(stringResource(R.string.settings_github_login), keywords = "GitHub") {
+        GitHubLoginContent()
+    }
     val modelServices = stringResource(SettingsSection.Model.label)
     val modelEntries = listOfNotNull(
         if (BuildConfig.HAS_MAGPIE) SettingsIndexEntry(stringResource(R.string.magpie_groups), keywords = modelServices) {
