@@ -89,7 +89,6 @@ import io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK
 import io.github.jackwener.dsh.nav.MagpiePluginsRoute
 import io.github.jackwener.dsh.nav.MagpieRoute
 import io.github.jackwener.dsh.nav.ProviderRoute
-import io.github.jackwener.dsh.nav.SectionRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -306,10 +305,12 @@ internal fun MagpieSettings(
                     onClick = { open(ProviderRoute(id = CHATGPT_ACCOUNTS_ROUTE)) })
                 ModelServiceRow("DeepSeek", stringResource(R.string.deepseek_official_settings_summary),
                     "builtin:deepseek-color", divider = true, onClick = { open(ProviderRoute(id = NATIVE_DEEPSEEK)) })
+                ModelServiceRow(stringResource(R.string.magpie_plugins), null,
+                    "builtin:magpie", divider = true, onClick = { open(MagpiePluginsRoute) })
             }
         }
         ModelServiceSection(R.string.model_services_third_party) {
-            MagpieStatus(state, vm::refresh)
+            MagpieStatus(state)
             if (snapshot != null) {
                 MagpieProviders(snapshot.rows("providers"), state.working, vm::setProviderEnabled,
                     emptyMessage = R.string.model_services_third_party_empty) { id ->
@@ -319,17 +320,9 @@ internal fun MagpieSettings(
         }
         ModelServiceSection(R.string.model_services_tools) {
             SettingsCard {
-                SettingsRow(stringResource(R.string.magpie_plugins), divider = false,
-                    leading = { SettingsRowIcon(R.drawable.dsw_cordis_plugin_outline) },
-                    onClick = { open(MagpiePluginsRoute) })
-                SettingsRow(stringResource(R.string.settings_model_test), dividerInset = 62.dp,
-                    leading = { SettingsRowIcon(R.drawable.dsw_inspect_outline) },
-                    onClick = { open(SectionRoute(SettingsSection.CapabilityChecks)) })
-                SettingsRow(stringResource(R.string.magpie_groups), snapshot?.rows("groups")?.size?.toString(), dividerInset = 62.dp,
+                SettingsRow(stringResource(R.string.magpie_groups), snapshot?.rows("groups")?.size?.toString(), divider = false,
                     leading = { SettingsRowIcon(R.drawable.dsw_branch_outline) },
                     onClick = { open(MagpieRoute(MagpiePageKind.Groups.name)) })
-                SettingsRow(stringResource(R.string.magpie_refresh), leading = { SettingsRowIcon(R.drawable.dsw_refresh_outline) },
-                    dividerInset = 62.dp, onClick = if (state.working) null else vm::refresh)
             }
         }
     }
@@ -345,7 +338,7 @@ private fun ModelServiceSection(label: Int, content: @Composable () -> Unit) {
 
 @Composable
 private fun ModelServiceRow(
-    name: String, description: String, icon: String, divider: Boolean, onClick: (() -> Unit)?,
+    name: String, description: String?, icon: String, divider: Boolean, onClick: (() -> Unit)?,
     trailing: @Composable () -> Unit = {
         DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
     },
@@ -429,7 +422,7 @@ private fun MagpieContent(vm: MagpieSettingsViewModel, content: @Composable (JSO
 }
 
 @Composable
-private fun MagpieStatus(state: MagpieUiState, refresh: () -> Unit) {
+private fun MagpieStatus(state: MagpieUiState, refresh: (() -> Unit)? = null) {
     var showLoading by remember { mutableStateOf(false) }
     val cold = state.loading && state.snapshot == null
     LaunchedEffect(cold) {
@@ -438,7 +431,7 @@ private fun MagpieStatus(state: MagpieUiState, refresh: () -> Unit) {
     }
     if (state.error != null || (cold && showLoading)) {
         SettingsRow(stringResource(state.error ?: R.string.magpie_loading), divider = false,
-            trailing = { if (!state.working) DButton(stringResource(R.string.magpie_refresh), refresh, variant = BtnVariant.Ghost) })
+            trailing = { if (refresh != null && !state.working) DButton(stringResource(R.string.magpie_refresh), refresh, variant = BtnVariant.Ghost) })
     }
 }
 
