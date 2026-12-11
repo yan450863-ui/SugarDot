@@ -2,7 +2,6 @@ package io.github.jackwener.dsh.feature.settings
 
 import android.content.Intent
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
-import io.github.jackwener.dsh.feature.extensions.BetaEntry
 import io.github.jackwener.dsh.core.platform.AppLanguage
 import android.net.Uri
 import android.provider.Settings
@@ -370,8 +369,6 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                     group.forEach { entry -> entry.content() }
                 }
             }
-            // Unconfigured or retired builds render no card.
-            BetaEntry()
         } else {
             val results = (listOf(official, settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName),
                 settingsIndexEntry(SettingsSection.FunctionModels, onOpen), settingsIndexEntry(SettingsSection.Extensions, onOpen)) + groups.flatten() + modelEntries).filter {
