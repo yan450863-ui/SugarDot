@@ -66,6 +66,7 @@ class MagpieGateway @Inject constructor(
     val catalog = liveCatalog.asStateFlow()
     private val catalogLock = Mutex()
     @Volatile private var catalogLoaded = false
+    @Volatile private var imageCatalog: JSONObject? = null
     private val imageSelection = MutableStateFlow(listOf<String>())
     internal val imageChanges = imageSelection.asStateFlow()
     @Volatile var hasProviders: Boolean = false
@@ -152,7 +153,9 @@ class MagpieGateway @Inject constructor(
         request("/plugins/signin/cancel", JSONObject().put("id", id))
 
     internal suspend fun imageRouting(previous: ImageRoutingSettings): ImageRoutingSettings {
-        val snapshot = settings()
+        // Engine startup already loaded the catalog. Do not hold the engine mutex for a
+        // second management round-trip on every chat turn.
+        val snapshot = imageCatalog ?: settings()
         val selection = snapshot.optString("imageGen")
         val drawer = when (selection) {
             "" -> snapshot.optString("drawer").takeIf(String::isNotBlank)
@@ -175,6 +178,7 @@ class MagpieGateway @Inject constructor(
     internal fun imageProvider() = ProviderConfig(IMAGE_DISPATCH_ID, MAGPIE_PRESET, "Magpie", MAGPIE_API, emptyList())
 
     internal fun updateCatalog(snapshot: JSONObject) {
+        imageCatalog = snapshot
         val drawers = snapshot.optJSONArray("drawers")
         imageSelection.value = listOf(snapshot.optString("imageGen"), snapshot.optString("drawer")) +
             List(drawers?.length() ?: 0) { drawers!!.optString(it) }
@@ -301,6 +305,7 @@ class MagpieGateway @Inject constructor(
     private fun startLocked(): ProcessState {
         running?.takeIf { it.process.process.isAlive }?.let { return it }
         catalogLoaded = false
+        imageCatalog = null
         return try { launchLocked(LinuxRuntimeInstaller.install(context)) }
         catch (error: LinuxDependencyMissingException) { throw error }
         catch (error: Exception) { throw MagpieStartupException(error) }

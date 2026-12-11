@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.os.Bundle
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -160,7 +161,7 @@ class EngineManager @Inject constructor(
     private val nativeCrashes = ArrayDeque<Long>()
     /** Whether an SDK session was opened in this generation (then a route change needs a restart). */
     @Volatile private var sessionsOpened = false
-    private var death: CompletableDeferred<Unit>? = null
+    @Volatile private var death: CompletableDeferred<Unit>? = null
     /** Generation we asked to exit; its channel closing is not a crash. */
     @Volatile private var expectedExit = -1
     @Volatile private var activeRunId: String? = null
@@ -278,8 +279,7 @@ class EngineManager @Inject constructor(
                     } else if (config.gatewayEnabled && !restarts.open && mayStartAutomatically() &&
                         withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
                         try {
-                            val st = settings.current()
-                            startLocked(st)
+                            startLocked()
                         } catch (cancel: kotlinx.coroutines.CancellationException) {
                             throw cancel
                         } catch (_: Exception) {
@@ -369,15 +369,14 @@ class EngineManager @Inject constructor(
                 }
                 else -> { Log.i(TAG, "route changed: restarting engine"); shutdownLocked(); null }
             }
-        } ?: startLocked(st)
+        } ?: startLocked()
         syncImageRouting { peer.request("android/image/configure", it) }
         peer
     }
 
     /** A ready peer for control traffic (account login, profile); never restarts a running engine. */
     suspend fun control(): JsonRpcPeer = mutex.withLock {
-        val st = settings.current()
-        sdk?.takeIf { _state.value == EngineState.Ready } ?: startLocked(st)
+        sdk?.takeIf { _state.value == EngineState.Ready } ?: startLocked()
     }
 
     /** App scope: opening a quick panel, importing dependencies, or recreating an activity can't strand boot. */
@@ -391,10 +390,9 @@ class EngineManager @Inject constructor(
                 val retry = mutex.withLock {
                     if (!EngineKeepAlive.mayWarmUp(_state.value, restarts.open,
                             withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground })) return@withLock null
-                    val st = settings.current()
                     Log.i(TAG, "foreground warm-up: starting the engine (attempt ${attempt + 1})")
                     try {
-                        startLocked(st)
+                        startLocked()
                         scheduleIdleShutdown()
                         null
                     } catch (e: CancellationException) {
@@ -457,20 +455,22 @@ class EngineManager @Inject constructor(
         }
     }
 
-    private suspend fun startLocked(st: io.github.jackwener.dsh.core.data.Settings): JsonRpcPeer {
-        val t0 = System.currentTimeMillis()
+    private suspend fun startLocked(): JsonRpcPeer {
+        val t0 = SystemClock.elapsedRealtime()
         // Reserve the generation even if install, binding, or initialization fails.
         val gen = maxOf(generation, retiredGeneration) + 1
         generation = gen
         val runId = EngineRunJournal.newId()
         activeRunId = runId
-        var stage = "binding"
+        var stage = "model_service"
         _state.value = EngineState.Starting
         try {
             withContext(Dispatchers.IO) { EngineRunJournal.record(context, runId, EngineRunJournal.Phase.Starting) }
             settings.ensureModelService()
             val current = settings.current()
-            var service = bind(gen, st.engineKeepAlive)
+            val tModel = SystemClock.elapsedRealtime()
+            stage = "binding"
+            var service = bind(gen, current.engineKeepAlive)
             if (runCatching { service.isRunning() }.getOrDefault(false)) {
                 // A previous :main died while :engine survived; Node runs once per process, so replace it.
                 Log.w(TAG, "engine process already ran Node; replacing it")
@@ -479,18 +479,23 @@ class EngineManager @Inject constructor(
                 connection = null
                 killEngineProcess()
                 withTimeoutOrNull(5_000) { dying?.await() }
-                service = bind(gen, st.engineKeepAlive)
+                service = bind(gen, current.engineKeepAlive)
             }
-            val tBound = System.currentTimeMillis()
+            val tBound = SystemClock.elapsedRealtime()
+            stage = "profile"
             val search = searchSettings.engineInputs()
             val keys = providerKeys(current) + search.environment
             val patch = profilePatch(current, search.settings)
             val fingerprint = profileFingerprint(patch, keys)
             stage = "launching_child"
-            val handles = withContext(Dispatchers.IO) {
+            val env = withContext(Dispatchers.IO) {
                 writeProfilePatch(patch)
-                service.start(environment(keys, st.engineExtraNodeOptions).apply { putString(EngineRunJournal.RUN_ID, runId) })
+                environment(keys, current.engineExtraNodeOptions).apply { putString(EngineRunJournal.RUN_ID, runId) }
             }
+            // The synchronous Binder transaction may block while the remote process unpacks or
+            // launches Node. A coroutine timeout around withContext(IO) alone can't cancel it.
+            val handles = awaitEngineLaunch(scope, checkNotNull(death), LAUNCH_MS,
+                dispose = { bundle -> bundle.closeEngineDescriptors() }) { service.start(env) }
             val sdkIn = ParcelFileDescriptor.AutoCloseOutputStream(handles.pfd("sdk_in"))
             val sdkOut = ParcelFileDescriptor.AutoCloseInputStream(handles.pfd("sdk_out"))
             val bridgeFd = handles.pfd("bridge")
@@ -511,15 +516,15 @@ class EngineManager @Inject constructor(
             sessionsOpened = false
             // Use the stored account state and model metadata to initialize. Refresh both after startup.
             engineReasoning = null
-            val tBooted = System.currentTimeMillis()
+            val tBooted = SystemClock.elapsedRealtime()
             stage = "initializing_sdk"
             initialize(peer, controlRoute(current))
             activeFingerprint = fingerprint
             bridgePeer.notify("budget/update", buildJsonObject {
-                if (st.sessionTokenLimit > 0) put("sessionTokenLimit", st.sessionTokenLimit)
-                if (st.dailyTokenLimit > 0) put("dailyTokenLimit", st.dailyTokenLimit)
+                if (current.sessionTokenLimit > 0) put("sessionTokenLimit", current.sessionTokenLimit)
+                if (current.dailyTokenLimit > 0) put("dailyTokenLimit", current.dailyTokenLimit)
             })
-            startupMillis = System.currentTimeMillis() - t0
+            startupMillis = SystemClock.elapsedRealtime() - t0
             synchronized(this) {
                 check(death?.isCompleted != true && !peer.closed.isCompleted && !bridgePeer.closed.isCompleted) {
                     "engine disconnected during startup"
@@ -527,7 +532,7 @@ class EngineManager @Inject constructor(
                 _state.value = EngineState.Ready
             }
             scope.launch(Dispatchers.IO) { EngineRunJournal.record(context, runId, EngineRunJournal.Phase.Ready) }
-            Log.i(TAG, "engine gen $gen ready in ${startupMillis}ms (bind ${tBound - t0}, process launch ${tBooted - tBound}, initialize ${System.currentTimeMillis() - tBooted})")
+            Log.i(TAG, "engine gen $gen ready in ${startupMillis}ms (model service ${tModel - t0}, bind ${tBound - tModel}, process launch ${tBooted - tBound}, initialize ${SystemClock.elapsedRealtime() - tBooted})")
             scope.launch {
                 val view = runCatching { withTimeout(5_000) { peer.request("account/state") } }
                     .onFailure { Log.w(TAG, "account/state unavailable", it) }.getOrNull()
@@ -559,10 +564,13 @@ class EngineManager @Inject constructor(
             val detail = withContext(NonCancellable) {
                 val reason = if (e is TimeoutCancellationException) "startup_timeout:$stage" else "startup_error:$stage"
                 EngineRunJournal.record(context, runId, EngineRunJournal.Phase.StartFailed, reason)
+                // Bind and SDK initialization already have their own deadlines; don't report
+                // those as launch timeouts or leave the previous generation alive.
                 engineLogTail().also { teardown(gen); killEngineProcess() }
             }
-            _state.value = EngineState.Failed(listOfNotNull(e.message ?: e.javaClass.simpleName, detail).joinToString("\n"))
-            throw EngineStartException(e.message ?: e.javaClass.simpleName, detail, e, retryInMs)
+            val message = if (e is TimeoutCancellationException) "Engine startup timed out ($stage)" else e.message ?: e.javaClass.simpleName
+            _state.value = EngineState.Failed(listOfNotNull(message, detail).joinToString("\n"))
+            throw EngineStartException(message, detail, e, retryInMs)
         }
     }
 
@@ -645,8 +653,7 @@ class EngineManager @Inject constructor(
                 if (!EngineKeepAlive.mayWarmUp(_state.value, breakerOpen = false,
                         foreground = withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground })) return@withLock
                 try {
-                    val st = settings.current()
-                    startLocked(st)
+                    startLocked()
                     scheduleIdleShutdown()
                 } catch (e: CancellationException) {
                     throw e
@@ -692,13 +699,18 @@ class EngineManager @Inject constructor(
         val peer: JsonRpcPeer
         val retryInMs: Long?
         val runId: String?
+        var wasReady = false
         synchronized(this) {
             peer = sdk ?: return
-            if (gen != generation || gen == expectedExit || _state.value != EngineState.Ready) return
+            if (gen != generation || gen == expectedExit ||
+                (_state.value != EngineState.Ready && _state.value != EngineState.Starting)) return
+            wasReady = _state.value == EngineState.Ready
             runId = activeRunId
-            Log.w(TAG, "engine gen $gen channel closed")
+            Log.w(TAG, "engine gen $gen channel closed during ${if (wasReady) "run" else "startup"}")
             teardown(gen)
-            retryInMs = restarts.recordFailure()
+            // A startup failure is reported by startLocked, which owns the timeout and
+            // RestartPolicy entry. Only an already-ready engine is an unexpected runtime loss.
+            retryInMs = if (wasReady) restarts.recordFailure() else null
         }
         scope.launch {
             // A binder-death signal can beat the pipe's EOF: let the dead channel's buffered tail
@@ -709,9 +721,11 @@ class EngineManager @Inject constructor(
                     if (it == null) EngineRunJournal.record(context, runId, EngineRunJournal.Phase.TransportLost, "sdk_connection_closed")
                 }
             }
-            sessions.get().onEngineLost(gen, retryInMs, localExitCode = exitCode)
-            // Foreground prewarming also recovers an idle engine when persistent service is disabled.
-            if (retryInMs != null) scope.launch { delay(retryInMs); warmUp(); keepAlive() }
+            if (wasReady) {
+                sessions.get().onEngineLost(gen, retryInMs, localExitCode = exitCode)
+                // Foreground prewarming also recovers an idle engine when persistent service is disabled.
+                if (retryInMs != null) scope.launch { delay(retryInMs); warmUp(); keepAlive() }
+            }
             delay(2_000) // let the system record the exit reason
             noteNativeCrashes(EngineDiagnostics.collectExitInfo(context))
         }
@@ -762,15 +776,19 @@ class EngineManager @Inject constructor(
         val died = CompletableDeferred<Unit>().also { death = it }
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, binder: IBinder) {
-                runCatching { binder.linkToDeath({ died.complete(Unit); onEngineGone(gen) }, 0) }
+                runCatching { binder.linkToDeath({ died.complete(Unit); if (death === died) onEngineGone(gen) }, 0) }
                     .onSuccess { deferred.complete(IEngineService.Stub.asInterface(binder)) }
                     .onFailure { died.complete(Unit); deferred.completeExceptionally(it) }
             }
-            override fun onServiceDisconnected(name: ComponentName?) { died.complete(Unit); onEngineGone(gen) }
+            override fun onServiceDisconnected(name: ComponentName?) {
+                died.complete(Unit)
+                deferred.completeExceptionally(IllegalStateException("engine service disconnected"))
+                if (death === died) onEngineGone(gen)
+            }
             override fun onBindingDied(name: ComponentName?) {
                 died.complete(Unit)
                 deferred.completeExceptionally(IllegalStateException("engine binding died"))
-                onEngineGone(gen)
+                if (death === died) onEngineGone(gen)
             }
             override fun onNullBinding(name: ComponentName?) {
                 deferred.completeExceptionally(IllegalStateException("engine service has no binder"))
@@ -838,6 +856,10 @@ class EngineManager @Inject constructor(
         io.github.jackwener.dsh.core.extensions.SafeModeRequest.take(context, restarts.open)?.let { putString(io.github.jackwener.dsh.core.extensions.SafeModeRequest.ENV, it) }
     }
 
+    private fun Bundle.closeEngineDescriptors() {
+        for (key in listOf("sdk_in", "sdk_out", "bridge")) runCatching { pfd(key).close() }
+    }
+
     private fun Bundle.pfd(key: String): ParcelFileDescriptor =
         @Suppress("DEPRECATION") (getParcelable<ParcelFileDescriptor>(key) ?: error("missing $key"))
 
@@ -845,6 +867,8 @@ class EngineManager @Inject constructor(
         const val TAG = "EngineManager"
         const val IDLE_MS = 5 * 60_000L
         const val INITIALIZE_MS = 45_000L
+        // Includes APK engine extraction on first launch after an update.
+        const val LAUNCH_MS = 120_000L
         /** Native crashes within RestartPolicy.WINDOW_MS that turn 兼容模式 on (#66: they come in bursts of 2–3 at a start). */
         const val JIT_CRASHES = 2
     }

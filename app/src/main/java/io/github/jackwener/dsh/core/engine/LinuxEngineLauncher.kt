@@ -15,6 +15,10 @@ import java.io.File
 import java.net.InetAddress
 import java.nio.file.Files
 import java.util.TimeZone
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import kotlin.concurrent.thread
 
 internal object LinuxEngineLauncher {
     private const val NODE = "/usr/local/bin/node"
@@ -118,20 +122,31 @@ internal object LinuxEngineLauncher {
             }
             if (stderr != null) redirectError(stderr)
         }.start()
-        try {
+        // Do not let a launcher that fails to emit the PID pin either engine or model-service startup.
+        // Read only the header bytes, never buffer the child's first stdout frame.
+        val handshake = FutureTask {
             val header = StringBuilder()
-            while (header.length < 12) {
+            while (true) {
                 val next = process.inputStream.read()
                 check(next >= 0) { "Linux launcher exited before reporting its process id" }
                 if (next == '\n'.code) break
+                check(header.length < 10 && next in '0'.code..'9'.code) { "Invalid Linux launcher process id" }
                 header.append(next.toChar())
             }
-            val pid = header.toString().toIntOrNull()
-            check(pid != null && pid > 1) { "Invalid Linux launcher process id" }
-            return Started(process, pid)
+            checkNotNull(header.toString().toIntOrNull()?.takeIf { it > 1 }) { "Invalid Linux launcher process id" }
+        }
+        thread(name = "linux-launcher-pid", isDaemon = true) { handshake.run() }
+        try {
+            return Started(process, handshake.get(10, TimeUnit.SECONDS))
         } catch (error: Exception) {
             process.destroyForcibly()
-            throw error
+            handshake.cancel(true)
+            when (error) {
+                is TimeoutException -> throw java.io.IOException("Linux launcher did not report its process id", error)
+                is java.util.concurrent.ExecutionException -> throw java.io.IOException(error.cause?.message, error.cause)
+                is InterruptedException -> { Thread.currentThread().interrupt(); throw error }
+                else -> throw error
+            }
         }
     }
 
