@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sugar_settings_expanded">Развёрнуто</string>
+    <string name="sugar_settings_collapsed">Свёрнуто</string>
+    <string name="system_presets_title">Системные инструкции</string>
+    <string name="system_preset_main">Главный чат</string>
+    <string name="system_preset_project">Все чаты проектов</string>
+    <string name="system_preset_custom">Пользовательские</string>
+    <string name="system_preset_unsaved">Есть несохранённые изменения</string>
+    <string name="system_preset_saving">Сохранение…</string>
+    <string name="system_preset_restriction">Фиксированные ограничения (только чтение)</string>
+    <string name="system_preset_read_failed">Не удалось прочитать инструкции</string>
+    <string name="sugar_settings_save_failed">Не удалось сохранить. Повторите попытку.</string>
+    <string name="system_preset_too_large">Сократите инструкции до 64 КиБ перед сохранением.</string>
+    <string name="sugar_permissions_granted_count">Разрешено: %1$d из %2$d</string>
+    <string name="sugar_tools_enabled_count">Включено: %1$d из %2$d</string>
+    <string name="sugar_advanced_phone_access">Расширенный доступ</string>
+    <string name="sugar_token_limit_invalid">Введите целое неотрицательное число.</string>
+    <string name="sugar_privacy_request_summary">Запросов с маскировкой: %1$,d</string>
+    <string name="sugar_diagnostics_report">Открыть отчёт диагностики</string>
+    <string name="sugar_diagnostics_check_summary">Пройдено проверок: %1$d из %2$d</string>
+    <string name="sugar_diagnostics_no_logs">Нет журналов движка и записей о сбоях</string>
+    <string name="sugar_engine_unavailable">Не удалось запустить движок</string>
+</resources>

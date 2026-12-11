@@ -5,6 +5,7 @@ import io.github.jackwener.dsh.core.extensions.ExtException
 import io.github.jackwener.dsh.core.extensions.ExtensionsClient
 import io.github.jackwener.dsh.core.extensions.FieldError
 import io.github.jackwener.dsh.core.extensions.FormField
+import io.github.jackwener.dsh.core.extensions.MarketCatalog
 import io.github.jackwener.dsh.core.extensions.MarketEntry
 import io.github.jackwener.dsh.core.extensions.MarketIndex
 import io.github.jackwener.dsh.core.extensions.MarketIndexSummary
@@ -13,14 +14,21 @@ import io.github.jackwener.dsh.core.extensions.SchemaForm
 import io.github.jackwener.dsh.core.extensions.SkillInfo
 import io.github.jackwener.dsh.core.extensions.SkillPreview
 import io.github.jackwener.dsh.core.extensions.UserError
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -108,17 +116,20 @@ class ConfigEditor(
     }
 }
 
-/**
- * 发现 (§9.2, §9.5): the configured indexes (curated by default) and one search page each. The text
- * box searches installed plugins locally and every index through the engine's plugin-market.
- */
-class MarketState(private val client: ExtensionsClient, private val scope: CoroutineScope) {
+/** Browsing and searching take place in the app. Index edits go through the engine's settings. */
+class MarketState(
+    private val catalog: MarketCatalog,
+    private val client: ExtensionsClient,
+    private val scope: CoroutineScope,
+) {
     data class State(
         val indexes: List<MarketIndexSummary> = emptyList(),
         val results: Map<String, MarketSearchResult> = emptyMap(),
         /** Per index URL ("" = the index list itself). */
         val errors: Map<String, UserError> = emptyMap(),
         val loading: Boolean = false,
+        val searching: Boolean = false,
+        val initialized: Boolean = false,
         val query: String = "",
     ) {
         /** Every result, de-duplicated by name (first index wins), with the index URL each came from. */
@@ -130,48 +141,102 @@ class MarketState(private val client: ExtensionsClient, private val scope: Corou
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
-    private var job: Job? = null
+    private val documents = mutableMapOf<String, MarketIndex.Document>()
+    private var loadJob: Job? = null
+    private var searchJob: Job? = null
+
+    fun open() {
+        if (!state.value.initialized && loadJob?.isActive != true) load()
+    }
+
+    fun entry(url: String, name: String): MarketEntry? = documents[url]?.plugins?.firstOrNull { it.name == name }
 
     fun load(refresh: Boolean = false) {
-        job?.cancel()
-        job = scope.launch {
-            _state.update { it.copy(loading = true) }
-            val indexes = try { client.marketIndexes() } catch (e: ExtException) {
-                _state.update { it.copy(loading = false, errors = mapOf("" to e.error)) }
-                return@launch
+        loadJob?.cancel()
+        loadJob = scope.launch {
+            _state.update { it.copy(loading = true, errors = emptyMap()) }
+            try {
+                val urls = catalog.sources()
+                documents.keys.retainAll(urls.toSet())
+                _state.update { previous ->
+                    val known = previous.indexes.associateBy { it.url }
+                    previous.copy(
+                        initialized = true,
+                        indexes = urls.map { known[it] ?: MarketIndexSummary(url = it) },
+                        results = previous.results.filterKeys { it in urls },
+                    )
+                }
+                // Render the seed or the last usable directory before requesting an update.
+                coroutineScope {
+                    urls.forEach { url -> launch {
+                        try {
+                            catalog.local(url)?.let { publish(url, it) }
+                            publish(url, catalog.refresh(url, force = refresh))
+                        } catch (_: MarketIndex.InvalidIndex) {
+                            rememberError(url, "index-invalid")
+                        } catch (_: IOException) {
+                            rememberError(url, "index-unreachable")
+                        }
+                    } }
+                }
+            } catch (_: IOException) {
+                rememberError("", "index-unreachable")
+            } finally {
+                if (currentCoroutineContext().isActive) _state.update { it.copy(loading = false, initialized = true) }
             }
-            _state.update { it.copy(indexes = indexes) }
-            search(_state.value.query, refresh)
         }
     }
 
-    /** Debounced text search over every index. */
     fun query(text: String) {
+        if (text == state.value.query) return
         _state.update { it.copy(query = text) }
-        job?.cancel()
-        job = scope.launch { delay(300); search(text, false) }
+        search(debounce = true)
     }
 
-    private suspend fun search(text: String, refresh: Boolean) {
-        _state.update { it.copy(loading = true) }
-        val results = LinkedHashMap<String, MarketSearchResult>()
-        val errors = LinkedHashMap<String, UserError>()
-        for (ix in _state.value.indexes) {
-            try { results[ix.url] = client.marketSearch(ix.url, text, refresh = refresh) }
-            catch (e: ExtException) { errors[ix.url] = e.error }
+    private fun publish(url: String, document: MarketIndex.Document) {
+        if (documents.put(url, document) === document) return
+        _state.update { current ->
+            current.copy(indexes = current.indexes.map { index ->
+                if (index.url == url) index.copy(title = document.title, description = document.description) else index
+            })
         }
-        _state.update { it.copy(results = results, errors = errors, loading = false) }
+        search()
     }
 
-    /** 管理索引: add / remove a third-party index (the curated one can be removed too, and re-added). */
+    private fun rememberError(url: String, code: String) {
+        _state.update { it.copy(errors = it.errors + (url to UserError(code))) }
+    }
+
+    private fun search(debounce: Boolean = false) {
+        searchJob?.cancel()
+        val text = state.value.query.trim()
+        val snapshot = documents.toMap()
+        _state.update { it.copy(searching = true) }
+        searchJob = scope.launch {
+            if (debounce) delay(300)
+            val results = withContext(Dispatchers.Default) {
+                snapshot.mapValues { (url, document) ->
+                    val hits = ArrayList<MarketEntry>(30)
+                    var total = 0
+                    for (entry in document.plugins) {
+                        ensureActive()
+                        if (text.isNotEmpty() && !MarketIndex.matches(text, MarketIndex.haystack(entry))) continue
+                        total++
+                        if (hits.size < 30) hits.add(entry)
+                    }
+                    MarketSearchResult(url = url, title = document.title, description = document.description,
+                        metadata = document.metadata, entries = hits, total = total)
+                }
+            }
+            _state.update { it.copy(results = results, searching = false) }
+        }
+    }
+
+    /** 管理索引: add, remove or restore the default index. */
     suspend fun setIndexes(urls: List<String>): UserError? = try {
         client.setMarketIndexes(MarketIndex.migrateIndexes(urls.map { it.trim() }.filter { it.isNotEmpty() }))
         load(refresh = false); null
     } catch (e: ExtException) { e.error }
-
-    companion object {
-        val CURATED = MarketIndex.CURATED_URL
-    }
 }
 
 /** 技能 (§10): the catalog and the import preview (pick → 覆盖 / 跳过 in place → import). */
@@ -187,13 +252,25 @@ class SkillsState(private val client: ExtensionsClient, private val scope: Corou
 
     private val _skills = MutableStateFlow<List<SkillInfo>?>(null)
     val skills: StateFlow<List<SkillInfo>?> = _skills.asStateFlow()
+    private val _loading = MutableStateFlow(false)
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
     private val _error = MutableStateFlow<UserError?>(null)
     val error: StateFlow<UserError?> = _error.asStateFlow()
     private val _import = MutableStateFlow<Import?>(null)
     val import: StateFlow<Import?> = _import.asStateFlow()
 
-    fun load() = scope.launch {
-        try { _skills.value = client.skills().skills; _error.value = null } catch (e: ExtException) { _error.value = e.error }
+    fun load() {
+        if (!_loading.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                _skills.value = client.skills().skills
+                _error.value = null
+            } catch (e: ExtException) {
+                _error.value = e.error
+            } finally {
+                _loading.value = false
+            }
+        }
     }
 
     /** [input]: a staged file path, a raw SKILL.md URL or a GitHub repository / tree URL. */
@@ -233,14 +310,22 @@ class SkillsState(private val client: ExtensionsClient, private val scope: Corou
     fun closeImport() { _import.value = null }
 
     fun setEnabled(name: String, on: Boolean) = scope.launch {
-        // Optimistic: the directory watch makes it real within a moment.
-        _skills.update { l -> l?.map { if (it.name == name) it.copy(enabled = on) else it } }
-        try { client.skillSetEnabled(name, on) } catch (e: ExtException) { _error.value = e.error }
-        load()
+        try {
+            client.skillSetEnabled(name, on)
+            _skills.update { l -> l?.map { if (it.name == name) it.copy(enabled = on) else it } }
+            load()
+        } catch (e: ExtException) {
+            _error.value = e.error
+        }
     }
 
     fun remove(name: String) = scope.launch {
-        try { client.skillRemove(name) } catch (e: ExtException) { _error.value = e.error }
-        load()
+        try {
+            client.skillRemove(name)
+            _skills.update { items -> items?.filterNot { it.name == name && it.removable } }
+            load()
+        } catch (e: ExtException) {
+            _error.value = e.error
+        }
     }
 }

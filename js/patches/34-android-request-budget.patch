@@ -1,0 +1,33 @@
+--- a/@deepseek-ai/dsh-agent-loop/lib/index.js
++++ b/@deepseek-ai/dsh-agent-loop/lib/index.js
+@@ -1107,4 +1107,5 @@
+ 		return markAgentLoopRequest(Object.freeze({
+ 			...header.config,
++			...(config.provider.startsWith("magpie-core-") ? { androidInputTokens: this.loopCtx.get("tokenMeter")?.measure(session, header).totalTokens } : {}),
+ 			messages: boundaryMessages,
+ 			toolHistory: session.toolHistory(),
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -5390,2 +5390,10 @@
+ 		const model = modelOf(profile, options.model);
++		if (Number.isSafeInteger(options.androidInputTokens) && options.androidInputTokens >= 0 && Number.isSafeInteger(model.contextWindow)) {
++			const remaining = model.contextWindow - options.androidInputTokens;
++			const floor = profile.interfaceType === "openai-responses" ? 16 : 1;
++			if (remaining < floor) throw new LlmError("The estimated input fills this model's context window. Shorten the input or choose a larger window.", CONTEXT_WINDOW_EXCEEDED_CODE);
++			const cap = options.maxTokens ?? model.defaults.maxTokens ?? model.maxTokens;
++			if (Number.isSafeInteger(cap) && remaining < cap) options = { ...options, maxTokens: remaining };
++		}
++
+ 		const apiKey = await this.dependencies.resolveApiKey(profile);
+--- a/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js
++++ b/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js
+@@ -612,3 +612,8 @@
+ 		}
+-		if (this.sessions.has(sessionId) || this.sessionCreations.has(sessionId)) throw new Error(`SDK session is already open or opening: ${sessionId}`);
++		const owned = this.sessions.get(sessionId) ?? this.sessionCreations.get(sessionId);
++		if (owned !== void 0) {
++			const record = await owned;
++			this.assertLiveAgent(record, sessionId);
++			return {};
++		}
+ 		const rec = await this.openSession(sessionId, true);

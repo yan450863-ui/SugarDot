@@ -5,12 +5,13 @@
 //   node fetch-locked.mjs <package-lock.json> <node_modules> <name>...
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const [lockPath, modulesDir, ...names] = process.argv.slice(2)
 const lock = JSON.parse(readFileSync(lockPath, 'utf8')).packages
 const tmp = join(process.env.TMPDIR ?? modulesDir, `fetch-locked-${process.pid}`)
+const tar = process.platform === 'win32' ? join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar'
 mkdirSync(tmp, { recursive: true })
 try {
   for (const name of names) {
@@ -22,14 +23,18 @@ try {
       console.error(`[fetch-locked] ${name}@${entry.version} already installed`)
       continue
     }
-    const out = execFileSync('npm', ['pack', `${name}@${entry.version}`, '--json', '--pack-destination', tmp, '--loglevel=error'], { encoding: 'utf8' })
-    const file = join(tmp, JSON.parse(out)[0].filename)
+    if (!entry.resolved?.startsWith('https://')) throw new Error(`${name}: missing HTTPS tarball URL in lockfile`)
+    const response = await fetch(entry.resolved, { signal: AbortSignal.timeout(120_000) })
+    if (!response.ok) throw new Error(`${name}: download returned HTTP ${response.status}`)
+    const archive = Buffer.from(await response.arrayBuffer())
     const [algo, expected] = entry.integrity.split('-')
-    const actual = createHash(algo).update(readFileSync(file)).digest('base64')
+    const actual = createHash(algo).update(archive).digest('base64')
     if (actual !== expected) throw new Error(`${name}@${entry.version}: integrity mismatch (lock ${expected}, got ${actual})`)
+    const file = join(tmp, 'package.tgz')
+    writeFileSync(file, archive)
     rmSync(dest, { recursive: true, force: true })
     mkdirSync(dest, { recursive: true })
-    execFileSync('tar', ['-xzf', file, '-C', dest, '--strip-components=1', '--no-same-owner'])
+    execFileSync(tar, ['-xzf', file, '-C', dest, '--strip-components=1', '--no-same-owner'])
     console.error(`[fetch-locked] ${name}@${entry.version} installed (${algo} verified)`)
   }
 } finally {

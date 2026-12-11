@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_preview_open_label">SugarDot 预览</string>
+    <string name="file_preview_open_browser">用浏览器打开</string>
+    <string name="file_preview_choose_browser">选择浏览器</string>
+    <string name="file_preview_no_browser">没有可打开此本地文件的浏览器。</string>
+    <string name="file_preview_source">源码</string>
+    <string name="file_preview_render">预览</string>
+    <string name="file_preview_wrap">换行</string>
+    <string name="file_preview_layout">原始</string>
+    <string name="file_preview_copy_source">复制原文</string>
+    <string name="file_preview_zoom">放大图片</string>
+    <string name="file_preview_image_unavailable">无法显示此图片，可用其他应用打开。</string>
+    <string name="file_preview_markdown_image">[图片未加载]</string>
+</resources>

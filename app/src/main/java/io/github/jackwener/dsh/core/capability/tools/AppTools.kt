@@ -36,6 +36,7 @@ import javax.inject.Singleton
 class AppTools @Inject constructor(
     @ApplicationContext private val context: Context,
     private val launcher: ActivityLauncher,
+    private val diagnostics: io.github.jackwener.dsh.core.ecosystem.MultiAppDiagnostics,
 ) : ToolSet {
     private val pm get() = context.packageManager
 
@@ -50,6 +51,20 @@ class AppTools @Inject constructor(
         launcher.open(call, args.str(SCREEN), verb, intent, expect, create)
 
     override val tools = listOf(
+        object : Tool("multi_app_check", ToolGroup.Apps, Risk.read, false,
+            "Read SugarDot, Jian App and Jian Browser connectivity. Checks installation, signing, switches, bridge readiness and download authorization. Does not open peer apps or change permissions.", {
+                bool("showDialog", "Show results in the current SugarDot chat when explicitly requested")
+            }) {
+            override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
+                val results = diagnostics.check()
+                val shown = !call.unattended && args.bool("showDialog") == true && diagnostics.showInConversation(call.sessionId, results)
+                return ToolResult.text(org.json.JSONObject().put("dialogShown", shown).put("apps", org.json.JSONArray().apply {
+                    results.forEach { result -> put(org.json.JSONObject().put("app", result.app.name)
+                        .put("version", result.app.version ?: org.json.JSONObject.NULL).put("status", result.state.name)
+                        .put("confirmationRequired", result.confirmationRequired ?: org.json.JSONObject.NULL)) }
+                }).toString())
+            }
+        },
         object : Tool("app_list", ToolGroup.Apps, Risk.read, false, "List installed user-launchable apps (label + package). Filter with query.", {
             string("query", "Substring of app name or package")
             bool("includeSystem", "Include system apps")
@@ -166,7 +181,7 @@ class AppTools @Inject constructor(
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 val target = args.str("package")?.let { intent.setPackage(it) } ?: Intent.createChooser(intent, null)
-                return launcher.launchResult("Share sheet opened: ", target, expect = args.str("package"))
+                return launcher.openOnMain(call, "Share sheet opened: ", target, expect = args.str("package"))
             }
         },
     )

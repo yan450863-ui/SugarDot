@@ -1,0 +1,106 @@
+DSH-Android patch 39: finish a confirmed model stream without waiting for HTTP EOF.
+
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -3916,7 +3916,7 @@
+ * @returns the chunk stream, ending with exactly one terminal `finish`.
+ * @throws LlmError when the stream carries an in-band provider error, or when it was cut off.
+ */
+-async function* translateChatStream(events, sawDone, context) {
++async function* translateChatStream(events, sawDone, context, beginUsageTail) {
+ 	const open = /* @__PURE__ */ new Map();
+ 	// DSH-Android (patch 17): tool calls are slots matched by id first, then by index. Gateways omit
+ 	// `index` (Gemini), reuse index 0 for parallel calls with distinct ids, repeat the name in every
+@@ -4098,6 +4098,8 @@
+ 				};
+ 			}
+ 		}
++		// An explicit outcome is final; allow a brief usage tail without waiting for HTTP EOF.
++		if (stopReason !== void 0 && stopReason.trim() !== "") beginUsageTail?.();
+ 	}
+ 	if (stopReason !== void 0 && FAILED_FINISH_REASONS.includes(stopReason.toLowerCase())) throw new LlmError(`llm-service-lite: the provider ended the response with finish_reason "${stopReason}"`, "SERVER");
+ 	const textEnd = closeBlock("text");
+@@ -5045,7 +5047,8 @@
+ 					for (const chunk of writeItem(record, kind, key, itemId)) yield chunk;
+ 				}
+ 			}
+-			continue;
++			// The Responses terminal envelope carries final output and usage.
++			break;
+ 		}
+ 	}
+ 	if (!terminal && !sawSentinel()) throw new LlmError("llm-service-lite: openai-responses stream ended before a terminal event", "TRANSPORT");
+@@ -5101,6 +5104,8 @@
+ * (Matches the reference transport's 8 MiB guard.)
+ */
+ const MAX_SSE_EVENT_CHARS = 8388608;
++const CHAT_USAGE_TAIL_MS = 750;
++const SSE_TAIL_ELAPSED = Symbol("sse-tail-elapsed");
+ /**
+ * One provider event stream, decoded frame by frame.
+ *
+@@ -5114,6 +5119,7 @@
+ 	done = false;
+ 	body;
+ 	activity;
++	tailDeadline;
+ 	/**
+ 	* @param body - response bytes to decode.
+ 	* @param activity - pulse raised for every data frame, never for a comment.
+@@ -5126,6 +5132,22 @@
+ 	get sawDone() {
+ 		return this.done;
+ 	}
++	beginTail(timeoutMs) {
++		this.tailDeadline ??= performance.now() + timeoutMs;
++	}
++	async readNext(reader) {
++		if (this.tailDeadline === void 0) return reader.read();
++		const remainingMs = this.tailDeadline - performance.now();
++		if (remainingMs <= 0) return SSE_TAIL_ELAPSED;
++		let timer;
++		try {
++			return await Promise.race([reader.read(), new Promise((resolve) => {
++				timer = setTimeout(resolve, remainingMs, SSE_TAIL_ELAPSED);
++			})]);
++		} finally {
++			clearTimeout(timer);
++		}
++	}
+ 	/**
+ 	* Decode the stream into JSON events until the sentinel or the last frame.
+ 	* @returns the parsed events in arrival order.
+@@ -5144,11 +5166,11 @@
+ 			while (true) {
+ 				let next;
+ 				try {
+-					next = await reader.read();
++					next = await this.readNext(reader);
+ 				} catch (error) {
+ 					throw this.framingFailure(error);
+ 				}
+-				if (next.done) return;
++				if (next === SSE_TAIL_ELAPSED || next.done) return;
+ 				const frame = next.value;
+ 				if (frame.data === DONE_SENTINEL) {
+ 					this.done = true;
+@@ -5169,7 +5191,8 @@
+ 				yield raw;
+ 			}
+ 		} finally {
+-			await reader.cancel().catch(() => {});
++			// Provider cleanup is best effort and cannot block a terminal event.
++			void reader.cancel().catch(() => {});
+ 		}
+ 	}
+ 	/** Classify one failure raised by the framing pipeline itself. */
+@@ -5456,7 +5479,8 @@
+ 			return;
+ 		}
+ 		const reader = new SseReader(response.body, activity);
+-		yield* this.materializeImages(model, transport.translate(reader.events(), () => reader.sawDone, context));
++		const tailMs = Math.min(CHAT_USAGE_TAIL_MS, profile.streamIdleTimeoutMs / 2);
++		yield* this.materializeImages(model, transport.translate(reader.events(), () => reader.sawDone, context, () => reader.beginTail(tailMs)));
+ 	}
+ 	/**
+ 	* Commit every image the endpoint returned and republish it as a durable

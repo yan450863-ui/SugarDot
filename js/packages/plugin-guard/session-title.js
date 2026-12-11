@@ -1,3 +1,6 @@
+import { systemPrompt, frameInput } from '../prompts/tasks.js'
+export { systemPrompt, frameInput } from '../prompts/tasks.js'
+
 // Automatic conversation titles (#89; row `android-session-title`, bundle-android). dsh's title service
 // (`sessionTitle`, dsh-session-title) already publishes a deterministic fallback from the first message
 // and runs one registered provider for a conversation's first prompt, off the main request, superseded
@@ -16,6 +19,8 @@ const PROVIDER_ID = 'android-first-reply-llm'
 export const RENAME_METHOD = 'android/session/title'
 /** Automation runs are named after their rule (app); no model call for them. */
 const AUTO_PREFIX = 'auto_'
+// MainConversation.ID in the Android app: a fixed title needs no model request.
+export const MAIN_CONVERSATION_ID = '87d606d5-e323-4c86-b6d2-b90eccce47c8'
 /** Excerpts sent to the title model, in characters. */
 export const USER_CHARS = 1000
 export const REPLY_CHARS = 1500
@@ -80,22 +85,6 @@ const clip = (s, max) => {
   return chars.length <= max ? s : chars.slice(0, max).join('') + '…'
 }
 
-/** Language-aware system instruction. */
-export function systemPrompt() {
-  return [
-    'Create a concise title for a conversation between a user and an AI assistant on their phone, from its first user message and the start of the assistant\'s reply.',
-    'Return only the title on one line, in plain natural language, with no quotes, prefix (such as "Title:"), explanation, Markdown or code.',
-    'Use the language of the user\'s message.',
-    'Aim for about 5 words in non-CJK languages or at most 12 CJK characters; name the topic or the task, not the greeting.',
-    'If the exchange gives little to name, still return a short best-effort title, such as Greeting, instead of explaining.',
-  ].join('\n')
-}
-
-/** The exchange as JSON, so user text cannot break structural delimiters. */
-export function frameInput(user, reply) {
-  return `Generate the conversation title from this JSON exchange:\n${JSON.stringify(reply === '' ? { user } : { user, assistant: reply })}`
-}
-
 const QUOTES = /^["'“”‘’「」『』《》]+|["'“”‘’「」『』《》]+$/gu
 const PREFIX = /^(?:title|标题|標題|заголовок|название)\s*[:：]\s*/iu
 const EMPHASIS = /^(\*{1,3})(\S(?:.*\S)?)\1$/u
@@ -152,6 +141,7 @@ export function setupSessionTitle(ctx, config, deps = {}) {
     const first = request.messages[0]
     if (first === undefined) throw new Error('no human message to name the conversation after')
     if (String(session.id).startsWith(AUTO_PREFIX)) throw new Error('automation run: not named by a model')
+    if (session.id === MAIN_CONVERSATION_ID) throw new Error('main conversation: fixed title')
     await load()
     // After the first reply, never alongside the conversation's own first request.
     await turnEnded(session, first.seq, signal)
@@ -165,7 +155,9 @@ export function setupSessionTitle(ctx, config, deps = {}) {
       selectReasoningEffort: model => chooseEffort(model, cfg.reasoning, conversationEffort),
     })
     if (response.finish.kind !== 'stop') throw new Error(`title model finished with ${response.finish.kind}`)
-    const title = normalize(titleFromOutput(response.blocks.filter(b => b.type === 'text').map(b => b.text).join(' ')), MAX_TITLE_BYTES)
+    const cleaned = titleFromOutput(response.blocks.filter(b => b.type === 'text').map(b => b.text).join(' '))
+    const title = normalize(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(cleaned)
+      ? Array.from(cleaned).slice(0, 8).join('').trimEnd() : cleaned, MAX_TITLE_BYTES)
     if (title.length === 0) throw new Error('title model produced no text')
     log(`session ${session.id}: titled by ${response.model.provider}/${response.model.model}`)
     return { title, messageSeqs: [first.seq], model: response.model }

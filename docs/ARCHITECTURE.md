@@ -14,7 +14,7 @@ DSH-Android 把 DeepSeek Harness（dsh）跑在手机上：Node 24 编译成 bio
         │  socketpair（DSH_BRIDGE_FD）：能力桥 JSON-RPC
 :engine（前台服务 EngineService，specialUse）
   libdshengine.so → node::Start → dsh --profile android
-     + @dsh-android/plugin-device / plugin-guard / plugin-mode / plugin-account
+     + @dsh-android/plugin-device / plugin-guard / plugin-deferred-tools / plugin-account
      + llm-service-lite（第三方模型，OpenAI 兼容）
   子进程：/system/bin/sh、toybox、rg（librg.so）
 Shizuku 用户服务（shell uid，可选）：ShellUserService
@@ -74,7 +74,7 @@ App 还能驱动电脑或服务器上安装的 dsh（≥ 0.2.2）：用 SSH（Ap
 
 - **两个运行时，一个接口**：`core/engine/SdkEngine` 由 `EngineManager`（手机上的 `:engine`）和 `RemoteEngine`（每个远程主机一个）实现。每个会话属于其中一个（`sessions.hostId`，null 为本机），`SessionStore` 按它路由 prompt、通知、停止和断线恢复；一个运行时出事只影响它自己的会话。本机引擎的行为没有变化。
 - **工作区**：侧栏顶部和 设置 → 远程主机 可以在「本机」和各台主机之间切换；会话列表只显示当前工作区的会话，新会话在当前工作区运行。悬浮球 / 快捷面板、自动化始终在本机运行。远程会话顶栏显示「远程 · 主机名」和连接状态，可断开。
-- **远程能做什么**：电脑上的 dsh 原样运行（它自己的工具、技能、MCP、模型配置）。手机侧的东西不存在：设备工具和能力桥、会话模式、`android/session/*` 扩展、插话（远程运行中发的消息排队）、文件附件（图片随消息发送）、按手机断网等待、编辑 / 重试 / 分叉（需要 `android/session/fork`）、工作目录选择（选的是手机上的文件夹）。推理内容翻译仍走本机引擎，远程会话也能用。权限模式只在 App 侧生效（`approval/request` 按会话的模式回答）。模型是主机设置里的 provider / model（默认 deepseek-official），可选把手机上的 DeepSeek API key 经 SSH 通道交给它。
+- **远程能做什么**：电脑上的 dsh 原样运行，使用自己的工具、技能、MCP 和模型配置。设备工具和能力桥、`android/session/*` 扩展、插话、文件附件、编辑／重试／分叉和手机工作目录都由本机会话使用。远程会话的图片随消息发送，推理内容翻译由本机引擎处理。App 按会话操作规则响应 `approval/request`。模型由主机的 provider 和 model 配置决定，可选通过 SSH 使用手机上保存的 DeepSeek API key。
 - **连接**：首次 发送 / 测试连接 时连接；主机密钥首次使用即信任（TOFU，显示 SHA-256 指纹，需要在 测试连接 里确认），变化时拒绝连接并醒目警告；15 秒一次 keepalive；连接期间 `RemoteService`（前台服务）让 `:main` 留在前台；10 分钟没有运行就断开。断线（keepalive 超时、电脑断开、手机默认网络切换）按引擎丢失处理：重连后 `session/resume`，被打断的会话自动续一次。启动脚本会结束同一主机条目留下的旧 dsh 进程，新进程才能接管会话。
 - **凭据**：密码、私钥、私钥密码、环境变量存 `SecretStore`（Keystore 加密），不进日志和诊断；值经 SSH 通道的 stdin 传给远程脚本，不出现在远程的命令行里。
 
@@ -103,13 +103,9 @@ App 还能驱动电脑或服务器上安装的 dsh（≥ 0.2.2）：用 SSH（Ap
 
 **执行路径**：工具优先用系统 API 或 Intent，其次是 Shizuku，最后是无障碍。这条规则也写进了 `plugin-guard` 的 system prompt。
 
-## 会话模式（issue #3）
+旧版工作模式已移除。升级后会话继续沿用已存的操作规则 `preset`，新会话使用「设置 → 通用」中的默认操作规则。旧数据库的 `modeId` 与历史日志记录仅用于兼容，运行时忽略。按需加载仍由 `plugin-deferred-tools` 负责。
 
-模式决定一个对话能用哪些工具、附加什么系统提示词，以及选中时套用的权限预设（契约 §2.5）。
-
-- **定义在 App**（`core/model/SessionMode.kt`）：`id`、名称、图标（固定的一组）、附加提示词、手机能力组（`ToolGroup`，null = 全部）、内置工具类别（`EngineTool`：命令行、读文件、写文件、联网、子智能体，null = 全部）、默认权限（null = 跟随通用设置）、技能开关。内置四个：默认（不做任何限制，即原来的行为）、手机操作（全部手机能力 + 读文件/联网/子智能体，操作需确认）、编程（命令行、文件、技能、联网，手机能力只有文件和剪贴板，操作需确认）、只聊天（只联网，仅可查看，关技能）。内置模式不能修改，可以复制；用户模式存在 DataStore（`session_modes_json`），在设置 → 会话模式里新建、编辑、删除。
-- **选择**：输入框工具栏的模式标签（权限标签右边）。只能在对话的第一条消息之前选（`SessionLive.modeChangeable`：没有会话行、没有引擎事件、没在运行）；之后标签只显示当前模式，点开说明为什么不能改。选模式时同时套用它的默认权限，之后仍可照常改权限。会话行的 `modeId` 在首次发送时写入；旧会话和从未选过的会话是 null，按“默认”处理，行为不变。被删除的用户模式也回退到“默认”。用户模式的修改从该模式对话的下一条消息起生效。
-- **下发与执行**：`SessionStore.prompt` 在每次 `session/prompt` 之前（包括 resume 之后）发 `android/session/mode`，载荷是解析后的完整模式，引擎不保存定义。`plugin-mode` 按根会话记住模式，对根会话和它的子智能体：`agent.ctx.tools.restrict({ deny })` 隐藏被排除的工具（只列当前存在的名字，工具集变化时重新计算），全局 `tools.guard` 兜底拒绝；关技能就隐藏 `skill` 工具（dsh 不再发技能目录）；附加提示词作为每个 agent 的 prompt section；被隐藏工具的 `tool:*` 指引段落从组装后的 prompt 里去掉；`plugin-guard` 的手机说明段按 agent 可见的工具生成。选择记在 dsh 会话日志里（插件记录 `plugin:android-mode/selected`，不进模型上下文）。`CapabilityHub` 再按会话模式拒绝被排除组的设备调用，作为 App 侧兜底（`capability/list` 是全局的，所以不按会话裁剪清单）。
+## Android 工具通道
 - 自连 ADB（`core/platform/adb/`，#71）：不装 Shizuku 也能拿到 shell 身份（uid 2000）。用手机自带的「无线调试」配对一次，之后 App 直接连本机 adbd，不需要 adb 二进制、电脑或 Termux。协议是自己实现的：`AdbPairing`（TLS 1.3 + SPAKE2，密码是 6 位配对码加 TLS 导出的 64 字节 `adb-label\0`，之后用 HKDF‑SHA256 派生的 AES‑128‑GCM 交换 PeerInfo）、`Spake2`（BigInteger 实现的 edwards25519，和 BoringSSL 的 `SPAKE2_*` 逐字节一致，测试向量取自 BoringSSL 本身）、`AdbConnection`（CNXN → STLS → TLS 1.3，客户端证书就是 App 的 RSA‑2048 adb 密钥 → CNXN，然后 `shell,v2,raw:` 流，带退出码，超时关流返回 124）、`AdbKey`（mincrypt 公钥格式、自签名证书，密钥只存在 `noBackupFilesDir/adb/`）。TLS 导出在 Android 12+ 用公开的 `SSLSockets.exportKeyingMaterial`，Android 11 反射调用平台 Conscrypt（被隐藏 API 限制时提示改用 Shizuku）。没有引入 libadb-android：它只发布在 JitPack，依赖 LGPL 的 spake2-java、约 7 MB 的 BouncyCastle 和 conscrypt-android（或绕过隐藏 API），协议部分（密钥、配对、SPAKE2、连接）约 700 行，零新依赖，APK 不额外增加原生库或大依赖。
   - 只连 `127.0.0.1`；连接端口通过 mDNS（`_adb-tls-connect._tcp`，只认本机网卡地址的服务）发现，失败时可以手动填写；配对端口同样通过 mDNS（`_adb-tls-pairing._tcp`）自动填入。系统的配对弹窗一离开前台就会关闭，所以和 Shizuku 一样在通知里用 RemoteInput 输入配对码（`AdbPairingNotifier` / `AdbPairingReceiver`），分屏时也可以直接在卡片里填。
   - `LocalAdb` 是状态机（未配对 / 已断开 / 连接中 / 就绪（uid） / 连不上：无线调试未开、配对被删除、其他失败），按需连接、空闲 3 分钟断开，避免系统一直显示“已连接无线调试”；用户点「断开」后不再自动连接。首次连上后用 `pm grant` 给自己 `WRITE_SECURE_SETTINGS`，重启后无线调试被关掉时可以自己把 `adb_wifi_enabled` 打开（Shizuku 的开机启动也是这么做的）。
@@ -118,7 +114,7 @@ App 还能驱动电脑或服务器上安装的 dsh（≥ 0.2.2）：用 SSH（Ap
 - Termux（`core/platform/Termux`，#68）：`termux_run` 和内置 bash 并列，不替代它。App 声明并在首次使用时申请 Termux 定义的运行时权限 `com.termux.permission.RUN_COMMAND`（权限卡片；设置 → 手机权限里只在装了 Termux 时列出），用 Termux 文档里的 RUN_COMMAND Intent 启动 `RunCommandService`：后台任务（不开终端会话），`$PREFIX/bin/timeout -k 5 <t> bash -c <command>`，工作目录默认 Termux 的 home。结果通过一个 PendingIntent 回到 `TermuxResultReceiver`（不导出），带回 stdout、stderr、退出码以及 Termux 截断前的长度。失败原因都有明确的错误码：未安装或服务起不来（`termux_unavailable`）、没开 `allow-external-apps`（`termux_not_allowed`，消息里给出要在 Termux 里执行的那行命令）、没授权（`permission_missing`，走权限卡片）、超时后仍无回复（`termux_no_reply`）。
 - 无障碍（`DshAccessibilityService`）：读界面元素树、手势、截图（Android 14+ 遇到 `FLAG_SECURE` 页面时显示“请你来操作”的接管卡片）。没开无障碍但 Shizuku 可用时，点按和滑动改用 `input` 命令。
 - `screen_type` 逐级回退，每一步都回读字段内容确认：`ACTION_SET_TEXT` → 无障碍输入连接（Android 13+）→ DSH 输入法（当前就是它时）→ Shizuku `input text`（ASCII），或用 `ime set` 临时切到 DSH 输入法再切回 → 剪贴板粘贴。
-- Shizuku（`core/platform/ShellAccess`、`ShizukuShell`、`ShellUserService`）：只和官方 Shizuku App 通信，不自带 ADB 客户端。工具分为三类（`ShellUse`）：不需要、可选（Wi‑Fi、蓝牙、移动数据、剪贴板、`setting_get`、`location_get`；没有 Shizuku 时打开系统面板让用户点，或走普通 API）、必需（`setting_put`、`adb_shell`）。shell 服务调用系统服务时统一用 `ShellContext`（包名 `com.android.shell`、uid 2000 的 AttributionSource），不用系统 context 的 `android` 包名（#34）；建后台屏失败时把异常原因带回 App（`lastDisplayError`），模型、诊断页和诊断报告都能看到。后台屏（`core/capability/AgentScreen`）在 Shizuku 就绪时由 `app_launch` / `app_open_link` 自动创建，没有 Shizuku 时退回主屏。必需 Shizuku 的调用会在输入框位置显示 Shizuku 卡片，Shizuku 就绪后自动继续。APK 内置官方 Shizuku 安装包（构建时由 `tools/fetch-shizuku.sh` 下载并校验哈希和签名），通过 `PackageInstaller` 在 App 内安装或升级。
+- Shizuku（`core/platform/ShellAccess`、`ShizukuShell`、`ShellUserService`）：只和官方 Shizuku App 通信，不自带 ADB 客户端。工具分为三类（`ShellUse`）：不需要、可选（Wi‑Fi、蓝牙、移动数据、剪贴板、`setting_get`、`location_get`；没有 Shizuku 时打开系统面板让用户点，或走普通 API）、必需（`setting_put`、`adb_shell`）。shell 服务调用系统服务时统一用 `ShellContext`（包名 `com.android.shell`、uid 2000 的 AttributionSource），不用系统 context 的 `android` 包名（#34）；建后台屏失败时把异常原因带回 App（`lastDisplayError`），模型、诊断页和诊断报告都能看到。后台屏（`core/capability/AgentScreen`）在 Shizuku 就绪时由 `app_launch` / `app_open_link` 自动创建，没有 Shizuku 时退回主屏。必需 Shizuku 的调用会在输入框位置显示 Shizuku 卡片，Shizuku 就绪后自动继续。Shizuku 安装入口打开官方 GitHub 发布页，由用户下载并安装。Gradle 构建已移除 Shizuku APK 下载任务及第三方安装包资产目录。
 - 锁屏：`needsUnlock` 的工具在锁屏或灭屏时挂起，发通知“解锁后继续”，收到 `USER_PRESENT`/`SCREEN_ON` 后执行；超过预算时间返回 `waiting_for_user`，不执行任何操作。
 
 ## 自动化（core/trigger/）
@@ -141,11 +137,11 @@ App 还能驱动电脑或服务器上安装的 dsh（≥ 0.2.2）：用 SSH（Ap
 
 都会打开 `QuickActivity`（singleInstance 的半屏面板，和主界面共用输入框和卡片）：
 - 悬浮球 `FloatingBallService`：可在设置中开启，贴边停靠，主界面在前台时隐藏；通过无障碍读取当前屏幕内容作为上下文。
-- 系统助手：`DshVoiceInteractionService` 从 `AssistStructure` 取得当前屏幕内容（长按电源键或手势唤起）。DSH 没有语音识别，`DshRecognitionService` 只是为了能被选为助手。
+- 系统助手由 `QuickActivity` 响应 Android 的 `ACTION_ASSIST`，通过长按电源键或系统手势打开文字面板。读取原页面需要启用无障碍服务。语音输入由用户的输入法处理。
 - 快捷设置磁贴 `QuickTileService`。
 - 分享：`SEND`/`SEND_MULTIPLE`，文字、图片和文件放进输入框，由用户确认后发送。
 - `io.github.jackwener.dsh.RUN_TASK`（extra `task`）：受“允许其他 App 调用”开关控制，默认关闭，关闭时提示并拒绝；不附带屏幕内容。
-- 应用快捷方式（静态，`res/xml/shortcuts.xml`）：长按图标，或在系统列出“应用服务”的地方绑定（如 vivo 侧边快捷键 → 打开应用服务）。新会话（主界面上新建）、语音任务（面板并开始听写）、发送当前屏幕（同悬浮球双击）。都经过无窗口的 `ShortcutActivity`：静态快捷方式以 `NEW_TASK | CLEAR_TASK` 启动，直接指向主界面或面板会清掉它们的任务栈；没有窗口也不抢焦点，截到的是用户原来的页面。
+- 应用快捷方式（静态，`res/xml/shortcuts.xml`）：长按图标，或在系统列出“应用服务”的地方绑定（如 vivo 侧边快捷键 → 打开应用服务）。新会话在主界面上新建，发送当前屏幕与悬浮球双击的操作相同。两者都经过无窗口的 `ShortcutActivity`，保留主界面或面板的任务栈。
 
 面板顶部显示“当前页面”标签，可以取消附带。普通唤起会接着用最近的会话：面板里最近用的，或离开主界面时正在看的（仍在运行，或 10 分钟内离开），否则新建。
 
@@ -154,8 +150,8 @@ App 还能驱动电脑或服务器上安装的 dsh（≥ 0.2.2）：用 SSH（Ap
 - `MainActivity` 用 Navigation Compose，没有底部导航。没有凭据时先进入引导页（API key 或账号登录），然后是可选的 Shizuku 增强步骤，最后到首页。
 - 首页 `HomeScreen`：单会话页，左侧是模态抽屉 `SessionDrawer`（新会话、自动化、会话列表、账号）。顶部在“对话 / 轨迹”两个视图之间切换。对话视图（`Stream`、`ToolRows`）把工具调用折叠成步骤行；轨迹视图（`feature/trajectory/`）移植自 dsh ui-trajectory：时间轴总览，加按轮次分组的记录，点开是检查器。
 - 输入框位置一次只显示一样东西，优先级是：授权卡片 → 审批卡片 → 问题卡片 → 输入框。运行中发送的消息默认进入队列（可在设置里改）。附件支持最多 4 张图片，文档会复制到 `home/attachments`（从“DSH”里选的文件直接引用原文件，不复制）。
-- 输入框工具栏：`+`、权限标签、会话模式标签、上下文环、模型标签、发送。
-- 设置 `SettingsScreen`：分为账号、通用、模型服务、能力（工具组开关）、会话模式（列表 + 编辑页）、用量、手机权限（`PermissionCatalog`，各项权限用到时才申请）、关于（自检 `ReliabilityDoctor`、引擎重启、崩溃记录）。
+- 输入框工具栏有 `+`、操作规则按钮、上下文环、模型标签和发送按钮。
+- 设置 `SettingsScreen` 包含通用（默认操作规则）、模型服务、能力（工具组开关）、用量、手机权限（`PermissionCatalog`，各项权限用到时才申请）和关于（自检 `ReliabilityDoctor`、引擎重启、崩溃记录）等页面。
 - 视觉对齐 dsh Web：颜色、字号、圆角取自 dsh 的 ui-theme，映射到 Material 3，不启用动态取色。见 [design-tokens.md](design-tokens.md) 和 `core/designsystem/`。
 
 ## 账号登录
@@ -179,12 +175,12 @@ dsh-base 自带 DeepSeek 账号 provider（OAuth + PKCE，凭据存在 `DSH_HOME
 ## 应用内更新（core/update/）
 
 - 不在 Google Play 上分发，更新走 GitHub Releases：每个版本附带 `update.json`（`tools/make-update-manifest.py` 从 APK 生成，同一份提交为 `update/latest.json`），发布步骤见 [发布流程](RELEASE.md)。
-- `AppUpdater`（单例，`DshApp` 启动时 `start()`）：从 GitHub Release、raw.githubusercontent.com 和 jsDelivr 依次错开请求清单（`firstSuccess`，先到的有效清单生效），自动检查每天最多一次；`ApkDownloader` 断点续传到 `cacheDir/update/`，SHA-256 不符换下一个地址；`ApkCheck` 用 `getPackageArchiveInfo` 核对包名、versionCode 和签名证书（与已安装的 App 比，不只看清单）；最后像 `ShizukuInstaller` 一样用 `PackageInstaller` 会话安装。
+- `AppUpdater`（单例，`DshApp` 启动时 `start()`）：从 GitHub Release、raw.githubusercontent.com 和 jsDelivr 依次错开请求清单（`firstSuccess`，先到的有效清单生效），自动检查每天最多一次；`ApkDownloader` 断点续传到 `cacheDir/update/`，SHA-256 不符换下一个地址；`ApkCheck` 用 `getPackageArchiveInfo` 核对包名、versionCode 和签名证书（与已安装的 App 比，不只看清单）；最后用 `PackageInstaller` 会话安装。
 - 界面：`feature/update/UpdateUi.kt` 的提示弹窗挂在 `MainActivity` 上（对话框自带返回处理，不加 BackHandler），设置 → 关于有“检查更新”和“自动检查更新”。
 
 ## 存储
 
-第三方服务商列表存在 DataStore（JSON），密钥存在 `SecretStore`。远程主机存在单独的 DataStore `remote_hosts`，密码 / 私钥同样在 `SecretStore`。用户的会话模式也存在 DataStore（JSON）。Room（`core/data/Database.kt`，版本 7）：`sessions`（含 `preset`、`modeId`、`muted`、会话自己的模型、分叉来源 `forkOf` / `forkKind`、远程主机 `hostId`）、`events`（原样的 dsh 事件，加上 App 本地记录 `app/*`，后者用负序号）、`rules`、`rule_runs`、`usage`（按天的 token 数）。设置存在 DataStore。dsh 自己在 `DSH_HOME` 里持久化会话，以便 resume。
+第三方服务商列表存在 DataStore（JSON），密钥存在 `SecretStore`。远程主机存在单独的 DataStore `remote_hosts`，密码和私钥同样在 `SecretStore`。Room（`core/data/Database.kt`，版本 7）保存 `sessions`（含操作规则 `preset`、免打扰状态、会话模型、分叉来源、远程主机等）、`events`（引擎事件及用负序号存储的应用记录）、`rules`、`rule_runs` 和 `usage`（按天的 token 数）。设置存在 DataStore。引擎会话在 `DSH_HOME` 中持久化，以便恢复。
 
 Room 升级必须写 `Migration`（`Migrations.ALL`）：从 2 起的每个已发布版本都原地迁移（v2 → v3 只是 `ALTER TABLE sessions ADD COLUMN modeId TEXT`），只有预发布的 v1 还会被重建（`fallbackToDestructiveMigrationFrom(1)`）；降级安装才会清空。缺少迁移时 Room 直接报错，而不是悄悄删掉所有对话。`MigrationTest` 在 JVM 上用 sqlite-jdbc 按冻结的 v2 schema（`src/test/resources/room-schemas/2.json`）建库、灌数据、跑迁移 SQL，再逐列对照 Room 为当前版本导出的 schema（`app/schemas/`，构建时生成）。
 
@@ -198,5 +194,5 @@ js/build-engine.sh                # engine.zip + engine.sha256 → $OUT_DIR
 
 - 原生库：`native/build.sh` 交叉编译 Node 24.22.1（`--shared --dest-os=android`，Termux 补丁加少量自有补丁）、JNI 包装 `libdshengine.so`、flock 和 node-pty 两个插件（打包为 `libdsh_flock.so`、`libdsh_pty.so`）。产物以 GitHub Release 发布，tag 是 `native-node<版本>-<输入哈希>`。`librg.so` 是上游的 ripgrep 二进制。
 - 引擎包：用 npm 按 lockfile 安装锁定版本的 dsh，复制 `js/packages/*`（含 vendored 的 `@snnh/dsh-llm-service-lite`，其依赖必须已在 lockfile 树里且版本满足），打 `js/patches/*`，裁剪掉用不到的包，校验没有符号链接，生成确定性的 zip。
-- Gradle 属性：`dsh.nativeOut`（默认 `toolchains/out/jniLibs`）、`dsh.engineOut`（默认 `toolchains/out/engine`，即 build-engine.sh 的输出目录）、`dsh.thirdPartyOut`（Shizuku APK，默认 `toolchains/out/third-party`）、`dsh.fetchShizuku=false`（不内置 Shizuku）。在 arm64 Linux 主机上构建时需要传 `-Pandroid.aapt2FromMavenOverride=<arm64 aapt2>`。`toolchains/` 已被 gitignore。
+- Gradle 属性包括 `dsh.nativeOut`（原生组件目录）和 `dsh.engineOut`（引擎资产目录）。包名及版本默认读取 `tools/release.properties`，可通过 `dsh.applicationId`、`dsh.versionName`、`dsh.versionCode` 覆盖。在 arm64 Linux 主机上构建时需要传 `-Pandroid.aapt2FromMavenOverride=<arm64 aapt2>`。`toolchains/` 已被 gitignore。
 - 技术栈：Kotlin、Compose + Material 3、Hilt、Room、DataStore、kotlinx.serialization、Coil 3、multiplatform-markdown-renderer、Shizuku API、Play services location（只用于地理围栏）、pdfbox-android、Apache MINA SSHD + net.i2p eddsa（远程模式，约 +2.3 MB dex，不带 BouncyCastle）。

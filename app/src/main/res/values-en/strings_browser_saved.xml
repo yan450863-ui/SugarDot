@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_bookmarks">Bookmarks</string>
+    <string name="browser_bookmark_add">Save current page</string>
+    <string name="browser_bookmark_saved">Current page saved</string>
+    <string name="browser_bookmark_remove">Remove bookmark: %1$s</string>
+    <string name="browser_bookmark_take_over">Take over the browser to open a bookmark.</string>
+    <string name="browser_bookmarks_scope">Bookmarks stay on this device and are shared across browser sessions. Query strings and fragments are removed for privacy.</string>
+    <string name="browser_bookmarks_empty">No bookmarks yet.</string>
+    <string name="browser_site_data">Browser site data</string>
+    <string name="browser_site_scope_shared">Shared browser data</string>
+    <string name="browser_site_scope_session">Isolated data for this browser session</string>
+    <string name="browser_site_data_manage">Manage</string>
+    <string name="browser_site_data_description">The list uses locally retained pages and storage WebView can enumerate. It does not indicate sign-in and may omit some sites. Enter an address or domain to clear its site data.</string>
+    <string name="browser_site_data_detected">Known sites</string>
+    <string name="browser_site_address">Address or domain</string>
+    <string name="browser_site_data_confirm">Clear cookies, cache and site storage for the site containing %1$s and its subdomains in %2$s? Pages may reload and you may need to sign in again.</string>
+    <string name="browser_site_data_cleared">Site data cleared for %1$s.</string>
+    <string name="browser_site_data_unsupported">Update Android System WebView to a version that supports clearing data by site.</string>
+    <string name="browser_site_data_failed">Could not complete the site data operation. Try again.</string>
+</resources>

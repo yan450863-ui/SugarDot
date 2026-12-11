@@ -8,7 +8,7 @@
     "text": "",
     "reasoning": "The user wants weather in Paris in celsius. Call the tool.",
     "toolCalls": [{ "name": "get_weather", "arguments": { "city": "Paris", "unit": "c" } }],
-    "usage": { "inputTokens": 319, "outputTokens": 68, "totalTokens": 387, "cacheReadTokens": 0, "cacheWriteTokens": 0 },
+    "usage": { "inputTokens": 319, "outputTokens": 68, "totalTokens": 387, "cacheReadTokens": 0 },
     "finish": "tool-calls",
     "replayFields": ["reasoning_content"]
   },

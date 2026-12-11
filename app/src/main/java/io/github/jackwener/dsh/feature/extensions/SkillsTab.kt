@@ -14,10 +14,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,11 +37,12 @@ import io.github.jackwener.dsh.core.designsystem.EmptyNote
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
+import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.extensions.ExtText
 import io.github.jackwener.dsh.core.extensions.SkillInfo
 import io.github.jackwener.dsh.core.extensions.SkillOrigin
@@ -49,30 +52,46 @@ import io.github.jackwener.dsh.core.extensions.SkillOrigin
 fun SkillsTab(vm: ExtensionsViewModel) {
     val c = Dsh.colors
     val context = LocalContext.current
+    val uri = LocalUriHandler.current
     val skills by vm.skills.skills.collectAsStateWithLifecycle()
+    val loading by vm.skills.loading.collectAsStateWithLifecycle()
+    val engine by vm.engineState.collectAsStateWithLifecycle()
     val error by vm.skills.error.collectAsStateWithLifecycle()
     var linkDialog by remember { mutableStateOf(false) }
+    var market by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.importSkillFile(it) } }
-    LaunchedEffect(Unit) { vm.skills.load() }
-
-    Text(stringResource(R.string.ext_skills_desc), Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
-    SettingsCard {
-        SettingsRow(stringResource(R.string.ext_skills_import_file), null, divider = false,
-            onClick = { pick.launch(arrayOf("text/markdown", "text/plain", "application/zip", "application/octet-stream", "*/*")) },
-            leading = { DIcon(R.drawable.dsw_folder_open_outline, size = 16.dp, tint = c.labelSecondary) })
-        SettingsRow(stringResource(R.string.ext_skills_import_url), null, onClick = { linkDialog = true },
-            leading = { DIcon(R.drawable.dsw_link_outline, size = 16.dp, tint = c.labelSecondary) })
+    LaunchedEffect(engine) {
+        if (engine == EngineState.Ready || vm.skills.skills.value == null && vm.skills.error.value == null) vm.skills.load()
     }
-    error?.let { Notice(ExtText.error(context, it), Tone.Warn) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Segmented(listOf(stringResource(R.string.ext_installed_tag), stringResource(R.string.ext_market_tab)),
+            if (market) 1 else 0, { market = it == 1 })
+        SettingsCard {
+            if (market) SettingsRow("skills.sh", divider = false,
+                onClick = { runCatching { uri.openUri("https://skills.sh/") } },
+                leading = { SettingsRowIcon(R.drawable.dsw_globe_outline) })
+            else SettingsRow(stringResource(R.string.ext_skills_import_file), divider = false,
+                onClick = { pick.launch(arrayOf("text/markdown", "text/plain", "application/zip", "application/octet-stream", "*/*")) },
+                leading = { SettingsRowIcon(R.drawable.dsw_folder_open_outline) })
+            SettingsRow(stringResource(R.string.ext_skills_import_url), dividerInset = 62.dp, onClick = { linkDialog = true },
+                leading = { SettingsRowIcon(R.drawable.dsw_link_outline) })
+        }
+    }
+    if (!market) {
+    if (!loading) error?.let {
+        Notice(ExtText.error(context, it), Tone.Warn) {
+            DButton(stringResource(R.string.retry), vm.skills::load, size = BtnSize.Sm, variant = BtnVariant.Outline)
+        }
+    }
 
     val all = skills
     val mine = all.orEmpty().filter { it.editable }
     val others = all.orEmpty().filter { !it.editable }
-    SettingsGroupTitle(stringResource(R.string.ext_skills_imported))
     SettingsCard {
-        if (all == null) Box(Modifier.padding(16.dp)) { Spinner(14.dp) }
-        else if (mine.isEmpty()) EmptyNote(stringResource(R.string.ext_skills_empty))
+        if (all == null && (loading || error == null)) Box(Modifier.padding(16.dp)) { Spinner(14.dp) }
+        else if (all != null && mine.isEmpty()) EmptyNote(stringResource(R.string.ext_skills_empty))
         mine.forEachIndexed { i, s ->
             SettingsRow(s.name, skillLine(s), divider = i > 0,
                 trailing = {
@@ -84,7 +103,7 @@ fun SkillsTab(vm: ExtensionsViewModel) {
         }
     }
     if (others.isNotEmpty()) {
-        SettingsGroupTitle(stringResource(R.string.ext_skills_others))
+
         SettingsCard {
             others.forEachIndexed { i, s ->
                 SettingsRow(s.name, s.description.take(140).ifEmpty { null }, divider = i > 0, trailing = {
@@ -96,6 +115,7 @@ fun SkillsTab(vm: ExtensionsViewModel) {
                 })
             }
         }
+    }
     }
 
     if (linkDialog) LinkDialog(onDismiss = { linkDialog = false }, onSubmit = { linkDialog = false; vm.skills.preview(it) },

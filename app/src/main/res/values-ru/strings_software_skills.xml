@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="software_skill_book_title">Справочник навыков SugarDot</string>
+    <string name="software_skill_book_count">Руководства и навыки: %1$d</string>
+    <string name="software_skill_feature_guides">Как пользоваться функциями</string>
+    <string name="software_skill_optional_guides">Навыки по запросу</string>
+    <string name="software_skill_browser_guide_title">Чтение в Jian Browser</string>
+    <string name="software_skill_browser_guide_body">Попросите прочитать открытую HTTPS-страницу в Jian Browser и приложите ссылку. Совместимый браузер откроет отдельную фоновую вкладку. Для чтения существующей вкладки или нажатия на странице потребуется подтверждение.</string>
+    <string name="software_skill_download_guide_title">Jian Downloader и фоновые задачи</string>
+    <string name="software_skill_download_guide_body">Попросите сохранить общедоступное вложение и подтвердите загрузку. Смахните влево, чтобы в фоновых задачах увидеть ход загрузки, открыть файл или повторить попытку.</string>
+    <string name="software_skill_search_guide_title">Поиск через Magpie</string>
+    <string name="software_skill_search_guide_body">Установите поисковый плагин и включите источник в настройках плагинов Magpie. Выберите поиск через Magpie в настройках веб-поиска и напишите запрос в чате.</string>
+    <string name="software_skill_switch">Включить: %1$s</string>
+    <string name="software_skill_recent_title">Недавняя загрузка навыков</string>
+    <string name="software_skill_recent_empty">Навыки пока не загружались.</string>
+    <string name="software_skill_troubleshooting_title">Диагностика и повторные попытки</string>
+    <string name="software_skill_troubleshooting_trigger">Ошибка, отсутствие изменений или неизвестный результат</string>
+    <string name="software_skill_troubleshooting_body">Один раз проверьте текущее состояние. Повторите попытку только после конкретного исправления или подтверждения восстановления. Если проблема осталась, остановитесь. Проверьте получение или сохранение данных. Если операция уже выполнена или результат неизвестен, не повторяйте её.</string>
+    <string name="software_skill_reason_invalid_args">Нужно проверить параметры</string>
+    <string name="software_skill_reason_unknown">Нужно проверить результат</string>
+    <string name="software_skill_reason_no_progress">Операция не дала результата</string>
+    <string name="software_skill_reason_tool_timeout">Истекло время выполнения</string>
+    <string name="software_skill_download_title">Передача загрузки браузеру</string>
+    <string name="software_skill_download_trigger">Встроенный браузер не поддерживает загрузку</string>
+    <string name="software_skill_download_body">Прекратите ожидание и сообщите, что вложение не сохранено. Предложите открыть его в системном браузере только при наличии безопасной ссылки. Если требуется вход, передайте управление пользователю.</string>
+    <string name="software_skill_network_title">Диагностика сети браузера</string>
+    <string name="software_skill_network_trigger">Браузер не подключился или истекло время ожидания</string>
+    <string name="software_skill_network_body">Один раз проверьте страницу, чтобы отличить загрузку от сетевого сбоя. Продолжайте ждать при новых признаках загрузки. Повторите чтение один раз, когда связь восстановится. Сначала проверьте результат нажатия или отправки.</string>
+    <string name="software_skill_export_title">Экспорт файлов проекта</string>
+    <string name="software_skill_export_trigger">Первый экспорт, перемещение или отсутствие доступа к папке</string>
+    <string name="software_skill_export_body">Различайте файл внутри приложения и его копию в папке телефона. Если доступа нет, попросите пользователя выбрать папку. Сообщайте только подтверждённый путь и соблюдайте разрешения Android.</string>
+    <string name="software_skill_handoff_title">Передача управления пользователю</string>
+    <string name="software_skill_handoff_trigger">Инструмент требует входа, проверки или разрешения</string>
+    <string name="software_skill_handoff_body">Передайте управление для входа, проверки или подтверждения. По надёжным данным диагностики различайте отсутствие системного разрешения, отсутствие подтверждения пользователя и запрет до выполнения. Если причина неизвестна, сообщите об этом. Остановитесь при отказе или запрете. Если результат неизвестен, проверьте его перед повторной попыткой.</string>
+    <string name="software_skill_reason_download">Браузер сообщил о неподдерживаемой загрузке</string>
+    <string name="software_skill_reason_timeout">Истекло время ожидания навигации</string>
+    <string name="software_skill_reason_export">Нет доступа к папке экспорта</string>
+    <string name="software_skill_reason_before_export">Первый завершённый экспорт или перенос файла</string>
+</resources>

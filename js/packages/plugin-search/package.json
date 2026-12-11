@@ -1,0 +1,11 @@
+{
+  "name": "@dsh-android/plugin-search",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "main": "./index.js",
+  "exports": { ".": "./index.js", "./search": "./search.js", "./package.json": "./package.json" },
+  "files": ["index.js", "search.js", "results.js", "query.js", "package.json"],
+  "engines": { "dsh": "0.2.2-rc.5" }
+}

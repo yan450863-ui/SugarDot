@@ -1,8 +1,6 @@
 package io.github.jackwener.dsh.feature.update
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +39,6 @@ import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.circleBg
 import io.github.jackwener.dsh.core.designsystem.findActivity
-import io.github.jackwener.dsh.core.update.ApkProblem
 import io.github.jackwener.dsh.core.update.AppUpdater
 import io.github.jackwener.dsh.core.update.CheckResult
 import io.github.jackwener.dsh.core.update.UpdateFailure
@@ -57,9 +54,12 @@ private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(
  */
 @Composable
 fun UpdateHost(updater: AppUpdater) {
+    LocalUpdateHost(updater)
+    if (updater.localOnly) return
+    val localPrompt by updater.localPrompt.collectAsStateWithLifecycle()
     val prompt by updater.prompt.collectAsStateWithLifecycle()
     val state by updater.state.collectAsStateWithLifecycle()
-    if (prompt && state != UpdateState.None) UpdateDialog(updater, state)
+    if (!localPrompt && prompt && state != UpdateState.None) UpdateDialog(updater, state)
 }
 
 @Composable
@@ -79,7 +79,10 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
     val title = when (state) {
         is UpdateState.Ready, is UpdateState.Installing, is UpdateState.AwaitingUnknownSources -> stringResource(R.string.upd_ready_title, m.versionName)
         is UpdateState.Failed -> stringResource(R.string.upd_failed_title)
-        else -> stringResource(R.string.upd_title, m.versionName)
+        else -> stringResource(
+            if (io.github.jackwener.dsh.core.update.UpdatePolicy.isPatchRelease(BuildConfig.VERSION_NAME, m.versionName))
+                R.string.upd_patch_title else R.string.upd_full_title, m.versionName,
+        )
     }
     val dismiss: () -> Unit = if (state is UpdateState.Available) updater::later else updater::hidePrompt
     DDialog(dismiss, title, buttons = {
@@ -88,7 +91,6 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
                 DButton(stringResource(R.string.upd_skip), updater::skip, variant = BtnVariant.Ghost, size = BtnSize.Sm)
                 DButton(stringResource(R.string.upd_later), updater::later, variant = BtnVariant.Outline, size = BtnSize.Sm)
                 if (state.signerOk) DButton(stringResource(R.string.upd_update), updater::startDownload, size = BtnSize.Sm)
-                else DButton(stringResource(R.string.upd_open_releases), { openReleases(context); updater.later() }, size = BtnSize.Sm)
             }
             is UpdateState.Downloading -> {
                 DButton(stringResource(R.string.upd_cancel), updater::cancelDownload, variant = BtnVariant.Outline, size = BtnSize.Sm)
@@ -105,7 +107,6 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
             else -> DButton(stringResource(R.string.upd_background), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
         }
     }) {
-        Text(stringResource(R.string.upd_sizes, BuildConfig.VERSION_NAME, size(context, m.apk.size)), style = DshType.xs13, color = c.labelTertiary)
         when (state) {
             is UpdateState.Available -> if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.labelSecondary)
             is UpdateState.Downloading -> Progress(state.done, state.total)
@@ -116,14 +117,17 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
             is UpdateState.Failed -> Text(failureText(context, state.failure), style = DshType.s14, color = c.error)
             UpdateState.None -> {}
         }
-        if (state is UpdateState.Available || state is UpdateState.Downloading) Notes(m)
+        if (state is UpdateState.Available || state is UpdateState.Downloading || state is UpdateState.Ready) {
+            Notes(m)
+        }
     }
 }
 
 @Composable
 private fun Notes(m: UpdateManifest) {
-    val notes = m.notesFor(LocalConfiguration.current.locales[0].language) ?: return
-    Box(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) { DshMarkdown(notes, compact = true) }
+    val notes = m.notesFor(LocalConfiguration.current.locales[0].language)
+    if (notes.isNullOrBlank()) Text(stringResource(R.string.upd_no_notes), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+    else DshMarkdown(notes)
 }
 
 @Composable
@@ -142,22 +146,12 @@ private fun Busy(text: String) = Row(verticalAlignment = Alignment.CenterVertica
     Spinner(); Text(text, style = DshType.s14, color = Dsh.colors.labelSecondary)
 }
 
-private fun openReleases(context: Context) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(UpdateManifest.RELEASES_PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-}
-
 fun failureText(context: Context, f: UpdateFailure): String = when (f) {
     is UpdateFailure.Network -> context.getString(R.string.upd_err_network, f.detail.take(200))
     is UpdateFailure.NoSpace -> context.getString(R.string.upd_err_space, size(context, f.needed))
     UpdateFailure.UnknownSourcesDenied -> context.getString(R.string.upd_err_unknown_sources)
     is UpdateFailure.Install -> context.getString(R.string.upd_err_install, listOfNotNull("status ${f.status}", f.message).joinToString(": "))
-    is UpdateFailure.Apk -> when (val p = f.problem) {
-        ApkProblem.Unreadable -> context.getString(R.string.upd_err_unreadable)
-        is ApkProblem.OtherPackage -> context.getString(R.string.upd_err_package, p.packageName)
-        is ApkProblem.NotNewer -> context.getString(R.string.upd_err_not_newer, p.versionCode, p.installed)
-        is ApkProblem.WrongVersion -> context.getString(R.string.upd_err_wrong_version, p.versionCode, p.expected)
-        ApkProblem.OtherSigner -> context.getString(R.string.upd_err_signer)
-    }
+    is UpdateFailure.InvalidPackage -> localFailureText(context, f.failure)
 }
 
 /**
@@ -165,7 +159,10 @@ fun failureText(context: Context, f: UpdateFailure): String = when (f) {
  * and the 自动检查更新 switch.
  */
 @Composable
-fun UpdateSettingsRows(updater: AppUpdater, autoCheck: Boolean, onAutoCheck: (Boolean) -> Unit) {
+fun UpdateSettingsRows(updater: AppUpdater, releaseReminder: Boolean, patchReminder: Boolean,
+                       onReleaseReminder: (Boolean) -> Unit, onPatchReminder: (Boolean) -> Unit) {
+    LocalUpdateSettingsRow(updater)
+    if (updater.localOnly) return
     val context = LocalContext.current
     val c = Dsh.colors
     val state by updater.state.collectAsStateWithLifecycle()
@@ -197,5 +194,8 @@ fun UpdateSettingsRows(updater: AppUpdater, autoCheck: Boolean, onAutoCheck: (Bo
             else -> DButton(stringResource(R.string.upd_check), updater::checkNow, variant = BtnVariant.Outline, size = BtnSize.Sm)
         }
     })
-    SettingsRow(stringResource(R.string.upd_auto), stringResource(R.string.upd_auto_desc), trailing = { DSwitch(autoCheck, onAutoCheck) })
+    SettingsRow(stringResource(R.string.upd_auto), stringResource(R.string.upd_auto_desc),
+        trailing = { DSwitch(releaseReminder, onReleaseReminder) })
+    SettingsRow(stringResource(R.string.upd_patch_reminder), stringResource(R.string.upd_patch_reminder_desc),
+        trailing = { DSwitch(patchReminder, onPatchReminder) })
 }

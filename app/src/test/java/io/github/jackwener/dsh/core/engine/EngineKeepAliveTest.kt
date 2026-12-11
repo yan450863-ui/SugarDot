@@ -14,11 +14,22 @@ class EngineKeepAliveTest {
         assertFalse(EngineKeepAlive.mayStopWhenIdle(keepAlive = true, running = false, accountBusy = false))
         assertFalse(EngineKeepAlive.mayStopWhenIdle(keepAlive = false, running = true, accountBusy = false))
         assertFalse(EngineKeepAlive.mayStopWhenIdle(keepAlive = false, running = false, accountBusy = true))
+        assertFalse(EngineKeepAlive.mayStopWhenIdle(keepAlive = false, running = false, accountBusy = false, foreground = true))
     }
 
     @Test fun onlyKeepAliveStartsAreSticky() {
         assertEquals(Service.START_STICKY, EngineKeepAlive.startMode(true))
         assertEquals(Service.START_NOT_STICKY, EngineKeepAlive.startMode(false))
+    }
+
+    @Test fun foregroundRetriesFailedStartsUnlessBreakerIsOpen() {
+        val failed = EngineState.Failed("bind failed")
+        assertTrue(EngineKeepAlive.mayWarmUp(EngineState.Stopped, breakerOpen = false, foreground = true))
+        assertTrue(EngineKeepAlive.mayWarmUp(failed, breakerOpen = false, foreground = true))
+        assertFalse(EngineKeepAlive.mayWarmUp(failed, breakerOpen = true, foreground = true))
+        assertFalse(EngineKeepAlive.mayWarmUp(EngineState.Stopped, breakerOpen = false, foreground = false))
+        assertFalse(EngineKeepAlive.mayWarmUp(EngineState.Starting, breakerOpen = false, foreground = true))
+        assertFalse(EngineKeepAlive.mayWarmUp(EngineState.Ready, breakerOpen = false, foreground = true))
     }
 
     @Test fun recognisesBackgroundPluginsFromTheIssue() {

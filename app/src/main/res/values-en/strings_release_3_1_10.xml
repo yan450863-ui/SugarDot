@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_10">Fetching models no longer runs automatic tests. Refined reasoning controls and GitHub and DeepSeek account actions. Added independent Agent engine updates, improved Jian Browser viewport and scroll reports, and connected Jian App web module installation and opening.</string>
+</resources>

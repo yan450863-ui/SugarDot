@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_9">修复模型响应结束后仍等待的问题，优化引擎启动与后台预览、浏览器和权限衔接。新增计划与目标任务、Linux 依赖下载及 GitHub 建议入口，整理模型服务分组。</string>
+</resources>

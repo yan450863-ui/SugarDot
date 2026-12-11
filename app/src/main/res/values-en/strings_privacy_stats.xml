@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_stats_title">Masking activity</string>
+    <string name="privacy_stats_scope">Counts outbound requests recorded by the engine. Replacements made only by the built-in Magpie gateway are excluded. Masking can be on even when this list is empty.</string>
+    <string name="privacy_stats_empty">No requests recorded yet</string>
+    <string name="privacy_stats_reload">Refresh stats</string>
+    <string name="privacy_stats_clear">Reset</string>
+    <string name="privacy_stats_clear_title">Reset masking statistics?</string>
+    <string name="privacy_stats_clear_body">This clears the totals for every provider. Counting starts again with new requests.</string>
+    <string name="privacy_stats_clear_error">Could not reset masking statistics.</string>
+    <string name="privacy_stats_read_error">Could not read masking statistics.</string>
+    <string name="privacy_stats_model_kind">Model provider</string>
+    <string name="privacy_stats_search_kind">Search service</string>
+    <string name="privacy_stats_unknown_model">Unknown model provider</string>
+    <string name="privacy_stats_unknown_search">Unknown search service</string>
+    <string name="privacy_stats_removed_model">Removed model provider</string>
+    <string name="privacy_stats_checked">Requests checked</string>
+    <string name="privacy_stats_masked_requests">Requests masked</string>
+    <string name="privacy_stats_masked_values">Sensitive values replaced</string>
+    <string name="privacy_stats_unchanged">Checked with no matches</string>
+    <string name="privacy_stats_disabled">Sent with masking off</string>
+    <string name="privacy_stats_failed">Failed or blocked requests</string>
+    <string name="privacy_stats_count">%1$,d</string>
+    <string name="privacy_stats_numbered_provider">%1$s (%2$d)</string>
+</resources>

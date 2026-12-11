@@ -50,7 +50,7 @@ Environment (set with `Os.setenv` before start):
 | `DSH_TELEMETRY_DISABLED` | `1` |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (+ lowercase), `NODE_USE_ENV_PROXY=1` | only when Android has a proxy for the default network (`ConnectivityManager.getDefaultProxy()`, else the `http(s).proxyHost` properties): `http://host:port`; `NO_PROXY` = Android's exclusion list verbatim + loopback. dsh's launcher (`dsh-http-proxy`) installs fetch's global dispatcher from these; Android globs such as `192.168.*` need patch 15. argv also gets `--use-env-proxy` (`NODE_USE_ENV_PROXY` itself is ignored under AT_SECURE). PAC proxies are not applied (logged). Read at engine start; a proxy change applies on the next start. Mirrors what `HttpURLConnection` (获取模型列表) uses, so the connection test and chat take the same route. |
 
-`ENGINE_DIR` = `<filesDir>/engine/<first 16 hex chars of engine.sha256>/`, unpacked from the APK asset `engine.zip` (flat tree, **no symlinks**) when its `.installed` marker is missing; other version directories are deleted. The hash only keys the directory; it is not re-verified on the device (the APK signature covers the asset).
+`ENGINE_DIR` normally uses `<filesDir>/engine/<first 16 hex chars of engine.sha256>/`, unpacked from the APK asset `engine.zip` (flat tree, **no symlinks**) when its `.installed` marker is missing. A separately signed Agent update matching this exact APK may select `<filesDir>/engine-updates/<sha256>/` instead. New packages are authenticated and staged before the idle engine is stopped and replaced; there is no automatic rollback. See [AGENT-ENGINE-UPDATES.md](AGENT-ENGINE-UPDATES.md) for compatibility, download and publishing rules.
 
 ### 1.1 App settings layer (third-party providers)
 
@@ -244,7 +244,7 @@ an offset past its log (`LogSeqs`), never treating a seq as a cross-generation i
   `{ selected: { provider, model, reasoningEffort? } }` (plugin-guard `session-model.js`, through patch 10; #53). Each
   conversation's own model (the app's `sessions.modelProvider/modelId/modelEffort`: a copy of the default taken at its
   first message, changed by the composer's model chip; rows without one follow the default). **The app sends it before
-  each `session/prompt`, after `android/session/mode`, and right away when the user switches the model of a running
+  each `session/prompt`, and right away when the user switches the model of a running
   conversation.** `provider` / `model` / `reasoningEffort` follow `initialize`'s rules (DeepSeek: the key or account
   route and its Effort id; third-party: the level only while `android/models/reasoning` lists it). The engine validates
   it like `initialize` (dsh `llm.resolveCallConfig`: a registered route, an accepted level; else a JSON-RPC error, which
@@ -258,8 +258,6 @@ an offset past its log (`LogSeqs`), never treating a seq as a cross-generation i
   A resumed session starts on `initialize`'s route again (the SDK server selects it): the app re-sends its own.
   A conversation whose own model is no longer available (provider removed or disabled, model dropped) runs on the
   default, which then becomes its own; the composer says so before the next message.
-- `android/session/mode { sessionId, mode: null | SessionMode }` → `{}` (plugin-mode, through patch 10; §2.5). **The app
-  sends it right after `android/session/permission`, before each `session/prompt`** (also after a resume).
 - handles server requests `approval/request` `{ sessionId, toolName, callId?, reason? }` (answer `allowed-once |
   rejected | cancelled`) and `user-question/ask` `{ requestId, sessionId, questions }` (`ask_user_question` tool, plan
   mode; `user-question.cancelled { requestId }` withdraws one); consumes `session.event` / `session.status`
@@ -269,12 +267,17 @@ an offset past its log (`LogSeqs`), never treating a seq as a cross-generation i
 - Approval friction (plugin-guard, before anything reaches the app): read-only shell commands (`ls`, `cat`, `grep`,
   `getprop`, `dumpsys`, `settings get`, `pm list`, … with no output redirect; hardline-parsed) run without asking in
   every mode; `write`/`edit` inside `HOME`/`TMPDIR` run without asking unless the mode is 仅可查看 or unknown; a
-  `sensitive` device tool asks once per conversation (after one `allowed-once`, later calls of that tool in the same
-  root session run directly; the `reason` says so). `dangerous` tools always ask.
+  `sensitive` device read runs directly in an attended conversation. Destructive operations follow the current
+  preset; hardline denials remain final. Exact file exports, browser downloads and Jian Browser clicks resolve
+  their target and approval in Android once instead of asking in both the engine and the device capability.
 - What reaches the app is answered by the conversation's mode (`SessionStore.approve`): `read-only` rejects,
-  `danger-full-access` allows everything but `dangerous`, `workspace-write` shows a card (允许一次 / 本会话允许 / 拒绝).
+  `danger-full-access` automatically runs enabled operations, except SMS and notification replies;
+  `workspace-write` shows a card for writes (允许一次 / 本会话允许 / 拒绝).
   本会话允许 is app-side: later requests for that tool in the same root session are answered `allowed-once` without a
-  card. `dangerous` tools always show a card.
+  card. Destructive operations do not offer a session grant in Ask mode. Switching the current preset also settles
+  pending ordinary approvals; it does not grant new Android or companion-app access. The current mode is sent to
+  both the engine guard and the model's runtime context. Local chats without an override follow the live default;
+  the composer shield can clear an override with 跟随默认. Explicit chat overrides, remote sessions and rules stay scoped.
 - Unattended (`auto_…`) sessions: the model gets a runtime-context note (nobody is watching, only the rule's tools run,
   unlock-waiting tools listed from metadata, finish with a notification-sized result); `user-question/ask` is never sent
   for them — plugin-guard answers "nobody is available" itself. No engine-side auto-allow of writes there.
@@ -337,66 +340,23 @@ again (the browser shows a connection error, the dialog no attempt).
 
 **Session id convention:** attended sessions use a random UUID. Sessions started by automations use `auto_<ruleId>_<uuid>`; the app auto-answers `approval/request` for these (allowed only if the tool is in the rule's whitelist, else `rejected`).
 
-### 2.5 Session modes — `@dsh-android/plugin-mode`
-
-A conversation's mode (issue #3) limits its tools and adds prompt text. The app owns the definitions
-(`core/model/SessionMode.kt`, Settings → 会话模式) and sends the resolved mode; the engine stores nothing.
-
-```ts
-interface SessionMode {          // `mode` of android/session/mode; null = unrestricted (forget)
-  id: string                     // "default" | "phone" | "code" | "chat" | "u_…" (user modes)
-  name: string                   // display name (model-facing heading)
-  prompt?: string                // extra system-prompt text (≤ 8000 chars)
-  deviceGroups?: string[]        // device ToolGroup ids offered; absent = every group
-  tools?: string[]               // built-in categories offered; absent = all
-                                 //   shell: bash, pwsh, terminal_*, job_*   files_read: read, read_image, glob, grep
-                                 //   files_write: write, edit   web: web_search, web_fetch
-                                 //   subagent: subagent, subagent_fork, list_subagent_models, send_message, interrupt_agent, list_agents,
-                                 //     wait_agent, team_task_* (agent teams)
-                                 //   extensions: tools of third-party plugins (js patch 19 ownership) and of MCP servers (mcp__*)
-  skills?: boolean               // false hides the `skill` tool (and with it dsh's skill catalog); default true
-}
-```
-
-Tools in no category (ask_user_question, todo_write, goals, working_directory, exit_plan_mode, …) are never hidden.
-`extensions` must be listed for a restricted mode to keep plugin and MCP tools: the read-only built-in modes leave it
-out (nothing says a plugin tool only reads); a user mode that lists every built-in category should get it on migration.
-Unknown category ids are ignored; the default mode (`{ id: "default" }`, nothing restricted) changes nothing.
-
-Per root session (subagents resolve to their root, like approvals), for every agent of the conversation —
-on `agent/created` (new, resumed, cleared, compacted) and when the app sends the mode:
-- `agent.ctx.tools.restrict({ deny })` with the excluded names that exist in the agent's view (dsh rejects unknown
-  names), re-derived on `tools/change` (device tools re-register after a bridge reconnect);
-- a global `ctx.tools.guard` refuses an excluded call outright ("not available in this conversation's mode");
-- the prompt text, a `# Conversation mode: <name>` heading and (when tools are limited) a note that missing tools are
-  unavailable here go into a per-agent section `android:mode` (order 150, not interpolated); the `system-prompt/assemble`
-  waterfall drops `tool:<name>` guidance sections of excluded tools (bash and jobs render theirs unconditionally);
-  plugin-guard's phone-context section describes only the device tools / shell the agent sees;
-- the root session's log gets the plugin record `plugin:android-mode/selected { id, name }` when the mode differs from
-  the last record (a log without one is the default mode). It is `ignorable` and never model-visible; the app does not
-  store it (`UNLOGGED`), the session row already has `modeId`.
-
-The app lets the user pick the mode only before the conversation's first message, so a mode never changes mid-history
-(an edited user mode applies from the next prompt). CapabilityHub additionally refuses device calls of a group the
-session's mode excludes (`not_authorized`). `capability/list` stays global.
-
-#### 2.5.1 Deferred tools (issue #36)
+### 2.5 Deferred tools — `@dsh-android/plugin-deferred-tools` (issue #36)
 
 Tool definitions are input on every request; with all device groups a bare "Hi" cost ~19k input tokens, ~90 % of
-them schemas. plugin-mode (`deferred.js`) therefore loads definitions on demand, in every mode:
+them schemas. The deferred tools plugin loads those definitions on demand.
 
-- **Always loaded** (when the mode offers them): bash, read, read_image, write, edit, glob, grep, web_search, web_fetch,
+- **Always loaded** when enabled: bash, read, read_image, write, edit, glob, grep, web_search, web_fetch,
   skill, ask_user_question, todo_write, the goal tools, `load_tools`, and any built-in not listed below.
 - **Deferred**: every device tool, every third-party plugin / MCP tool, and the built-in groups `jobs` (job_*),
   `subagents` (subagent, subagent_fork, list_subagent_models, send_message, interrupt_agent, list_agents, wait_agent,
   team_task_*) and `session`
-  (working_directory, exit_plan_mode). They are hidden with the same per-agent `tools.restrict({ deny })` as excluded
-  tools and listed in a per-agent section `android:deferred-tools` (order 160; `# Tools loaded on demand`, one line per
+  (working_directory, exit_plan_mode). The plugin hides their definitions with `tools.restrict({ deny })` until loaded
+  and lists them in a per-agent section `android:deferred-tools` (order 160; `# Tools loaded on demand`, one line per
   group: id, short summary, tool names; extension tools with a one-sentence hint). Fewer than 3 deferrable tools are
   simply loaded (no catalog, no loader).
 - `load_tools { names: string[] }` takes tool and/or group names, adds them to the conversation's loaded set (per root
-  session, shared by subagents) and re-applies the restriction; the next step's request offers them. Excluded or unknown
-  names are reported back. No approval (it only changes what the model may call).
+  session, shared by subagents) and re-applies the restriction. The next step's request offers them along with any
+  independently configured approval policy. The loader reports unknown names and changes only tool definitions.
 - **Caching**: loading only adds tools. The catalog lists every deferred tool whether loaded or not, the `tool:<name>`
   guidance sections of deferred built-ins are always dropped (the catalog line carries their gist), and plugin-guard's
   phone section counts deferred tools as available (`androidToolScope.deferred(name, agent)`), so the system prompt does
@@ -404,9 +364,9 @@ them schemas. plugin-mode (`deferred.js`) therefore loads definitions on demand,
   changes (official DeepSeek, `toolUpdate: addition-only`) send the new definitions after the cached prefix
   (`defer_loading` + a `tool_addition` system block), other routes resend the tool list once per load.
 - **Persistence**: the loaded set is the deferrable tools the session's logged request header already offers plus the
-  plugin records `plugin:android-mode/tools-loaded { names }` (ignorable, never model-visible) the loader writes, so a
-  resumed conversation (and one started before this change, whose header lists every tool) never loses a tool.
-- Row config `deferTools: false` (android-mode) loads everything up front.
+  plugin records `plugin:android-deferred-tools/tools-loaded { names }` (ignorable, never model-visible) the loader writes.
+  The reader also accepts earlier tool-loading records so old sessions can resume with their tools already loaded.
+- Row config `deferTools: false` (android-deferred-tools) loads everything up front.
 
 ### 2.6 Extensions — `@dsh-android/plugin-extensions`
 
@@ -515,13 +475,12 @@ later, or send an SMS twice after a retry). The rules:
   engine start (the app currently sets only the two token limits; a limit of 0 is omitted). Token limits
   are metered **input-equivalent**: uncached input + cache writes + output, plus cache reads weighted by their price
   ratio (cacheRead / input = 0.1 by default). The cached prompt prefix (~13k tokens with all device groups) is re-read on
-  every step; counting it at full weight made a 10-step task look like ~130k tokens (before deferred tools, §2.5.1; ~5k now plus what a conversation loads). The cost limit uses real prices.
+  every step. Counting it at full weight made a 10-step task look like ~130k tokens (before deferred tools, §2.5, ~5k now plus what a conversation loads). The cost limit uses real prices.
 
 ## 4. dsh-side responsibilities (js/)
 - `@dsh-android/plugin-device`: registers every `ToolDescriptor` as a dsh tool; maps `risk` → dsh approval requirement (`read` auto; others ask); per-tool timeouts from `ToolDescriptor.timeoutMs` and `capability/cancel` on timeout/abort (§3.1).
 - `@dsh-android/plugin-account`: loopback OAuth callback server + account SDK methods/notifications (§2.4).
-- `@dsh-android/plugin-mode`: session modes (§2.5): per-conversation tool restriction + guard, skills switch, mode prompt
-  section, selection record; deferred tools and `load_tools` (§2.5.1).
+- `@dsh-android/plugin-deferred-tools`: on-demand tool definitions, catalog, resume support and `load_tools` (§2.5).
 - `@dsh-android/plugin-guard`: hardline command floor for the shell tool (relative paths resolve against the session
   cwd and any `cd` earlier in the command) and for the device tools that run a command line elsewhere: `adb_shell`
   (judged from `/`) and `termux_run` (#68; judged from its `cwd`, default and `~` = Termux's home); approval policy (§2); token/cost budget enforcement from `budget/update`;

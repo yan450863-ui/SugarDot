@@ -1,0 +1,29 @@
+<resources>
+    <string name="quick_draft_target">Целевой чат</string>
+    <string name="quick_draft_new_chat">Новый чат</string>
+    <string name="quick_draft_translate">Перевести</string>
+    <string name="quick_draft_extract">Извлечь текст</string>
+    <string name="quick_draft_ask_screen">Спросить об экране</string>
+    <string name="quick_draft_summary">Краткое содержание</string>
+    <string name="quick_draft_translate_image">Переведи текст на изображении, сохранив структуру абзацев.</string>
+    <string name="quick_draft_extract_text">Извлеки видимый текст, сохранив порядок и переносы строк.</string>
+    <string name="quick_draft_translate_pdf">Переведи приложенный документ, сохранив структуру абзацев.</string>
+    <string name="quick_draft_summary_pdf">Кратко изложи приложенный документ и выдели основные пункты.</string>
+    <string name="quick_draft_summary_link">Кратко изложи основные пункты по этой ссылке.</string>
+    <string name="quick_draft_image_preview">Просмотр изображения</string>
+    <string name="quick_draft_reshoot">Переснять</string>
+    <string name="quick_draft_question">Введите вопрос</string>
+    <string name="quick_draft_upload_model">При отправке эти данные получит модель %1$s.</string>
+    <string name="quick_draft_vision_required">Модель не поддерживает изображения. Удалите их или вернитесь и смените модель.</string>
+    <string name="quick_draft_send">Отправить</string>
+    <string name="quick_draft_preparing">Подготовка…</string>
+    <string name="quick_draft_finish_first">Отправьте или отмените черновик, затем поделитесь снова.</string>
+    <string name="quick_draft_import_failed">Не удалось прочитать или сохранить файл. Проверьте разрешения, размер файла и свободное место.</string>
+    <string name="quick_draft_view_attachment">Посмотри приложенный файл.</string>
+    <string name="quick_capture_unsupported">Эта версия Android не поддерживает снимки из панели. Сделайте системный снимок и поделитесь им.</string>
+    <string name="quick_capture_protected">Приложение запрещает снимки. Черновик сохранён.</string>
+    <string name="quick_capture_failed">Новый кадр не получен. Сделайте системный снимок и поделитесь им.</string>
+    <string name="quick_capture_no_source">Не удалось подтвердить окно приложения. Откройте панель из нужного окна или поделитесь системным снимком.</string>
+    <string name="quick_capture_obscured">Окно исходного приложения перекрыто. Закройте клавиатуру или другие плавающие окна и повторите попытку либо поделитесь системным снимком.</string>
+    <string name="quick_capture_previous">%1$s В черновике остался предыдущий снимок.</string>
+</resources>

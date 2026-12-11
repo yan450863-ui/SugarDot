@@ -44,6 +44,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.provider.DEFAULT_DEEPSEEK_MODEL
@@ -96,7 +97,6 @@ class RemoteViewModel @Inject constructor(
     val states: StateFlow<Map<String, RemoteState>> = remotes.states
 
     fun newId() = store.newId()
-    fun setWorkspace(id: String?) = viewModelScope.launch { store.setWorkspace(id) }
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
 
@@ -169,7 +169,7 @@ class RemoteViewModel @Inject constructor(
 
 /** 设置 → 远程主机: the workspace, the hosts, adding one. */
 @Composable
-fun RemoteSection(vm: RemoteViewModel, onHost: (String?) -> Unit) {
+fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onHost: (String?) -> Unit) {
     val c = Dsh.colors
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val workspace by vm.workspace.collectAsStateWithLifecycle()
@@ -177,10 +177,10 @@ fun RemoteSection(vm: RemoteViewModel, onHost: (String?) -> Unit) {
     Text(stringResource(R.string.remote_intro), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xs13, color = c.labelTertiary)
     SettingsGroupTitle(stringResource(R.string.remote_workspace))
     SettingsCard {
-        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = false, onClick = { vm.setWorkspace(null) },
+        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = false, onClick = { onSwitchWorkspace(null) },
             trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
         hosts.forEach { h ->
-            SettingsRow(h.name, h.address, onClick = { vm.setWorkspace(h.id) },
+            SettingsRow(h.name, h.address, onClick = { onSwitchWorkspace(h.id) },
                 trailing = { if (workspace == h.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
         }
     }
@@ -193,7 +193,7 @@ fun RemoteSection(vm: RemoteViewModel, onHost: (String?) -> Unit) {
                 trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         }
         SettingsRow(stringResource(R.string.remote_add), null, divider = hosts.isNotEmpty(), onClick = { onHost(null) },
-            leading = { DIcon(R.drawable.dsw_plus_outline, size = 16.dp, tint = c.labelSecondary) })
+            dividerInset = 62.dp, leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) })
     }
     Text(stringResource(R.string.remote_scope_note), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
 }

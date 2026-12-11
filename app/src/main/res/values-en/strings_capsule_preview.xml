@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capsule_expand">Expand</string>
+    <string name="capsule_collapse">Collapse</string>
+    <string name="capsule_copy_address">Copy address</string>
+    <string name="release_note_sugar_3_1_5">Refreshed chat colors, reading size and Material 3 components. Browser and file previews expand from the title capsule, with address copying and pinch, pan and double-tap image gestures. More compact reply status and usage, system read-aloud, and ChatGPT/Codex account entry points. Removed the custom reduced-motion mode.</string>
+</resources>

@@ -11,10 +11,12 @@ class ProvidersTest {
     private val custom = ProviderConfig("custom", CUSTOM, "My gateway", "https://gw.example/v1", listOf("a", "b"))
 
     @Test fun routeIdsAreUniqueAndNeverDeepSeekRoutes() {
-        assertEquals("kimi", newRouteId("kimi", emptyList()))
-        assertEquals("kimi-2", newRouteId("kimi", listOf("kimi")))
-        assertEquals("kimi-3", newRouteId("kimi", listOf("kimi", "kimi-2")))
-        assertFalse(newRouteId("deepseek-official", emptyList()).startsWith("deepseek"))
+        val deleted = newRouteId("kimi", emptyList())
+        val recreated = newRouteId("kimi", emptyList())
+        assertTrue(Regex("kimi-[a-f0-9]{32}").matches(recreated))
+        assertFalse(deleted == recreated)
+        assertTrue(newRouteId("deepseek-official", emptyList()).startsWith("x-deepseek-official-"))
+        assertTrue(newRouteId("k".repeat(100), emptyList()).length <= 80)
     }
 
     @Test fun bareOriginGetsV1OnlyWhenItHelps() {
@@ -153,7 +155,7 @@ class ProvidersTest {
         assertEquals(65_536, ThirdParty.resolve(ModelLimits(maxTokens = 500_000), 131_072, null).maxTokens)
         assertEquals(50_000, ThirdParty.resolve(ModelLimits(detectedContextWindow = 200_000, detectedMaxTokens = 128_000), null, null).maxTokens)
         ThirdParty.resolve(ModelLimits(contextWindow = 8_192), null, null).let {
-            assertEquals(2_048, it.maxTokens); assertEquals(1_024, it.compactionHeadroom)
+            assertEquals(1_024, it.maxTokens); assertEquals(1_024, it.compactionHeadroom)
             assertTrue(it.contextWindow - it.maxTokens - it.compactionHeadroom > 0)
         }
     }

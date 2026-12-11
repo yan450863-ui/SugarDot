@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sugar_settings_expanded">已展开</string>
+    <string name="sugar_settings_collapsed">已收起</string>
+    <string name="system_presets_title">系统指令</string>
+    <string name="system_preset_main">主对话</string>
+    <string name="system_preset_project">所有项目对话</string>
+    <string name="system_preset_custom">自定义</string>
+    <string name="system_preset_unsaved">有未保存的修改</string>
+    <string name="system_preset_saving">保存中…</string>
+    <string name="system_preset_restriction">固定权限说明（不可编辑）</string>
+    <string name="system_preset_read_failed">无法读取指令</string>
+    <string name="sugar_settings_save_failed">保存失败，请重试。</string>
+    <string name="system_preset_too_large">指令超过 64 KiB，请缩短后保存。</string>
+    <string name="sugar_permissions_granted_count">已授权 %1$d / %2$d</string>
+    <string name="sugar_tools_enabled_count">已启用 %1$d / %2$d</string>
+    <string name="sugar_advanced_phone_access">高级授权</string>
+    <string name="sugar_token_limit_invalid">请输入有效的非负整数。</string>
+    <string name="sugar_privacy_request_summary">已脱敏 %1$,d 次请求</string>
+    <string name="sugar_diagnostics_report">查看诊断报告</string>
+    <string name="sugar_diagnostics_check_summary">已通过 %1$d / %2$d 项</string>
+    <string name="sugar_diagnostics_no_logs">暂无引擎日志或异常退出记录</string>
+    <string name="sugar_engine_unavailable">引擎启动失败</string>
+</resources>

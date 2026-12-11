@@ -19,7 +19,7 @@
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-    <!-- Installs/updates the bundled official Shizuku APK (PackageInstaller session). -->
+    <!-- Installs app updates through PackageInstaller. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
@@ -35,8 +35,6 @@
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <uses-permission android:name="android.permission.FLASHLIGHT" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- Voice input in the composer (system SpeechRecognizer); asked for on the first mic tap. -->
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- AlarmClock.ACTION_SET_ALARM / ACTION_SET_TIMER handlers (DeskClock HandleApiCalls) require it. -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- termux_run (#68): commands in the user's own Termux through its RunCommandService (runtime permission Termux defines). -->
@@ -45,8 +43,17 @@
          permission), so it can turn wireless debugging back on after a reboot (adb_wifi_enabled). -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
+    <uses-permission android:name="cn.jianbrowser.smartcookielab.permission.BROWSER_BRIDGE" />
+    <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <permission android:name="${applicationId}.permission.JIAN_MODEL_BRIDGE" android:protectionLevel="signature" />
     <queries>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <package android:name="cn.jianapp.offline" />
+        <package android:name="cn.jianbrowser.smartcookielab" />
+        <provider android:authorities="cn.jianapp.offline.multiapp;cn.jianapp.offline.webmodules;cn.jianbrowser.smartcookielab.multiapp" />
         <intent><action android:name="android.intent.action.MAIN" /></intent>
+        <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
         <!-- Custom Tabs provider for 用浏览器登录 (Browser.signInIntent). -->
         <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
         <!-- Shizuku manager (shell access) and Play Store (to install it). -->
@@ -83,9 +90,6 @@
         <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
         <intent><action android:name="android.intent.action.SHOW_ALARMS" /></intent>
         <intent><action android:name="android.intent.action.INSERT" /><data android:mimeType="vnd.android.cursor.dir/event" /></intent>
-        <!-- Speech recognizers for voice input (VoiceInput). -->
-        <intent><action android:name="android.speech.RecognitionService" /></intent>
-        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
     </queries>
 
     <application
@@ -114,7 +118,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- App shortcuts (#82): 新会话 / 语音任务 / 发送当前屏幕, through .feature.quick.ShortcutActivity. -->
+            <!-- App shortcuts (#82): 新会话 / 发送当前屏幕, through .feature.quick.ShortcutActivity. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
             <!-- Account sign-in completion page (engine loopback) opened in a browser (用浏览器登录's
                  Custom Tab, or the copied sign-in link) returns here; singleTask clears a Custom Tab on
@@ -124,6 +128,35 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dsh-android" android:host="account" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".core.ecosystem.ModelBridgeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:permission="${applicationId}.permission.JIAN_MODEL_BRIDGE" />
+
+        <activity
+            android:name=".feature.browser.ReplyLinkBrowserActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Dsh.Quick"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".feature.sessiondetails.FilePreviewActivity"
+            android:exported="true"
+            android:label="@string/file_preview_open_label"
+            android:theme="@style/Theme.Dsh.Quick">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/svg+xml" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="application/xml" />
             </intent-filter>
         </activity>
 
@@ -174,7 +207,7 @@
             android:launchMode="singleInstance"
             android:taskAffinity="io.github.jackwener.dsh.quick"
             android:theme="@style/Theme.Dsh.Quick"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -265,25 +298,6 @@
         </service>
 
         <service
-            android:name=".service.DshVoiceInteractionService"
-            android:exported="true"
-            android:label="@string/app_name"
-            android:permission="android.permission.BIND_VOICE_INTERACTION">
-            <intent-filter><action android:name="android.service.voice.VoiceInteractionService" /></intent-filter>
-            <meta-data android:name="android.voice_interaction" android:resource="@xml/voice_interaction" />
-        </service>
-        <service
-            android:name=".service.DshVoiceSessionService"
-            android:exported="true"
-            android:permission="android.permission.BIND_VOICE_INTERACTION" />
-        <service
-            android:name=".service.DshRecognitionService"
-            android:exported="true"
-            android:label="@string/app_name">
-            <intent-filter><action android:name="android.speech.RecognitionService" /></intent-filter>
-        </service>
-
-        <service
             android:name=".service.QuickTileService"
             android:exported="true"
             android:icon="@drawable/ic_stat_dsh"
@@ -292,12 +306,19 @@
             <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
 
-        <receiver android:name=".core.trigger.TriggerReceiver" android:exported="false" />
+        <receiver android:name=".core.mainchat.ChatReminderReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".core.trigger.TriggerReceiver" android:enabled="false" android:exported="false" />
         <!-- Termux's command results (the PendingIntent termux_run hands to RunCommandService). -->
         <receiver android:name=".core.platform.TermuxResultReceiver" android:exported="false" />
         <!-- The wireless-debugging pairing notification's code reply and 取消 (#71). -->
         <receiver android:name=".core.platform.adb.AdbPairingReceiver" android:exported="false" />
-        <receiver android:name=".core.trigger.BootReceiver" android:exported="true">
+        <receiver android:name=".core.trigger.BootReceiver" android:enabled="false" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -332,5 +353,9 @@
             android:exported="true"
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <provider
+            android:name=".core.ecosystem.MultiAppStatusProvider"
+            android:authorities="${applicationId}.multiapp"
+            android:exported="true" />
     </application>
 </manifest>

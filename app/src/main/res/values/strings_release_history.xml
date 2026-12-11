@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_2_0_3">聊天支持互动数据图表；AI 浏览器移至右侧抽屉，点链接仍打开独立弹窗。统一联网搜索来源。普通 ARM64 版可在「设置 → 高级 → 应用更新」检查 GitHub 新版本。</string>
+    <string name="release_note_2_0_2">修复展开超长搜索和网页结果时的闪退。长结果按卡片宽度换行，仍可复制完整内容。</string>
+    <string name="release_note_2_0_1">新增应用更新入口，可选择本地 APK。优化选模与键盘切换，放大首页和悬浮糖点。修正展开工作过程时的重复列表项和网页弹窗拖动回弹，诊断导出区分主界面与引擎退出。</string>
+    <string name="release_note_2_0">优化选模、浏览器和供应商设置。新对话可跟随上次选模；用量支持按天、周、月和累计查看。应用授权集中管理；发送前脱敏与引擎常驻默认开启。</string>
+    <string name="release_note_1_2_19">自动压缩保护最近两轮对话。已有对话恢复失败时会提示。模型设置中的输入和输出额度随上下文窗口更新，发送时按剩余空间调整本轮输出。</string>
+    <string name="release_note_1_2_18">展开输入栏可查看供应商和模型，收起后显示草稿。优化键盘收放动画。选模面板占半屏，左右分列供应商与模型。推理等级滑块只调整当前会话，默认值在设置中管理。统一内置提示词和对话压缩摘要。</string>
+    <string name="release_note_1_2_17">收起输入栏时权限盾牌靠左，展开后显示模型选择。优化选模面板、侧栏搜索和设置。浏览器弹窗支持点外侧关闭，文件预览按模式记住阅读位置。MCP 设置可先试连再保存，并提供连接 Magpie 的入口。</string>
+    <string name="release_note_1_2_16">输入栏收起为一行，随键盘展开。选模面板恢复当前对话的推理等级。统一设置页表单与选项，供应商可在列表启用或停止，续聊发送前重新读取模型选择。</string>
+    <string name="release_note_1_2_15">模型设置可单独选择自动、Chat Completions 或 Responses，保留接口自动检测。输入栏随键盘收起，放大权限盾牌与上下文环，模型点击后展开。</string>
+    <string name="release_note_1_2_14">首页加入继续上次与快速开始。对话任务卡优先显示结果、文件和错误，工作步骤默认折叠。轨迹文件操作合入项目根目录栏下方的胶囊。</string>
+    <string name="release_note_1_2_13">内置搜索可检查来源和测试。屏幕控制显示状态，顶部提示可上滑急停。权限提醒显示文件路径，轨迹文件页重新整理；修复发图预览、浮球恢复和删除供应商误报。</string>
+    <string name="release_note_1_2_12">聊天正文边生成边显示。联网搜索显示来源和缺失项，通讯权限逐项显示，后台屏操作和接管提示更明确。</string>
+    <string name="release_note_1_2_11">工作过程默认折叠。滚回对话底部后，自动跟随新回复。</string>
+    <string name="release_note_1_2_10">对话中的思考支持原文与译文原位切换。底部运行命令固定单行，过长时横向滚动。</string>
+    <string name="release_note_1_2_9">供应商页并排显示接口检测和模型获取，支持展开选模、单独调整各模型的默认参数。点击浏览器面板外的空白处可关闭。</string>
+    <string name="release_note_1_2_8">浏览器接管后可打开独立登录弹窗。改善悬浮窗前台识别与取图等待。</string>
+    <string name="release_note_1_2_7">独立安装，不迁移旧版数据。更新界面与悬浮球；可逐个启用供应商模型，修复选模分组和输入栏光标。</string>
+    <string name="release_note_1_2_6">修复旧模型配置升级后阻塞模型服务的问题，更新三套默认系统指令。</string>
+    <string name="release_note_1_2_5">统一使用内置 Magpie，接入 Agents Anywhere。改进键盘动画、图片缩略图、外部浏览器预览和回底部指示。</string>
+    <string name="release_note_1_2_4">支持浏览器项目下载和人工接管，区分权限报错；相机图片支持裁剪、涂鸦、马赛克和文字。</string>
+    <string name="release_note_1_2_3">改进 AI 浏览器读取页面与操作结果反馈。</string>
+    <string name="release_note_1_2_2">修复技能指南重复注入，按上下文压缩区间去重。</string>
+    <string name="release_note_1_2_1">调整文件预览工具栏和悬浮窗取图反馈。</string>
+    <string name="release_note_1_2">整合 Magpie 和模型用量；加入临时对话、三级指令，精简对话文件夹。</string>
+    <string name="release_note_1_1">侧栏新增固定主对话，独立保存记录和文件。文件预览扩大阅读区，支持智能换行、Markdown、SVG 和离线 HTML。改进悬浮窗截图。</string>
+    <string name="release_note_1_0">打开应用即预热本机引擎，修复插件与技能加载。快捷小窗和系统分享先预览草稿；模型思考强度统一在设置中选择。</string>
+    <string name="release_history_title">更新记录</string>
+    <string name="release_history_current">当前版本</string>
+    <string name="release_history_date_unknown">日期未记录</string>
+    <string name="release_note_v01">首个 Android Linux 验收版，应用与离线依赖分开安装。</string>
+    <string name="release_note_2">统一模型服务，支持多密钥、可配置搜索和发送前脱敏。不再捆绑 Shizuku。</string>
+    <string name="release_note_2_1">手机阶段更新，详细改动未记录。</string>
+    <string name="release_note_2_2">移除内置语音识别；点开侧栏时收起输入法并保留草稿。</string>
+    <string name="release_note_3">新增项目与会话详情、内置浏览器和本地 APK 更新入口，改进聊天滚动。</string>
+    <string name="release_note_3_1">新增回复操作栏与聊天文件预览；区分项目指令和单个对话指令。</string>
+    <string name="release_note_3_2">打开应用时提前启动本地引擎，可按轮查看改动与验证。</string>
+    <string name="release_note_4">启用糖点新界面，重做聊天输入栏、项目侧栏和分组设置。</string>
+    <string name="release_note_4_1">将本轮文件、改动与命令集中显示；构建或转换前提示检查依赖。</string>
+    <string name="release_note_4_2">查看命令实际运行的目录，区分工作区根目录和子目录。</string>
+    <string name="release_note_4_3">本轮结果分别显示命令状态和糖点反馈，可直接查看未运行命令的操作。</string>
+    <string name="release_note_4_5">简化项目侧栏，支持导出到手机 Agent 目录。回复只列出明确分享的文件。</string>
+    <string name="release_note_4_6">可自选手机导出目录，集中管理应用授权。新对话默认操作需确认。</string>
+    <string name="release_note_4_7">关于页新增更新记录。浏览器遇到附件时及时提示暂不支持下载，并新增按需技能指南与网络代理诊断。</string>
+</resources>

@@ -17,6 +17,8 @@ data class PendingApproval(
     val risk: Risk,
     /** dsh shows 始终允许 only when the host offers it; we offer a per-session grant except for dangerous tools. */
     val canAlwaysAllow: Boolean,
+    /** Exact companion-app submissions can have additional authorization requirements. */
+    val followsPreset: Boolean = true,
 )
 
 data class PendingQuestion(
@@ -32,6 +34,7 @@ data class PendingQuestion(
         val detail: String?,
         val options: List<Option>,
         val multi: Boolean,
+        val allowCustom: Boolean = true,
     )
 }
 
@@ -74,6 +77,28 @@ data class QueuedMessage(val id: String, val text: String)
  */
 data class SteerMessage(val id: String, val text: String, val images: Int = 0, val messageId: String? = null)
 
+/** In-memory preview of one model attempt, before the logged assistant message arrives. */
+data class AssistantReplyPreview(val attemptId: String, val turn: Int, val step: Int, val text: String = "")
+
+internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
+    val id = params.s("attemptId")?.takeIf { it.isNotBlank() } ?: return this
+    return when (params.s("phase")) {
+        "start" -> {
+            val turn = params.i("turn") ?: return this
+            val step = params.i("step") ?: return this
+            copy(assistantPreview = AssistantReplyPreview(id, turn, step))
+        }
+        "append" -> {
+            val preview = assistantPreview?.takeIf { it.attemptId == id } ?: return this
+            val text = params.s("text")?.takeIf { it.isNotEmpty() } ?: return this
+            copy(assistantPreview = preview.copy(text = preview.text + text))
+        }
+        // Settlement events clear this preview. Keeping it here also covers a lost terminal event.
+        "end" -> this
+        else -> this
+    }
+}
+
 /** Live state of one session: the persisted log plus everything that only exists while the app runs. */
 data class SessionLive(
     val sessionId: String,
@@ -104,18 +129,16 @@ data class SessionLive(
     val steers: List<SteerMessage> = emptyList(),
     /** Queued messages handed back to the composer after the run ended without sending them (stop / failure). */
     val restoredDraft: String? = null,
-    val preset: PermissionPreset = PermissionPreset.Full,
-    /** SessionMode id from the session row (or picked for a new conversation); null = 默认. */
-    val modeId: String? = null,
+    val preset: PermissionPreset = PermissionPreset.Default,
+    /** Null means follow Settings; a stored per-chat choice is never changed implicitly. */
+    val presetOverride: PermissionPreset? = null,
     /** The conversation's own model (#53) from the row (or picked for a new conversation); null = the settings default. */
     val model: SessionModel? = null,
     val exists: Boolean = false,
     /** Remote mode (#51): the host whose dsh runs this conversation (row value, or the workspace of a new one); null = this phone. */
     val hostId: String? = null,
+    val assistantPreview: AssistantReplyPreview? = null,
 ) {
-    /** The mode can be picked only before the conversation's first message (see [modeChangeable]). */
-    val modeChangeable: Boolean get() = io.github.jackwener.dsh.core.model.modeChangeable(exists, running, events.any { it.seq >= 0 })
-
     val hasPendingRequest: Boolean get() = approvals.isNotEmpty() || questions.isNotEmpty() || permissions.isNotEmpty() || takeovers.isNotEmpty()
 
     /** Appends a pending request of any kind to its FIFO. */
@@ -148,6 +171,7 @@ data class SessionLive(
      */
     fun idle(): SessionLive = copy(
         running = false, startingEngine = false, runStartedAt = null, waitingForUnlock = false, waitingForNetwork = false, queue = emptyList(), steers = emptyList(),
+        assistantPreview = null,
         restoredDraft = (listOfNotNull(restoredDraft) + steers.map { it.text } + queue.map { it.text }).joinToString("\n\n").ifEmpty { null },
     )
 

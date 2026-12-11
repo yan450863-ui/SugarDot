@@ -13,7 +13,7 @@ class AppKnowledgeTest {
 
     @Test fun `every bundled guide parses and names its packages`() {
         val files = assetFiles()
-        assertEquals(18, files.size)
+        assertEquals(21, files.size)
         val seen = HashMap<String, String>()
         files.forEach { (id, text) ->
             val e = AppKnowledge.parse(id, text)
@@ -21,6 +21,10 @@ class AppKnowledgeTest {
             assertTrue("$id: packages", e.packages.isNotEmpty() && e.packages.all { it.matches(Regex("[a-zA-Z][\\w]*(\\.[\\w]+)+")) })
             assertTrue("$id: display", e.display.isNotBlank())
             assertTrue("$id: body", e.body.startsWith("## "))
+            if (id == "jian-app") {
+                assertTrue("Jian App guide explains module creation", e.body.contains("jian_module_install"))
+                assertTrue("Jian App guide explains protocol versioning", e.body.contains("schema 2"))
+            }
             e.packages.forEach { p -> assertNull("$p in both ${seen[p]} and $id", seen.put(p, id)) }
         }
     }

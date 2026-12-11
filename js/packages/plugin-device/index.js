@@ -1,7 +1,7 @@
 // @dsh-android/plugin-device — the dsh side of the capability channel
 // (docs/ENGINE-CONTRACT.md §3/§4).
 //
-// - Opens the socketpair end named by DSH_BRIDGE_FD as a net.Socket.
+// - Opens the Linux guest's abstract socket or the embedded engine's socketpair end.
 // - capability/list → registers every ToolDescriptor as a dsh tool (raw JSON
 //   Schema parameters), replacing the set on capability/changed.
 // - risk "read" runs directly; "write" / "sensitive" / "dangerous" return an
@@ -11,7 +11,7 @@
 //   the attachment store and returned as dsh image blocks.
 // - budget/update notifications are re-published through the `androidBridge`
 //   service for @dsh-android/plugin-guard.
-// Without DSH_BRIDGE_FD the plugin logs once and registers nothing.
+// Without a bridge endpoint the plugin logs once and registers nothing.
 import { EventEmitter } from 'node:events'
 import { BridgePeer } from './bridge.js'
 
@@ -37,7 +37,7 @@ const RISK_NOTE = {
   read: 'read-only',
   write: 'changes the phone',
   sensitive: 'private data',
-  dangerous: 'destructive; always asks',
+  dangerous: 'destructive; follows the current permission mode',
 }
 
 // SDK mode reserves stdout for JSON-RPC; plugin diagnostics go to stderr (the app logs it).
@@ -140,20 +140,21 @@ async function toDshContent(ctx, exec, content) {
 
 export function apply(ctx, config = {}) {
   const rawFd = config.fd ?? process.env.DSH_BRIDGE_FD
-  if (rawFd === undefined || rawFd === '') {
-    log(ctx, 'info', 'DSH_BRIDGE_FD is not set; no device tools will be registered')
+  const socketName = config.fd == null ? process.env.DSH_BRIDGE_SOCKET : undefined
+  if (!socketName && (rawFd === undefined || rawFd === '')) {
+    log(ctx, 'info', 'DSH_BRIDGE_FD is not set and DSH_BRIDGE_SOCKET is not set; no device tools will be registered')
     return
   }
   const fd = Number(rawFd)
-  if (!Number.isSafeInteger(fd) || fd < 0) {
+  if (!socketName && (!Number.isSafeInteger(fd) || fd < 0)) {
     log(ctx, 'warn', `DSH_BRIDGE_FD=${JSON.stringify(rawFd)} is not a file descriptor; no device tools will be registered`)
     return
   }
   let peer
   try {
-    peer = BridgePeer.fromFd(fd)
+    peer = socketName ? BridgePeer.fromAbstractSocket(socketName) : BridgePeer.fromFd(fd)
   } catch (error) {
-    log(ctx, 'warn', `cannot open capability bridge fd ${fd}: ${error?.message ?? error}; no device tools will be registered`)
+    log(ctx, 'warn', `cannot open capability bridge: ${error?.message ?? error}; no device tools will be registered`)
     return
   }
   // The SDK stdin owns process lifetime; the bridge must not keep Node alive.
@@ -212,7 +213,13 @@ export function apply(ctx, config = {}) {
         const message = result.error?.message ?? 'the device capability failed'
         const detail = (Array.isArray(result.content) ? result.content : [])
           .filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n')
-        throw Object.assign(new Error(`[${code}] ${message}${detail ? `\n${detail}` : ''}`), { code })
+        // Use the app's structured failure code. Messages and tool content can contain external text.
+        const diagnostic = code === 'permission_missing'
+          ? 'This tool needs an Android permission or system access. Follow the permission instructions in the app.'
+          : code === 'failed'
+            ? 'The app did not identify a specific cause. Report the failure with its original details and verify the outcome before retrying.'
+            : ''
+        throw Object.assign(new Error([`[${code}] ${message}`, detail, diagnostic].filter(Boolean).join('\n')), { code })
       }
       return { content: await toDshContent(ctx, exec, result.content) }
     },

@@ -64,9 +64,11 @@ object ExtMethods {
 
 /** Error codes the app itself produces (the rest come from the engine, §15). */
 object ExtCodes {
-    /** The running engine has no `android-extensions` row (an engine.zip from before plugin support). */
+    /** The bundled extensions service did not register this method. */
     const val UNSUPPORTED_ENGINE = "unsupported-engine"
     const val ENGINE_UNAVAILABLE = "engine-unavailable"
+    const val ENGINE_START_TIMEOUT = "engine-start-timeout"
+    const val REPLY_TIMEOUT = "engine-reply-timeout"
     const val UNKNOWN = "error"
     /** The engine answered, but the app could not read the result (a shape it does not know). Not an engine failure. */
     const val BAD_RESULT = "bad-result"
@@ -118,7 +120,7 @@ class ExtensionsClient(private val rpc: ExtRpc) {
 
     suspend fun marketIndexes(): List<MarketIndexSummary> = call(ExtMethods.MARKET_INDEXES, IndexListDecoder)
     suspend fun setMarketIndexes(urls: List<String>) {
-        call(ExtMethods.MARKET_SET_INDEXES, JsonElement.serializer(), obj { putJsonArray("urls") { urls.forEach { add(JsonPrimitive(it)) } } })
+        checked(call(ExtMethods.MARKET_SET_INDEXES, JsonElement.serializer(), obj { putJsonArray("urls") { urls.forEach { add(JsonPrimitive(it)) } } }))
     }
     /** A failed read throws [ExtException] with the engine's UserError (`index-unreachable` names the sources tried). */
     suspend fun marketSearch(url: String, text: String?, offset: Int = 0, limit: Int = 30, category: String? = null, refresh: Boolean = false): MarketSearchResult =
@@ -138,7 +140,8 @@ class ExtensionsClient(private val rpc: ExtRpc) {
             (e as? JsonObject)?.takeIf { "name" in it }?.let { RpcJson.decodeFromJsonElement(MarketEntry.serializer(), it) }
         }
 
-    suspend fun skills(): SkillList = call(ExtMethods.SKILLS_LIST, SkillList.serializer())
+    suspend fun skills(): SkillList = decoded(ExtMethods.SKILLS_LIST, SkillList.serializer(),
+        checked(call(ExtMethods.SKILLS_LIST, JsonElement.serializer())))
     suspend fun skillPreview(input: String): SkillPreview = call(ExtMethods.SKILLS_PREVIEW, SkillPreview.serializer(), obj { put("input", input) })
     suspend fun skillImport(previewId: String, names: List<String>, overwrite: List<String>): SkillImportResult =
         call(ExtMethods.SKILLS_IMPORT, SkillImportResult.serializer(), obj {
@@ -176,8 +179,10 @@ class ExtensionsClient(private val rpc: ExtRpc) {
             val data = e.data as? JsonObject
             val ue = (data?.get("userError") as? JsonObject ?: data)?.takeIf { it["code"] != null }
             ue?.let { runCatching { return RpcJson.decodeFromJsonElement(UserError.serializer(), it) } }
-            // -32601 Method not found: the engine predates plugin support.
+            // -32601 Method not found: the current extensions service is unavailable.
             if (e.code == -32601) return UserError(ExtCodes.UNSUPPORTED_ENGINE, e.message ?: "method not found")
+            if (e.code == -32000 && e.message?.startsWith("sdk channel closed") == true)
+                return UserError(ExtCodes.ENGINE_UNAVAILABLE, e.message.orEmpty())
             return UserError(ExtCodes.UNKNOWN, e.message ?: "error")
         }
     }

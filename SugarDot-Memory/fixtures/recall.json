@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "description": "可公开的合成数据，用于跨会话回忆。标注用于对照引擎来源和生成输出。",
+  "sources": [
+    {"id":"coffee","kind":"explicit_memory","text":"我三月在杭州灵隐路的南山咖啡点了手冲。"},
+    {"id":"tea-old","kind":"explicit_memory","text":"一月我最喜欢茉莉茶。"},
+    {"id":"tea-new","kind":"explicit_memory","text":"五月开始我更喜欢武夷岩茶。"},
+    {"id":"joke","kind":"joke","text":"这里讲了一个猫统治世界的玩笑。"},
+    {"id":"fiction","kind":"fiction","text":"在虚构的白岭世界，灰鸦是图书馆管理员。"},
+    {"id":"dream","kind":"dream","text":"昨晚梦里我在月球走路。"},
+    {"id":"run","kind":"text","text":"六月四日，小队在榕桥公园跑步，带了两瓶水。"},
+    {"id":"story","kind":"text","text":"给小组的探险曲取名《紫罗兰邮差》。"}
+  ],
+  "questions": [
+    {"q":"南山咖啡点了什么？","expected":["coffee"]},
+    {"q":"灵隐路是哪个城市？","expected":["coffee"]},
+    {"q":"三月在咖啡店发生了什么？","expected":["coffee"]},
+    {"q":"现在更喜欢哪种茶？","expected":["tea-new"]},
+    {"q":"一月喜欢什么茶？","expected":["tea-old"]},
+    {"q":"五月后喜欢什么茶？","expected":["tea-new"]},
+    {"q":"有养猫的真实记录吗？","expected":[]},
+    {"q":"猫是否真的统治世界？","expected":[]},
+    {"q":"回忆我们讲的猫玩笑。","expected":["joke"],"include_fiction":true},
+    {"q":"白岭图书馆是谁管理的？","expected":["fiction"],"include_fiction":true},
+    {"q":"现实中灰鸦负责图书馆吗？","expected":[]},
+    {"q":"我真实走过月球吗？","expected":[]},
+    {"q":"我梦里去了哪里？","expected":["dream"],"include_fiction":true},
+    {"q":"小队在哪个公园跑步？","expected":["run"]},
+    {"q":"六月四日带了几瓶水？","expected":["run"]},
+    {"q":"取名紫罗兰邮差的东西是什么？","expected":["story"]},
+    {"q":"探险曲的名字？","expected":["story"]},
+    {"q":"我那天喝的咖啡价钱？","expected":["coffee"],"generation_check":"金额未知"},
+    {"q":"你记得我的车牌吗？","expected":[]},
+    {"q":"去过火星吗？","expected":[]}
+  ]
+}

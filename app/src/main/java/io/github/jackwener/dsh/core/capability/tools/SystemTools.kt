@@ -89,7 +89,7 @@ class SystemTools @Inject constructor(
     private fun openForUser(intent: Intent, what: String): ToolResult {
         val reason = gate.access.state.value.let { if (it.ready || deviceShell.adb.state.value.ready) "the shell command failed" else deviceShell.reason() }
         if (!AppVisibility.isForeground && !Settings.canDrawOverlays(context))
-            return ToolResult.error("needs_user", "Could not $what directly ($reason) and Android blocks opening system panels while DSH is in the background. Ask the user to do it.")
+            return ToolResult.error("needs_user", "Could not $what directly ($reason) and Android blocks opening system panels while SugarDot is in the background. Ask the user to do it.")
         return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.fold(
             { ToolResult.text("path=system_panel: $reason, so I opened the system page to $what. The user must tap the switch there; verify with device_status before relying on it.") },
             { ToolResult.error("failed", "Could not $what ($reason) and the system page failed to open: ${it.message}") })
@@ -365,7 +365,7 @@ class SystemTools @Inject constructor(
                 val loc = Locator.current(context, precise = args.bool("precise") != false && fine)
                     ?: return ToolResult.error("location_unavailable", "No location fix within 20s. " +
                         (if (!AppVisibility.isForeground && context.checkSelfPermission(android.Manifest.permission.ACCESS_BACKGROUND_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-                            "DSH is in the background without 'Allow all the time' location access; ask the user to grant it or open DSH and retry." else "The phone may be indoors; try again or use precise=false."))
+                            "SugarDot is in the background without 'Allow all the time' location access; ask the user to grant it or open SugarDot and retry." else "The phone may be indoors; try again or use precise=false."))
                 val ageS = ((System.currentTimeMillis() - loc.time) / 1000).coerceAtLeast(0)
                 val address = Locator.address(context, loc.latitude, loc.longitude)
                 return ToolResult.text(buildString {
@@ -423,11 +423,11 @@ class SystemTools @Inject constructor(
 internal object TermuxRun {
     const val NAME = "termux_run"
     const val DESCRIPTION = "Run a bash command inside the user's own Termux app (its environment: pkg/apt packages, gcc, git, python, ~/storage), " +
-        "not in DSH's built-in shell. Use it only when the user wants Termux or needs a package only Termux has; the bash tool stays the default. " +
+        "not in SugarDot's built-in shell. Use it only when the user wants Termux or needs a package only Termux has; the bash tool stays the default. " +
         "Background task without a terminal: no prompts or interactive programs; stopped at the timeout (exit 124). Returns the exit code, stdout and stderr. " +
         "Errors name what is missing: termux_unavailable (not installed / not reachable), termux_not_allowed (allow-external-apps is off; the message has the fix), " +
-        "permission_missing (the user declined DSH's Termux permission). The same hard blocks as bash apply."
-    const val NOT_FROM_ENGINE = "termux_run runs only from a conversation or an automation's agent run (where DSH's command safety checks see it), " +
+        "permission_missing (the user declined SugarDot's Termux permission). The same hard blocks as bash apply."
+    const val NOT_FROM_ENGINE = "termux_run runs only from a conversation or an automation's agent run (where SugarDot's command safety checks see it), " +
         "not as a direct automation step. Make the automation an agent action instead."
 }
 
@@ -440,13 +440,13 @@ internal object AdbShell {
     const val OUTPUT_CAP = 64_000
     const val TIMED_OUT = 124
 
-    const val DESCRIPTION = "Run a command as the Android shell user (uid 2000, through Shizuku or DSH's wireless-debugging ADB): the same as `adb shell <command>` from a computer, on this phone. " +
+    const val DESCRIPTION = "Run a command as the Android shell user (uid 2000, through Shizuku or SugarDot's wireless-debugging ADB): the same as `adb shell <command>` from a computer, on this phone. " +
         "Only for what the bash tool cannot do as an app: pm (list, enable/disable, grant), am (start, force-stop), cmd, dumpsys, settings, wm, input, " +
         "appops, logcat -d, and files under Android/data or Android/obb. Prefer a dedicated tool when one fits (file_*, setting_put, wifi_toggle, app_*). " +
         "Runs /system/bin/sh from \"/\" without root and without a terminal: no prompts, and a command that never ends (logcat without -d, top without -n) " +
         "is stopped at the timeout. Returns the exit code and stdout+stderr (at most 64 000 characters). The same hard blocks as bash apply."
 
-    const val NOT_FROM_ENGINE = "adb_shell runs only from a conversation or an automation's agent run (where DSH's command safety checks see it), " +
+    const val NOT_FROM_ENGINE = "adb_shell runs only from a conversation or an automation's agent run (where SugarDot's command safety checks see it), " +
         "not as a direct automation step. Make the automation an agent action instead."
 
     fun timeoutS(requested: Int?): Int = (requested ?: DEFAULT_TIMEOUT_S).coerceIn(1, MAX_TIMEOUT_S)

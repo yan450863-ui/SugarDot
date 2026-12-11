@@ -1,0 +1,14 @@
+<resources>
+    <string name="read_aloud">Читать вслух</string>
+    <string name="read_aloud_stop">Остановить чтение</string>
+    <string name="read_aloud_voice">Голос для чтения</string>
+    <string name="read_aloud_voice_auto">Автоматически</string>
+    <string name="read_aloud_loading">Загрузка голосов…</string>
+    <string name="read_aloud_engine_unavailable">Системный синтез речи недоступен</string>
+    <string name="read_aloud_voice_unavailable">Нет офлайн-голоса. Скачайте его в настройках телефона.</string>
+    <string name="read_aloud_empty">Нет текста для чтения</string>
+    <string name="read_aloud_failed">Не удалось прочитать. Повторите попытку.</string>
+    <string name="model_route_unavailable_title">Модель недоступна</string>
+    <string name="model_route_unavailable_body">Настройте и выберите модель в разделе сервисов моделей, затем повторите попытку.</string>
+    <string name="model_route_pending_title">Настройки модели ещё не применены</string>
+</resources>

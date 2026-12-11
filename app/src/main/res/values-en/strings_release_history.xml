@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_2_0_3">Chat supports interactive data charts. The AI browser opens in the right drawer; tapped links still open separately. Web search sources are unified. The standard ARM64 build can check GitHub for updates in Settings → Advanced → App updates.</string>
+    <string name="release_note_2_0_2">Fixed a crash when expanding very long search or web results. Long results wrap within the card and can still be copied in full.</string>
+    <string name="release_note_2_0_1">App Update lets you select a local APK. The model picker and keyboard transition are smoother, and the home and floating mascots are larger. Fixed duplicate list keys when expanding work details and bouncing when resizing a web popup. Diagnostic exports distinguish app and engine exits.</string>
+    <string name="release_note_2_0">Improved model selection, browser controls, and provider settings. New conversations can follow your last selection. Usage is available by day, week, month, or all time. App permissions are consolidated. Redaction and engine keep-alive are on by default.</string>
+    <string name="release_note_1_2_19">Automatic compaction protects the last two conversation turns. The app reports when a conversation could not be restored. Input and output budgets follow the context window, and each request adjusts its output to the available space.</string>
+    <string name="release_note_1_2_18">Expand the composer to see your provider and model, or collapse it to see your draft. Keyboard animations do less work. The half-height picker separates providers and models. Its reasoning slider applies to the current chat. Set defaults in Settings. Built-in prompts and conversation summaries now share one source.</string>
+    <string name="release_note_1_2_17">The permission shield stays on the left when the composer is collapsed. Expand the composer to choose a model. The model picker, sidebar search, and settings have been refined. Tap outside a browser popup to close it. File previews remember your position in each mode. Test MCP connections before saving, or use the Magpie connection shortcut.</string>
+    <string name="release_note_1_2_16">The composer collapses to one row and expands with the keyboard. Reasoning levels are back in the model picker for the current chat. Settings forms are more consistent, providers can be enabled or stopped from the list, and follow-up messages use the current model choice.</string>
+    <string name="release_note_1_2_15">Choose Auto, Chat Completions, or Responses per model. Automatic endpoint detection remains available. The composer collapses with the keyboard, uses larger permission and context icons, and hides the model until tapped.</string>
+    <string name="release_note_1_2_14">The home screen can resume the previous chat and offers quick starts. Conversation cards show results, files, and errors first; work steps start collapsed. File actions now sit together below the project folder bar.</string>
+    <string name="release_note_1_2_13">Check and test built-in search. Screen control displays its state and can be stopped by swiping up on the indicator. Approval cards show file paths, and the activity file view is reorganized. Fixes sent image previews, floating button recovery, and a false provider removal error.</string>
+    <string name="release_note_1_2_12">Replies appear as they are generated. Search shows its source and setup issues, communication permissions are shown individually, and background screen status and handoff are clearer.</string>
+    <string name="release_note_1_2_11">Work details start collapsed. Scroll back to the bottom to follow new replies.</string>
+    <string name="release_note_1_2_10">Switch thinking text between the original and translation in place. Long running commands scroll on a single line.</string>
+    <string name="release_note_1_2_9">Provider settings place detection and model fetching side by side. Expand the selection to adjust individual model defaults. Tap outside the browser panel to dismiss it.</string>
+    <string name="release_note_1_2_8">Open website sign-in popups in manual browser mode. Improved foreground detection and screenshot waiting in the quick panel.</string>
+    <string name="release_note_1_2_7">Standalone install with fresh data. Updated the interface and floating button. Enable models individually, with corrected picker grouping and draft cursor position.</string>
+    <string name="release_note_1_2_6">Fixed a model service migration failure and updated the three default system prompts.</string>
+    <string name="release_note_1_2_5">Unified models through built-in Magpie and added Agents Anywhere. Improved keyboard transitions, image thumbnails, browser previews and the jump-to-bottom indicator.</string>
+    <string name="release_note_1_2_4">Added project downloads and browser takeover, clearer permission errors, and crop, drawing, mosaic and text for camera photos.</string>
+    <string name="release_note_1_2_3">Improved page reading and action feedback in the AI browser.</string>
+    <string name="release_note_1_2_2">Prevented duplicate skill guidance within a context compaction interval.</string>
+    <string name="release_note_1_2_1">Adjusted file preview controls and floating screen capture feedback.</string>
+    <string name="release_note_1_2">Integrated Magpie and model usage, added temporary chats and three instruction scopes, and simplified chat folders.</string>
+    <string name="release_note_1_1">Added a pinned main chat with its own history and files. File previews have a larger reading area, smart wrapping, and support for Markdown, SVG and offline HTML. Improved screenshots in the quick panel.</string>
+    <string name="release_note_1_0">Starts the local engine when the app opens and fixes plugin and skill loading. The quick panel and Android share show a draft first. Choose reasoning effort in Settings.</string>
+    <string name="release_history_title">Release history</string>
+    <string name="release_history_current">Current version</string>
+    <string name="release_history_date_unknown">Date not recorded</string>
+    <string name="release_note_v01">First Android Linux test release, with separate installs for the app and offline dependencies.</string>
+    <string name="release_note_2">Unified model providers, multiple keys, configurable search and redaction before sending. Removed bundled Shizuku.</string>
+    <string name="release_note_2_1">Interim phone update. Detailed changes were not recorded.</string>
+    <string name="release_note_2_2">Removed built-in voice recognition. Opening the sidebar hides the keyboard and keeps the draft.</string>
+    <string name="release_note_3">Added projects, chat details, a built-in browser and local APK updates. Improved chat scrolling.</string>
+    <string name="release_note_3_1">Added reply actions and in-chat file previews. Project instructions and chat instructions are separate.</string>
+    <string name="release_note_3_2">The local engine starts when the app opens. View changes and verification for each turn.</string>
+    <string name="release_note_4">Introduced the Sugar interface, with a redesigned chat composer, project sidebar and grouped settings.</string>
+    <string name="release_note_4_1">Grouped files, changes and commands for each turn. Reminds you to check dependencies before builds or conversions.</string>
+    <string name="release_note_4_2">Shows the directory each command actually ran in, including project subfolders.</string>
+    <string name="release_note_4_3">Shows command status separately from the assistant report, with direct access to other actions in the turn.</string>
+    <string name="release_note_4_5">Simplified the project sidebar and added export to the Agent folder. Replies list only files explicitly shared.</string>
+    <string name="release_note_4_6">Choose an export folder and manage app access in one place. New chats ask for approval by default.</string>
+    <string name="release_note_4_7">Added release history in About, on-demand skill guidance and network proxy diagnostics. The browser promptly reports unsupported downloads.</string>
+</resources>

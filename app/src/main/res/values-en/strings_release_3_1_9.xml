@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_9">Fixes delayed completion of model streams; improves engine startup, previews, browser handoff and permissions. Adds plan and goal tasks, Linux dependency downloads and GitHub feedback, and reorganizes model services.</string>
+</resources>

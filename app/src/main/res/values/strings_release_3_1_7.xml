@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_7">优化聊天背景与表面配色、标题胶囊、模型选择器及输入栏。命令提示按类别折叠，调整浏览器与文件预览浮层。</string>
+</resources>

@@ -21,7 +21,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +34,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,9 +43,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -58,14 +76,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
@@ -78,6 +101,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.jackwener.dsh.R
@@ -117,8 +141,9 @@ fun IconBtn(
     enabled: Boolean = true,
     shape: Shape = Radius.sm,
 ) {
-    Box(modifier.size(size).alpha(if (enabled) 1f else 0.4f).pressable(onClick, shape, enabled), contentAlignment = Alignment.Center) {
-        DIcon(res, size = iconSize, tint = tint, contentDescription = contentDescription)
+    IconButton(onClick, modifier.size(size).clip(shape), enabled = enabled) {
+        DIcon(res, size = iconSize, tint = if (enabled) tint else tint.copy(alpha = tint.alpha * .38f),
+            contentDescription = contentDescription)
     }
 }
 
@@ -136,56 +161,53 @@ fun DButton(
     size: BtnSize = BtnSize.Md,
     enabled: Boolean = true,
     @DrawableRes icon: Int? = null,
+    iconTint: Color? = null,
 ) {
     val c = Dsh.colors
-    val (bg, fg) = when (variant) {
-        BtnVariant.Primary -> c.brandPrimary to c.labelOnPrimary
-        BtnVariant.Info -> c.info to Color.White
-        BtnVariant.Outline -> Color.Transparent to c.labelPrimary
-        BtnVariant.Ghost -> Color.Transparent to c.labelSecondary
-        BtnVariant.Danger -> c.hoverDanger to c.error
+    val sugar = LocalSugarSettings.current
+    val minHeight = if (sugar) maxOf(44.dp, size.height) else size.height
+    val buttonModifier = modifier.heightIn(min = minHeight)
+    val padding = PaddingValues(horizontal = size.hPad, vertical = 4.dp)
+    val content: @Composable RowScope.() -> Unit = {
+        if (icon != null) {
+            DIcon(icon, size = 16.dp, tint = iconTint ?: LocalContentColor.current)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text, style = size.style, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
-    Row(
-        modifier.heightIn(min = size.height).alpha(if (enabled) 1f else 0.4f)
-            .clip(size.shape).background(bg)
-            .then(if (variant == BtnVariant.Outline) Modifier.border(Hairline, c.borderL3, size.shape) else Modifier)
-            .pressable(onClick, size.shape, enabled)
-            .padding(horizontal = size.hPad),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-    ) {
-        if (icon != null) DIcon(icon, size = 14.dp, tint = fg)
-        Text(text, style = size.style, color = fg, maxLines = 1)
+    when (variant) {
+        BtnVariant.Primary, BtnVariant.Info ->
+            Button(onClick, buttonModifier, enabled, shape = size.shape, contentPadding = padding,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (variant == BtnVariant.Info) c.info else c.brandPrimary,
+                    contentColor = c.labelOnPrimary), content = content)
+        BtnVariant.Danger ->
+            FilledTonalButton(onClick, buttonModifier, enabled, shape = size.shape, contentPadding = padding,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.hoverDanger, contentColor = c.error),
+                content = content)
+        BtnVariant.Outline ->
+            OutlinedButton(onClick, buttonModifier, enabled, shape = size.shape, contentPadding = padding,
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = c.labelPrimary),
+                border = androidx.compose.foundation.BorderStroke(Hairline, c.borderL3), content = content)
+        BtnVariant.Ghost ->
+            TextButton(onClick, buttonModifier, enabled, shape = size.shape, contentPadding = padding,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.labelSecondary), content = content)
     }
 }
 
-/** dsh Switch: 36×20 track, 16 dp thumb, 120 ms. */
 @Composable
 fun DSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = Dsh.colors
-    val x by animateFloatAsState(if (checked) 1f else 0f, tween(120), label = "switch")
-    Box(
-        Modifier.size(48.dp, 40.dp).alpha(if (enabled) 1f else 0.5f)
-            .toggleable(checked, remember { MutableInteractionSource() }, null, enabled = enabled, role = Role.Switch, onValueChange = onChange),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(Modifier.size(36.dp, 20.dp).clip(CircleShape).background(if (checked) c.info else c.labelDimmed)) {
-            Box(Modifier.offset(x = 2.dp + 16.dp * x, y = 2.dp).size(16.dp).shadow(1.dp, CircleShape).clip(CircleShape)
-                .background(if (checked) Color.White else c.switchThumbOff))
-        }
-    }
+    Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(
+        checkedThumbColor = c.labelOnPrimary, checkedTrackColor = c.info,
+        uncheckedThumbColor = c.labelTertiary, uncheckedTrackColor = c.bgModule, uncheckedBorderColor = c.borderL4))
 }
 
 @Composable
 fun DCheckbox(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
     val c = Dsh.colors
-    // onChange = null: the whole row is the toggle (it carries the semantics), the box is decoration.
-    Box(modifier.size(16.dp).clip(Radius.xs).background(if (checked) c.brandPrimary else Color.Transparent)
-        .border(if (checked) 0.dp else 1.dp, c.borderL4, Radius.xs)
-        .then(if (onChange != null) Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onChange) else Modifier),
-        contentAlignment = Alignment.Center) {
-        if (checked) DIcon(R.drawable.dsw_check_outline, size = 12.dp, tint = c.labelOnPrimary)
-    }
+    Checkbox(checked, onChange, modifier, colors = CheckboxDefaults.colors(
+        checkedColor = c.brandPrimary, uncheckedColor = c.labelTertiary, checkmarkColor = c.labelOnPrimary))
 }
 
 enum class DotKind { Done, Warn, Error, Idle, Info }
@@ -202,8 +224,7 @@ fun StateDot(kind: DotKind, size: Dp = 6.dp) {
 /** Rotating arc, 1.5 s per turn (StateDot ongoing). */
 @Composable
 fun Spinner(size: Dp = 14.dp, color: Color = Dsh.colors.labelTertiary, stroke: Dp = 1.5.dp) {
-    val reduced = LocalReducedMotion.current
-    val angle = if (reduced) 0f else rememberInfiniteTransition(label = "spin")
+    val angle = rememberInfiniteTransition(label = "spin")
         .animateFloat(0f, 360f, infiniteRepeatable(tween(1500, easing = LinearEasing)), label = "a").value
     Canvas(Modifier.size(size).rotate(angle)) {
         val w = stroke.toPx()
@@ -227,21 +248,24 @@ fun ShimmerText(
     highlight: Color = Dsh.colors.labelShimmer,
     maxLines: Int = 1,
 ) {
-    if (!active || LocalReducedMotion.current) {
+    if (!active) {
         Text(text, modifier, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         return
     }
-    val t by rememberInfiniteTransition(label = "shimmer").animateFloat(
+    val progress = rememberInfiniteTransition(label = "shimmer").animateFloat(
         -1f, 2f, infiniteRepeatable(tween(1500, easing = LinearEasing), RepeatMode.Restart, StartOffset(300)), label = "s")
-    BoxWithConstraints(modifier) {
-        val w = constraints.maxWidth.toFloat().coerceAtMost(1200f).coerceAtLeast(200f)
-        val hl = if (highlight.alpha < 1f) lerpOver(color, highlight) else highlight
-        val brush = Brush.linearGradient(
-            0f to color, 0.4f to hl, 0.6f to hl, 1f to color,
-            start = Offset(w * t - w * 0.5f, 0f), end = Offset(w * t + w * 0.5f, w * 0.27f),
-        )
-        Text(text, style = style.copy(brush = brush), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-    }
+    val highlightColor = if (highlight.alpha < 1f) lerpOver(color, highlight) else highlight
+    Text(text, modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithCache {
+        val width = size.width.coerceAtMost(1200f).coerceAtLeast(200f)
+        onDrawWithContent {
+            drawContent()
+            val offset = width * progress.value
+            drawRect(Brush.linearGradient(
+                0f to color, 0.4f to highlightColor, 0.6f to highlightColor, 1f to color,
+                start = Offset(offset - width * 0.5f, 0f), end = Offset(offset + width * 0.5f, width * 0.27f),
+            ), blendMode = BlendMode.SrcIn)
+        }
+    }, style = style, color = color, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 private fun lerpOver(base: Color, over: Color): Color {
@@ -290,7 +314,11 @@ fun DisclosureRow(
 }
 
 @Composable
-fun ExpandBody(visible: Boolean, content: @Composable ColumnScope.() -> Unit) {
+fun ExpandBody(visible: Boolean, animate: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    if (!animate) {
+        if (visible) Column(content = content)
+        return
+    }
     AnimatedVisibility(visible, enter = fadeIn(tween(160)) + androidx.compose.animation.expandVertically(tween(160)),
         exit = fadeOut(tween(100)) + androidx.compose.animation.shrinkVertically(tween(160))) {
         Column(content = content)
@@ -305,7 +333,7 @@ fun Tag(text: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier, 
     val c = Dsh.colors
     val (bg, fg) = when (tone) {
         Tone.Neutral -> c.selector to c.labelSecondary
-        Tone.Info -> c.businessTertiary to c.business
+        Tone.Info -> c.businessTertiary to c.link
         Tone.Success -> c.successTertiary to c.success
         Tone.Warn -> c.warnTertiary to c.warnLabel
         Tone.Error -> c.hoverDanger to c.error
@@ -318,26 +346,24 @@ fun Tag(text: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier, 
 @Composable
 fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
     val c = Dsh.colors
-    Text(text, Modifier.clip(CircleShape).background(if (selected) c.buttonPrimaryDimmed else Color.Transparent)
-        .border(Hairline, if (selected) Color.Transparent else c.borderL2, CircleShape)
-        .pressable(onClick, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
-        style = DshType.xs13m, color = if (selected) c.labelPrimary else c.labelSecondary)
+    FilterChip(selected, onClick, label = { Text(text, style = DshType.xs13m) }, shape = CircleShape,
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c.buttonPrimaryDimmed,
+            selectedLabelColor = c.labelPrimary, labelColor = c.labelSecondary))
 }
 
-/** dsh SegmentedControl: R12 track, 4 dp inset, R8 sliding segment. */
 @Composable
 fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     val c = Dsh.colors
-    Row(modifier.clip(Radius.md).background(c.selector).padding(if (compact) 2.dp else 3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        options.forEachIndexed { i, label ->
-            val on = i == selected
-            Box(
-                (if (compact) Modifier else Modifier.weight(1f)).clip(Radius.sm)
-                    .then(if (on) Modifier.shadow(1.dp, Radius.sm).background(if (c.isDark) c.bgLayer3 else Color.White) else Modifier)
-                    .selectable(on, role = Role.Tab) { onSelect(i) }
-                    .padding(horizontal = if (compact) 12.dp else 10.dp, vertical = if (compact) 3.dp else 6.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(label, style = DshType.xs13m, color = if (on) c.labelPrimary else c.labelTertiary, maxLines = 1) }
+    SingleChoiceSegmentedButtonRow(modifier.then(if (compact) Modifier else Modifier.fillMaxWidth())) {
+        options.forEachIndexed { index, label ->
+            SegmentedButton(selected = index == selected, onClick = { onSelect(index) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size), icon = {},
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = c.buttonPrimaryDimmed,
+                    activeContentColor = c.labelPrimary, activeBorderColor = c.borderL4,
+                    inactiveContainerColor = c.bgModule, inactiveContentColor = c.labelSecondary,
+                    inactiveBorderColor = c.borderL4)) {
+                Text(label, style = DshType.xs13m, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -451,20 +477,58 @@ fun DInput(
     secret: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     minHeight: Dp = 40.dp,
+    enabled: Boolean = true,
+    isError: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = Int.MAX_VALUE,
+    trailing: (@Composable () -> Unit)? = null,
+    expandedContent: (@Composable () -> Unit)? = null,
+    inputStyle: TextStyle = DshType.s14,
 ) {
     val c = Dsh.colors
+    if (expandedContent == null) {
+        OutlinedTextField(value, onChange, modifier.fillMaxWidth().heightIn(min = minHeight),
+            enabled = enabled, textStyle = inputStyle, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
+            isError = isError, shape = Radius.md, keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            placeholder = { Text(placeholder, style = inputStyle, color = c.labelCaption) }, trailingIcon = trailing,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = c.labelPrimary, unfocusedTextColor = c.labelPrimary,
+                focusedContainerColor = c.bgModule, unfocusedContainerColor = c.bgModule,
+                disabledContainerColor = c.bgModule, errorContainerColor = c.bgModule,
+                focusedBorderColor = c.info, unfocusedBorderColor = c.borderL2, errorBorderColor = c.error,
+                cursorColor = c.business))
+        return
+    }
+    var focused by remember { mutableStateOf(false) }
+    val edge = when {
+        isError -> c.error
+        focused -> c.info
+        else -> c.borderL2
+    }
     BasicTextField(
-        value, onChange, modifier.fillMaxWidth(),
+        value, onChange, modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        enabled = enabled,
         singleLine = singleLine,
-        textStyle = DshType.s14.copy(color = c.labelPrimary),
+        minLines = minLines,
+        maxLines = maxLines,
+        textStyle = inputStyle.copy(color = if (enabled) c.labelPrimary else c.labelSecondary),
         cursorBrush = SolidColor(c.business),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         decorationBox = { inner ->
-            Box(Modifier.heightIn(min = minHeight).clip(Radius.md).background(c.bgModule).border(Hairline, c.borderL2, Radius.md)
-                .padding(horizontal = 12.dp, vertical = 9.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty()) Text(placeholder, style = DshType.s14, color = c.labelCaption)
-                inner()
+            Column(Modifier.clip(Radius.md).background(c.bgModule)
+                .border(if (focused || isError) 1.dp else Hairline, edge, Radius.md)) {
+                Row(Modifier.heightIn(min = minHeight).padding(start = 12.dp, end = if (trailing == null) 12.dp else 2.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).padding(vertical = 9.dp)) {
+                        if (value.isEmpty()) Text(placeholder, style = inputStyle, color = c.labelCaption)
+                        inner()
+                    }
+                    trailing?.invoke()
+                }
+                HDivider(Modifier.padding(horizontal = 12.dp))
+                expandedContent()
             }
         },
     )
@@ -472,16 +536,30 @@ fun DInput(
 
 // ---- settings cards -----------------------------------------------------------------------------
 
-/** dsh settings card: R20, 0.5 dp border-l4, bg-layer-2; rows separated by hairlines. */
 @Composable
 fun SettingsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val c = Dsh.colors
-    Column(modifier.fillMaxWidth().clip(Radius.xl).background(c.bgLayer2).border(Hairline, c.borderL4, Radius.xl), content = content)
+    Card(modifier.fillMaxWidth(), shape = Radius.xl, colors = CardDefaults.cardColors(
+        containerColor = if (LocalSugarSettings.current) c.bgLayer1 else c.bgLayer2, contentColor = c.labelPrimary),
+        content = content)
 }
 
 @Composable
-fun SettingsGroupTitle(text: String) =
-    Text(text, Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), style = DshType.xs13m, color = Dsh.colors.labelTertiary)
+fun SettingsGroupTitle(text: String) {
+    val sugar = LocalSugarSettings.current
+    if (sugar) { Spacer(Modifier.height(12.dp)); return }
+    Text(text, Modifier.padding(start = 4.dp, top = if (sugar) 12.dp else 20.dp, bottom = if (sugar) 4.dp else 8.dp),
+        style = DshType.xs13m, color = if (sugar) Dsh.colors.labelSecondary else Dsh.colors.labelTertiary)
+}
+
+@Composable
+fun SettingsRowIcon(@DrawableRes icon: Int, tint: Color = Dsh.colors.labelSecondary) {
+    val colors = Dsh.colors
+    Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = if (colors.isDark) .21f else .13f)),
+        contentAlignment = Alignment.Center) {
+        DIcon(icon, size = 18.dp, tint = colors.labelPrimary)
+    }
+}
 
 /**
  * One settings row. On narrow screens dsh stacks the label above the control; short trailing
@@ -496,23 +574,31 @@ fun SettingsRow(
     stacked: Boolean = false,
     titleColor: Color = Dsh.colors.labelPrimary,
     leading: (@Composable () -> Unit)? = null,
+    dividerInset: Dp = 16.dp,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val c = Dsh.colors
+    val sugar = LocalSugarSettings.current
+    val descriptionStyle = if (sugar) DshType.xxs12 else DshType.xs13
+    val descriptionColor = if (sugar) c.labelSecondary else c.labelTertiary
+    val titleStyle = if (sugar) DshType.base16m.copy(fontSize = 17.sp) else DshType.s14
     Column {
-        if (divider) Box(Modifier.padding(start = 16.dp).fillMaxWidth().height(Hairline).background(c.borderL2))
-        val base = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
+        if (divider) HDivider(Modifier.padding(start = dividerInset))
+        val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 60.dp)
+            .then(if (onClick != null) Modifier.clip(Radius.md).clickable(role = Role.Button, onClick = onClick) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+            else Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
         if (stacked) Column(base, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = DshType.s14, color = titleColor)
-                if (description != null) Text(description, style = DshType.xs13, color = c.labelTertiary)
+                Text(title, style = titleStyle, color = titleColor)
+                if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
             trailing?.invoke()
         } else Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             leading?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(title, style = DshType.s14, color = titleColor)
-                if (description != null) Text(description, style = DshType.xs13, color = c.labelTertiary)
+                Text(title, style = titleStyle, color = titleColor)
+                if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
             trailing?.invoke()
         }
@@ -520,7 +606,7 @@ fun SettingsRow(
 }
 
 @Composable
-fun HDivider(modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(Hairline).background(Dsh.colors.borderL2))
+fun HDivider(modifier: Modifier = Modifier) = HorizontalDivider(modifier, thickness = Hairline, color = Dsh.colors.borderL2)
 
 @Composable
 fun Chevron(modifier: Modifier = Modifier, open: Boolean = false, size: Dp = 14.dp, tint: Color = Dsh.colors.labelTertiary) {
@@ -531,11 +617,13 @@ fun Chevron(modifier: Modifier = Modifier, open: Boolean = false, size: Dp = 14.
 /** Small top-bar for secondary screens (back · title · actions). */
 @Composable
 fun DTopBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
-    Row(modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) IconBtn(R.drawable.dsw_chevron_left_outline, onBack, size = 40.dp, iconSize = 18.dp, tint = Dsh.colors.labelPrimary,
+    val settings = LocalSugarSettings.current
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) IconBtn(R.drawable.dsw_chevron_left_outline, onBack, size = if (settings) 48.dp else 40.dp, iconSize = 18.dp, tint = Dsh.colors.labelPrimary,
             contentDescription = androidx.compose.ui.res.stringResource(R.string.back))
         else Spacer(Modifier.width(8.dp))
-        Text(title, Modifier.weight(1f).padding(horizontal = 4.dp), style = DshType.base16m, color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, Modifier.weight(1f).padding(horizontal = 4.dp, vertical = if (settings) 4.dp else 0.dp),
+            style = DshType.base16m, color = Dsh.colors.labelPrimary, maxLines = if (settings) 2 else 1, overflow = TextOverflow.Ellipsis)
         actions()
     }
 }

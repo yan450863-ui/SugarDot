@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_6">Updated settings and model services with OpenAI/Responses, official accounts and provider icons. Save instructions separately for main, project and temporary chats; select busy-send behavior and work-step detail from settings. Fixed Codex model catalog syncing and browser/export authorization. Refined task guidance and updated the chat background.</string>
+</resources>

@@ -1,0 +1,30 @@
+<resources>
+    <string name="quick_draft_target">目标会话</string>
+    <string name="quick_draft_new_chat">新对话</string>
+    <string name="quick_draft_translate">翻译</string>
+    <string name="quick_draft_extract">提取文字</string>
+    <string name="quick_draft_ask_screen">问此屏幕</string>
+    <string name="quick_draft_summary">总结</string>
+    <string name="quick_draft_translate_image">请翻译图片中的文字，保留原有段落结构。</string>
+    <string name="quick_draft_extract_text">请提取图片中的可见文字，尽量保留原顺序和换行。</string>
+    <string name="quick_draft_translate_pdf">请翻译附件中的文档，保留原有段落结构。</string>
+    <string name="quick_draft_summary_pdf">请总结附件中的文档，列出要点。</string>
+    <string name="quick_draft_summary_link">请总结这个链接里的主要内容。</string>
+    <string name="quick_draft_image_preview">预览图片</string>
+    <string name="quick_draft_reshoot">重截</string>
+    <string name="quick_draft_question">输入问题</string>
+    <string name="quick_draft_upload_model">发送后内容会交给 %1$s 处理。</string>
+    <string name="quick_draft_vision_required">当前模型不支持图片，请移除图片，或返回并切换模型。</string>
+    <string name="quick_draft_send">发送</string>
+    <string name="quick_draft_preparing">正在准备…</string>
+    <string name="quick_draft_finish_first">请先发送或取消当前草稿，再重新分享。</string>
+    <string name="quick_draft_import_failed">附件无法读取或写入。请检查权限、文件大小和可用存储空间。</string>
+    <string name="quick_draft_view_attachment">请查看附件。</string>
+    <string name="quick_capture_unsupported">此 Android 版本不支持小窗截图，可使用系统截图后分享。</string>
+    <string name="quick_capture_protected">当前应用禁止截图，可返回小窗编辑原有草稿。</string>
+    <string name="quick_capture_failed">未取得新的前台画面，可使用系统截图后分享。</string>
+    <string name="quick_capture_reopen">截图已就绪，点小点查看。</string>
+    <string name="quick_capture_no_source">无法确认原应用窗口，请从要截图的页面重新打开小窗，或使用系统截图后分享。</string>
+    <string name="quick_capture_obscured">原应用窗口有遮挡，请关闭键盘或其他浮窗后重试，也可使用系统截图后分享。</string>
+    <string name="quick_capture_previous">%1$s 草稿仍保留上一张截图。</string>
+</resources>

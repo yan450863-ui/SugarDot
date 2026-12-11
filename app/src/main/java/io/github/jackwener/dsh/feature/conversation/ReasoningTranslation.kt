@@ -44,33 +44,35 @@ private fun translatorOf(context: Context): ReasoningTranslator =
     EntryPointAccessors.fromApplication(context.applicationContext, ReasoningTranslatorEntryPoint::class.java).reasoningTranslator()
 
 /**
- * 翻译 under an expanded thinking row (#15): the translation into the UI language goes under the
- * original, 隐藏译文 / 显示译文 toggles it (per row), failures say why with 重试. Not offered while the
- * text still streams, nor when it is already in the UI language's script (DeepSeek's Chinese
- * reasoning for a Chinese UI).
+ * Display one body for a finished thinking row, switching between its source and cached translation.
  */
 @Composable
-fun ReasoningTranslation(rowKey: String, text: String) {
-    if (LocalInspectionMode.current) return
+fun ReasoningTranslation(rowKey: String, text: String, onSwitch: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val wanted = remember(text, locale) { text.isNotBlank() && ReasoningTranslator.needsTranslation(text, locale) }
-    if (!wanted) return
+    if (!wanted || LocalInspectionMode.current) {
+        DshMarkdown(text, compact = true)
+        return
+    }
     val context = LocalContext.current
     val translator = remember { translatorOf(context) }
     val language = remember(locale) { ReasoningTranslator.targetTag(locale) }
     val states by translator.states.collectAsStateWithLifecycle()
     val state = states[ReasoningTranslator.Key(text, language)]
-    var shown by rememberSaveable(rowKey) { mutableStateOf(false) }
+    var shown by rememberSaveable(rowKey, text, language) { mutableStateOf(false) }
     val c = Dsh.colors
-    val translate = { shown = true; translator.request(text, language) }
+    val translate = { onSwitch(); shown = true; translator.request(text, language) }
+    val translated = (state as? State.Done)?.text?.takeIf { shown && it.isNotBlank() }
 
+    DshMarkdown(translated ?: text, compact = true)
     Column(Modifier.padding(top = 6.dp)) {
         when (state) {
-            is State.Done -> if (shown) {
-                Text(stringResource(R.string.translation_label), style = DshType.xxxs11, color = c.labelCaption)
-                DshMarkdown(state.text, Modifier.padding(top = 2.dp), compact = true)
-                Action(stringResource(R.string.translation_hide)) { shown = false }
-            } else Action(stringResource(R.string.translation_show)) { shown = true }
+            is State.Done -> {
+                Action(stringResource(if (translated != null) R.string.translation_hide else R.string.translation_show)) {
+                    onSwitch()
+                    shown = !shown
+                }
+            }
             State.Loading -> Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spinner(12.dp)
                 Spacer(Modifier.width(6.dp))

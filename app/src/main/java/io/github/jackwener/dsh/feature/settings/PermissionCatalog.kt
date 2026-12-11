@@ -4,6 +4,7 @@ import io.github.jackwener.dsh.core.capability.tools.hasAllFilesAccess
 import io.github.jackwener.dsh.core.trigger.canExact
 import android.Manifest
 import android.app.AlarmManager
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
@@ -41,6 +42,18 @@ data class PermissionItem(
 object PermissionCatalog {
     private fun pkgUri(c: Context) = Uri.parse("package:${c.packageName}")
     private fun granted(c: Context, p: String) = c.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    fun systemBlocked(c: Context, permission: String): Boolean {
+        if (!granted(c, permission)) return false
+        val op = AppOpsManager.permissionToOp(permission) ?: return false
+        val manager = c.getSystemService(AppOpsManager::class.java) ?: return false
+        val mode = runCatching { manager.unsafeCheckOpNoThrow(op, c.applicationInfo.uid, c.packageName) }.getOrNull()
+        return mode == AppOpsManager.MODE_IGNORED || mode == AppOpsManager.MODE_ERRORED
+    }
+
+    private fun comms(id: String, zh: String, en: String, whyZh: String, whyEn: String, permission: String) =
+        PermissionItem(id, zh, en, whyZh, whyEn, setOf(ToolGroup.Comms), runtime = listOf(permission),
+            check = { granted(it, permission) && !systemBlocked(it, permission) })
 
     fun appDetails(c: Context) = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri(c))
 
@@ -100,11 +113,12 @@ object PermissionCatalog {
         PermissionItem("bluetooth", "附近设备（蓝牙）", "Nearby devices", "按蓝牙设备名称触发自动化", "Trigger automations by Bluetooth device",
             setOf(ToolGroup.Rules), runtime = if (Build.VERSION.SDK_INT >= 31) listOf(Manifest.permission.BLUETOOTH_CONNECT) else null,
             check = { Build.VERSION.SDK_INT < 31 || granted(it, Manifest.permission.BLUETOOTH_CONNECT) }),
-        PermissionItem("comms", "联系人、短信、通话记录、日历", "Contacts, SMS, calls, calendar", "查联系人、读短信、记日程、发短信", "Look up contacts, read SMS, add events, send SMS",
-            setOf(ToolGroup.Comms), runtime = listOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS,
-                Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
-            restrictedSetting = true,
-            check = { granted(it, Manifest.permission.READ_CONTACTS) && granted(it, Manifest.permission.READ_SMS) }),
+        comms("contacts_read", "读取联系人", "Read contacts", "查找联系人", "Find contacts", Manifest.permission.READ_CONTACTS),
+        comms("sms_read", "读取短信", "Read SMS", "查找已收到的短信", "Find received messages", Manifest.permission.READ_SMS),
+        comms("sms_send", "发送短信", "Send SMS", "发出经确认的短信", "Send confirmed messages", Manifest.permission.SEND_SMS),
+        comms("call_log", "读取通话记录", "Read call history", "查看通话记录", "View call history", Manifest.permission.READ_CALL_LOG),
+        comms("calendar_read", "读取日历", "Read calendar", "查找日程", "Find events", Manifest.permission.READ_CALENDAR),
+        comms("calendar_write", "写入日历", "Write calendar", "添加日程", "Add events", Manifest.permission.WRITE_CALENDAR),
         // Only offered once Termux is installed (it defines the permission); used by termux_run (#68).
         PermissionItem("termux", "Termux 命令", "Termux commands", "在你自己的 Termux 里运行命令（termux_run）", "Run commands in your own Termux (termux_run)",
             setOf(ToolGroup.System), runtime = listOf(Termux.PERMISSION),
@@ -123,11 +137,13 @@ object PermissionCatalog {
 
     private fun a11yEnabled(c: Context): Boolean {
         val flat = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        return flat.contains(ComponentName(c, DshAccessibilityService::class.java).flattenToString())
+        val component = ComponentName(c, DshAccessibilityService::class.java)
+        return flat.split(':').any { ComponentName.unflattenFromString(it) == component }
     }
 
     private fun listenerEnabled(c: Context): Boolean {
         val flat = Settings.Secure.getString(c.contentResolver, "enabled_notification_listeners") ?: return false
-        return flat.contains(ComponentName(c, DshNotificationListener::class.java).flattenToString())
+        val component = ComponentName(c, DshNotificationListener::class.java)
+        return flat.split(':').any { ComponentName.unflattenFromString(it) == component }
     }
 }

@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.core.capability
 
+import android.app.ActivityOptions
+import android.view.Display
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -41,17 +43,20 @@ class ActivityLauncher @Inject constructor(
     private suspend fun start(intent: Intent, displayId: Int? = null, expect: String? = null): String {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (displayId == null && (mayStartFromBackground() || !shizuku.available())) {
-            if (!mayStartFromBackground()) throw LaunchBlocked("Android does not let DSH open other apps while it is in the background " +
-                "(no overlay permission, accessibility service or shell access). Ask the user to open it, or to enable DSH's accessibility service.")
-            try { context.startActivity(intent) }
+            if (!mayStartFromBackground()) throw LaunchBlocked("Android does not let SugarDot open other apps while it is in the background " +
+                "(no overlay permission, accessibility service or shell access). Ask the user to open it, or to enable SugarDot's accessibility service.")
+            try {
+                val options = ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle()
+                context.startActivity(intent, options)
+            }
             catch (e: ActivityNotFoundException) { throw InvalidArgsException("No app can handle this: ${e.message}") }
-            catch (e: SecurityException) { if (!shizuku.available()) throw e; return viaShell(intent, null, expect) }
+            catch (e: SecurityException) { if (!shizuku.available()) throw e; return viaShell(intent, Display.DEFAULT_DISPLAY, expect) }
             return "ok" + confirm(expect)
         }
-        return viaShell(intent, displayId, expect)
+        return viaShell(intent, displayId ?: Display.DEFAULT_DISPLAY, expect)
     }
 
-    private suspend fun viaShell(intent: Intent, displayId: Int?, expect: String?): String {
+    private suspend fun viaShell(intent: Intent, displayId: Int, expect: String?): String {
         // An intent: URI keeps only scalar extras; integer lists (alarm repeat days) go as `--eial`.
         val lists = intent.extras?.keySet().orEmpty().mapNotNull { k ->
             @Suppress("DEPRECATION") (intent.extras?.get(k) as? ArrayList<*>)?.takeIf { l -> l.all { it is Int } }?.let { k to it }
@@ -60,7 +65,7 @@ class ActivityLauncher @Inject constructor(
         val uri = plain.toUri(Intent.URI_INTENT_SCHEME)
         val r = shizuku.exec(buildString {
             append("am start -W")
-            if (displayId != null) append(" --display $displayId")
+            append(" --display $displayId")
             lists.forEach { (k, l) -> if (l.isNotEmpty()) append(" --eial ${shellQuote(k)} ${l.joinToString(",")}") }
             append(" ${shellQuote(uri)}")
         })
@@ -68,7 +73,7 @@ class ActivityLauncher @Inject constructor(
         val out = r.output
         if (r.code != 0 || out.contains("Error") || (out.contains("Status:") && !out.contains("Status: ok")))
             throw IllegalStateException(out.lines().firstOrNull { it.contains("Error") || it.contains("Status") }?.trim() ?: out.take(300))
-        return "ok (via ${r.via})" + if (displayId == null) confirm(expect) else confirmOn(displayId, expect)
+        return "ok (via ${r.via})" + if (displayId == Display.DEFAULT_DISPLAY) confirm(expect) else confirmOn(displayId, expect)
     }
 
     private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
@@ -80,8 +85,8 @@ class ActivityLauncher @Inject constructor(
     }
 
     private suspend fun confirmOn(displayId: Int, expect: String?): String {
-        val svc = DshAccessibilityService.instance ?: return ""
-        if (expect == null) return ""
+        val svc = DshAccessibilityService.instance
+        if (svc == null || expect == null) return " — the app on this display could not be verified; check the agent screen before acting"
         repeat(10) { if (runCatching { svc.snapshot(displayId).packageName }.getOrNull() == expect) return ""; kotlinx.coroutines.delay(250) }
         return " — but $expect is not in front of the agent screen yet (it may still be loading); check with screen_read"
     }
@@ -103,14 +108,21 @@ class ActivityLauncher @Inject constructor(
         val result = if (t.agent) {
             if (agent.userTookOver(call.sessionId)) return ToolResult.error("user_took_over",
                 "The user took the app over from the agent screen and is using it on their own screen. Do not operate it; wait for their message or ask them.")
-            if (expect != null && agent.inUseOnMain(expect)) return ToolResult.error("app_in_use",
+            if (expect != null && agent.launchWouldTakeApp(expect)) return ToolResult.error("app_in_use",
                 "The user is using $name ($expect) on their screen right now, so it was not opened on the agent screen (that would take it away from them). " +
-                    "Wait and try again later, ask the user, or pass screen: \"main\" to work on their screen.")
-            launchResult("$verb${name?.let { " $it" } ?: ""} on the agent screen (the user's screen is not affected): ", intent, t.displayId, expect)
-                .also { if (it.ok && mute) agent.mute(call.sessionId, expect) }
-        } else launchResult("$verb${name?.let { " $it" } ?: ""} on the user's screen: ", intent, expect = expect)
+                    "Explain what happened and ask the user to switch away, or get their agreement before taking control on screen: \"main\".")
+            agent.operating(call.sessionId, t.route, mutates = true) {
+                launchResult("$verb${name?.let { " $it" } ?: ""} on the agent screen (requested destination): ", intent, t.displayId, expect)
+                    .also { if (it.ok && mute) agent.mute(call.sessionId, expect) }
+            }
+        } else openOnMain(call, "$verb${name?.let { " $it" } ?: ""} on the user's screen: ", intent, expect)
         val known = expect?.takeIf { result.ok }?.let { knowledge.firstVisitNotice(call.sessionId, it) }
         return (t.note?.let { result.prependText(it) } ?: result).let { r -> known?.let { r.appendText(it) } ?: r }
+    }
+
+    internal suspend fun openOnMain(call: CallContext, prefix: String, intent: Intent, expect: String?): ToolResult {
+        if (call.unattended) return ToolResult.error("not_authorized", "This automation cannot open an activity on the user's screen.")
+        return agent.operating(call.sessionId, ScreenRoute.Main, mutates = true) { launchResult(prefix, intent, expect = expect) }
     }
 
     /** The app that would handle [intent] (null: none, or only the system chooser). */

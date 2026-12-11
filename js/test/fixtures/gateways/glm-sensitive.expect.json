@@ -12,9 +12,7 @@
     "usage": {
       "inputTokens": 20,
       "outputTokens": 2,
-      "totalTokens": 22,
-      "cacheReadTokens": 0,
-      "cacheWriteTokens": 0
+      "totalTokens": 22
     },
     "finish": "stop"
   },

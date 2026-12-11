@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capsule_expand">Развернуть</string>
+    <string name="capsule_collapse">Свернуть</string>
+    <string name="capsule_copy_address">Копировать адрес</string>
+    <string name="release_note_sugar_3_1_5">Обновлены цвета чата, размер текста и компоненты Material 3. Браузер и просмотр файлов раскрываются из заголовка; добавлены копирование адреса, масштабирование изображений жестами, перемещение и сброс двойным касанием. Компактные статусы и расход, системное чтение вслух и вход ChatGPT/Codex. Удалена отдельная адаптация уменьшенного движения.</string>
+</resources>

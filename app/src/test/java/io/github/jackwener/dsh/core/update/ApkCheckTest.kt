@@ -45,4 +45,14 @@ class ApkCheckTest {
         assertFalse(ApkCheck.manifestSignerMatches(null, release))
         assertTrue(ApkCheck.manifestSignerMatches(Signers(setOf(rotated), listOf(release, rotated)), release))
     }
+
+    @Test fun localApkChecksIdentityAndVersionWithoutAManifest() {
+        fun verdict(name: String = own, version: Long = 25, signature: String = release) =
+            ApkCheck.verdict(name, version, single(signature), own, installedCode = 22, expectedCode = null, installed = single(release))
+        assertNull(verdict())
+        assertEquals(ApkProblem.OtherPackage("$own.upstream"), verdict(name = "$own.upstream"))
+        assertEquals(ApkProblem.NotNewer(22, 22), verdict(version = 22))
+        assertEquals(ApkProblem.NotNewer(21, 22), verdict(version = 21))
+        assertEquals(ApkProblem.OtherSigner, verdict(signature = debug))
+    }
 }

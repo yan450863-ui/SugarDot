@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
@@ -18,26 +19,30 @@ import android.os.IBinder
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.RoundedCorner
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.WindowManager
+import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.MainActivity
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.AgentScreen
-import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.LiveCall
+import io.github.jackwener.dsh.core.capability.ScreenRoute
+import io.github.jackwener.dsh.core.capability.routeFor
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.ActivityStarts
 import io.github.jackwener.dsh.core.platform.Notifications
@@ -46,9 +51,10 @@ import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.feature.conversation.ToolPresentation
 import io.github.jackwener.dsh.feature.quick.QuickActivity
-import io.github.jackwener.dsh.feature.quick.ScreenContext
+import io.github.jackwener.dsh.feature.quick.nextScreenFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -67,7 +73,7 @@ import kotlin.math.abs
  * Edge-docked floating button that opens the quick panel from any app. Hidden while our own UI is in front.
  * Pulses while a turn runs and turns orange when a conversation waits for the user; a tap then opens that
  * conversation (TapTargets), otherwise the quick panel;
- * a double tap sends the current screen to the quick panel.
+ * a double tap opens the quick panel, where the user may explicitly request a screenshot.
  *
  * With 操作时显示状态 on, a one-line capsule beside it says what the running turn does (or that it
  * needs the user, or how it ended), and a glowing border frames the screen while the agent
@@ -75,13 +81,14 @@ import kotlin.math.abs
  */
 @AndroidEntryPoint
 class FloatingBallService : Service() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
     @Inject lateinit var store: SessionStore
     @Inject lateinit var settings: SettingsRepository
-    @Inject lateinit var hub: CapabilityHub
     @Inject lateinit var agentScreen: AgentScreen
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var wm: WindowManager
     private var view: ImageView? = null
+    private var panelLaunch: Job? = null
     private var pulse: ObjectAnimator? = null
     private var capsule: TextView? = null
     /** The conversation the capsule speaks for (tap opens it). */
@@ -94,8 +101,13 @@ class FloatingBallService : Service() {
     private var controlling = false
     /** Captures in progress that asked for the overlays to be hidden, and when the first hid them (0: nothing was shown). */
     private var shotHides = 0
-    private var hiddenAt = 0L
     private var destroyed = false
+    private var dockRight = true
+    private var touching = false
+    private var tuckJob: Job? = null
+    private var tucked = false
+    private var tuckMotion: ValueAnimator? = null
+    private var tuckFraction = 0f
     private val appInFront = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) { inFront = true; render() }
         override fun onStop(owner: LifecycleOwner) { inFront = false; render() }
@@ -110,52 +122,61 @@ class FloatingBallService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WindowManager::class.java)
-        val size = (48 * resources.displayMetrics.density).toInt()
-        val margin = (8 * resources.displayMetrics.density).toInt()
-        val screenH = screenSize(wm).second
-        val lp = WindowManager.LayoutParams(size, size, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = screenSize(wm).first - size - margin; y = screenH / 3
+        val size = dp(BALL_TOUCH_SIZE_DP)
+        val usableHeight = overlaySize().second
+        val lp = overlayLayout(size, size, onRight = true).apply {
+            y = (usableHeight / 3).coerceAtMost((usableHeight - size).coerceAtLeast(0))
         }
+        val lifecycle = ProcessLifecycleOwner.get().lifecycle
+        inFront = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
         val v = ImageView(this).apply {
             setImageResource(R.drawable.ic_ball)
+            scaleType = ImageView.ScaleType.FIT_CENTER
             alpha = 0.85f
+            visibility = if (inFront) View.GONE else View.VISIBLE
             contentDescription = getString(R.string.app_name)
         }
         var downX = 0f; var downY = 0f; var startX = 0; var startY = 0
         var lastTap = 0L
         val singleTap = Runnable { open() }
         val doubleTapMs = ViewConfiguration.getDoubleTapTimeout().toLong()
-        // A long press opens the quick panel already listening: speak a task in one step.
-        var longPressed = false
-        val longPress = Runnable { longPressed = true; v.removeCallbacks(singleTap); lastTap = 0; v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); openVoice() }
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
         v.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
+                    touching = true
+                    tuckJob?.cancel(); tuckJob = null
+                    setTucked(false)
                     downX = e.rawX; downY = e.rawY; startX = lp.x; startY = lp.y
-                    longPressed = false; v.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    lp.x = startX + (e.rawX - downX).toInt(); lp.y = startY + (e.rawY - downY).toInt(); wm.updateViewLayout(v, lp)
-                    if (!dragging && (abs(e.rawX - downX) >= 12 || abs(e.rawY - downY) >= 12)) { dragging = true; v.removeCallbacks(longPress); render() }
+                    if (!dragging && (abs(e.rawX - downX) >= slop || abs(e.rawY - downY) >= slop)) { dragging = true; render() }
+                    if (dragging) {
+                        val (w, h) = overlaySize()
+                        val dx = (e.rawX - downX).toInt()
+                        val x = if (dockRight) startX - dx else startX + dx
+                        lp.x = x.coerceIn(0, (w - lp.width).coerceAtLeast(0))
+                        lp.y = (startY + (e.rawY - downY).toInt()).coerceIn(0, (h - lp.height).coerceAtLeast(0))
+                        wm.updateViewLayout(v, lp)
+                    }
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> { v.removeCallbacks(longPress); dragging = false; placeCapsule(); render(); true }
+                MotionEvent.ACTION_CANCEL -> {
+                    touching = false; dragging = false; dockBall(v, lp); placeCapsule(); render(); true
+                }
                 MotionEvent.ACTION_UP -> {
-                    v.removeCallbacks(longPress)
+                    val wasDragging = dragging
+                    touching = false
                     dragging = false
-                    if (longPressed) Unit
-                    else if (abs(e.rawX - downX) < 12 && abs(e.rawY - downY) < 12) {
-                        // A single tap waits out the double-tap window; a second tap inside it sends the screen instead.
-                        if (e.eventTime - lastTap < doubleTapMs) { v.removeCallbacks(singleTap); lastTap = 0; sendScreen() }
+                    if (!wasDragging) {
+                        // A single tap waits out the double-tap window; a double tap opens the panel directly.
+                        if (e.eventTime - lastTap < doubleTapMs) { v.removeCallbacks(singleTap); lastTap = 0; go(TapTarget.Panel()) }
                         else { lastTap = e.eventTime; v.postDelayed(singleTap, doubleTapMs) }
                     }
                     else {
                         // Re-read the size on every drop: rotation and fold changes move the far edge.
-                        val screenW = screenSize(wm).first
-                        lp.x = if (lp.x + size / 2 < screenW / 2) margin else screenW - size - margin; wm.updateViewLayout(v, lp)
+                        dockBall(v, lp)
                     }
                     placeCapsule(); render()
                     true
@@ -163,11 +184,12 @@ class FloatingBallService : Service() {
                 else -> false
             }
         }
-        wm.addView(v, lp)
+        if (!attachOverlay(v, lp)) { stopSelf(); return }
         view = v
+        drawTuck()
         addCapsule()
         active = this
-        ProcessLifecycleOwner.get().lifecycle.addObserver(appInFront)
+        lifecycle.addObserver(appInFront)
         scope.launch {
             store.status.map { st -> st.entries.firstOrNull { it.value == RowStatus.Approval || it.value == RowStatus.Question }?.key to st.values.any { it == RowStatus.Running } }
                 .distinctUntilChanged().collect { (waiting, running) -> show(waiting, running) }
@@ -182,15 +204,113 @@ class FloatingBallService : Service() {
         if (destroyed) return
         val shooting = shotHides > 0
         view?.visibility = when { inFront -> View.GONE; shooting -> View.INVISIBLE; else -> View.VISIBLE }
+        if (inFront || shooting || dragging || touching) {
+            tuckJob?.cancel(); tuckJob = null
+            setTucked(false, animate = touching && !dragging && !shooting && !inFront)
+        } else if (!tucked && tuckJob?.isActive != true && view != null) {
+            tuckJob = scope.launch { delay(3000); setTucked(true) }
+        }
         capsule?.visibility = if (statusOn && !inFront && !shooting && !dragging && capsuleSession != null) View.VISIBLE else View.GONE
-        val showBorder = statusOn && controlling && !shooting && (border != null || addBorder())
+        val showBorder = statusOn && controlling && !shooting && DshAccessibilityService.instance?.showsControlOverlay != true &&
+            (border != null || addBorder())
         border?.visibility = if (showBorder) View.VISIBLE else View.GONE
-        if (showBorder && borderPulse == null) borderPulse = ObjectAnimator.ofFloat(border, View.ALPHA, 1f, 0.45f).apply {
+        if (showBorder && borderPulse == null && ValueAnimator.areAnimatorsEnabled()) borderPulse = ObjectAnimator.ofFloat(border, View.ALPHA, 1f, 0.45f).apply {
             duration = 1200; repeatMode = ValueAnimator.REVERSE; repeatCount = ValueAnimator.INFINITE; start()
         } else if (!showBorder) { borderPulse?.cancel(); borderPulse = null }
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun edgeGravity(onRight: Boolean) = Gravity.TOP or (if (onRight) Gravity.RIGHT else Gravity.LEFT)
+
+    private fun overlayLayout(width: Int, height: Int, onRight: Boolean) =
+        WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply {
+            gravity = edgeGravity(onRight)
+            if (Build.VERSION.SDK_INT >= 30) {
+                fitInsetsTypes = WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                setFitInsetsIgnoringVisibility(true)
+            }
+        }
+
+    private fun overlaySize(): Pair<Int, Int> {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val metrics = wm.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            return (metrics.bounds.width() - insets.left - insets.right) to
+                (metrics.bounds.height() - insets.top - insets.bottom)
+        }
+        @Suppress("DEPRECATION")
+        val metrics = android.util.DisplayMetrics().also { wm.defaultDisplay.getMetrics(it) }
+        return metrics.widthPixels to metrics.heightPixels
+    }
+
+    private fun attachOverlay(target: View, params: WindowManager.LayoutParams): Boolean = try {
+        wm.addView(target, params)
+        true
+    } catch (e: WindowManager.BadTokenException) {
+        Log.w(TAG, "Could not attach floating window", e)
+        false
+    } catch (e: WindowManager.InvalidDisplayException) {
+        Log.w(TAG, "Floating window display is unavailable", e)
+        false
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Floating window permission is unavailable", e)
+        false
+    }
+
+    private fun dockBall(v: ImageView, lp: WindowManager.LayoutParams) {
+        val (width, height) = overlaySize()
+        val centerOffset = lp.x + lp.width / 2
+        dockRight = (if (dockRight) width - centerOffset else centerOffset) >= width / 2
+        lp.gravity = edgeGravity(dockRight)
+        lp.x = 0
+        lp.y = lp.y.coerceIn(0, (height - lp.height).coerceAtLeast(0))
+        wm.updateViewLayout(v, lp)
+        setTucked(false, animate = false)
+    }
+
+    private fun setTucked(value: Boolean, animate: Boolean = true) {
+        if (tucked == value && animate) return
+        tucked = value
+        tuckMotion?.cancel()
+        tuckMotion = null
+        val target = if (value) 1f else 0f
+        if (animate && ValueAnimator.areAnimatorsEnabled() && tuckFraction != target) {
+            tuckMotion = ValueAnimator.ofFloat(tuckFraction, target).apply {
+                duration = 220L
+                interpolator = DecelerateInterpolator()
+                addUpdateListener {
+                    tuckFraction = it.animatedValue as Float
+                    drawTuck()
+                }
+                start()
+            }
+        } else {
+            tuckFraction = target
+            drawTuck()
+        }
+    }
+
+    private fun drawTuck() {
+        val v = view ?: return
+        val touchSizePx = dp(BALL_TOUCH_SIZE_DP)
+        val iconSizePx = BALL_ICON_SIZE_DP * resources.displayMetrics.density
+        val tuckDirection = if (dockRight) 1f else -1f
+        val pointDirection = -tuckDirection
+        val tuckPx = iconSizePx * 0.55f * tuckFraction
+        val left = if (dockRight) touchSizePx - iconSizePx else 0f
+        val top = (touchSizePx - iconSizePx) / 2f
+        v.scaleType = ImageView.ScaleType.MATRIX
+        v.imageMatrix = Matrix().apply {
+            val art = v.drawable
+            if (art != null && art.intrinsicWidth > 0 && art.intrinsicHeight > 0) {
+                setScale(iconSizePx / art.intrinsicWidth, iconSizePx / art.intrinsicHeight)
+                postRotate(pointDirection * 90f * tuckFraction, iconSizePx / 2f, iconSizePx / 2f)
+                postTranslate(left + tuckDirection * tuckPx, top)
+            }
+        }
+    }
 
     private fun addCapsule() {
         val c = TextView(this).apply {
@@ -203,9 +323,8 @@ class FloatingBallService : Service() {
             visibility = View.GONE
             setOnClickListener { capsuleSession?.let { id -> go(TapTargets.capsule(id, QuickActivity.panelSession(this@FloatingBallService))) } }
         }
-        val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, dp(32), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START }
-        wm.addView(c, lp)
+        val lp = overlayLayout(WindowManager.LayoutParams.WRAP_CONTENT, dp(32), dockRight)
+        if (!attachOverlay(c, lp)) return
         capsule = c
         placeCapsule()
     }
@@ -215,13 +334,12 @@ class FloatingBallService : Service() {
         val c = capsule ?: return
         val ball = view?.layoutParams as? WindowManager.LayoutParams ?: return
         val lp = c.layoutParams as? WindowManager.LayoutParams ?: return
-        val w = screenSize(wm).first
+        val w = overlaySize().first
         val gap = dp(6)
-        val onRight = ball.x + ball.width / 2 >= w / 2
-        lp.gravity = Gravity.TOP or if (onRight) Gravity.END else Gravity.START
-        lp.x = if (onRight) w - ball.x + gap else ball.x + ball.width + gap
+        lp.gravity = edgeGravity(dockRight)
+        lp.x = ball.x + ball.width + gap
         lp.y = ball.y + (ball.height - lp.height) / 2
-        c.maxWidth = minOf(dp(240), w - ball.width - dp(32))
+        c.maxWidth = (w - lp.x - dp(26)).coerceIn(0, dp(240))
         runCatching { wm.updateViewLayout(c, lp) }
     }
 
@@ -240,7 +358,7 @@ class FloatingBallService : Service() {
             if (Build.VERSION.SDK_INT >= 31) alpha = getSystemService(InputManager::class.java).maximumObscuringOpacityForTouch
         }
         val b = ControlBorder(this).apply { visibility = View.GONE }
-        if (runCatching { wm.addView(b, lp) }.isFailure) { stopSelf(); return false }
+        if (!attachOverlay(b, lp)) return false
         border = b
         return true
     }
@@ -252,12 +370,12 @@ class FloatingBallService : Service() {
             val prev = focused
             focused = id
             if (id == null) {
-                val end = prev?.let { AgentStatus.of(store.state(it).value, false) as? CapsuleStatus.Ended }
+                val end = prev?.let { AgentStatus.of(store.state(it).value) as? CapsuleStatus.Ended }
                 if (prev != null && end != null) { showCapsule(prev, end, null); delay(AgentStatus.ENDED_MS) }
                 showCapsule(null, null, null)
                 return@collectLatest
             }
-            combine(store.state(id), agentScreen.displays.map { id in it }) { live, agent -> AgentStatus.of(live, agent) }
+            combine(store.state(id), agentScreen.operations) { live, calls -> AgentStatus.of(live, calls.values.routeFor(id)) }
                 .distinctUntilChanged()
                 .map { st -> st to (st as? CapsuleStatus.Working)?.takeIf { it.background }?.let { backgroundApp(id) } }
                 .flowOn(Dispatchers.Default)
@@ -296,6 +414,8 @@ class FloatingBallService : Service() {
             val step = s.step?.let(::stepText)
             when {
                 s.background && app != null -> if (step != null) getString(R.string.status_background_step, app, step) else getString(R.string.status_background, app)
+                s.route == ScreenRoute.Agent -> getString(R.string.run_agent_screen, step ?: getString(R.string.status_thinking))
+                s.route == ScreenRoute.Main -> getString(R.string.run_main_screen, step ?: getString(R.string.status_thinking))
                 else -> step ?: getString(R.string.status_thinking)
             }
         }
@@ -314,7 +434,10 @@ class FloatingBallService : Service() {
     private suspend fun followControl() {
         var onMain = emptyMap<Long, LiveCall>()
         val lastActed = HashMap<String, Long>()
-        combine(hub.liveCalls, store.status, ::Pair).collectLatest { (calls, status) ->
+        combine(agentScreen.operations, store.status, ::Pair).collectLatest { (operations, status) ->
+            val calls = operations.mapValues { (_, op) ->
+                LiveCall(op.sessionId, "screen", op.route == ScreenRoute.Main, op.mutates)
+            }
             val now = SystemClock.elapsedRealtime()
             onMain.filterKeys { it !in calls }.values.filter { it.acts && it.sessionId.isNotEmpty() }
                 .forEach { lastActed[it.sessionId.substringBefore('/')] = now }
@@ -330,21 +453,18 @@ class FloatingBallService : Service() {
         }
     }
 
-    /**
-     * Runs [capture] with every overlay hidden; waits until they have been hidden a frame's worth
-     * (only when something was on screen; a capture joining one in progress waits out the same moment).
-     */
+    /** Run capture after hidden overlays have passed through the frame scheduler. */
     private suspend fun <T> hidingOverlays(capture: suspend () -> T): T {
         // withContext can be cancelled on its way back after the block ran: the count is undone whenever it was taken.
         var counted = false
         try {
-            val wait = withContext(Dispatchers.Main.immediate) {
-                if (shotHides++ == 0) hiddenAt = if (listOfNotNull(view, capsule, border).any { it.visibility == View.VISIBLE }) SystemClock.elapsedRealtime() else 0L
+            withContext(Dispatchers.Main.immediate) {
+                shotHides++
                 counted = true
                 render()
-                if (hiddenAt == 0L) 0L else hiddenAt + SHOT_HIDE_MS - SystemClock.elapsedRealtime()
+                nextScreenFrame()
+                nextScreenFrame()
             }
-            if (wait > 0) delay(wait)
             return capture()
         } finally {
             if (counted) withContext(NonCancellable + Dispatchers.Main.immediate) { shotHides--; render() }
@@ -354,6 +474,7 @@ class FloatingBallService : Service() {
     private fun show(waiting: String?, running: Boolean) {
         val v = view ?: return
         v.setImageResource(when { waiting != null -> R.drawable.ic_ball_attention; running -> R.drawable.ic_ball_working; else -> R.drawable.ic_ball })
+        drawTuck()
         v.contentDescription = getString(when { waiting != null -> R.string.ball_needs_you; running -> R.string.ball_working; else -> R.string.app_name })
         if (running && waiting == null) {
             if (pulse == null) pulse = ObjectAnimator.ofFloat(v, View.ALPHA, 0.85f, 0.45f).apply {
@@ -362,18 +483,6 @@ class FloatingBallService : Service() {
         } else {
             pulse?.cancel(); pulse = null
             v.alpha = 0.85f
-        }
-    }
-
-    /** Captures the main screen (screenshot without the ball, plus its text) and opens the quick panel with it attached. */
-    private fun sendScreen() {
-        if (view == null) return
-        scope.launch {
-            if (!ScreenContext.captureScreen()) {
-                Toast.makeText(this@FloatingBallService, R.string.ball_screen_needs_a11y, Toast.LENGTH_SHORT).show()
-                return@launch open()
-            }
-            ActivityStarts.start(this@FloatingBallService, Intent(this@FloatingBallService, QuickActivity::class.java).putExtra(QuickActivity.EXTRA_SCREEN, true))
         }
     }
 
@@ -386,30 +495,47 @@ class FloatingBallService : Service() {
         super.onConfigurationChanged(newConfig)
         val v = view ?: return
         val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
-        val wm = getSystemService(WindowManager::class.java)
-        val (w, h) = screenSize(wm)
-        val margin = (8 * resources.displayMetrics.density).toInt()
-        lp.x = if (lp.x + lp.width / 2 < w / 2) margin else w - lp.width - margin
-        lp.y = lp.y.coerceIn(0, (h - lp.height).coerceAtLeast(0))
+        val touchSize = dp(BALL_TOUCH_SIZE_DP)
+        lp.width = touchSize
+        lp.height = touchSize
+        lp.x = 0
+        lp.y = lp.y.coerceIn(0, (overlaySize().second - lp.height).coerceAtLeast(0))
         runCatching { wm.updateViewLayout(v, lp) }
+        drawTuck()
         placeCapsule()
-        border?.let { b -> (b.layoutParams as? WindowManager.LayoutParams)?.let { blp -> blp.width = w; blp.height = h; runCatching { wm.updateViewLayout(b, blp) } } }
+        border?.let { b ->
+            val params = b.layoutParams as? WindowManager.LayoutParams ?: return@let
+            val (w, h) = screenSize(wm)
+            params.width = w
+            params.height = h
+            runCatching { wm.updateViewLayout(b, params) }
+        }
     }
 
     /** A tap: the conversation waiting for the user or running (never a new one while a task runs, #39), else the quick panel. */
     private fun open() = go(TapTargets.ball(store.status.value, capsuleSession, QuickActivity.panelSession(this)))
 
-    private fun go(target: TapTarget) = ActivityStarts.start(this, when (target) {
-        is TapTarget.Conversation -> Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, target.sessionId)
-        is TapTarget.Panel -> Intent(this, QuickActivity::class.java).apply { target.sessionId?.let { putExtra(QuickActivity.EXTRA_SESSION, it) } }
-    })
-
-    private fun openVoice() = ActivityStarts.start(this, Intent(this, QuickActivity::class.java).putExtra(QuickActivity.EXTRA_VOICE, true))
+    private fun go(target: TapTarget) {
+        panelLaunch?.cancel()
+        when (target) {
+            is TapTarget.Conversation -> ActivityStarts.start(this,
+                Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_SESSION, target.sessionId))
+            is TapTarget.Panel -> panelLaunch = scope.launch {
+                val token = DshAccessibilityService.instance?.markQuickPanelLaunch()
+                ActivityStarts.start(this@FloatingBallService, Intent(this@FloatingBallService, QuickActivity::class.java).apply {
+                    action = QuickActivity.ACTION_FLOATING_PANEL
+                    token?.let { putExtra(QuickActivity.EXTRA_CAPTURE_SOURCE_TOKEN, it) }
+                    target.sessionId?.let { putExtra(QuickActivity.EXTRA_SESSION, it) }
+                })
+            }
+        }
+    }
 
     override fun onDestroy() {
         destroyed = true
         if (active === this) active = null
         scope.cancel()
+        tuckMotion?.cancel(); tuckMotion = null
         pulse?.cancel(); pulse = null
         borderPulse?.cancel(); borderPulse = null
         ProcessLifecycleOwner.get().lifecycle.removeObserver(appInFront)
@@ -443,7 +569,9 @@ class FloatingBallService : Service() {
     }
 
     companion object {
-        private const val SHOT_HIDE_MS = 120L
+        private const val TAG = "FloatingBallService"
+        private const val BALL_TOUCH_SIZE_DP = 48
+        private const val BALL_ICON_SIZE_DP = 40.56f
         private const val CAPSULE_FILL = 0xE60F1115.toInt()
         private const val COLOR_WORKING = 0xFF4176E6.toInt()
         private const val COLOR_NEEDS_YOU = 0xFFF59E0B.toInt()
@@ -455,15 +583,31 @@ class FloatingBallService : Service() {
         @SuppressLint("StaticFieldLeak")
         @Volatile private var active: FloatingBallService? = null
 
+        internal fun isRunning() = active != null
+
+        internal fun onControlOverlayChanged() { active?.render() }
+
         /** Runs [capture] (a picture of the user's screen) with the ball, capsule and border hidden. */
         suspend fun <T> withoutOverlays(capture: suspend () -> T): T {
-            val s = active ?: return capture()
-            return s.hidingOverlays(capture)
+            val ball = active
+            val service = DshAccessibilityService.instance
+            suspend fun withoutBall(): T = if (ball == null) capture() else ball.hidingOverlays(capture)
+            return if (service == null) withoutBall() else service.withoutControlOverlay { withoutBall() }
         }
 
         fun setEnabled(context: Context, on: Boolean) {
             val i = Intent(context, FloatingBallService::class.java)
-            if (on && Settings.canDrawOverlays(context)) context.startForegroundService(i) else context.stopService(i)
+            if (!on || !Settings.canDrawOverlays(context)) {
+                context.stopService(i)
+                return
+            }
+            try {
+                context.startForegroundService(i)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "Android did not allow the floating ball service to start", e)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Cannot start floating ball service", e)
+            }
         }
     }
 }

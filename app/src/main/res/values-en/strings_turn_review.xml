@@ -1,0 +1,5 @@
+<resources>
+    <string name="turn_review_open">Changes and checks for this turn</string>
+    <string name="turn_review_unavailable">This turn’s records are unavailable.</string>
+    <string name="turn_review_changes_unrecorded">No file changes were recorded for this turn.</string>
+</resources>

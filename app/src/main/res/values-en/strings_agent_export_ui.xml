@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_export_copy">Export to phone</string>
+    <string name="agent_export_folder">Phone export folder</string>
+    <string name="agent_export_folder_hint">Select a folder in internal storage, for example an Agent folder inside Documents.</string>
+    <string name="agent_export_current_folder">Current export folder: %1$s</string>
+    <string name="agent_export_picker">Select folder</string>
+    <string name="agent_export_create">Choose where to create Agent</string>
+    <string name="agent_export_not_authorized">Not authorized</string>
+    <string name="agent_export_revoke">Revoke export folder access</string>
+    <string name="app_authorization">App permissions</string>
+    <string name="app_authorization_storage">File access</string>
+    <string name="app_authorization_permissions">Permission settings</string>
+    <string name="app_authorization_scope">The export folder is shared by all local chats. Chat approval rules do not extend Android permissions.</string>
+    <string name="app_authorization_model">Model permissions</string>
+    <string name="agent_export_picker_unavailable">Could not open the system folder picker</string>
+    <string name="agent_export_authorized">Export folder set to %1$s</string>
+    <string name="agent_export_saved">Saved to internal storage: %1$s</string>
+    <string name="agent_export_failed">Could not export to the phone</string>
+</resources>

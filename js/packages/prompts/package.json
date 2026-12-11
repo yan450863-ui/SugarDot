@@ -1,0 +1,7 @@
+{
+  "name": "@dsh-android/prompts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["package.json", "defaults.js", "behavior.js", "phone.js", "reply-visual.js", "tasks.js", "data/session-presets.json"]
+}

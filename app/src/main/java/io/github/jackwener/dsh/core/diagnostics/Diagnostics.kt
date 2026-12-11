@@ -22,8 +22,26 @@ import java.util.TimeZone
 /** Final pass over the report: IPs (with ports), emails, bearer tokens, `sk-…` keys, credential-like `key=value`, URL user-info, JWTs. */
 object Redactor {
     private val rules: List<Pair<Regex, String>> = listOf(
-        // https://user:pass@host
-        Regex("(?<=://)[^/\\s:@]+:[^/\\s@]+@") to "<redacted>@",
+        // Redact complete quoted values, including spaces and escaped quotes. JSON diagnostic
+        // fragments are not necessarily a complete JSON document, so don't rely on parsing them.
+        Regex("""(?i)("(?:[\w-]*?(?:api[_-]?key|apikey|key|access[_-]?token|refresh[_-]?token|token|secrets?|password|passwd|pwd|authorization|auth|(?:set-)?cookie|session[_-]?id|credentials?)|retryText|prompt|chat[_-]?content|tool[_-]?(?:input|output|args|result)|account[_-]?(?:id|name)?|user[_-]?name|phone[_-]?number)"[ \t]*:[ \t]*")((?:\\.|[^"\\\r\n])*)(")""") to "$1<redacted>$3",
+        Regex("""(?i)(\b[\w-]*?(?:api[_-]?key|apikey|key|access[_-]?token|refresh[_-]?token|token|secrets?|password|passwd|pwd|authorization|auth|cookie|session[_-]?id|credentials?)[ \t]*[=:][ \t]*)"(?:\\.|[^"\\\r\n])*"""") to "$1\"<redacted>\"",
+        Regex("""(?i)(\b[\w-]*?(?:api[_-]?key|apikey|key|access[_-]?token|refresh[_-]?token|token|secrets?|password|passwd|pwd|authorization|auth|cookie|session[_-]?id|credentials?)[ \t]*[=:][ \t]*)'(?:\\.|[^'\\\r\n])*'""") to "$1'<redacted>'",
+        // A Cookie header may contain several semicolon-separated credentials. HTTP auth
+        // schemes other than Bearer also need protection (Basic, Digest, custom schemes).
+        Regex("""(?im)^([ \t]*(?:(?:set-)?cookie|(?:proxy-)?authorization)[ \t]*:[ \t]*)[^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*""") to "$1<redacted>",
+        Regex("""(?i)\b((?:set-cookie|cookie)[ \t]*:[ \t]*)[^\r\n]*""") to "$1<redacted>",
+        Regex("""(?i)\b((?:proxy-)?authorization[ \t]*:[ \t]*)(?:basic|digest|negotiate|token)[ \t]+[^\r\n]*""") to "$1<redacted>",
+        // Free-form payloads can contain arbitrary spaces, nested structures and secrets.
+        // Explicit payload fields are not useful in a shareable diagnostic.
+        Regex("""(?i)(\b(?:retryText|prompt|chat[_-]?(?:content|input|output)|tool[_-]?(?:input|output|args|result)|account[_-]?(?:id|name)?|user[_-]?name|phone[_-]?number)[ \t]*[=:][ \t]*)[^\r\n]*""") to "$1<redacted>",
+        Regex("""(?i)("(?:retryText|prompt|chat[_-]?(?:content|input|output)|tool[_-]?(?:input|output|args|result))"[ \t]*:[ \t]*)(?=[{\[])[^\r\n]*""") to "$1<redacted>",
+        Regex("""(?i)(\bhttps?://[^\s"'<>?#]*\?(?:[a-z0-9_-]+=)?+)[^\s"'<>#]+""") to "$1<redacted>",
+        Regex("""(?i)(?<=://)[^/\s@]+@""") to "<redacted>@",
+        // Only private path roots; leave endpoint paths (/v1/responses) and public routes readable.
+        Regex("""(?i)(?:[a-z]:[\\/](?:users|work|workspace|工作间)[\\/]|\\\\[^\\\s]+\\[^\\\s]+\\|(?<![\w/])/(?:data/(?:user(?:_de)?/\d+|data)|storage/emulated/\d+|sdcard|home|Users|mnt/[a-z])(?:/|\\))[^"'\r\n\t,;}<>]*""") to "<private-path>",
+        Regex("""(?i)\b(?:[a-z0-9-]+\.)+(?:local|lan|internal|home\.arpa)\b(?::\d{1,5})?""") to "<internal-host>",
+        Regex("""(?<![\w.-])(?:\+86[ -]?)?1[3-9]\d{9}(?![\w.-])""") to "<phone>",
         Regex("(?i)\\b(bearer)\\s+[A-Za-z0-9._~+/=-]{4,}") to "$1 <redacted>",
         Regex("\\beyJ[A-Za-z0-9_-]{6,}\\.[A-Za-z0-9_-]{6,}(?:\\.[A-Za-z0-9_-]*)?") to "<redacted>",
         Regex("\\bsk-[A-Za-z0-9_-]{6,}") to "sk-<redacted>",
@@ -40,6 +58,13 @@ object Redactor {
     )
 
     fun redact(text: String): String = rules.fold(text) { acc, (re, with) -> re.replace(acc, with) }
+
+    /** Scrub complete lines first, never a raw suffix that dropped its field name. */
+    internal fun redactTail(text: String, maxChars: Int): String {
+        val safe = redact(text)
+        if (safe.length <= maxChars) return safe
+        return safe.takeLast(maxChars).substringAfter('\n', "")
+    }
 }
 
 /** One configured third-party provider as the report shows it: no key, no URL path, only the host. */
@@ -149,7 +174,7 @@ object DiagnosticsReport {
         else -> "supported"
     }
 
-    private fun oneLine(s: String, max: Int) = s.replace(Regex("\\s+"), " ").trim().take(max)
+    private fun oneLine(s: String, max: Int) = Redactor.redact(s).replace(Regex("\\s+"), " ").trim().take(max)
 
     /**
      * Scheme and host only (no path, query or user-info). An IP literal is described instead of

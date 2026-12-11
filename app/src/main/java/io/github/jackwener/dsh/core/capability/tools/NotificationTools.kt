@@ -23,6 +23,8 @@ import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.ActivityStarts
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
+import io.github.jackwener.dsh.core.privacy.HIDDEN_VERIFICATION_NOTIFICATION
+import io.github.jackwener.dsh.core.privacy.hidesVerificationCode
 import io.github.jackwener.dsh.service.DshNotificationListener
 import kotlinx.serialization.json.JsonObject
 import java.text.SimpleDateFormat
@@ -46,7 +48,8 @@ class NotificationTools @Inject constructor(
     private suspend fun find(key: String): StatusBarNotification {
         val sbn = listener().activeNotifications.firstOrNull { it.key == key }
             ?: throw InvalidArgsException("No current notification with key $key (it may have been dismissed); call notification_list again")
-        if (sbn.packageName in blocked()) throw InvalidArgsException("The user blocked reading ${sbn.packageName} notifications (DSH settings → Notifications)")
+        if (sbn.packageName in blocked()) throw InvalidArgsException("The user blocked reading ${sbn.packageName} notifications (SugarDot settings → App permissions)")
+        if (sbn.notification.hidesVerificationCode()) throw InvalidArgsException(HIDDEN_VERIFICATION_NOTIFICATION)
         return sbn
     }
 
@@ -79,11 +82,15 @@ class NotificationTools @Inject constructor(
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val blocked = blocked()
                 val pkg = args.str("package")
-                if (pkg != null && pkg in blocked) return ToolResult.text("The user blocked reading $pkg notifications (DSH settings → Notifications); ask them to unblock it if needed.")
+                if (pkg != null && pkg in blocked) return ToolResult.text("The user blocked reading $pkg notifications (SugarDot settings → App permissions); ask them to unblock it if needed.")
                 val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.US)
                 val list = listener().activeNotifications.filter { it.packageName !in blocked && (pkg == null || it.packageName == pkg) }
                     .sortedByDescending { it.postTime }.take((args.int("limit") ?: 30).coerceIn(1, 100))
-                return ToolResult.text(list.joinToString("\n") { "${fmt.format(Date(it.postTime))} ${describe(it)}  key=${it.key}" }.ifEmpty { "No notifications." })
+                return ToolResult.text(list.joinToString("\n") {
+                    val time = fmt.format(Date(it.postTime))
+                    if (it.notification.hidesVerificationCode()) "$time [${it.packageName}] $HIDDEN_VERIFICATION_NOTIFICATION"
+                    else "$time ${describe(it)}  key=${it.key}"
+                }.ifEmpty { "No notifications." })
             }
         },
         object : Tool("notification_dismiss", ToolGroup.Notifications, Risk.write, false, "Dismiss notifications by key (or all dismissable ones).", {
@@ -123,11 +130,12 @@ class NotificationTools @Inject constructor(
         },
         object : Tool("notification_reply", ToolGroup.Notifications, Risk.dangerous, false,
             "Reply to a chat notification through its inline Reply action (WeChat, QQ, Telegram, WhatsApp, SMS…) without opening the app. " +
-                "Confirm the text with the user first. Only works when notification_list shows an action marked (reply).", {
+                "Use the app's one-time confirmation card, even in Full; do not ask again in chat when the target and text are clear. Not available to unattended automations. Only works when notification_list shows an action marked (reply).", {
                 string("key", "Key from notification_list", required = true)
                 string("text", "Reply text", required = true)
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
+                if (call.unattended) return ToolResult.error("not_authorized", "Replying requires a person in chat. Automations cannot send notification replies.")
                 val sbn = find(args.reqStr("key"))
                 val text = args.reqStr("text")
                 val action = sbn.notification.actions.orEmpty().firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true }

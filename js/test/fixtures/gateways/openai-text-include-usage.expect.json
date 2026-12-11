@@ -12,8 +12,7 @@
       "inputTokens": 9,
       "outputTokens": 7,
       "totalTokens": 16,
-      "cacheReadTokens": 0,
-      "cacheWriteTokens": 0
+      "cacheReadTokens": 0
     },
     "finish": "stop"
   },

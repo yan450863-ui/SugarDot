@@ -1,6 +1,6 @@
 // Unit tests of @dsh-android/plugin-extensions' pure parts: the pnpmfile gate, boot bookkeeping
 // (crash attribution, safe mode, overlay migration, pnpm settings), install-source normalization
-// against a fake GitHub/jsDelivr/registry, archives, MCP classification, error mapping, mirror fetch
+// against a fake GitHub/jsDelivr/registry, archives, error mapping, mirror fetch
 // (fetch-sources: a source that never answers, then one that does) and the index URL migration.
 //   node --test js/test/extensions-unit.test.mjs        (no engine build needed, except where noted)
 import { test } from 'node:test'
@@ -17,13 +17,19 @@ import { parseGithub, githubRepoOf, checkBuilt } from '../packages/plugin-extens
 import { classifyText, npxPackage } from '../packages/plugin-extensions/mcp.js'
 import { fromManagerResult, localizedString, localizedText, marketError, parseGateRefusal, userError } from '../packages/plugin-extensions/errors.js'
 import { SourcesError, fetchFirst, fetchMirrored, npmFileUrls, preferences, sourcesFor, usePreferences } from '../packages/plugin-extensions/fetch-sources.js'
-import { CURATED_INDEX, DEFAULT_INDEXES, migrateIndexes } from '../packages/plugin-extensions/boot.js'
+import { DEFAULT_INDEX, DEFAULT_INDEXES, migrateIndexes } from '../packages/plugin-extensions/boot.js'
+import { nodeBinary } from '../packages/plugin-extensions/boot.js'
 import { findBinary } from '../packages/plugin-extensions/scan.js'
 import { tarballOf } from './fixtures/fake-registry.mjs'
 
 const require = createRequire(import.meta.url)
 const gate = require('../packages/plugin-extensions/pnpmfile.cjs')
 const tmp = () => mkdtempSync(join(tmpdir(), 'dsh-ext-unit-'))
+
+test('extension processes use the Linux Node supplied by the current launcher', () => {
+  assert.equal(nodeBinary({ DSH_RUNTIME: 'linux', DSH_NODE_BIN: '/usr/local/bin/node' }), '/usr/local/bin/node')
+  assert.equal(nodeBinary({ DSH_NODE_BIN: '/old/libdshnode.so', DSH_NATIVE_DIR: '/old' }), process.execPath)
+})
 
 test('gate: hard native dependencies are refused with a reason', () => {
   const cases = [
@@ -88,7 +94,9 @@ test('boot: safe mode after two unready boots; crash suspension; journal; overla
   assert.match(readFileSync(join(p.profile, 'cordis.patch.yml'), 'utf8'), /^# User layer[\s\S]*\[\]\n$/)
   assert.ok(readdirSync(p.profile).some(f => f.startsWith('cordis.patch.yml.bak-')))
   assert.match(readFileSync(join(p.profile, 'pnpm-workspace.yaml'), 'utf8'), /nodeLinker: hoisted[\s\S]*packageImportMethod: copy[\s\S]*storeDir: /)
-  assert.match(readFileSync(join(p.profile, '.pnpmfile.cjs'), 'utf8'), /require\(".*plugin-extensions\/pnpmfile\.cjs"\)/)
+  assert.ok(readFileSync(join(p.profile, '.pnpmfile.cjs'), 'utf8').includes(
+    `require(${JSON.stringify(require.resolve('../packages/plugin-extensions/pnpmfile.cjs'))})`,
+  ))
   prepareBoot(env)
   assert.equal(readState(p).safeMode.active, false)
   // boot 3: two in a row never became ready → safe mode
@@ -289,13 +297,15 @@ test('sources: resolution against fake GitHub / jsDelivr / registry endpoints', 
     assert.equal((await resolveSource('https://npmmirror.com/package/ds-bot', opts)).spec, 'ds-bot')
     assert.equal((await resolveSource('ds-bot@0.2.4', opts)).kind, 'npm')
     assert.equal((await resolveSource('https://example.com/a/x-1.0.0.tgz', opts)).kind, 'tarball')
-    // local .zip → repacked; a zip without package.json → bad-archive
+    // The Android and Linux runtime only passes POSIX paths for staged files.
     const zipDir = tmp()
-    const tgz = tarballOf({ name: 'local-plugin', version: '3.0.0' }, { 'index.js': '' })
-    writeFileSync(join(zipDir, 'p.tgz'), tgz)
-    assert.equal((await resolveSource(join(zipDir, 'p.tgz'), opts)).spec, `file:${join(zipDir, 'p.tgz')}`)
-    writeFileSync(join(zipDir, 'bad.zip'), Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1'))
-    await assert.rejects(resolveSource(join(zipDir, 'bad.zip'), opts), e => e.code === 'bad-archive')
+    if (zipDir.startsWith('/')) {
+      const tgz = tarballOf({ name: 'local-plugin', version: '3.0.0' }, { 'index.js': '' })
+      writeFileSync(join(zipDir, 'p.tgz'), tgz)
+      assert.equal((await resolveSource(join(zipDir, 'p.tgz'), opts)).spec, `file:${join(zipDir, 'p.tgz')}`)
+      writeFileSync(join(zipDir, 'bad.zip'), Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1'))
+      await assert.rejects(resolveSource(join(zipDir, 'bad.zip'), opts), e => e.code === 'bad-archive')
+    }
     await assert.rejects(resolveSource('not a thing!', opts), e => e.code === 'bad-input')
   } finally {
     for (const k of Object.keys(env)) delete process.env[k]
@@ -337,14 +347,16 @@ test('errors: manager results become UserErrors', () => {
 
 // ── index sources: mirrors, fallback, memory, migration ─────────────────────
 
-test('index URLs: the curated index moved to jackwener/DSH-Android; stored lists are migrated', () => {
-  assert.equal(CURATED_INDEX, 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json')
-  assert.deepEqual(DEFAULT_INDEXES, [CURATED_INDEX])
-  const old = 'https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json'
+test('index URLs: upgrade replaces both old defaults with DSH Desk and preserves user choices', () => {
+  assert.deepEqual(DEFAULT_INDEXES, ['https://plugin.dshdesk.com/data/plugin-index.json'])
+  const old = 'https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json'
+  const older = 'https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json'
   const other = 'https://example.com/index.json'
-  assert.deepEqual(migrateIndexes([other, old]), { urls: [other, CURATED_INDEX], changed: true })
-  assert.deepEqual(migrateIndexes([old, CURATED_INDEX]), { urls: [CURATED_INDEX], changed: true })
-  assert.deepEqual(migrateIndexes([CURATED_INDEX, other]), { urls: [CURATED_INDEX, other], changed: false })
+  assert.deepEqual(migrateIndexes([other, old]), { urls: [other, DEFAULT_INDEX], changed: true })
+  assert.deepEqual(migrateIndexes([older, DEFAULT_INDEX, old]), { urls: [DEFAULT_INDEX], changed: true })
+  assert.deepEqual(migrateIndexes([DEFAULT_INDEX, other]), { urls: [DEFAULT_INDEX, other], changed: false })
+  assert.deepEqual(migrateIndexes([other]), { urls: [other], changed: false })
+  assert.deepEqual(migrateIndexes([]), { urls: [], changed: false })
   assert.deepEqual(migrateIndexes(undefined), { urls: undefined, changed: false })
 })
 

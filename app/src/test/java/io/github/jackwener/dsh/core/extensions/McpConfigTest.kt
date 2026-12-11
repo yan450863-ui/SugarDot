@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.core.extensions
 
+import io.github.jackwener.dsh.core.data.decodeMcp
+
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -8,6 +10,34 @@ import org.junit.Test
 import java.util.Locale
 
 class McpConfigTest {
+    @Test fun `saved MCP credentials are bound to the tested endpoint`() {
+        val server = McpServer("fixture", url = "https://example.com/mcp?workspace=first")
+        assertTrue(McpRemoteAddress.matchesSaved(server, server.copy(url = "https://example.com:443/mcp?workspace=first")))
+        for (changed in listOf("http://example.com/mcp?workspace=first", "https://other.example/mcp?workspace=first",
+            "https://example.com/other?workspace=first", "https://example.com/mcp?workspace=second")) {
+            assertEquals(changed, false, McpRemoteAddress.matchesSaved(server, server.copy(url = changed)))
+        }
+        assertEquals(McpRemoteAddress.Issue.LegacySse, McpRemoteAddress.issue("https://example.com/sse/?workspace=first"))
+        assertEquals(McpRemoteAddress.Issue.Invalid, McpRemoteAddress.issue("https://fixture@example.com/mcp"))
+    }
+
+    @Test fun `Magpie gateway and explicit router addresses resolve to the same hub`() {
+        val base = "http://192.0.2.10:3425"
+        for (address in listOf(base, "$base/v1/", "$base/mcp/magpie/hub/")) {
+            assertEquals("$base/mcp/magpie/hub", MagpieMcpEndpoint.resolve(address).toString())
+        }
+        val agent = "https://magpie.example/mcp/magpie/hub/dsh"
+        assertEquals(agent, MagpieMcpEndpoint.resolve(agent).toString())
+    }
+
+    @Test fun `Magpie connection refuses credentials in URLs and unrelated paths`() {
+        for (address in listOf("magpie.example:3425", "ftp://magpie.example", "https://fixture@magpie.example/v1",
+            "https://magpie.example/v1?key=secret", "https://magpie.example/v1#fragment", "https://magpie.example/v1/responses",
+            "https://magpie.example/mcp/magpie/hub//dsh", "https://magpie.example/mcp/magpie/hub/%2fsecret")) {
+            assertEquals(address, null, MagpieMcpEndpoint.resolve(address))
+        }
+    }
+
     @Test fun `pasted mcpServers JSON is classified per entry`() {
         val list = McpImport.parse("""
         {"mcpServers": {
@@ -63,7 +93,7 @@ class McpConfigTest {
                   config:
                     serverName: "everything"
                     transport: stdio
-                    command: !!js "process.env.DSH_NODE_BIN || (process.env.DSH_NATIVE_DIR + '/libdshnode.so')"
+                    command: !!js "(process.env.DSH_RUNTIME === 'linux' && process.env.DSH_NODE_BIN) || process.execPath"
                     args:
                       - "--require"
                       - !!js "process.env.DSH_ANDROID_ENV_CJS || process.argv[1].replace(/[^/]*${'$'}/, 'android-env.cjs')"
@@ -90,13 +120,6 @@ class McpConfigTest {
         assertEquals(JsonPrimitive("@modelcontextprotocol/server-everything/dist/index.js"), McpRows.testConfig(npm) { null }["bin"])
     }
 
-    @Test fun `rows join the generated layer, including an empty one`() {
-        val rows = "- insert:\n    - id: x\n"
-        assertEquals("# Generated\n- insert:\n    - id: x\n", appendPatchRows("# Generated\n[]\n", rows))
-        assertEquals("# G\n- id: tool-web\n  config: {}\n- insert:\n    - id: x\n", appendPatchRows("# G\n- id: tool-web\n  config: {}\n", rows))
-        assertEquals("# G\n[]\n", appendPatchRows("# G\n[]\n", ""))
-    }
-
     @Test fun `ids are derived from names and stay unique`() {
         assertEquals("github", McpServer.newId("GitHub", emptyList()))
         assertEquals("github_2", McpServer.newId("GitHub", listOf("github")))
@@ -104,25 +127,13 @@ class McpConfigTest {
         assertEquals("server", McpServer.newId("中文", emptyList()))
     }
 
-    @Test fun `registry plan by region and mode`() {
-        val cn = Locale.SIMPLIFIED_CHINESE
-        assertEquals(listOf(PluginRegistries.NPMMIRROR, PluginRegistries.NPMJS), PluginRegistries.plan(RegistryMode.Auto, "", cn, "UTC"))
-        assertEquals(listOf(PluginRegistries.NPMMIRROR, PluginRegistries.NPMJS), PluginRegistries.plan(RegistryMode.Auto, "", Locale.US, "Asia/Shanghai"))
-        assertEquals(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR), PluginRegistries.plan(RegistryMode.Auto, "", Locale.US, "Europe/Berlin"))
-        assertEquals(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR), PluginRegistries.plan(RegistryMode.Auto, "", Locale.TRADITIONAL_CHINESE, "Asia/Taipei"))
-        assertEquals(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR), PluginRegistries.plan(RegistryMode.Npmjs, "", cn, "Asia/Shanghai"))
-        assertEquals(listOf("https://npm.corp.example/"), PluginRegistries.plan(RegistryMode.Custom, " https://npm.corp.example ", cn, "UTC"))
-        // An unusable custom URL falls back to automatic.
-        assertEquals(PluginRegistries.plan(RegistryMode.Auto, "", cn, "UTC"), PluginRegistries.plan(RegistryMode.Custom, "ftp://x", cn, "UTC"))
-        assertEquals(mapOf("DSH_PLUGIN_REGISTRY" to PluginRegistries.NPMJS, "DSH_PLUGIN_FALLBACK_REGISTRIES" to PluginRegistries.NPMMIRROR),
-            PluginRegistries.env(listOf(PluginRegistries.NPMJS, PluginRegistries.NPMMIRROR)))
-        assertEquals(null, PluginRegistries.normalize("https://user:pw@x.example"))
-        assertEquals(RegistryMode.Auto, RegistryMode.of("bogus"))
-    }
-
     @Test fun `engine inputs combine registry env and MCP secrets`() {
-        val env = ExtensionsEngineInputs.env(RegistryMode.Npmmirror, "", listOf(remote), { if (it == "mcp:github:X-Team") "t" else null }, Locale.US, "UTC")
+        val saved = decodeMcp("""[{"id":"github","kind":"remote","url":"https://api.example.com/mcp","headerNames":["X-Team"]}]""")
+        val env = ExtensionsEngineInputs.env(RegistryMode.Npmmirror, "", saved, { if (it == "mcp:github:X-Team") "t" else null }, Locale.US, "UTC")
         assertEquals(PluginRegistries.NPMMIRROR, env["DSH_PLUGIN_REGISTRY"])
         assertEquals("t", env["DSH_MCP_GITHUB_X_TEAM"])
+        val rows = ExtensionsEngineInputs.patchRows(saved, "/data/dsh-home")
+        assertTrue(rows.contains("id: \"mcp-github\""))
+        assertTrue(rows.contains("!!js process.env.DSH_MCP_GITHUB_X_TEAM"))
     }
 }

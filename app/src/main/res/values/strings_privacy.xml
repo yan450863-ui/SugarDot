@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_title">隐私保护</string>
+    <string name="privacy_enabled">发送前脱敏</string>
+    <string name="privacy_enabled_description">向模型或搜索服务发送文本前，在本机替换识别到的敏感信息。</string>
+    <string name="privacy_personal">个人信息</string>
+    <string name="privacy_personal_description">同时处理规则识别到的邮箱、手机号、身份证号和银行卡号。</string>
+    <string name="privacy_scope">覆盖已接入的模型和搜索文本请求，规则可能漏识别或误判。图片内文字、网页访问、Shell 和插件自行发出的网络请求需要单独保护。设置从下一次请求生效。</string>
+    <string name="privacy_loading">正在读取设置…</string>
+    <string name="privacy_saving">正在保存设置…</string>
+    <string name="privacy_read_error">无法读取隐私设置，请重试。已保存的配置将保留。</string>
+    <string name="privacy_write_error">隐私设置保存失败，当前选项尚未生效。</string>
+    <string name="privacy_reload">重新读取</string>
+    <string name="privacy_permission_on">脱敏已开</string>
+    <string name="privacy_permission_off">脱敏已关</string>
+    <string name="privacy_permission_help">发送模型或搜索文本请求前，SugarDot会在本机替换识别到的密钥、令牌和密码。邮箱、手机号等需另开「个人信息」；图片里的文字不处理。可在「设置 → 隐私保护」调整。</string>
+    <string name="privacy_rules_title">脱敏规则</string>
+    <string name="privacy_credentials">密钥与密码</string>
+    <string name="privacy_credentials_desc">发送前脱敏开启时，检查可识别的密钥、令牌和密码。</string>
+    <string name="privacy_rules_paused">打开「发送前脱敏」后，这些规则会恢复使用。</string>
+    <string name="privacy_notice_title">验证码通知</string>
+    <string name="privacy_notice_desc">识别到的验证码通知会对模型和自动化隐藏，独立于发送前脱敏开关。</string>
+    <string name="privacy_scope_title">脱敏范围</string>
+    <string name="privacy_status_unknown">脱敏状态未知</string>
+    <string name="privacy_custom_scope">由内置 Magpie 网关应用。Bing 和 360 的直连搜索使用内置规则。</string>
+</resources>

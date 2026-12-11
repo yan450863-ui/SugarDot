@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chatgpt_codex_device">Codex · Device code</string>
+    <string name="chatgpt_codex_browser">Codex · Browser</string>
+    <string name="chatgpt_working">Working…</string>
+    <string name="chatgpt_expired">Sign in again</string>
+    <string name="chatgpt_copy_code">Copy sign-in code</string>
+    <string name="chatgpt_use">Use this account</string>
+    <string name="chatgpt_remove">Remove account</string>
+    <string name="chatgpt_test_chat">Test chat</string>
+    <string name="chatgpt_test_image">Test image</string>
+    <string name="chatgpt_chat_ok">Chat and tool calls work</string>
+    <string name="chatgpt_image_ok">Image generated</string>
+    <string name="chatgpt_test_failed">Test failed. Check account access and network.</string>
+    <string name="chatgpt_models_failed">Could not fetch chat models. Retry.</string>
+    <string name="chatgpt_models_auth">Could not fetch chat models: sign-in expired.</string>
+    <string name="chatgpt_models_denied">Chat model listing denied (403).</string>
+    <string name="chatgpt_models_quota">Chat model listing hit a quota or rate limit.</string>
+    <string name="chatgpt_models_network">Chat model listing timed out or could not connect.</string>
+    <string name="chatgpt_models_empty">No chat models available.</string>
+    <string name="chatgpt_auth_failed">Account authorization expired. Sign in again.</string>
+</resources>

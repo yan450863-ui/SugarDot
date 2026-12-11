@@ -1,0 +1,34 @@
+package io.github.jackwener.dsh.feature.conversation
+
+import io.github.jackwener.dsh.R
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class ApprovalSummaryTest {
+    @Test fun structuredCopyShowsEverySourceAndDestination() {
+        val args = Json.parseToJsonElement("""{"copy":true,"items":[{"from":"one.txt","to":"archive/"},{"from":"two.txt","to":"other.txt"}]}""").jsonObject
+        val result = checkNotNull(approvalFileSummary("file_move", args))
+        assertEquals(R.string.approval_copy_files, result.action)
+        assertEquals(listOf("one.txt" to "archive/", "two.txt" to "other.txt"), result.paths)
+    }
+
+    @Test fun literalShellMovePreservesPathQuotingAndDestination() {
+        val args = buildJsonObject { put("command", """mv -- '"quoted".txt' "notes folder/"""") }
+        val result = checkNotNull(approvalFileSummary("bash", args))
+        assertEquals(R.string.tool_file_move, result.action)
+        assertEquals(listOf("\"quoted\".txt" to "notes folder/"), result.paths)
+    }
+
+    @Test fun incompleteMoveAndCompoundOrExpandedShellUseOriginalDetails() {
+        val incomplete = Json.parseToJsonElement("""{"items":[{"from":"a","to":"b"},{"from":"c"}]}""").jsonObject
+        assertNull(approvalFileSummary("file_move", incomplete))
+        for (command in listOf("mv a b; echo c", "mv -f a b", "mv \"\$HOME/a\" b", "mv *.txt b", "mv 'a'b c")) {
+            assertNull(command, approvalFileSummary("bash", buildJsonObject { put("command", command) }))
+        }
+    }
+}

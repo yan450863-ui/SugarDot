@@ -1,0 +1,5 @@
+<resources>
+    <string name="turn_review_open">Изменения и проверки за этот ход</string>
+    <string name="turn_review_unavailable">Данные за этот ход недоступны.</string>
+    <string name="turn_review_changes_unrecorded">Изменения файлов за этот ход не записаны.</string>
+</resources>

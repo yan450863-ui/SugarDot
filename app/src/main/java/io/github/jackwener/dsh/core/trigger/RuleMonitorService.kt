@@ -28,6 +28,7 @@ import io.github.jackwener.dsh.core.platform.Notifications
  * broadcasts (Wi-Fi, Bluetooth, power, battery, headset, screen). It never loads the engine.
  */
 class RuleMonitorService : Service() {
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
     private var lastBattery: Int? = null
     private var lastSsid: String? = null
     /** False until the first network callback: the current Wi-Fi is the baseline, not a "connected" event. */

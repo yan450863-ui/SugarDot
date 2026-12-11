@@ -9,12 +9,17 @@
     "cordis.patch.yml",
     "package.json",
     "android-env.cjs",
+    "privacy-core.mjs",
+    "privacy-fetch.mjs",
+    "magpie-transport.mjs",
+    "privacy-stats.mjs",
     "main.mjs"
   ],
   "exports": {
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./main.mjs": "./main.mjs",
     "./android-env.cjs": "./android-env.cjs",
+    "./privacy-fetch.mjs": "./privacy-fetch.mjs",
     "./package.json": "./package.json"
   },
   "dsh": {
@@ -30,7 +35,10 @@
     "@dsh-android/plugin-device": "0.1.0",
     "@dsh-android/plugin-extensions": "0.1.0",
     "@dsh-android/plugin-guard": "0.1.0",
-    "@dsh-android/plugin-mode": "0.1.0",
+    "@dsh-android/plugin-image": "0.1.0",
+    "@dsh-android/plugin-deferred-tools": "0.1.0",
+    "@dsh-android/plugin-search": "0.1.0",
+    "@dsh-android/plugin-workspace": "0.1.0",
     "@snnh/dsh-llm-service-lite": "0.2.1"
   }
 }

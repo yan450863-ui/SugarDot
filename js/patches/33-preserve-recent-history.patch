@@ -1,0 +1,39 @@
+--- a/@deepseek-ai/dsh-compaction-basic/lib/index.js
++++ b/@deepseek-ai/dsh-compaction-basic/lib/index.js
+@@ -1,3 +1,4 @@
++import { recentHistoryStart } from "@dsh-android/plugin-workspace/recent-history";
+ import { compactionInstruction as COMPACTION_INSTRUCTION, checkpointPreamble as CHECKPOINT_PREAMBLE } from "@dsh-android/prompts/tasks.js";
+ import z from "@deepseek-ai/schemastery";
+ import { CompactionEngine, CompactionId, ManualCompactionError, compactCheckpointSource, toolPairingBalancedAfter, toolPairingBalancedBefore } from "@deepseek-ai/dsh-compaction";
+@@ -366,2 +367,2 @@
+-function selectCompactableRange(session, measurement, retainTokens) {
++function selectCompactableRange(session, measurement, retainTokens, keepRecent = false) {
+ 	const pricedNodes = measurement.nodes;
+@@ -378,4 +379,5 @@
+ 		if (accumulated >= retainTokens) break;
+ 	}
++	if (keepRecent) keepFromIdx = Math.min(keepFromIdx, recentHistoryStart(session));
+ 	if (keepFromIdx <= firstIdx) return null;
+ 	while (keepFromIdx > firstIdx) {
+@@ -896,2 +898,2 @@
+-				const range = selectCompactableRange(agent.session, measurement, 0);
++				const range = selectCompactableRange(agent.session, measurement, 0, true);
+ 				if (range === null) return null;
+@@ -924,2 +926,2 @@
+-			const range = selectCompactableRange(agent.session, measurement, spec.retainTokens);
++			const range = selectCompactableRange(agent.session, measurement, spec.retainTokens, true);
+ 			if (range === null) {
+--- a/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
++++ b/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
+@@ -1,3 +1,4 @@
++import { recentHistoryStart } from "@dsh-android/plugin-workspace/recent-history";
+ import { Service } from "@deepseek-ai/cordis";
+ import z from "@deepseek-ai/schemastery";
+ import { freezeMessage } from "@deepseek-ai/dsh-llm";
+@@ -137,5 +138,5 @@
+ 	pruneSession(session) {
+ 		const candidates = [];
+-		for (const seq of [...session.surface.nodes]) {
++		for (const seq of session.surface.nodes.slice(0, recentHistoryStart(session))) {
+ 			const event = session.eventAt(seq);
+ 			/* v8 ignore next -- surface seqs are validated contiguous log references. */

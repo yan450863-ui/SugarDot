@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="privacy_stats_title">Статистика маскировки</string>
+    <string name="privacy_stats_scope">Учитываются исходящие запросы, записанные движком. Замены, выполненные только шлюзом Magpie, сюда не входят.</string>
+    <string name="privacy_stats_empty">Записанных запросов пока нет</string>
+    <string name="privacy_stats_reload">Обновить</string>
+    <string name="privacy_stats_clear">Сбросить</string>
+    <string name="privacy_stats_clear_title">Сбросить статистику?</string>
+    <string name="privacy_stats_clear_body">Счётчики всех поставщиков будут сброшены.</string>
+    <string name="privacy_stats_clear_error">Не удалось сбросить статистику.</string>
+    <string name="privacy_stats_read_error">Не удалось прочитать статистику.</string>
+    <string name="privacy_stats_model_kind">Поставщик модели</string>
+    <string name="privacy_stats_search_kind">Поисковый сервис</string>
+    <string name="privacy_stats_unknown_model">Неизвестный поставщик</string>
+    <string name="privacy_stats_unknown_search">Неизвестный поисковый сервис</string>
+    <string name="privacy_stats_removed_model">Удалённый поставщик</string>
+    <string name="privacy_stats_checked">Проверено запросов</string>
+    <string name="privacy_stats_masked_requests">Запросы с заменами</string>
+    <string name="privacy_stats_masked_values">Выполнено замен</string>
+    <string name="privacy_stats_unchanged">Без совпадений</string>
+    <string name="privacy_stats_disabled">Отправлено без маскировки</string>
+    <string name="privacy_stats_failed">Ошибки и блокировки</string>
+    <string name="privacy_stats_count">%1$,d</string>
+    <string name="privacy_stats_numbered_provider">%1$s (%2$d)</string>
+</resources>

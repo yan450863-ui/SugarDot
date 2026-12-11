@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="approval_copy_files">复制文件</string>
+    <string name="approval_from_path">原位置：%1$s</string>
+    <string name="approval_to_path">目标位置：%1$s</string>
+    <string name="approval_run_command">运行命令</string>
+    <string name="approval_show_details">查看原始操作</string>
+    <string name="approval_hide_details">收起原始操作</string>
+    <string name="approval_allow_session">本对话允许</string>
+</resources>

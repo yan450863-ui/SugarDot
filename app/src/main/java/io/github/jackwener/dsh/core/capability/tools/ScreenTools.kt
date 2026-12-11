@@ -61,7 +61,7 @@ import kotlin.math.hypot
 
 /**
  * Reading and operating a screen through the accessibility service (Shizuku `input` as fallback):
- * the conversation's agent screen when it has one (AgentScreen), else the user's screen. Element ids
+ * the conversation's agent screen by default (AgentScreen), or the user's screen when explicitly requested. Element ids
  * are stable across reads, reads after an action only send what changed, and every action reports
  * its measured effect (docs/AGENT-SCREEN-V2.md §3).
  */
@@ -91,7 +91,7 @@ class ScreenTools @Inject constructor(
     /** A live snapshot with stable ids assigned. */
     private class Read(val snap: ScreenSnapshot, val frame: Frame)
 
-    private fun svc() = DshAccessibilityService.instance ?: throw PermissionMissingException("Accessibility service (DSH screen control)")
+    private fun svc() = DshAccessibilityService.instance ?: throw PermissionMissingException("Accessibility service (SugarDot screen control)")
 
     private fun read(call: CallContext, d: Int): Read {
         val snap = svc().snapshot(d)
@@ -218,13 +218,13 @@ class ScreenTools @Inject constructor(
             .withOutcome(if (noEffect) ActionOutcome.NoEffect else ActionOutcome.Effective, r.frame.fingerprint)
     }
 
-    private companion object {
+    internal companion object {
         const val ERROR_INTERVAL_TOO_SHORT = 3 // AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT
         const val ERROR_SECURE_WINDOW = 6 /* AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW (API 34) */
         const val KINDS = "login, captcha, payment, secure_page, choose, other"
         fun screenshotError(code: Int?) = when (code) {
             null -> "screenshots need Android 11+"
-            1 -> "internal error"; 2 -> "accessibility screenshots are not enabled for DSH (re-enable the DSH accessibility service)"
+            1 -> "internal error"; 2 -> "accessibility screenshots are not enabled for SugarDot (re-enable the SugarDot accessibility service)"
             ERROR_INTERVAL_TOO_SHORT -> "called too often; wait a second"
             4 -> "invalid display"; 5 -> "invalid window"
             else -> "error code $code"
@@ -246,8 +246,8 @@ class ScreenTools @Inject constructor(
     /** A protected (FLAG_SECURE) page cannot be seen, so it is not operated blind: it goes to the user. */
     private suspend fun protectedScreen(call: CallContext, t: ScreenTarget, toolName: String): ToolResult {
         val pkg = DshAccessibilityService.instance?.snapshot(t.displayId)?.packageName ?: "this app"
-        return takeover(call, t, toolName, "${agent.label(pkg)} 的当前页面禁止截图（支付、密码等安全页面），需要你在手机上完成这一步。", "secure_page",
-            "The screen of $pkg is protected (screenshots are blocked)")
+        return takeover(call, t, toolName, "${agent.label(pkg)} 的当前页面无法取得可用画面，可能受系统保护。请在手机上完成这一步。", "secure_page",
+            "No usable preview of $pkg; its screen may be protected")
     }
 
     /**
@@ -257,6 +257,7 @@ class ScreenTools @Inject constructor(
      * a card that times out leaves the app with the user.
      */
     private suspend fun takeover(call: CallContext, t: ScreenTarget, toolName: String, reason: String, kind: String, why: String = "This step needs the user"): ToolResult {
+        t.off?.let { return ToolResult.error("agent_display_off", it) }
         val sid = call.sessionId
         if (call.unattended || sid.isEmpty()) return ToolResult.error("needs_user",
             "$why ($reason). Automations cannot hand steps to the user; stop and report this.")
@@ -279,7 +280,7 @@ class ScreenTools @Inject constructor(
                 val back = agent.takeBack(sid)
                 val now = agent.target(sid, if (t.agent) null else "main")
                 settle()
-                val screen = DshAccessibilityService.instance?.let { "\nScreen now — ${full(call, now, read(call, now.displayId), 6000, forceOcr = false)}" } ?: ""
+                val screen = DshAccessibilityService.instance?.takeIf { now.off == null }?.let { "\nScreen now — ${full(call, now, read(call, now.displayId), 6000, forceOcr = false)}" } ?: ""
                 ToolResult.text("$why; the user handled it and tapped 处理好了." + (if (back) " The app is back on the agent screen." else "") +
                     " Continue from the screen below; do not ask them to repeat it.$screen")
             }
@@ -357,7 +358,9 @@ class ScreenTools @Inject constructor(
             t.off?.let { return ToolResult.error("agent_display_off", it) }
             if (t.agent && risk != Risk.read && agent.userTookOver(call.sessionId)) return ToolResult.error("user_took_over",
                 "The user took the app over from the agent screen and is using it on their own screen. Do not operate it; wait for their message or ask them.")
-            val r = run(args, call, t)
+            if (t.agent && risk != Risk.read && agent.showsProtected(t.displayId))
+                return ToolResult.error("screen_not_visible", "The background screen is black or protected. Nothing was changed. Ask the user to handle the step; do not act blind.")
+            val r = agent.operating(call.sessionId, t.route, risk != Risk.read) { run(args, call, t) }
             return t.note?.let { r.prependText(it) } ?: r
         }
     }
@@ -448,12 +451,12 @@ class ScreenTools @Inject constructor(
                 return if (a11y != null) a11y.tap(x, y, if (long) 700 else 60, d)
                 else if (shizuku.available()) shizuku.exec(if (long) "input -d $d swipe ${x.toInt()} ${y.toInt()} ${x.toInt()} ${y.toInt()} 700"
                     else "input -d $d tap ${x.toInt()} ${y.toInt()}").code == 0
-                else throw PermissionMissingException("Accessibility service (DSH screen control)")
+                else throw PermissionMissingException("Accessibility service (SugarDot screen control)")
             }
         },
         object : ScreenTool("screen_type", Risk.write, true,
             "Type text into an editable field (element id, or the focused field). Replaces the field's content unless append=true. " +
-                "submit=true then presses the keyboard's Enter/Search key. Works in WebView/Flutter fields too (falls back to the DSH keyboard, Shizuku or paste).", {
+                "submit=true then presses the keyboard's Enter/Search key. Works in WebView/Flutter fields too (falls back to the SugarDot keyboard, Shizuku or paste).", {
                 string("text", "Text to enter", required = true)
                 string("node", "Editable element id from the latest screen read (default: focused field)")
                 bool("append", "Append instead of replacing")

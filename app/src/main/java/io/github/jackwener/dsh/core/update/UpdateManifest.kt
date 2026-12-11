@@ -9,10 +9,8 @@ import kotlinx.serialization.json.longOrNull
 import java.net.URI
 
 /**
- * The release manifest the in-app updater reads (`update.json`, format 1; written by
- * tools/make-update-manifest.py, docs/RELEASE.md). One per release: uploaded as a release asset
- * and committed as `update/latest.json`, so GitHub, raw.githubusercontent.com and jsDelivr all
- * serve the same file ([SOURCES]). Everything the updater trusts is checked again on the phone:
+ * The update manifest (format 1) is uploaded alongside the APK on GitHub Releases by
+ * the project publisher. Everything the updater trusts is checked again on the phone:
  * the APK's SHA-256 against [Apk.sha256], then its package, versionCode and signer against the
  * installed app (ApkCheck) — [signerSha256] only lets the app refuse early, before a download.
  */
@@ -28,42 +26,57 @@ data class UpdateManifest(
     val publishedAt: String?,
     /** The raw text, kept so a found update survives a process restart without a new fetch. */
     val raw: String,
+    val earlierChanges: List<ReleaseChange> = emptyList(),
 ) {
     data class Apk(val name: String, val size: Long, val sha256: String, val urls: List<String>)
+    data class ReleaseChange(val versionCode: Long, val versionName: String, val notes: Map<String, String>)
 
     /** Notes in the UI language ([lang] `zh` / `en` …), else English, else any. */
     fun notesFor(lang: String): String? = notes[lang] ?: notes["en"] ?: notes.values.firstOrNull()
+
+    fun changesSince(installedCode: Long, lang: String): List<Pair<String, String>> =
+        (earlierChanges + ReleaseChange(versionCode, versionName, notes))
+            .filter { it.versionCode > installedCode }.sortedByDescending { it.versionCode }
+            .mapNotNull { change ->
+                val description = change.notes[lang] ?: change.notes["en"] ?: change.notes.values.firstOrNull()
+                description?.let { change.versionName to it }
+            }
 
     class Invalid(val path: String, reason: String) : Exception("$path: $reason")
 
     companion object {
         const val FORMAT = 1L
-        private const val REPO = "jackwener/DSH-Android"
+        private const val REPO = "https://github.com/yan450863-ui/SugarDot"
+        internal const val SUGARDOT_PACKAGE = "io.github.jackwener.dsh.linux.standalone"
+        internal const val ARM64 = "arm64-v8a"
+        internal const val GITHUB_SOURCE = "$REPO/releases/latest/download/sugardot-update-arm64.json"
 
-        /**
-         * Where `update.json` is fetched from, in order (first valid one wins, the next starts a few
-         * seconds after the previous: UpdateFetch.firstSuccess). The release asset is the source of
-         * truth; the repository copy covers networks where github.com is slow or blocked (the same
-         * jsDelivr CDNs the engine falls back to, js/packages/plugin-extensions/fetch-sources.js).
-         */
-        val SOURCES = listOf(
-            "https://github.com/$REPO/releases/latest/download/update.json",
-            "https://raw.githubusercontent.com/$REPO/main/update/latest.json",
-            "https://cdn.jsdelivr.net/gh/$REPO@main/update/latest.json",
-            "https://fastly.jsdelivr.net/gh/$REPO@main/update/latest.json",
-            "https://gcore.jsdelivr.net/gh/$REPO@main/update/latest.json",
-            "https://testingcf.jsdelivr.net/gh/$REPO@main/update/latest.json",
-        )
-        const val RELEASES_PAGE = "https://github.com/$REPO/releases/latest"
+        internal fun parseGitHub(text: String): UpdateManifest {
+            val manifest = parse(text, SUGARDOT_PACKAGE, requirePackage = true)
+            if (!Regex("[0-9]+(?:\\.[0-9]+){1,3}").matches(manifest.versionName)) {
+                throw Invalid("$.versionName", "expected a stable SugarDot version")
+            }
+            val name = "DSH-Android-Linux-${manifest.versionName}-standalone-$ARM64-release.apk"
+            val url = "$REPO/releases/download/v${manifest.versionName}/$name"
+            if (manifest.apk.name != name || manifest.apk.urls != listOf(url)) {
+                throw Invalid("$.apk", "expected the official SugarDot ARM64 release asset")
+            }
+            if (manifest.apk.size >= 2L * 1024 * 1024 * 1024) throw Invalid("$.apk.size", "too large for GitHub Releases")
+            return manifest
+        }
 
         private val HEX64 = Regex("^[0-9a-f]{64}$")
         private val json = Json { ignoreUnknownKeys = true }
 
         /** Parses and validates; [packageName]: when the manifest names a package it must be this one. */
-        fun parse(text: String, packageName: String? = null): UpdateManifest {
+        fun parse(text: String, packageName: String? = null, requirePackage: Boolean = false): UpdateManifest {
             val root = runCatching { json.parseToJsonElement(text) }.getOrNull() as? JsonObject ?: throw Invalid("$", "not a JSON object")
             if (root.long("format") != FORMAT) throw Invalid("$.format", "must be $FORMAT")
-            root.str("packageName")?.let { if (packageName != null && it != packageName) throw Invalid("$.packageName", "is $it, not $packageName") }
+            val namedPackage = root.str("packageName")
+            if (requirePackage && namedPackage == null) throw Invalid("$.packageName", "required")
+            if (packageName != null && namedPackage != null && namedPackage != packageName) {
+                throw Invalid("$.packageName", "does not match the installed app")
+            }
             val code = root.long("versionCode")?.takeIf { it > 0 } ?: throw Invalid("$.versionCode", "must be a positive integer")
             val name = root.str("versionName")?.takeIf { it.isNotBlank() } ?: throw Invalid("$.versionName", "required")
             val minSdk = root.long("minSdk")?.takeIf { it in 1..1000 }?.toInt() ?: throw Invalid("$.minSdk", "must be an API level")
@@ -85,7 +98,17 @@ data class UpdateManifest(
                 is JsonObject -> n.mapNotNull { (k, v) -> (v as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }?.let { k to it } }.toMap()
                 else -> throw Invalid("$.notes", "must be an object of texts")
             }
-            return UpdateManifest(code, name, minSdk, Apk(apkName, size, sha, urls), signer, notes, root.str("publishedAt"), text)
+            val history = (root["earlierChanges"] as? JsonArray)?.take(80).orEmpty().mapNotNull { entry ->
+                val row = entry as? JsonObject ?: return@mapNotNull null
+                val previousCode = row.long("versionCode")?.takeIf { it in 1 until code } ?: return@mapNotNull null
+                val previousName = row.str("versionName")?.takeIf { it.isNotBlank() && it.length <= 32 } ?: return@mapNotNull null
+                val previousNotes = (row["notes"] as? JsonObject)?.mapNotNull { (language, value) ->
+                    (value as? JsonPrimitive)?.takeIf { it.isString && it.content.isNotBlank() }
+                        ?.content?.let { language to it }
+                }?.toMap().orEmpty()
+                ReleaseChange(previousCode, previousName, previousNotes)
+            }.distinctBy { it.versionCode }
+            return UpdateManifest(code, name, minSdk, Apk(apkName, size, sha, urls), signer, notes, root.str("publishedAt"), text, history)
         }
 
         /** 64 hex digits; colons (keytool / apksigner style) and case are normalized away. */

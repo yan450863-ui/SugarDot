@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="upd_local_title">本地更新</string>
+    <string name="upd_app_title">应用更新</string>
+    <string name="upd_local_pick">选择更新包</string>
+    <string name="upd_local_ready">更新到 %1$s</string>
+    <string name="upd_local_ready_body">版本、签名和架构校验通过。Android 将询问是否覆盖安装，完成后重新打开应用。</string>
+    <string name="upd_local_picker_unavailable">无法打开系统文件选择器。</string>
+    <string name="upd_local_read_failed">无法读取所选文件，请重新选择 APK。</string>
+    <string name="upd_local_space">设备存储空间不足，无法暂存并安装 APK。</string>
+    <string name="upd_local_android">此 APK 需要 Android API %1$d 或更高版本。</string>
+    <string name="upd_local_architecture">APK 架构不匹配，请选择 %1$s 安装包。</string>
+    <string name="upd_local_invalid">无法验证所选 APK。请重新获取完整的安装包。</string>
+    <string name="upd_local_package">所选 APK 不属于此应用（%1$s）。</string>
+    <string name="upd_local_not_newer">所选 APK 的版本号（%1$d）必须高于当前版本（%2$d）。</string>
+    <string name="upd_local_signer">APK 的签名与已安装应用的签名不匹配。</string>
+    <string name="upd_local_wait_task">请等当前任务结束，或先停止任务再安装更新。</string>
+</resources>

@@ -1,0 +1,12 @@
+<resources>
+    <string name="data_chart_view">Chart</string>
+    <string name="data_chart_table">Data table</string>
+    <string name="data_chart_sort">Sort by value</string>
+    <string name="data_chart_ascending">Ascending ↑</string>
+    <string name="data_chart_descending">Descending ↓</string>
+    <string name="data_chart_previous">Previous page</string>
+    <string name="data_chart_next">Next page</string>
+    <string name="data_chart_partial">Showing %1$s of %2$s items</string>
+    <string name="data_chart_skipped">Skipped %1$s blank or invalid rows</string>
+    <string name="data_chart_unavailable">The chart could not be displayed</string>
+</resources>

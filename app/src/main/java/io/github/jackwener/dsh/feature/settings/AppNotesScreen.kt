@@ -102,6 +102,11 @@ class AppNotesViewModel @Inject constructor(
  */
 @Composable
 fun AppNotesScreen(open: String?, onBack: () -> Unit, onOpen: (String) -> Unit = {}, vm: AppNotesViewModel = hiltViewModel()) {
+    io.github.jackwener.dsh.core.designsystem.SettingsTheme { AppNotesContent(open, onBack, onOpen, vm) }
+}
+
+@Composable
+private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) -> Unit, vm: AppNotesViewModel) {
     val c = Dsh.colors
     val apps by vm.apps.collectAsStateWithLifecycle()
     val reflect by vm.reflect.collectAsStateWithLifecycle()
@@ -111,19 +116,12 @@ fun AppNotesScreen(open: String?, onBack: () -> Unit, onOpen: (String) -> Unit =
     // An app's page whose notes are all gone (deleted / cleared) goes back to the list.
     if (open != null && apps != null && group == null) LaunchedEffect(Unit) { onBack() }
     Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding()) {
-        DTopBar(group?.label ?: stringResource(R.string.app_notes), onBack) {
+        DTopBar(group?.label ?: stringResource(R.string.settings_agent_experience), onBack) {
             val count = group?.notes?.size ?: apps.orEmpty().sumOf { it.notes.size }
             if (count > 0) DButton(stringResource(if (group != null) R.string.app_notes_clear else R.string.app_notes_clear_all),
                 { confirm = group?.pkg ?: "" }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
         }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp).navigationBarsPadding()) {
-            item { Text(stringResource(R.string.app_notes_desc), Modifier.padding(start = 4.dp, top = 4.dp, bottom = 12.dp), style = DshType.xs13, color = c.labelTertiary) }
-            if (group == null) item {
-                SettingsCard(Modifier.padding(bottom = 12.dp)) {
-                    SettingsRow(stringResource(R.string.reflect_experience), stringResource(R.string.reflect_experience_desc), divider = false,
-                        trailing = { DSwitch(reflect, vm::setReflect) })
-                }
-            }
             val list = apps
             when {
                 list == null -> item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { io.github.jackwener.dsh.core.designsystem.Spinner(20.dp) } }

@@ -1,10 +1,13 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.session.Block
+import io.github.jackwener.dsh.core.session.SessionActivityKind
+import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.session.Turn
 import io.github.jackwener.dsh.core.session.TurnStatus
 import io.github.jackwener.dsh.core.session.Usage
+import io.github.jackwener.dsh.core.session.sessionActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,14 +21,16 @@ class ChatItemsTest {
         Turn("t", 1, null, blocks.toList(), 0, null, status, null, Usage())
 
     @Test fun `status follows the turn's steps`() {
-        assertEquals(RunPhase.Thinking, RunPhase.of(null))
-        assertEquals(RunPhase.Thinking, RunPhase.of(turn(Block.Reasoning("r", "…"))))
+        val live = SessionLive("chat", running = true)
+        assertEquals(SessionActivityKind.WaitingModel, sessionActivity(live).kind)
+        assertEquals(SessionActivityKind.Thinking, sessionActivity(live, turn(Block.Reasoning("r", "…"))).kind)
         val running = tool("b", ToolState.Running)
-        assertEquals(RunPhase.Tool(running), RunPhase.of(turn(tool("a", ToolState.Done), running)))
-        // Between tool calls the model works out the next step: said, with the count so far.
-        assertEquals(RunPhase.NextStep(2), RunPhase.of(turn(tool("a", ToolState.Done), tool("b", ToolState.Error))))
-        // A finished turn is not "running" anything.
-        assertEquals(RunPhase.Thinking, RunPhase.of(turn(running, status = TurnStatus.Completed)))
+        assertEquals(running, sessionActivity(live, turn(tool("a", ToolState.Done), running)).tool)
+        val between = sessionActivity(live, turn(tool("a", ToolState.Done), tool("b", ToolState.Error)))
+        assertEquals(SessionActivityKind.NextStep, between.kind)
+        assertEquals(2, between.completedTools)
+        assertEquals(SessionActivityKind.Unlock, sessionActivity(live.copy(waitingForUnlock = true), turn(running)).kind)
+        assertEquals(SessionActivityKind.Idle, sessionActivity(live.copy(running = false), turn(running, status = TurnStatus.Completed)).kind)
     }
 
     @Test fun `slash query is a leading slash plus one word`() {

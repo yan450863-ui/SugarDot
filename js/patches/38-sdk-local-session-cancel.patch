@@ -1,0 +1,39 @@
+--- a/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js
++++ b/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js
+@@ -624,6 +624,24 @@ var HarnessSdkJsonRpcServer = class {
+ 		if (rec.handle.agent.status === "idle" && inbox?.hasPending) inbox.clear();
+ 		return {};
+ 	}
++	/** Stop only this SDK-owned ordinary agent and discard input that it has not claimed. */
++	async cancelAndroidSession(params) {
++		if (!this.initialized) throw new Error("SDK server is not initialized");
++		const rec = this.sessions.get(params.sessionId);
++		// Cancellation during Android preflight must not create an engine session.
++		if (rec === void 0) {
++			this.transport.notify("android.session.cancelled", { sessionId: params.sessionId });
++			return { stopped: true };
++		}
++		const agent = rec.handle.agent;
++		this.assertLiveAgent(rec, params.sessionId);
++		if (agent.inbox?.hasPending) agent.inbox.clear();
++		if (agent.status !== "idle") agent.cancel({ kind: "user" });
++		this.transport.notify("android.session.cancelling", { sessionId: params.sessionId });
++		await agent.whenIdle();
++		this.transport.notify("android.session.cancelled", { sessionId: params.sessionId });
++		return { stopped: true };
++	}
+ 	/**
+ 	* Wait for an existing owned Agent and its managed descendants to finish.
+ 	* The response follows all Session notifications emitted during the wait.
+@@ -762,6 +780,11 @@ var HarnessSdkJsonRpcServer = class {
+ 				if (typeof sessionId !== "string" || sessionId.length === 0) throw new TypeError("session/resume requires a non-empty sessionId string");
+ 				return this.resume({ sessionId });
+ 			}
++			case "android/session/cancel": {
++				const sessionId = params?.sessionId;
++				if (typeof sessionId !== "string" || sessionId.length === 0) throw new TypeError("android/session/cancel requires a non-empty sessionId");
++				return this.cancelAndroidSession({ sessionId });
++			}
+ 			case "session/wait": {
+ 				const sessionId = params?.sessionId;
+ 				if (typeof sessionId !== "string") throw new TypeError("session/wait requires a sessionId string");

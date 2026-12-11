@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="canvas_visualize_request">图解这条回复</string>
+    <string name="canvas_expand">展开画布</string>
+    <string name="canvas_collapse">收起画布</string>
+    <string name="canvas_zoom_out">缩小画布</string>
+    <string name="canvas_zoom_in">放大画布</string>
+    <string name="canvas_zoom_reset">适合画布</string>
+</resources>

@@ -1,0 +1,14 @@
+<resources>
+    <string name="read_aloud">Read aloud</string>
+    <string name="read_aloud_stop">Stop reading</string>
+    <string name="read_aloud_voice">Reading voice</string>
+    <string name="read_aloud_voice_auto">Automatic</string>
+    <string name="read_aloud_loading">Loading voices…</string>
+    <string name="read_aloud_engine_unavailable">System speech engine unavailable</string>
+    <string name="read_aloud_voice_unavailable">No offline voice available. Download a voice in your phone settings.</string>
+    <string name="read_aloud_empty">No text to read aloud</string>
+    <string name="read_aloud_failed">Could not read aloud. Try again.</string>
+    <string name="model_route_unavailable_title">Model unavailable</string>
+    <string name="model_route_unavailable_body">Set up a model in Model Services, select it, and try again.</string>
+    <string name="model_route_pending_title">Model settings pending</string>
+</resources>

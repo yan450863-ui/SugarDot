@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_8">Updated Settings, Model Services, App Permissions, Privacy, and About. Extensions brings skills and plugins together, and enabled MCP connections still load. The model picker now shows the selected reasoning effort while dragging.</string>
+</resources>

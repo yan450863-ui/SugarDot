@@ -1,3 +1,7 @@
+import { activeTaskMode, selectedTaskMode } from './task-mode.js'
+import { nudgeText, CONTINUE_LIMIT } from '../prompts/tasks.js'
+export { nudgeText, CONTINUE_LIMIT } from '../prompts/tasks.js'
+
 // Long tasks (#37): how a turn ends, and harness-level continuation.
 //
 // dsh's loop has no step limit: a turn ends when the model answers without a tool call
@@ -23,8 +27,8 @@ import { randomUUID } from 'node:crypto'
 export const OUTCOME_TYPE = 'plugin:android-guard/turn-outcome'
 /** `source.kind` of the injected continuation message (the app shows it as a notice, not as the user's). */
 export const CONTINUE_SOURCE = 'android-continue'
-/** Nudges per turn; each one after the first needs real progress (a tool call) since the previous one. */
-export const CONTINUE_LIMIT = 8
+/** Maximum automatic nudges per turn. */
+
 
 /** A reply that says the work goes on by itself (it cannot: a reply without a tool call ends the turn). */
 const CLAIMS_CONTINUATION = /自动继续|下一轮|下轮|稍后继续|继续处理中|仍在(处理|进行|执行)|还在(处理|进行|执行)|未停止|没有停止|并未停止|(will|going to) (continue|keep going|resume)|continu\w* automatically|next round|still (working|processing|running)/i
@@ -50,17 +54,29 @@ const APP_PROMPT_PREFIX = '[DSH] '
  * resumed (an app prompt), so 继续 keeps the progress even before the model rewrites the list.
  * @returns `{ continue: true, todos, open, nudges, claims }` or `{ continue: false, reason, todos, nudges }`.
  */
-export function assessStop(events, { limit = CONTINUE_LIMIT, earlier = null } = {}) {
+export function assessStop(events, { limit = CONTINUE_LIMIT, earlier = null, mode = selectedTaskMode(events) } = {}) {
   const resumed = events.some(e => e?.type === 'user/message' && e.data?.source?.kind === 'user' && textOf(e.data?.content).startsWith(APP_PROMPT_PREFIX.trim()))
   let todos = resumed ? earlier : null
   let lastAssistant
   let nudges = 0
   let callsSinceNudge = 0
+  const attempted = new Set()
+  const failed = new Set()
   for (const e of events) {
     if (e?.type === 'todo/write') todos = e.data?.todos ?? null
     else if (e?.type === 'assistant/message') lastAssistant = e
-    else if (e?.type === 'tool/call') callsSinceNudge++
-    else if (e?.type === 'user/message' && e.data?.source?.kind === CONTINUE_SOURCE) { nudges++; callsSinceNudge = 0 }
+    else if (e?.type === 'tool/call') {
+      callsSinceNudge++
+      if (typeof e.data?.callId === 'string') attempted.add(e.data.callId)
+    } else if (e?.type === 'tool/result' && (e.surfaceOp == null || e.surfaceOp === 'append')) {
+      const id = e.data?.message?.toolCallId
+      if (attempted.has(id) && (e.data?.message?.isError === true || e.data?.error != null)) failed.add(id)
+    } else if (e?.type === 'user/message' && e.data?.source?.kind === CONTINUE_SOURCE) {
+      nudges++
+      callsSinceNudge = 0
+      attempted.clear()
+      failed.clear()
+    }
   }
   const counts = todoCounts(todos)
   const open = counts === null ? 0 : counts.pending + counts.inProgress
@@ -69,32 +85,25 @@ export function assessStop(events, { limit = CONTINUE_LIMIT, earlier = null } = 
   const text = textOf(content)
   const claims = CLAIMS_CONTINUATION.test(text)
   const stop = reason => ({ continue: false, reason, todos: counts, nudges })
+  // A plan ends with a proposal and never nudges the model into execution.
+  if (mode === 'plan') return stop(open || ASKS_USER.test(text) ? 'needs_user' : 'done')
   // A tool concluded the turn (or no answer at all): nothing to judge.
-  if (lastAssistant === undefined || endedByTool) return stop('done')
+  if (lastAssistant === undefined || endedByTool) return stop(mode === 'goal' && (!counts || open) ? 'pending_work' : 'done')
+  if (mode === 'goal' && ASKS_USER.test(text)) return stop('needs_user')
+  // A goal is only tracked to completion when it has an actual checklist.
+  if (mode === 'goal' && (!counts || counts.completed + open === 0)) return stop('pending_work')
   if (open === 0 && !claims) return stop('done')
   if (ASKS_USER.test(text)) return stop('needs_user')
-  // Open todos or a claim that it goes on, and the previous nudge brought no tool call: the model insists.
-  if (nudges > 0 && callsSinceNudge === 0) return stop('pending_work')
+  // The assistant already stopped again after a nudge. Repeating that nudge cannot fix a failed path.
+  if (nudges > 0 && (callsSinceNudge === 0 || failed.size === callsSinceNudge)) return stop('pending_work')
   if (nudges >= limit) return stop('continue_limit')
   const next = Array.isArray(todos) ? todos.find(t => t?.status === 'in_progress') ?? todos.find(t => t?.status === 'pending') : undefined
   return { continue: true, todos: counts, open, next: next?.content, nudges, claims }
 }
 
-/** The model-facing continuation message text. */
-export function nudgeText({ open, next, nudges, claims }, limit = CONTINUE_LIMIT) {
-  const why = open > 0
-    ? `your todo list still has ${open} open item(s)${next ? ` (next: ${JSON.stringify(next)})` : ''}`
-    : 'your reply says the work will go on, but nothing runs between turns'
-  return `Automatic continuation ${nudges + 1}/${limit}: you answered without calling a tool, which ends the task, and ${why}. ` +
-    'There is no automatic "next round": work only happens while you call tools. Continue now with the next item. ' +
-    'Do not repeat actions that already succeeded (check the todo list and the results above) and keep the todo list current. ' +
-    'If you really cannot go on (you need the user\'s decision or input, the app blocks or rate-limits you, or it is unsafe), stop and say so plainly: what was done, what remains, and what you need.' +
-    (claims && open === 0 ? ' If the task is in fact finished, give the final reply.' : '')
-}
-
 let defaultRecord
 let defaultMessage
-/** Appends an ignorable plugin record (dsh-session's appendPluginRecord, like plugin-mode). */
+/** Appends an ignorable plugin record through dsh-session's appendPluginRecord. */
 async function appendRecord(session, type, data) {
   defaultRecord ??= import('@deepseek-ai/dsh-session').then(m => m.appendPluginRecord).catch(() => null)
   const append = await defaultRecord
@@ -134,7 +143,7 @@ export function setupContinuation(ctx, { limit = CONTINUE_LIMIT, log = () => {},
     let verdict
     try {
       const { events, earlier } = openTurnEvents(session, turn)
-      verdict = assessStop(events, { limit, earlier })
+      verdict = assessStop(events, { limit, earlier, mode: activeTaskMode(session) })
     } catch (error) {
       log(ctx, 'warn', `continuation check failed: ${error?.message ?? error}`)
       return

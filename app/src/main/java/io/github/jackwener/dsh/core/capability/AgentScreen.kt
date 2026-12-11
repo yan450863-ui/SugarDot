@@ -26,6 +26,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -64,7 +65,30 @@ data class TaskRow(val taskId: Int, val displayId: Int, val packageName: String,
  * Where a screen/app call acts: the session's agent display, or the user's screen ([note] says why).
  * [off]: the agent display is off and could not be brought back; the call should fail with agent_display_off and this message.
  */
-data class ScreenTarget(val displayId: Int, val agent: Boolean, val note: String? = null, val off: String? = null)
+data class ScreenTarget(val displayId: Int, val agent: Boolean, val note: String? = null, val off: String? = null) {
+    internal val route: ScreenRoute get() = when {
+        off != null -> ScreenRoute.Unavailable
+        agent -> ScreenRoute.Agent
+        else -> ScreenRoute.Main
+    }
+}
+
+/** The runtime's resolved destination, not a model's requested tool argument. */
+enum class ScreenRoute { Unknown, Main, Agent, Unavailable }
+
+data class ScreenOperation(val sessionId: String, val route: ScreenRoute, val mutates: Boolean)
+
+/** During parallel calls, any real main-screen operation takes precedence over the background label. */
+internal fun Collection<ScreenOperation>.routeFor(sessionId: String): ScreenRoute {
+    val active = filter { it.sessionId.substringBefore('/') == sessionId.substringBefore('/') }
+    return when {
+        active.any { it.route == ScreenRoute.Main } -> ScreenRoute.Main
+        active.any { it.route == ScreenRoute.Agent } -> ScreenRoute.Agent
+        active.any { it.route == ScreenRoute.Unavailable } -> ScreenRoute.Unavailable
+        else -> ScreenRoute.Unknown
+    }
+}
+
 
 /**
  * The agent's own screen (docs/AGENT-SCREEN-V2.md §1): one virtual display per conversation,
@@ -92,12 +116,24 @@ class AgentScreen @Inject constructor(
         @Volatile var userTookOver = false
     }
 
+    private val operationSeq = AtomicLong()
+    private val _operations = MutableStateFlow<Map<Long, ScreenOperation>>(emptyMap())
+    val operations = _operations.asStateFlow()
+
+    internal suspend fun <T> operating(sessionId: String, route: ScreenRoute, mutates: Boolean, action: suspend () -> T): T {
+        val id = operationSeq.incrementAndGet()
+        _operations.update { it + (id to ScreenOperation(sessionId, route, mutates)) }
+        try { return action() } finally { _operations.update { it - id } }
+    }
+
     private val slots = ConcurrentHashMap<String, Slot>()
     private val mutex = Mutex()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _displays = MutableStateFlow<Map<String, Int>>(emptyMap())
     /** Conversation (root session id) → its agent display, for the live preview. */
     val displays: StateFlow<Map<String, Int>> = _displays.asStateFlow()
+    private val _userTakeovers = MutableStateFlow<Set<String>>(emptySet())
+    internal val userTakeovers = _userTakeovers.asStateFlow()
     /** Set while some app may be muted, so a DSH killed meanwhile gives the sound back on its next start. */
     private val prefs by lazy { context.getSharedPreferences("agent_screen", Context.MODE_PRIVATE) }
 
@@ -106,7 +142,13 @@ class AgentScreen @Inject constructor(
             while (true) {
                 delay(TICK_MS)
                 val now = SystemClock.elapsedRealtime()
-                slots.entries.filter { now - it.value.lastUsed > IDLE_MS && it.value.holds.get() == 0 }.forEach { release(it.key) }
+                slots.forEach { (id, slot) ->
+                    if (now - slot.lastUsed > IDLE_MS && slot.holds.get() == 0) {
+                        mutex.withLock {
+                            if (slots[id] === slot && now - slot.lastUsed > IDLE_MS && slot.holds.get() == 0) releaseLocked(id)
+                        }
+                    }
+                }
                 unmuteOnMain()
             }
         }
@@ -130,7 +172,7 @@ class AgentScreen @Inject constructor(
     /** Why this call cannot use an agent screen (model-facing), or null when it can. */
     suspend fun unavailableReason(): String? = when {
         Build.VERSION.SDK_INT < 30 -> "the agent screen needs Android 11 or newer"
-        !settings.current().agentScreen -> "the user turned off \"operate apps on the agent screen\" in DSH settings"
+        !settings.current().agentScreen -> "the user turned off \"operate apps on the agent screen\" in SugarDot settings"
         !shizuku.available -> shizuku.access.state.value.reason
         else -> null
     }
@@ -153,13 +195,15 @@ class AgentScreen @Inject constructor(
         // Turning the setting off also ends the agent screens that are open.
         if (current(sessionId) != null && !settings.current().agentScreen) release(sessionId)
         current(sessionId)?.let { touch(sessionId); return awake(sessionId, it) }
-        if (!create) return ScreenTarget(Display.DEFAULT_DISPLAY, false,
-            if (screen == "agent") "There is no agent screen in this conversation yet (app_launch / app_open_link open one); this is the user's screen." else null)
+        if (!create) return unavailableTarget(
+            "No background screen is open. Open an app with app_launch / app_open_link on screen: agent first.")
         val why = unavailableReason()
             ?: return ensure(sessionId)?.let { ScreenTarget(it, true) }
-                ?: ScreenTarget(Display.DEFAULT_DISPLAY, false, failureNote(lastCreateError))
-        return ScreenTarget(Display.DEFAULT_DISPLAY, false, "Working on the user's own screen ($why).")
+                ?: unavailableTarget(failureNote(lastCreateError))
+        return unavailableTarget("Background screen unavailable: $why. The user's screen was not accessed.")
     }
+
+    private fun unavailableTarget(reason: String) = ScreenTarget(Display.INVALID_DISPLAY, true, off = reason)
 
     private suspend fun ensure(sessionId: String): Int? = mutex.withLock {
         current(sessionId)?.let { return it }
@@ -261,13 +305,35 @@ class AgentScreen @Inject constructor(
     }
 
     suspend fun release(sessionId: String) {
-        val s = slots.remove(key(sessionId)) ?: return
+        mutex.withLock { releaseLocked(key(sessionId)) }
+    }
+
+    /** Detach when the turn finishes, but do not close a display used by a newly started turn. */
+    fun releaseAfterTurn(sessionId: String, stillIdle: () -> Boolean) {
+        val k = key(sessionId)
+        val expected = slots[k] ?: return
+        scope.launch {
+            mutex.withLock {
+                if (slots[k] === expected && stillIdle()) releaseLocked(k)
+            }
+        }
+    }
+
+    private suspend fun releaseLocked(key: String) {
+        val s = slots.remove(key) ?: return
         publish()
         s.muted.toList().forEach { unmute(s, it) }
         runCatching { withContext(Dispatchers.IO) { shizuku.service().releaseDisplay(s.displayId) } }.onFailure { Log.w(TAG, "release failed", it) }
     }
 
-    private fun publish() = _displays.update { slots.mapValues { it.value.displayId } }
+    private fun publish() {
+        _displays.update { slots.mapValues { it.value.displayId } }
+        publishUserTakeovers()
+    }
+
+    private fun publishUserTakeovers() = _userTakeovers.update {
+        slots.filterValues { it.userTookOver }.keys
+    }
 
     // ---- sound ---------------------------------------------------------------------------------
 
@@ -309,6 +375,15 @@ class AgentScreen @Inject constructor(
 
     suspend fun inUseOnMain(pkg: String): Boolean = TaskRow.inUseOnMain(tasks(), pkg)
 
+    internal suspend fun launchWouldTakeApp(pkg: String): Boolean {
+        val focused = if (android.os.Build.VERSION.SDK_INT >= 30) DshAccessibilityService.instance?.focusedMainApp() else null
+        if (pkg == context.packageName && focused != null && focused != pkg) {
+            return androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState
+                .isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+        }
+        return focused == pkg || inUseOnMain(pkg)
+    }
+
     private suspend fun move(taskId: Int, displayId: Int) = runCatching { withContext(Dispatchers.IO) { shizuku.service().moveTask(taskId, displayId) } }.getOrDefault(false)
 
     /** Moves the agent screen's top task (login and payment pages often open their own task) to the user's screen, with sound. */
@@ -318,7 +393,10 @@ class AgentScreen @Inject constructor(
         // Set first, so the pull-back watcher does not take the arriving task for a spill.
         s.handedOver = top
         if (!move(top.taskId, Display.DEFAULT_DISPLAY)) { s.handedOver = null; return null }
-        if (byUser) s.userTookOver = true
+        if (byUser) {
+            s.userTookOver = true
+            publishUserTakeovers()
+        }
         unmute(s, top.packageName)
         return top
     }
@@ -344,6 +422,7 @@ class AgentScreen @Inject constructor(
         val s = slots[key(sessionId)] ?: return
         if (s.userTookOver) s.handedOver = null
         s.userTookOver = false
+        publishUserTakeovers()
     }
 
     /** Main-screen state before an agent-screen action, for [pullBack]. */
@@ -389,10 +468,19 @@ class AgentScreen @Inject constructor(
     // ---- frames --------------------------------------------------------------------------------
 
     /** Latest frame as JPEG ([maxWidth] 0 = full size), or null. */
-    suspend fun frame(displayId: Int, maxWidth: Int = 0): ByteArray? =
-        runCatching { withContext(Dispatchers.IO) { shizuku.service().captureDisplay(displayId, maxWidth) } }.getOrNull()
+    suspend fun frame(displayId: Int, maxWidth: Int = 0): ByteArray? {
+        if (!alive(displayId) || displayOff(state(displayId))) return null
+        return try {
+            withContext(Dispatchers.IO) { shizuku.service().captureDisplay(displayId, maxWidth) }
+                ?.takeIf { alive(displayId) && !displayOff(state(displayId)) }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
 
-    /** An app window is there but two frames 300 ms apart are all black: a protected (FLAG_SECURE) page. */
+    /** An app window is present but samples stay uniformly black. This may be a protected page; do not act blind. */
     suspend fun showsProtected(displayId: Int): Boolean {
         if (runCatching { DshAccessibilityService.instance?.snapshot(displayId)?.packageName }.getOrNull() == null) return false
         suspend fun blank() = runCatching { withContext(Dispatchers.IO) { shizuku.service().frameBlank(displayId) } }.getOrDefault(-1) == 1
@@ -446,11 +534,11 @@ class AgentScreen @Inject constructor(
         fun offMessage(reason: String?, mainOff: Boolean = false): String = "The agent screen is turned off" +
             (if (mainOff) " because the phone's screen is off (on this device it follows the main screen)"
             else " (Android switched it off after a long idle period) and could not be recreated" + (reason?.let { ": $it" } ?: "")) +
-            ". Nothing was done on it. Try the call again in a moment; if it keeps failing, tell the user (restarting DSH brings the agent screen back) " +
-            "or pass screen: \"main\" to work on the user's screen."
+            ". Nothing was done on it. Try the call again in a moment; if it keeps failing, tell the user (restarting SugarDot brings the agent screen back) " +
+            "or get the user's agreement before using screen: \"main\"."
 
-        /** Model-facing note when the call falls back to the user's screen. */
-        fun failureNote(reason: String?): String = "Working on the user's screen: the agent screen could not be created on this device" +
-            (reason?.let { " (后台屏创建失败：$it). Mention this reason to the user once if they wonder why their own screen is used" } ?: "") + "."
+        /** Model-facing error; no operation was made on the user's display. */
+        fun failureNote(reason: String?): String = "The background screen could not be created on this device" +
+            (reason?.let { " (后台屏创建失败：$it)" } ?: "") + ". The user's screen was not accessed."
     }
 }

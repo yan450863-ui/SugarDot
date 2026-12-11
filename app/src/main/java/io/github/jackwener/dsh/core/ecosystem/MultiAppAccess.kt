@@ -1,0 +1,90 @@
+package io.github.jackwener.dsh.core.ecosystem
+
+import android.content.Context
+import android.content.pm.PackageManager
+import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.core.browser.BrowserFailure
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import javax.inject.Inject
+import javax.inject.Singleton
+import android.net.Uri
+import android.os.Bundle
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+
+data class ConnectedApp(val name: String, val packageName: String, val version: String?, val trusted: Boolean,
+    val stopped: Boolean = false)
+
+internal sealed interface PeerStatus {
+    data class Available(val reply: Bundle) : PeerStatus
+    data object Unsupported : PeerStatus
+    data object Unreachable : PeerStatus
+    data object PermissionDenied : PeerStatus
+}
+
+@Singleton
+class MultiAppAccess @Inject constructor(@ApplicationContext private val context: Context) {
+    private val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    private val mutableEnabled = MutableStateFlow(preferences.getBoolean("enabled", false))
+    val enabled = mutableEnabled.asStateFlow()
+    private val mutableModelSharing = MutableStateFlow(preferences.getBoolean("model-sharing", false))
+    val modelSharing = mutableModelSharing.asStateFlow()
+    private val peerWorker = java.util.concurrent.ThreadPoolExecutor(0, 2, 15, java.util.concurrent.TimeUnit.SECONDS,
+        java.util.concurrent.SynchronousQueue(), java.util.concurrent.ThreadFactory { action -> Thread(action, "multi-app-status").apply { isDaemon = true } })
+
+    suspend fun peerStatus(packageName: String): Bundle? = (probe(packageName) as? PeerStatus.Available)?.reply
+
+    internal suspend fun probe(packageName: String): PeerStatus {
+        if (!apps().any { it.packageName == packageName && it.trusted }) return PeerStatus.PermissionDenied
+        val authority = "$packageName.multiapp"
+        val provider = context.packageManager.resolveContentProvider(authority, 0) ?: return PeerStatus.Unsupported
+        if (provider.packageName != packageName) return PeerStatus.PermissionDenied
+        val reply = withTimeoutOrNull(1_500L) {
+            suspendCancellableCoroutine<PeerStatus> { continuation ->
+                try {
+                    peerWorker.execute {
+                        val status = try {
+                            val bundle = context.contentResolver.call(Uri.parse("content://$authority"), "status", null, null)
+                            when {
+                                bundle == null -> PeerStatus.Unreachable
+                                bundle.containsKey("schemaVersion") && bundle.getInt("schemaVersion") != 1 -> PeerStatus.Unsupported
+                                bundle.getInt("schemaVersion") == 1 && bundle.getString("packageName") == packageName &&
+                                    bundle.containsKey("enabled") && bundle.containsKey("versionName") -> PeerStatus.Available(bundle)
+                                else -> PeerStatus.Unreachable
+                            }
+                        } catch (_: SecurityException) { PeerStatus.PermissionDenied }
+                        catch (_: Exception) { PeerStatus.Unreachable }
+                        if (continuation.isActive) continuation.resumeWith(Result.success(status))
+                    }
+                } catch (_: java.util.concurrent.RejectedExecutionException) { continuation.resumeWith(Result.success(PeerStatus.Unreachable)) }
+            }
+        }
+        return reply ?: PeerStatus.Unreachable
+    }
+
+    fun setModelSharing(value: Boolean) {
+        check(preferences.edit().putBoolean("model-sharing", value).commit()) { "无法保存授权" }
+        mutableModelSharing.value = value
+    }
+
+    fun setEnabled(value: Boolean) {
+        check(preferences.edit().putBoolean("enabled", value).commit()) { "无法保存联通设置" }
+        mutableEnabled.value = value
+    }
+
+    fun requireEnabled() {
+        if (!enabled.value) throw BrowserFailure("multi_app_disabled", "多应用联通已关闭，请在设置 → 多应用联通中开启。")
+    }
+
+    fun apps(): List<ConnectedApp> = listOf("SugarDot" to context.packageName,
+        "简应用" to "cn.jianapp.offline", "简浏览器" to "cn.jianbrowser.smartcookielab").map { (name, packageName) ->
+        @Suppress("DEPRECATION")
+        val info = runCatching { context.packageManager.getPackageInfo(packageName, 0) }.getOrNull()
+        ConnectedApp(name, packageName, info?.versionName,
+            info != null && context.packageManager.checkSignatures(context.packageName, packageName) == PackageManager.SIGNATURE_MATCH,
+            (info?.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0)
+    }
+
+    companion object { const val PREFERENCES = "multi-app-connectivity" }
+}

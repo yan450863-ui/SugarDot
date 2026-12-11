@@ -1,8 +1,8 @@
 # Plugins contract (engine ↔ app)
 
-Plugins, skills and MCP servers on the phone (issue #17; design: `PLUGINS-DESIGN.md`). This file is the single source
+Plugins, skills and MCP servers on the phone (issue #17; design: `PLUGINS-DESIGN.md`). The settings UI exposes skills and extensions. MCP management APIs remain available to the app and enabled saved connections still load. This file is the single source
 of truth for what the app writes, what the engine reads, and every `android/ext/*` method. It extends
-[`ENGINE-CONTRACT.md`](ENGINE-CONTRACT.md) (§1 launch, §1.1 settings layer, §2.5 modes, §2.6 pointer here).
+[`ENGINE-CONTRACT.md`](ENGINE-CONTRACT.md) (§1 launch, §1.1 settings layer, §2.5 deferred tools, §2.6 pointer here).
 
 Principle: the engine is the only source of truth for plugin state; dsh's own plugin manager (pnpm in the profile
 directory) does every install, enable and removal, exactly as on desktop. The app renders, picks files, stores MCP
@@ -183,7 +183,7 @@ errors; a JSON-RPC error means a bad request (missing parameter) or an engine bu
 | `android/ext/resume` | `{name}` → `ChangeView` |
 | `android/ext/log` | `{name?}` → `{text, path}` (last 64 KiB of the newest pnpm log, mentioning `name` if given) |
 | `android/ext/market/indexes` | `{}` → `{indexes: {url, title?, description?, error?}[]}` |
-| `android/ext/market/setIndexes` | `{urls}` → `{indexes}` (stored in extensions-state.json; default `https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json`; a stored former address `…/jackwener/DeepseekHarness-Android@main/…` is rewritten to it at boot and on set) |
+| `android/ext/market/setIndexes` | `{urls}` → `{indexes}` (stored in extensions-state.json; default `https://plugin.dshdesk.com/data/plugin-index.json`. Previously shipped jsDelivr URLs for `jackwener/DSH-Android` and `jackwener/DeepseekHarness-Android` migrate to DSH Desk at boot and on set. An explicitly empty list or a custom-only list is preserved.) |
 | `android/ext/market/search` | `{url, query?, offset?, limit?, refresh?, category?, sort?}` → dsh plugin-market `search` result (index format 1, entries annotated with install state and per-version compatibility), or `{error}` (`index-unreachable`, `index-invalid`, `unknown`). A GitHub-hosted index (jsDelivr `/gh/…`, raw.githubusercontent.com, github.com `raw`/`blob`) is read from the first of its equivalent sources that answers — cdn / fastly / gcore / testingcf.jsdelivr.net, raw.githubusercontent.com — started 2 s apart (at once after 6 s without headers; earlier ones keep running, the first answer wins; 25 s overall), the last working one first next time (`sourcePreferences` in extensions-state.json; `fetch-sources.js`, js patch 20) |
 | `android/ext/market/entry` | `{url, name}` → `{entry \| null}` or `{error}` as for search |
 | `android/ext/skills/list` | `{}` → `{skills: {name, description, source: 'imported'\|'plugin'\|'agents'\|'builtin'\|…, enabled, removable, scripts: string[], path?}[]}` |
@@ -206,6 +206,8 @@ Sources: npm names/specs; `npmjs.com/package/…`, `npmmirror.com/package/…` l
 or `o/r` → the registry package of the same repository if published, else the latest release's `.tgz`, else the commit's
 source tree repacked (refused with `needs-build` when its entry points are missing); `.tgz`/`.tar.gz` URLs; `.zip` URLs
 and local `.zip`/directories (repacked); local `.tgz`; `git+ssh:`, `git@…` → `needs-git`.
+
+Android discovery reads configured sources from `extensions-state.json` and uses the app's local `MarketCatalog` for browsing and search. A new install can display the bundled 30-entry DSH Desk snapshot before the first download. Later visits use the last validated directory from local cache and check for updates in the background. The Refresh button bypasses the automatic freshness window. A matching ETag lets the server return HTTP 304 and reuse the cache. Refresh failures keep the visible results. Index settings and install confirmation still use the engine. Pinned GitHub targets from a catalog use codeload for the exact commit and package path before running the usual install checks.
 
 ## 4. Notifications (engine → App)
 
@@ -243,12 +245,11 @@ SKILL.md link imports its directory; directories come from jsDelivr's listing (`
 the codeload archive (archive first for a whole repository), the single file as the last resort. The app makes no
 extension network requests of its own.
 
-## 6. Tools, modes, approvals
+## 6. Tools and approvals
 
 - js patch 19 records which Loader entry registers each tool and command (`ctx.tools.ownerOf`, `ctx.commands.ownerOf`);
   the `androidExtensions` service maps entries to third-party bundles.
-- Mode category `extensions` (ENGINE-CONTRACT §2.5) = third-party plugin tools + `mcp__*`. The app's `EngineTool`
-  for it ("插件和 MCP 工具") must be included by every mode that should keep them.
+- The `extensions` group in the on-demand tool catalog includes third-party plugin and MCP tools (ENGINE-CONTRACT §2.5).
 - `askBeforeCall` keys make plugin-guard return `ask` for that plugin's / server's tools; the app's existing approval
   card shows them (risk `write`, as for any tool without a device descriptor).
 - Plugin UI (#80/#88): the engine ships no `dsh-client-ui-*` / webserver, so a package's browser half
@@ -269,5 +270,5 @@ which only its web client opens. Not worth a web stack on the phone.
 ## 8. Needs device verification
 
 exec of `libdshnode.so` from `:engine` (SELinux), `AT_SECURE` in the child, pnpm peak RSS (< 250 MB target),
-`.pnpmfile.cjs` + `packageImportMethod: copy` on app storage, stdio MCP children under the phantom-process limit, real
+`.pnpmfile.cjs` + `packageImportMethod: copy` on app storage, real
 npmmirror installs from mainland networks.

@@ -13,7 +13,7 @@ import java.net.URLDecoder
 enum class SourceKind {
     /** `name`, `name@ver`, `@scope/name@range`, or an npmjs.com / npmmirror.com package page. */
     Npm,
-    /** A github.com repository or tree URL (engine prefers the npm package it publishes). */
+    /** A GitHub repository or tree URL, or a marketplace source pinned to a commit. */
     Github,
     /** An https URL of a `.tgz` / `.tar.gz`. */
     Tarball,
@@ -21,8 +21,6 @@ enum class SourceKind {
     Zip,
     /** A local `.tgz` / `.tar.gz` / `.zip` already copied into the app (SAF / share → cache/ext-staging). */
     File,
-    /** `{"mcpServers": …}` or a single server object: belongs in the MCP tab. */
-    McpJson,
     /** Recognized, but cannot work on a phone (git/ssh transports). */
     Rejected,
     /** Not a package name or a link we understand. */
@@ -49,16 +47,21 @@ object InstallSource {
     private val RANGE = Regex("^[A-Za-z0-9.^~<>=*|x+\\- ]+$")
     private val COMMAND = Regex("^(?:npx\\s+(?:-y\\s+)?|npm\\s+(?:i|install|add)\\s+|pnpm\\s+(?:add|i|install)\\s+|yarn\\s+add\\s+|dsh\\s+plugin\\s+(?:--profile\\s+\\S+\\s+)?(?:add|install)\\s+)(?:-[-\\w]+\\s+)*")
     private val NPM_HOSTS = setOf("www.npmjs.com", "npmjs.com", "npmmirror.com", "www.npmmirror.com", "npm.im")
+    private val PINNED_GITHUB = Regex("git\\+https://github\\.com/[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/([A-Za-z0-9._-]+)\\.git#[a-f0-9]{40}(?:&path:/([A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*))?")
 
     fun classify(raw: String): InstallInput {
         val text = raw.trim().removeSurrounding("`").removeSurrounding("\"").removeSurrounding("'").trim()
         if (text.isEmpty()) return InstallInput(SourceKind.Unknown, "")
-        if (text.startsWith("{") || text.startsWith("\"mcpServers\"")) return InstallInput(SourceKind.McpJson, text)
         // Pasted shell commands: `npm i foo`, `pnpm add foo@1`, `dsh plugin add foo`.
         val stripped = COMMAND.find(text)?.let { text.substring(it.range.last + 1).trim().split(Regex("\\s+")).firstOrNull().orEmpty() } ?: text
         if (stripped.isEmpty()) return InstallInput(SourceKind.Unknown, text)
 
         val lower = stripped.lowercase()
+        val pinned = PINNED_GITHUB.matchEntire(stripped)
+        if (pinned != null && pinned.groupValues[1] !in setOf(".", "..") &&
+            pinned.groupValues[2].split('/').none { it == "." || it == ".." }) {
+            return InstallInput(SourceKind.Github, stripped)
+        }
         if (lower.startsWith("git+") || lower.startsWith("git://") || lower.startsWith("ssh://") || Regex("^[\\w.-]+@[\\w.-]+:").containsMatchIn(stripped))
             return InstallInput(SourceKind.Rejected, stripped, code = "needs-git")
         if (lower.startsWith("github:")) return github("https://github.com/" + stripped.substringAfter(':'))
@@ -137,7 +140,7 @@ object InstallSource {
         val c = classify(raw)
         return when (c.kind) {
             SourceKind.Npm -> c.takeIf { raw.trim().contains('@') || raw.trim().contains('/') || raw.trim().contains('-') || raw.trim().startsWith("http") || COMMAND.containsMatchIn(raw.trim()) }
-            SourceKind.Github, SourceKind.Tarball, SourceKind.Zip, SourceKind.File, SourceKind.Rejected, SourceKind.McpJson -> c
+            SourceKind.Github, SourceKind.Tarball, SourceKind.Zip, SourceKind.File, SourceKind.Rejected -> c
             SourceKind.Unknown -> null
         }
     }

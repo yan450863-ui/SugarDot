@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="deepseek_account_api_key">DeepSeek API Key</string>
+    <string name="deepseek_account_key_set">Настроен</string>
+    <string name="deepseek_account_key_unset">Не настроен</string>
+    <string name="deepseek_account_balance_title">Баланс</string>
+    <string name="deepseek_account_balance_hint">Стоимость использования моделей списывается с баланса аккаунта DeepSeek.</string>
+</resources>

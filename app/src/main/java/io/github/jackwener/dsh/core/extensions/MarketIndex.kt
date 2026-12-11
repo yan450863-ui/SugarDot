@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.core.extensions
 import io.github.jackwener.dsh.core.engine.RpcJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -11,42 +12,41 @@ import java.net.URI
 
 /**
  * dsh plugin-market index format 1 (scratch/dsh `.agents/notes/implemented/feature/
- * 2026-10-02-plugin-market-index-format.md`). The engine's `pluginMarket` is the reader the UI
- * normally talks to; this one exists so the app can (a) validate the curated index it ships the URL
- * of (`plugins/index.json`, tested), and (b) draw a fetched index when the engine is not running.
- * It applies the reader rules that matter for display and installation and reports the first
- * violation with its JSON path, like dsh's validator.
+ * 2026-10-02-plugin-market-index-format.md`). It validates a local or fetched directory
+ * for discovery independently of the engine and reports invalid fields by their JSON path.
  */
 object MarketIndex {
-    /**
-     * DSH-Android's curated index (§9.5), served from this repository through jsDelivr. The engine
-     * fetches it (and every GitHub-hosted index) from the first of its equivalent CDNs that answers
-     * (js/packages/plugin-extensions/fetch-sources.js); the app never fetches an index itself.
-     */
-    const val CURATED_URL = "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json"
+    /** The community index included by default and offered by the restore button. */
+    const val DEFAULT_URL = "https://plugin.dshdesk.com/data/plugin-index.json"
 
-    /** Former addresses of [CURATED_URL] (the repository was jackwener/DeepseekHarness-Android); the engine migrates stored lists. */
-    val LEGACY_CURATED_URLS = listOf("https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json")
+    private val oldDefaultUrls = setOf(
+        "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json",
+        "https://cdn.jsdelivr.net/gh/jackwener/DeepseekHarness-Android@main/plugins/index.json",
+    )
 
-    fun isCurated(url: String): Boolean = url == CURATED_URL || url in LEGACY_CURATED_URLS
+    fun isDefault(url: String): Boolean = url == DEFAULT_URL
 
-    /** [urls] with former curated addresses replaced by [CURATED_URL], order kept, duplicates dropped (same rule as the engine's migrateIndexes). */
-    fun migrateIndexes(urls: List<String>): List<String> = urls.map { if (it in LEGACY_CURATED_URLS) CURATED_URL else it }.distinct()
+    /** Rewrite former defaults while preserving user-specified order, matching the engine. */
+    fun migrateIndexes(urls: List<String>): List<String> = urls.map { if (it in oldDefaultUrls) DEFAULT_URL else it }.distinct()
 
     data class Document(val title: LocalizedText, val description: LocalizedText?, val metadata: MarketIndexMetadata, val plugins: List<MarketEntry>)
 
     class InvalidIndex(val path: String, reason: String) : Exception("$path: $reason")
 
-    private val NAME = Regex("^(?:@[a-z0-9-~][a-z0-9-._~]*/)?[a-z0-9-~][a-z0-9-._~]*$")
+    private val NAME = Regex("^(?:@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]*$")
     private val LANG = Regex("^[a-z]{2,8}(-[a-z0-9]{1,8})*$")
-    private val SEMVER = Regex("^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$")
+    private const val NUMBER = "(?:0|[1-9]\\d*)"
+    private const val PRE_RELEASE = "(?:$NUMBER|\\d*[a-zA-Z-][0-9a-zA-Z-]*)"
+    private val SEMVER = Regex("^$NUMBER\\.$NUMBER\\.$NUMBER(?:-$PRE_RELEASE(?:\\.$PRE_RELEASE)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$")
     private val COMMIT = Regex("^[0-9a-f]{40}$")
     private val PATH_SEGMENT = Regex("^[A-Za-z0-9._@+-]+$")
+    private val DATA_ICON = Regex("^data:image/(?:svg\\+xml|png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$")
+    private val WHITESPACE = Regex("\\s+")
 
     fun parse(text: String, indexUrl: String): Document {
         val root = runCatching { RpcJson.parseToJsonElement(text) }.getOrElse { throw InvalidIndex("$", "not JSON") } as? JsonObject
             ?: throw InvalidIndex("$", "not an object")
-        val format = (root["format"] as? JsonPrimitive)?.longOrNull
+        val format = (root["format"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
         if (format != 1L) throw InvalidIndex("$.format", "must be 1")
         val title = localized(root["title"], "$.title") ?: throw InvalidIndex("$.title", "required")
         val description = root["description"]?.let { localized(it, "$.description") }
@@ -59,7 +59,7 @@ object MarketIndex {
         val entries = plugins.mapIndexed { i, el ->
             val p = "$.plugins[$i]"
             val o = el as? JsonObject ?: throw InvalidIndex(p, "not an object")
-            val name = (o["name"] as? JsonPrimitive)?.contentOrNull ?: throw InvalidIndex("$p.name", "required")
+            val name = (o["name"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: throw InvalidIndex("$p.name", "required")
             if (!NAME.matches(name) || name.length > 214) throw InvalidIndex("$p.name", "not a valid package name")
             if (!seen.add(name)) throw InvalidIndex("$p.name", "duplicate")
             o["title"]?.let { localized(it, "$p.title") }
@@ -72,14 +72,44 @@ object MarketIndex {
                 val t = (target as? JsonPrimitive)?.contentOrNull
                 if (t == null || t !in versionSet) throw InvalidIndex("$p.dist-tags.$tag", "target is not a listed version")
             }
-            val entry = runCatching { RpcJson.decodeFromJsonElement(MarketEntry.serializer(), o) }.getOrElse { throw InvalidIndex(p, it.message ?: "invalid") }
+            val entry = try {
+                RpcJson.decodeFromJsonElement(MarketEntry.serializer(), rawPlugin(o, versions))
+            } catch (_: IllegalArgumentException) {
+                throw InvalidIndex(p, "invalid plugin fields")
+            }
             entry.metadata.category?.let { if (it !in meta.categories) throw InvalidIndex("$p.metadata.category", "undeclared category $it") }
             entry.metadata.labels.forEach { if (it !in meta.labels) throw InvalidIndex("$p.metadata.labels", "undeclared label $it") }
             entry.metadata.sortKeys.keys.forEach { if (it !in meta.sortKeys) throw InvalidIndex("$p.metadata.sortKeys", "undeclared sort key $it") }
-            entry.homepage?.let { if (!it.startsWith("https://") && !it.startsWith("http://")) throw InvalidIndex("$p.homepage", "must be an http(s) URL") }
-            entry.copy(icon = entry.icon?.let { icon(it, indexUrl, "$p.icon") })
+            entry.homepage?.let { if (httpUri(it) == null) throw InvalidIndex("$p.homepage", "must be an http(s) URL") }
+            entry.repository?.let { repository ->
+                val address = httpUri(repository.url)
+                if (address == null || address.rawQuery != null || address.rawFragment != null) throw InvalidIndex("$p.repository.url", "invalid repository URL")
+                repository.directory?.let { checkPackagePath(it, "$p.repository.directory") }
+            }
+            val ordered = entry.versions.sortedWith { a, b -> compareVersion(b.version, a.version) }
+            val preferred = ordered.firstOrNull { !isPrerelease(it.version) } ?: ordered.first()
+            entry.copy(
+                icon = entry.icon?.let { icon(it, indexUrl, "$p.icon") },
+                versions = ordered,
+                defaultVersion = preferred.version,
+            )
         }
         return Document(title, description, meta, entries)
+    }
+
+    /** Ignore live engine annotations supplied by a remote index. */
+    private fun rawPlugin(plugin: JsonObject, versions: JsonArray): JsonObject {
+        val fields = plugin - setOf("defaultVersion", "installation", "webOnly")
+        val metadata = fields["metadata"]
+        val cleaned = when (metadata) {
+            JsonNull -> fields - "metadata"
+            is JsonObject -> fields + ("metadata" to JsonObject(metadata.filterValues { it != JsonNull }.mapValues { (key, value) ->
+                if (key == "sortKeys" && value is JsonObject) JsonObject(value.filterValues { it != JsonNull }) else value
+            }))
+            else -> fields
+        }
+        val rawVersions = JsonArray(versions.map { JsonObject((it as JsonObject) - setOf("install", "compatibility")) })
+        return JsonObject(cleaned + ("versions" to rawVersions))
     }
 
     private fun localized(el: JsonElement?, path: String): LocalizedText? {
@@ -106,49 +136,95 @@ object MarketIndex {
 
     private fun checkVersion(el: JsonElement, p: String, seen: MutableSet<String>) {
         val o = el as? JsonObject ?: throw InvalidIndex(p, "not an object")
-        val version = (o["version"] as? JsonPrimitive)?.contentOrNull ?: throw InvalidIndex("$p.version", "required")
+        val version = (o["version"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: throw InvalidIndex("$p.version", "required")
         if (!SEMVER.matches(version)) throw InvalidIndex("$p.version", "not an exact version")
         if (!seen.add(version)) throw InvalidIndex("$p.version", "duplicate")
         val ts = (o["publishTimestamp"] as? JsonPrimitive)?.takeIf { !it.isString }?.longOrNull ?: throw InvalidIndex("$p.publishTimestamp", "required integer")
         if (ts < 0 || ts >= 100_000_000_000L) throw InvalidIndex("$p.publishTimestamp", "out of range")
-        val engines = o["engines"] as? JsonObject ?: throw InvalidIndex("$p.engines", "required")
-        val dsh = (engines["dsh"] as? JsonPrimitive)?.contentOrNull
-        if (dsh.isNullOrBlank()) throw InvalidIndex("$p.engines.dsh", "required")
+        o["engines"]?.let { metadata ->
+            val engines = metadata as? JsonObject ?: throw InvalidIndex("$p.engines", "must be an object")
+            engines["dsh"]?.let { entry ->
+                val dsh = (entry as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                if (dsh.isNullOrBlank() || dsh.startsWith("workspace:")) throw InvalidIndex("$p.engines.dsh", "must be a version range")
+            }
+        }
         val source = o["source"] as? JsonObject ?: throw InvalidIndex("$p.source", "required")
         when ((source["type"] as? JsonPrimitive)?.contentOrNull) {
             "npm" -> (source["registry"] as? JsonPrimitive)?.contentOrNull?.let { r ->
-                val u = runCatching { URI(r) }.getOrNull()
-                if (u == null || (u.scheme != "https" && u.scheme != "http") || u.userInfo != null || u.query != null || u.fragment != null)
+                val u = httpUri(r)
+                if (u == null || u.rawQuery != null || u.rawFragment != null)
                     throw InvalidIndex("$p.source.registry", "must be an http(s) URL without credentials, query or fragment")
             }
             "git" -> {
                 val url = (source["url"] as? JsonPrimitive)?.contentOrNull ?: throw InvalidIndex("$p.source.url", "required")
-                val u = runCatching { URI(url) }.getOrNull()
-                val segs = u?.path.orEmpty().split('/').filter { it.isNotEmpty() }
-                if (u == null || u.scheme != "https" || segs.size < 2 || url.endsWith("/") || u.query != null || u.fragment != null || u.userInfo != null ||
-                    url.endsWith(".tgz") || url.endsWith(".tar.gz")) throw InvalidIndex("$p.source.url", "must be a canonical https repository URL")
+                val u = httpUri(url)
+                val segments = u?.rawPath.orEmpty().removePrefix("/").split('/')
+                if (u == null || u.scheme != "https" || segments.size < 2 || segments.any { it.isEmpty() } ||
+                    u.rawQuery != null || u.rawFragment != null || url.endsWith(".tgz", true) || url.endsWith(".tar.gz", true)) {
+                    throw InvalidIndex("$p.source.url", "must be a canonical https repository URL")
+                }
                 val commit = (source["commit"] as? JsonPrimitive)?.contentOrNull
                 if (commit == null || !COMMIT.matches(commit)) throw InvalidIndex("$p.source.commit", "must be a 40-hex commit")
-                (source["path"] as? JsonPrimitive)?.contentOrNull?.let { path ->
-                    if (path.split('/').any { it == "." || it == ".." || !PATH_SEGMENT.matches(it) }) throw InvalidIndex("$p.source.path", "invalid")
-                }
+                (source["path"] as? JsonPrimitive)?.contentOrNull?.let { checkPackagePath(it, "$p.source.path") }
             }
             else -> throw InvalidIndex("$p.source.type", "must be npm or git")
         }
     }
 
+    private fun checkPackagePath(path: String, key: String) {
+        if (path.split('/').any { it == "." || it == ".." || !PATH_SEGMENT.matches(it) }) throw InvalidIndex(key, "invalid")
+    }
+
+    private fun httpUri(text: String): URI? = runCatching { URI(text) }.getOrNull()?.takeIf {
+        it.scheme in setOf("http", "https") && it.host != null && it.rawUserInfo == null
+    }
+
     /** Resolves a relative icon against the index URL; only https (or same-origin) URLs and small data URLs pass. */
     private fun icon(icon: String, indexUrl: String, path: String): String {
         if (icon.startsWith("data:")) {
-            if (!Regex("^data:image/(svg\\+xml|png|jpeg|webp);base64,").containsMatchIn(icon)) throw InvalidIndex(path, "unsupported data URL")
+            val payload = DATA_ICON.matchEntire(icon)?.groupValues?.get(1) ?: throw InvalidIndex(path, "unsupported data URL")
+            val size = payload.length / 4 * 3 - payload.takeLastWhile { it == '=' }.length
+            if (payload.length % 4 != 0 || size > 32 * 1024) throw InvalidIndex(path, "invalid data URL")
             return icon
         }
         val base = runCatching { URI(indexUrl) }.getOrNull() ?: throw InvalidIndex(path, "bad index URL")
         val resolved = runCatching { base.resolve(icon) }.getOrNull() ?: throw InvalidIndex(path, "bad URL")
         val sameOrigin = resolved.scheme == base.scheme && resolved.host == base.host && resolved.port == base.port
-        if (resolved.scheme != "https" && !sameOrigin) throw InvalidIndex(path, "must be https")
+        if (resolved.host == null || resolved.rawUserInfo != null || resolved.scheme != "https" && !sameOrigin) throw InvalidIndex(path, "must be https or same origin")
         return resolved.toString()
     }
+
+    private fun isPrerelease(version: String) = '-' in version.substringBefore('+')
+
+    private fun compareVersion(a: String, b: String): Int {
+        val left = a.substringBefore('+')
+        val right = b.substringBefore('+')
+        val leftCore = left.substringBefore('-').split('.')
+        val rightCore = right.substringBefore('-').split('.')
+        for (i in leftCore.indices) {
+            compareNumeric(leftCore[i], rightCore[i]).let { if (it != 0) return it }
+        }
+        val leftTag = left.substringAfter('-', "")
+        val rightTag = right.substringAfter('-', "")
+        if (leftTag.isEmpty() || rightTag.isEmpty()) return leftTag.isEmpty().compareTo(rightTag.isEmpty())
+        val leftParts = leftTag.split('.')
+        val rightParts = rightTag.split('.')
+        for (i in 0 until minOf(leftParts.size, rightParts.size)) {
+            val x = leftParts[i]
+            val y = rightParts[i]
+            val xNumeric = x.all { it in '0'..'9' }
+            val yNumeric = y.all { it in '0'..'9' }
+            val result = when {
+                xNumeric && yNumeric -> compareNumeric(x, y)
+                xNumeric != yNumeric -> yNumeric.compareTo(xNumeric)
+                else -> x.compareTo(y)
+            }
+            if (result != 0) return result
+        }
+        return leftParts.size.compareTo(rightParts.size)
+    }
+
+    private fun compareNumeric(a: String, b: String) = a.length.compareTo(b.length).takeIf { it != 0 } ?: a.compareTo(b)
 
     /** The install arguments of the format (`<name>@<version>` for npm; `git+<url>.git#<commit>[&path:/<path>]`). */
     fun installSpec(name: String, v: MarketVersion): String = v.install?.spec ?: when (v.source?.type) {
@@ -165,7 +241,7 @@ object MarketIndex {
      * matches by two-character pieces (dsh's search splits Chinese the same way).
      */
     fun matches(text: String, haystack: List<String?>): Boolean {
-        val words = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val words = text.lowercase().split(WHITESPACE).filter { it.isNotEmpty() }
         if (words.isEmpty()) return true
         val hay = haystack.filterNotNull().joinToString("\n").lowercase()
         return words.all { w ->

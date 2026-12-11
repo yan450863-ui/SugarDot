@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="file_preview_open_browser">Открыть в браузере</string>
+    <string name="file_preview_choose_browser">Выберите браузер</string>
+    <string name="file_preview_no_browser">Нет браузера для открытия этого локального файла.</string>
+    <string name="file_preview_open_label">Просмотр в SugarDot</string>
+    <string name="file_preview_source">Код</string>
+    <string name="file_preview_render">Вид</string>
+    <string name="file_preview_wrap">Перенос</string>
+    <string name="file_preview_layout">Строки</string>
+    <string name="file_preview_copy_source">Копировать исходный текст</string>
+    <string name="file_preview_zoom">Увеличить изображение</string>
+    <string name="file_preview_image_unavailable">Не удалось показать изображение. Откройте его в другом приложении.</string>
+    <string name="file_preview_markdown_image">[Изображение не загружено]</string>
+</resources>

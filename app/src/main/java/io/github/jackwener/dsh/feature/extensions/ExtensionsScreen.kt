@@ -53,6 +53,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.designsystem.Tag
@@ -73,14 +74,13 @@ import io.github.jackwener.dsh.core.extensions.SourceKind
 import io.github.jackwener.dsh.core.extensions.UserError
 import io.github.jackwener.dsh.nav.IndexesRoute
 import io.github.jackwener.dsh.nav.MarketEntryRoute
-import io.github.jackwener.dsh.nav.McpRoute
 import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.launch
 
 /*
  * 设置 → 扩展 (PLUGINS-DESIGN §9): the section page has the three tabs; each sub-page (an installed
- * plugin, an index entry, 管理索引, an MCP server) is a destination of its own (nav.Routes), so Back
+ * plugin, an index entry, 管理索引) is a destination of its own (nav.Routes), so Back
  * always returns to the page it was opened from. All of them share the settings graph's
  * [ExtensionsViewModel], and each shows the install sheet while it is on top.
  */
@@ -91,22 +91,19 @@ internal fun language(): String = LocalConfiguration.current.locales[0].toLangua
 /** The 扩展 section page (the tabs). [onTop]: this page is the current one (the install sheet shows on one page only). */
 @Composable
 fun ExtensionsSection(open: (Route) -> Unit, onTop: Boolean = true, vm: ExtensionsViewModel = hiltViewModel()) {
-    LaunchedEffect(Unit) { vm.openOnce() }
+    LaunchedEffect(vm) { vm.openOnce() }
     // Shared to DSH (分享 → 安装为 DSH 扩展): start the matching flow once (the share opened this page).
     val shared by vm.repo.pendingInput.collectAsStateWithLifecycle()
-    var sharedJson by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(shared) {
         val input = shared ?: return@LaunchedEffect
         vm.repo.pendingInput.value = null
         when (io.github.jackwener.dsh.core.extensions.ShareTarget.of(input)) {
             io.github.jackwener.dsh.core.extensions.ShareTarget.Plugin -> { vm.tab.value = 0; vm.install.start(input) }
             io.github.jackwener.dsh.core.extensions.ShareTarget.Skill -> { vm.tab.value = 1; vm.skills.preview(input) }
-            io.github.jackwener.dsh.core.extensions.ShareTarget.Mcp -> { vm.tab.value = 2; sharedJson = input }
         }
     }
-    sharedJson?.let { json -> PasteJsonDialog(vm, initial = json) { sharedJson = null } }
     ExtensionsTabs(vm, open)
-    if (onTop) InstallSheet(vm, onOpenMcp = { vm.tab.value = 2 })
+    if (onTop) InstallSheet(vm)
 }
 
 /** The top bar title of an extensions sub-page. */
@@ -118,40 +115,36 @@ fun extensionsPageTitle(route: Route, vm: ExtensionsViewModel = hiltViewModel())
         is PluginRoute -> list?.plugins?.firstOrNull { it.name == route.name }?.displayTitle ?: route.name
         is MarketEntryRoute -> vm.market.state.value.entries.firstOrNull { it.second.name == route.name }?.second?.title(lang) ?: route.name
         IndexesRoute -> stringResource(R.string.ext_manage_indexes)
-        is McpRoute -> route.id?.let { id -> vm.settings.value.mcpServers.firstOrNull { it.id == id }?.name ?: id } ?: stringResource(R.string.ext_mcp_new)
         else -> stringResource(R.string.set_extensions)
     }
 }
 
 /**
  * An extensions sub-page's content. [onBack] is up one level (done / uninstalled / installed);
- * [toSection] returns to the tabs (the install sheet's MCP button).
  */
 @Composable
-fun ExtensionsSubPage(route: Route, onBack: () -> Unit, toSection: () -> Unit, onTop: Boolean, vm: ExtensionsViewModel = hiltViewModel()) {
-    LaunchedEffect(Unit) { vm.openOnce() }
+fun ExtensionsSubPage(route: Route, onBack: () -> Unit, onTop: Boolean, vm: ExtensionsViewModel = hiltViewModel()) {
+    LaunchedEffect(vm) { vm.openOnce() }
     when (route) {
         is PluginRoute -> PluginDetailPage(vm, route.name, onBack = onBack)
         is MarketEntryRoute -> MarketEntryPage(vm, route.url, route.name, onInstalled = onBack)
         IndexesRoute -> IndexesPage(vm)
-        is McpRoute -> McpEditorPage(vm, route.id, route.npm, onDone = onBack)
         else -> {}
     }
-    if (onTop) InstallSheet(vm, onOpenMcp = { vm.tab.value = 2; toSection() })
+    if (onTop) InstallSheet(vm)
 }
 
 @Composable
 private fun ExtensionsTabs(vm: ExtensionsViewModel, open: (Route) -> Unit) {
     val tab by vm.tab.collectAsStateWithLifecycle()
     Spacer(Modifier.height(8.dp))
-    Segmented(listOf(stringResource(R.string.ext_tab_plugins), stringResource(R.string.ext_tab_skills), stringResource(R.string.ext_tab_mcp)), tab, { vm.tab.value = it })
-    EngineGate(vm)
+    Segmented(listOf(stringResource(R.string.ext_tab_skills), stringResource(R.string.ext_tab_plugins)), listOf(1, 0).indexOf(tab), { vm.tab.value = listOf(1, 0)[it] })
+    if (tab != 1) EngineGate(vm)
     StatusBanners(vm)
     if (tab == 0) KeepAliveHint(vm)
     when (tab) {
-        0 -> PluginsTab(vm, open)
+        0 -> io.github.jackwener.dsh.feature.settings.MagpiePluginsPage(onBack = {}, embedded = true)
         1 -> SkillsTab(vm)
-        2 -> McpTab(vm, open)
     }
 }
 
@@ -161,15 +154,11 @@ private fun EngineGate(vm: ExtensionsViewModel) {
     val c = Dsh.colors
     val engine by vm.engineState.collectAsStateWithLifecycle()
     val loading by vm.store.loading.collectAsStateWithLifecycle()
-    val error by vm.store.loadError.collectAsStateWithLifecycle()
+    val error = vm.store.loadError.collectAsStateWithLifecycle().value
     val context = LocalContext.current
     when {
-        engine is EngineState.Starting || (loading && engine !is EngineState.Ready) -> Row(Modifier.padding(top = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spinner(14.dp); Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.ext_engine_starting), style = DshType.xs13, color = c.labelTertiary)
-        }
         // Only a dead / unreachable engine is 引擎没能启动; an answer the app could not read is not (the engine runs).
-        engine is EngineState.Failed || error?.code == ExtCodes.ENGINE_UNAVAILABLE -> SettingsCard(Modifier.padding(top = 12.dp)) {
+        !loading && (engine is EngineState.Failed || error?.code == ExtCodes.ENGINE_UNAVAILABLE) -> SettingsCard(Modifier.padding(top = 12.dp)) {
             SettingsRow(stringResource(R.string.ext_engine_failed),
                 (engine as? EngineState.Failed)?.message?.lineSequence()?.firstOrNull()?.take(200) ?: error?.let { ExtText.error(context, it) },
                 divider = false, leading = { StateDot(DotKind.Error) })
@@ -180,10 +169,14 @@ private fun EngineGate(vm: ExtensionsViewModel) {
                 }
             }
         }
-        error?.code == ExtCodes.UNSUPPORTED_ENGINE -> Notice(stringResource(R.string.err_unsupported_engine), Tone.Warn)
-        error != null -> SettingsCard(Modifier.padding(top = 12.dp)) {
-            SettingsRow(stringResource(R.string.ext_list_failed), error?.let { ExtText.error(context, it) }, divider = false, leading = { StateDot(DotKind.Warn) },
+        !loading && error != null -> SettingsCard(Modifier.padding(top = 12.dp)) {
+            SettingsRow(stringResource(R.string.ext_list_failed), ExtText.error(context, error), divider = false, leading = { StateDot(DotKind.Warn) },
                 trailing = { DButton(stringResource(R.string.retry), { vm.retry() }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !loading) })
+        }
+        loading -> Row(Modifier.padding(top = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spinner(14.dp); Spacer(Modifier.width(8.dp))
+            Text(stringResource(if (engine == EngineState.Ready) R.string.ext_list_loading else R.string.ext_engine_starting),
+                style = DshType.xs13, color = c.labelTertiary)
         }
     }
 }
@@ -235,82 +228,6 @@ internal fun Notice(text: String, tone: Tone, busy: Boolean = false, action: (@C
 }
 
 // ---- 插件 tab ---------------------------------------------------------------------------------------
-
-@Composable
-private fun PluginsTab(vm: ExtensionsViewModel, open: (Route) -> Unit) {
-    val c = Dsh.colors
-    val context = LocalContext.current
-    val list by vm.store.list.collectAsStateWithLifecycle()
-    val market by vm.market.state.collectAsStateWithLifecycle()
-    val busy by vm.busy.collectAsStateWithLifecycle()
-    val errors by vm.actionErrors.collectAsStateWithLifecycle()
-    val lang = language()
-    var query by rememberSaveable { mutableStateOf("") }
-    var menu by remember { mutableStateOf(false) }
-    var linkDialog by remember { mutableStateOf(false) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.installFile(it) } }
-
-    Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { DInput(query, { query = it; vm.market.query(it) }, placeholder = stringResource(R.string.ext_search_hint)) }
-        Box {
-            IconBtn(R.drawable.dsw_plus_outline, { menu = true }, contentDescription = stringResource(R.string.ext_add_menu_link), tint = c.labelPrimary)
-            DMenu(menu, { menu = false }) {
-                MenuItem(stringResource(R.string.ext_add_menu_link), { menu = false; linkDialog = true }, icon = R.drawable.dsw_link_outline)
-                MenuItem(stringResource(R.string.ext_add_menu_file), { menu = false; pick.launch(arrayOf("application/gzip", "application/x-gzip", "application/x-tar", "application/zip", "application/octet-stream")) }, icon = R.drawable.dsw_folder_open_outline)
-                MenuItem(stringResource(R.string.ext_add_menu_index), { menu = false; open(IndexesRoute) }, icon = R.drawable.dsw_flat_list_outline)
-            }
-        }
-    }
-    // A name or link in the box: installing it is the first result.
-    val direct = remember(query) { InstallSource.looksInstallable(query) }
-    if (direct != null && direct.kind != SourceKind.Unknown) SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.ext_install_spec, direct.spec.take(80)), null, divider = false, onClick = { vm.install.start(query) },
-            leading = { DIcon(R.drawable.dsw_download_outline, size = 16.dp, tint = c.business) })
-    }
-
-    val plugins = list?.plugins.orEmpty().filter { query.isBlank() || direct != null || MarketIndex.matches(query, listOf(it.name) + it.title?.all.orEmpty() + it.description?.all.orEmpty()) }
-    val updates = list?.updates.orEmpty()
-    if (updates.isNotEmpty() && query.isBlank()) SettingsCard(Modifier.padding(top = 12.dp)) {
-        SettingsRow(stringResource(R.string.ext_updates_title, updates.size), updates.joinToString(", ") { "${it.displayTitle} ${it.update?.version}" },
-            divider = false, trailing = { DButton(stringResource(R.string.ext_update_all), { vm.updateAll() }, size = BtnSize.Sm) })
-    }
-    SettingsGroupTitle(stringResource(R.string.ext_installed, list?.plugins?.size ?: 0))
-    SettingsCard {
-        if (plugins.isEmpty()) EmptyNote(stringResource(R.string.ext_none_installed))
-        plugins.forEachIndexed { i, p ->
-            PluginRow(p, divider = i > 0, busy = p.name in busy, onOpen = { open(PluginRoute(p.name)) }, onToggle = { vm.setEnabled(p.name, it) })
-            errors[p.name]?.let { e -> Text(ExtText.error(context, e), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp), style = DshType.xxs12, color = c.error) }
-        }
-    }
-
-    // 发现: every configured index (the curated one by default).
-    val installedNames = list?.plugins.orEmpty().map { it.name }.toSet()
-    val title = market.indexes.firstOrNull()?.title?.get(lang) ?: stringResource(R.string.ext_indexes_curated)
-    Row(Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.ext_discover_from, if (market.indexes.size > 1) "${market.indexes.size}" else title), Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
-        if (market.loading) Spinner(12.dp)
-        Text(stringResource(R.string.ext_manage_indexes), Modifier.clip(Radius.sm).pressable({ open(IndexesRoute) }, Radius.sm).padding(horizontal = 6.dp, vertical = 2.dp),
-            style = DshType.xs13, color = c.link)
-    }
-    val entries = market.entries
-    SettingsCard {
-        // The engine's sentence names the cause and every source it tried (index-unreachable); 重试 reads again.
-        market.errors.forEach { (url, err) ->
-            val name = if (MarketIndex.isCurated(url)) stringResource(R.string.ext_indexes_curated) else market.indexes.firstOrNull { it.url == url }?.title?.get(lang) ?: url
-            SettingsRow(if (url.isEmpty()) stringResource(R.string.ext_market_error_list) else stringResource(R.string.ext_market_error, name), ExtText.error(context, err), divider = false, leading = { StateDot(DotKind.Warn) },
-                trailing = { DButton(stringResource(R.string.retry), { vm.market.load(refresh = true) }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !market.loading) })
-        }
-        if (entries.isEmpty() && !market.loading && market.errors.isEmpty()) EmptyNote(stringResource(R.string.ext_market_empty))
-        entries.forEachIndexed { i, (url, e) ->
-            MarketRow(e, lang, installed = e.name in installedNames || e.installed, divider = i > 0 || market.errors.isNotEmpty(),
-                onOpen = { open(if (e.name in installedNames) PluginRoute(e.name) else MarketEntryRoute(url, e.name)) },
-                onInstall = { vm.install.start(e.installVersion?.let { v -> MarketIndex.installSpec(e.name, v) } ?: e.name) })
-        }
-    }
-    RegistryCard(vm)
-
-    if (linkDialog) LinkDialog(onDismiss = { linkDialog = false }, onSubmit = { linkDialog = false; vm.install.start(it) })
-}
 
 @Composable
 internal fun PluginRow(p: ExtPlugin, divider: Boolean, busy: Boolean, onOpen: () -> Unit, onToggle: (Boolean) -> Unit) {
@@ -463,13 +380,13 @@ private fun IndexesPage(vm: ExtensionsViewModel) {
     var adding by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<UserError?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    LaunchedEffect(Unit) { if (market.indexes.isEmpty()) vm.market.load() }
+    LaunchedEffect(Unit) { vm.market.open() }
     val urls = market.indexes.map { it.url }
     fun save(next: List<String>) = scope.launch { error = vm.market.setIndexes(next) }
     Text(stringResource(R.string.ext_indexes_desc), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp), style = DshType.xs13, color = c.labelTertiary)
     SettingsCard {
         market.indexes.forEachIndexed { i, ix ->
-            val name = if (MarketIndex.isCurated(ix.url)) stringResource(R.string.ext_indexes_curated) else ix.title?.get(lang) ?: ix.url
+            val name = if (MarketIndex.isDefault(ix.url)) stringResource(R.string.ext_indexes_default) else ix.title?.get(lang) ?: ix.url
             SettingsRow(name, listOfNotNull(ix.url, ix.error).joinToString("\n"), divider = i > 0,
                 leading = { StateDot(if (ix.error != null) DotKind.Warn else DotKind.Done) },
                 trailing = { DButton(stringResource(R.string.ext_indexes_remove), { save(urls - ix.url) }, variant = BtnVariant.Ghost, size = BtnSize.Sm) })
@@ -482,8 +399,8 @@ private fun IndexesPage(vm: ExtensionsViewModel) {
             }
         }
     }
-    if (urls.none(MarketIndex::isCurated) && !market.loading) Box(Modifier.padding(top = 12.dp)) {
-        DButton(stringResource(R.string.ext_indexes_restore), { save(listOf(MarketIndex.CURATED_URL) + urls) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+    if (urls.none(MarketIndex::isDefault) && !market.loading) Box(Modifier.padding(top = 12.dp)) {
+        DButton(stringResource(R.string.ext_indexes_restore), { save(listOf(MarketIndex.DEFAULT_URL) + urls) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
     }
     error?.let { Text(ExtText.error(context, it), Modifier.padding(start = 4.dp, top = 8.dp), style = DshType.xxs12, color = c.error) }
 }

@@ -5,6 +5,7 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.session.Block
+import io.github.jackwener.dsh.core.session.ToolState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -80,8 +81,12 @@ object ToolPresentation {
         "notification_list", "notification_dismiss" -> ToolInfo(R.drawable.dsw_queue_outline, titleOf(name), Activity.Notifications, BodyKind.Text)
         "contacts_search", "sms_read", "call_log_read", "calendar_read", "calendar_add", "calendar_new_event", "sms_send" ->
             ToolInfo(if (name == "sms_send") R.drawable.dsw_paper_plane_outline else R.drawable.dsw_user_outline, titleOf(name), Activity.Messages, BodyKind.Text)
-        "browser_open", "browser_read", "browser_click", "browser_type", "browser_scroll", "browser_back" ->
+        "browser_open", "browser_read", "browser_act", "browser_wait", "browser_release", "browser_click", "browser_type", "browser_scroll", "browser_back" ->
             ToolInfo(R.drawable.dsw_globe_outline, titleOf(name), Activity.Browser, if (name == "browser_read" || name == "browser_open") BodyKind.Text else BodyKind.Gesture)
+        "jian_browser_open" -> ToolInfo(R.drawable.dsw_globe_outline, R.string.tool_jian_browser_open, Activity.Browser, BodyKind.Text)
+        "jian_browser_snapshot" -> ToolInfo(R.drawable.dsw_globe_outline, R.string.tool_browser_read, Activity.Browser, BodyKind.Text)
+        "browser_download" -> ToolInfo(R.drawable.dsw_download_outline, R.string.tool_browser_download, Activity.Browser, BodyKind.Text)
+        "jian_download_status" -> ToolInfo(R.drawable.dsw_download_outline, R.string.tool_jian_download_status, Activity.Browser, BodyKind.Text)
         "browser_screenshot" -> ToolInfo(R.drawable.dsw_fullscreen_outline, R.string.tool_browser_screenshot, Activity.Browser, BodyKind.Screen)
         "clipboard_get", "clipboard_set" -> ToolInfo(R.drawable.dsw_copy_outline, titleOf(name), Activity.Clipboard, BodyKind.Text)
         "media_control" -> ToolInfo(R.drawable.dsw_play_outline, R.string.tool_media, Activity.Media, BodyKind.Gesture)
@@ -89,7 +94,7 @@ object ToolPresentation {
         "hand_to_user" -> ToolInfo(R.drawable.dsw_user_outline, R.string.tool_hand_to_user, Activity.Other, BodyKind.Text)
         "schedule_create", "schedule_update", "schedule_delete", "schedule_list" -> ToolInfo(R.drawable.dsw_clock_outline, R.string.tool_schedule, Activity.Rules, BodyKind.InOut)
         "skill" -> ToolInfo(R.drawable.dsw_skill_outline, R.string.tool_skill, Activity.Other, BodyKind.InOut)
-        // Deferred tool loading (engine plugin-mode, issue #36): activates tool definitions on demand.
+        // Activates tool definitions on demand (issue #36).
         "load_tools" -> ToolInfo(R.drawable.dsw_apps_add_outline, R.string.tool_load_tools, Activity.Other, BodyKind.InOut)
         else -> if ("agent" in name || name == "send_message" || name.startsWith("team_task_"))
             ToolInfo(R.drawable.dsw_users_outline, R.string.tool_subagent, Activity.Subagent, BodyKind.InOut)
@@ -132,6 +137,9 @@ object ToolPresentation {
         "sms_send" -> R.string.tool_sms_send
         "browser_open" -> R.string.tool_browser_open
         "browser_read" -> R.string.tool_browser_read
+        "browser_act" -> R.string.tool_browser_act
+        "browser_wait" -> R.string.tool_browser_wait
+        "browser_release" -> R.string.tool_browser_release
         "browser_click" -> R.string.tool_browser_click
         "browser_type" -> R.string.tool_browser_type
         "browser_scroll" -> R.string.tool_browser_scroll
@@ -146,6 +154,14 @@ object ToolPresentation {
     }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+    /** Keep long commands intact in the scrolling status line, leaving the history summary compact. */
+    fun runningSummary(context: Context, t: Block.Tool): String? {
+        val command = if (t.name in setOf("bash", "pwsh", "shell", "adb_shell", "termux_run")) t.args?.str("command") else null
+        if (command == null) return summary(context, t)?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        val singleLine = command.trim().replace(Regex("\\R"), " ↵ ")
+        return if (singleLine.length > 4096) singleLine.take(4096) + "…" else singleLine
+    }
 
     /** One-line row summary built from the call arguments (path, command, query, target...). */
     fun summary(context: Context, t: Block.Tool): String? {
@@ -172,8 +188,11 @@ object ToolPresentation {
             "app_guide" -> a.str("app")
             "app_note" -> a.str("text")?.let { "“${it.take(60)}”" } ?: a.str("id") ?: a.str("app")
             "app_send_intent" -> a.str("action")
-            "browser_open" -> a.str("url")
+            "browser_open", "jian_browser_open" -> a.str("url")
+            "browser_download" -> a.str("url")?.substringAfterLast('/')
+            "jian_browser_snapshot", "jian_download_status" -> null
             "browser_click" -> a.str("id")?.let { "[$it]" }
+            "browser_act" -> listOfNotNull(a.str("action"), a.str("elementId")?.let { "[$it]" }).joinToString(" · ")
             "sms_send" -> a.str("to")
             "volume_set", "brightness_set" -> a.str("percent")?.let { "$it%" } ?: a.str("stream")
             "wifi_toggle", "bluetooth_toggle", "mobile_data_toggle", "flashlight", "dnd_set" ->
@@ -191,16 +210,57 @@ object ToolPresentation {
         }
     }
 
-    /** Step-group title: the top two activities joined with 并, overflow gets 等. Counted activities show their count. */
-    fun groupTitle(context: Context, tools: List<Block.Tool>, live: Boolean): String {
-        val byActivity = LinkedHashMap<Activity, Int>()
-        tools.forEach { byActivity.merge(info(it.name).activity, 1, Int::plus) }
-        val ordered = byActivity.entries.sortedByDescending { it.value }
-        fun label(e: Map.Entry<Activity, Int>) =
-            if (live) context.getString(e.key.live)
-            else if (e.key.counted) context.getString(e.key.done, e.value) else context.getString(e.key.done)
-        val first = label(ordered[0])
-        val title = if (ordered.size >= 2) context.getString(R.string.act_join, first, label(ordered[1])) else first
-        return if (ordered.size > 2) context.getString(R.string.act_etc, title) else title
+    internal data class GroupLabel(
+        @StringRes val title: Int,
+        val count: Int? = null,
+        @StringRes val status: Int? = null,
+    )
+
+    private data class GroupKey(
+        val activity: Activity,
+        val state: ToolState,
+        @StringRes val failedTitle: Int? = null,
+    )
+
+    @StringRes
+    internal fun issueLabel(state: ToolState): Int? = when (state) {
+        ToolState.Rejected -> R.string.tool_rejected
+        ToolState.Error -> R.string.kind_error
+        ToolState.Stopped -> R.string.tool_stopped
+        else -> null
+    }
+
+    // Group by both action and outcome. Never count a rejected/failed/stopped call as completed.
+    // Surface non-success outcomes first so the two-label limit cannot hide a rejected write.
+    internal fun groupLabels(tools: List<Block.Tool>): List<GroupLabel> {
+        val groups = LinkedHashMap<GroupKey, Int>()
+        tools.forEach { tool ->
+            val info = info(tool.name)
+            val failedTitle = info.title.takeIf { issueLabel(tool.state) != null }
+            groups.merge(GroupKey(info.activity, tool.state, failedTitle), 1, Int::plus)
+        }
+        return groups.entries.sortedWith(
+            compareByDescending<Map.Entry<GroupKey, Int>> { issueLabel(it.key.state) != null }
+                .thenByDescending { it.value },
+        ).map { (key, count) ->
+            when (key.state) {
+                ToolState.Running -> GroupLabel(key.activity.live)
+                ToolState.Done -> GroupLabel(key.activity.done, count.takeIf { key.activity.counted })
+                else -> GroupLabel(checkNotNull(key.failedTitle), status = issueLabel(key.state))
+            }
+        }
+    }
+
+    /** The first two action outcomes joined with 并, overflow gets 等. */
+    fun groupTitle(context: Context, tools: List<Block.Tool>): String {
+        val labels = groupLabels(tools)
+        fun label(item: GroupLabel): String = when {
+            item.status != null -> context.getString(item.title) + " · " + context.getString(item.status)
+            item.count != null -> context.getString(item.title, item.count)
+            else -> context.getString(item.title)
+        }
+        val first = labels.firstOrNull()?.let(::label) ?: return context.getString(R.string.reply_process_label)
+        val title = if (labels.size >= 2) context.getString(R.string.act_join, first, label(labels[1])) else first
+        return if (labels.size > 2) context.getString(R.string.act_etc, title) else title
     }
 }

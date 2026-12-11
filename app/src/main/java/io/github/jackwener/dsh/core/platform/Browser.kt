@@ -24,7 +24,7 @@ object Browser {
         if (uri.scheme != "http" && uri.scheme != "https") return false
         val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try { context.startActivity(intent); true } catch (e: ActivityNotFoundException) {
-            Log.w("Browser", "no browser for $url", e); false
+            Log.w("Browser", "no browser for ${uri.host}"); false
         }
     }
 

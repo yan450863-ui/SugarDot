@@ -1,0 +1,17 @@
+package cn.jian.ecosystem.browser;
+
+import android.os.Bundle;
+
+interface IBrowserBridge {
+    Bundle getCapabilities();
+    Bundle readPage(String grant);
+    Bundle getSnapshot(String session);
+    Bundle scroll(String session, int deltaY);
+    Bundle prepareClick(String session, String snapshot, String target);
+    Bundle revoke(String session);
+    Bundle openBackground(String url);
+    Bundle offerExistingTabs(boolean control);
+    Bundle grantExistingTab(String offer, int index);
+    Bundle describeClick(String grant);
+    Bundle finishClick(String grant, boolean approved);
+}

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permission_follow_default">Use default: %1$s</string>
+    <string name="permission_inheritance_desc">Local chats without an override follow this setting. In an older chat, use the shield beside the composer to choose Use default.</string>
+</resources>

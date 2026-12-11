@@ -1,0 +1,5 @@
+<resources>
+    <string name="ecosystem_model_consent">允许简应用将这段文字发送给默认模型？</string>
+    <string name="ecosystem_model_submit">发送给模型</string>
+    <string name="ecosystem_model_waiting">正在生成回复…</string>
+</resources>

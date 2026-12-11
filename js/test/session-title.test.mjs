@@ -2,6 +2,7 @@
 //   node --test js/test/session-title.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { RENAME_METHOD, chooseEffort, firstReply, frameInput, resolveConfig, setupSessionTitle, titleFromOutput } from '../packages/plugin-guard/session-title.js'
 
 const msg = (seq, type, data) => ({ seq, type, data })
@@ -82,6 +83,18 @@ test('a rename (or engine stop) aborts the wait without a model call; automation
   assert.equal(h.calls.length, 0)
   await assert.rejects(h.generate(h.session('auto_1', [userMsg(1, 'x'), msg(2, 'turn/end', {})])), /automation/)
   assert.equal(h.calls.length, 0)
+})
+
+test('the Android main conversation keeps its fixed title without calling the title model', async () => {
+  const android = readFileSync(new URL('../../app/src/main/java/io/github/jackwener/dsh/core/session/MainConversation.kt', import.meta.url), 'utf8')
+  const id = android.match(/const val ID = "([0-9a-f-]+)"/)?.[1]
+  assert.ok(id)
+  const h = harness({ provider: 'kimi', model: 'kimi-k3' })
+  const events = [userMsg(1, 'a private question'), msg(2, 'turn/end', {})]
+  await assert.rejects(h.generate(h.session(id, events)), /fixed title/)
+  assert.equal(h.calls.length, 0)
+  await h.generate(h.session('ordinary-session', events))
+  assert.equal(h.calls.length, 1)
 })
 
 test('config, levels and output cleanup', () => {

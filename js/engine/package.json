@@ -5,6 +5,10 @@
   "description": "npm project whose production install is the DSH-Android engine tree (dsh pinned exactly).",
   "dependencies": {
     "@deepseek-ai/dsh": "0.2.2-rc.5",
+    "csv-parse": "6.1.0",
+    "fflate": "0.8.3",
+    "read-excel-file": "5.8.8",
+    "saxes": "6.0.0",
     "pnpm": "11.28.9"
   },
   "overrides": {

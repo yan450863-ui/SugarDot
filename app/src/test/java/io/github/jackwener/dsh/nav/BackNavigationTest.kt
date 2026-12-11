@@ -9,6 +9,7 @@ import androidx.navigation.createGraph
 import androidx.navigation.testing.TestNavHostController
 import androidx.navigation.toRoute
 import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.feature.settings.MagpiePageKind
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,8 +42,8 @@ class BackNavigationTest {
     }
 
     private val routeClasses = listOf(HomeRoute::class, OnboardingRoute::class, OnboardingKeyRoute::class, EnhanceRoute::class, PlatformWebRoute::class,
-        AutomationRoute::class, RuleRoute::class, SettingsRoute::class, SectionRoute::class, ProviderRoute::class, ModeRoute::class, PluginRoute::class,
-        MarketEntryRoute::class, IndexesRoute::class, McpRoute::class, AppNotesRoute::class, AppNotesGroupRoute::class, NotifAppsRoute::class)
+        AutomationRoute::class, RuleRoute::class, SettingsRoute::class, SectionRoute::class, ProviderRoute::class, MagpieRoute::class, PluginRoute::class,
+        MarketEntryRoute::class, IndexesRoute::class, AppNotesRoute::class, AppNotesGroupRoute::class, NotifAppsRoute::class)
 
     private fun routeOf(e: NavBackStackEntry): Any = e.toRoute(routeClasses.first { e.destination.hasRoute(it) })
     private fun pages(): List<Any> = nav.currentBackStack.value.filter { it.destination !is NavGraph }.map(::routeOf)
@@ -58,16 +59,20 @@ class BackNavigationTest {
         add(home + AutomationRoute)
         add(home + AutomationRoute + RuleRoute("7"))
         add(settings)
+        add(settings + AutomationRoute)
+        add(settings + AutomationRoute + RuleRoute("7"))
         SettingsSection.entries.forEach { add(settings + section(it)) }
         val model = settings + section(SettingsSection.Model)
+        add(model + section(SettingsSection.Routing))
+        add(model + section(SettingsSection.Routing) + ProviderRoute())
+        val image = SectionRoute(SettingsSection.FunctionModels, "Image")
+        add(model + section(SettingsSection.Routing) + image + ProviderRoute())
+        add(settings + section(SettingsSection.General) + SectionRoute(SettingsSection.FunctionModels, "Approval"))
         add(model + ProviderRoute("p1"))
         add(model + ProviderRoute())
         add(model + ProviderRoute() + ProviderRoute(preset = "openrouter"))
-        val modes = settings + section(SettingsSection.Modes)
-        add(modes + ModeRoute("m1")); add(modes + ModeRoute())
         val ext = settings + section(SettingsSection.Extensions)
         add(ext + PluginRoute("a")); add(ext + MarketEntryRoute("https://x/index.json", "b")); add(ext + IndexesRoute)
-        add(ext + McpRoute("s1")); add(ext + McpRoute()); add(ext + McpRoute(npm = true))
         val agent = settings + section(SettingsSection.Agent)
         add(agent + AppNotesRoute); add(agent + AppNotesRoute + AppNotesGroupRoute("com.example"))
         add(settings + section(SettingsSection.Phone) + NotifAppsRoute)
@@ -114,17 +119,40 @@ class BackNavigationTest {
         assertEquals(settings + section(SettingsSection.Model), pages())
     }
 
+    @Test fun completedMagpieDeletionSkipsTheDeletedDetail() {
+        nav.openSettings("Model")
+        val providers = MagpieRoute(MagpiePageKind.Providers.name)
+        nav.navigate(providers)
+        nav.navigate(MagpieRoute(MagpiePageKind.Provider.name, "fixture"))
+        nav.navigate(MagpieRoute(MagpiePageKind.RemoveProvider.name, "fixture"))
+        val confirmation = nav.currentBackStackEntry!!
+
+        nav.finishMagpieProviderRemoval(confirmation)
+        assertEquals(settings + section(SettingsSection.Model) + providers, pages())
+
+        nav.finishMagpieProviderRemoval(confirmation)
+        assertEquals(providers, pages().last())
+        assertTrue(back())
+        assertEquals(settings + section(SettingsSection.Model), pages())
+    }
+
     @Test fun settingsLinksBuildTheParentStack() {
         for (s in SettingsSection.entries) {
             nav.toHome()
             assertTrue(nav.openSettings(s.name))
-            assertEquals(settings + section(s), pages())
+            val expected = when (s) {
+                SettingsSection.Account -> section(SettingsSection.Model)
+                SettingsSection.WebSearch -> SectionRoute(SettingsSection.FunctionModels, "Search")
+                else -> section(s)
+            }
+            assertEquals(settings + expected, pages())
             assertTrue(back()); assertEquals(settings, pages())
             assertTrue(back()); assertEquals(home, pages())
         }
         nav.openSettings(null); assertEquals(settings, pages())
         nav.toHome(); nav.openSettings(""); assertEquals(settings, pages())
-        nav.toHome(); nav.openSettings("WebSearch"); assertEquals(settings + section(SettingsSection.Agent), pages())
+        nav.toHome(); nav.openSettings("Modes"); assertEquals(settings, pages())
+        nav.toHome(); nav.openSettings("WebSearch"); assertEquals(settings + SectionRoute(SettingsSection.FunctionModels, "Search"), pages())
         nav.toHome(); nav.openSettings("phone"); assertEquals(settings + section(SettingsSection.Phone), pages())
     }
 
@@ -171,13 +199,11 @@ class BackNavigationTest {
     }
 
     @Test fun inPageReturns() {
-        // New provider: picker → editor; 完成 / 取消 return to 模型服务, not the picker.
-        nav.openSettings("Model"); nav.navigate(ProviderRoute()); nav.navigate(ProviderRoute(preset = "openrouter"))
-        nav.toSection()
+        // The add-provider dialog opens an editor directly over 模型服务.
+        nav.openSettings("Model")
+        nav.navigate(MagpieRoute("Provider", preset = "openrouter"))
+        nav.up(checkNotNull(nav.currentBackStackEntry))
         assertEquals(settings + section(SettingsSection.Model), pages())
-        // 复制 replaces the mode page.
-        nav.openSettings("Modes"); nav.navigate(ModeRoute("a")); nav.replaceMode("b")
-        assertEquals(settings + section(SettingsSection.Modes) + ModeRoute("b"), pages())
         // A rule's session / 新建: back to the conversation.
         nav.toHome(); nav.navigate(AutomationRoute); nav.navigate(RuleRoute("1")); nav.toHome()
         assertEquals(home, pages())
@@ -186,7 +212,7 @@ class BackNavigationTest {
     @Test fun platformPageSitsOnTopOfTheCurrentPage() {
         nav.openSettings("Account"); nav.navigate(PlatformWebRoute) { launchSingleTop = true }
         nav.navigate(PlatformWebRoute) { launchSingleTop = true }
-        assertEquals(settings + section(SettingsSection.Account) + PlatformWebRoute, pages())
-        assertTrue(back()); assertEquals(settings + section(SettingsSection.Account), pages())
+        assertEquals(settings + section(SettingsSection.Model) + PlatformWebRoute, pages())
+        assertTrue(back()); assertEquals(settings + section(SettingsSection.Model), pages())
     }
 }

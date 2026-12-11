@@ -95,7 +95,9 @@ class ReasoningTranslator internal constructor(
         /** `{ text }` or `{ error: { code, message } }` (TranslationErrorCode). */
         internal fun parse(res: JsonElement): State {
             val o = res as? JsonObject ?: return State.Failed(Failure.Other)
-            o["text"]?.jsonPrimitive?.contentOrNull?.let { return State.Done(it) }
+            o["text"]?.jsonPrimitive?.contentOrNull?.let {
+                return if (it.isBlank()) State.Failed(Failure.BadResponse) else State.Done(it)
+            }
             val err = o["error"] as? JsonObject ?: return State.Failed(Failure.Other)
             val code = err["code"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val message = err["message"]?.jsonPrimitive?.contentOrNull.orEmpty()

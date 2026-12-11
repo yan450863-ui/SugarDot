@@ -1,0 +1,22 @@
+--- a/@deepseek-ai/dsh-web/lib/index.js
++++ b/@deepseek-ai/dsh-web/lib/index.js
+@@ -212,6 +212,19 @@
+ 		async search(request, signal) {
+ 			return capSources(await this.selectSearchProvider(request.llmProvider).search(request, signal), request.maxResults);
+ 		}
++		async searchWithProvider(id, request, signal) {
++			const provider = resolveProvider({ providers: this.searchProviders, configuredId: id });
++			return capSources(await provider.search(request, signal), request.maxResults);
++		}
++		async searchReadyWithProvider(id, llmProvider) {
++			let provider;
++			try {
++				provider = resolveProvider({ providers: this.searchProviders, configuredId: id });
++			} catch (_selectionFailure) {
++				return false;
++			}
++			return await provider.ready?.(llmProvider) ?? true;
++		}
+ 		/**
+ 		* Whether the provider `search()` would select can authenticate a search made for a
+ 		* model request on the `llmProvider` chat route. Asks only that provider's `ready()`;

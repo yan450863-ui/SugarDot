@@ -10,6 +10,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNoException
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,6 +20,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.io.FileNotFoundException
 import java.nio.file.Files
+import java.nio.file.FileSystemException
 
 /** #76: the agent's working directory as the "DSH" documents root, and its id ↔ path mapping. */
 @RunWith(RobolectricTestRunner::class)
@@ -47,9 +49,18 @@ class WorkspaceProviderTest {
         assertEquals("home", Workspace.docIdOf(home, home))
         assertEquals("home/a/b.txt", Workspace.docIdOf(home, File(home, "a/b.txt")))
         assertNull(Workspace.docIdOf(home, home.parentFile!!))
-        // A symlink inside home that leads out of it resolves to nothing.
+    }
+
+    @Test fun symlinkOutsideHomeIsRejectedAndNotListed() {
         val outside = Files.createTempDirectory("outside").toFile()
-        Files.createSymbolicLink(File(home, "escape").toPath(), outside.toPath())
+        try {
+            Files.createSymbolicLink(File(home, "escape").toPath(), outside.toPath())
+        } catch (e: UnsupportedOperationException) {
+            assumeNoException(e)
+        } catch (e: FileSystemException) {
+            if (!System.getProperty("os.name").startsWith("Windows")) throw e
+            assumeNoException(e)
+        }
         assertNull(Workspace.fileOf(home, "home/escape"))
         assertFalse("not listed either", "escape" in names("home"))
     }
@@ -61,16 +72,33 @@ class WorkspaceProviderTest {
         assertEquals("/data/files/homework", Workspace.displayPath("/data/files/home", "/data/files/homework"))
     }
 
-    @Test fun oneWritableSearchableRoot() {
+    @Test fun bothWorkspaceRootsAreWritableAndSearchable() {
         provider.queryRoots(null).use { c ->
-            assertEquals(1, c.count)
-            c.moveToFirst()
-            assertEquals("home", c.getString(c.getColumnIndexOrThrow(Root.COLUMN_DOCUMENT_ID)))
-            val flags = c.getInt(c.getColumnIndexOrThrow(Root.COLUMN_FLAGS))
-            assertTrue(flags and Root.FLAG_SUPPORTS_CREATE != 0)
-            assertTrue("needed for folder pickers", flags and Root.FLAG_SUPPORTS_IS_CHILD != 0)
-            assertTrue(flags and Root.FLAG_SUPPORTS_SEARCH != 0)
+            val roots = buildList {
+                while (c.moveToNext()) {
+                    add(c.getString(c.getColumnIndexOrThrow(Root.COLUMN_DOCUMENT_ID)))
+                    val flags = c.getInt(c.getColumnIndexOrThrow(Root.COLUMN_FLAGS))
+                    assertTrue(flags and Root.FLAG_SUPPORTS_CREATE != 0)
+                    assertTrue("needed for folder pickers", flags and Root.FLAG_SUPPORTS_IS_CHILD != 0)
+                    assertTrue(flags and Root.FLAG_SUPPORTS_SEARCH != 0)
+                }
+            }
+            assertEquals(listOf("agent", "home"), roots)
         }
+    }
+
+    @Test fun privateAgentFolderCanBePickedWithoutExposingOtherPrivateFiles() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val project = File(Workspace.agent(app), "project").apply { mkdirs() }
+        val privateIndex = File(app.filesDir, "internal-index").apply { writeText("preserve") }
+        val uri = Workspace.documentUri(app, project)!!
+
+        assertEquals("agent/project", DocumentsContract.getDocumentId(uri))
+        assertEquals(project, Workspace.fileOfUri(app, uri))
+        assertNull(Workspace.documentUri(app, privateIndex))
+        assertFalse(provider.isChildDocument("agent", "agent/../internal-index"))
+        assertTrue(runCatching { provider.deleteDocument("agent") }.isFailure)
+        assertEquals("preserve", privateIndex.readText())
     }
 
     @Test fun createWriteReadRenameMoveCopyDelete() {

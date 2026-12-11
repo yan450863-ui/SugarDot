@@ -13,8 +13,52 @@ class ProjectorTest {
     private fun ev(seq: Long, type: String, json: String, time: Long = seq * 1000) =
         LoggedEvent(seq, type, time, RpcJson.parseToJsonElement(json) as JsonObject)
 
+    @Test fun `output speed spans token deltas and excludes time between requests`() {
+        val stream = RpcJson.parseToJsonElement("""[
+            {"type":"reasoning-chunks","time0":2000,"dt":[100,200]},
+            {"type":"text-chunks","time0":2500,"dt":[500]},
+            {"type":"chunk","time":9000,"chunk":{"type":"usage"}}
+        ]""") as kotlinx.serialization.json.JsonArray
+        assertEquals(1000L, assistantOutputDurationMs(stream))
+        val started = ev(0, "turn/start", """{"turn":1}""")
+        val first = ev(1, "assistant/message", """{"usage":{"outputTokens":30},"outputDurationMs":1000}""", 9000)
+        val second = ev(2, "assistant/message", """{"usage":{"outputTokens":90},"outputDurationMs":2000}""", 100_000)
+        assertEquals(40.0, Projector.conversation(listOf(started, first, second), false).turns.single()
+            .outputTokensPerSecond!!, 1e-9)
+        val legacy = second.copy(data = JsonObject(second.data - "outputDurationMs"))
+        assertNull(Projector.conversation(listOf(started, first, legacy), false).turns.single().outputTokensPerSecond)
+    }
+
     private fun result(seq: Long, text: String, replace: Boolean = false) = ev(seq, "tool/result",
         """{"message":{"toolCallId":"c1","content":[{"type":"text","text":"$text"}]}${if (replace) ""","$SURFACE_OP_KEY":{"op":"replace"}""" else ""}}""")
+
+    @Test fun `duplicate tool results cannot resurrect or replace settled activity`() {
+        val start = ev(0, "turn/start", """{"turn":1}""")
+        val call = ev(1, "tool/call", """{"callId":"c1","name":"screen_click","arguments":"{}"}""")
+        val live = SessionLive("chat", running = true)
+        val active = Projector.conversation(listOf(start, call), running = true).turns.single()
+        assertEquals(SessionActivityKind.Tool, sessionActivity(live, active).kind)
+        val settled = Projector.conversation(listOf(start, call, result(2, "first"), result(3, "duplicate")), running = true)
+        assertEquals(SessionActivityKind.NextStep, sessionActivity(live, settled.turns.single()).kind)
+        assertEquals("first", settled.tool("c1")!!.result)
+
+        val end = ev(4, "turn/end", """{"turn":1,"reason":{"kind":"completed"}}""")
+        val ended = Projector.conversation(listOf(start, call, end), running = false)
+        assertEquals(ToolState.Stopped, ended.tool("c1")!!.state)
+        assertEquals(SessionActivityKind.Idle, sessionActivity(live.copy(running = false), ended.turns.single()).kind)
+    }
+
+    @Test fun `canvas regions replay without adding a chat turn or accepting a broken reference`() {
+        val created = ev(0, CANVAS_UPDATE_EVENT, """{"region":"draft","revision":1,"fallback":"云朵连接存储。","remove":[],"elements":[
+            {"id":"cloud","type":"shape","shape":"cloud","x":20,"y":20,"width":120,"height":70},
+            {"id":"disk","type":"shape","shape":"cylinder","x":215,"y":20,"width":120,"height":70},
+            {"id":"edge","type":"arrow","from":"cloud","to":"disk"}]}""")
+        val invalid = ev(1, CANVAS_UPDATE_EVENT, """{"region":"draft","revision":2,"fallback":"空","remove":["disk"],"elements":[]}""")
+        val conversation = Projector.conversation(listOf(created, invalid), running = false)
+        assertTrue(conversation.turns.isEmpty())
+        assertEquals(1, conversation.canvas.getValue("draft").revision)
+        assertEquals("disk", conversation.canvas.getValue("draft").elements.last().to)
+    }
 
     @Test fun `pruned replacement does not overwrite the tool result`() {
         val events = listOf(

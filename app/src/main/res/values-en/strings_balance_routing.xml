@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="routed_balance_not_loaded">Not checked yet</string>
+    <string name="routed_balance_method">Query method</string>
+    <string name="routed_balance_auto">Automatic detection</string>
+    <string name="routed_balance_magpie">Magpie gateway limit</string>
+    <string name="routed_balance_manual">Manual configuration</string>
+    <string name="routed_balance_detect">Detect endpoint</string>
+    <string name="routed_balance_separate_key">Separate query key</string>
+    <string name="routed_balance_key_input">Query key (leave blank to keep)</string>
+    <string name="routed_balance_url">Query URL</string>
+    <string name="routed_balance_field">JSON number field</string>
+    <string name="routed_balance_unit">Unit (optional)</string>
+    <string name="routed_balance_multiplier">Multiplier</string>
+    <string name="routed_balance_source">Source: %1$s</string>
+    <string name="routed_balance_wallet">Wallet balance</string>
+    <string name="routed_balance_key">Key allowance remaining</string>
+    <string name="routed_balance_account">Account allowance remaining</string>
+    <string name="routed_balance_subscription">Plan allowance remaining</string>
+    <string name="routed_balance_custom_value">Query result</string>
+    <string name="routed_balance_period_5h">5 hours</string>
+    <string name="routed_balance_period_day">day</string>
+    <string name="routed_balance_period_week">week</string>
+    <string name="routed_balance_period_month">month</string>
+    <string name="routed_balance_period_value">%1$s (%2$s)</string>
+    <string name="routed_balance_amount">%1$s: %2$s</string>
+    <string name="routed_balance_raw_unit">raw quota units</string>
+    <string name="routed_balance_unlimited_private">The key is unlimited. The site did not disclose the account balance.</string>
+    <string name="routed_balance_unlimited">The key has no allowance limit.</string>
+    <string name="routed_balance_not_disclosed">The endpoint did not report an allowance to display.</string>
+    <string name="routed_balance_stale">Last result · %1$s</string>
+    <string name="routed_balance_save_failed">Could not save the query settings.</string>
+    <string name="routed_balance_not_recognized">Endpoint not recognized. Choose a known source or configure it manually.</string>
+    <string name="routed_balance_rate_limit">Too many queries. Try again later.</string>
+    <string name="routed_balance_invalid_rule">Check the URL, JSON field and multiplier. Use HTTPS or local network HTTP.</string>
+    <string name="routed_balance_separate_required">Enter a separate key for a different site or when changing its query URL.</string>
+</resources>

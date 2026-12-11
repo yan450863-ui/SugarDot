@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_10">模型服务获取模型后不再自动检测。优化思考强度、GitHub 和 DeepSeek 账号入口；新增 Agent 引擎独立更新，完善简浏览器视口与滚动回执，接入简应用网页模块安装和打开。</string>
+</resources>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="screen_control_active">Controlling screen · Swipe up to stop</string>
+    <string name="screen_control_background">Controlling background screen · Swipe up to stop</string>
+    <string name="screen_control_danger">Risky operation · Swipe up to stop</string>
+    <string name="screen_control_waiting">Waiting for you · Swipe up to stop</string>
+    <string name="screen_control_stopping">Stopping</string>
+    <string name="screen_control_ended">Screen control ended</string>
+    <string name="screen_control_stop_unconfirmed">Stop unconfirmed · Swipe up to retry</string>
+</resources>

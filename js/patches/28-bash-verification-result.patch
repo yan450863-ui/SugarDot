@@ -1,0 +1,22 @@
+--- a/@deepseek-ai/dsh-tool-bash/lib/index.js
++++ b/@deepseek-ai/dsh-tool-bash/lib/index.js
+@@ -675,7 +675,18 @@
+ 					type: "text",
+ 					text: value.kind === "background" ? `started background job ${value.jobId}` : value.kind === "promoted" ? renderPromoted(value) : renderResult(value, escalationModes)
+ 				}],
+-				presentationMeta: (_args, value) => ({ cwd: value.cwd })
++				presentationMeta: (_args, value) => {
++					const verification = { kind: value.kind };
++					if (value.kind === "foreground") {
++						if (Number.isInteger(value.exitCode)) verification.exitCode = value.exitCode;
++						if (typeof value.signal === "string" && value.signal.length > 0) verification.signal = value.signal;
++						if (typeof value.timedOut === "boolean") verification.timedOut = value.timedOut;
++						if (typeof value.aborted === "boolean") verification.aborted = value.aborted;
++						if (typeof value.sandbox?.denied === "boolean") verification.denied = value.sandbox.denied;
++						if (typeof value.stopped === "string" && value.stopped.length > 0) verification.stopped = true;
++					}
++					return { cwd: value.cwd, verification };
++				}
+ 			},
+ 			async execute(args, exec) {
+ 				const standingPolicy = resolveSandboxPolicy(exec);

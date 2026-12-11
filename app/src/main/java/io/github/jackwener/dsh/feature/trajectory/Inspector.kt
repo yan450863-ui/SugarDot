@@ -126,13 +126,19 @@ private fun TimingTab(r: TrajRecord) {
             r.firstToken?.let { ft -> KeyValue(stringResource(R.string.timing_ttft), Fmt.shortDuration((ft - r.start).coerceAtLeast(0))) }
             r.usage?.let { u ->
                 KeyValue(stringResource(R.string.usage_input), u.input.toString(), mono = true)
-                KeyValue(stringResource(R.string.usage_cached), u.cacheRead.toString(), mono = true)
-                u.cacheHitRate?.let { KeyValue(stringResource(R.string.usage_cache_hit), Fmt.percent(it), mono = true) }
+                KeyValue(stringResource(R.string.usage_cached),
+                    if (u.cacheReported) u.cacheRead.toString() else stringResource(R.string.reply_usage_unknown), mono = true)
+                KeyValue(stringResource(R.string.usage_cache_hit),
+                    u.cacheHitRate?.let { "${Fmt.percent(it)} (${u.cacheRead} / ${u.cacheReportedInput})" }
+                        ?: stringResource(R.string.reply_usage_unknown), mono = true)
                 KeyValue(stringResource(R.string.usage_output), u.output.toString(), mono = true)
                 if (u.reasoning > 0) KeyValue(stringResource(R.string.usage_reasoning), u.reasoning.toString(), mono = true)
                 r.duration?.takeIf { it > 0 && u.output > 0 }?.let { d -> KeyValue(stringResource(R.string.timing_throughput), String.format(java.util.Locale.US, "%.1f tok/s", u.output * 1000.0 / d)) }
             } ?: KeyValue(stringResource(R.string.usage_tokens), stringResource(R.string.usage_not_reported))
-            r.cumulative?.let { KeyValue(stringResource(R.string.usage_session_total), "${Fmt.tokens(it.total)} tok") }
+            r.cumulative?.let {
+                KeyValue(stringResource(R.string.usage_session_total), "${Fmt.tokens(it.total)} tok")
+                if (it.cachePartial) Text(stringResource(R.string.reply_usage_partial, it.missingCacheReports), style = DshType.xs13)
+            }
             KeyValue("seq", r.seq.toString(), mono = true)
             r.callId?.let { KeyValue("callId", it, mono = true) }
         }

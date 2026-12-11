@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="engine_update_title">Обновление движка</string>
+    <string name="engine_update_current">Текущий движок</string>
+    <string name="engine_update_none">Обновлений нет</string>
+    <string name="engine_update_found">Доступен новый движок</string>
+    <string name="engine_update_downloading">Загрузка</string>
+    <string name="engine_update_waiting">Ожидание завершения задач</string>
+    <string name="engine_update_applying">Перезапуск движка</string>
+    <string name="engine_update_installed">Движок обновлён</string>
+    <string name="engine_update_incompatible">Несовместим с приложением</string>
+    <string name="engine_update_network">Ошибка подключения</string>
+    <string name="engine_update_space">Недостаточно места</string>
+    <string name="engine_update_invalid">Ошибка проверки движка</string>
+    <string name="engine_update_start_failed">Не удалось запустить движок</string>
+</resources>

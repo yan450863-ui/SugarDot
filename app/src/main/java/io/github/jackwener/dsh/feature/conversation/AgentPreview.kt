@@ -1,7 +1,11 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,12 +14,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -23,8 +30,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -33,7 +44,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
-import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Radius
@@ -44,62 +54,85 @@ import kotlinx.coroutines.delay
 
 /** Live frames of the agent screen (~2 per second) while the screen is started. */
 @Composable
-private fun rememberAgentFrame(vm: HomeViewModel, displayId: Int, maxWidth: Int): ImageBitmap? {
+private fun rememberAgentFrame(vm: HomeViewModel, displayId: Int, maxWidth: Int): Pair<ImageBitmap?, Boolean> {
     val owner = LocalLifecycleOwner.current
-    val frame by produceState<ImageBitmap?>(null, displayId, maxWidth, owner) {
-        owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                vm.agentFrame(displayId, maxWidth)?.let { value = it }
-                delay(500)
+    return key(vm, displayId, maxWidth, owner) {
+        val frame by produceState<Pair<ImageBitmap?, Boolean>>(null to true) {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var misses = 0
+                try {
+                    while (true) {
+                        val next = vm.agentFrame(displayId, maxWidth)
+                        misses = if (next != null) 0 else (misses + 1).coerceAtMost(3)
+                        // Always clear a previous image on a failed, black or no-longer-owned frame.
+                        value = next to (next == null && misses < 3)
+                        delay(if (misses >= 3) 1_500 else 500)
+                    }
+                } finally { value = null to true }
             }
         }
+        frame
     }
-    return frame
 }
 
 /**
- * The strip above the conversation while the agent works on its own screen (docs/AGENT-SCREEN-V2.md
- * §1): a small live picture; tapping it opens a large view with 我来接管.
+ * The frame expands in place. Viewer gestures change the local image transform only.
  */
 @Composable
 fun AgentPreview(vm: HomeViewModel, displayId: Int) {
     val c = Dsh.colors
-    var open by remember { mutableStateOf(false) }
-    val frame = rememberAgentFrame(vm, displayId, PREVIEW_WIDTH)
-    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(Radius.md).background(c.bgModule)
-        .pressable({ open = true }, Radius.md).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.height(64.dp).aspectRatio(frame?.let { it.width.toFloat() / it.height } ?: 0.46f).clip(Radius.sm).background(c.bgBase).hairline(Radius.sm, c.borderL2),
-            contentAlignment = Alignment.Center) {
-            if (frame != null) Image(frame, null, contentScale = ContentScale.Fit) else Spinner()
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.agent_preview_working), style = DshType.xs13m, color = c.labelPrimary)
-            Text(stringResource(R.string.agent_preview_open), style = DshType.xxs12, color = c.labelTertiary)
+    var open by remember(displayId) { mutableStateOf(false) }
+    val (frame, waiting) = rememberAgentFrame(vm, displayId, FULL_WIDTH)
+    var busy by remember(displayId) { mutableStateOf(false) }
+    val animation = Modifier.animateContentSize()
+    val viewerHeight = (LocalConfiguration.current.screenHeightDp * .46f).coerceIn(120f, 460f).dp
+    BackHandler(open) { open = false }
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(Radius.md)
+        .background(c.bgModule).then(animation).padding(8.dp)) {
+        if (open) {
+            ReadOnlyAgentImage(frame, waiting, Modifier.fillMaxWidth().height(viewerHeight))
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                DButton(stringResource(R.string.agent_preview_close), { open = false }, variant = BtnVariant.Outline)
+                DButton(stringResource(R.string.agent_preview_take_over), {
+                    busy = true
+                    vm.takeOverAgentScreen { ok -> busy = false; if (ok) open = false }
+                }, enabled = !busy)
+            }
+        } else Row(Modifier.fillMaxWidth().pressable({ open = true }, Radius.sm), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.height(56.dp).aspectRatio(frame?.let { it.width.toFloat() / it.height } ?: .46f)
+                .clip(Radius.sm).background(c.bgBase).hairline(Radius.sm, c.borderL2), contentAlignment = Alignment.Center) {
+                if (frame != null) Image(frame, null, contentScale = ContentScale.Fit) else if (waiting) Spinner()
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.size(7.dp).background(c.brandPrimary, CircleShape))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(if (frame != null || waiting) R.string.agent_preview_working else R.string.agent_preview_unavailable),
+                style = DshType.xs13m, color = c.labelPrimary)
         }
     }
-    if (open) AgentScreenDialog(vm, displayId) { open = false }
 }
 
 @Composable
-private fun AgentScreenDialog(vm: HomeViewModel, displayId: Int, onClose: () -> Unit) {
-    val c = Dsh.colors
-    val frame = rememberAgentFrame(vm, displayId, FULL_WIDTH)
-    var busy by remember { mutableStateOf(false) }
-    var taken by remember { mutableStateOf(false) }
-    DDialog(onClose, stringResource(R.string.agent_preview_working), buttons = {
-        DButton(stringResource(R.string.agent_preview_close), onClose, variant = BtnVariant.Outline)
-        DButton(stringResource(if (taken) R.string.agent_preview_taken else R.string.agent_preview_take_over), {
-            busy = true
-            vm.takeOverAgentScreen { ok -> busy = false; if (ok) { taken = true; onClose() } }
-        }, enabled = !busy && !taken)
-    }) {
-        Box(Modifier.fillMaxWidth().heightIn(max = 520.dp), contentAlignment = Alignment.Center) {
-            if (frame != null) Image(frame, null, Modifier.clip(Radius.sm), contentScale = ContentScale.Fit)
-            else Box(Modifier.height(200.dp), contentAlignment = Alignment.Center) { Spinner() }
-        }
+private fun ReadOnlyAgentImage(frame: ImageBitmap?, waiting: Boolean, modifier: Modifier) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val transform = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 5f)
+        val maxX = viewport.width * (scale - 1) / 2
+        val maxY = viewport.height * (scale - 1) / 2
+        offset = Offset((offset.x + pan.x).coerceIn(-maxX, maxX), (offset.y + pan.y).coerceIn(-maxY, maxY))
+    }
+    Box(modifier.clip(Radius.sm).background(Dsh.colors.bgBase).onSizeChanged { viewport = it }
+        .transformable(transform), contentAlignment = Alignment.Center) {
+        if (frame == null) {
+            if (waiting) Spinner() else Text(stringResource(R.string.agent_preview_unavailable),
+                style = DshType.xs13m, color = Dsh.colors.labelPrimary)
+        } else Image(frame, null,
+            Modifier.matchParentSize().graphicsLayer {
+                scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y
+            }, contentScale = ContentScale.Fit)
     }
 }
 
-private const val PREVIEW_WIDTH = 360
 private const val FULL_WIDTH = 720

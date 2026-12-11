@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reply_copy_full">Скопировать весь ответ</string>
+    <string name="reply_fork_project">Создать ветку в том же проекте</string>
+    <string name="reply_finished_at">Время ответа</string>
+    <string name="reply_finished_at_label">Время ответа %1$s</string>
+    <string name="reply_usage_summary">↑%1$s · ↓%2$s · Кэш %3$s</string>
+    <string name="reply_usage_details">Расход токенов</string>
+    <string name="reply_usage_output_rate">Средняя скорость вывода</string>
+    <string name="reply_usage_tokens_per_second">%1$s токенов/с</string>
+    <string name="reply_usage_no_data_short">Расход неизвестен</string>
+    <string name="reply_usage_no_data">Для этого ответа нет данных о расходе токенов.</string>
+    <string name="reply_usage_unknown_short">—</string>
+    <string name="reply_usage_unknown">Нет данных</string>
+    <string name="reply_usage_uncached">Ввод без кэша</string>
+    <string name="reply_usage_cache_write">Запись в кэш</string>
+    <string name="reply_usage_reasoning">Токены рассуждения</string>
+    <string name="reply_usage_cache_fraction">Из кэша / входные токены с отчётом</string>
+    <string name="reply_usage_partial_short">%1$s (част.)</string>
+    <string name="reply_usage_partial">Нет данных о кэше для %1$d запросов. Доля рассчитана по запросам с отчётом.</string>
+</resources>

@@ -22,8 +22,10 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Singleton
+import kotlinx.serialization.Serializable
 
 @Entity(tableName = "sessions")
+@Serializable
 data class SessionEntity(
     @PrimaryKey val id: String,
     val title: String,
@@ -39,7 +41,7 @@ data class SessionEntity(
     val unread: Boolean = false,
     /** PermissionPreset id; null = the default from settings. */
     val preset: String? = null,
-    /** SessionMode id (issue #3); null = 默认 (rows from before modes, and conversations never given one). */
+    /** Legacy column kept to open existing databases. No session behavior reads it. */
     val modeId: String? = null,
     /** 免打扰 (#43): finished turns post no notification; a run blocked on the user still does. */
     @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
@@ -53,8 +55,8 @@ data class SessionEntity(
     val modelEffort: String? = null,
     /**
      * Edit / retry / fork (#2, core/session/Forks.kt): the conversation this one was forked from (dsh's
-     * boundary fork: a new session seeded with a prefix of that one's log) and how ([ForkKind] id). An
-     * edit or retry stands in for its source in the session list; the source stays reachable from it.
+     * boundary fork: a new session seeded with a prefix of that one's log) and how ([ForkKind] id).
+     * An accepted edit removes its source from the app; a retry still links to its source.
      */
     val forkOf: String? = null,
     val forkKind: String? = null,
@@ -67,6 +69,7 @@ data class SessionEntity(
  * arrival order. Both the conversation and the trajectory view are projections of this log.
  */
 @Entity(tableName = "events", primaryKeys = ["sessionId", "seq"])
+@Serializable
 data class EventEntity(val sessionId: String, val seq: Long, val type: String, val json: String, val time: Long = 0)
 
 @Entity(tableName = "rules")
@@ -92,6 +95,10 @@ data class UsageEntity(@PrimaryKey val day: String, val inputTokens: Long, val o
 
 @Dao
 interface SessionDao {
+    @Query("SELECT * FROM sessions ORDER BY createdAt")
+    suspend fun all(): List<SessionEntity>
+    @Query("SELECT * FROM events ORDER BY time, seq")
+    suspend fun allEvents(): List<EventEntity>
     /** Every row, newest first; the session list filters it with SessionVisibility.listed (one rule for list and notifications). */
     @Query("SELECT * FROM sessions WHERE parentId IS NULL ORDER BY pinned DESC, updatedAt DESC")
     fun observeTopLevel(): Flow<List<SessionEntity>>
@@ -109,8 +116,6 @@ interface SessionDao {
     suspend fun setUnread(id: String, unread: Boolean)
     @Query("UPDATE sessions SET preset = :preset WHERE id = :id")
     suspend fun setPreset(id: String, preset: String?)
-    @Query("UPDATE sessions SET modeId = :modeId WHERE id = :id")
-    suspend fun setMode(id: String, modeId: String?)
     @Query("UPDATE sessions SET modelProvider = :provider, modelId = :model, modelEffort = :effort WHERE id = :id")
     suspend fun setModel(id: String, provider: String?, model: String?, effort: String?)
     @Query("SELECT * FROM sessions WHERE id = :id")
@@ -133,6 +138,12 @@ interface SessionDao {
     /** Conversations forked from [id] (#2), newest first. */
     @Query("SELECT * FROM sessions WHERE forkOf = :id ORDER BY createdAt DESC")
     fun observeForks(id: String): Flow<List<SessionEntity>>
+    @Query("SELECT e.* FROM sessions e JOIN sessions s ON s.id = e.forkOf WHERE e.forkKind = 'edit' AND e.parentId IS NULL AND s.parentId IS NULL AND s.running = 0 AND e.hostId IS NULL AND s.hostId IS NULL")
+    suspend fun localEditsWithSource(): List<SessionEntity>
+    @Query("SELECT * FROM events WHERE sessionId = :id AND seq >= 0 AND type = 'user/message'")
+    suspend fun engineUserMessages(id: String): List<EventEntity>
+    @Query("SELECT EXISTS(SELECT 1 FROM events WHERE sessionId = :id AND seq >= 0)")
+    suspend fun hasEngineHistory(id: String): Boolean
     @Query("SELECT * FROM events WHERE sessionId = :id ORDER BY time, seq")
     suspend fun events(id: String): List<EventEntity>
     @Query("DELETE FROM events WHERE sessionId = :id")
@@ -140,6 +151,9 @@ interface SessionDao {
     /** How the newest runs of top-level conversations ended (诊断信息). */
     @Query("SELECT e.* FROM events e JOIN sessions s ON s.id = e.sessionId WHERE s.parentId IS NULL AND e.type IN ('turn/end', 'app/error', 'app/stopped') ORDER BY e.time DESC LIMIT :limit")
     suspend fun recentRunEnds(limit: Int): List<EventEntity>
+    /** One lifecycle event per conversation. Tool payloads and token streams are never loaded here. */
+    @Query("SELECT e.* FROM events e JOIN sessions s ON s.id = e.sessionId WHERE s.parentId IS NULL AND s.archived = 0 AND e.rowid = (SELECT x.rowid FROM events x WHERE x.sessionId = s.id AND x.type IN ('user/message', 'turn/start', 'turn/end', 'app/error', 'app/stopped') ORDER BY x.time DESC, x.rowid DESC LIMIT 1)")
+    fun observeTaskEnds(): Flow<List<EventEntity>>
 }
 
 @Dao
@@ -153,7 +167,21 @@ interface RuleDao {
     @Query("SELECT * FROM rules WHERE id = :id")
     fun observeOne(id: Long): Flow<RuleEntity?>
     @Insert suspend fun insert(r: RuleEntity): Long
-    @Upsert suspend fun upsert(r: RuleEntity)
+    @Query("""
+        UPDATE rules SET specJson = :spec, enabled = COALESCE(:enabled, enabled),
+            lastFiredAt = CASE WHEN :resetFired = 1 THEN NULL ELSE lastFiredAt END
+        WHERE id = :id AND specJson = :expectedSpec
+    """)
+    suspend fun updateRuleSettings(id: Long, expectedSpec: String, spec: String, enabled: Boolean?, resetFired: Boolean): Int
+    @Query("UPDATE rules SET enabled = :enabled WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean): Int
+    /** Atomic admission, including across Android process restarts and simultaneous callbacks. */
+    @Query("""
+        UPDATE rules SET lastFiredAt = :now
+        WHERE id = :id AND enabled = 1 AND specJson = :expectedSpec
+            AND (lastFiredAt IS NULL OR (:once = 0 AND lastFiredAt <= :notAfter))
+    """)
+    suspend fun claimRun(id: Long, expectedSpec: String, now: Long, notAfter: Long, once: Boolean): Int
     @Query("DELETE FROM rules WHERE id = :id")
     suspend fun delete(id: Long)
     @Insert suspend fun insertRun(r: RuleRunEntity)

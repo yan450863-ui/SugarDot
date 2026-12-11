@@ -19,6 +19,25 @@ internal fun JsonObject.l(k: String): Long? = (this[k] as? JsonPrimitive)?.longO
 internal fun JsonObject.i(k: String): Int? = (this[k] as? JsonPrimitive)?.intOrNull
 internal fun JsonObject.b(k: String): Boolean? = (this[k] as? JsonPrimitive)?.booleanOrNull
 
+/** Span of the compact token delta records for one model request, excluding usage and finish frames. */
+internal fun assistantOutputDurationMs(stream: JsonArray): Long? {
+    var first: Long? = null
+    var last: Long? = null
+    for (record in stream.filterIsInstance<JsonObject>()) {
+        val start = record.l("time0")?.takeIf { it > 0 } ?: continue
+        val gaps = record.a("dt") ?: continue
+        var end = start
+        for (gap in gaps) {
+            val delta = (gap as? JsonPrimitive)?.longOrNull ?: return null
+            if (delta < 0 || delta > Long.MAX_VALUE - end) return null
+            end += delta
+        }
+        first = minOf(first ?: start, start)
+        last = maxOf(last ?: end, end)
+    }
+    return first?.let { last?.minus(it) }?.takeIf { it > 0 }
+}
+
 /** Concatenated `text` blocks of a dsh content array. */
 fun textOf(content: JsonElement?): String = (content as? JsonArray)?.mapNotNull {
     val o = it as? JsonObject ?: return@mapNotNull null
@@ -41,19 +60,36 @@ fun parseArgs(arguments: String?): JsonObject? = arguments?.let { runCatching { 
  * the whole prompt (dsh token-meter: input + cacheRead + cacheWrite), which is what context
  * pressure and the per-turn ↑ mean.
  */
-data class Usage(val uncached: Long = 0, val output: Long = 0, val cacheRead: Long = 0, val reasoning: Long = 0, val cacheWrite: Long = 0) {
+data class Usage(
+    val uncached: Long = 0,
+    val output: Long = 0,
+    val cacheRead: Long = 0,
+    val reasoning: Long = 0,
+    val cacheWrite: Long = 0,
+    val cacheReported: Boolean = cacheRead > 0,
+    val cacheWriteReported: Boolean = cacheWrite > 0,
+    val cacheReportedInput: Long = if (cacheReported) uncached + cacheRead + cacheWrite else 0,
+    val missingCacheReports: Int = if (!cacheReported && (uncached > 0 || output > 0 || cacheWrite > 0)) 1 else 0,
+) {
     val input get() = uncached + cacheRead + cacheWrite
     val total get() = input + output
-    operator fun plus(o: Usage) = Usage(uncached + o.uncached, output + o.output, cacheRead + o.cacheRead, reasoning + o.reasoning, cacheWrite + o.cacheWrite)
+    operator fun plus(o: Usage) = Usage(uncached + o.uncached, output + o.output, cacheRead + o.cacheRead,
+        reasoning + o.reasoning, cacheWrite + o.cacheWrite, cacheReported || o.cacheReported,
+        cacheWriteReported || o.cacheWriteReported, cacheReportedInput + o.cacheReportedInput, missingCacheReports + o.missingCacheReports)
     val isEmpty get() = input == 0L && output == 0L
-    /** Share of the prompt read from the provider's cache; null when the provider reported no cache data. */
-    val cacheHitRate: Double? get() = cacheHitRate(cacheRead, input, cacheWrite)
+    /** Share of the reported prompt tokens read from cache. Requests without a counter are excluded. */
+    val cacheHitRate: Double? get() = if (cacheReportedInput > 0) (cacheRead.toDouble() / cacheReportedInput).coerceIn(0.0, 1.0) else null
+    val cachePartial: Boolean get() = cacheReported && missingCacheReports > 0
 
     companion object {
         fun of(u: JsonObject?): Usage? {
             u ?: return null
-            fun n(vararg k: String) = k.firstNotNullOfOrNull { u.l(it) } ?: 0L
-            return Usage(n("inputTokens", "input"), n("outputTokens", "output"), n("cacheReadTokens", "cacheRead"), n("reasoningTokens"), n("cacheWriteTokens", "cacheWrite"))
+            fun n(vararg keys: String) = keys.firstNotNullOfOrNull { key -> u.l(key)?.takeIf { it >= 0 } }
+            val read = n("cacheReadTokens", "cacheRead")
+            val write = n("cacheWriteTokens", "cacheWrite")
+            return Usage(n("inputTokens", "input") ?: 0, n("outputTokens", "output") ?: 0, read ?: 0,
+                n("reasoningTokens") ?: 0, write ?: 0,
+                cacheReported = read != null, cacheWriteReported = write != null, missingCacheReports = if (read == null) 1 else 0)
         }
     }
 }
@@ -156,7 +192,7 @@ enum class ToolState { Running, Done, Error, Rejected, Stopped }
 sealed interface Block {
     val key: String
     data class Reasoning(override val key: String, val text: String) : Block
-    data class Text(override val key: String, val text: String, val interrupted: Boolean) : Block
+    data class Text(override val key: String, val text: String, val interrupted: Boolean, val streaming: Boolean = false) : Block
     data class Tool(
         override val key: String,
         val callId: String,
@@ -207,8 +243,17 @@ fun endReasonOf(status: TurnStatus, outcome: TurnOutcome?, todos: TodoCounts?): 
     }
 }
 
-/** kind: llm | engine | engine_lost | no_credentials (legacy no_key) | budget. [retryText] re-sends a prompt that never reached the engine. */
+/** [retryText] re-sends a prompt that never reached the engine. */
 data class TurnError(val kind: String, val message: String, val code: String?, val retryText: String?)
+
+internal const val MODEL_ROUTE_ERROR = "model_route"
+internal const val MODEL_SETTINGS_PENDING = "model_settings_pending"
+
+internal fun modelRouteErrorKind(error: io.github.jackwener.dsh.core.engine.RouteUnavailableException): String =
+    if (error.settingsPending) MODEL_SETTINGS_PENDING else MODEL_ROUTE_ERROR
+
+internal const val BROWSER_DOWNLOAD_SAVED = "app/browser-download-saved"
+data class SavedBrowserAttachment(val rootPath: String, val relativePath: String)
 
 data class Turn(
     val key: String,
@@ -224,6 +269,8 @@ data class Turn(
     val outcome: TurnOutcome? = null,
     /** This turn's own todo list (dsh's todos are turn-scoped); null when it wrote none. */
     val todos: List<TodoItem>? = null,
+    val browserAttachments: List<SavedBrowserAttachment> = emptyList(),
+    val outputTokensPerSecond: Double? = null,
 ) {
     val todoCounts: TodoCounts? get() = todos?.let { TodoCounts.of(it) } ?: outcome?.todos
     val endReason: EndReason? get() = endReasonOf(status, outcome, todoCounts)
@@ -242,12 +289,21 @@ data class Conversation(
     val usage: Usage = Usage(),
     /** The conversation's working directory when it changed from the starting one (home), else null (#76). */
     val cwd: String? = null,
+    val canvas: Map<String, CanvasRegion> = emptyMap(),
 ) {
     val isEmpty get() = turns.isEmpty()
     fun tool(callId: String): Block.Tool? = turns.asSequence().flatMap { it.blocks }.filterIsInstance<Block.Tool>().firstOrNull { it.callId == callId }
 }
 
 object Projector {
+    internal fun withAssistantPreview(conversation: Conversation, preview: AssistantReplyPreview?): Conversation {
+        if (preview == null || preview.text.isBlank()) return conversation
+        val turn = conversation.turns.lastOrNull() ?: return conversation
+        if (turn.status != TurnStatus.Running || turn.number != preview.turn) return conversation
+        val text = Block.Text("live/${preview.attemptId}", preview.text, interrupted = false, streaming = true)
+        return conversation.copy(turns = conversation.turns.dropLast(1) + turn.copy(blocks = turn.blocks + text))
+    }
+
     private class TurnB(val key: String, var number: Int?, var start: Long) {
         var user: UserMsg? = null
         val blocks = mutableListOf<Block>()
@@ -257,11 +313,19 @@ object Projector {
         var usage = Usage()
         var outcome: TurnOutcome? = null
         var todos: List<TodoItem>? = null
-        fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome, todos)
+        var lastReplyStep = -1
+        val browserAttachments = mutableListOf<SavedBrowserAttachment>()
+        var outputDurationMs = 0L
+        var outputTimingComplete = true
+        fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome, todos,
+            browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 && outputTimingComplete }
+                ?.let { usage.output * 1000.0 / it })
     }
 
     fun conversation(events: List<LoggedEvent>, running: Boolean): Conversation {
         val turns = mutableListOf<TurnB>()
+        val canvas = linkedMapOf<String, CanvasRegion>()
+        val turnStarts = HashMap<Long, TurnB>()
         var todos: List<TodoItem>? = null
         var context = 0L
         var total = Usage()
@@ -269,7 +333,7 @@ object Projector {
         fun open(): TurnB? = turns.lastOrNull()?.takeIf { it.end == null }
         fun close(t: TurnB, time: Long, status: TurnStatus) {
             t.end = time; t.status = status
-            if (status != TurnStatus.Completed && status != TurnStatus.Steered) t.blocks.replaceAll { b ->
+            if (status != TurnStatus.Steered) t.blocks.replaceAll { b ->
                 if (b is Block.Tool && b.state == ToolState.Running) b.copy(state = ToolState.Stopped, endTime = time) else b
             }
         }
@@ -280,19 +344,27 @@ object Projector {
         var resumeInto: TurnB? = null
         fun resume(prev: TurnB, number: Int?) {
             prev.number = number ?: prev.number; prev.end = null; prev.status = TurnStatus.Running; prev.error = null; prev.outcome = null
+            prev.lastReplyStep = -1
             prev.blocks.replaceAll { b -> if (b is Block.Notice && b.kind in CONTINUATION_NOTICES) b.copy(resumed = true) else b }
         }
 
         for (e in events) {
             val d = e.data
             when (e.type) {
+                CANVAS_UPDATE_EVENT -> canvas.applyCanvasPatch(d)
                 "turn/start" -> {
                     val into = resumeInto
                     resumeInto = null
-                    if (into != null && turns.lastOrNull() === into) { resume(into, d.i("turn")); continue }
+                    if (into != null && turns.lastOrNull() === into) {
+                        resume(into, d.i("turn"))
+                        turnStarts[e.seq] = into
+                        continue
+                    }
                     open()?.let { close(it, e.time, TurnStatus.Stopped) }
                     // Todo state is session-level in dsh (last write wins), so it carries across turns.
-                    turns += TurnB("t${e.seq}", d.i("turn"), e.time)
+                    val turn = TurnB("t${e.seq}", d.i("turn"), e.time)
+                    turns += turn
+                    turnStarts[e.seq] = turn
                 }
                 "user/message" -> {
                     // plugin-guard continued the turn: the model stopped with open todos.
@@ -310,6 +382,7 @@ object Projector {
                         val t = open()
                         if (prev != null && t != null && t !== prev && t.user == null && t.blocks.isEmpty() && turns.lastOrNull() === t) {
                             turns.removeAt(turns.lastIndex)
+                            turnStarts.replaceAll { _, value -> if (value === t) prev else value }
                             resume(prev, t.number)
                         } else if (prev != null && turns.lastOrNull() === prev) resumeInto = prev
                         continue
@@ -330,34 +403,46 @@ object Projector {
                     val t = current(e.time, e.seq)
                     val content = d.o("message")?.get("content")
                     reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it) }
-                    textOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true) }
-                    Usage.of(d.o("usage"))?.let { u -> t.usage += u; total += u; if (u.input > 0) context = u.input }
+                    textOf(content).takeIf { it.isNotBlank() }?.let {
+                        t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true)
+                        d.i("step")?.let { step -> t.lastReplyStep = step }
+                    }
+                    val usage = Usage.of(d.o("usage")) ?: Usage(missingCacheReports = 1)
+                    val duration = d.l("outputDurationMs")?.takeIf { it > 0 }
+                    if (usage.output > 0 && duration != null) t.outputDurationMs += duration
+                    else if (usage.output > 0 || duration != null) t.outputTimingComplete = false
+                    t.usage += usage
+                    total += usage
+                    if (usage.input > 0) context = usage.input
                 }
                 "tool/call" -> {
                     val t = current(e.time, e.seq)
                     val callId = d.s("callId") ?: "c${e.seq}"
                     val args = d.s("arguments") ?: ""
-                    t.blocks += Block.Tool("k$callId", callId, d.s("name") ?: "?", args, parseArgs(args), ToolState.Running, null, null, null, e.time, null)
+                    // Providers can reuse a call ID across requests within one turn.
+                    t.blocks += Block.Tool("k${e.seq}", callId, d.s("name") ?: "?", args, parseArgs(args), ToolState.Running, null, null, null, e.time, null)
                 }
                 "tool/result" -> {
                     if (e.isReplacement()) continue
                     val msg = d.o("message")
                     val callId = msg?.s("toolCallId") ?: continue
-                    val t = turns.lastOrNull { tb -> tb.blocks.any { it is Block.Tool && it.callId == callId } } ?: continue
+                    val t = turns.lastOrNull { tb ->
+                        tb.blocks.any { it is Block.Tool && it.callId == callId && it.state == ToolState.Running }
+                    } ?: continue
+                    val index = t.blocks.indexOfLast { it is Block.Tool && it.callId == callId && it.state == ToolState.Running }
+                    val call = t.blocks[index] as Block.Tool
                     val err = d.o("error")
                     val isError = msg.b("isError") == true || err != null
                     val code = err?.s("code") ?: ""
                     val rejected = listOf("REJECT", "DENIED", "NOT_AUTHORIZED").any { code.contains(it, ignoreCase = true) }
                     val text = textOf(msg["content"])
-                    t.blocks.replaceAll { b ->
-                        if (b is Block.Tool && b.callId == callId) b.copy(
-                            state = when { rejected -> ToolState.Rejected; isError -> ToolState.Error; else -> ToolState.Done },
-                            result = text,
-                            error = if (isError) (err?.s("reason")?.takeIf { it.isNotBlank() } ?: text.lineSequence().firstOrNull { it.isNotBlank() }) else null,
-                            meta = d["meta"],
-                            endTime = e.time,
-                        ) else b
-                    }
+                    t.blocks[index] = call.copy(
+                        state = when { rejected -> ToolState.Rejected; isError -> ToolState.Error; else -> ToolState.Done },
+                        result = text,
+                        error = if (isError) (err?.s("reason")?.takeIf { it.isNotBlank() } ?: text.lineSequence().firstOrNull { it.isNotBlank() }) else null,
+                        meta = d["meta"],
+                        endTime = e.time,
+                    )
                 }
                 "todo/write" -> {
                     todos = d.a("todos")?.mapNotNull { (it as? JsonObject)?.let { o -> TodoItem(o.s("content") ?: "", o.s("status") ?: "pending") } }
@@ -404,7 +489,25 @@ object Projector {
                     t.error = err
                     close(t, e.time, TurnStatus.Failed)
                 }
-                "app/stopped" -> open()?.let { close(it, e.time, TurnStatus.Stopped) }
+                "app/stopped", "app/recovered" -> {
+                    val t = open() ?: turns.lastOrNull()?.takeIf { it.number == d.i("turn") } ?: continue
+                    val step = d.i("step")
+                    val text = d.s("partialReply")
+                    // The engine may have emitted the settled reply while shutting down.
+                    if (!text.isNullOrBlank() && t.number == d.i("turn") && step != null && step > t.lastReplyStep) {
+                        t.blocks += Block.Text("x${e.seq}", text, interrupted = true)
+                        t.lastReplyStep = step
+                    }
+                    if (e.type == "app/stopped" && t.end == null) close(t, e.time, TurnStatus.Stopped)
+                }
+                BROWSER_DOWNLOAD_SAVED -> {
+                    val callId = d.s("callId")
+                    val turn = turns.lastOrNull { t -> t.blocks.any { it is Block.Tool && it.callId == callId } }
+                        ?: d.l("turnStart")?.let(turnStarts::get) ?: continue
+                    val root = d.s("root") ?: continue
+                    val path = d.s("path") ?: continue
+                    turn.browserAttachments += SavedBrowserAttachment(root, path)
+                }
                 "app/notice" -> {
                     // The failure it follows is not final: the turn stays open until the continuation (or a stop).
                     val kind = d.s("kind")
@@ -418,7 +521,7 @@ object Projector {
             }
         }
         if (!running) open()?.let { t -> close(t, events.lastOrNull()?.time ?: t.start, TurnStatus.Stopped) }
-        return Conversation(turns.map { it.build() }, todos, context, total, cwd)
+        return Conversation(turns.map { it.build() }, todos, context, total, cwd, canvas)
     }
 
     // ---- trajectory projection (port of dsh ui-trajectory, phone subset) -----------------------
@@ -455,7 +558,7 @@ object Projector {
                     val content = d.o("message")?.get("content")
                     val start = stepStart[(d.i("turn") ?: 0) to (d.i("step") ?: 0)] ?: lastTime
                     val usage = Usage.of(d.o("usage"))
-                    usage?.let { cumulative += it }
+                    cumulative += usage ?: Usage(missingCacheReports = 1)
                     val text = textOf(content)
                     val calls = (content as? JsonArray)?.mapNotNull { (it as? JsonObject)?.takeIf { o -> o.s("type") == "tool-call" }?.s("name") } ?: emptyList()
                     cur().records += TrajRecord("a${e.seq}", RecordKind.Assistant, e.seq, text.ifBlank { calls.joinToString(", ") }, start, e.time, usage,
@@ -473,8 +576,8 @@ object Projector {
                     if (e.isReplacement()) continue
                     val msg = d.o("message")
                     val callId = msg?.s("toolCallId") ?: continue
-                    val t = toolTurn[callId] ?: continue
-                    val idx = toolIndex[callId] ?: continue
+                    val t = toolTurn.remove(callId) ?: continue
+                    val idx = toolIndex.remove(callId) ?: continue
                     val failed = msg.b("isError") == true || d.o("error") != null
                     t.records[idx] = t.records[idx].copy(end = e.time, status = if (failed) RecordStatus.Failed else RecordStatus.Ok,
                         output = textOf(msg["content"]).ifBlank { d.o("error")?.s("reason") ?: "" }, resultRaw = d)
@@ -508,8 +611,9 @@ object Projector {
                 } else if (e.type == "tool/result" && !e.isReplacement()) {
                     val msg = d.o("message") ?: continue
                     val id = msg.s("toolCallId") ?: continue
-                    childCalls[id] = childCalls[id]?.copy(end = e.time, output = textOf(msg["content"]),
-                        status = if (msg.b("isError") == true) RecordStatus.Failed else RecordStatus.Ok, resultRaw = d) ?: continue
+                    val record = childCalls[id]?.takeIf { it.status == RecordStatus.Pending } ?: continue
+                    childCalls[id] = record.copy(end = e.time, output = textOf(msg["content"]),
+                        status = if (msg.b("isError") == true || d.o("error") != null) RecordStatus.Failed else RecordStatus.Ok, resultRaw = d)
                 }
             }
             childCalls.values.forEach { r ->
@@ -518,9 +622,15 @@ object Projector {
             }
         }
         val built = allTurns.filter { it.records.isNotEmpty() }.map { t ->
-            val recs = t.records.sortedWith(compareBy({ it.start }, { it.seq }))
+            val recs = t.records.map { record ->
+                if (record.status == RecordStatus.Pending && (t.end != null || !running))
+                    record.copy(status = RecordStatus.Interrupted, end = t.end)
+                else record
+            }.sortedWith(compareBy({ it.start }, { it.seq }))
             TrajTurn(if (t.number == null) "between" else "turn${t.number}_${t.start}", t.number, recs, t.start,
-                t.end ?: recs.maxOfOrNull { it.end ?: it.start }, recs.mapNotNull { it.usage }.fold(Usage()) { a, b -> a + b })
+                t.end ?: recs.maxOfOrNull { it.end ?: it.start }, recs.fold(Usage()) { total, record ->
+                    total + (record.usage ?: Usage(missingCacheReports = if (record.kind == RecordKind.Assistant) 1 else 0))
+                })
         }.sortedBy { it.start }
         val start = events.firstOrNull()?.time ?: 0L
         val end = if (running) System.currentTimeMillis() else (events.lastOrNull()?.time ?: start)
@@ -534,7 +644,7 @@ object Projector {
 }
 
 enum class RecordKind { User, Context, Assistant, Tool, Subtool, Compaction, Error }
-enum class RecordStatus { Ok, Failed, Pending }
+enum class RecordStatus { Ok, Failed, Pending, Interrupted }
 
 data class TrajRecord(
     val id: String,

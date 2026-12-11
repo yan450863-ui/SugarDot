@@ -161,7 +161,7 @@ class ActionGuard @Inject constructor() {
 
     companion object {
         /** Reads repeat by nature: they are covered by the "unchanged re-read" signal instead. */
-        private val READS = setOf("screen_read", "screen_capture", "screen_wait", "app_list", "app_info")
+        private val READS = setOf("screen_read", "screen_capture", "screen_wait", "app_list", "app_info", "multi_app_check")
         private const val HAND_TO_USER = "hand_to_user"
 
         /**

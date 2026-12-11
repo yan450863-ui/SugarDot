@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="jian_agent_select_tab">选择要授权的简浏览器标签</string>
+    <string name="jian_agent_confirm_click">允许这次网页点击吗？</string>
+    <string name="jian_agent_click_once">只点击一次</string>
+    <string name="jian_agent_click_detail">网站：%1$s\n目标：%2$s</string>
+</resources>

@@ -4,8 +4,8 @@ import android.app.Service
 import io.github.jackwener.dsh.core.extensions.ExtPlugin
 
 /**
- * 引擎常驻 (#52). By default the engine runs on demand: [EngineManager] stops it 5 minutes after the
- * last turn, and Android then reaps the empty `:engine` process. Plugins that work on their own
+ * 引擎常驻 (#52). The normal engine starts with the app and can stop after 5 minutes idle in the
+ * background. Android then reaps the empty `:engine` process. Plugins that work on their own
  * (a heartbeat timer, a QQ / Telegram bot connection) live inside that process, so they stop too.
  * With the setting on, the engine is started at app start, boot and app update, is never stopped
  * for idling, is restarted after an unexpected exit (RestartPolicy still applies), and its
@@ -21,7 +21,11 @@ object EngineKeepAlive {
     fun startMode(keepAlive: Boolean): Int = if (keepAlive) Service.START_STICKY else Service.START_NOT_STICKY
 
     /** Whether the idle timer may stop the engine. */
-    fun mayStopWhenIdle(keepAlive: Boolean, running: Boolean, accountBusy: Boolean): Boolean = !keepAlive && !running && !accountBusy
+    fun mayStopWhenIdle(keepAlive: Boolean, running: Boolean, accountBusy: Boolean, foreground: Boolean = false): Boolean =
+        !keepAlive && !running && !accountBusy && !foreground
+
+    fun mayWarmUp(state: EngineState, breakerOpen: Boolean, foreground: Boolean): Boolean =
+        foreground && !breakerOpen && (state == EngineState.Stopped || state is EngineState.Failed)
 
     /**
      * Whether 设置 → 扩展 suggests turning 引擎常驻 on: it is off, and either a plugin has run a

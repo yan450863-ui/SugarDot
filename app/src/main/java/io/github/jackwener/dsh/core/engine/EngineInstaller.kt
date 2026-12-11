@@ -1,13 +1,15 @@
 package io.github.jackwener.dsh.core.engine
 
 import android.content.Context
-import android.system.Os
 import java.io.File
 import java.util.zip.ZipInputStream
 
 /** Unpacks assets/engine.zip into files/engine/<sha> once per engine build. Runs in :engine. */
 object EngineInstaller {
     fun install(context: Context): File {
+        val updates = io.github.jackwener.dsh.core.update.EngineUpdates(context)
+        updates.activate()
+        updates.selected()?.let { return updates.store.directory(it) }
         val sha = context.assets.open("engine.sha256").bufferedReader().readText().trim().take(16)
         val root = File(context.filesDir, "engine")
         val dir = File(root, sha)
@@ -28,21 +30,6 @@ object EngineInstaller {
             }
             marker.writeText(sha)
         }
-        linkTools(context)
         return dir
-    }
-
-    /** files/bin holds symlinks to executables shipped as lib*.so (the only exec-allowed location). */
-    private fun linkTools(context: Context) {
-        val bin = File(context.filesDir, "bin").apply { mkdirs() }
-        val nativeDir = context.applicationInfo.nativeLibraryDir
-        mapOf("rg" to "librg.so", "node" to "libdshnode.so").forEach { (name, lib) ->
-            val link = File(bin, name)
-            val target = File(nativeDir, lib)
-            if (!target.exists()) return@forEach
-            runCatching { if (Os.readlink(link.path) == target.path) return@forEach }
-            link.delete()
-            Os.symlink(target.path, link.path)
-        }
     }
 }

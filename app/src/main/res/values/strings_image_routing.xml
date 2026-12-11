@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="routing_title">路由</string>
+    <string name="routing_summary">生图、余额与本机接口</string>
+    <string name="routing_image">生图</string>
+    <string name="routing_balance">余额与额度</string>
+    <string name="routing_provider">供应商</string>
+    <string name="routing_no_providers">还没有供应商</string>
+    <string name="routing_default">默认生图模型</string>
+    <string name="routing_default_none">未设置默认模型</string>
+    <string name="routing_default_unavailable">当前默认模型不可用：%1$s</string>
+    <string name="routing_image_url">生图 Base URL（留空沿用供应商地址）</string>
+    <string name="routing_image_ids">生图模型 ID（每行一个）</string>
+    <string name="routing_image_ids_hint">填写上游提供的模型 ID</string>
+    <string name="routing_image_candidates">已有模型</string>
+    <string name="routing_select_model">选择模型</string>
+    <string name="routing_provider_disabled">此供应商目前已停用。</string>
+    <string name="routing_provider_key_missing">请先在模型服务里选择一个已启用的密钥。</string>
+    <string name="routing_invalid_url">请输入有效的 HTTPS 或局域网地址。</string>
+    <string name="routing_invalid_models">最多填写 32 个模型，每个 ID 不超过 256 字符且不含空格。</string>
+    <string name="routing_image_origin_title">更换生图站点</string>
+    <string name="routing_image_origin_note">生图请求会发到 %1$s，并携带这个供应商当前选中的密钥和请求头。请确认是你信任的站点。</string>
+    <string name="routing_save_failed">保存失败，请检查地址与模型配置后重试。</string>
+    <string name="routing_gateway">本机生图接口</string>
+    <string name="routing_gateway_enable">开放本机接口</string>
+    <string name="routing_gateway_local">仅本机可连接，需要独立调用密钥。</string>
+    <string name="routing_gateway_starting">正在启动</string>
+    <string name="routing_gateway_running">正在监听</string>
+    <string name="routing_gateway_stopping">正在关闭</string>
+    <string name="routing_gateway_unavailable">无法确认接口状态</string>
+    <string name="routing_gateway_address">OpenAI Images Base URL</string>
+    <string name="routing_gateway_key">接口调用密钥</string>
+    <string name="routing_gateway_rotate">更换密钥</string>
+    <string name="routing_gateway_rotate_note">更换后，请在调用端更新密钥。</string>
+</resources>

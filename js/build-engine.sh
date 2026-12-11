@@ -22,9 +22,12 @@ mkdir -p "$TMPDIR" "$OUT_DIR" "$WORK_DIR"
 STAGE="$WORK_DIR/stage"
 NM="$STAGE/node_modules"
 HOST_NATIVE="$WORK_DIR/host-native"
+LINUX_ARCH="${LINUX_ARCH:-arm64}"
 
 log() { printf '\033[1m[build-engine]\033[0m %s\n' "$*" >&2; }
 die() { printf '[build-engine] ERROR: %s\n' "$*" >&2; exit 1; }
+
+[[ "$LINUX_ARCH" == arm64 || "$LINUX_ARCH" == x64 ]] || die "LINUX_ARCH must be arm64 or x64"
 
 DSH_VERSION="$(node -p 'require(process.argv[1]).dependencies["@deepseek-ai/dsh"]' "$JS_DIR/engine/package.json")"
 [[ "$DSH_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || die "dsh must be pinned to an exact version (got $DSH_VERSION)"
@@ -42,7 +45,7 @@ cp "$JS_DIR/engine/package.json" "$JS_DIR/engine/package-lock.json" "$STAGE/"
 # js/packages/<dir> → node_modules/<package name>: our @dsh-android packages plus the vendored
 # third-party LLM adapter @snnh/dsh-llm-service-lite (MIT; see its package.json "//vendored").
 log "adding @dsh-android packages + vendored @snnh/dsh-llm-service-lite"
-OUR_PKGS=(bundle-android plugin-device plugin-guard plugin-mode plugin-account plugin-extensions llm-service-lite)
+OUR_PKGS=(bundle-android prompts plugin-device plugin-guard plugin-deferred-tools plugin-account plugin-extensions plugin-search plugin-image plugin-workspace llm-service-lite)
 for pkg in "${OUR_PKGS[@]}"; do
   node -e '
     const [src, nm, stagePkg] = process.argv.slice(1)
@@ -79,6 +82,9 @@ node -e '
 log "adding @img/sharp-freebsd-wasm32 closure (lockfile-pinned, integrity-checked)"
 node "$JS_DIR/scripts/fetch-locked.mjs" "$STAGE/package-lock.json" "$NM" \
   @img/sharp-freebsd-wasm32 @img/sharp-wasm32 @emnapi/runtime tslib
+
+node "$JS_DIR/scripts/fetch-locked.mjs" "$STAGE/package-lock.json" "$NM" \
+  "@deepseek-ai/node-addon-system-linux-$LINUX_ARCH" "@img/sharp-linux-$LINUX_ARCH" "@img/sharp-libvips-linux-$LINUX_ARCH"
 
 # ── 4. host-native test bindings (only used by test/host-e2e.mjs, never zipped) ─
 rm -rf "${HOST_NATIVE:?}"
@@ -132,18 +138,20 @@ log "pruned ${#pi_only[@]} packages only reachable through @earendil-works/pi-ai
 for d in "$NM"/@deepseek-ai/dsh-client-ui-* "$NM"/@deepseek-ai/dsh-experimental-client-ui-*; do rm -rf "$d"; done
 rm_pkg @deepseek-ai/dsh-web-frontend @deepseek-ai/dsh-experimental-inspector
 for d in "$NM"/sherpa-onnx*; do [[ -e "$d" ]] && rm -rf "$d"; done
-# Host/other-platform native packages (the app ships android builds in nativeLibraryDir).
+# Retain the glibc addons the Linux guest uses, and prune other native payloads.
 for d in "$NM"/@img/sharp-*; do
-  case "$(basename "$d")" in sharp-freebsd-wasm32|sharp-wasm32) ;; *) rm -rf "$d" ;; esac
+  case "$(basename "$d")" in sharp-freebsd-wasm32|sharp-wasm32|sharp-linux-"$LINUX_ARCH"|sharp-libvips-linux-"$LINUX_ARCH") ;; *) rm -rf "$d" ;; esac
 done
 for d in "$NM"/@deepseek-ai/node-addon-system-* "$NM"/node-addon-require-builtin-* "$NM"/@koromix/koffi-* \
          "$NM"/@vscode/ripgrep-* "$NM"/@esbuild "$NM"/esbuild; do
+  [[ "$d" == "$NM/@deepseek-ai/node-addon-system-linux-$LINUX_ARCH" ]] && continue
   [[ -e "$d" ]] && rm -rf "$d"
 done
 rm -rf "$NM/@vscode/ripgrep/bin" "$NM/node-pty/prebuilds" "$NM/node-pty/build" "$NM/node-pty/third_party" \
        "$NM/node-pty/src" "$NM/node-pty/deps" "$NM/koffi/build" "$NM/koffi/src"
 find "$NM" -type d -name prebuilds -prune -exec rm -rf {} +
-find "$NM" -path "$NM/@img/sharp-wasm32" -prune -o -type f \( -name '*.node' -o -name '*.dylib' -o -name '*.dll' -o -name '*.exe' -o -name '*.pdb' \) -exec rm -f {} +
+find "$NM" \( -path "$NM/@img/sharp-wasm32" -o -path "$NM/@img/sharp-linux-$LINUX_ARCH" -o -path "$NM/@deepseek-ai/node-addon-system-linux-$LINUX_ARCH/bin/glibc" \) -prune -o \
+  -type f \( -name '*.node' -o -name '*.dylib' -o -name '*.dll' -o -name '*.exe' -o -name '*.pdb' \) -exec rm -f {} +
 # Tooling links, source maps, type declarations, docs, tests.
 find "$NM" -type d -name .bin -prune -exec rm -rf {} +
 find "$NM" -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.tsbuildinfo' \) -delete
@@ -183,6 +191,9 @@ grep -q '__dshLinkFallbackCodes' "$NM/@deepseek-ai/dsh-fs-local/lib/index.js" ||
 [[ -f "$NM/@deepseek-ai/dsh-time-context/package.json" && -f "$NM/@deepseek-ai/dsh-tool-ask-user/package.json" ]] || die "time-context / ask-user packages missing"
 [[ ! -e "$NM/@earendil-works/pi-ai" && ! -e "$NM/openai" ]] || die "provider SDK prune failed"
 [[ -f "$NM/@img/sharp-wasm32/package.json" ]] || die "sharp wasm build missing"
+[[ -f "$NM/@deepseek-ai/node-addon-system-linux-$LINUX_ARCH/bin/glibc/system.node" ]] || die "Linux $LINUX_ARCH system addon missing"
+compgen -G "$NM/@img/sharp-linux-$LINUX_ARCH/lib/sharp-linux-$LINUX_ARCH-*.node" >/dev/null || die "Linux $LINUX_ARCH sharp addon missing"
+compgen -G "$NM/@img/sharp-libvips-linux-$LINUX_ARCH/lib/libvips-cpp.so*" >/dev/null || die "Linux $LINUX_ARCH libvips missing"
 [[ -f "$NM/@snnh/dsh-llm-service-lite/lib/index.js" && -f "$NM/eventsource-parser/package.json" ]] || die "llm-service-lite or eventsource-parser missing"
 grep -q 'describeTransportCause' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite transport-cause patch missing"
 grep -q 'patch 16' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite usage-null / parse-error patch missing"
@@ -190,10 +201,11 @@ grep -q 'patch 17' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-ser
 grep -q 'patch 18' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite route headers / model access patch missing"
 grep -q 'patch 22' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite declared reasoning patch (22) missing"
 grep -q 'patch 23' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite Responses encrypted reasoning patch (23) missing"
+grep -q 'CHAT_USAGE_TAIL_MS' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite bounded stream tail patch (39) missing"
 grep -q 'patch 15' "$NM/@deepseek-ai/dsh-http-proxy/lib/index.js" || die "http-proxy exclusion-glob patch missing"
 grep -q 'patch 24' "$NM/@deepseek-ai/dsh-http-proxy/lib/index.js" && grep -q 'patch 24' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "proxy direct-fallback patch (24) missing"
-grep -q 'appendPluginRecord' "$NM/@deepseek-ai/dsh-session/lib/index.js" || die "dsh-session lacks appendPluginRecord (plugin-mode records its selection with it)"
-[[ -f "$NM/@dsh-android/plugin-mode/index.js" ]] || die "plugin-mode missing"
+grep -q 'appendPluginRecord' "$NM/@deepseek-ai/dsh-session/lib/index.js" || die "dsh-session lacks appendPluginRecord (required for deferred tools and continuation records)"
+[[ -f "$NM/@dsh-android/plugin-deferred-tools/index.js" ]] || die "plugin-deferred-tools missing"
 grep -q 'executeSessionTitleLlm' "$NM/@deepseek-ai/dsh-session-title-llm/lib/index.js" || die "dsh-session-title-llm missing (plugin-guard session-title.js runs its title calls through it)"
 grep -q 'TRANSLATION_TEXT_LIMIT' "$NM/@deepseek-ai/dsh-experimental-translator/lib/index.js" || die "dsh-experimental-translator missing (plugin-guard translate.js translates reasoning through it)"
 [[ -f "$NM/@dsh-android/bundle-android/main.mjs" ]] || die "engine entry main.mjs missing"
@@ -201,6 +213,7 @@ grep -q 'TRANSLATION_TEXT_LIMIT' "$NM/@deepseek-ai/dsh-experimental-translator/l
 grep -q 'js patch 19' "$NM/@deepseek-ai/dsh-tools/lib/index.js" && grep -q 'js patch 19' "$NM/@deepseek-ai/dsh-commands/lib/index.js" || die "tool/command owner patch (19) missing"
 grep -q 'js patch 20' "$NM/@deepseek-ai/dsh-plugin-market/lib/index.js" || die "plugin-market fetch hook patch (20) missing"
 grep -q 'js patch 21' "$NM/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js" || die "SDK prompt steer patch (21) missing"
+grep -q 'android/session/cancel' "$NM/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js" || die "SDK local session cancellation patch (38) missing"
 PNPM_VERSION="$(node -p 'require(process.argv[1]).dependencies.pnpm' "$JS_DIR/engine/package.json")"
 have_pnpm="$(node "$NM/pnpm/bin/pnpm.mjs" --version 2>/dev/null || true)"
 [[ "$have_pnpm" == "$PNPM_VERSION" ]] || die "bundled pnpm does not run after pruning (got '$have_pnpm', want $PNPM_VERSION)"
@@ -213,8 +226,8 @@ log "no symlinks; entry point and patches verified"
 
 # ── 8. version, zip, digest, report ──────────────────────────────────────────
 INPUT_HASH=$( (cd "$JS_DIR" && cat engine/package-lock.json patches/*.patch \
-  packages/bundle-android/cordis.patch.yml packages/bundle-android/android-env.cjs packages/bundle-android/main.mjs packages/*/package.json packages/plugin-*/*.js packages/plugin-extensions/*.cjs packages/plugin-extensions/*.mjs packages/plugin-extensions/*.json packages/llm-service-lite/lib/index.js scripts/*.mjs build-engine.sh) | sha256sum | cut -c1-10)
-ENGINE_VERSION="${DSH_VERSION}-a${INPUT_HASH}"
+  packages/bundle-android/cordis.patch.yml packages/bundle-android/android-env.cjs packages/bundle-android/main.mjs packages/*/package.json packages/plugin-*/*.js packages/prompts/*.js packages/prompts/data/*.json packages/plugin-extensions/*.cjs packages/plugin-extensions/*.mjs packages/plugin-extensions/*.json packages/llm-service-lite/lib/index.js scripts/*.mjs build-engine.sh) | sha256sum | cut -c1-10)
+ENGINE_VERSION="${DSH_VERSION}-linux-${LINUX_ARCH}-${INPUT_HASH}"
 printf '%s\n' "$ENGINE_VERSION" > "$STAGE/engine-version.txt"
 printf '%s\n' "$ENGINE_VERSION" > "$OUT_DIR/engine-version.txt"
 log "engine version $ENGINE_VERSION"

@@ -1,16 +1,19 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,20 +23,39 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
@@ -52,14 +74,23 @@ import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.MenuSectionTitle
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Spinner
-import io.github.jackwener.dsh.core.designsystem.Wordmark
 import io.github.jackwener.dsh.core.designsystem.pressable
+import io.github.jackwener.dsh.core.remote.RemoteHost
+import io.github.jackwener.dsh.core.remote.RemoteState
+import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.RowStatus
+import io.github.jackwener.dsh.core.workspace.ProjectEntry
+import io.github.jackwener.dsh.core.workspace.WorkspaceIndex
+import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
+import io.github.jackwener.dsh.feature.sessiondetails.ProjectFilesDialog
+import io.github.jackwener.dsh.feature.sessiondetails.ProjectSettingsDialog
+import io.github.jackwener.dsh.feature.settings.remoteStateText
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class ArchiveFilter { Hide, All, Only }
 
-/** dsh left sidebar as a phone drawer: brand, 新会话, 自动化任务, flat session list (last updated), account footer. */
 @Composable
 fun SessionDrawer(
     sessions: List<SessionEntity>,
@@ -67,7 +98,6 @@ fun SessionDrawer(
     currentId: String,
     onNew: () -> Unit,
     onOpen: (String) -> Unit,
-    onAutomation: () -> Unit,
     /** Opens Settings, optionally at a section (SettingsSection name). */
     onSettings: (String?) -> Unit,
     onClose: () -> Unit,
@@ -77,40 +107,115 @@ fun SessionDrawer(
     onMute: (String, Boolean) -> Unit,
     onArchive: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
-    /** Remote mode (#51): the workspace switcher (this phone or a computer), shown above the entries. */
-    workspace: @Composable () -> Unit = {},
+    onOpenMain: (() -> Unit)? = null,
+    onTemporary: (() -> Unit)? = null,
+    projectIndex: WorkspaceIndex? = null,
+    onNewInProject: (String?) -> Unit = {},
+    projectRepository: WorkspaceRepository? = null,
+    onCreateProject: (() -> Unit)? = null,
+    projectFeedback: @Composable () -> Unit = {},
+    workspaceId: String? = null,
+    hosts: List<RemoteHost> = emptyList(),
+    remoteStates: Map<String, RemoteState> = emptyMap(),
+    onSwitchWorkspace: (String?) -> Unit = {},
+    drawerOpen: Boolean = true,
 ) {
     val c = Dsh.colors
     var searching by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(ArchiveFilter.Hide) }
+    var filter by rememberSaveable { mutableStateOf(ArchiveFilter.Hide) }
+    val searchFocus = remember { FocusRequester() }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var searchFocused by remember { mutableStateOf(false) }
+    fun clearSearch() {
+        if (searching) {
+            if (searchFocused) {
+                focus.clearFocus()
+                keyboard?.hide()
+            }
+            searching = false
+            query = ""
+        }
+    }
+    LaunchedEffect(drawerOpen, searching) {
+        if (!drawerOpen) clearSearch()
+        else if (searching) {
+            searchFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
     var filterOpen by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var expanded by remember(currentId, projectIndex?.selectedProjectId) { mutableStateOf(setOf(null, projectIndex?.selectedProjectId)) }
+    var browsing by remember { mutableStateOf(false) }
+    var browsingProject by remember { mutableStateOf<ProjectEntry?>(null) }
+    var overflow by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
-    val shown = sessions.filter {
+    val mainSession = sessions.firstOrNull { MainConversation.isMain(it.id) }
+    val needle = query.trim()
+    val shown = sessions.filterNot { MainConversation.isMain(it.id) }.filter {
         when (filter) { ArchiveFilter.Hide -> !it.archived; ArchiveFilter.All -> true; ArchiveFilter.Only -> it.archived }
-    }.filter { query.isBlank() || it.title.contains(query, ignoreCase = true) }
+    }.filter { needle.isEmpty() || it.title.contains(needle, ignoreCase = true) }
 
-    Column(Modifier.fillMaxHeight().background(c.sidebar).statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Wordmark(Modifier.weight(1f).pressable({ onNew() }, Radius.sm))
-            IconBtn(R.drawable.dsw_panel_left_outline, onClose, contentDescription = stringResource(R.string.collapse_sidebar))
+    Column(Modifier.fillMaxHeight().background(c.sidebar).statusBarsPadding().navigationBarsPadding()
+        .then(if (searching) Modifier.imePadding() else Modifier).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                SugarMascotVolume(SugarMascotPalette.OceanBlue, yaw = 0f, pitch = -8f, modifier = Modifier.size(28.dp))
+                Text(stringResource(R.string.sugar_brand), style = DshType.l20, color = c.labelPrimary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            IconBtn(R.drawable.dsw_settings_outline, { onSettings(null) }, size = 44.dp, iconSize = 20.dp,
+                contentDescription = stringResource(R.string.settings))
+            IconBtn(R.drawable.dsw_panel_left_outline, onClose, size = 44.dp,
+                contentDescription = stringResource(R.string.collapse_sidebar))
         }
-        Row(Modifier.padding(horizontal = 2.dp).padding(bottom = 12.dp).fillMaxWidth().height(40.dp).clip(Radius.md).background(c.hoverSolid).pressable(onNew, Radius.md),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            DIcon(R.drawable.dsw_new_chat_outline, size = 14.dp, tint = c.labelPrimary)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.new_session), style = DshType.s14, color = c.labelPrimary)
+        Row(Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.floating),
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable(onNew, CircleShape).padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DIcon(R.drawable.dsw_new_chat_outline, size = 20.dp, tint = c.labelPrimary)
+                Text(stringResource(R.string.sugar_new_conversation), style = DshType.s14m, color = c.labelPrimary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            onTemporary?.let { open ->
+                Box(Modifier.width(1.dp).height(24.dp).background(c.borderL2))
+                IconBtn(R.drawable.sugar_eye_off, open, size = 48.dp, iconSize = 20.dp, tint = Color(0xFF50678C),
+                    contentDescription = stringResource(R.string.temporary_chat_title))
+            }
         }
-        workspace()
-        PanelEntry(R.drawable.dsw_clock_outline, stringResource(R.string.automation), onAutomation)
-        PanelEntry(R.drawable.dsw_shield_outline, stringResource(R.string.drawer_permissions)) { onSettings("Phone") }
-        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 8.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.sessions), Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
-            IconBtn(R.drawable.dsw_search_outline, { searching = !searching; if (!searching) query = "" }, size = 40.dp, iconSize = 14.dp, tint = c.labelTertiary,
-                contentDescription = stringResource(R.string.search_sessions))
+        onOpenMain?.let { open ->
+            val selected = MainConversation.isMain(currentId)
+            val rowStatus = status[MainConversation.ID] ?: RowStatus.Idle
+            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md)
+                .background(if (selected) c.sidebarActive else Color.Transparent)
+                .pressable(open, Radius.md).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DIcon(R.drawable.dsw_sparkle, size = 20.dp, tint = c.labelPrimary)
+                Text(stringResource(R.string.main_conversation), Modifier.weight(1f), style = DshType.s14m,
+                    color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                when {
+                    rowStatus == RowStatus.Approval -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.warn))
+                    rowStatus == RowStatus.Question -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.business))
+                    rowStatus == RowStatus.Running -> Spinner(12.dp, c.labelTertiary)
+                    mainSession?.unread == true -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.business))
+                    else -> Unit
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 8.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(if (projectIndex != null) R.string.drawer_projects else R.string.sessions), Modifier.weight(1f),
+                style = DshType.xs13m, color = c.labelSecondary)
+            onCreateProject?.let { create ->
+                IconBtn(R.drawable.dsw_plus_outline, create, size = 44.dp, iconSize = 18.dp, tint = c.labelSecondary,
+                    contentDescription = stringResource(R.string.drawer_create_project))
+            }
+            IconBtn(if (searching) R.drawable.dsw_close_outline else R.drawable.dsw_search_outline,
+                { if (searching) clearSearch() else searching = true }, size = 44.dp, iconSize = 18.dp, tint = c.labelSecondary,
+                contentDescription = stringResource(if (searching) R.string.sd_close_search else R.string.search_sessions))
             Box {
-                IconBtn(R.drawable.dsw_sliders_two_outline, { filterOpen = true }, size = 40.dp, iconSize = 14.dp, tint = c.labelTertiary,
+                IconBtn(R.drawable.dsw_sliders_two_outline, { filterOpen = true }, size = 44.dp, iconSize = 18.dp, tint = c.labelSecondary,
                     contentDescription = stringResource(R.string.filter_sessions))
                 DMenu(filterOpen, { filterOpen = false }) {
                     MenuSectionTitle(stringResource(R.string.filter_sessions))
@@ -120,15 +225,49 @@ fun SessionDrawer(
                 }
             }
         }
-        if (searching) Box(Modifier.padding(horizontal = 2.dp, vertical = 4.dp)) { DInput(query, { query = it }, placeholder = stringResource(R.string.search_sessions), minHeight = 34.dp) }
+        projectFeedback()
+        if (searching) {
+            val label = stringResource(R.string.search_sessions)
+            DInput(query, { query = it }, Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
+                .focusRequester(searchFocus).onFocusChanged { searchFocused = it.isFocused }
+                .semantics { contentDescription = label }, placeholder = label, minHeight = 44.dp)
+        }
         // dsh: 会话已归档，可 [撤销].
         var archived by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(archived) { if (archived != null) { delay(5000); archived = null } }
         val archive: (String, Boolean) -> Unit = { id, on -> onArchive(id, on); archived = if (on) id else null }
+        val projects = projectIndex?.projects.orEmpty().sortedByDescending { it.pinned }
+        val projectIds = projects.mapTo(hashSetOf()) { it.id }
+        val grouped = shown.groupBy { projectIndex?.bindings?.get(it.id)?.projectId?.takeIf { id -> id in projectIds } }
         LazyColumn(Modifier.weight(1f)) {
-            if (shown.isEmpty()) item { EmptyNote(stringResource(if (query.isBlank()) R.string.no_sessions else R.string.no_matching_sessions)) }
-            items(shown, key = { it.id }) { s ->
-                SessionRow(s, status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
+            if (projectIndex == null) {
+                items(shown, key = { it.id }) { s ->
+                    SessionRow(s, status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
+                }
+            } else {
+                (listOf(null) + projects).forEach { project ->
+                    val groupId = project?.id
+                    val rows = grouped[groupId].orEmpty()
+                    val groupOpen = groupId in expanded || needle.isNotEmpty()
+                    if (needle.isEmpty() || rows.isNotEmpty()) item("project:${groupId.orEmpty()}") {
+                        DrawerProjectRow(project, groupOpen, projectRepository,
+                            onToggle = { expanded = if (groupId in expanded) expanded - groupId else expanded + groupId },
+                            onOpenFiles = { browsingProject = project; browsing = true },
+                            canChangeDirectory = { projectIndex.bindings.none { (id, binding) ->
+                                groupId == binding.projectId && status[id]?.let { it != RowStatus.Idle } == true
+                            } },
+                            onNew = { onNewInProject(groupId) })
+                    }
+                    if (groupOpen) items(rows, key = { it.id }) { s ->
+                        Box(Modifier.padding(start = 12.dp)) {
+                            SessionRow(s, status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) },
+                                onRename, onPin, onMute, archive, onDelete)
+                        }
+                    }
+                }
+            }
+            if (shown.isEmpty() && (needle.isNotEmpty() || projects.isEmpty())) item("empty") {
+                EmptyNote(stringResource(if (needle.isEmpty()) R.string.no_sessions else R.string.no_matching_sessions))
             }
         }
         archived?.let { id ->
@@ -139,20 +278,118 @@ fun SessionDrawer(
                     style = DshType.xs13m, color = c.link)
             }
         }
-        // dsh sidebar footer: the account launcher (avatar + name, or 更多 before sign-in) owns 设置.
-        val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
-        if (account != null) Box(Modifier.padding(top = 4.dp)) { io.github.jackwener.dsh.feature.account.DrawerAccountRow(account) { onSettings(null) } }
-        else PanelEntry(R.drawable.dsw_settings_outline, stringResource(R.string.settings)) { onSettings(null) }
+        Box {
+            IconBtn(R.drawable.dsw_ellipsis_outline, { overflow = true }, size = 48.dp, iconSize = 20.dp,
+                tint = c.labelSecondary, contentDescription = stringResource(R.string.remote_workspace))
+            DMenu(overflow, { overflow = false }) {
+                MenuSectionTitle(stringResource(R.string.remote_workspace))
+                MenuItem(stringResource(R.string.remote_this_phone), { overflow = false; onSwitchWorkspace(null) }, R.drawable.sugar_tetrahedron,
+                    stringResource(R.string.remote_this_phone_desc), selected = workspaceId == null)
+                hosts.forEach { host ->
+                    val state = remoteStateText(remoteStates[host.id] ?: RemoteState.Idle)
+                    MenuItem(host.name, { overflow = false; onSwitchWorkspace(host.id) }, R.drawable.dsw_workspace_tree_outline,
+                        listOf(host.address, state).filter { it.isNotEmpty() }.joinToString(" · "), selected = workspaceId == host.id)
+                }
+            }
+        }
     }
+    if (browsing && projectRepository != null) ProjectFilesDialog(browsingProject, projectRepository) { browsing = false }
 }
 
 @Composable
-private fun PanelEntry(@DrawableRes icon: Int, label: String, onClick: () -> Unit) {
+private fun DrawerProjectRow(
+    project: ProjectEntry?, expanded: Boolean, repository: WorkspaceRepository?, onToggle: () -> Unit,
+    onOpenFiles: () -> Unit, canChangeDirectory: () -> Boolean, onNew: () -> Unit,
+) {
     val c = Dsh.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).pressable(onClick, Radius.md).padding(horizontal = 8.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        DIcon(icon, size = 16.dp, tint = c.labelSecondary)
-        Text(label, style = DshType.s14, color = c.labelPrimary)
+    val name = project?.name ?: stringResource(R.string.sugar_drawer_default_group)
+    val accent = if (c.isDark) Color(0xFFD0B8FF) else Color(0xFF67438D)
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var settings by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun change(action: suspend () -> Unit, done: () -> Unit) {
+        busy = true
+        error = null
+        scope.launch {
+            try { action(); done() }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) { error = failure.localizedMessage ?: failure.javaClass.simpleName }
+            finally { busy = false }
+        }
+    }
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable(onToggle, Radius.md).padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (project == null) Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(20.dp))
+                else DIcon(if (expanded) R.drawable.dsw_folder_open_outline else R.drawable.dsw_folder_close, size = 20.dp, tint = c.labelSecondary)
+                Text(name, Modifier.weight(1f), style = DshType.s14m, color = if (project == null) accent else c.labelPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DIcon(if (expanded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline, size = 14.dp,
+                    tint = if (project == null) accent else c.labelSecondary)
+            }
+            if (repository != null) Box {
+                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 44.dp, iconSize = 18.dp,
+                    contentDescription = stringResource(R.string.sugar_drawer_group_actions, name))
+                if (menu) Popup(ProjectMenuPosition, { menu = false }, PopupProperties(focusable = true)) {
+                    Surface(shape = Radius.lg, color = c.bgLayer2, border = BorderStroke(1.dp, c.borderL2), shadowElevation = 8.dp) {
+                        Column(Modifier.width(IntrinsicSize.Max).padding(4.dp)) {
+                            if (project != null) {
+                                MenuItem(stringResource(if (project.pinned) R.string.unpin_session else R.string.sugar_drawer_pin_project), {
+                                    menu = false
+                                    change({ repository.pinProject(project.id, !project.pinned) }, {})
+                                }, R.drawable.dsw_pin_outline, selected = project.pinned, enabled = !busy)
+                                MenuItem(stringResource(R.string.rename), { menu = false; error = null; renaming = true }, R.drawable.dsw_edit_outline)
+                                MenuItem(stringResource(R.string.settings), { menu = false; settings = true }, R.drawable.dsw_settings_outline)
+                            }
+                            MenuItem(stringResource(R.string.sugar_drawer_open_files), { menu = false; onOpenFiles() }, R.drawable.dsw_folder_open_outline)
+                            if (project != null) {
+                                MenuDivider()
+                                MenuItem(stringResource(R.string.sugar_drawer_remove_project), { menu = false; error = null; deleting = true },
+                                    R.drawable.dsw_trash_outline, danger = true)
+                            }
+                        }
+                    }
+                }
+            }
+            IconBtn(R.drawable.dsw_edit_outline, onNew, size = 44.dp, iconSize = 18.dp,
+                contentDescription = stringResource(R.string.sugar_drawer_new_in_group, name))
+        }
+        if (!renaming && !deleting) error?.let { Text(it, style = DshType.xs13, color = c.error) }
+    }
+    if (project == null || repository == null) return
+    if (settings) ProjectSettingsDialog(project, repository, canChangeDirectory) { settings = false }
+    if (renaming) {
+        var title by remember { mutableStateOf(project.name) }
+        DDialog({ if (!busy) renaming = false }, stringResource(R.string.rename), buttons = {
+            DButton(stringResource(R.string.cancel), { renaming = false }, enabled = !busy, variant = BtnVariant.Outline)
+            DButton(stringResource(R.string.save), { change({ repository.renameProject(project.id, title) }, { renaming = false }) },
+                enabled = !busy && title.isNotBlank() && title.trim() != project.name)
+        }) {
+            DInput(title, { if (!busy) title = it }, singleLine = true)
+            error?.let { Text(it, style = DshType.xs13, color = c.error) }
+        }
+    }
+    if (deleting) DDialog({ if (!busy) deleting = false }, stringResource(R.string.sugar_drawer_remove_project), buttons = {
+        DButton(stringResource(R.string.cancel), { deleting = false }, enabled = !busy, variant = BtnVariant.Outline)
+        DButton(stringResource(R.string.delete), { change({ repository.removeProject(project.id) }, { deleting = false }) },
+            enabled = !busy, variant = BtnVariant.Danger)
+    }) {
+        Text(stringResource(R.string.sugar_drawer_remove_project_body, name), style = DshType.s14)
+        error?.let { Text(it, style = DshType.xs13, color = c.error) }
+    }
+}
+
+private object ProjectMenuPosition : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+        val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+        val y = if (anchorBounds.bottom + popupContentSize.height <= windowSize.height) anchorBounds.bottom
+            else (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
+        return IntOffset(x, y)
     }
 }
 
@@ -194,7 +431,7 @@ private fun SessionRow(
             }
             Text(trailing, style = DshType.tiny10, color = if (st == RowStatus.Approval) c.warnLabel else c.labelTertiary, maxLines = 1)
             // Explicit "…" (spec §1.2): rename / pin / archive / delete are not long-press-only.
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 36.dp, iconSize = 14.dp, tint = c.labelTertiary,
+            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 44.dp, iconSize = 14.dp, tint = c.labelSecondary,
                 contentDescription = stringResource(R.string.more_actions))
         }
         DMenu(menu, { menu = false }) {

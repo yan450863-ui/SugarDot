@@ -13,3 +13,8 @@ node_modules/
 secrets/
 app/schemas/
 /toolchains
+/storage/
+/hs_err_pid*.log
+/replay_pid*.log
+!/third_party/magpie/build/
+!/third_party/magpie/build/**

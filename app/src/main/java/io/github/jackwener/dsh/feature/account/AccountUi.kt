@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -61,7 +62,6 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
@@ -71,6 +71,16 @@ import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.platform.Browser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun DeepSeekOfficialMark(size: Dp) {
+    Image(
+        painter = painterResource(R.drawable.deepseek_official_mark),
+        contentDescription = null,
+        modifier = Modifier.size(size),
+        contentScale = ContentScale.Fit,
+    )
+}
 
 /** The account service for composables (null outside MainActivity, e.g. the quick panel). */
 val LocalAccount = staticCompositionLocalOf<AccountRepository?> { null }
@@ -139,6 +149,7 @@ fun SignInDialog(account: AccountRepository, onUseApiKey: () -> Unit) {
             else -> DButton(stringResource(if (expired || error) R.string.acct_retry else R.string.acct_sign_in), { account.startSignIn() })
         }
     }) {
+        DeepSeekOfficialMark(36.dp)
         if (waiting) {
             val url = account.authorizeUrl()
             val linkText = stringResource(if (copied) R.string.acct_copied_link else R.string.acct_copy_link)
@@ -198,33 +209,29 @@ fun rememberSignOut(account: AccountRepository): Pair<() -> Unit, @Composable ()
     return request to dialog
 }
 
-/**
- * Settings › 账号与余额 (dsh AccountSection): signed-out card with 登录, or the identity card
- * (32 dp avatar, name, contact) and the balance card (充值余额 / 赠金余额 / 查询用量 / 充值), plus
- * 退出登录. Profile and balance are re-read on every entry.
- */
 @Composable
-fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
+internal fun DeepSeekAccountAction(account: AccountRepository) {
+    val state by account.state.collectAsStateWithLifecycle()
+    val (requestSignOut, signOutDialog) = rememberSignOut(account)
+    when {
+        state.signedIn -> androidx.compose.material3.TextButton(onClick = requestSignOut) {
+            Text(stringResource(R.string.acct_sign_out), style = DshType.xs13m, color = Dsh.colors.error)
+        }
+        state.active -> Text(stringResource(R.string.acct_waiting), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+        else -> DButton(stringResource(R.string.acct_sign_in), account::signInWithBrowser, size = BtnSize.Sm)
+    }
+    signOutDialog()
+}
+
+/** Account overview: identity, balances and the optional API Key entry. */
+@Composable
+fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean, keySettings: @Composable () -> Unit = {}) {
     val c = Dsh.colors
     val s by account.state.collectAsStateWithLifecycle()
     val open = rememberPlatformOpener()
-    val (requestSignOut, signOutDialog) = rememberSignOut(account)
-    LaunchedEffect(Unit) { account.refresh() }
+    LaunchedEffect(account) { account.refresh() }
     val attempt = s.attempt
     val active = s.active
-    if (!s.signedIn && !active) {
-        Card {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(stringResource(R.string.acct_settings_signed_out_title), style = DshType.s14m, color = c.labelPrimary)
-                    Text(stringResource(if (s.loginFailed) R.string.acct_failed else R.string.acct_settings_signed_out_desc), style = DshType.xs13, color = c.labelTertiary)
-                }
-                DButton(stringResource(R.string.acct_sign_in), { account.startSignIn() }, size = BtnSize.Sm)
-            }
-        }
-        return
-    }
     val profile = (s.profile as? Loaded.Ready)?.value ?: s.cached
     val status = when {
         s.loginFailed || attempt?.phase == SignInPhase.Failed -> stringResource(R.string.acct_failed)
@@ -232,7 +239,12 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
         active -> stringResource(when (attempt?.phase) {
             SignInPhase.Initializing -> R.string.acct_initializing; SignInPhase.WaitingBrowser -> R.string.acct_waiting; else -> R.string.acct_completing
         })
-        s.signedIn -> profile?.contact ?: stringResource(if (s.profile == null) R.string.acct_loading else R.string.acct_profile_unavailable)
+        s.signedIn -> profile?.contact?.takeIf { it.isNotBlank() }
+            ?: stringResource(when {
+                profile?.name?.isNotBlank() == true || s.profile is Loaded.Ready -> R.string.acct_signed_in
+                s.profile == null -> R.string.acct_loading
+                else -> R.string.acct_profile_unavailable
+            })
         else -> stringResource(R.string.acct_sign_in_desc)
     }
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -246,10 +258,6 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
                         Text(status, style = DshType.xs13, color = c.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (s.signedIn) Row(Modifier.clip(Radius.sm).clickable { open(s.platformRoot + "/") }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.acct_info), style = DshType.xs13, color = c.labelSecondary)
-                    DIcon(R.drawable.dsw_right_up_outline, size = 12.dp, tint = c.labelSecondary)
-                }
             }
             if (active) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 if (attempt?.authorizeUrl != null) DButton(stringResource(R.string.acct_open), { account.openSignInPage() }, variant = BtnVariant.Outline, size = BtnSize.Sm)
@@ -259,70 +267,46 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean) {
             }
         }
         if (s.signedIn) {
+            Text(stringResource(R.string.deepseek_account_balance_title), Modifier.padding(horizontal = 4.dp),
+                style = DshType.xs13m, color = c.labelSecondary)
             BalanceCard(s, open)
-            if (usingApiKey) Text(stringResource(R.string.acct_using_key), Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = c.labelCaption)
-            Card {
-                Row(Modifier.fillMaxWidth().pressable(requestSignOut, Radius.xl).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DIcon(R.drawable.dsw_logout_outline, size = 16.dp, tint = c.error)
-                    Text(stringResource(R.string.acct_sign_out), style = DshType.s14, color = c.error)
-                }
-            }
+            Text(stringResource(if (usingApiKey) R.string.acct_using_key else R.string.deepseek_account_balance_hint),
+                Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = c.labelSecondary)
         }
+        keySettings()
     }
-    signOutDialog()
 }
 
 @Composable
 private fun BalanceCard(s: AccountUi, open: (String) -> Unit) {
     val c = Dsh.colors
     val balance = (s.balance as? Loaded.Ready)?.value
-    val bonus = balance?.bonus?.filter { it.positive }.orEmpty()
-    val showBonus = balance == null || bonus.isNotEmpty()
-    val platformLink: @Composable (String) -> Unit = { label ->
-        Text(label, Modifier.clip(Radius.sm).clickable { open(s.usageUrl) }.padding(vertical = 2.dp), style = DshType.xs13, color = c.link)
-    }
     Card {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-            BalanceRow(stringResource(R.string.acct_balance)) {
-                when {
-                    balance != null && balance.wallets.isNotEmpty() -> Amounts(balance.wallets.map { formatBalance(it.balance, it.symbol) })
-                    s.balance == null -> Text(stringResource(R.string.acct_loading), style = DshType.xs13, color = c.labelTertiary)
-                    else -> platformLink(stringResource(R.string.acct_balance_unavailable))
-                }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                BalanceColumn(stringResource(R.string.acct_balance), balance?.wallets.orEmpty(), s.balance == null, Modifier.weight(1f))
+                BalanceColumn(stringResource(R.string.acct_bonus_balance), balance?.bonus.orEmpty(), s.balance == null, Modifier.weight(1f))
             }
-            if (showBonus) {
-                HDivider()
-                BalanceRow(stringResource(R.string.acct_bonus_balance)) {
-                    when {
-                        bonus.isNotEmpty() -> Amounts(bonus.map { formatBalance(it.balance, it.symbol) })
-                        s.balance == null -> Text(stringResource(R.string.acct_loading), style = DshType.xs13, color = c.labelTertiary)
-                        else -> platformLink(stringResource(R.string.acct_balance_unavailable))
-                    }
-                }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(stringResource(R.string.acct_top_up), { open(s.topUpUrl) }, Modifier.weight(1f), size = BtnSize.Sm)
+                DButton(stringResource(R.string.acct_usage), { open(s.usageUrl) }, Modifier.weight(1f),
+                    variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
-            HDivider()
-            BalanceRow(stringResource(R.string.acct_more), secondary = true) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DButton(stringResource(R.string.acct_usage), { open(s.usageUrl) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                    DButton(stringResource(R.string.acct_top_up), { open(s.topUpUrl) }, size = BtnSize.Sm)
-                }
-            }
+            if (s.balance == Loaded.Failed) Text(stringResource(R.string.acct_balance_unavailable),
+                style = DshType.xxs12, color = c.labelSecondary)
         }
     }
 }
 
 @Composable
-private fun BalanceRow(label: String, secondary: Boolean = false, value: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(label, Modifier.weight(1f), style = DshType.xs13, color = if (secondary) Dsh.colors.labelTertiary else Dsh.colors.labelPrimary)
-        value()
+private fun BalanceColumn(label: String, wallets: List<io.github.jackwener.dsh.core.account.Wallet>, loading: Boolean, modifier: Modifier) {
+    val c = Dsh.colors
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = DshType.xs13, color = c.labelSecondary)
+        if (wallets.isEmpty()) {
+            Text(if (loading) stringResource(R.string.acct_loading) else "—", style = DshType.s14, color = c.labelSecondary)
+        } else wallets.forEach { Text(formatBalance(it.balance, it.symbol), style = DshType.l20, color = c.labelPrimary) }
     }
-}
-
-@Composable
-private fun Amounts(values: List<String>) = Column(horizontalAlignment = Alignment.End) {
-    values.forEach { Text(it, style = DshType.s14m, color = Dsh.colors.labelPrimary) }
 }
 
 /** dsh settings card: R20, hairline, card fill. */
@@ -350,7 +334,8 @@ fun DrawerAccountRow(account: AccountRepository, onSettings: () -> Unit) {
                 DIcon(R.drawable.dsw_settings_outline, size = 16.dp, tint = c.labelSecondary)
                 Text(stringResource(R.string.settings), style = DshType.s14, color = c.labelPrimary)
             }
-            DButton(stringResource(R.string.acct_sign_in), { account.startSignIn() }, variant = BtnVariant.Outline, size = BtnSize.Sm, icon = R.drawable.dsw_user_outline)
+            DButton(stringResource(R.string.acct_sign_in), { account.startSignIn() }, variant = BtnVariant.Outline,
+                size = BtnSize.Sm, icon = R.drawable.deepseek_official_mark, iconTint = Color.Unspecified)
         }
         return
     }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="browser_popup_title">网页弹窗</string>
+    <string name="browser_popup_waiting">等待网页地址</string>
+    <string name="browser_popup_failed">弹窗无法打开此内容。</string>
+</resources>

@@ -1,3 +1,7 @@
+import java.util.Properties
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -7,11 +11,26 @@ plugins {
     alias(libs.plugins.room)
 }
 
-val thirdPartyOut: String = providers.gradleProperty("dsh.thirdPartyOut").orElse("../toolchains/out/third-party").get()
+val releaseConfig = Properties().apply {
+    rootProject.file("tools/release.properties").inputStream().use { load(it) }
+}
 
-fun shizukuPin(name: String): String =
-    Regex("^$name=(\\S+)$", RegexOption.MULTILINE).find(rootProject.file("tools/fetch-shizuku.sh").readText())?.groupValues?.get(1)
-        ?: error("tools/fetch-shizuku.sh: missing $name pin")
+val magpieAssets = providers.gradleProperty("dsh.magpieAssets").orNull
+val appAbi = providers.gradleProperty("dsh.abi").orElse("arm64-v8a").get()
+val githubFeedbackClientId = providers.gradleProperty("dsh.githubFeedbackClientId")
+    .orElse(providers.environmentVariable("SUGARDOT_GITHUB_FEEDBACK_CLIENT_ID")).orElse("").get()
+require(githubFeedbackClientId.isEmpty() || Regex("Iv1\\.[a-fA-F0-9]{16}|Iv23[A-Za-z0-9]{16}").matches(githubFeedbackClientId)) {
+    "Use the public client ID of a GitHub App (not a token, secret, or OAuth App ID)"
+}
+val betaRelay = providers.gradleProperty("dsh.betaRelayUrl").orElse("").get().trimEnd('/')
+val betaModel = providers.gradleProperty("dsh.betaModel").orElse("gpt-6.1-terra").get()
+val betaModelName = providers.gradleProperty("dsh.betaModelName").orElse("GPT-6.1-Terra").get()
+require(betaRelay.isEmpty() || Regex("https://[A-Za-z0-9.-]+(?::[0-9]+)?").matches(betaRelay)) {
+    "dsh.betaRelayUrl must be an HTTPS Relay origin"
+}
+require(listOf(betaModel, betaModelName).all { Regex("[A-Za-z0-9][A-Za-z0-9._:/+ -]{0,127}").matches(it) }) {
+    "Invalid beta model identifier or display name"
+}
 
 android {
     namespace = "io.github.jackwener.dsh"
@@ -20,24 +39,49 @@ android {
     }
 
     defaultConfig {
-        applicationId = "io.github.jackwener.dsh"
+        applicationId = providers.gradleProperty("dsh.applicationId").orElse(releaseConfig.getProperty("applicationId")).get()
+        buildConfigField("boolean", "HAS_MAGPIE", (magpieAssets != null).toString())
+        buildConfigField("String", "APP_ABI", "\"$appAbi\"")
+        buildConfigField("String", "GITHUB_FEEDBACK_CLIENT_ID", "\"$githubFeedbackClientId\"")
+        buildConfigField("String", "BETA_RELAY_URL", "\"$betaRelay\"")
+        buildConfigField("String", "BETA_MODEL_ID", "\"$betaModel\"")
+        buildConfigField("String", "BETA_MODEL_NAME", "\"$betaModelName\"")
         minSdk = 29
         targetSdk = 36
-        versionCode = 29
-        versionName = "0.3.11"
-        ndk { abiFilters += "arm64-v8a" }
-        // Bundled official Shizuku APK (in-app install/update); pinned in tools/fetch-shizuku.sh.
-        buildConfigField("String", "SHIZUKU_VERSION", "\"${shizukuPin("VERSION")}\"")
-        buildConfigField("long", "SHIZUKU_VERSION_CODE", "${shizukuPin("VERSION_CODE")}L")
+        versionCode = providers.gradleProperty("dsh.versionCode").orElse(releaseConfig.getProperty("versionCode")).get().toInt()
+        versionName = providers.gradleProperty("dsh.versionName").orElse(releaseConfig.getProperty("versionName")).get()
+        ndk { abiFilters += appAbi }
     }
 
-    // Release signing comes from Gradle properties (e.g. ~/.gradle/gradle.properties or -P), never from the repo:
-    // dsh.signing.storeFile, dsh.signing.storePassword, dsh.signing.keyAlias, dsh.signing.keyPassword.
-    // Without them a release build falls back to the debug key.
-    val signingProp = { k: String -> providers.gradleProperty("dsh.signing.$k").orNull }
+    // All releases use the existing three-app certificate. Credentials stay outside the repository.
+    val ecosystemSigningFields = mapOf(
+        "storeFile" to "JIAN_ECOSYSTEM_KEYSTORE",
+        "storePassword" to "JIAN_ECOSYSTEM_STORE_PASSWORD",
+        "keyAlias" to "JIAN_ECOSYSTEM_KEY_ALIAS",
+        "keyPassword" to "JIAN_ECOSYSTEM_KEY_PASSWORD",
+    )
+    val signingProp = { key: String ->
+        providers.environmentVariable(ecosystemSigningFields.getValue(key)).orNull?.takeIf { it.isNotBlank() }
+    }
+    signingProp("storeFile")?.let { path ->
+        val password = signingProp("storePassword") ?: error("Missing three-app signing password")
+        val alias = signingProp("keyAlias") ?: error("Missing three-app signing alias")
+        val keys = KeyStore.getInstance("JKS")
+        file(path).inputStream().use { keys.load(it, password.toCharArray()) }
+        val certificate = keys.getCertificate(alias) ?: error("Missing three-app signing certificate")
+        val actual = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
+            .joinToString("") { "%02x".format(it) }
+        val expected = rootProject.file("tools/signing-certificate.sha256").readText().trim()
+        require(actual.equals(expected, ignoreCase = true)) { "Signing certificate differs from the fixed three-app baseline" }
+    }
     signingConfigs {
-        if (signingProp("storeFile") != null) create("release") {
-            storeFile = file(signingProp("storeFile")!!)
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+        }
+        create("release") {
+            storeFile = signingProp("storeFile")?.let { file(it) }
             storePassword = signingProp("storePassword")
             keyAlias = signingProp("keyAlias")
             keyPassword = signingProp("keyPassword")
@@ -54,7 +98,7 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
     testOptions {
@@ -84,21 +128,9 @@ android {
     // native/build.sh and js/build-engine.sh. Point these at their output directories.
     sourceSets["main"].jniLibs.directories += providers.gradleProperty("dsh.nativeOut").orElse("../toolchains/out/jniLibs").get()
     sourceSets["main"].assets.directories += providers.gradleProperty("dsh.engineOut").orElse("../toolchains/out/engine").get()
-    // assets/shizuku/{shizuku.apk,LICENSE}, written by tools/fetch-shizuku.sh (task fetchShizuku below).
-    sourceSets["main"].assets.directories += "$thirdPartyOut/assets"
-}
-
-// Downloads + verifies (sha256 and signing cert) the pinned Shizuku release; a no-op once it is there.
-// -Pdsh.fetchShizuku=false skips it: the app then falls back to Play Store / GitHub for installing Shizuku.
-val fetchShizuku = tasks.register<Exec>("fetchShizuku") {
-    val script = rootProject.file("tools/fetch-shizuku.sh")
-    val out = file(thirdPartyOut)
-    inputs.file(script)
-    outputs.dir(out.resolve("assets/shizuku"))
-    commandLine(script.absolutePath, out.absolutePath)
-}
-if (providers.gradleProperty("dsh.fetchShizuku").orElse("true").get().toBoolean()) {
-    tasks.named("preBuild") { dependsOn(fetchShizuku) }
+    sourceSets["main"].assets.directories += "../js/packages/prompts/data"
+    magpieAssets?.let { sourceSets["main"].assets.directories += it }
+    providers.gradleProperty("dsh.memoryNativeOut").orNull?.let { sourceSets["main"].jniLibs.directories += it }
 }
 
 kotlin { jvmToolchain(21) }
@@ -134,6 +166,8 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.coil.compose)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.caverock:androidsvg-aar:1.4")
     implementation(libs.markdown.m3)
     testImplementation(libs.junit)
     // Back-stack tests: the real nav graph on a TestNavHostController (Robolectric for the Android framework bits).
@@ -153,4 +187,8 @@ dependencies {
     // net.i2p eddsa (CC0, 60 KB) instead of BouncyCastle (~9 MB); curve25519 key exchange where Android has XDH (API 33+).
     implementation(libs.sshd.core) { exclude(group = "org.slf4j", module = "jcl-over-slf4j") }
     implementation(libs.eddsa)
+    implementation("androidx.webkit:webkit:1.18.0")
+    implementation("com.github.luben:zstd-jni:1.5.7-12") {
+        artifact { type = "aar" }
+    }
 }

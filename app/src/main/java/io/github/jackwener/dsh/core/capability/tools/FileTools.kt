@@ -18,6 +18,8 @@ import io.github.jackwener.dsh.core.capability.int
 import io.github.jackwener.dsh.core.capability.reqStr
 import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.capability.strs
+import io.github.jackwener.dsh.core.engine.LinuxEngineLauncher
+import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.platform.IShellService
@@ -143,14 +145,14 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                         "$total match(es)${if (total > r.rows.size) ", showing ${r.rows.size}" else ""} (via Shizuku):\n" + r.rows.joinToString("\n") { it.describe() }) +
                         (r.note?.let { "\n(note: $it)" } ?: ""))
                 }
-                val rg = File(context.filesDir, "bin/rg").path
+                val rg = "/usr/bin/rg"
                 val filters = mutableListOf("--hidden", "--no-messages", "-g", "!Android/data/**", "-g", "!Android/obb/**")
                 args.str("name")?.let { filters += listOf("--iglob", it) }
                 val content = args.str("content")?.takeIf { it.isNotEmpty() }
                 // Literal by default (a model's "a.b(c" is not meant as a regex); -e keeps a leading '-' from reading as a flag.
                 val cmd = if (content != null) listOf(rg, "-l", "-i") + (if (args.bool("regex") == true) emptyList() else listOf("-F")) + filters + listOf("-e", content, "--", dir.path)
                     else listOf(rg, "--files") + filters + listOf("--", dir.path)
-                val (files, problem) = run(cmd)
+                val (files, problem) = run(cmd, dir)
                 if (problem != null && files.isEmpty()) return@io ToolResult.error("failed", problem)
                 val sorted = when (args.str("sort")) {
                     "largest" -> files.sortedByDescending { it.length() }
@@ -164,13 +166,15 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             }
 
             /** Runs rg with a deadline; output is read on its own thread so a hung rg cannot block forever. */
-            private suspend fun run(cmd: List<String>): Pair<List<File>, String?> {
-                val p = ProcessBuilder(cmd).start()
+            private suspend fun run(cmd: List<String>, dir: File): Pair<List<File>, String?> {
+                val started = LinuxEngineLauncher.startCommand(context, LinuxRuntimeInstaller.install(context), cmd,
+                    File(context.filesDir, "home").apply { mkdirs() }, listOf(dir))
+                val p = started.process
                 val out = java.util.Collections.synchronizedList(ArrayList<String>())
                 val err = StringBuilder()
                 val reader = kotlin.concurrent.thread(isDaemon = true) { runCatching { p.inputStream.bufferedReader().forEachLine { if (out.size < 20_000) out += it } } }
                 val errReader = kotlin.concurrent.thread(isDaemon = true) { runCatching { err.append(p.errorStream.bufferedReader().readText().take(2000)) } }
-                val done = try { runInterruptible { p.waitFor(60, TimeUnit.SECONDS) } } finally { if (p.isAlive) p.destroyForcibly() }
+                val done = try { runInterruptible { p.waitFor(60, TimeUnit.SECONDS) } } finally { started.stop() }
                 reader.join(2_000); errReader.join(500)
                 val files = out.filter { it.isNotBlank() }.map { File(it) }
                 val problem = when {
@@ -199,12 +203,13 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     }
                     return@io ToolResult.text(if (r.rows.isEmpty()) "(empty)" else r.rows.joinToString("\n") { it.describe() } + more)
                 }
-                if (!dir.isDirectory) throw InvalidArgsException("Not a directory: ${dir.path}")
+                if (!dir.exists()) return@io ToolResult.error("path_unavailable", "Directory missing or inaccessible. Check its parent and storage access.")
+                if (!dir.isDirectory) return@io ToolResult.error("wrong_file_type", "This is a file. Use file_read.")
                 val (entries, total) = if (args.bool("recursive") == true) {
                     val all = dir.walkTopDown().drop(1).take(limit + 1).toList()
                     all.take(limit) to (if (all.size > limit) null else all.size)
                 } else {
-                    val all = dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })) ?: emptyList()
+                    val all = dir.listFiles()?.sortedWith(compareBy({ !it.isDirectory }, { it.name.lowercase() })) ?: return@io ToolResult.error("directory_unreadable", "Directory listing failed. Check storage permission and whether the volume is mounted.")
                     all.take(limit) to all.size
                 }
                 val more = when {
@@ -216,7 +221,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             }
         },
         object : Tool("file_read", ToolGroup.Files, Risk.read, false,
-            "Read a file. Text files return text (use offset/limit lines for big files; GBK/GB18030 is detected); images return the image " +
+            "Read a shared-storage file. Text files and SVG return source text (use offset/limit lines; GBK/GB18030 is detected); raster images return the image " +
                 "(any size, HEIC included); PDF, Word (docx), Excel (xlsx) and PowerPoint (pptx) return their text.$PRIVATE_NOTE", {
                 string("path", "File path", required = true)
                 int("offset", "First line (0-based)")
@@ -226,7 +231,9 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             override suspend fun invoke(args: JsonObject, call: CallContext) = io {
                 val f = resolve(args.reqStr("path"))
                 if (!viaShell(f)) {
-                    if (!f.isFile) throw InvalidArgsException("Not a file: ${f.path}")
+                    if (!f.exists()) return@io ToolResult.error("path_unavailable", "File missing or inaccessible. Check its parent and storage access.")
+                    if (!f.isFile) return@io ToolResult.error("wrong_file_type", "This path is not a regular file. List its parent first.")
+                    if (!f.canRead()) return@io ToolResult.error("file_unreadable", "File access denied. Check storage access or share a readable copy.")
                     return@io read(Src(f.extension, f.length(), f.describe(), { f.inputStream() }, { f }), args)
                 }
                 val svc = shell()
@@ -248,13 +255,13 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             }
 
             private fun read(src: Src, args: JsonObject): ToolResult {
-                val ext = src.ext
+                val ext = src.ext.lowercase(java.util.Locale.ROOT)
                 val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: ""
                 val off = (args.int("offset") ?: 0).coerceAtLeast(0)
                 val lim = (args.int("limit") ?: 400).coerceIn(1, 4000)
                 return when {
-                    mime.startsWith("image/") || ext in setOf("heic", "heif", "avif") -> {
-                        val img = Images.downscale(src.file()) ?: return ToolResult.text("Image file (${mime.ifEmpty { ext }}), ${human(src.size)}, but Android cannot decode it (unsupported format such as SVG, or a damaged file).")
+                    ext != "svg" && mime != "image/svg+xml" && (mime.startsWith("image/") || ext in setOf("heic", "heif", "avif")) -> {
+                        val img = Images.downscale(src.file()) ?: return ToolResult.text("Image file (${mime.ifEmpty { ext }}), ${human(src.size)}, but Android could not decode it.")
                         ToolResult.image(Images.MIME, Base64.encodeToString(img.bytes, Base64.NO_WRAP), "${src.described} (shown as ${img.width}x${img.height} JPEG)")
                     }
                     ext == "pdf" -> {
@@ -271,7 +278,8 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     else -> {
                         val cs = charsetOf(src.open)
                         val lines = src.open().bufferedReader(cs).useLines { it.drop(off).take(lim + 1).toList() }
-                        val note = if (cs != Charsets.UTF_8) "[decoded as ${cs.name()}]\n" else ""
+                        val svgNote = if (ext == "svg" || mime == "image/svg+xml") "[SVG source text. This tool does not render or validate SVG. Open the file in the workspace preview for an image.]\n" else ""
+                        val note = svgNote + if (cs != Charsets.UTF_8) "[decoded as ${cs.name()}]\n" else ""
                         ToolResult.text(note + capChars(lines.take(lim).joinToString("\n"), off) + if (lines.size > lim) "\n… (more lines; use offset=${off + lim})" else "")
                     }
                 }

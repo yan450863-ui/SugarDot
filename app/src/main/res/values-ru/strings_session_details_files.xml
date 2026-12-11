@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sd_filter_all">Все</string>
+    <string name="sd_filter_recent">Недавние</string>
+    <string name="sd_close_search">Закрыть поиск</string>
+    <string name="sd_files_internal">Внутри</string>
+    <string name="sd_files_external">Снаружи</string>
+    <string name="sd_import">Импорт</string>
+    <string name="sd_new_file">Новый файл</string>
+    <string name="sd_export_folder">Экспорт папки</string>
+    <string name="sd_open_external_folder">Открыть внешнюю папку</string>
+    <string name="sd_external_folder_unavailable">Не удалось открыть внешнюю папку в диспетчере файлов.</string>
+    <string name="sd_search">Поиск в текущей папке</string>
+    <string name="sd_file_name">Имя файла</string>
+    <string name="sd_file_type_default">По умолчанию</string>
+    <string name="sd_file_type_folder">Папка</string>
+</resources>

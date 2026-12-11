@@ -1,0 +1,21 @@
+<resources>
+    <string name="turn_delivery_title">Результаты хода</string>
+    <string name="turn_delivery_commands_ok">Все коды завершения: 0</string>
+    <string name="turn_delivery_attention">Команды требуют внимания</string>
+    <string name="turn_delivery_unverified">Нет записей о командах Shell</string>
+    <string name="turn_delivery_incomplete">Не все результаты команд известны</string>
+    <string name="turn_delivery_model_reply">Ответ помощника</string>
+    <string name="turn_delivery_check_process">Действия за этот ход</string>
+    <string name="turn_delivery_file_count">Файлов: %1$d</string>
+    <string name="turn_delivery_change_count">Изменений: %1$d</string>
+    <string name="turn_delivery_commands">Журнал команд Shell</string>
+    <string name="turn_delivery_no_commands">За этот ход нет записей о командах Shell</string>
+    <string name="turn_delivery_shell_facts">Коды завершения показывают только, как завершились команды.</string>
+    <string name="turn_delivery_verify">Попросить помощника проверить</string>
+    <string name="turn_delivery_verify_prompt">Проверь файлы, созданные на предыдущем ходу, и фактически внесённые изменения. Выполни только необходимые проверки, относящиеся к этим результатам. Не изменяй и не перезаписывай существующие файлы. Сообщи результаты и укажи, что осталось непроверенным.</string>
+    <string name="turn_delivery_retry">Выяснить причину сбоя</string>
+    <string name="turn_delivery_retry_prompt">Изучи команды, завершившиеся ошибкой на предыдущем ходу, и их вывод. Проверь права доступа, зависимости и другие ограничения. Сначала выясни, успели ли команды изменить файлы или состояние внешних систем, чтобы не повторить уже произошедшие изменения. Сообщи, что удалось установить, и предложи минимальный следующий шаг.</string>
+    <string name="turn_delivery_details">Все изменения и проверки</string>
+    <string name="turn_delivery_more_changes">Все изменения (всего %1$d)</string>
+    <string name="turn_delivery_more_commands">Все команды (всего %1$d)</string>
+</resources>

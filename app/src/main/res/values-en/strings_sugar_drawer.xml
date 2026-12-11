@@ -1,0 +1,16 @@
+<resources>
+    <string name="sugar_drawer_default_group">Default chats</string>
+    <string name="sugar_drawer_group_actions">More actions for %1$s</string>
+    <string name="sugar_drawer_new_in_group">New chat in %1$s</string>
+    <string name="sugar_drawer_pin_project">Pin</string>
+    <string name="sugar_drawer_open_files">Open in file manager</string>
+    <string name="sugar_drawer_remove_project">Delete project</string>
+    <string name="sugar_drawer_remove_project_body">Delete the project group “%1$s”? Its chats will move to Default chats. The original folder and files will be kept.</string>
+    <string name="sugar_drawer_project_settings">Project settings</string>
+    <string name="sugar_drawer_project_folder">Project folder</string>
+    <string name="sugar_drawer_choose_folder">Choose folder</string>
+    <string name="sugar_drawer_shared_folder">Choose shared storage folder</string>
+    <string name="sugar_drawer_use_folder">Use this folder</string>
+    <string name="sugar_drawer_directory_note">Chats will use the new folder the next time they run. Files in the old folder will stay in place.</string>
+    <string name="sugar_drawer_directory_busy">Wait for running chats and pending approvals in this project to finish before changing folders.</string>
+</resources>

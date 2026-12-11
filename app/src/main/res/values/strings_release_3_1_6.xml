@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_6">更新设置与模型服务入口，支持 OpenAI/Responses、官方账号及供应商图标。三类系统指令独立保存，设置首页可选择繁忙发送方式与工作步骤。修复 Codex 模型目录同步、浏览器授权及导出权限衔接。优化任务提示词，并采用新聊天背景。</string>
+</resources>

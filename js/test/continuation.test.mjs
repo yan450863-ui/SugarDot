@@ -32,7 +32,7 @@ test('a claim to continue without a todo list is continued once', () => {
   for (const text of ['未停止，仍在处理。', 'I will continue in the next round.', 'Still working on it; it will continue automatically.']) {
     const v = assessStop([start, toolCall, say(text)])
     assert.equal(v.continue, true, text)
-    assert.match(nudgeText(v), /nothing runs between turns.*If the task is in fact finished/)
+    assert.match(nudgeText(v), /accepted background job can still run; inspect its receipt.*If the task is in fact finished/)
   }
   assert.equal(assessStop([start, toolCall, say('未停止'), nudge, say('还在处理中，稍后继续')]).reason, 'pending_work')
 })
@@ -50,6 +50,14 @@ test('no second nudge without progress; at most CONTINUE_LIMIT nudges', () => {
   many.push(say('x'))
   assert.deepEqual(assessStop(many), { continue: false, reason: 'continue_limit', todos: { pending: 1, inProgress: 0, completed: 0 }, nudges: CONTINUE_LIMIT })
   assert.equal(assessStop(many, { limit: CONTINUE_LIMIT + 1 }).continue, true)
+})
+
+test('failed calls alone after a nudge do not trigger another nudge', () => {
+  const dispatch = id => ({ type: 'tool/call', data: { callId: id } })
+  const result = (id, isError) => ({ type: 'tool/result', data: { message: { toolCallId: id, isError } } })
+  const prefix = [start, todos('pending'), say('first stop'), nudge, dispatch('failed'), result('failed', true)]
+  assert.equal(assessStop([...prefix, say('still blocked')]).reason, 'pending_work')
+  assert.equal(assessStop([...prefix, dispatch('worked'), result('worked', false), say('one step done')]).continue, true)
 })
 
 test('turn-stopping injects the nudge into the root agent or records the outcome; subagents are left alone', async () => {

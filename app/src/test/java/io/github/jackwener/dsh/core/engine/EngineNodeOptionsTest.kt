@@ -5,7 +5,7 @@ import org.junit.Test
 
 /** #66: the user-supplied Node option channel. */
 class EngineNodeOptionsTest {
-    @Test fun `a user option reaches the merged NODE_OPTIONS and the argv copy`() {
+    @Test fun `a user option reaches the merged NODE_OPTIONS`() {
         val merged = EngineRuntimeEnv.mergeNodeOptions(
             "--max-old-space-size=768",
             EngineRuntimeEnv.RUNTIME_NODE_OPTIONS + EngineRuntimeEnv.parseExtraNodeOptions("  --jitless  "),

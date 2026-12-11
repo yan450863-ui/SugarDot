@@ -1,0 +1,7 @@
+<resources>
+    <string name="reply_status_done_short">Готово</string>
+    <string name="reply_process_kind_count">%1$s %2$d</string>
+    <string name="sugar_activity_command">Команда</string>
+    <string name="reply_branch_short">Ветка</string>
+    <string name="reply_more">Ещё</string>
+</resources>

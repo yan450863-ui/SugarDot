@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_copy_approval">Copy “%1$s” to “%2$s” in internal storage? The workspace original will be kept.</string>
+    <string name="agent_move_approval">Move “%1$s” to “%2$s” in internal storage? The workspace original will be deleted after the copy is verified.</string>
+</resources>

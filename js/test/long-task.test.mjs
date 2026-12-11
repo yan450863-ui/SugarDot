@@ -158,7 +158,7 @@ async function run(id, replies, { budget } = {}) {
 }
 
 const todos = (...items) => ['todo_write', { todos: items.map(([content, status]) => ({ content, status })) }]
-/** contacts_unfollow is a deferred tool (ENGINE-CONTRACT §2.5.1): a scripted model loads it first, as a real one would. */
+/** Load the deferred contacts_unfollow tool before using it (ENGINE-CONTRACT §2.5). */
 const load = ['load_tools', { names: ['contacts_unfollow'] }]
 const unfollow = account => ['contacts_unfollow', { account }]
 

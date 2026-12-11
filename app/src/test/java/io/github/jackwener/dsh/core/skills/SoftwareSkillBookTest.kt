@@ -1,0 +1,80 @@
+package io.github.jackwener.dsh.core.skills
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.core.capability.ActionOutcome
+import io.github.jackwener.dsh.core.capability.Content
+import io.github.jackwener.dsh.core.capability.ToolResult
+import io.github.jackwener.dsh.core.session.LoggedEvent
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [36])
+class SoftwareSkillBookTest {
+    private val download = checkNotNull(softwareSkillFor("browser_click", "download_unsupported"))
+    private val downloadOpen = checkNotNull(softwareSkillFor("browser_open", "download_unsupported"))
+
+    @Test fun skipsSameSkillAcrossTurnsAndRestartsUntilSuccessfulCompaction() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val book = SoftwareSkillBook(context)
+        val events = mutableListOf(event(1, "turn/start"))
+        assertNotNull(book.guidance("a", softwareSkillInterval(events), download))
+        events += event(2, "turn/start")
+        assertNull(book.guidance("a", softwareSkillInterval(events), downloadOpen))
+        val reopened = SoftwareSkillBook(context)
+        events += event(3, "compaction/start", "failed")
+        events += event(4, "compaction/end", "failed", failed = true)
+        assertNull(reopened.guidance("a", softwareSkillInterval(events), download))
+        events += event(5, "compaction/end", "complete")
+        assertNotNull(reopened.guidance("a", softwareSkillInterval(events), downloadOpen))
+        assertNull(reopened.guidance("a", softwareSkillInterval(events), download))
+        assertNotNull(reopened.guidance("b", softwareSkillInterval(events), download))
+    }
+
+    @Test fun failingToolAddsGuidanceOnceAndKeepsHandoff() {
+        val base = ToolResult(false, listOf(Content.Text("{\"handoffUrl\":\"https://example.test/file.txt\"}")),
+            "download_unsupported", "Could not save attachment")
+        val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
+        val guidance = checkNotNull(book.guidance("handoff", "", download))
+        assertTrue(guidance.contains("handoff link"))
+        val result = base.appendText(guidance, includeInError = false)
+        assertEquals(base.errorCode, result.errorCode)
+        assertEquals(base.errorMessage, result.errorMessage)
+        val detail = result.content.filterIsInstance<Content.Text>().joinToString("\n") { it.text }
+        assertEquals(1, Regex("SugarDot software guidance:").findAll("${result.errorMessage}\n$detail").count())
+        assertEquals((base.content.single() as Content.Text).text, detail.substringBefore("\n\n"))
+    }
+
+    @Test fun troubleshootingLoadsForVerifiedNoEffectAndSharesTheIntervalWithUncertainWrites() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val book = SoftwareSkillBook(context)
+        assertNull(softwareSkillFor("screen_read", null, ActionOutcome.ReadUnchanged))
+        assertNull(softwareSkillFor("screen_tap", null, ActionOutcome.Effective))
+        val noEffect = checkNotNull(softwareSkillFor("screen_tap", null, ActionOutcome.NoEffect))
+        val uncertain = checkNotNull(softwareSkillFor("browser_download", "result_unknown"))
+        assertEquals(TROUBLESHOOTING_SKILL, noEffect.id)
+        assertEquals("no_effect", noEffect.reason)
+        assertEquals(TROUBLESHOOTING_SKILL, uncertain.id)
+        assertNotNull(book.guidance("retry", "", noEffect))
+        assertNull(book.guidance("retry", "", uncertain))
+        assertNotNull(book.guidance("retry", "next", uncertain))
+        assertEquals("user-handoff", softwareSkillFor("screen_tap", "not_authorized")?.id)
+        assertEquals("browser-network", softwareSkillFor("browser_wait", "browser_wait_timeout")?.id)
+    }
+
+    private fun event(seq: Long, type: String, id: String? = null, failed: Boolean = false) =
+        LoggedEvent(seq, type, seq, buildJsonObject {
+            if (id != null) put("compactionId", id)
+            if (failed) put("error", "summary failed") else if (type == "compaction/end") put("error", JsonNull)
+        })
+}

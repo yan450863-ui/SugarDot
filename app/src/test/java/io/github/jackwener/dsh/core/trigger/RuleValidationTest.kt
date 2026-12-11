@@ -41,11 +41,38 @@ class RuleValidationTest {
         ).forEach { s -> try { validateRule(s, tools); fail("accepted ${s.name}") } catch (_: RuleSpecException) {} }
     }
 
+    @Test fun existingExpiredOneShotCanBeEditedWithoutCreatingANewPastTrigger() {
+        val old = RuleSpec("rename", Trigger.Time(onceAtEpochMs = 100L), action = steps("sound_mode"))
+        assertEquals(100L, (validateRule(old, tools, now = 200L, existingOnceAt = 100L).trigger as Trigger.Time).onceAtEpochMs ?: -1L)
+        try {
+            validateRule(old.copy(trigger = Trigger.Time(onceAtEpochMs = 101L)), tools, now = 200L, existingOnceAt = 100L)
+            fail("accepted a new time in the past")
+        } catch (_: RuleSpecException) {}
+        assertEquals(300L, (validateRule(old.copy(trigger = Trigger.Time(onceAtEpochMs = 300L)), tools,
+            now = 200L, existingOnceAt = 100L).trigger as Trigger.Time).onceAtEpochMs ?: -1L)
+    }
+
     @Test fun parserNeverThrows() {
         assertNull(RuleTime.parse("7点"))
         assertNull(RuleTime.parse("24:00"))
         assertEquals("23:59", RuleTime.parse("23:59")?.let(RuleTime::format))
         assertEquals("08:05", RuleTime.parse("8：05")?.let(RuleTime::format))
+    }
+
+    @Test fun unattendedRulesCannotSendSmsOrNotificationReplies() {
+        for (tool in listOf("sms_send", "notification_reply")) {
+            val trigger = Trigger.Time(at = "07:00")
+            val static = RuleSpec("x", trigger, emptyList(), steps(tool))
+            val agent = RuleSpec("y", trigger, emptyList(), RuleAction.Agent("Send reply"), listOf(tool))
+            for (spec in listOf(static, agent)) {
+                try {
+                    validateRule(spec, tools + tool)
+                    fail("unattended action was allowed: $tool")
+                } catch (e: RuleSpecException) {
+                    assertTrue(e.problems.any { "$tool require a live chat review" in it })
+                }
+            }
+        }
     }
 
     @Test fun adbShellIsNeverADirectStep() {

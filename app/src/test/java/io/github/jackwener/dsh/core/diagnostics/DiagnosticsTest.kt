@@ -15,7 +15,7 @@ class DiagnosticsTest {
         assertEquals("connect to <ip> failed", r("connect to 10.0.0.2 failed"))
         assertEquals("host <ip> and <ip> and <ip>", r("host fe80::1c2:3ff:fe4d:5 and [::1]:11434 and 2001:db8:0:0:0:0:2:1"))
         assertEquals("mail <email> please", r("mail someone.name+x@example.co.uk please"))
-        assertEquals("Authorization: <redacted> <redacted>", r("Authorization: Bearer abcdef123456"))
+        assertEquals("Authorization: <redacted>", r("Authorization: Bearer abcdef123456"))
         assertEquals("key sk-<redacted> used", r("key sk-proj-AbC123xyz789 used"))
         assertEquals("api_key=<redacted>&model=x", r("api_key=s3cr3t&model=x"))
         assertEquals("""{"access_token": "<redacted>", "x": 1}""", r("""{"access_token": "abc.def", "x": 1}"""))
@@ -23,6 +23,42 @@ class DiagnosticsTest {
         assertEquals("password: <redacted>", r("password: hunter2"))
         assertEquals("jwt <redacted> end", r("jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig end"))
         assertEquals("token <redacted>", r("token " + "a1".repeat(24)))
+    }
+
+    @Test fun redactsSyntheticValuesInAllSharedTextSections() {
+        val samples = listOf(
+            "Error: request failed Cookie: random=CANARYCOOKIE1; ticket=CANARYCOOKIE2",
+            "Authorization: Basic CANARYAUTH\r\n\tCANARYFOLDED",
+            """{"password":"CANARY with \"quoted\" spaces","tool_output":"CANARYOUTPUT multiline escaped\nstart"}""",
+            """{"tool_input":{"body":"CANARYNESTED"}}""",
+            "retryText=CANARYPROMPT plain words",
+            """api_key="canary prefix CANARYQUOTED" password='canary prefix CANARYSINGLE'""",
+            "accountName: CANARYACCOUNT",
+            "https://lan-box.internal/v1/responses?arbitrary=CANARYQUERY&next=CANARYQUERY2",
+            "https://CANARYUSER@example.test/v1/responses",
+            "Error reading /data/user/0/app/files/CANARYPATH report.txt",
+            """read "C:\Users\CANARYWIN\folder with spaces\report.txt"""",
+            "Contact +86 13800001234",
+            "ECONNRESET status=524 duration_ms=140123 route=/v1/responses",
+        ).joinToString("\n")
+        val output = DiagnosticsExport.text(samples, samples, samples, samples)
+        listOf("CANARY", "lan-box.internal", "13800001234", "quoted").forEach {
+            assertFalse(it, output.contains(it))
+        }
+        listOf("== engine log (tail) ==", "== Android process exits ==", "== Linux engine lifecycle ==",
+            "ECONNRESET status=524 duration_ms=140123 route=/v1/responses").forEach {
+            assertTrue(it, output.contains(it))
+        }
+        assertEquals(output, r(output))
+    }
+
+    @Test fun redactBeforeTruncatingRawCredentials() {
+        val raw = "Cookie: arbitrary=" + "x".repeat(80) + "CANARYTAIL\nrecovered in 7s"
+        assertEquals("Cookie: <redacted>\nrecovered in 7s", Redactor.redactTail(raw, 42))
+        assertEquals("recovered in 7s", Redactor.redactTail(raw, 16))
+        val error = "Error " + "x".repeat(215) + """ password="CANARY with spaces""""
+        val report = DiagnosticsReport.build(input(errors = listOf(error)))
+        assertFalse(report.contains("CANARY"))
     }
 
     @Test fun leavesOrdinaryTextAlone() {

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="browser_bookmarks">书签</string>
+    <string name="browser_bookmark_add">保存当前页</string>
+    <string name="browser_bookmark_saved">当前页已保存</string>
+    <string name="browser_bookmark_remove">删除书签：%1$s</string>
+    <string name="browser_bookmark_take_over">接管浏览器后可打开书签。</string>
+    <string name="browser_bookmarks_scope">书签只保存在本机，在各浏览会话间共用。为保护隐私，保存地址时会去掉查询参数和片段。</string>
+    <string name="browser_bookmarks_empty">还没有书签。</string>
+    <string name="browser_site_data">浏览器网站数据</string>
+    <string name="browser_site_scope_shared">共享浏览器数据</string>
+    <string name="browser_site_scope_session">当前会话的独立浏览器数据</string>
+    <string name="browser_site_data_manage">管理</string>
+    <string name="browser_site_data_description">列表来自本机已保留的浏览页面和可枚举的网站存储，不代表已登录，也不一定包含所有网站。可输入网址或域名清除该网站的数据。</string>
+    <string name="browser_site_data_detected">已知网站</string>
+    <string name="browser_site_address">网址或域名</string>
+    <string name="browser_site_data_confirm">清除 %1$s 所属网站及其子域在「%2$s」中的 Cookie、缓存和网站存储？相关页面可能重新加载，你可能需要重新登录。</string>
+    <string name="browser_site_data_cleared">已清除 %1$s 的网站数据。</string>
+    <string name="browser_site_data_unsupported">此功能需要支持按网站清理数据的 Android System WebView。请更新后重试。</string>
+    <string name="browser_site_data_failed">无法完成网站数据操作，请重试。</string>
+</resources>

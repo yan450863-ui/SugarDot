@@ -1,0 +1,5 @@
+<resources>
+    <string name="turn_review_open">本轮改动与验证</string>
+    <string name="turn_review_unavailable">本轮记录不可用。</string>
+    <string name="turn_review_changes_unrecorded">未记录本轮的文件改动。</string>
+</resources>

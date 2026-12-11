@@ -1,13 +1,24 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.LocalOverscrollFactory
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,9 +33,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.border
+import io.github.jackwener.dsh.core.designsystem.SugarCandy
+import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -35,7 +50,13 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.mapSaver
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,21 +64,33 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
@@ -70,11 +103,9 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
-import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.Radius
-import io.github.jackwener.dsh.core.designsystem.ShimmerText
-import io.github.jackwener.dsh.core.designsystem.SwimmingWhale
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.designsystem.copyText
@@ -85,18 +116,23 @@ import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.EndReason
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.SteerMessage
-import io.github.jackwener.dsh.core.session.ToolState
+import io.github.jackwener.dsh.core.session.SessionActivity
+import io.github.jackwener.dsh.core.session.SessionActivityKind
+import io.github.jackwener.dsh.core.session.sessionActivity
 import io.github.jackwener.dsh.core.session.Turn
 import io.github.jackwener.dsh.core.provider.NetDiagnose
 import io.github.jackwener.dsh.core.session.TurnError
 import io.github.jackwener.dsh.core.session.TurnStatus
 import io.github.jackwener.dsh.core.session.UserMsg
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import io.github.jackwener.dsh.core.session.ForkKind
 import io.github.jackwener.dsh.core.session.Lineage
 import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.MenuDivider
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import androidx.compose.foundation.gestures.detectTapGestures
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -107,12 +143,11 @@ import kotlinx.coroutines.launch
  * Follows the tail: while following, the list is kept at the bottom whenever anything below the
  * viewport grows — new events, and also items that lay out late (markdown parses off the main
  * thread, so a reopened conversation's replies grow after the first frame; a one-shot scroll on
- * open used to land mid-conversation, #76). Dragging the list stops following unless it comes to
- * rest at the bottom; reaching the bottom or "回到底部" follows again. Following is saved with the
- * list position, so returning to the conversation shows the latest, or where the user was reading.
+ * open used to land mid-conversation, #76). A gesture toward the bottom or the explicit button can
+ * resume following. A layout change on its own must not resume it. Following is saved with the list position.
  */
 @Composable
-fun ChatStream(
+internal fun ChatStream(
     conv: Conversation,
     live: SessionLive,
     details: WorkDetails,
@@ -128,148 +163,366 @@ fun ChatStream(
     /** Where the conversation stands among its forks: a line above its messages. */
     lineage: Lineage = Lineage(),
     onOpenSession: (String) -> Unit = {},
+    artifacts: WorkspaceArtifacts? = null,
+    engineState: io.github.jackwener.dsh.core.engine.EngineState? = null,
+    screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown,
+    showRunStatusInStream: Boolean = true,
+    fadeTopEdge: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    var follow by rememberSaveable { mutableStateOf(true) }
-    val atBottom by remember { derivedStateOf { !listState.canScrollForward } }
-    LaunchedEffect(atBottom) { if (atBottom) follow = true }
-    // One stream shown for another conversation (the quick panel): its latest.
-    var shown by rememberSaveable { mutableStateOf(live.sessionId) }
-    LaunchedEffect(live.sessionId) { if (shown != live.sessionId) { shown = live.sessionId; follow = true } }
-    // A drag stops following; where the scroll comes to rest (after any fling) decides.
-    LaunchedEffect(listState) {
-        var dragged = false
-        launch { listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) { dragged = true; follow = false } } }
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling -> if (!scrolling && dragged) { dragged = false; follow = !listState.canScrollForward } }
-    }
-    // A tap in the list (opening a step group, a long message) grows it under the finger: keep the view
-    // where the user looks until new content arrives.
-    var hold by remember { mutableStateOf(false) }
-    val tailKey = conv.turns.lastOrNull()?.let { it.blocks.size to it.status } to (live.running to live.steers.size)
-    LaunchedEffect(tailKey) { hold = false }
-    // Keep the tail in view while following, whatever made the content grow.
-    LaunchedEffect(listState) {
-        snapshotFlow { follow && !hold && listState.canScrollForward && !listState.isScrollInProgress }.collect { pin ->
-            if (pin) listState.layoutInfo.totalItemsCount.takeIf { it > 0 }?.let { listState.scrollToItem(it - 1, Int.MAX_VALUE / 2) }
+    val readAloud = rememberReadAloud(live.sessionId)
+    var expandedCanvas by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
+    val expanded = rememberSaveable(live.sessionId, saver = mapSaver(
+        save = { it.toMap() },
+        restore = { restored -> mutableStateMapOf<String, Boolean>().apply { restored.forEach { (key, value) -> put(key, value as Boolean) } } },
+    )) { mutableStateMapOf<String, Boolean>() }
+    val following = rememberSaveable(live.sessionId) { mutableStateOf(true) }
+    var follow by following
+    val savedExpansion = expanded.toMap()
+    val rows = remember(conv.turns, details, savedExpansion) { conversationRows(conv, details, savedExpansion) }
+    val artifactDirectories = if (artifacts != null) remember(conv.turns) { artifactDirectoriesByTurn(conv.turns) } else emptyMap()
+    var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
+    var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
+    val restoreKey = remember(listState, following) { anchorKey.takeUnless { follow } }
+    val restoreOffset = remember(listState, following) { anchorOffset }
+    val hasLineage by rememberUpdatedState(!lineage.isEmpty)
+    val currentRows by rememberUpdatedState(rows)
+    val pauseFollowing by rememberUpdatedState({ follow = false })
+    val mascotOutcome = rememberMascotOutcome(live, conv.turns.lastOrNull())
+    val followThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
+    val scrollIntent = remember(listState, following, followThreshold) {
+        object : NestedScrollConnection {
+            private var movingTowardBottom = false
+            private var indexBeforeScroll = 0
+            private var offsetBeforeScroll = 0
+            private var listMovedTowardBottom = false
+
+            private fun listMoved() = indexBeforeScroll != listState.firstVisibleItemIndex ||
+                offsetBeforeScroll != listState.firstVisibleItemScrollOffset
+
+            private fun nearTail(): Boolean {
+                if (!listState.canScrollForward) return true
+                val layout = listState.layoutInfo
+                val last = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == layout.totalItemsCount - 1 }
+                    ?: return false
+                return last.offset + last.size + layout.afterContentPadding - layout.viewportEndOffset <= followThreshold
+            }
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                indexBeforeScroll = listState.firstVisibleItemIndex
+                offsetBeforeScroll = listState.firstVisibleItemScrollOffset
+                if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    movingTowardBottom = available.y < 0f
+                    if (!movingTowardBottom) listMovedTowardBottom = false
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                val moved = listMoved()
+                if (movingTowardBottom && moved) listMovedTowardBottom = true
+                if (source == NestedScrollSource.UserInput) {
+                    val pushedAtEnd = available.y < 0f && !listState.canScrollForward
+                    if (movingTowardBottom && (listMovedTowardBottom || pushedAtEnd) && nearTail()) {
+                        follow = true
+                    } else if (moved) {
+                        // Scrolling within a tool's own output does not change the chat position.
+                        pauseFollowing()
+                    }
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                if (movingTowardBottom && listMovedTowardBottom && nearTail()) follow = true
+                movingTowardBottom = false
+                listMovedTowardBottom = false
+                return Velocity.Zero
+            }
         }
     }
-    val lastIndex = conv.turns.size + live.steers.size
-
+    val atBottom by remember(listState) { derivedStateOf { !listState.canScrollForward } }
+    LaunchedEffect(listState, following) {
+        if (restoreKey != null && !follow) {
+            val rowIndex = currentRows.indexOfFirst { it.key == restoreKey }
+            val index = when {
+                restoreKey == "lineage" && hasLineage -> 0
+                rowIndex >= 0 -> rowIndex + if (hasLineage) 1 else 0
+                else -> -1
+            }
+            if (index >= 0) listState.scrollToItem(index, restoreOffset)
+        }
+        snapshotFlow {
+            if (follow || listState.isScrollInProgress) null else {
+                val index = listState.firstVisibleItemIndex
+                (listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key as? String)
+                    ?.let { it to listState.firstVisibleItemScrollOffset }
+            }
+        }.collect { anchor ->
+            if (anchor != null) {
+                anchorKey = anchor.first
+                anchorOffset = anchor.second
+            }
+        }
+    }
+    LaunchedEffect(listState, following) {
+        fun tailScroll(): Pair<Int, Int?>? {
+            if (!follow || listState.isScrollInProgress || !listState.canScrollForward) return null
+            val layout = listState.layoutInfo
+            val lastIndex = layout.totalItemsCount - 1
+            if (lastIndex < 0) return null
+            val last = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == lastIndex }
+            val overflow = last?.let { it.offset + it.size + layout.afterContentPadding - layout.viewportEndOffset }
+            return lastIndex to overflow
+        }
+        snapshotFlow { tailScroll() }.collect { target ->
+            if (target != null) {
+                // A gesture can cancel this scroll through Compose's MutatorMutex. Keep observing.
+                coroutineScope {
+                    launch {
+                        withFrameNanos { }
+                        val (index, overflow) = tailScroll() ?: return@launch
+                        if (overflow == null) listState.scrollToItem(index)
+                        else if (overflow > 0) listState.scrollBy(overflow.toFloat())
+                    }
+                }
+            }
+        }
+    }
+    // Avoid stretching the chat or a tool output when it has no more content in that direction.
+    CompositionLocalProvider(
+        LocalOverscrollFactory provides null,
+    ) {
     Box(modifier) {
-        LazyColumn(Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); hold = true } },
+        val topFade = fadeTopEdge && listState.canScrollBackward
+        val listModifier = if (topFade) Modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+        }.drawWithCache {
+            val mask = Brush.verticalGradient(listOf(Color.Transparent, Color.Black),
+                endY = minOf(20.dp.toPx(), size.height).coerceAtLeast(1f))
+            onDrawWithContent {
+                drawContent()
+                drawRect(mask, blendMode = BlendMode.DstIn)
+            }
+        } else Modifier
+        LazyColumn(Modifier.fillMaxSize().then(listModifier).nestedScroll(scrollIntent),
             state = listState, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
             if (!lineage.isEmpty) item(key = "lineage") { LineageRow(lineage, onOpenSession) }
             // Forking needs the conversation at rest (no turn running, no fork being made).
             val turnActions = actions?.takeIf { !live.running }
-            items(conv.turns, key = { it.key }) { turn ->
-                val isLast = turn === conv.turns.last()
-                TurnView(turn, isLast, live, details, onInspect, onRetry, onOpenSettings, onContinue, compact,
-                    actions?.let { a -> TurnActions(a, conv.turns, turn, enabled = turnActions != null) })
+            items(rows, key = { it.key }, contentType = { it.javaClass }) { row ->
+                val turn = row.turn
+                val rowActions = actions?.let { TurnActions(it, conv.turns, turn, turnActions != null) }
+                when (row) {
+                    is ConversationRow.User -> turn.user?.let { user ->
+                        if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
+                        else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
+                    }
+                    is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = if (row.expanded) 4.dp else 0.dp)) {
+                        val onToggle: (() -> Unit)? = if (row.hasProcess) ({
+                            pauseFollowing()
+                            expanded[processExpansionKey(turn)] = !row.expanded
+                        }) else null
+                        val latest = turn.key == conv.turns.lastOrNull()?.key
+                        val runningLabel = if (latest && live.running && turn.status == TurnStatus.Running)
+                            sessionActivityLabel(sessionActivity(live, turn)) else R.string.reply_process_running
+                        TurnHeader(turn, row.process, row.expanded, onToggle, runningLabel)
+                    }
+                    is ConversationRow.Outcome -> Column {
+                        InlineDataCharts(turn, artifacts)
+                        InlineWorkspaceImages(turn, artifacts, artifactDirectories[turn.key])
+                        if (artifacts != null) {
+                            val replies = finalReplyBlocks(turn)
+                            if (replies.isNotEmpty() || turn.browserAttachments.isNotEmpty()) TurnFileList(
+                                workspaceTurnFiles(artifacts, replies, turn.endTime, artifactDirectories[turn.key], turn.browserAttachments), artifacts.open,
+                            )
+                        }
+                        TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
+                    }
+                    is ConversationRow.Group -> StepGroupHeader(row.tools, row.live, row.expanded) {
+                        pauseFollowing()
+                        expanded[row.expansionKey] = !row.expanded
+                    }
+                    is ConversationRow.Step -> Box(Modifier.padding(start = if (row.grouped) 8.dp else 0.dp, top = 2.dp, bottom = 2.dp)) {
+                        when (val block = row.block) {
+                            is Block.Compaction -> CompactionRow(block, pauseFollowing)
+                            is Block.Notice -> NoticeRow(block)
+                            is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, pauseFollowing) }
+                            else -> StepBlock(block, row.live, live.sessionId, onInspect, pauseFollowing)
+                        }
+                    }
+                    is ConversationRow.Text -> Column(Modifier.padding(top = 10.dp, bottom = 2.dp)) {
+                        ReplyLinkPreview {
+                            val reply: @Composable () -> Unit = {
+                                val prefix = "${row.block.key}/"
+                                SelectionContainer {
+                                    ReplyMarkdown(row.block.text, streaming = row.block.streaming, canvas = conv.canvas,
+                                        expandedRegion = expandedCanvas?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix),
+                                        onCanvasToggle = { region ->
+                                            pauseFollowing()
+                                            val anchor = prefix + region
+                                            expandedCanvas = anchor.takeUnless { it == expandedCanvas }
+                                        })
+                                }
+                            }
+                            if (row.isReply && artifacts != null) {
+                                WorkspaceReplyLinks(artifacts, turn.endTime, artifactDirectories[turn.key], reply)
+                            } else reply()
+                        }
+                    }
+                    is ConversationRow.Footer -> TurnFooter(turn, rowActions, readAloud)
+                }
             }
             // Sent into the running turn, not logged yet: the logged user/message takes its place.
-            items(live.steers, key = { "steer/${it.id}" }) { PendingSteer(it) }
+            items(live.steers, key = { "steer/${it.id}" }) { PendingSteer(it, pauseFollowing) }
             item(key = "tail") {
                 Box(Modifier.fillMaxWidth().heightIn(min = 8.dp)) {
-                    if (live.running) RunningIndicator(live, conv.turns.lastOrNull())
+                    if (showRunStatusInStream && live.running) {
+                        RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute)
+                    } else if (mascotOutcome != null) {
+                        SugarMascotAction(mascotOutcome)
+                    }
                 }
             }
         }
         AnimatedVisibility(!follow && !atBottom, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp), enter = fadeIn(), exit = fadeOut()) {
-            val c = Dsh.colors
-            Box(Modifier.size(34.dp).elevated(CircleShape, c.borderL2).clip(CircleShape).background(c.floating)
-                .pressable({ follow = true; hold = false; scope.launch { listState.animateScrollToItem(lastIndex, Int.MAX_VALUE / 2) } }, CircleShape),
-                contentAlignment = Alignment.Center) {
-                Chevron(size = 16.dp, tint = c.labelSecondary)
-                val label = stringResource(R.string.back_to_bottom)
-                Box(Modifier.matchParentSize().semantics { contentDescription = label; role = androidx.compose.ui.semantics.Role.Button })
+            val running = live.running && !live.waitingForNetwork && !live.waitingForUnlock &&
+                live.approval == null && live.question == null && live.permission == null && live.takeover == null
+            val last = conv.turns.lastOrNull()
+            val failed = !live.running && (last?.status == TurnStatus.Failed || last?.error != null)
+            val completed = !live.running && !failed && last?.status == TurnStatus.Completed
+            BackToBottomButton(running, failed, completed) {
+                follow = true
+                scope.launch {
+                    val last = listState.layoutInfo.totalItemsCount - 1
+                    if (last >= 0) listState.animateScrollToItem(last)
+                }
             }
         }
+    }
     }
 }
 
 @Composable
-private fun TurnView(
-    turn: Turn, isLast: Boolean, live: SessionLive, details: WorkDetails,
-    onInspect: (String) -> Unit, onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit, onContinue: () -> Unit, compact: Boolean,
-    actions: TurnActions?,
-) {
-    val running = turn.status == TurnStatus.Running
-    val process = turn.process
-    val defaultOpen = when (details) {
-        WorkDetails.Compact -> false
-        WorkDetails.Standard -> isLast
-        WorkDetails.Detailed -> true
-    }
-    var open by rememberSaveable(turn.key) { mutableStateOf(defaultOpen) }
-    Column(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-        turn.user?.let { if (DshNotice.isNotice(it.text)) DshNoticeRow(it.text) else UserMessage(it, compact, actions?.takeIf { _ -> it.messageId != null }) }
-        if (process.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            if (!running) TurnHeader(turn, open) { open = !open }
-            if (running || open) {
-                Spacer(Modifier.height(if (running) 0.dp else 12.dp))
-                ProcessBlocks(turn.key, process, running, live.sessionId, onInspect)
-            }
-        }
-        turn.reply?.let { reply ->
-            Spacer(Modifier.height(12.dp))
-            SelectionContainer { DshMarkdown(reply.text) }
-        }
-        val end = turn.endReason
-        if (turn.status == TurnStatus.Stopped && turn.error == null && !running && end != EndReason.Budget) {
-            Spacer(Modifier.height(8.dp)); Tag(stringResource(R.string.stopped), Tone.Neutral)
-        }
-        if (end != null && end.continuable) EndCard(turn, end, canContinue = isLast && !live.running, onContinue, onOpenSettings)
-        turn.error?.let { ErrorRow(it, onRetry, onOpenSettings, retryable = isLast && !live.running) }
-        if (turn.reply != null && !running) TailActions(turn, actions?.takeIf { it.enabled && turn.user?.messageId != null })
-    }
-}
-
-/** Process rows: thinking/tool runs become step groups; interim assistant text renders as markdown. */
-@Composable
-private fun ProcessBlocks(turnKey: String, blocks: List<Block>, live: Boolean, sessionId: String, onInspect: (String) -> Unit) {
-    val segments = remember(blocks) {
-        val out = mutableListOf<List<Block>>()
-        var run = mutableListOf<Block>()
-        for (b in blocks) {
-            if (b is Block.Reasoning || b is Block.Tool) run += b
-            else { if (run.isNotEmpty()) { out += run; run = mutableListOf() }; out += listOf(b) }
-        }
-        if (run.isNotEmpty()) out += run
-        out
-    }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        segments.forEachIndexed { i, seg ->
-            val segLive = live && i == segments.lastIndex
-            when (val b = seg.first()) {
-                is Block.Text -> Box(Modifier.padding(vertical = 8.dp)) { DshMarkdown(b.text) }
-                is Block.Compaction -> CompactionRow(b)
-                is Block.Notice -> NoticeRow(b)
-                else -> StepGroup("$turnKey/$i", seg, segLive, sessionId, onInspect)
-            }
-        }
-    }
-}
-
-/** Turn header (dsh TurnProcessNodeView): "已完成，用时 …" + rotating chevron, hairline underline. */
-@Composable
-private fun TurnHeader(turn: Turn, open: Boolean, onToggle: () -> Unit) {
+private fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, onClick: () -> Unit) {
     val c = Dsh.colors
-    val context = LocalContext.current
-    val text = when (turn.status) {
-        TurnStatus.Completed, TurnStatus.MaxTokens -> turn.endTime?.let { stringResource(R.string.turn_done_in, Fmt.duration(context, it - (turn.user?.time ?: turn.startTime))) }
-            ?: stringResource(R.string.turn_done)
-        TurnStatus.Failed -> stringResource(R.string.turn_failed)
-        TurnStatus.Stopped -> stringResource(R.string.turn_stopped)
-        TurnStatus.Steered -> stringResource(R.string.turn_steered)
-        TurnStatus.Running -> ""
+    val angle = if (running) rememberInfiniteTransition(label = "return-to-bottom").animateFloat(
+        0f, 360f, infiniteRepeatable(tween(1100, easing = LinearEasing)), label = "border-angle",
+    ) else null
+    val label = stringResource(R.string.back_to_bottom)
+    val status = when {
+        running -> stringResource(R.string.reply_process_running)
+        failed -> stringResource(R.string.turn_failed)
+        completed -> stringResource(R.string.turn_done)
+        else -> null
     }
-    Column(Modifier.fillMaxWidth().pressable(onToggle, Radius.sm)) {
-        Row(Modifier.fillMaxWidth().height(33.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-            Text(text, Modifier.weight(1f), style = DshType.s14, color = c.labelTertiary)
-            Chevron(open = open)
+    Box(Modifier.size(34.dp).elevated(CircleShape, c.borderL2).clip(CircleShape).background(c.floating)
+        .drawBehind {
+            if (running || failed || completed) {
+                val stroke = 2.dp.toPx()
+                val radius = size.minDimension / 2 - stroke / 2
+                val color = when {
+                    failed -> c.error
+                    completed -> c.info
+                    else -> c.success
+                }
+                if (angle == null) drawCircle(color, radius, style = Stroke(stroke))
+                else {
+                    drawCircle(color.copy(alpha = .22f), radius, style = Stroke(stroke))
+                    drawArc(color, angle.value, 100f, useCenter = false, topLeft = Offset(stroke / 2, stroke / 2),
+                        size = Size(radius * 2, radius * 2), style = Stroke(stroke, cap = StrokeCap.Round))
+                }
+            }
+        }.pressable(onClick, CircleShape).semantics {
+            contentDescription = label
+            role = androidx.compose.ui.semantics.Role.Button
+            if (status != null) stateDescription = status
+        }, contentAlignment = Alignment.Center) {
+        Chevron(size = 16.dp, tint = c.labelSecondary)
+    }
+}
+
+/** What a finished turn left: why it stopped early (继续) and its error, right under the reply. 已停止 is in the status row. */
+@Composable
+private fun TurnOutcome(
+    turn: Turn, isLast: Boolean, sessionRunning: Boolean,
+    onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit, onContinue: () -> Unit,
+) {
+    val end = turn.endReason
+    if (end != null && end.continuable) EndCard(turn, end, canContinue = isLast && !sessionRunning, onContinue, onOpenSettings)
+    turn.error?.let { ErrorRow(it, onRetry, onOpenSettings, retryable = isLast && !sessionRunning) }
+}
+
+@Composable
+private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) {
+    val running = turn.status == TurnStatus.Running
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 16.dp)) {
+        if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null || turn.endTime != null)) {
+            ReplyActions(turn, actions?.let { it::fork }, readAloud, forkEnabled = actions?.enabled == true)
         }
-        HDivider()
+    }
+}
+
+/** Elapsed time and disclosure of the turn's process. */
+@Composable
+private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?, runningLabel: Int) {
+    val context = LocalContext.current
+    val running = turn.status == TurnStatus.Running
+    var now by remember(turn.key) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(turn.key, running) {
+        if (running) while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val c = Dsh.colors
+    val (label, candy, tone) = when (turn.status) {
+        TurnStatus.Completed -> if (turn.endReason?.continuable == true) Triple(R.string.turn_stopped, SugarCandy.Think, c.amber)
+            else Triple(R.string.reply_status_done_short, SugarCandy.Done, SugarCandy.Done.ink)
+        TurnStatus.MaxTokens -> Triple(R.string.output_cap, SugarCandy.Context, c.amber)
+        TurnStatus.Failed -> Triple(R.string.sugar_status_failed, SugarCandy.Confirm, c.error)
+        TurnStatus.Stopped -> Triple(R.string.turn_stopped, SugarCandy.Think, c.labelSecondary)
+        TurnStatus.Steered -> Triple(R.string.turn_steered, SugarCandy.Tool, c.labelSecondary)
+        TurnStatus.Running -> Triple(runningLabel, SugarCandy.Tool, c.info)
+    }
+    val duration = (if (running) now else turn.endTime)?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
+    val glyph = when (candy) {
+        SugarCandy.Done -> R.drawable.dsw_check_outline
+        SugarCandy.Confirm -> R.drawable.dsw_warning_outline
+        SugarCandy.Context -> SugarActivity.Context.glyph
+        SugarCandy.Think -> R.drawable.dsw_stop_fill
+        else -> SugarActivity.Tool.glyph
+    }
+    val counts = remember(process) { processCounts(process) }
+    val steps = counts.values.sum()
+    val disclosure = if (onToggle == null) Modifier else {
+        val state = stringResource(if (open) R.string.reply_process_expanded else R.string.reply_process_collapsed)
+        Modifier.pressable(onToggle, CircleShape).semantics {
+            role = androidx.compose.ui.semantics.Role.Button
+            stateDescription = state
+        }
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).background(ChatPalette.detail)
+        .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                SugarCandyMark(candy, 16.dp, glyph = glyph)
+                Text(stringResource(label), style = DshType.xxs12.copy(fontWeight = FontWeight.SemiBold), color = tone, maxLines = 1)
+            }
+            duration?.let { Text(it, style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1) }
+            if (steps > 0) Text(pluralStringResource(R.plurals.sugar_steps, steps, steps),
+                style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1)
+            counts.forEach { (kind, count) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SugarCandyMark(kind.candy, 15.dp, glyph = kind.glyph)
+                    Text(stringResource(R.string.reply_process_kind_count, stringResource(kind.label()), count),
+                        style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1)
+                }
+            }
+        }
+        if (onToggle != null) Chevron(open = open, tint = c.labelTertiary)
     }
 }
 
@@ -277,8 +530,9 @@ private fun TurnHeader(turn: Turn, open: Boolean, onToggle: () -> Unit) {
  * A human message. With [actions] (it reached the engine), a long press opens 编辑 / 重试 / 从这里分叉 / 复制
  * (#2; greyed while the conversation runs) and the row below it has 编辑 next to 复制.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?) {
+private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, local: Boolean, onDisclosure: () -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
@@ -288,29 +542,47 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
         Box {
             Column(horizontalAlignment = Alignment.End) {
-                if (u.images > 0 || u.files > 0) {
+                val imageBlocks = remember(u.attachments) { u.attachments.filter { (it["type"] as? JsonPrimitive)?.contentOrNull == "image" } }
+                if (imageBlocks.isNotEmpty()) {
+                    FlowRow(Modifier.widthIn(max = maxW).padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        imageBlocks.forEach { SentImagePreview(it, local) }
+                    }
+                }
+                val unlistedImages = (u.images - imageBlocks.size).coerceAtLeast(0)
+                if (unlistedImages > 0 || u.files > 0) {
                     Row(Modifier.padding(bottom = 8.dp).then(longPress?.let { Modifier.longPress(it) } ?: Modifier), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (u.images > 0) Tag(stringResource(R.string.images_n, u.images))
+                        if (unlistedImages > 0) Tag(stringResource(R.string.images_n, unlistedImages))
                         if (u.files > 0) Tag(stringResource(R.string.files_n, u.files))
                     }
                 }
-                if (u.text.isNotBlank()) UserBubble(u.text, Modifier.widthIn(max = maxW), onLongPress = longPress)
+                if (u.text.isNotBlank()) {
+                    val shown = if (u.text.startsWith("Explain the selected answer visually in its language. Use the original question and answer below as quoted source material.\n"))
+                        stringResource(R.string.canvas_visualize_request) else u.text
+                    UserBubble(shown, Modifier.widthIn(max = maxW), onLongPress = longPress, onDisclosure = onDisclosure)
+                }
             }
             if (actions != null) DMenu(menu, { menu = false }) {
-                MenuItem(stringResource(R.string.msg_edit), { menu = false; actions.edit(u) }, R.drawable.dsw_edit_outline,
-                    stringResource(R.string.msg_edit_desc), enabled = actions.enabled)
-                MenuItem(stringResource(R.string.msg_retry), { menu = false; actions.retry(u) }, R.drawable.dsw_refresh_outline,
-                    stringResource(R.string.msg_retry_desc), enabled = actions.enabled)
+                if (actions.canReplaceSource) {
+                    MenuItem(stringResource(R.string.msg_edit), { menu = false; actions.edit(u) }, R.drawable.dsw_edit_outline,
+                        stringResource(R.string.msg_edit_desc), enabled = actions.enabled)
+                    MenuItem(stringResource(R.string.msg_retry), { menu = false; actions.retry(u) }, R.drawable.dsw_refresh_outline,
+                        stringResource(R.string.msg_retry_desc), enabled = actions.enabled)
+                }
                 MenuItem(stringResource(R.string.msg_fork), { menu = false; actions.fork() }, R.drawable.dsw_branch_outline,
                     stringResource(R.string.msg_fork_desc), enabled = actions.enabled)
                 MenuDivider()
                 MenuItem(stringResource(R.string.copy_message), { menu = false; copyText(context, u.text) }, R.drawable.dsw_copy_outline)
             }
         }
-        if (!compact) Row(Modifier.padding(top = 6.dp).height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(Fmt.stamp(context, u.time), style = DshType.xs13, color = c.labelTertiary)
-            IconBtn(R.drawable.dsw_copy_outline, { copyText(context, u.text) }, iconSize = 15.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
-            if (actions?.enabled == true) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, iconSize = 15.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.msg_edit))
+        if (!compact) Row(Modifier.padding(top = 2.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(remember(context, u.time) { android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(u.time)) },
+                Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = ChatPalette.mutedInk)
+            if (u.text.isNotBlank()) IconBtn(R.drawable.dsw_copy_outline, { copyText(context, u.text) }, size = 34.dp, iconSize = 15.dp,
+                tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_message))
+            if (actions != null) IconBtn(R.drawable.dsw_edit_outline, { actions.edit(u) }, size = 34.dp, iconSize = 15.dp,
+                tint = c.labelTertiary, enabled = actions.enabled, contentDescription = stringResource(R.string.msg_edit))
         }
     }
 }
@@ -324,19 +596,27 @@ private fun Modifier.longPress(onLongPress: () -> Unit): Modifier =
  * keeps its shape. A long one (#76) is folded to [USER_FOLD_LINES] lines with 展开全部 / 收起.
  */
 @Composable
-private fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null) {
+internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, onDisclosure: () -> Unit) {
     val c = Dsh.colors
+    val bubble = ChatPalette.userBubble
+    val foreground = ChatPalette.userInk
+    val bubbleColors = remember(c) {
+        c.copy(labelPrimary = foreground, labelSecondary = Color(0xFFD4D3D9), link = Color(0xFFB5C7FF),
+            codeBlock = Color(0xFF202127), inlineCode = Color(0xFF3C3F48), borderL2 = Color(0xFF52545C),
+            bgModule = Color(0xFF353740))
+    }
     val density = LocalDensity.current
-    val foldPx = with(density) { (DshType.body.lineHeight * USER_FOLD_LINES).roundToPx() + 12.dp.roundToPx() }
+    val foldPx = with(density) { DshType.chatBody.lineHeight.roundToPx() * USER_FOLD_LINES + 12.dp.roundToPx() }
     var expanded by rememberSaveable(text) { mutableStateOf(false) }
     var long by remember(text) { mutableStateOf(false) }
     val folded = long && !expanded
     // With a message menu the long press opens it (复制 is there); text selection is for bubbles without one.
-    Column(modifier.clip(Radius.xl).background(c.bubble).then(onLongPress?.let { Modifier.longPress(it) } ?: Modifier).padding(horizontal = 16.dp, vertical = 6.dp)) {
+    val shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
+    Column(modifier.clip(shape).background(bubble).then(onLongPress?.let { Modifier.longPress(it) } ?: Modifier).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Box(Modifier.clipToBounds()
             .drawWithContent {
                 drawContent()
-                if (folded) drawRect(Brush.verticalGradient(listOf(Color.Transparent, c.bubble), startY = size.height - 28.dp.toPx(), endY = size.height))
+                if (folded) drawRect(Brush.verticalGradient(listOf(Color.Transparent, bubble), startY = size.height - 28.dp.toPx(), endY = size.height))
             }
             .layout { m, cs ->
                 val p = m.measure(cs.copy(maxHeight = Constraints.Infinity))
@@ -345,11 +625,14 @@ private fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress:
                 if (isLong != long) long = isLong
                 layout(p.width, if (isLong && !expanded) foldPx else p.height) { p.place(0, 0) }
             }) {
-            if (onLongPress != null) DshMarkdown(text, breaks = true) else SelectionContainer { DshMarkdown(text, breaks = true) }
+            CompositionLocalProvider(LocalDshColors provides bubbleColors) {
+                if (onLongPress != null) DshMarkdown(text, breaks = true, chat = true)
+                else SelectionContainer { DshMarkdown(text, breaks = true, chat = true) }
+            }
         }
         if (long) Text(stringResource(if (expanded) R.string.user_msg_collapse else R.string.user_msg_expand),
-            Modifier.padding(top = 2.dp, bottom = 4.dp).clip(Radius.sm).pressable({ expanded = !expanded }, Radius.sm).padding(vertical = 2.dp),
-            style = DshType.xs13m, color = c.labelSecondary)
+            Modifier.padding(top = 2.dp, bottom = 4.dp).clip(Radius.sm).pressable({ onDisclosure(); expanded = !expanded }, Radius.sm).padding(vertical = 2.dp),
+            style = DshType.xs13m, color = bubbleColors.labelSecondary)
     }
 }
 
@@ -358,35 +641,13 @@ private const val USER_FOLD_LINES = 5
 
 /** A message steered into the running turn that dsh has not logged yet: the user bubble, dimmed, with its state. */
 @Composable
-private fun PendingSteer(m: SteerMessage) {
+private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
     val maxW = (LocalConfiguration.current.screenWidthDp * 0.82f).dp
     Column(Modifier.fillMaxWidth().padding(bottom = 12.dp).alpha(0.6f), horizontalAlignment = Alignment.End) {
         if (m.images > 0) Tag(stringResource(R.string.images_n, m.images), modifier = Modifier.padding(bottom = 8.dp))
-        if (m.text.isNotBlank()) UserBubble(m.text, Modifier.widthIn(max = maxW))
+        if (m.text.isNotBlank()) UserBubble(m.text, Modifier.widthIn(max = maxW), onDisclosure = onDisclosure)
         Spacer(Modifier.height(6.dp))
         Tag(stringResource(R.string.steer_pending), Tone.Neutral)
-    }
-}
-
-@Composable
-private fun TailActions(turn: Turn, actions: TurnActions?) {
-    val c = Dsh.colors
-    val context = LocalContext.current
-    Row(Modifier.padding(top = 10.dp).offset(x = (-6).dp), verticalAlignment = Alignment.CenterVertically) {
-        IconBtn(R.drawable.dsw_copy_outline, { copyText(context, turn.reply?.text ?: "") }, iconSize = 17.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.copy_reply))
-        // #2: a new reply to the same message, or a new conversation from here (both keep this one).
-        turn.user?.let { u -> actions?.let { a ->
-            IconBtn(R.drawable.dsw_refresh_outline, { a.retry(u) }, iconSize = 17.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.msg_retry))
-            IconBtn(R.drawable.dsw_branch_outline, { a.fork() }, iconSize = 17.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.msg_fork))
-        } }
-        if (!turn.usage.isEmpty) {
-            Spacer(Modifier.width(4.dp))
-            val hit = turn.usage.cacheHitRate?.let { " · " + stringResource(R.string.usage_cache_hit_short, Fmt.percent(it)) }.orEmpty()
-            Text("↑${Fmt.tokens(turn.usage.input)} ↓${Fmt.tokens(turn.usage.output)}$hit", Modifier.clip(Radius.sm).background(c.selector).padding(horizontal = 8.dp, vertical = 1.dp),
-                style = DshType.xxs12, color = c.labelTertiary)
-        }
-        Spacer(Modifier.width(8.dp))
-        turn.endTime?.let { Text(Fmt.stamp(context, it), style = DshType.xxs12, color = c.labelCaption) }
     }
 }
 
@@ -396,17 +657,21 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
     val c = Dsh.colors
     val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
     val openPlatform = io.github.jackwener.dsh.feature.account.rememberPlatformOpener()
+    val modelRoute = e.kind == io.github.jackwener.dsh.core.session.MODEL_ROUTE_ERROR
+    val modelPending = e.kind == io.github.jackwener.dsh.core.session.MODEL_SETTINGS_PENDING
     // No credential at all, or the account route refused the request (dsh modelSignInRequired).
     val needsSignIn = e.kind == "no_credentials" || e.kind == "no_key" || e.code == "ACCOUNT_SIGN_IN_REQUIRED" || e.code == "ACCOUNT_TOKEN_INVALID"
     val accountQuota = e.code == "ACCOUNT_QUOTA"
     // A third-party endpoint that could not be reached: what it means + what to check (js patch 14).
-    val net = remember(e) { NetDiagnose.ofEngineError(e.code, e.message) }
+    val net = remember(e) { if (modelRoute || modelPending) null else NetDiagnose.ofEngineError(e.code, e.message) }
     // The provider answered in a shape the adapter cannot read (js patch 16): not the network.
     val format = remember(e) { NetDiagnose.formatErrorOf(e.code, e.message) }
     // The account has not enabled the model (js patch 18): not the key, not the network.
     val unavailable = remember(e) { NetDiagnose.modelUnavailableOf(e.code, e.message) }
     val title = when {
-        needsSignIn -> stringResource(R.string.acct_model_sign_in_required)
+        modelRoute -> stringResource(R.string.model_route_unavailable_title)
+        modelPending -> stringResource(R.string.model_route_pending_title)
+        needsSignIn -> stringResource(R.string.provider_unified_credential_title)
         net != null -> stringResource(R.string.net_title)
         unavailable != null -> stringResource(R.string.err_model_unavailable_title)
         accountQuota -> stringResource(R.string.acct_quota_title)
@@ -416,7 +681,8 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
         else -> stringResource(R.string.turn_error_title)
     }
     val message = when {
-        e.kind == "no_credentials" || e.kind == "no_key" -> stringResource(R.string.err_no_key)
+        modelRoute || modelPending -> e.message
+        e.kind == "no_credentials" || e.kind == "no_key" -> stringResource(R.string.provider_unified_credential_body)
         needsSignIn -> ""
         accountQuota -> stringResource(R.string.acct_quota_desc)
         net != null -> stringResource(net.cause.message) + (net.cause.hint?.let { " " + stringResource(it) } ?: "")
@@ -426,7 +692,11 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
         e.message.contains("402") || e.message.contains("insufficient", true) -> stringResource(R.string.err_quota)
         else -> e.message
     }
-    Row(Modifier.padding(top = 12.dp)) {
+    // 对照稿 v1: the failure sits in a pale red box with its short red title.
+    val errorFill = if (c.isDark) c.error.copy(alpha = 0.12f) else Color(0xFFFFF1EF)
+    val errorEdge = if (c.isDark) c.error.copy(alpha = 0.32f) else Color(0xFFFFD8D2)
+    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Radius.md).background(errorFill)
+        .border(1.dp, errorEdge, Radius.md).padding(horizontal = 12.dp, vertical = 10.dp)) {
         Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(c.error))
         Spacer(Modifier.width(8.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -438,8 +708,7 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
             if (retryable) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when {
                     needsSignIn -> {
-                        DButton(stringResource(R.string.acct_sign_in), { if (account != null) account.startSignIn() else onOpenSettings("Account") }, size = BtnSize.Sm)
-                        DButton(stringResource(R.string.acct_add_api_key), { onOpenSettings("Model") }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+                        DButton(stringResource(R.string.err_open_model_settings), { onOpenSettings("Model") }, size = BtnSize.Sm)
                         if (e.kind != "no_credentials" && e.kind != "no_key" || account?.signedIn == true)
                             DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
                     }
@@ -447,7 +716,7 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
                         DButton(stringResource(R.string.acct_quota_top_up), { openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up") }, size = BtnSize.Sm)
                         DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
                     }
-                    unavailable != null -> {
+                    modelRoute || unavailable != null && !modelPending -> {
                         DButton(stringResource(R.string.err_open_model_settings), { onOpenSettings("Model") }, size = BtnSize.Sm)
                         DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
                     }
@@ -501,68 +770,72 @@ private fun EndCard(turn: Turn, end: EndReason, canContinue: Boolean, onContinue
     }
 }
 
-/**
- * What a running turn is doing, for the status line (#76). dsh logs a step only when it ends, so between
- * tool calls the model is reading the results and writing its next step: that is said, with the count of
- * steps done, instead of the bare 深度求索中 a long multi-tool run used to show throughout.
- */
-sealed interface RunPhase {
-    /** No tool yet: the model works on the request. */
-    data object Thinking : RunPhase
-    /** A tool call runs. */
-    data class Tool(val tool: Block.Tool) : RunPhase
-    /** Between steps: [done] tool calls have finished; the model decides the next one. */
-    data class NextStep(val done: Int) : RunPhase
-
-    companion object {
-        fun of(turn: Turn?): RunPhase {
-            val blocks = turn?.takeIf { it.status == TurnStatus.Running }?.blocks ?: return Thinking
-            (blocks.lastOrNull { it is Block.Tool && it.state == ToolState.Running } as Block.Tool?)?.let { return Tool(it) }
-            val done = blocks.count { it is Block.Tool }
-            return if (done == 0) Thinking else NextStep(done)
-        }
-    }
+private fun sessionActivityLabel(activity: SessionActivity): Int = when (activity.kind) {
+    SessionActivityKind.Starting -> R.string.preparing_turn
+    SessionActivityKind.Unlock -> R.string.waiting_unlock
+    SessionActivityKind.Offline -> R.string.waiting_network
+    SessionActivityKind.Takeover -> R.string.takeover_title
+    SessionActivityKind.Approval -> R.string.waiting_approval_inline
+    SessionActivityKind.Question -> R.string.waiting_answer_inline
+    SessionActivityKind.Replying -> R.string.sugar_generating_reply
+    SessionActivityKind.Thinking, SessionActivityKind.NextStep -> R.string.sugar_generating_thinking
+    SessionActivityKind.Tool -> activity.tool?.let { ToolPresentation.info(it.name).activity.live } ?: R.string.run_waiting_model
+    else -> R.string.run_waiting_model
 }
 
-/**
- * dsh RunningStatus: whale + what the run does now ([RunPhase]: 深度求索中 / 正在执行命令：npm install / 思考下一步)
- * in deep-diving blue with shimmer, the elapsed time after it, ticking each second.
- */
+/** Current run status. It stays on one line while the conversation scrolls or the keyboard opens. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun RunningIndicator(live: SessionLive, lastTurn: Turn?) {
+fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.jackwener.dsh.core.engine.EngineState? = null,
+                     screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown, docked: Boolean = false) {
     val c = Dsh.colors
     val context = LocalContext.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val start = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let { it.user?.time ?: it.startTime } ?: live.runStartedAt ?: now
-    var working = false
-    val text = when {
-        live.startingEngine -> stringResource(R.string.starting_engine)
-        live.waitingForUnlock -> stringResource(R.string.waiting_unlock)
-        live.waitingForNetwork -> stringResource(R.string.waiting_network)
-        live.takeover != null -> stringResource(R.string.takeover_title)
-        live.approval != null || live.permission != null -> stringResource(R.string.waiting_approval_inline)
-        live.question != null -> stringResource(R.string.waiting_answer_inline)
-        else -> {
-            working = true
-            when (val phase = RunPhase.of(lastTurn)) {
-                RunPhase.Thinking -> stringResource(R.string.run_thinking)
-                is RunPhase.NextStep -> stringResource(R.string.run_next_step, phase.done)
-                is RunPhase.Tool -> {
-                    val activity = stringResource(ToolPresentation.info(phase.tool.name).activity.live)
-                    ToolPresentation.summary(context, phase.tool)?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
-                        ?.let { stringResource(R.string.run_tool, activity, it.take(60)) } ?: activity
-                }
-            }
+    val generating = docked && lastTurn != null && modelRunOutline(lastTurn, live, true) == ModelRunOutline.Generating
+    val activity = sessionActivity(live, lastTurn)
+    val working = activity.kind in setOf(SessionActivityKind.Tool, SessionActivityKind.NextStep,
+        SessionActivityKind.Thinking, SessionActivityKind.WaitingModel)
+    val runningTool = activity.tool
+    val status = when (activity.kind) {
+        SessionActivityKind.Starting -> stringResource(if (live.hostId == null && engineState == io.github.jackwener.dsh.core.engine.EngineState.Starting)
+            R.string.starting_engine else R.string.preparing_turn)
+        SessionActivityKind.Replying -> stringResource(if (docked) R.string.sugar_generating_reply else R.string.run_replying)
+        SessionActivityKind.NextStep -> stringResource(R.string.run_next_step, activity.completedTools)
+        SessionActivityKind.Tool -> {
+            val label = stringResource(sessionActivityLabel(activity))
+            runningTool?.let { ToolPresentation.runningSummary(context, it) }
+                ?.let { stringResource(R.string.run_tool, label, it) } ?: label
+        }
+        else -> stringResource(sessionActivityLabel(activity))
+    }
+    val text = if (working) when (screenRoute) {
+        io.github.jackwener.dsh.core.capability.ScreenRoute.Agent -> stringResource(R.string.run_agent_screen, status)
+        io.github.jackwener.dsh.core.capability.ScreenRoute.Main -> stringResource(R.string.run_main_screen, status)
+        else -> status
+    } else status
+    // The turn's card above already separates this line from the work (对照稿 v1): no divider.
+    Column(Modifier.padding(top = 2.dp, start = 4.dp)) {
+        Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            runningMascotAction(live, lastTurn, modelActive = generating || working)?.let { SugarMascotAction(it) }
+            val label = Modifier.weight(1f, fill = false)
+            Text(text, label.basicMarquee(iterations = Int.MAX_VALUE),
+                style = DshType.xxs12, color = c.deepDiving, maxLines = 1, softWrap = false,
+                overflow = TextOverflow.Clip)
+            if (working && lastTurn?.status != TurnStatus.Running) Text(stringResource(R.string.run_elapsed, Fmt.duration(context, now - start)),
+                style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
         }
     }
-    Column(Modifier.padding(top = 4.dp)) {
-        if (lastTurn?.blocks?.isNotEmpty() == true) HDivider(Modifier.padding(bottom = 4.dp))
-        Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            SwimmingWhale(14.dp, c.deepDiving)
-            ShimmerText(text, DshType.xxs12.copy(lineHeight = DshType.xxs12.lineHeight), c.deepDiving, true, Modifier.weight(1f, fill = false), highlight = c.deepDivingShimmer)
-            if (working) Text(stringResource(R.string.run_elapsed, Fmt.duration(context, now - start)), style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
-        }
+}
+
+private fun modelRunOutline(turn: Turn, live: SessionLive, isLatest: Boolean): ModelRunOutline? = when {
+    turn.status == TurnStatus.Failed || (turn.status != TurnStatus.Running && turn.error != null) -> ModelRunOutline.Error
+    !isLatest || turn.status != TurnStatus.Running -> null
+    else -> when (sessionActivity(live, turn).kind) {
+        SessionActivityKind.Takeover, SessionActivityKind.Approval, SessionActivityKind.Question, SessionActivityKind.Unlock -> ModelRunOutline.NeedsAction
+        SessionActivityKind.Idle, SessionActivityKind.Starting, SessionActivityKind.Offline, SessionActivityKind.Tool -> null
+        else -> ModelRunOutline.Generating
     }
 }
 
@@ -598,12 +871,14 @@ class MessageActions(
     val onEdit: (UserMsg) -> Unit,
     val onRetry: (UserMsg) -> Unit,
     val onFork: (List<Turn>, Turn) -> Unit,
+    val canReplaceSource: Boolean = true,
 )
 
 /** [MessageActions] bound to one turn; [enabled] while nothing runs. */
 class TurnActions(private val a: MessageActions, private val turns: List<Turn>, private val turn: Turn, val enabled: Boolean) {
-    fun edit(u: UserMsg) { if (enabled) a.onEdit(u) }
-    fun retry(u: UserMsg) { if (enabled) a.onRetry(u) }
+    val canReplaceSource: Boolean get() = a.canReplaceSource
+    fun edit(u: UserMsg) { if (enabled && canReplaceSource) a.onEdit(u) }
+    fun retry(u: UserMsg) { if (enabled && canReplaceSource) a.onRetry(u) }
     fun fork() { if (enabled) a.onFork(turns, turn) }
 }
 

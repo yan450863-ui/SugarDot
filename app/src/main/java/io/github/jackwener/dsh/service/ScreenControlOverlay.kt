@@ -1,0 +1,439 @@
+package io.github.jackwener.dsh.service
+
+import android.accessibilityservice.AccessibilityService
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.RadialGradient
+import android.graphics.Shader
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.RoundedCorner
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.view.animation.AccelerateDecelerateInterpolator
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.capability.CapabilityHub
+import io.github.jackwener.dsh.core.capability.LiveCall
+import io.github.jackwener.dsh.core.data.SettingsRepository
+import io.github.jackwener.dsh.core.session.RowStatus
+import io.github.jackwener.dsh.core.session.SessionStore
+import io.github.jackwener.dsh.feature.quick.nextScreenFrame
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+internal data class ScreenControlTarget(val session: String, val background: Boolean, val dangerous: Boolean)
+
+internal fun screenControlTarget(calls: Collection<LiveCall>, roots: Map<String, RowStatus>, preferred: String?,
+                                 userTakeovers: Set<String> = emptySet()): ScreenControlTarget? {
+    val actions = calls.filter {
+        val session = it.sessionId.substringBefore('/')
+        it.engineManaged && it.acts && it.tool.startsWith("screen_") && roots[session] == RowStatus.Running &&
+            (it.mainScreen || session !in userTakeovers)
+    }
+    val chosen = actions.lastOrNull { it.dangerous } ?: actions.lastOrNull { it.sessionId.substringBefore('/') == preferred }
+        ?: actions.lastOrNull() ?: return null
+    return ScreenControlTarget(chosen.sessionId.substringBefore('/'), !chosen.mainScreen, chosen.dangerous)
+}
+
+internal class ScreenControlOverlay(
+    private val service: AccessibilityService,
+    private val scope: CoroutineScope,
+    private val store: SessionStore,
+    private val hub: CapabilityHub,
+    settings: SettingsRepository,
+    userTakeovers: StateFlow<Set<String>>,
+) {
+    private enum class Phase { Active, Waiting, Stopping, Ended, StopUnconfirmed }
+
+    private val wm = service.getSystemService(WindowManager::class.java)
+    private val power = service.getSystemService(PowerManager::class.java)
+    private var screenOn = power.isInteractive
+    private var motionAllowed = systemAllowsMotion()
+    private var enabled = false
+    private var target: ScreenControlTarget? = null
+    private var phase: Phase? = null
+    private var endedUntil = 0L
+    private var stopJob: Job? = null
+    private var hidden = 0
+    private var edgeMist: EdgeMist? = null
+    private var capsule: TextView? = null
+    private var motion: ValueAnimator? = null
+    private val screenEvents = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
+                refreshVisibleMistMotion()
+                return
+            }
+            screenOn = intent.action == Intent.ACTION_SCREEN_ON
+            render()
+        }
+    }
+    private val monitor = scope.launch {
+        val ownership = combine(store.status, userTakeovers, ::Pair)
+        combine(hub.liveCalls, ownership, settings.settings.map { it.ballStatus }.distinctUntilChanged(), ::Triple)
+            .collectLatest { (calls, ownershipState, show) ->
+                enabled = show
+                val (statuses, takenOver) = ownershipState
+                val roots = AgentStatus.roots(statuses)
+                if (phase == Phase.Stopping && stopJob?.isActive == true) { render(); return@collectLatest }
+                val present = screenControlTarget(calls.values, roots, target?.session, takenOver)
+                if (present != null) {
+                    target = present
+                    if (phase != Phase.StopUnconfirmed) phase = Phase.Active
+                }
+                if (target?.let { it.background && it.session in takenOver } == true) finish()
+                when (roots[target?.session]) {
+                    RowStatus.Question, RowStatus.Approval -> { phase = Phase.Waiting; render(); return@collectLatest }
+                    RowStatus.Running -> if (target != null) {
+                        if (phase != Phase.StopUnconfirmed) phase = Phase.Active
+                        render()
+                        return@collectLatest
+                    }
+                    else -> Unit
+                }
+                if (target != null) finish()
+                if (phase == Phase.Ended) {
+                    delay((endedUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+                    phase = null
+                }
+                render()
+            }
+    }
+    private var closed = false
+
+    init {
+        ContextCompat.registerReceiver(service, screenEvents, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    private fun dp(n: Int) = (n * service.resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun finish() {
+        target = null
+        phase = Phase.Ended
+        endedUntil = SystemClock.elapsedRealtime() + 1_000L
+        if (screenOn && enabled && hidden == 0) capsule?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        render()
+    }
+
+    private fun stop() {
+        val id = target?.session ?: return
+        if (stopJob?.isActive == true || phase == Phase.Ended) return
+        if (AgentStatus.roots(store.status.value)[id].let { it == null || it == RowStatus.Idle }) return
+        phase = Phase.Stopping
+        render()
+        stopJob = scope.launch {
+            try {
+                hub.cancelSession(id, "user stopped screen control")
+                withContext(NonCancellable) { store.stop(id) }
+                if (closed) return@launch
+                finish()
+                delay(1_000L)
+                if (phase == Phase.Ended) { phase = null; render() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!closed) { phase = Phase.StopUnconfirmed; render() }
+            }
+        }
+    }
+
+    private fun render() {
+        val state = phase
+        if (closed || !enabled || !screenOn || state == null) { detach(); return }
+        if (hidden > 0) {
+            edgeMist?.visibility = View.GONE
+            capsule?.visibility = View.GONE
+            cancelMotion()
+            return
+        }
+        val pane = capsule ?: attachCapsule() ?: return
+        val mist = edgeMist ?: attachMist()
+        val tint = when {
+            state == Phase.Waiting -> 0xFFFFB020.toInt()
+            state == Phase.StopUnconfirmed || target?.dangerous == true -> 0xFFFF4D4F.toInt()
+            else -> 0xFF1679F0.toInt()
+        }
+        pane.text = service.getString(when (state) {
+            Phase.Waiting -> R.string.screen_control_waiting
+            Phase.Stopping -> R.string.screen_control_stopping
+            Phase.StopUnconfirmed -> R.string.screen_control_stop_unconfirmed
+            Phase.Ended -> R.string.screen_control_ended
+            Phase.Active -> when {
+                target?.dangerous == true -> R.string.screen_control_danger
+                target?.background == true -> R.string.screen_control_background
+                else -> R.string.screen_control_active
+            }
+        })
+        val touchable = state == Phase.Active || state == Phase.Waiting || state == Phase.StopUnconfirmed
+        pane.isClickable = touchable
+        val params = pane.layoutParams as WindowManager.LayoutParams
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val nextFlags = if (touchable) params.flags and flag.inv() else params.flags or flag
+        if (params.flags != nextFlags) { params.flags = nextFlags; runCatching { wm.updateViewLayout(pane, params) } }
+        pane.visibility = View.VISIBLE
+        mist?.let {
+            it.tint = tint
+            it.visibility = if (state == Phase.Ended) View.INVISIBLE else View.VISIBLE
+            updateMistMotion(it)
+        }
+    }
+
+    private fun refreshVisibleMistMotion() {
+        motionAllowed = systemAllowsMotion()
+        edgeMist?.takeIf { it.visibility == View.VISIBLE }?.let(::updateMistMotion)
+    }
+
+    private fun systemAllowsMotion(): Boolean = !power.isPowerSaveMode
+
+    private fun updateMistMotion(mist: EdgeMist) {
+        if (phase != Phase.Active || !motionAllowed) {
+            cancelMotion()
+            mist.alpha = 0.91f
+            return
+        }
+        if (motion != null) return
+        val animator = ValueAnimator.ofFloat(0.72f, 1f).apply {
+            duration = 3_600L
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { mist.alpha = it.animatedValue as Float }
+        }
+        motion = animator
+        animator.start()
+    }
+
+    private fun window(width: Int, height: Int, flags: Int) = WindowManager.LayoutParams(
+        width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        if (Build.VERSION.SDK_INT >= 30) fitInsetsTypes = 0
+    }
+
+    private fun attachMist(): EdgeMist? {
+        val view = EdgeMist(service)
+        val lp = window(-1, -1, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE).apply {
+            if (Build.VERSION.SDK_INT >= 30) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+        view.setOnApplyWindowInsetsListener { _, insets ->
+            view.updateRoundedCorners(insets)
+            val safe = insets.displayCutout?.safeInsetTop ?: 0
+            @Suppress("DEPRECATION")
+            val bars = if (Build.VERSION.SDK_INT >= 30) insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top else insets.stableInsetTop
+            capsule?.let { pane ->
+                val params = pane.layoutParams as WindowManager.LayoutParams
+                // Accessibility windows can report zero insets while the status bar is present.
+                val y = maxOf(maxOf(safe, bars) + dp(8), dp(28))
+                if (params.y != y) { params.y = y; runCatching { wm.updateViewLayout(pane, params) } }
+            }
+            insets
+        }
+        return if (runCatching { wm.addView(view, lp) }.isSuccess) view.also { edgeMist = it } else null
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachCapsule(): TextView? {
+        val pane = TextView(service).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            minHeight = dp(42)
+            maxWidth = (resources.displayMetrics.widthPixels - dp(32)).coerceAtLeast(dp(120))
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 13f
+            setTextColor(0xFFFFFFFF.toInt())
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(0xF0141822.toInt()) }
+            setOnClickListener { stop() }
+            var downY = 0f
+            setOnTouchListener { view, event ->
+                if (!view.isClickable) return@setOnTouchListener false
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> downY = event.rawY
+                    MotionEvent.ACTION_UP -> if (downY - event.rawY >= dp(24)) view.performClick()
+                    MotionEvent.ACTION_CANCEL -> downY = 0f
+                }
+                true
+            }
+        }
+        val lp = window(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { y = dp(36) }
+        return if (runCatching { wm.addView(pane, lp) }.isSuccess) pane.also { capsule = it } else null
+    }
+
+    private fun cancelMotion() {
+        motion?.cancel()
+        motion = null
+    }
+
+    private fun detach() {
+        cancelMotion()
+        listOfNotNull(edgeMist, capsule).forEach { runCatching { wm.removeViewImmediate(it) } }
+        edgeMist = null; capsule = null
+    }
+
+    suspend fun <T> withoutOverlay(block: suspend () -> T): T {
+        var counted = false
+        try {
+            withContext(Dispatchers.Main.immediate) {
+                val visible = capsule?.visibility == View.VISIBLE
+                hidden++
+                counted = true
+                render()
+                if (visible) { nextScreenFrame(); nextScreenFrame() }
+            }
+            return block()
+        } finally {
+            if (counted) withContext(NonCancellable + Dispatchers.Main.immediate) { hidden--; render() }
+        }
+    }
+
+    fun close() {
+        closed = true
+        monitor.cancel()
+        // A stop already requested by the user is allowed to finish on unbind.
+        service.unregisterReceiver(screenEvents)
+        detach()
+    }
+
+    private class EdgeMist(context: Context) : View(context) {
+        var tint = Color.WHITE
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidateEdges()
+            }
+
+        private data class Edge(val strip: Path, val radius: Float, val cornerPaint: Paint?)
+
+        private val feather = 9f * resources.displayMetrics.density
+        private val stripPaint = Paint()
+        private var cornerRadii = List(4) { 0f }
+        private var edges = emptyList<Edge>()
+
+        init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+
+        override fun hasOverlappingRendering() = false
+
+        override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+            super.onSizeChanged(w, h, oldw, oldh)
+            invalidateEdges()
+        }
+
+        fun updateRoundedCorners(insets: WindowInsets) {
+            if (Build.VERSION.SDK_INT < 31) return
+            val radii = listOf(
+                RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT,
+                RoundedCorner.POSITION_BOTTOM_RIGHT, RoundedCorner.POSITION_BOTTOM_LEFT,
+            ).map { insets.getRoundedCorner(it)?.radius?.toFloat() ?: 0f }
+            if (radii == cornerRadii) return
+            cornerRadii = radii
+            invalidateEdges()
+        }
+
+        private fun invalidateEdges() {
+            edges = emptyList()
+            invalidate()
+        }
+
+        private fun buildEdges() {
+            val halfShortSide = minOf(width, height) / 2f
+            val depth = minOf(feather, halfShortSide)
+            val radii = cornerRadii.map { minOf(it, halfShortSide) }
+            val color = ColorUtils.blendARGB(tint, Color.WHITE, 0.36f)
+            fun mistColor(distance: Float): Int {
+                val falloff = (1f - distance / depth).coerceIn(0f, 1f)
+                return ColorUtils.setAlphaComponent(color, (56f * falloff * falloff).roundToInt())
+            }
+            stripPaint.shader = LinearGradient(
+                0f, 0f, 0f, depth,
+                IntArray(GRADIENT_STEPS) { mistColor(depth * it / (GRADIENT_STEPS - 1)) },
+                null, Shader.TileMode.CLAMP,
+            )
+            edges = radii.mapIndexed { index, start ->
+                val end = radii[(index + 1) % radii.size]
+                val length = (if (index % 2 == 0) width else height).toFloat()
+                // Share the diagonal between strips wherever the corner radius ends inside the mist.
+                val strip = Path().apply {
+                    moveTo(start, 0f)
+                    lineTo(length - end, 0f)
+                    lineTo(length - end, minOf(end, depth))
+                    lineTo(length - maxOf(end, depth), depth)
+                    lineTo(maxOf(start, depth), depth)
+                    lineTo(start, minOf(start, depth))
+                    close()
+                }
+                val cornerPaint = start.takeIf { it > 0f }?.let { radius ->
+                    val span = minOf(depth / radius, 1f)
+                    val stops = FloatArray(GRADIENT_STEPS) { 1f - span + span * it / (GRADIENT_STEPS - 1) }
+                    val colors = IntArray(GRADIENT_STEPS) { mistColor((1f - stops[it]) * radius) }
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = RadialGradient(radius, radius, radius, colors, stops, Shader.TileMode.CLAMP)
+                    }
+                }
+                Edge(strip, start, cornerPaint)
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            if (width == 0 || height == 0) return
+            if (edges.isEmpty()) buildEdges()
+            edges.forEachIndexed { index, edge ->
+                val saved = canvas.save()
+                val x = if (index == 1 || index == 2) width.toFloat() else 0f
+                val y = if (index >= 2) height.toFloat() else 0f
+                canvas.translate(x, y)
+                canvas.rotate(index * 90f)
+                canvas.drawPath(edge.strip, stripPaint)
+                edge.cornerPaint?.let {
+                    val diameter = 2f * edge.radius
+                    canvas.drawArc(0f, 0f, diameter, diameter, 180f, 90f, true, it)
+                }
+                canvas.restoreToCount(saved)
+            }
+        }
+
+        companion object {
+            private const val GRADIENT_STEPS = 9
+        }
+    }
+}

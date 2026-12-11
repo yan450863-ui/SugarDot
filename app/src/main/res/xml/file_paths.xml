@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
+    <files-path name="agent" path="agent/" />
     <external-path name="storage" path="." />
     <cache-path name="cache" path="." />
     <!-- SD cards / USB storage (/storage/XXXX-XXXX) for share_to_app -->

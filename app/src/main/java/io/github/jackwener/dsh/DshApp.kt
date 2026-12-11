@@ -1,6 +1,13 @@
 package io.github.jackwener.dsh
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.HiltAndroidApp
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.data.SettingsRepository
@@ -24,6 +31,7 @@ class DshApp : Application() {
     @Inject lateinit var agentScreen: dagger.Lazy<AgentScreen>
     @Inject lateinit var updater: dagger.Lazy<io.github.jackwener.dsh.core.update.AppUpdater>
     @Inject lateinit var engine: dagger.Lazy<io.github.jackwener.dsh.core.engine.EngineManager>
+    private var initialized = false
 
     override fun onCreate() {
         super.onCreate()
@@ -31,21 +39,62 @@ class DshApp : Application() {
         AppLanguage.applyToProcess(this)
         if (!isMainProcess()) return
         Notifications.createChannels(this)
+        registerActivityLifecycleCallbacks(ballRestoreCallbacks)
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { initializeFeatures() }
+        })
+        if (io.github.jackwener.dsh.core.platform.AutoStart.allowed(this)) initializeFeatures()
+    }
+
+    private fun initializeFeatures() {
+        if (initialized) return
+        initialized = true
         importDebugKey()
         TriggerEvents.init(this)
-        // Known update, post-install cleanup, the daily 自动检查更新 (network work runs in the background).
+        // Known update, post-install cleanup and checks when the app enters the foreground.
         runCatching { updater.get().start() }.onFailure { android.util.Log.e("DshApp", "updater start failed", it) }
         // Startup work must never crash the process (a bad stored rule used to kill every app start).
         val guard = CoroutineExceptionHandler { _, e -> android.util.Log.e("DshApp", "startup task failed", e) }
-        CoroutineScope(SupervisorJob() + Dispatchers.Default + guard).launch {
+        val startup = CoroutineScope(SupervisorJob() + Dispatchers.Default + guard)
+        startup.launch {
+            // Register the foreground observer even if booted directly into a quick panel.
+            engine.get().keepAlive()
+        }
+        startup.launch {
             // Import :engine crash records (ApplicationExitInfo / tombstones) from earlier runs.
             runCatching { io.github.jackwener.dsh.core.engine.EngineDiagnostics.collectExitInfo(this@DshApp) }
             runCatching { triggers.get().sync() }.onFailure { android.util.Log.e("DshApp", "automation sync failed", it) }
-            if (settings.get().current().floatingBall) runCatching { FloatingBallService.setEnabled(this@DshApp, true) }
             runCatching { agentScreen.get().restoreLeftoverMutes() }
-            // 引擎常驻 (#52): every start of :main, including the one boot / an app update / a re-created engine service causes.
-            runCatching { engine.get().keepAlive() }
         }
+    }
+
+    private val ballRestoreCallbacks = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityPostResumed(activity: Activity) {
+            if (!Settings.canDrawOverlays(this@DshApp) || FloatingBallService.isRunning()) return
+            val owner = activity as? LifecycleOwner ?: return
+            // Permission screens can return without a new process lifecycle event. Restore only from a resumed UI.
+            owner.lifecycleScope.launch(Dispatchers.Main) {
+                val enabled = try {
+                    settings.get().current().floatingBall
+                } catch (e: java.io.IOException) {
+                    Log.w("DshApp", "Could not read floating ball setting", e)
+                    return@launch
+                }
+                if (enabled && owner.lifecycle.currentState == Lifecycle.State.RESUMED &&
+                    !FloatingBallService.isRunning() && Settings.canDrawOverlays(this@DshApp)
+                ) {
+                    FloatingBallService.setEnabled(this@DshApp, true)
+                }
+            }
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+        override fun onActivityStarted(activity: Activity) = Unit
+        override fun onActivityResumed(activity: Activity) = Unit
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityStopped(activity: Activity) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {

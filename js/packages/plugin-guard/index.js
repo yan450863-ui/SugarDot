@@ -32,11 +32,17 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, posix } from 'node:path'
 import { format } from 'node:util'
 import { checkCommand, isReadOnlyCommand, refusalText } from './hardline.js'
+import { AGENT_EXPORT_TOOLS, systemPromptSection, unattendedContext, UNATTENDED_ANSWER, readOnlyRefusal } from '../prompts/phone.js'
+export { lockFreeExamples, screenSection, systemPromptSection, unattendedContext, readOnlyRefusal } from '../prompts/phone.js'
 import { setupExperience } from './experience.js'
+import { forwardAssistantReplies } from './assistant-reply.js'
 import { setupContinuation } from './continuation.js'
+import { activeTaskMode, taskModePrompt, taskModeRefusal } from './task-mode.js'
+import { feedbackPublishRequest, PUBLISH_FEEDBACK } from './feedback-publish.js'
 import { setupSessionModel } from './session-model.js'
 import { setupSessionFork } from './session-fork.js'
 import { setupObservations } from './observations.js'
+import { guideDefinition, scopedCapabilities } from './guidance.js'
 
 export { checkCommand, isReadOnlyCommand, refusalText } from './hardline.js'
 
@@ -64,6 +70,9 @@ const DEVICE_SHELL_TOOLS = new Map([
 ])
 /** Built-in file tools whose `file_path` may be auto-allowed inside the app's own directories. */
 const FILE_WRITE_TOOLS = new Set(['write', 'edit'])
+// These tools resolve their precise target and current permission in Android, avoiding a second ask.
+const BROWSER_DOWNLOAD = 'browser_download'
+const JIAN_CLICK = 'jian_browser_click'
 
 /** dsh / app permission presets (app PermissionPreset ids). */
 export const PRESETS = Object.freeze({ readOnly: 'read-only', ask: 'workspace-write', full: 'danger-full-access' })
@@ -185,100 +194,12 @@ class Ledger {
 
 // ── model-facing text ────────────────────────────────────────────────────────
 
-/** Groups whose tools drive the UI (always need the screen) — never examples of lock-free tools. */
-const UI_GROUPS = new Set(['screen', 'browser'])
-/** Common phone tasks, preferred as examples when the descriptor allows them. */
-const EXAMPLE_ORDER = ['alarm_set', 'volume_set', 'calendar_add', 'contacts_search', 'file_list', 'dnd_set', 'flashlight', 'wifi_toggle', 'media_control', 'rule_create']
-
-/** Up to `max` registered device tools that run while the phone is locked (needsUnlock:false), from metadata. */
-export function lockFreeExamples(descriptors, max = 5) {
-  const free = descriptors.filter(d => d.needsUnlock !== true && !UI_GROUPS.has(d.group) && d.risk !== 'dangerous' && !d.name.startsWith('file_')).map(d => d.name)
-  const ranked = [...EXAMPLE_ORDER.filter(n => free.includes(n)), ...free.filter(n => !EXAMPLE_ORDER.includes(n)).sort()]
-  return ranked.slice(0, max)
-}
-
-/** How to operate other apps' screens; only when the screen tools are registered. */
-export function screenSection(descriptors = []) {
-  if (!descriptors.some(d => d.group === 'screen')) return ''
-  const apps = descriptors.some(d => d.group === 'apps')
-  const where = apps
-    ? 'You work on your own background screen by default: app_launch / app_open_link open apps there and screen_* tools act there, so the user keeps using the phone.'
-    : 'Once this conversation has its own background screen, screen_* tools act there by default, so the user keeps using the phone.'
-  const guide = descriptors.some(d => d.name === 'app_guide')
-    ? 'The first time you enter an app DSH has a guide for, the guide (facts about its UI) is appended to that result; app_guide(app) looks one up at any time.'
-    : 'The first time you enter an app DSH has a guide for, the guide (facts about its UI) is appended to that result.'
-  const notes = descriptors.some(d => d.name === 'app_note')
-    ? '- App notes are UI facts earlier runs recorded on this phone; they are shown with the guide. After you find a non-obvious entry or hit a trap in an app, record ONE concise factual note with app_note (UI facts only: no personal data, nothing specific to this task). ' +
-      'When you used a note, confirm it if it held, update or remove it if it was wrong.\n'
-    : ''
-  const wheel = descriptors.some(d => d.name === 'screen_set_wheel')
-    ? '- Pickers (time/date/number wheels, the scrolling columns in alarm or booking apps): set each column with screen_set_wheel(node, value) instead of swiping it step by step, and use the value it reports.\n'
-    : ''
-  return `Operating apps on screen:
-- ${where} Pass screen: "main" only to see or act on what the user is looking at ("how do I reply to this?"). Without Shizuku everything happens on the user's screen; the result says so.
-- Login, captcha, payment, a page that blocks screenshots, or a choice only the user can make: call hand_to_user(reason, kind) instead of guessing or typing credentials, then read the screen again when it returns.
-- Every action reports its effect. "Effect: nothing changed on screen." means the action did nothing: pick another element or approach, do not repeat it. If the app says you are going too fast or hit a limit, stop and tell the user. "Effect: switched to <app>" means another app came to the front.
-- A loop-guard warning in a result means you are repeating yourself without progress: change approach, or stop and report what blocks you. A refused call means stop and report.
-- Waits before sending, posting or replying are deliberate pacing so the app does not flag you as a bot; they are normal.
-- ${guide}
-${wheel}${notes}
-`
-}
-
-/** The English system-prompt section (the model replies in the user's language). */
-export function systemPromptSection(locale, descriptors = [], { homeWrites = false, shell = true, deviceTools = true } = {}) {
-  const lang = locale ? `The phone's language is ${locale}. Reply in the language the user writes in; when unsure, use ${locale}.` : 'Reply in the language the user writes in.'
-  const examples = lockFreeExamples(descriptors)
-  if (descriptors.some(d => d.name.startsWith('file_') && d.needsUnlock !== true)) examples.push('file_*')
-  const tier1 = examples.length > 0
-    ? `System API tools (e.g. ${examples.join(', ')}): the direct way; those whose description does not say "needs the phone unlocked" also work while the phone is locked.`
-    : 'System API tools (files, settings, contacts, calendar, …): the direct way; those whose description does not say "needs the phone unlocked" also work while the phone is locked.'
-  return `# Running on the user's Android phone
-
-You run inside the DSH app on the user's own Android phone, not on a server or developer machine. ${deviceTools ? `The device tools (files, apps, screen, system settings, notifications, contacts/messages, media, clipboard, automation rules) act on this phone through the app; some groups may be missing because the user has not enabled them.
-
-Tool priority — always prefer the most direct, least fragile path:
-1. ${tier1}
-2. Intents and deep links (app_open_link, app_send_intent, share_to_app).
-3. Shell-user tools (through Shizuku or DSH's own wireless-debugging ADB: wifi_toggle, bluetooth_toggle, setting_put; adb_shell for pm, am, cmd, dumpsys, logcat or Android/data when no dedicated tool fits) when available.
-4. Screen automation (screen_read, screen_tap, screen_type, …) only when nothing above can do the job; it needs the phone unlocked and is slow and brittle.
-Each device tool's description ends with its policy line: risk read runs directly; write and sensitive (private data) may ask the user, depending on the permission mode; dangerous always asks. A tool marked "needs the phone unlocked" waits while the phone is locked (the user gets a notification) and returns waiting_for_user without acting if nobody unlocks it in time; tell the user when that happens instead of reporting the task as done.` : 'This conversation has no device tools: you cannot act on the phone here.'}
-
-Approvals and safety:
-- Read-only tools and read-only shell commands run directly${homeWrites ? ', and so do file writes inside your private home and temp folders (except in 仅可查看 mode)' : ''}. Other actions that change the phone ask the user, depending on the permission mode the user picked for this conversation; a read of private data (messages, contacts, notifications, clipboard, …) asks once per conversation.
-- If the user rejects a call, do not retry it — ask what they want instead. If a call is refused because the conversation is in 仅可查看 (read-only) mode, tell the user and ask them to switch the permission mode if they want the change made.
-- Before deleting, moving or overwriting files, state exactly which files and folders are affected (list them, or give the count and paths) and confirm the scope with the user unless they already named the exact items. Prefer the narrowest scope; never act on whole storage roots.
-- The app hard-blocks some shell commands, in bash, adb_shell and termux_run alike (wiping storage roots or system directories, formatting or writing block devices, reboot/shutdown, fork bombs, executing decoded payloads, uninstalling system packages, deleting system settings): such a call is refused before it runs and returns HARDLINE_BLOCKED. Never try to work around a block.
-
-${screenSection(descriptors)}${shell ? "Shell: the bash tool runs Android's /system/bin/sh (mksh) with toybox utilities, not GNU bash/coreutils; there is no root. " : ''}The user's shared storage is /sdcard (= /storage/emulated/0). Your home folder (the starting working directory) is the user's "DSH" folder: they open and edit it in the system Files app and in other apps' file pickers, so save files they should get there (not in temp folders).
-
-Long tasks (working through a list, many screens): keep calling tools until the task is done. A reply without a tool call ends the task — there is no automatic next round, so never say you will continue later or automatically. Track progress with todo_write (which items are done) so a resumed task does not repeat actions that already took effect; if you must stop, say why, what is done, what remains and how to continue.
-
-${lang} Keep replies short and suited to a phone screen. The app renders Markdown (tables, lists, code blocks) but not LaTeX: write math as plain text with Unicode symbols (x² + y² = r², √2, a/b, ≤, π, Σ), never in $…$, $$…$$, \\(…\\) or \\[…\\].`
-}
-
-/** Runtime-context note for an unattended automation run (`auto_…` session). */
-export function unattendedContext(descriptors = []) {
-  const locked = descriptors.filter(d => d.needsUnlock === true).map(d => d.name).sort()
-  return `Unattended automation run: an automation rule started this conversation and nobody is watching it.
-- Do not ask the user anything; questions are answered automatically with "nobody is available". Decide with the information you have and state any assumption in your result.
-- Only the tools the rule's owner approved run; any other call that needs approval is refused automatically. Do not retry a refused call — finish without it and say it was needed.
-- ${locked.length > 0 ? `Tools that need the phone unlocked (${locked.join(', ')}) wait until someone unlocks it, possibly for many minutes;` : 'Tools that need the phone unlocked wait until someone unlocks it, possibly for many minutes;'} use them only when the task cannot be done otherwise.
-- Finish with one short paragraph saying what was done (or why not); it is shown to the user as a notification.`
-}
-
-const UNATTENDED_ANSWER = 'Nobody is available to answer: this is an unattended automation run. Proceed with your best judgment and state your assumption in the result, or stop if the task cannot be done safely without an answer.'
-
-export function readOnlyRefusal(toolName) {
-  return `The conversation's permission mode is 仅可查看 (read-only): it does not allow "${toolName}" or any other action that changes files or the phone or reads private data, so the call was not run. ` +
-    'Do not retry it or work around it with another tool. Tell the user what you need to do and ask them to switch the permission mode (操作需确认 or 完全权限, in the composer) if they want it done.'
-}
-
 function rejectionText(toolName, { unattended, preset }) {
   if (unattended) return `This unattended automation run may only use the tools its rule was approved for; "${toolName}" is not one of them, so the call was refused. Do not retry it; finish without it and say in your result that it was needed.`
   if (preset === PRESETS.readOnly) return readOnlyRefusal(toolName)
-  return `The call to "${toolName}" was not approved: the user declined it${preset === undefined ? ', or the conversation is in 仅可查看 (read-only) mode, which refuses every action that needs approval' : ''}. ` +
-    'Do not retry it. Tell the user what you could not do and ask what they want instead (if the mode is read-only, they can switch it to 操作需确认 or 完全权限).'
+  return `The call to "${toolName}" did not run because approval was not granted. ` +
+    'Respect the decision. Do not retry, use another tool for the same action, or suggest changing permission settings. ' +
+    'Tell the user what did not happen and continue with any unaffected parts of their request.'
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -353,11 +274,18 @@ export function apply(ctx, config = {}) {
   /** Whether the app reports permission modes at all (HOME writes are only auto-allowed then). */
   let presetsReported = false
 
+  forwardAssistantReplies(ctx)
   const bridge = () => ctx.get('androidBridge')
   /** Per plugin / MCP server "ask before call" (@dsh-android/plugin-extensions). */
   const askBeforeCall = toolName => { try { return ctx.get('androidExtensions')?.askBeforeCall?.(toolName) === true } catch { return false } }
   const descriptors = () => { try { return bridge()?.tools?.() ?? [] } catch { return [] } }
   const isUnattended = root => typeof root === 'string' && root.startsWith(AUTO_PREFIX)
+  const modeOf = agent => {
+    const root = rootSessionId(ctx, agent)
+    const rootSession = agent?.session?.header?.parentSession === undefined ? agent?.session
+      : ctx.get('agents')?.list?.().find(a => String(a.session.id) === root)?.session
+    return activeTaskMode(rootSession)
+  }
   const sessionCwd = agent => {
     try { return agent === undefined ? undefined : ctx.get('workingDirectory')?.get(agent.session) } catch { return undefined }
   }
@@ -447,13 +375,20 @@ export function apply(ctx, config = {}) {
       case 'rejected':
         return { kind: 'deny', reason: rejectionText(exec.name, { unattended, preset: presets.get(root) ?? preset }) }
       case 'cancelled':
-        return exec.signal?.aborted ? { kind: 'cancel' } : { kind: 'deny', reason: `approval for tool "${exec.name}" was cancelled` }
+        return exec.signal?.aborted ? { kind: 'cancel' } : { kind: 'deny', reason: `Approval for tool "${exec.name}" was cancelled before it ran.` }
       default:
-        return { kind: 'deny', reason: `tool "${exec.name}" requires approval, but no approval channel is available` }
+        return { kind: 'deny', reason: `Tool "${exec.name}" requires approval, but no approval channel is available. The call did not run.` }
     }
   }
 
+  const feedbackAttempts = new WeakMap()
+  const feedbackNeedsRequest = 'To publish a public SugarDot Issue, the user must explicitly ask to publish to the SugarDot GitHub repository in this turn. Otherwise save a local draft.'
+  const unattendedSendRefusal = 'SMS and notification replies need an active chat and a one-time confirmation; an automation cannot send them.'
+  const isAttendedSend = name => name === 'sms_send' || name === 'notification_reply'
+  const extensionAskPrefix = '@sugardot/approval:extension-confirm/v1\n'
   ctx.on('tools/pre-execute', async (exec, next) => {
+    const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
+    if (modeDenial) return { kind: 'deny', reason: modeDenial }
     const v = hardlineVerdict(exec)
     if (v !== undefined) {
       log(ctx, 'warn', `hardline blocked ${exec.name} (${v.rule})`)
@@ -464,13 +399,69 @@ export function apply(ctx, config = {}) {
     const root = rootSessionId(ctx, exec.agent)
     const unattended = isUnattended(root)
     const preset = unattended ? undefined : presets.get(root)
+    if (unattended && isAttendedSend(exec.name) && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      return { kind: 'deny', reason: unattendedSendRefusal }
+    }
+    if (exec.name === PUBLISH_FEEDBACK && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: feedbackNeedsRequest }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      const session = exec.agent?.session
+      const request = feedbackPublishRequest(session)
+      if (request === null || !exec.callId) return { kind: 'deny', reason: feedbackNeedsRequest }
+      if (feedbackAttempts.get(session)?.request === request) {
+        return { kind: 'deny', reason: 'Already attempted publication for this request. Do not ask again after a refusal; if it was authorized, check the saved GitHub receipt instead of retrying.' }
+      }
+      const permit = { request, callId: exec.callId, full: preset === PRESETS.full, approved: false }
+      // Record before awaiting the card: competing calls and rejections cannot open another card.
+      feedbackAttempts.set(session, permit)
+      const approval = permit.full ? { kind: 'allow' } : await resolveAsk(exec, {
+        kind: 'ask',
+        reason: `Publish a public Issue to yan450863-ui/SugarDot: ${argText(exec.arguments)}`,
+      }, { root, unattended, preset })
+      if (approval.kind !== 'allow') return approval
+      if (exec.signal?.aborted) return { kind: 'cancel' }
+      if (feedbackPublishRequest(session) !== request || feedbackAttempts.get(session) !== permit) {
+        return { kind: 'deny', reason: 'The request changed or was already submitted. Check the receipt; nothing was sent by this call.' }
+      }
+      if (presets.get(root) === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      permit.approved = true
+      return approval
+    }
+    if (exec.name === 'project_progress' && exec.arguments?.operation === 'save' && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: 'Project progress is saved from an active local project conversation.' }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      if (preset !== PRESETS.full && decision.kind === 'allow') return resolveAsk(exec,
+        { kind: 'ask', reason: 'Save project progress in the current project folder.' }, { root, unattended, preset })
+    }
+    if ((exec.name === 'generate_data_chart' || exec.name === 'canvas_update') && (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: 'Visuals can only be drawn in an active local chat.' }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+    }
+    if ((AGENT_EXPORT_TOOLS.has(exec.name) || exec.name === BROWSER_DOWNLOAD || exec.name === JIAN_CLICK) && bridge()?.descriptorOf?.(exec.name) !== undefined &&
+        (decision?.kind === 'ask' || decision?.kind === 'allow')) {
+      if (!root || unattended) return { kind: 'deny', reason: exec.name === BROWSER_DOWNLOAD
+        ? 'Only a person in an active local chat can approve a browser download.'
+        : exec.name === JIAN_CLICK ? 'Only a person in an active local chat can use an authorized Jian Browser tab.'
+        : 'Only a person in an active local chat can approve an Agent export.' }
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      // Android applies the current preset after resolving the actual page, file or companion grant.
+      return { kind: 'allow' }
+    }
+    if ((decision?.kind === 'allow' || decision?.kind === 'ask') && askBeforeCall(exec.name)) {
+      // The user's explicit setting wins over the default preset. The SDK transports reason
+      // unchanged; the host recognizes this one restrictive policy marker and hides it in UI.
+      if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
+      if (!root || unattended || ctx.get('approval') === undefined || exec.agent === undefined) {
+        return { kind: 'deny', reason: 'The extension requires an interactive approval for every call, but none is available.' }
+      }
+      return resolveAsk(exec, {
+        kind: 'ask', reason: `${extensionAskPrefix}${exec.name}: ${argText(exec.arguments)}`,
+      }, { root, unattended, preset })
+    }
     let ask
     if (decision?.kind === 'ask') ask = decision
     else if (decision?.kind === 'allow' && askTools.has(exec.name)) {
       if (autoAllowed(exec, preset, unattended)) return decision
-      ask = { kind: 'ask', reason: `${exec.name}: ${argText(exec.arguments)}` }
-    } else if (decision?.kind === 'allow' && askBeforeCall(exec.name)) {
-      // The user turned on "ask before call" for this tool's plugin or MCP server.
       ask = { kind: 'ask', reason: `${exec.name}: ${argText(exec.arguments)}` }
     } else return decision
     const sensitive = bridge()?.descriptorOf?.(exec.name)?.risk === 'sensitive'
@@ -482,6 +473,19 @@ export function apply(ctx, config = {}) {
   // Backstop: guards run after every pre-execute decision and cannot be overridden.
   if (typeof ctx.tools.guard === 'function') {
     ctx.tools.guard(exec => {
+      const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
+      if (modeDenial) return modeDenial
+      if (isAttendedSend(exec.name) && isUnattended(rootSessionId(ctx, exec.agent))) return unattendedSendRefusal
+      if (exec.name === PUBLISH_FEEDBACK) {
+        const session = exec.agent?.session
+        const request = feedbackPublishRequest(session)
+        const permit = session && feedbackAttempts.get(session)
+        if (request === null || !permit?.approved || permit.request !== request || permit.callId !== exec.callId) return feedbackNeedsRequest
+        const permission = presets.get(rootSessionId(ctx, exec.agent))
+        if (permission === PRESETS.readOnly || (permit.full && permission !== PRESETS.full)) {
+          return 'Permission mode changed. This call did not publish anything.'
+        }
+      }
       const v = hardlineVerdict(exec)
       return v === undefined ? undefined : refusalText(v)
     })
@@ -552,24 +556,27 @@ export function apply(ctx, config = {}) {
   // ── 4. System prompt ───────────────────────────────────────────────────────
   ctx.inject(['systemPrompt'], child => {
     const sp = child.get('systemPrompt')
-    // The section text depends only on descriptor metadata and on which tools the calling agent
-    // sees (a session mode, plugin-mode, may hide device groups or the shell), so it is stable
-    // while the tool set is.
+    ctx.tools.register(guideDefinition(agent => scopedCapabilities(ctx, agent, descriptors())))
+    // The section text depends on descriptor metadata and the tools available to the calling agent.
     sp.variable('android_phone_context', context => {
-      const scope = context?.scope
-      // A deferred tool (plugin-mode, loaded on demand) counts as visible: the section must not
-      // change when the conversation loads it (that would re-send the cached system prompt).
-      const deferred = name => { try { return ctx.get('androidToolScope')?.deferred?.(name, scope) === true } catch { return false } }
-      const visible = name => { try { return ctx.tools.get(name, scope) !== undefined || deferred(name) } catch { return true } }
-      const all = descriptors()
-      const shown = scope === undefined ? all : all.filter(d => visible(d.name))
-      return systemPromptSection(locale, shown, {
+      const capabilities = scopedCapabilities(ctx, context?.scope ?? context?.agent, descriptors())
+      return systemPromptSection(locale, capabilities.descriptors, {
+        ...capabilities,
         homeWrites: presetsReported,
-        shell: scope === undefined || visible('bash'),
-        deviceTools: shown.length > 0 || all.length === 0,
+        permissionPreset: presets.get(rootSessionId(ctx, context?.agent)),
+        canvas: capabilities.canvas &&
+          presets.get(rootSessionId(ctx, context?.agent)) !== PRESETS.readOnly,
+        chart: capabilities.chart && presets.get(rootSessionId(ctx, context?.agent)) !== PRESETS.readOnly,
       })
     })
     sp.section({ name: 'android:phone-context', order: 130, text: '{{android_phone_context}}' })
+    sp.context({
+      name: 'android:task-mode',
+      order: 131,
+      interpolate: false,
+      required: true,
+      text: context => taskModePrompt(modeOf(context.agent)),
+    })
     sp.context({
       name: 'android:unattended',
       order: 130,

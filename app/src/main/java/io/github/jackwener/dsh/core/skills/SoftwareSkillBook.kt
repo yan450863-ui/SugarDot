@@ -1,0 +1,101 @@
+package io.github.jackwener.dsh.core.skills
+
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.core.capability.ActionOutcome
+import io.github.jackwener.dsh.core.session.LoggedEvent
+import io.github.jackwener.dsh.core.session.s
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.json.JsonNull
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class SoftwareSkillLoad(val id: String, val reason: String, val epochMillis: Long)
+
+internal data class SoftwareSkill(val id: String, val reason: String)
+
+private const val DOWNLOAD = "browser-download"
+private const val NETWORK = "browser-network"
+private const val EXPORT = "file-export"
+private const val HANDOFF = "user-handoff"
+internal const val TROUBLESHOOTING_SKILL = "operation-troubleshooting"
+private const val MULTI_APP = "multi-app-connectivity"
+private const val BROWSER = "browser-automation"
+private val skills = setOf(DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
+private val browserActions = setOf("browser_open", "browser_act", "browser_click", "browser_wait", "browser_read", "browser_back")
+private val exportActions = setOf("file_export_to_agent", "file_move_to_agent")
+private val handoffErrors = setOf("permission_missing", "waiting_for_user", "user_declined", "device_locked_timeout",
+    "browser_manual_control", "app_in_use", "agent_display_off", "user_took_over", "not_authorized",
+    "shizuku_unavailable", "shizuku_required", "webview_update_required", "manual_browser_required", "manual_signin_required", "manual_payment_required")
+private val exportErrors = setOf("agent_folder_not_authorized", "agent_export_wrong_folder", "agent_export_changed")
+private val networkErrors = setOf("browser_load_failed", "browser_wait_timeout", "browser_navigation_timeout", "timeout")
+private val troubleshootingErrors = setOf("invalid_args", "loop_guard", "result_unknown", "failed", "timeout")
+private const val NO_EFFECT = "no_effect"
+
+internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null): SoftwareSkill? = when {
+    tool == "multi_app_check" || error == "multi_app_disabled" ||
+        (tool.startsWith("browser_") && error?.startsWith("jian_browser_") == true) ||
+        (tool.startsWith("jian_browser_") && error?.startsWith("jian_browser_") == true) ->
+        SoftwareSkill(MULTI_APP, error ?: "first:$tool")
+    (tool.startsWith("browser_") && error in setOf("stale_snapshot", "stale_element", "stale_page", "browser_control_changed")) ||
+        (tool.startsWith("file_") && error in setOf("path_unavailable", "wrong_file_type", "directory_unreadable", "file_unreadable")) ->
+        SoftwareSkill("development", error.orEmpty())
+    tool in browserActions && error == "download_unsupported" -> SoftwareSkill(DOWNLOAD, error)
+    tool in browserActions && error in networkErrors ->
+        SoftwareSkill(NETWORK, checkNotNull(error))
+    tool in exportActions && (error == null || error in exportErrors) -> SoftwareSkill(EXPORT, error ?: "first:$tool")
+    (tool == "hand_to_user" && error == null) || error in handoffErrors ->
+        SoftwareSkill(HANDOFF, error ?: "user_handoff")
+    error in troubleshootingErrors || (error == null && outcome == ActionOutcome.NoEffect) ->
+        SoftwareSkill(TROUBLESHOOTING_SKILL, error ?: NO_EFFECT)
+    tool in browserActions && error == null -> SoftwareSkill(BROWSER, "first:$tool")
+    else -> null
+}
+
+internal fun softwareSkillInterval(events: List<LoggedEvent>): String = events.lastOrNull {
+    it.type == "compaction/end" && (it.data["error"] == null || it.data["error"] == JsonNull) &&
+        !it.data.s("compactionId").isNullOrBlank()
+}?.data?.s("compactionId").orEmpty()
+
+@Singleton
+class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context) {
+    private val guidanceText by lazy { io.github.jackwener.dsh.core.readPromptDefaults(context, "software-skills.json") }
+    private val prefs = context.getSharedPreferences("software_skill_book", Context.MODE_PRIVATE)
+    private val _disabled = MutableStateFlow(prefs.getStringSet("disabled", emptySet()).orEmpty().intersect(skills))
+    private val _recent = MutableStateFlow(prefs.all.mapNotNull { (key, value) ->
+        val id = key.substringAfterLast(':')
+        if (!key.startsWith("reason:") || id !in skills || value !is String) return@mapNotNull null
+        val time = value.substringBefore(':').toLongOrNull() ?: return@mapNotNull null
+        SoftwareSkillLoad(id, value.substringAfter(':', ""), time)
+    }.sortedByDescending(SoftwareSkillLoad::epochMillis).take(12))
+    val disabled = _disabled.asStateFlow()
+    val recent = _recent.asStateFlow()
+
+    @Synchronized
+    fun setEnabled(id: String, enabled: Boolean) {
+        if (id !in skills) return
+        val next = if (enabled) _disabled.value - id else _disabled.value + id
+        prefs.edit().putStringSet("disabled", next).apply()
+        _disabled.value = next
+    }
+
+    @Synchronized
+    internal fun forget(sessionId: String) { prefs.edit().remove("loaded:$sessionId").apply() }
+
+    @Synchronized
+    internal fun guidance(sessionId: String, interval: String, skill: SoftwareSkill): String? {
+        if (sessionId.isBlank() || skill.id in _disabled.value) return null
+        val key = "loaded:$sessionId"
+        val marker = "interval:$interval"
+        val previous = prefs.getStringSet(key, emptySet()).orEmpty()
+        val loaded = if (marker in previous) previous else setOf(marker)
+        if (skill.id in loaded) return null
+        val text = guidanceText.getString(skill.id)
+        val load = SoftwareSkillLoad(skill.id, skill.reason, System.currentTimeMillis())
+        if (!prefs.edit().putStringSet(key, loaded + skill.id)
+                .putString("reason:$sessionId:${skill.id}", "${load.epochMillis}:${load.reason}").commit()) return null
+        _recent.value = (listOf(load) + _recent.value).take(12)
+        return "${guidanceText.getString("label")} $text"
+    }
+}

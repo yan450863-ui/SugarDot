@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="agent_copy_approval">将「%1$s」复制到内部存储的「%2$s」？工作区原件会保留。</string>
+    <string name="agent_move_approval">将「%1$s」移到内部存储的「%2$s」？核对副本后会删除工作区原件。</string>
+</resources>

@@ -30,14 +30,11 @@ object ExtText {
         "crash-suspended" -> R.string.err_crash_suspended
         "pnpm-failed" -> R.string.err_pnpm_failed
         "skill-invalid" -> R.string.err_skill_invalid
-        "mcp-sse-only" -> R.string.err_mcp_sse_only
-        "mcp-runtime" -> R.string.err_mcp_runtime_generic
-        "mcp-local-path" -> R.string.err_mcp_local_path
-        "mcp-auth" -> R.string.err_mcp_auth
         "bad-input" -> R.string.ext_bad_input
-        "mcp-json" -> R.string.ext_mcp_json_redirect
         ExtCodes.UNSUPPORTED_ENGINE -> R.string.err_unsupported_engine
         ExtCodes.ENGINE_UNAVAILABLE -> R.string.err_engine_unavailable
+        ExtCodes.ENGINE_START_TIMEOUT -> R.string.ext_engine_start_timeout
+        ExtCodes.REPLY_TIMEOUT -> R.string.ext_engine_reply_timeout
         ExtCodes.BAD_RESULT -> R.string.err_bad_result
         ExtCodes.BAD_ENTRY -> R.string.err_bad_entry
         else -> null
@@ -48,7 +45,7 @@ object ExtText {
      * sent one; the app's copy for the code otherwise. App-side codes always use the app's copy.
      */
     fun error(context: Context, e: UserError): String {
-        val appOwned = e.code == "bad-input" || e.code == "mcp-json" || e.code == ExtCodes.UNSUPPORTED_ENGINE
+        val appOwned = e.code == "bad-input" || e.code == "not-bundle" || e.code == ExtCodes.UNSUPPORTED_ENGINE
         if (!appOwned && e.message.isNotBlank()) return e.message
         if (e.code == ExtCodes.ENGINE_UNAVAILABLE && e.message.isNotBlank()) return context.getString(R.string.err_generic, e.message)
         if ((e.code == ExtCodes.BAD_RESULT || e.code == ExtCodes.BAD_ENTRY) && !e.detail.isNullOrBlank()) return context.getString(codeRes(e.code)!!) + "\n" + e.detail

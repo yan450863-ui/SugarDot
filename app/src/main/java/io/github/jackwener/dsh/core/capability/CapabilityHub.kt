@@ -5,6 +5,7 @@ import android.util.Log
 import dagger.Lazy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.capability.tools.AgentExportTools
 import io.github.jackwener.dsh.core.capability.tools.AppTools
 import io.github.jackwener.dsh.core.capability.tools.BrowserTools
 import io.github.jackwener.dsh.core.capability.tools.ClipboardTools
@@ -13,6 +14,9 @@ import io.github.jackwener.dsh.core.capability.tools.FileTools
 import io.github.jackwener.dsh.core.capability.tools.KnowledgeTools
 import io.github.jackwener.dsh.core.capability.tools.MediaTools
 import io.github.jackwener.dsh.core.capability.tools.NotificationTools
+import io.github.jackwener.dsh.core.capability.tools.OptimizationFeedbackTools
+import io.github.jackwener.dsh.core.capability.tools.JianPersonalModuleTools
+import io.github.jackwener.dsh.core.capability.tools.PublicJsonTools
 import io.github.jackwener.dsh.core.capability.tools.RuleTools
 import io.github.jackwener.dsh.core.capability.tools.ScreenTools
 import io.github.jackwener.dsh.core.capability.tools.SystemTools
@@ -27,10 +31,13 @@ import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.model.ruleIdOfSession
 import io.github.jackwener.dsh.core.platform.Notifications
 import io.github.jackwener.dsh.core.session.SessionStore
+import io.github.jackwener.dsh.core.skills.softwareSkillFor
+import io.github.jackwener.dsh.core.skills.softwareSkillInterval
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
@@ -64,7 +71,7 @@ import javax.inject.Singleton
 
 /**
  * The single gate for device capabilities (docs/ENGINE-CONTRACT.md §3): lists the enabled tools
- * and executes calls after group, session-mode, unattended-whitelist and lock-state checks.
+ * and executes calls after group, unattended-whitelist and lock-state checks.
  */
 @Singleton
 class CapabilityHub @Inject constructor(
@@ -76,14 +83,18 @@ class CapabilityHub @Inject constructor(
     files: FileTools, apps: AppTools, screen: ScreenTools, system: SystemTools, notifications: NotificationTools,
     comms: CommsTools, media: MediaTools, clipboard: ClipboardTools, browser: BrowserTools, ruleTools: RuleTools,
     knowledge: KnowledgeTools,
+    agentExports: AgentExportTools, publicJson: PublicJsonTools, optimizationFeedback: OptimizationFeedbackTools,
+    jianPersonalModules: JianPersonalModuleTools,
     private val shellGate: ShellGate,
     private val guard: ActionGuard,
     private val agentScreen: AgentScreen,
     private val appKnowledge: AppKnowledge,
     private val experience: AppExperience,
+    private val softwareSkills: io.github.jackwener.dsh.core.skills.SoftwareSkillBook,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val allTools: Map<String, Tool> = listOf(files, apps, screen, system, notifications, comms, media, clipboard, browser, ruleTools, knowledge)
+    val allTools: Map<String, Tool> = listOf(files, apps, screen, system, notifications, comms, media, clipboard, browser,
+        ruleTools, knowledge, agentExports, publicJson, optimizationFeedback, jianPersonalModules)
         .flatMap { it.tools }.associateBy { it.name }
     @Volatile private var bridge: JsonRpcPeer? = null
     private val liveSeq = java.util.concurrent.atomic.AtomicLong()
@@ -121,18 +132,18 @@ class CapabilityHub @Inject constructor(
     /** `capability/cancel { callId, sessionId? }`: the plugin timed out or the turn was aborted. */
     fun cancel(callId: String, sessionId: String?, reason: String = "cancelled by the engine") {
         val keys = if (sessionId != null) listOf(callKey(sessionId, callId)) else inFlight.keys.filter { it.endsWith("\u0000$callId") }
-        keys.forEach { k -> inFlight.remove(k)?.let { Log.i(TAG, "cancel $k: $reason"); it.cancel(CancellationException(reason)) } }
+        keys.forEach { k -> inFlight[k]?.let { Log.i(TAG, "cancel $k: $reason"); it.cancel(CancellationException(reason)) } }
     }
 
     /** Cancels every in-flight call of a session tree (the user pressed stop, the session was closed). */
     fun cancelSession(sessionId: String, reason: String = "session stopped") {
         inFlight.keys.filter { it.substringBefore('\u0000').let { s -> s == sessionId || s.startsWith("$sessionId/") } }
-            .forEach { k -> inFlight.remove(k)?.cancel(CancellationException(reason)) }
+            .forEach { k -> inFlight[k]?.cancel(CancellationException(reason)) }
     }
 
     /** Cancels every in-flight bridge call (engine loss / teardown). */
     fun cancelAll(reason: String) {
-        inFlight.keys.toList().forEach { k -> inFlight.remove(k)?.cancel(CancellationException(reason)) }
+        inFlight.values.toList().forEach { it.cancel(CancellationException(reason)) }
     }
 
     /** Bridge notifications (EngineManager routes the capability channel's notifications here). */
@@ -169,15 +180,20 @@ class CapabilityHub @Inject constructor(
         val key = callKey(sessionId, callId)
         // Own job (so capability/cancel can target this call), linked both ways to the engine request:
         // the request's cancellation (EngineCalls: teardown / EOF) cancels it below, and it keeps the Call element.
-        val job = scope.async(currentCoroutineContext()[io.github.jackwener.dsh.core.engine.EngineCalls.Call] ?: kotlin.coroutines.EmptyCoroutineContext) { invoke(params, viaEngine = true) }
-        inFlight.put(key, job)?.cancel(CancellationException("superseded by a new call with the same id"))
+        val callContext = currentCoroutineContext()[io.github.jackwener.dsh.core.engine.EngineCalls.Call] ?: kotlin.coroutines.EmptyCoroutineContext
+        val job = scope.async(callContext, start = CoroutineStart.LAZY) { invoke(params, viaEngine = true) }
+        if (inFlight.putIfAbsent(key, job) != null) {
+            job.cancel()
+            return ToolResult.error("call_in_progress", "The original tool call is still running. Wait for its result before retrying.")
+        }
         return try {
             job.await()
         } catch (e: CancellationException) {
             if (!currentCoroutineContext().isActive) { job.cancel(); throw e }
-            ToolResult.error("cancelled", "The call was cancelled (${e.message ?: "cancelled"}) before it acted; nothing was done.")
+            withSoftwareGuidance(sessionId, params.str("tool").orEmpty(), ToolResult.error("result_unknown",
+                "The call was interrupted. Verify its outcome before repeating an action that changes anything."), viaEngine = true)
         } finally {
-            inFlight.remove(key, job)
+            job.invokeOnCompletion { inFlight.remove(key, job) }
         }
     }
 
@@ -195,11 +211,8 @@ class CapabilityHub @Inject constructor(
         val args = (params["args"] as? JsonObject) ?: JsonObject(emptyMap())
         val tool = allTools[name] ?: return ToolResult.error("invalid_args", "unknown tool $name")
         val group = ToolGroup.of(tool.descriptor.group)
-        if (group !in settings.current().enabledGroups) return ToolResult.error("not_authorized",
-            "The '${tool.descriptor.group}' capability is turned off. Ask the user to enable it in DSH → Settings → Agent.")
-        // Backstop for session modes (plugin-mode already hides these tools from the conversation).
-        if (group != null && !sessions.get().modeAllowsGroup(sessionId, group)) return ToolResult.error("not_authorized",
-            "The '${tool.descriptor.group}' tools are not available in this conversation's mode; nothing was done. Tell the user it needs a conversation in another mode.")
+        if (group !in settings.current().enabledGroups) return withSoftwareGuidance(sessionId, name, ToolResult.error("not_authorized",
+            "The '${tool.descriptor.group}' capability is turned off. Ask the user to enable it in SugarDot → Settings → Capabilities."), viaEngine)
         val ruleId = ruleIdOfSession(sessionId)
         if (ruleId != null) {
             val spec = rules.get(ruleId)?.let { e -> runCatching { RpcJson.decodeFromString(RuleSpec.serializer(), e.specJson) }.getOrNull() }
@@ -207,6 +220,8 @@ class CapabilityHub @Inject constructor(
                 "tool_not_authorized: '$name' is not in this automation's approved tool list.")
         }
         val unattended = ruleId != null
+        if (unattended && args.str("screen") == "main") return ToolResult.error("not_authorized",
+            "This automation cannot access the user's screen. Use screen: agent or skip this step.")
         val requested = params["timeoutMs"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0 }
         // Bridge calls carry the engine's timeout; rule steps (no engine) may wait longer for an unlock.
         val budget = requested ?: if (sessionId.isEmpty() || unattended && tool.needsUnlock) UNATTENDED_UNLOCK_WAIT_MS else tool.descriptor.timeoutMs
@@ -214,22 +229,38 @@ class CapabilityHub @Inject constructor(
         val budgetMs = (budget - ANSWER_MARGIN_MS).coerceAtLeast(budget / 2)
         val call = CallContext(sessionId, callId, unattended, SystemClock.elapsedRealtime() + budgetMs, viaEngine)
         val liveKey = liveSeq.incrementAndGet()
-        // A screen call without an agent screen to act on works on the user's own screen (AgentScreen.target).
-        val mainScreen = name.startsWith("screen_") && (args.str("screen") == "main" || agentScreen.current(sessionId) == null)
-        _live.update { it + (liveKey to LiveCall(sessionId, name, mainScreen, acts = tool.descriptor.risk != Risk.read)) }
+        // Foreground access is explicit; a missing background display is not a fallback.
+        val mainScreen = args.str("screen") == "main"
+        _live.update { it + (liveKey to LiveCall(sessionId, name, mainScreen, acts = tool.descriptor.risk != Risk.read,
+            engineManaged = viaEngine && !unattended, dangerous = tool.descriptor.risk == Risk.dangerous)) }
         val result = try {
             withTimeoutOrNull(budgetMs) { run(tool, name, args, call) }?.also { experience.observe(sessionId, name, args, it) }
         } finally {
             _live.update { it - liveKey }
         }
-        return result ?: call.waitingFor.let { waiting ->
+        val completed = result ?: call.waitingFor.let { waiting ->
             if (waiting != null) ToolResult.error("waiting_for_user",
                 "Still waiting for the user to $waiting after ${budgetMs / 1000}s, so the call was cancelled and nothing was done. " +
                     "Call the tool again when the user is ready, or tell them what is needed.")
-            else ToolResult.error("timeout", "The step did not finish within ${budgetMs / 1000}s and was cancelled. " +
+            else ToolResult.error(if (name in RECOVERABLE_WRITES) "result_unknown" else "timeout", "The step did not finish within ${budgetMs / 1000}s and was cancelled. " +
                 "Check the current state (e.g. screen_read / device_status) before retrying.")
         }
+        return withSoftwareGuidance(sessionId, name, completed, viaEngine)
     }
+
+    private suspend fun withSoftwareGuidance(sessionId: String, name: String, completed: ToolResult, viaEngine: Boolean): ToolResult {
+        if (!viaEngine || sessionId.isBlank() || ruleIdOfSession(sessionId) != null) return completed
+        val skill = softwareSkillFor(name, if (completed.ok) null else completed.errorCode ?: "failed", completed.outcome) ?: return completed
+        val interval = softwareSkillInterval(sessions.get().state(sessionId).value.events)
+        val guidance = softwareSkills.guidance(sessionId, interval, skill) ?: return completed
+        // The device bridge joins error.message and content in the model-facing error.
+        return completed.appendText(guidance, includeInError = false)
+    }
+
+    internal fun releaseScreenAfterTurn(sessionId: String, stillIdle: () -> Boolean) =
+        agentScreen.releaseAfterTurn(sessionId, stillIdle)
+
+    internal fun forgetSoftwareSkills(sessionId: String) = softwareSkills.forget(sessionId)
 
     /**
      * The user spoke (a new turn or steering): the loop guard, the app-guide cap and route tracking
@@ -269,10 +300,15 @@ class CapabilityHub @Inject constructor(
         }
         return try {
             var attempt = 0
+            val promptedSystemPermissions = mutableSetOf<String>()
             var result: ToolResult? = null
             while (result == null) {
                 // Re-check right before acting: a call cancelled while it waited must never run late.
                 io.github.jackwener.dsh.core.engine.EngineCalls.ensureCallActive()
+                if (call.viaEngine && !call.unattended && sessionId.isNotBlank() &&
+                    tool.risk in setOf(Risk.write, Risk.dangerous) && !sessions.get().allowsDeviceMutation(sessionId)) {
+                    return ToolResult.error("not_authorized", "The current conversation is read-only. This action did not run.")
+                }
                 try {
                     result = tool.invoke(args, call)
                 } catch (e: io.github.jackwener.dsh.core.platform.ShellUnavailableException) {
@@ -283,9 +319,10 @@ class CapabilityHub @Inject constructor(
                     // Attended sessions get a just-in-time permission card in the composer slot; the call
                     // waits there and is retried once the user comes back from the system settings page.
                     if (call.unattended || sessionId.isEmpty()) return ToolResult.error("permission_missing",
-                        "Missing permission: ${e.what}. Automations cannot ask the user for it; skip this step and report that DSH needs '${e.what}' (DSH → Settings → Permissions).")
-                    if (attempt++ >= 3 || !call.waitFor("grant '${e.what}'") { sessions.get().requestPermission(sessionId, name, e.what) })
-                        return ToolResult.error("permission_missing", "Missing permission: ${e.what}. The user declined to grant it; continue without this capability or explain what is needed.")
+                        "Missing permission: ${e.what}. Automations cannot ask the user for it; skip this step and report that SugarDot needs '${e.what}' (SugarDot → Settings → App permissions).")
+                    if (attempt++ >= 3 || !promptedSystemPermissions.add(e.what) ||
+                        !call.waitFor("grant '${e.what}'") { sessions.get().requestPermission(sessionId, name, e.what) })
+                        return ToolResult.error("permission_missing", "Missing permission: ${e.what}. The required system access is still unavailable. Continue without this capability or explain what is needed.")
                 }
             }
             result.also { r -> ShotStore.save(context, sessionId, call.callId, r.content.filterIsInstance<Content.Image>()) }
@@ -316,6 +353,7 @@ class CapabilityHub @Inject constructor(
 
     companion object {
         private const val TAG = "CapabilityHub"
+        private val RECOVERABLE_WRITES = setOf("browser_download", "file_export_to_agent", "file_move_to_agent")
 
         /** [t]'s descriptor as `capability/list` sends it. */
         fun listed(t: Tool): ToolDescriptor =
@@ -328,7 +366,8 @@ class CapabilityHub @Inject constructor(
 }
 
 /** A call executing now. [mainScreen]: a screen_* call on the user's screen; [acts]: it changes something (not a read). */
-data class LiveCall(val sessionId: String, val tool: String, val mainScreen: Boolean, val acts: Boolean)
+data class LiveCall(val sessionId: String, val tool: String, val mainScreen: Boolean, val acts: Boolean,
+    val engineManaged: Boolean = false, val dangerous: Boolean = false)
 
 /** Every tool group class exposes its tools. */
 interface ToolSet { val tools: List<Tool> }

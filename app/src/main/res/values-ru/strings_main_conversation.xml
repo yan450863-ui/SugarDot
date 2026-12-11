@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="main_conversation">Основной чат</string>
+    <string name="main_conversation_project_forbidden">Папка основного чата зарезервирована, её нельзя использовать для проекта.</string>
+</resources>

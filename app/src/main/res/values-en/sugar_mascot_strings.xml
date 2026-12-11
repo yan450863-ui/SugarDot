@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sugar_mascot_switch">Change mascot color</string>
+    <string name="sugar_mascot_lime_cyan">Lime Cyan</string>
+    <string name="sugar_mascot_amethyst">Amethyst</string>
+    <string name="sugar_mascot_honey_amber">Honey Amber</string>
+    <string name="sugar_mascot_coral_peach">Coral Peach</string>
+    <string name="sugar_mascot_mint_jade">Mint Jade</string>
+    <string name="sugar_mascot_frost_slate">Frost Slate</string>
+    <string name="sugar_mascot_raspberry">Raspberry</string>
+    <string name="sugar_mascot_ocean_blue">Ocean Blue</string>
+</resources>

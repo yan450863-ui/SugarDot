@@ -217,8 +217,10 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
     val market by vm.market.state.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val lang = language()
-    val e = market.entries.firstOrNull { it.first == url && it.second.name == name }?.second ?: market.entries.firstOrNull { it.second.name == name }?.second
-    LaunchedEffect(name) { vm.loadDetail(name) }
+    val e = vm.market.entry(url, name) ?: market.entries.firstOrNull { it.first == url && it.second.name == name }?.second
+    var readmeRequested by rememberSaveable(url, name) { mutableStateOf(false) }
+    LaunchedEffect(url, name) { vm.market.open() }
+    LaunchedEffect(readmeRequested, name) { if (readmeRequested) vm.loadDetail(name) }
     Spacer(Modifier.height(8.dp))
     SettingsCard {
         SettingsRow(e?.title(lang) ?: name, listOfNotNull(e?.author, e?.installVersion?.version).joinToString(" · ").ifEmpty { null }, divider = false,
@@ -231,9 +233,10 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
         }
         val webOnly = e?.webOnly
         if (webOnly != null) Text(stringResource(R.string.ext_market_web_only_detail, webOnly.labels), Modifier.padding(16.dp), style = DshType.xs13, color = c.amber)
-        else Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
-            val v = e?.installVersion
-            DButton(stringResource(R.string.ext_install), { vm.install.start(v?.let { MarketIndex.installSpec(name, it) } ?: name) }, size = BtnSize.Sm)
+        else e?.installVersion?.let { version ->
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
+                DButton(stringResource(R.string.ext_install), { vm.install.start(MarketIndex.installSpec(name, version)) }, size = BtnSize.Sm)
+            }
         }
     }
     val detail = details[name]
@@ -241,6 +244,8 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
     SettingsCard {
         Box(Modifier.padding(16.dp)) {
             when {
+                detail == null && !readmeRequested -> DButton(stringResource(R.string.ext_readme_load), { readmeRequested = true },
+                    variant = BtnVariant.Outline, size = BtnSize.Sm)
                 detail == null -> Spinner(14.dp)
                 detail.markdown.isNullOrBlank() -> Text(stringResource(R.string.ext_readme_none), style = DshType.xs13, color = c.labelTertiary)
                 else -> DshMarkdown(detail.markdown.take(60_000))

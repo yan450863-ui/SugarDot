@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reply_copy_full">Copy full reply</string>
+    <string name="reply_fork_project">Branch in the same project</string>
+    <string name="reply_finished_at">Generated at</string>
+    <string name="reply_finished_at_label">Generated at %1$s</string>
+    <string name="reply_usage_summary">↑%1$s · ↓%2$s · Cache %3$s</string>
+    <string name="reply_usage_details">Token usage details</string>
+    <string name="reply_usage_output_rate">Average output speed</string>
+    <string name="reply_usage_tokens_per_second">%1$s tokens/s</string>
+    <string name="reply_usage_no_data_short">Usage unavailable</string>
+    <string name="reply_usage_no_data">No token usage was recorded for this reply.</string>
+    <string name="reply_usage_unknown_short">—</string>
+    <string name="reply_usage_unknown">Not reported</string>
+    <string name="reply_usage_uncached">Uncached input</string>
+    <string name="reply_usage_cache_write">Cache writes</string>
+    <string name="reply_usage_reasoning">Reasoning tokens</string>
+    <string name="reply_usage_cache_fraction">Cache hits / reported input tokens</string>
+    <string name="reply_usage_partial_short">%1$s (partial)</string>
+    <string name="reply_usage_partial">Cache hits were unavailable for %1$d requests. The rate covers reported requests.</string>
+</resources>

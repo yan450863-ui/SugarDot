@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.session
 
+import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
@@ -14,7 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** #53: each conversation keeps its own model and effort; the settings value is the default for new ones. */
+/** Each conversation keeps its model and uses the current setting for reasoning. */
 class SessionModelTest {
     private val kimi = ProviderConfig("kimi", "kimi", "Kimi", "https://api.moonshot.cn/v1", listOf("kimi-k3", "kimi-k2.6"))
     private val catalog = mapOf(
@@ -44,16 +45,18 @@ class SessionModelTest {
         val own = SessionModel("kimi", "kimi-k3", "high")
         for (default in listOf(st, st.copy(model = "deepseek-v4-pro", effort = Effort.Max), st.copy(provider = "kimi", model = "kimi-k2.6"))) {
             val r = SessionModels.resolve(own, default)
-            assertEquals(own, r.selection); assertFalse(r.fellBack); assertFalse(r.followsDefault)
+            assertEquals(own.copy(effort = "max"), r.selection); assertFalse(r.fellBack); assertFalse(r.followsDefault)
             assertEquals("kimi", r.choice.provider?.id); assertEquals("kimi-k3", r.choice.model)
-            assertEquals("high", r.reasoningChoice)
+            assertEquals("max", r.reasoningChoice)
             assertEquals(catalog["kimi/kimi-k3"], r.reasoning(default.reasoningCatalog))
         }
         val ds = SessionModels.resolve(SessionModel("", "deepseek-v4-pro", "max"), st)
-        assertEquals(Effort.Max, ds.effort); assertNull(ds.reasoningChoice); assertNull(ds.reasoning(catalog))
+        // The embedded gateway leaves an unavailable native route intact for manual reselection.
+        assertEquals(if (BuildConfig.HAS_MAGPIE) Effort.Max else Effort.Low, ds.effort)
+        assertNull(ds.reasoningChoice); assertNull(ds.reasoning(catalog))
     }
 
-    @Test fun aGoneModelFallsBackToTheDefault() {
+    @Test fun unavailableModelSelectionRespectsTheConfiguredBackend() {
         val own = SessionModel("kimi", "kimi-k3", "high")
         for (gone in listOf(
             st.copy(providers = emptyList()),                                  // provider removed
@@ -61,26 +64,26 @@ class SessionModelTest {
             st.copy(providers = listOf(kimi.copy(models = listOf("kimi-k2.6")))), // model dropped
         )) {
             val r = SessionModels.resolve(own, gone)
-            assertTrue(r.fellBack); assertFalse(r.followsDefault)
-            assertEquals(SessionModels.default(gone), r.selection)
-            assertTrue(r.choice.isDeepSeek)
+            assertFalse(r.followsDefault)
+            if (BuildConfig.HAS_MAGPIE) {
+                assertFalse(r.fellBack)
+                assertEquals(own, r.selection)
+                assertEquals(own.model, r.choice.model)
+            } else {
+                assertTrue(r.fellBack)
+                assertEquals(SessionModels.default(gone), r.selection)
+                assertTrue(r.choice.isDeepSeek)
+            }
         }
         // A DeepSeek model id the app no longer offers.
-        assertTrue(SessionModels.resolve(SessionModel("", "deepseek-v3", "high"), st).fellBack)
+        assertEquals(!BuildConfig.HAS_MAGPIE, SessionModels.resolve(SessionModel("", "deepseek-v3", "high"), st).fellBack)
     }
 
-    @Test fun pickingAModelInTheComposer() {
-        val ds = SessionModel("", "deepseek-flash", "max")
-        // Between DeepSeek models the conversation's effort carries over.
-        assertEquals(SessionModel("", "deepseek-v4-pro", "max"), SessionModels.pick(ds, "", "deepseek-v4-pro", st))
-        // A third-party model starts from the level remembered for it (#46), or its default.
-        assertEquals(SessionModel("kimi", "kimi-k3", "max"), SessionModels.pick(ds, "kimi", "kimi-k3", st))
-        assertEquals(SessionModel("kimi", "kimi-k2.6", null), SessionModels.pick(ds, "kimi", "kimi-k2.6", st))
-        // Re-picking the same third-party model keeps the conversation's level.
+    @Test fun changingOrClearingTheConfiguredEffortAppliesToExistingConversations() {
         val k3 = SessionModel("kimi", "kimi-k3", "low")
-        assertEquals(k3, SessionModels.pick(k3, "kimi", "kimi-k3", st))
-        // Back to DeepSeek: the default 推理等级.
-        assertEquals(SessionModel("", "deepseek-flash", "low"), SessionModels.pick(k3, "", "deepseek-flash", st))
+        assertEquals("max", SessionModels.resolve(k3, st).selection.effort)
+        assertEquals("high", SessionModels.resolve(k3, st.copy(reasoningChoices = mapOf("kimi/kimi-k3" to "high"))).selection.effort)
+        assertNull(SessionModels.resolve(k3, st.copy(reasoningChoices = emptyMap())).selection.effort)
     }
 
     @Test fun engineRoutes() {
@@ -92,6 +95,19 @@ class SessionModelTest {
         assertEquals(EngineRoute("kimi", "kimi-k3", ""), SessionModels.route(SessionModel("kimi", "kimi-k3", "xhigh"), st, catalog, "deepseek-official"))
         // Levels not known yet: none sent.
         assertEquals("", SessionModels.route(SessionModel("kimi", "kimi-k2.6", "high"), st, catalog, "deepseek-official").effort)
+    }
+
+    @Test fun aConversationOverrideIsSentWithoutChangingTheDefaultModel() {
+        val defaults = st.copy(provider = "kimi", model = "kimi-k3")
+        val own = SessionModel("kimi", "kimi-k3").withReasoningOverride("low", followsDefault = true)
+        val resolved = SessionModels.resolve(own, defaults)
+        assertTrue(resolved.followsDefault)
+        assertEquals("low", SessionModels.route(resolved.selection, defaults, catalog, "").effort)
+        assertEquals("max", SessionModels.resolve(null, defaults).reasoningChoice)
+        assertEquals("max", SessionModels.resolve(own.withReasoningOverride(null, true), defaults).reasoningChoice)
+        val switched = defaults.copy(model = "kimi-k2.6")
+        assertEquals("kimi-k2.6", SessionModels.resolve(own, switched).selection.model)
+        assertNull(SessionModels.resolve(own, switched).reasoningChoice)
     }
 
     @Test fun rowsCarryTheModel() {

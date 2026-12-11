@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sugar_photo_title">Редактирование фото</string>
+    <string name="sugar_photo_cancel">Отмена</string>
+    <string name="sugar_photo_done">Готово</string>
+    <string name="sugar_photo_saving">Сохранение…</string>
+    <string name="sugar_photo_undo">Отменить действие</string>
+    <string name="sugar_photo_canvas">Область редактирования фото</string>
+    <string name="sugar_photo_crop">Обрезка</string>
+    <string name="sugar_photo_draw">Рисование</string>
+    <string name="sugar_photo_mosaic">Мозаика</string>
+    <string name="sugar_photo_text">Текст</string>
+    <string name="sugar_photo_crop_reset">Сбросить обрезку</string>
+    <string name="sugar_photo_crop_apply">Применить</string>
+    <string name="sugar_photo_pen_width">Толщина линии</string>
+    <string name="sugar_photo_block_size">Размер блока</string>
+    <string name="sugar_photo_text_size">Размер текста</string>
+    <string name="sugar_photo_size_px">%1$d пкс</string>
+    <string name="sugar_photo_text_label">Введите текст</string>
+    <string name="sugar_photo_text_place">Добавить текст</string>
+    <string name="sugar_photo_read_failed">Не удалось открыть фото. Сделайте снимок ещё раз.</string>
+    <string name="sugar_photo_save_failed">Не удалось прикрепить фото. Попробуйте ещё раз.</string>
+</resources>

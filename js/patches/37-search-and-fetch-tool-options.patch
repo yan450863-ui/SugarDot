@@ -1,0 +1,81 @@
+--- a/@deepseek-ai/dsh-tool-web/lib/index.js
++++ b/@deepseek-ai/dsh-tool-web/lib/index.js
+@@ -64,6 +64,7 @@ function sourceLabel(url, title) {
+ */
+ function formatSearchOutput(result) {
+ 	const parts = [EXTERNAL_WEB_CONTENT_NOTICE];
++	parts.push(result.sources.length > 0 ? `Keyword match: ${result.sources.length} source(s). A match is based on title and excerpt, not verified facts.` : "Keyword match: none. Do not treat this as evidence that the information does not exist.");
+ 	if (result.content !== void 0 && result.content.length > 0) parts.push(result.content);
+ 	if (result.sources.length > 0) {
+ 		const lines = result.sources.map((source) => {
+@@ -293,13 +294,17 @@ function applyWebSearchTool(ctx, maxResults, maxQueries, summaryMaxChars, timeou
+ 	});
+ 	ctx.tools.register(defineTool({
+ 		name: "web_search",
+-		description: "Find sources on the web before opening pages. Returns short excerpts and ranked source URLs.",
++		description: "Find sources matching all meaningful words in each query. Supports site:, quoted phrases, -exclusions, and after:/before: dates. Separate queries are alternatives.",
+ 		parameters: { queries: {
+ 			type: "array",
+ 			required: true,
+ 			items: { type: "string" },
+ 			description: `1–${maxQueries} search queries; their results are merged.`
+-		} },
++		}, n: { type: "integer", description: "Maximum number of results (1–20); omit to use the app setting." },
++			site: { type: "string", description: "Limit to this domain and its subdomains." },
++			after: { type: "string", description: "Inclusive earliest publication date (YYYY-MM-DD). Undated results are excluded." },
++			before: { type: "string", description: "Inclusive latest publication date (YYYY-MM-DD)." }
++		},
+ 		output: {
+ 			schema: {
+ 				type: "object",
+@@ -339,9 +344,12 @@ function applyWebSearchTool(ctx, maxResults, maxQueries, summaryMaxChars, timeou
+ 		timeoutMs,
+ 		isConcurrencySafe: () => true,
+ 		async execute(args, exec) {
+-			const queries = parseSearchArgs(args, maxQueries);
++			const rawQueries = parseSearchArgs(args, maxQueries);
++			const prepare = ctx.get("androidSearchOptions");
++			const { queries, n } = typeof prepare === "function" ? prepare(args, rawQueries) : { queries: rawQueries, n: args.n ?? maxResults };
+ 			const llmProvider = exec.agent?.session.requestContext()?.provider;
+-			const result = await runSearchQueries(ctx, queries, maxResults, llmProvider, exec.signal);
++			const result = await runSearchQueries(ctx, queries, n, llmProvider, exec.signal);
++			ctx.get("androidRecordSearch")?.(exec.agent?.session, result.sources);
+ 			return {
+ 				...result.content !== void 0 ? { content: result.content } : {},
+ 				sources: result.sources.map((source) => modelSource(source, summaryMaxChars)),
+@@ -773,12 +781,12 @@ function applyWebFetchTool(ctx, timeoutMs, maxOutputChars) {
+ 	});
+ 	ctx.tools.register(defineTool({
+ 		name: "web_fetch",
+-		description: "Fetch the content of a specific HTTP(S) URL and return it decoded to text.",
++		description: "Read a bounded excerpt from a specific HTTP(S) URL. Defaults to 6000 characters, with an upper limit of 12000 in the app.",
+ 		parameters: { url: {
+ 			type: "string",
+ 			required: true,
+ 			description: "The HTTP(S) URL to fetch."
+-		} },
++		}, max_chars: { type: "integer", description: "Limit the returned text to 500–12000 characters." } },
+ 		output: {
+ 			schema: {
+ 				type: "object",
+@@ -830,16 +838,17 @@ function applyWebFetchTool(ctx, timeoutMs, maxOutputChars) {
+ 					}
+ 				}
+ 			},
+-			render: (_args, value) => [{
++			render: (args, value) => [{
+ 				type: "text",
+-				text: formatFetchOutput(value, maxOutputChars)
++				text: formatFetchOutput(value, Math.min(maxOutputChars, args.max_chars ?? 6000))
+ 			}],
+-			presentationMeta: (_args, value) => fetchMetaFromValue(value, maxOutputChars)
++			presentationMeta: (args, value) => fetchMetaFromValue(value, Math.min(maxOutputChars, args.max_chars ?? 6000))
+ 		},
+ 		timeoutMs,
+ 		isConcurrencySafe: () => true,
+ 		async execute(args, exec) {
+ 			const input = parseFetchArgs(args);
++			if (args.max_chars !== void 0 && (!Number.isInteger(args.max_chars) || args.max_chars < 500 || args.max_chars > 12000)) throw new Error("max_chars must be an integer from 500 to 12000.");
+ 			const result = await ctx.web.fetch({ url: input.url }, exec.signal);
+ 			return {
+ 				url: result.url,
