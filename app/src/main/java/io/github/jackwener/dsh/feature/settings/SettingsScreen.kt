@@ -349,7 +349,9 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     val official = SettingsIndexEntry(officialTitle, summary = officialSummary, keywords = "DeepSeek API OAuth") {
         SettingsIndexRow(officialTitle, R.drawable.deepseek_official_mark, summary = officialSummary, onClick = openOfficial)
     }
-    val githubLogin = settingsIndexEntry(SettingsSection.GitHubLogin, onOpen, keywords = "GitHub")
+    val githubLogin = SettingsIndexEntry(stringResource(R.string.settings_github_login), keywords = "GitHub") {
+        GitHubLoginContent()
+    }
     val modelServices = stringResource(SettingsSection.Model.label)
     val modelEntries = listOfNotNull(
         if (BuildConfig.HAS_MAGPIE) SettingsIndexEntry(stringResource(R.string.magpie_groups), keywords = modelServices) {
