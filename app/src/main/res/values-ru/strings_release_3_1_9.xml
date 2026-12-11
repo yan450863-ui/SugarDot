@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_9">Исправлено ожидание после завершения ответа модели. Улучшены запуск, предпросмотр, браузер и разрешения; добавлены режимы задач, загрузка Linux и отзывы GitHub.</string>
+</resources>

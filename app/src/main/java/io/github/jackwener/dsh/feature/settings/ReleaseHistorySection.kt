@@ -17,6 +17,7 @@ private data class ReleaseNote(val version: String, val date: String?, @StringRe
 
 // Entries track shipped mobile packages; internal build 40 never shipped independently.
 private val releaseNotes = listOf(
+    ReleaseNote("3.1.9", "2026-12-11", R.string.release_note_sugar_3_1_9),
     ReleaseNote("3.1.8", "2026-12-10", R.string.release_note_sugar_3_1_8),
     ReleaseNote("3.1.7", "2026-12-10", R.string.release_note_sugar_3_1_7),
     ReleaseNote("3.1.6", "2026-12-09", R.string.release_note_sugar_3_1_6),
@@ -79,7 +80,7 @@ internal fun ReleaseHistorySection() {
         SettingsCard {
             entries.forEachIndexed { index, item ->
                 val title = if (item.version == BuildConfig.VERSION_NAME)
-                    "${item.version} · ${stringResource(R.string.release_history_current)}" else item.version
+                    "${item.version} 路 ${stringResource(R.string.release_history_current)}" else item.version
                 SettingsRow(title, stringResource(item.note), divider = index > 0)
             }
         }
