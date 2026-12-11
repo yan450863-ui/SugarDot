@@ -212,20 +212,23 @@ fun rememberSignOut(account: AccountRepository): Pair<() -> Unit, @Composable ()
 @Composable
 internal fun DeepSeekAccountAction(account: AccountRepository) {
     val state by account.state.collectAsStateWithLifecycle()
+    val (requestSignOut, signOutDialog) = rememberSignOut(account)
     when {
-        state.signedIn -> DButton(stringResource(R.string.magpie_refresh), account::refresh, variant = BtnVariant.Outline, size = BtnSize.Sm)
+        state.signedIn -> androidx.compose.material3.TextButton(onClick = requestSignOut) {
+            Text(stringResource(R.string.acct_sign_out), style = DshType.xs13m, color = Dsh.colors.error)
+        }
         state.active -> Text(stringResource(R.string.acct_waiting), style = DshType.xs13, color = Dsh.colors.labelSecondary)
         else -> DButton(stringResource(R.string.acct_sign_in), account::signInWithBrowser, size = BtnSize.Sm)
     }
+    signOutDialog()
 }
 
-/** Account overview: identity, balances, optional API Key entry, then sign out. */
+/** Account overview: identity, balances and the optional API Key entry. */
 @Composable
-fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean, beforeSignOut: @Composable () -> Unit = {}) {
+fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean, keySettings: @Composable () -> Unit = {}) {
     val c = Dsh.colors
     val s by account.state.collectAsStateWithLifecycle()
     val open = rememberPlatformOpener()
-    val (requestSignOut, signOutDialog) = rememberSignOut(account)
     LaunchedEffect(account) { account.refresh() }
     val attempt = s.attempt
     val active = s.active
@@ -270,17 +273,8 @@ fun AccountSettingsSection(account: AccountRepository, usingApiKey: Boolean, bef
             Text(stringResource(if (usingApiKey) R.string.acct_using_key else R.string.deepseek_account_balance_hint),
                 Modifier.padding(horizontal = 4.dp), style = DshType.xxs12, color = c.labelSecondary)
         }
-        beforeSignOut()
-        if (s.signedIn) {
-            Row(Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)
-                .pressable(requestSignOut, Radius.xl).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DIcon(R.drawable.dsw_logout_outline, size = 16.dp, tint = c.error)
-                Text(stringResource(R.string.acct_sign_out), style = DshType.s14, color = c.error)
-            }
-        }
+        keySettings()
     }
-    signOutDialog()
 }
 
 @Composable
