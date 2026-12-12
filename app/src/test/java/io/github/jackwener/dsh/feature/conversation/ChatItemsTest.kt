@@ -28,7 +28,8 @@ class ChatItemsTest {
         assertEquals(running, sessionActivity(live, turn(tool("a", ToolState.Done), running)).tool)
         val between = sessionActivity(live, turn(tool("a", ToolState.Done), tool("b", ToolState.Error)))
         assertEquals(SessionActivityKind.NextStep, between.kind)
-        assertEquals(2, between.completedTools)
+        assertEquals(1, between.completedTools)
+        assertEquals(0, sessionActivity(live, turn(tool("denied", ToolState.Rejected), tool("halted", ToolState.Stopped))).completedTools)
         assertEquals(SessionActivityKind.Unlock, sessionActivity(live.copy(waitingForUnlock = true), turn(running)).kind)
         assertEquals(SessionActivityKind.Idle, sessionActivity(live.copy(running = false), turn(running, status = TurnStatus.Completed)).kind)
     }

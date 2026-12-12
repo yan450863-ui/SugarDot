@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import java.io.File
+import io.github.jackwener.dsh.core.workspace.WorkspaceChange
+import io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assume.assumeNoException
@@ -9,6 +11,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class WorkspaceArtifactPathsTest {
+    @Test fun turnSummaryUsesOnlyChangeCountsAndMarksPartialSnapshots() {
+        val changes = WorkspaceChangeSet("id", "chat", "/workspace", 1, 2, listOf(
+            WorkspaceChange("private.txt", "modified"), WorkspaceChange("gone", "deleted"),
+            WorkspaceChange("a", "added"), WorkspaceChange("b", "added")), true, "")
+        assertEquals("工作区部分变更 · 新增 2 · 修改 1 · 删除 1", changeSummary(changes))
+        assertNull(changeSummary(changes.copy(changes = emptyList())))
+    }
+
     private val root = File("/storage/emulated/0/agent/design")
     @get:Rule val temp = TemporaryFolder()
 

@@ -13,7 +13,6 @@ import io.github.jackwener.dsh.core.data.BusySend
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.SecretStore
 import io.github.jackwener.dsh.core.data.ThemeMode
-import io.github.jackwener.dsh.core.data.WorkDetails
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.data.Settings as DshSettings
 import io.github.jackwener.dsh.core.data.SettingsRepository
@@ -314,7 +313,6 @@ class SettingsViewModel @Inject constructor(
     /** 推理强度 of a third-party model as the default for new conversations (#46/#53; [level] null = the model's default). */
     fun setReasoningChoice(provider: String, model: String, level: String?) = viewModelScope.launch { repo.setReasoningChoice(provider, model, level) }
     fun setTheme(t: ThemeMode) = viewModelScope.launch { repo.setTheme(t) }
-    fun setWorkDetails(w: WorkDetails) = viewModelScope.launch { repo.setWorkDetails(w) }
     fun setBusySend(b: BusySend) = viewModelScope.launch { repo.setBusySend(b) }
     fun setDefaultPreset(p: PermissionPreset) = viewModelScope.launch { repo.setDefaultPreset(p) }
     fun setAllowExternalApps(on: Boolean) = viewModelScope.launch { repo.setAllowExternalApps(on) }

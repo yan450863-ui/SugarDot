@@ -373,7 +373,8 @@ export function apply(ctx, config = {}) {
       case 'allowed-once':
         return { kind: 'allow' }
       case 'rejected':
-        return { kind: 'deny', reason: rejectionText(exec.name, { unattended, preset: presets.get(root) ?? preset }) }
+        return { kind: 'deny', reason: rejectionText(exec.name, { unattended, preset: presets.get(root) ?? preset }),
+          info: { name: 'ApprovalRejected', code: 'APPROVAL_REJECTED' } }
       case 'cancelled':
         return exec.signal?.aborted ? { kind: 'cancel' } : { kind: 'deny', reason: `Approval for tool "${exec.name}" was cancelled before it ran.` }
       default:

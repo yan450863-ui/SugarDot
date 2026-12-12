@@ -12,8 +12,6 @@ import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -86,7 +84,6 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -94,7 +91,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.data.WorkDetails
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.Chevron
@@ -150,7 +146,6 @@ import kotlinx.coroutines.launch
 internal fun ChatStream(
     conv: Conversation,
     live: SessionLive,
-    details: WorkDetails,
     listState: LazyListState,
     onInspect: (String) -> Unit,
     onRetry: (TurnError) -> Unit,
@@ -178,8 +173,17 @@ internal fun ChatStream(
     )) { mutableStateMapOf<String, Boolean>() }
     val following = rememberSaveable(live.sessionId) { mutableStateOf(true) }
     var follow by following
+    // Sending another message resumes follow. A layout change, history load or streaming token does not.
+    val latestMessage = conv.turns.lastOrNull()?.user?.seq
+    var previousMessage by remember(live.sessionId) { mutableStateOf(latestMessage) }
+    LaunchedEffect(latestMessage) {
+        if (latestMessage != null) {
+            if (previousMessage != null && previousMessage != latestMessage && live.running) follow = true
+            previousMessage = latestMessage
+        }
+    }
     val savedExpansion = expanded.toMap()
-    val rows = remember(conv.turns, details, savedExpansion) { conversationRows(conv, details, savedExpansion) }
+    val rows = remember(conv.turns, savedExpansion) { conversationRows(conv, savedExpansion) }
     val artifactDirectories = if (artifacts != null) remember(conv.turns) { artifactDirectoriesByTurn(conv.turns) } else emptyMap()
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
@@ -324,9 +328,9 @@ internal fun ChatStream(
                             expanded[processExpansionKey(turn)] = !row.expanded
                         }) else null
                         val latest = turn.key == conv.turns.lastOrNull()?.key
-                        val runningLabel = if (latest && live.running && turn.status == TurnStatus.Running)
-                            sessionActivityLabel(sessionActivity(live, turn)) else R.string.reply_process_running
-                        TurnHeader(turn, row.process, row.expanded, onToggle, runningLabel)
+                        val activity = if (latest && live.running && turn.status == TurnStatus.Running)
+                            sessionActivity(live, turn) else null
+                        TurnHeader(turn, row.process, row.expanded, onToggle, activity, artifacts?.changes(turn.endTime))
                     }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
@@ -334,16 +338,18 @@ internal fun ChatStream(
                         if (artifacts != null) {
                             val replies = finalReplyBlocks(turn)
                             if (replies.isNotEmpty() || turn.browserAttachments.isNotEmpty()) TurnFileList(
-                                workspaceTurnFiles(artifacts, replies, turn.endTime, artifactDirectories[turn.key], turn.browserAttachments), artifacts.open,
+                                workspaceTurnFiles(artifacts, replies, turn.endTime, artifactDirectories[turn.key], turn.browserAttachments), artifacts,
                             )
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
                     }
-                    is ConversationRow.Group -> StepGroupHeader(row.tools, row.live, row.expanded) {
-                        pauseFollowing()
-                        expanded[row.expansionKey] = !row.expanded
+                    is ConversationRow.Group -> TimelineItem {
+                        StepGroupHeader(row.tools, row.expanded) {
+                            pauseFollowing()
+                            expanded[row.expansionKey] = !row.expanded
+                        }
                     }
-                    is ConversationRow.Step -> Box(Modifier.padding(start = if (row.grouped) 8.dp else 0.dp, top = 2.dp, bottom = 2.dp)) {
+                    is ConversationRow.Step -> TimelineItem(row.block, row.grouped) {
                         when (val block = row.block) {
                             is Block.Compaction -> CompactionRow(block, pauseFollowing)
                             is Block.Notice -> NoticeRow(block)
@@ -351,7 +357,8 @@ internal fun ChatStream(
                             else -> StepBlock(block, row.live, live.sessionId, onInspect, pauseFollowing)
                         }
                     }
-                    is ConversationRow.Text -> Column(Modifier.padding(top = 10.dp, bottom = 2.dp)) {
+                    is ConversationRow.Text -> Column((if (row.isReply) Modifier else Modifier.timelineTrack())
+                        .padding(top = 10.dp, bottom = 2.dp)) {
                         ReplyLinkPreview {
                             val reply: @Composable () -> Unit = {
                                 val prefix = "${row.block.key}/"
@@ -377,7 +384,7 @@ internal fun ChatStream(
             items(live.steers, key = { "steer/${it.id}" }) { PendingSteer(it, pauseFollowing) }
             item(key = "tail") {
                 Box(Modifier.fillMaxWidth().heightIn(min = 8.dp)) {
-                    if (showRunStatusInStream && live.running) {
+                    if (showRunStatusInStream && live.running && !live.hasActionCard) {
                         RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute)
                     } else if (mascotOutcome != null) {
                         SugarMascotAction(mascotOutcome)
@@ -464,8 +471,10 @@ private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) 
 }
 
 /** Elapsed time and disclosure of the turn's process. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?, runningLabel: Int) {
+private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?, activity: SessionActivity?,
+                       changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?) {
     val context = LocalContext.current
     val running = turn.status == TurnStatus.Running
     var now by remember(turn.key) { mutableLongStateOf(System.currentTimeMillis()) }
@@ -476,14 +485,25 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         }
     }
     val c = Dsh.colors
+    val waiting = when (activity?.kind) {
+        SessionActivityKind.Unlock, SessionActivityKind.Takeover, SessionActivityKind.Approval,
+        SessionActivityKind.Question, SessionActivityKind.Offline -> true
+        else -> false
+    }
+    val summary = remember(process) { executionSummary(process) }
     val (label, candy, tone) = when (turn.status) {
-        TurnStatus.Completed -> if (turn.endReason?.continuable == true) Triple(R.string.turn_stopped, SugarCandy.Think, c.amber)
-            else Triple(R.string.reply_status_done_short, SugarCandy.Done, SugarCandy.Done.ink)
+        TurnStatus.Completed -> when {
+            turn.endReason == EndReason.NeedsUser -> Triple(R.string.waiting_answer_inline, SugarCandy.Confirm, c.warnLabel)
+            turn.endReason?.continuable == true -> Triple(R.string.turn_stopped, SugarCandy.Think, c.amber)
+            summary.hasIssues -> Triple(R.string.reply_process_issues, SugarCandy.Confirm, c.labelSecondary)
+            else -> Triple(R.string.reply_status_done_short, SugarCandy.Done, c.success)
+        }
         TurnStatus.MaxTokens -> Triple(R.string.output_cap, SugarCandy.Context, c.amber)
         TurnStatus.Failed -> Triple(R.string.sugar_status_failed, SugarCandy.Confirm, c.error)
         TurnStatus.Stopped -> Triple(R.string.turn_stopped, SugarCandy.Think, c.labelSecondary)
         TurnStatus.Steered -> Triple(R.string.turn_steered, SugarCandy.Tool, c.labelSecondary)
-        TurnStatus.Running -> Triple(runningLabel, SugarCandy.Tool, c.info)
+        TurnStatus.Running -> Triple(activity?.let(::sessionActivityLabel) ?: R.string.reply_process_running,
+            if (waiting) SugarCandy.Confirm else SugarCandy.Tool, if (waiting) c.warnLabel else c.info)
     }
     val duration = (if (running) now else turn.endTime)?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
     val glyph = when (candy) {
@@ -493,36 +513,42 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         SugarCandy.Think -> R.drawable.dsw_stop_fill
         else -> SugarActivity.Tool.glyph
     }
-    val counts = remember(process) { processCounts(process) }
-    val steps = counts.values.sum()
+    val operation = activity?.tool
+    val operationLabel = remember(operation, context) {
+        operation?.let { ToolPresentation.runningSummary(context, it) }?.take(160)
+    }
+    val todos = turn.todoCounts?.takeIf { it.total > 0 }
     val disclosure = if (onToggle == null) Modifier else {
         val state = stringResource(if (open) R.string.reply_process_expanded else R.string.reply_process_collapsed)
-        Modifier.pressable(onToggle, CircleShape).semantics {
+        Modifier.pressable(onToggle, Radius.lg).semantics {
             role = androidx.compose.ui.semantics.Role.Button
             stateDescription = state
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(CircleShape).background(ChatPalette.detail)
-        .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+    val muted = if (c.isDark) c.labelSecondary else ChatPalette.mutedInk
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(if (c.isDark) c.bgModule else ChatPalette.detail)
+        .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                SugarCandyMark(candy, 16.dp, glyph = glyph)
-                Text(stringResource(label), style = DshType.xxs12.copy(fontWeight = FontWeight.SemiBold), color = tone, maxLines = 1)
+            if (running && !waiting) io.github.jackwener.dsh.core.designsystem.Spinner(14.dp, tone)
+            else SugarCandyMark(candy, 16.dp, glyph = glyph)
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(label), style = DshType.xs13.copy(fontWeight = FontWeight.SemiBold), color = tone)
+                if (summary.completed > 0) Text(if (running) "已完成 ${summary.completed} 步" else "${summary.completed} 步成功",
+                    style = DshType.xs13, color = muted)
+                if (running && summary.active > 1) Text("${summary.active} 步并行", style = DshType.xs13, color = muted)
+                if (todos != null) Text("计划 ${todos.completed}/${todos.total}", style = DshType.xs13, color = muted)
             }
-            duration?.let { Text(it, style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1) }
-            if (steps > 0) Text(pluralStringResource(R.plurals.sugar_steps, steps, steps),
-                style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1)
-            counts.forEach { (kind, count) ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SugarCandyMark(kind.candy, 15.dp, glyph = kind.glyph)
-                    Text(stringResource(R.string.reply_process_kind_count, stringResource(kind.label()), count),
-                        style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1)
-                }
-            }
+            duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
+            if (onToggle != null) Chevron(open = open, tint = muted)
         }
-        if (onToggle != null) Chevron(open = open, tint = c.labelTertiary)
+        if (!operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
+            style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
+            style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)
+        if (!running && changes != null) remember(changes) { changeSummary(changes) }?.let { text ->
+            Text(text, Modifier.padding(start = 22.dp, bottom = 5.dp), style = DshType.xxs12, color = muted)
+        }
     }
 }
 
@@ -770,6 +796,8 @@ private fun EndCard(turn: Turn, end: EndReason, canContinue: Boolean, onContinue
     }
 }
 
+internal val SessionLive.hasActionCard get() = approval != null || permission != null || question != null || takeover != null
+
 private fun sessionActivityLabel(activity: SessionActivity): Int = when (activity.kind) {
     SessionActivityKind.Starting -> R.string.preparing_turn
     SessionActivityKind.Unlock -> R.string.waiting_unlock
@@ -778,7 +806,8 @@ private fun sessionActivityLabel(activity: SessionActivity): Int = when (activit
     SessionActivityKind.Approval -> R.string.waiting_approval_inline
     SessionActivityKind.Question -> R.string.waiting_answer_inline
     SessionActivityKind.Replying -> R.string.sugar_generating_reply
-    SessionActivityKind.Thinking, SessionActivityKind.NextStep -> R.string.sugar_generating_thinking
+    SessionActivityKind.Thinking -> R.string.sugar_generating_thinking
+    SessionActivityKind.NextStep -> R.string.run_waiting_model
     SessionActivityKind.Tool -> activity.tool?.let { ToolPresentation.info(it.name).activity.live } ?: R.string.run_waiting_model
     else -> R.string.run_waiting_model
 }
@@ -802,7 +831,8 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
         SessionActivityKind.Starting -> stringResource(if (live.hostId == null && engineState == io.github.jackwener.dsh.core.engine.EngineState.Starting)
             R.string.starting_engine else R.string.preparing_turn)
         SessionActivityKind.Replying -> stringResource(if (docked) R.string.sugar_generating_reply else R.string.run_replying)
-        SessionActivityKind.NextStep -> stringResource(R.string.run_next_step, activity.completedTools)
+        SessionActivityKind.NextStep -> if (activity.completedTools == 0) stringResource(R.string.run_waiting_model)
+            else stringResource(R.string.run_next_step, activity.completedTools)
         SessionActivityKind.Tool -> {
             val label = stringResource(sessionActivityLabel(activity))
             runningTool?.let { ToolPresentation.runningSummary(context, it) }

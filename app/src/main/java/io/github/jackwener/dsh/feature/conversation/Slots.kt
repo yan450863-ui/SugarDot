@@ -124,7 +124,7 @@ fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
     val summary = if (!shell && files == null && args != null) ToolPresentation.summary(context, pseudo) else null
     AttentionCard(stringResource(R.string.waiting_approval), answered, body = {
         Text(when {
-            files != null -> stringResource(files.action)
+            files != null -> stringResource(files.action) + " · ${files.paths.size} 项"
             shell -> stringResource(R.string.approval_run_command)
             plainReason != null -> plainReason
             else -> stringResource(info.title)
@@ -132,11 +132,21 @@ fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
             style = DshType.s14m.copy(fontSize = DshType.base16.fontSize * 0.94f, lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
         if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
         else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
-        if (files != null) files.paths.forEach { (from, to) ->
-            if (to == null) Text(from, style = DshType.xs13, color = c.labelSecondary)
-            else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(stringResource(R.string.approval_from_path, from), style = DshType.xs13, color = c.labelSecondary)
-                Text(stringResource(R.string.approval_to_path, to), style = DshType.xs13, color = c.labelSecondary)
+        if (a.toolName == "file_write" && files != null) {
+            Text(if (args?.get("append").toString() == "true") "在文件末尾追加" else "若文件已存在，将覆盖原内容",
+                style = DshType.xs13m, color = c.warnLabel)
+        }
+        if (files != null) SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                files.paths.take(if (details) files.paths.size else 3).forEach { (from, to) ->
+                    if (to == null) Text(from, style = DshType.mono13, color = c.labelSecondary)
+                    else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(stringResource(R.string.approval_from_path, from), style = DshType.mono13, color = c.labelSecondary)
+                        Text(stringResource(R.string.approval_to_path, to), style = DshType.mono13, color = c.labelPrimary)
+                    }
+                }
+                if (!details && files.paths.size > 3) Text("另有 ${files.paths.size - 3} 项，展开详情查看",
+                    style = DshType.xs13, color = c.warnLabel)
             }
         }
         if (plainReason != null && files != null) Text(plainReason, style = DshType.xs13, color = c.labelSecondary)

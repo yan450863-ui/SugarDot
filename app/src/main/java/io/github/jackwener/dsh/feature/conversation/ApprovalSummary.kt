@@ -17,8 +17,9 @@ internal val shellApprovalTools = setOf("bash", "shell", "pwsh", "adb_shell", "t
 
 internal fun approvalFileSummary(tool: String, args: JsonObject?): ApprovalSummary? {
     args ?: return null
-    fun paths(key: String) = (args[key] as? JsonArray)?.mapNotNull {
+    fun paths(key: String): List<String> = (args[key] as? JsonArray)?.map {
         (it as? JsonPrimitive)?.takeIf(JsonPrimitive::isString)?.contentOrNull?.takeIf(String::isNotBlank)
+            ?: return emptyList()
     }.orEmpty()
     return when (tool) {
         "file_move" -> {
@@ -30,8 +31,10 @@ internal fun approvalFileSummary(tool: String, args: JsonObject?): ApprovalSumma
             val copy = (args["copy"] as? JsonPrimitive)?.booleanOrNull == true
             ApprovalSummary(if (copy) R.string.approval_copy_files else R.string.tool_file_move, pairs)
         }
-        "file_delete" -> paths("paths").takeIf { it.isNotEmpty() }
-            ?.let { ApprovalSummary(R.string.tool_file_delete, it.map { path -> path to null }) }
+        "file_delete", "file_mkdir" -> paths("paths").takeIf { it.isNotEmpty() }
+            ?.let { ApprovalSummary(ToolPresentation.info(tool).title, it.map { path -> path to null }) }
+        "file_write", "write", "edit", "str_replace_editor" -> (args.approvalString("path") ?: args.approvalString("file_path"))
+            ?.let { ApprovalSummary(ToolPresentation.info(tool).title, listOf(it to null)) }
         "archive_create" -> {
             val output = args.approvalString("output") ?: return null
             val sources = paths("paths").takeIf { it.isNotEmpty() } ?: return null

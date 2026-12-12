@@ -1,6 +1,18 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import android.content.Intent
 import android.text.format.Formatter
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.layout.ContentScale
+import io.github.jackwener.dsh.core.designsystem.DMenu
+import io.github.jackwener.dsh.core.designsystem.MenuItem
+import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.copyText
+import io.github.jackwener.dsh.core.platform.WorkspaceProvider
+import io.github.jackwener.dsh.feature.sessiondetails.workspaceFileIntent
+import kotlinx.coroutines.CancellationException
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -149,15 +161,15 @@ internal fun workspaceTurnFiles(
 }
 
 @Composable
-internal fun TurnFileList(files: List<TurnFile>, onOpen: (String) -> Unit) {
+internal fun TurnFileList(files: List<TurnFile>, artifacts: WorkspaceArtifacts) {
     if (files.isEmpty()) return
     var showAll by rememberSaveable { mutableStateOf(false) }
-    val title = stringResource(R.string.sd_turn_files)
+    val title = stringResource(R.string.sd_turn_files) + " · ${files.size}"
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.sd_turn_files), Modifier.padding(bottom = 2.dp),
+        Text(title, Modifier.padding(bottom = 2.dp),
             style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         for (file in files.take(INLINE_FILE_COUNT)) key(file.path) {
-            TurnFileRow(file) { onOpen(file.path) }
+            TurnFileRow(file, artifacts) { artifacts.open(file.path) }
         }
         if (files.size > INLINE_FILE_COUNT) {
             DButton(stringResource(R.string.sd_show_all), { showAll = true },
@@ -170,9 +182,9 @@ internal fun TurnFileList(files: List<TurnFile>, onOpen: (String) -> Unit) {
         }) {
             LazyColumn(Modifier.fillMaxWidth().heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(files, key = { it.path }) { file ->
-                    TurnFileRow(file) {
+                    TurnFileRow(file, artifacts) {
                         showAll = false
-                        onOpen(file.path)
+                        artifacts.open(file.path)
                     }
                 }
             }
@@ -184,20 +196,70 @@ private const val INLINE_FILE_COUNT = 3
 
 internal data class TurnFile(val path: String, val bytes: Long)
 
+internal fun changeSummary(changes: WorkspaceChangeSet): String? {
+    val counts = changes.changes.groupingBy { it.kind }.eachCount()
+    val parts = listOfNotNull(counts["added"]?.let { "新增 $it" }, counts["modified"]?.let { "修改 $it" },
+        counts["deleted"]?.let { "删除 $it" })
+    if (parts.isEmpty()) return null
+    return (if (changes.partial) "工作区部分变更" else "工作区变更") + " · " + parts.joinToString(" · ")
+}
+
 @Composable
-private fun TurnFileRow(file: TurnFile, onOpen: () -> Unit) {
+private fun TurnFileRow(file: TurnFile, artifacts: WorkspaceArtifacts, onOpen: () -> Unit) {
     val context = LocalContext.current
     val colors = Dsh.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.lg).background(colors.bgModule)
-        .clickable(onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        DIcon(R.drawable.dsw_inspect_outline, size = 18.dp, tint = colors.link)
-        Column(Modifier.weight(1f)) {
-            Text(file.path.substringAfterLast('/'), style = DshType.xs13m, color = colors.link,
-                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            Text("${file.path} · ${Formatter.formatShortFileSize(context, file.bytes)}", style = DshType.xxs12,
-                color = colors.labelTertiary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+    val scope = rememberCoroutineScope()
+    val name = file.path.substringAfterLast('/')
+    val ext = name.substringAfterLast('.', "").uppercase().takeIf { it.length in 1..10 } ?: "文件"
+    var menu by remember(artifacts.rootPath, file.path) { mutableStateOf(false) }
+    fun send(share: Boolean) {
+        menu = false
+        scope.launch {
+            try {
+                val intent = withContext(Dispatchers.IO) {
+                    val target = WorkspaceFiles.resolve(artifacts.root, file.path)
+                    require(target.isFile && target.canRead())
+                    val uri = WorkspaceFiles.uriFor(context, artifacts.root, file.path)
+                    workspaceFileIntent(context, name, WorkspaceProvider.mimeOf(target), uri, share)
+                }
+                context.startActivity(if (share) Intent.createChooser(intent, context.getString(R.string.sd_share)) else intent)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(context, "没有找到可以打开此文件的应用", Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.sd_file_unavailable, Toast.LENGTH_SHORT).show()
+            }
         }
-        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = colors.labelTertiary)
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(Radius.lg).background(colors.bgModule)
+        .clickable(onClickLabel = "预览文件", onClick = onOpen).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val painter = if (isWorkspaceImagePath(file.path)) workspaceImagePainter(artifacts, file.path) else null
+        if (painter != null) Image(painter, null, Modifier.size(38.dp).clip(Radius.sm), contentScale = ContentScale.Crop)
+        else Box(Modifier.size(38.dp).clip(Radius.sm).background(colors.link.copy(alpha = .09f)), contentAlignment = Alignment.Center) {
+            val icon = when (ext) {
+                "ZIP", "TAR", "GZ", "7Z", "RAR" -> R.drawable.dsw_archive_outline
+                "MP4", "MOV", "MP3", "WAV", "WEBM" -> R.drawable.dsw_play_outline
+                "KT", "PY", "JS", "TS", "JSON", "CSS", "HTML", "XML", "SH" -> R.drawable.dsw_code_outline
+                else -> R.drawable.dsw_browse_outline
+            }
+            DIcon(icon, size = 20.dp, tint = colors.link)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(name, style = DshType.s14m, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            Text("$ext · ${Formatter.formatShortFileSize(context, file.bytes)}", style = DshType.xxs12,
+                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        }
+        Box {
+            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, contentDescription = "文件操作 · $name")
+            DMenu(menu, { menu = false }) {
+                MenuItem("预览", { menu = false; onOpen() }, R.drawable.dsw_inspect_outline)
+                MenuItem("用其他应用打开", { send(false) }, R.drawable.dsw_folder_open_outline)
+                MenuItem(stringResource(R.string.sd_share), { send(true) }, R.drawable.dsw_share_outline)
+                MenuItem("复制路径", { menu = false; copyText(context, file.path) }, R.drawable.dsw_copy_outline,
+                    description = file.path)
+            }
+        }
     }
 }

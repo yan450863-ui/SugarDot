@@ -1,8 +1,8 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import io.github.jackwener.dsh.core.data.WorkDetails
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.Conversation
+import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.session.Turn
 import io.github.jackwener.dsh.core.session.TurnStatus
 
@@ -15,7 +15,7 @@ internal sealed interface ConversationRow {
         override val key = "${turn.key}/header"
         val hasProcess get() = process.isNotEmpty() || turn.status == TurnStatus.Running
     }
-    data class Group(override val turn: Turn, val tools: List<Block.Tool>, val live: Boolean, val expanded: Boolean, val expansionKey: String) : ConversationRow {
+    data class Group(override val turn: Turn, val tools: List<Block.Tool>, val expanded: Boolean, val expansionKey: String) : ConversationRow {
         override val key = expansionKey
     }
     data class Step(override val turn: Turn, val block: Block, val live: Boolean, val grouped: Boolean) : ConversationRow {
@@ -33,7 +33,40 @@ internal sealed interface ConversationRow {
 internal fun processExpansionKey(turn: Turn) =
     "${turn.key}/process/${if (turn.status == TurnStatus.Running) "running" else "done"}"
 
-internal fun conversationRows(conversation: Conversation, details: WorkDetails, expanded: Map<String, Boolean>): List<ConversationRow> = buildList {
+// Keep every unresolved call and every non-success visible inside the timeline.
+internal fun Block.Tool.groupsWith(next: Block): Boolean {
+    if (state != ToolState.Done || next !is Block.Tool || next.state != ToolState.Done) return false
+    val kind = ToolPresentation.info(name).activity
+    return when (kind) {
+        Activity.Other, Activity.Files, Activity.Browser, Activity.System, Activity.Apps,
+        Activity.Media, Activity.Messages, Activity.Clipboard, Activity.Notifications, Activity.Rules -> name == next.name
+        else -> kind == ToolPresentation.info(next.name).activity
+    }
+}
+
+internal data class ExecutionSummary(
+    val completed: Int,
+    val failed: Int,
+    val rejected: Int,
+    val stopped: Int,
+    val active: Int,
+) {
+    val hasIssues get() = failed + rejected + stopped > 0
+    val issues get() = listOfNotNull(
+        if (failed > 0) "$failed 步失败" else null,
+        if (rejected > 0) "$rejected 步已拒绝" else null,
+        if (stopped > 0) "$stopped 步已停止" else null,
+    ).joinToString(" · ")
+}
+
+internal fun executionSummary(process: List<Block>): ExecutionSummary {
+    val states = IntArray(ToolState.entries.size)
+    for (block in process) if (block is Block.Tool) states[block.state.ordinal]++
+    return ExecutionSummary(states[ToolState.Done.ordinal], states[ToolState.Error.ordinal],
+        states[ToolState.Rejected.ordinal], states[ToolState.Stopped.ordinal], states[ToolState.Running.ordinal])
+}
+
+internal fun conversationRows(conversation: Conversation, expanded: Map<String, Boolean>): List<ConversationRow> = buildList {
     conversation.turns.forEach { turn ->
         val running = turn.status == TurnStatus.Running
         val open = expanded[processExpansionKey(turn)] == true
@@ -63,13 +96,14 @@ internal fun conversationRows(conversation: Conversation, details: WorkDetails, 
                     continue
                 }
                 val start = position
-                while (position < process.size && process[position] is Block.Tool) position++
+                position++
+                while (position < process.size && block.groupsWith(process[position])) position++
                 val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
-                val live = running && position == process.size
-                val grouped = tools.size >= 2 && details != WorkDetails.Detailed
+                val live = running && block.state == ToolState.Running
+                val grouped = tools.size >= 2
                 val groupKey = "${turn.key}/group/${tools.first().key}"
                 val groupOpen = expanded[groupKey] == true
-                if (grouped) add(ConversationRow.Group(turn, tools, live, groupOpen, groupKey))
+                if (grouped) add(ConversationRow.Group(turn, tools, groupOpen, groupKey))
                 if (!grouped || groupOpen) tools.forEach { add(ConversationRow.Step(turn, it, live, grouped)) }
             }
         }

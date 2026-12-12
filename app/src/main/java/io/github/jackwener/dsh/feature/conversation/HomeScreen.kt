@@ -233,7 +233,9 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                         SessionPanel(vm, panelComposer, panelPage, recordId, temporary == null,
                             onPage = { panelPage = it; recordId = null }, onSettings = onSettings,
                             close = { scope.launch { rightDrawer.close() } }) {
+                        val taskProjection by vm.conversationBySession.collectAsStateWithLifecycle()
                         BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, openDownload, retryDownload,
+                            projection = taskProjection,
                             tasks = visibleTasks,
                             onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
                             onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
@@ -485,7 +487,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
-        ConversationBody(vm, currentId, live, conv, view, empty, composer, settings, actions,
+        ConversationBody(vm, currentId, live, conv, view, empty, composer, actions,
             lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth())
         if (conv != null && view == SessionView.Chat) {
             if (!empty) Spacer(Modifier.height(6.dp))
@@ -540,7 +542,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
 @Composable
 private fun ConversationBody(
     vm: HomeViewModel, currentId: String, live: SessionLive, conv: Conversation?, view: SessionView,
-    empty: Boolean, composer: ComposerState, settings: Settings, actions: MessageActions,
+    empty: Boolean, composer: ComposerState, actions: MessageActions,
     lineage: io.github.jackwener.dsh.core.session.Lineage, artifacts: WorkspaceArtifacts?,
     streams: androidx.compose.runtime.saveable.SaveableStateHolder, onSettings: (String?) -> Unit, modifier: Modifier,
 ) {
@@ -554,7 +556,7 @@ private fun ConversationBody(
                 composer.focusRequest++
             })
             else -> streams.SaveableStateProvider("chat/$currentId") {
-                ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
+                ChatStream(conv, live, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
                     onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
                     modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
                         // The 44 dp title sits in a 60 dp bar: lift the fade across its 8 dp bottom gap.
@@ -672,7 +674,7 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
         QueueDock(live.queue, onEdit = { q -> vm.removeQueued(q.id); composer.text = q.text }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
-        if (live.running) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        if (live.running && !live.hasActionCard) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute, docked = true)
         }
         DownloadChips(downloads, locateDownload)

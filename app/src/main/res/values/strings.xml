@@ -485,11 +485,6 @@
     <string name="set_language">语言</string>
     <string name="set_language_desc">SugarDot 的界面语言，跟随系统或固定为某种语言</string>
     <string name="language_system">跟随系统</string>
-    <string name="set_work_details">工作步骤展示</string>
-    <string name="set_work_details_desc">已完成的轮次保留多少过程细节</string>
-    <string name="details_compact">简洁</string>
-    <string name="details_standard">标准</string>
-    <string name="details_detailed">详细</string>
     <string name="set_busy_send">繁忙时的发送行为</string>
     <string name="set_busy_send_desc">智能体运行中发送新消息时</string>
     <string name="busy_queue">排队发送</string>

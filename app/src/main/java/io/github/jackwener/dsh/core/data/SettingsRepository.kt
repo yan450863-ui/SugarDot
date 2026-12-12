@@ -46,9 +46,6 @@ private val Context.store by preferencesDataStore("settings")
 
 enum class ThemeMode { System, Light, Dark }
 
-/** dsh "工作步骤展示": how much process detail completed turns keep open. */
-enum class WorkDetails { Compact, Standard, Detailed }
-
 /** dsh "繁忙时的发送行为". */
 enum class BusySend { Queue, Steer }
 
@@ -76,7 +73,6 @@ data class Settings(
     val dailyTokenLimit: Long = 0,
     val sessionTokenLimit: Long = 0,
     val theme: ThemeMode = ThemeMode.System,
-    val workDetails: WorkDetails = WorkDetails.Standard,
     val busySend: BusySend = BusySend.Queue,
     val defaultPreset: PermissionPreset = PermissionPreset.Default,
     /** 允许其他 App 调用: whether the exported RUN_TASK entry accepts tasks from other apps. Off by default. */
@@ -187,7 +183,6 @@ class SettingsRepository @Inject constructor(
         val dailyTokens = longPreferencesKey("daily_tokens")
         val sessionTokens = longPreferencesKey("session_tokens")
         val theme = stringPreferencesKey("theme")
-        val workDetails = stringPreferencesKey("work_details")
         val busySend = stringPreferencesKey("busy_send")
         val preset = stringPreferencesKey("default_preset")
         val externalApps = booleanPreferencesKey("allow_external_apps")
@@ -258,7 +253,6 @@ class SettingsRepository @Inject constructor(
         dailyTokenLimit = this[K.dailyTokens] ?: 0,
         sessionTokenLimit = this[K.sessionTokens] ?: 0,
         theme = this[K.theme]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: ThemeMode.System,
-        workDetails = this[K.workDetails]?.let { v -> WorkDetails.entries.firstOrNull { it.name == v } } ?: WorkDetails.Standard,
         busySend = this[K.busySend]?.let { v -> BusySend.entries.firstOrNull { it.name == v } } ?: BusySend.Queue,
         defaultPreset = PermissionPreset.of(this[K.preset]),
         allowExternalApps = this[K.externalApps] ?: false,
@@ -373,7 +367,6 @@ class SettingsRepository @Inject constructor(
         it[K.dailyTokens] = daily; it[K.sessionTokens] = session
     }
     suspend fun setTheme(mode: ThemeMode) = context.store.edit { it[K.theme] = mode.name }
-    suspend fun setWorkDetails(v: WorkDetails) = context.store.edit { it[K.workDetails] = v.name }
     suspend fun setBusySend(v: BusySend) = context.store.edit { it[K.busySend] = v.name }
     suspend fun setDefaultPreset(p: PermissionPreset) = context.store.edit { it[K.preset] = p.id }
     suspend fun setAllowExternalApps(on: Boolean) = context.store.edit { it[K.externalApps] = on }

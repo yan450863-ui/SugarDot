@@ -13,8 +13,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -69,7 +67,6 @@ import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.BusySend
 import io.github.jackwener.dsh.core.data.Effort
-import io.github.jackwener.dsh.core.data.WorkDetails
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.findActivity
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
@@ -341,9 +338,6 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.General, onOpen),
                 settingsIndexEntry(SettingsSection.Privacy, onOpen),
-                SettingsIndexEntry(stringResource(R.string.set_work_details)) {
-                    WorkDetailsChoice(settings.workDetails, vm::setWorkDetails)
-                },
         ),
         R.string.settings_group_advanced to listOf(
                 SettingsIndexEntry(stringResource(R.string.agent_project_site), keywords = "GitHub") {
@@ -426,23 +420,6 @@ private fun LanguageChoice() {
         listOf(stringResource(R.string.language_system)) + languages.map(AppLanguage::displayName),
         AppLanguage.selectedIndex(language, languages), icon = R.drawable.dsw_globe_outline) { index ->
         context.findActivity()?.let { AppLanguage.set(it, languages.getOrNull(index - 1)) }
-    }
-}
-
-@Composable
-private fun WorkDetailsChoice(details: WorkDetails, onSelect: (WorkDetails) -> Unit) {
-    val labels = listOf(R.string.details_compact, R.string.details_standard, R.string.details_detailed)
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp)) {
-        val stacked = maxWidth < 192.dp + 98.dp * LocalDensity.current.fontScale
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = if (stacked) 32.dp else 48.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsRowIcon(R.drawable.dsw_checklist_outline)
-                Text(stringResource(R.string.set_work_details), Modifier.weight(1f), style = DshType.base16, color = Dsh.colors.labelPrimary)
-                if (!stacked) SettingsPill(labels, details.ordinal, Modifier.width(144.dp)) { onSelect(WorkDetails.entries[it]) }
-            }
-            if (stacked) SettingsPill(labels, details.ordinal, Modifier.fillMaxWidth()) { onSelect(WorkDetails.entries[it]) }
-        }
     }
 }
 

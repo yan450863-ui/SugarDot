@@ -485,11 +485,6 @@
     <string name="set_language">Language</string>
     <string name="set_language_desc">SugarDot\'s interface language: follow the system or pick one</string>
     <string name="language_system">System</string>
-    <string name="set_work_details">Work details</string>
-    <string name="set_work_details_desc">How much process detail completed turns keep open</string>
-    <string name="details_compact">Compact</string>
-    <string name="details_standard">Standard</string>
-    <string name="details_detailed">Detailed</string>
     <string name="set_busy_send">Send behavior while busy</string>
     <string name="set_busy_send_desc">When you send while the agent is running</string>
     <string name="busy_queue">Queue message</string>

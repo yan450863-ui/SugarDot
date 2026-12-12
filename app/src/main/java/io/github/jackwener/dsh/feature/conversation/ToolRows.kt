@@ -23,6 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -34,12 +36,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.ShotStore
+import io.github.jackwener.dsh.core.platform.Workspace
 import io.github.jackwener.dsh.core.designsystem.CodeCard
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.ExpandBody
+import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.InOutCard
 import io.github.jackwener.dsh.core.designsystem.KeyValue
@@ -105,8 +109,35 @@ internal fun SugarActivity.label(): Int = when (this) {
     SugarActivity.Attention -> R.string.sugar_activity_attention
 }
 
-internal fun processCounts(process: List<Block>): Map<SugarActivity, Int> =
-    process.mapNotNull { it.sugarActivity() }.groupingBy { it }.eachCount()
+@Composable
+internal fun Modifier.timelineTrack(marker: Color? = null): Modifier {
+    val line = Dsh.colors.borderL2
+    val background = Dsh.colors.bgModule
+    return drawBehind {
+        val x = 9.dp.toPx()
+        val center = Offset(x, 22.dp.toPx())
+        drawLine(line, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+        if (marker != null) {
+            drawCircle(background, 5.dp.toPx(), center)
+            drawCircle(marker, 3.dp.toPx(), center)
+        }
+    }.padding(start = 19.dp)
+}
+
+@Composable
+internal fun TimelineItem(block: Block? = null, grouped: Boolean = false, content: @Composable () -> Unit) {
+    val c = Dsh.colors
+    val marker = when ((block as? Block.Tool)?.state) {
+        ToolState.Running -> c.info
+        ToolState.Done -> c.success
+        ToolState.Error -> c.error
+        ToolState.Rejected, ToolState.Stopped -> c.warnLabel
+        null -> if (block == null) c.success else c.labelTertiary
+    }
+    Box(Modifier.fillMaxWidth().timelineTrack(marker).padding(start = if (grouped) 8.dp else 0.dp, top = 2.dp, bottom = 2.dp)) {
+        content()
+    }
+}
 
 fun prettyJson(raw: String?): String = raw?.let {
     runCatching { Pretty.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), Json.parseToJsonElement(it)) }.getOrDefault(it)
@@ -129,10 +160,7 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
     }
 }
 
-/**
- * One tool call (dsh ToolRow): 24 dp disclosure row. No status icons: live rows shimmer, errors
- * turn the summary red (first error line), stopped / rejected turn it amber.
- */
+/** One execution event. Keep its timing and raw arguments attached to this block, even when call IDs repeat. */
 @Composable
 fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, onInspect: (String) -> Unit) {
     val context = LocalContext.current
@@ -141,9 +169,10 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, onI
     var open by rememberSaveable(t.key) { mutableStateOf(false) }
     val live = t.state == ToolState.Running
     val toolSummary = remember(t.name, t.arguments, t.state, t.error, context) { ToolPresentation.summary(context, t) }
+    val duration = t.endTime?.takeIf { it >= t.startTime }?.let { Fmt.shortDuration(it - t.startTime) }
     val summary = when (t.state) {
         ToolState.Error -> t.error ?: toolSummary
-        ToolState.Rejected -> stringResource(R.string.tool_rejected)
+        ToolState.Rejected -> listOfNotNull(stringResource(R.string.tool_rejected), toolSummary).joinToString(" · ")
         ToolState.Stopped -> stringResource(R.string.tool_stopped)
         else -> toolSummary
     }
@@ -153,16 +182,20 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, onI
         else -> c.labelTertiary
     }
     // Directory listing off the main thread (one per tool row).
-    val shots by androidx.compose.runtime.produceState(emptyList<java.io.File>(), t.callId, t.state) {
+    val shots by androidx.compose.runtime.produceState(emptyList<java.io.File>(), sessionId, t.callId, t.state) {
         value = if (t.state == ToolState.Done) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShotStore.files(context, sessionId, t.callId) } else emptyList()
     }
     Column {
         val failed = t.state == ToolState.Error
-        val status = if (failed) stringResource(R.string.turn_failed) + (summary?.let { " · $it" } ?: "") else summary
-        SugarActivityRow(info.sugarActivity(), stringResource(info.title), status, open, { onDisclosure(); open = !open }, summaryColor = color,
-            trailing = if (shots.isNotEmpty() && !open) ({ DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = c.labelCaption) }) else null)
+        val status = if (failed) stringResource(R.string.sugar_status_failed) + (summary?.let { " · $it" } ?: "") else summary
+        SugarActivityRow(info.sugarActivity(), stringResource(info.title), status, open, { onDisclosure(); open = !open }, live, color) {
+            if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = c.labelCaption)
+            if (duration != null) Text(duration, style = DshType.xxs12, color = c.labelSecondary, maxLines = 1)
+        }
         ExpandBody(open, animate = false) {
             Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val timestamp = remember(t.startTime) { Fmt.dateTime(t.startTime).substringAfter(' ') }
+                Text("$timestamp · ${t.name}", style = DshType.xxs12, color = c.labelSecondary)
                 ToolBody(t, info.body)
                 shots.forEach { Screenshot(it) }
                 InspectPill { onInspect(t.callId) }
@@ -208,7 +241,7 @@ private fun ToolBody(t: Block.Tool, kind: BodyKind) {
         BodyKind.Question -> InOutCard(listOf(stringResource(R.string.col_in_short) to remember(t.arguments) { prettyJson(t.arguments) }, stringResource(R.string.col_out_short) to out))
         BodyKind.InOut -> InOutCard(listOf(stringResource(R.string.col_in_short) to remember(t.arguments) { prettyJson(t.arguments) }, stringResource(R.string.col_out_short) to out))
     }
-    if (t.state == ToolState.Error && kind != BodyKind.InOut && out.isBlank()) Text(t.error ?: "", style = DshType.xs13, color = c.error)
+    if (t.state == ToolState.Error && !t.error.isNullOrBlank() && t.error !in out) Text(t.error, style = DshType.xs13, color = c.error)
 }
 
 private fun numbered(text: String, window: Int): String {
@@ -244,18 +277,16 @@ fun TodoList(items: List<Pair<String, String>>) {
  * title ("已读取屏幕并已点击 3 次"); the group stays open while live.
  */
 @Composable
-internal fun StepGroupHeader(tools: List<Block.Tool>, live: Boolean, expanded: Boolean, onToggle: () -> Unit) {
-    val context = LocalContext.current
-    val candy = remember(tools) { tools.map { ToolPresentation.info(it.name).sugarActivity() }.distinct().singleOrNull() ?: SugarActivity.Tool }
-    val title = remember(tools, context) { ToolPresentation.groupTitle(context, tools) }
-    val c = Dsh.colors
-    val issueColor = when {
-        tools.any { it.state == ToolState.Error } -> c.error
-        tools.any { ToolPresentation.issueLabel(it.state) != null } -> c.amber
-        else -> c.labelTertiary
+internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, onToggle: () -> Unit) {
+    val first = tools.first()
+    val info = ToolPresentation.info(first.name)
+    val completedAt = tools.mapNotNull { it.endTime }.maxOrNull()
+    val start = tools.minOf { it.startTime }
+    val label = if (tools.all { it.name == first.name }) stringResource(info.title) else stringResource(info.sugarActivity().label())
+    SugarActivityRow(info.sugarActivity(), label, "${tools.size} 次", expanded, onToggle, summaryColor = Dsh.colors.labelSecondary) {
+        if (completedAt != null && completedAt >= start) Text(Fmt.shortDuration(completedAt - start),
+            style = DshType.xxs12, color = Dsh.colors.labelSecondary, maxLines = 1)
     }
-    SugarActivityRow(candy, stringResource(candy.label()),
-        title, expanded, onToggle, live, summaryColor = issueColor)
 }
 
 @Composable
@@ -288,15 +319,20 @@ fun NoticeRow(b: Block.Notice) {
         b.kind == AUTO_CONTINUE -> stringResource(R.string.auto_continue_notice)
         b.kind == USER_CONTINUE -> stringResource(R.string.user_continue_notice)
         b.kind == MODEL_SWITCH -> stringResource(R.string.model_switched_notice, b.text)
-        b.kind == WORKDIR_CHANGE -> stringResource(R.string.workdir_changed_notice, io.github.jackwener.dsh.core.platform.Workspace.displayPath(
-            io.github.jackwener.dsh.core.platform.Workspace.home(LocalContext.current).path, b.text))
+        b.kind == WORKDIR_CHANGE -> {
+            val context = LocalContext.current
+            val agent = Workspace.agent(context).path
+            val path = if (b.text == agent || b.text.startsWith("$agent/")) "/agent" + b.text.removePrefix(agent)
+                else Workspace.displayPath(Workspace.home(context).path, b.text)
+            stringResource(R.string.workdir_changed_notice, path)
+        }
         !b.resumed -> b.text
         else -> stringResource(if (b.kind == NETWORK_WAIT) R.string.network_resumed else R.string.engine_resumed)
     }
     // History, not a warning: a continuation that started, a model or working-directory switch.
     val quiet = b.resumed || b.kind == MODEL_SWITCH || b.kind == WORKDIR_CHANGE
     SugarActivityRow(if (quiet) SugarActivity.Context else SugarActivity.Attention, text,
-        summaryColor = if (quiet) c.labelTertiary else c.warnLabel)
+        summaryColor = if (quiet) c.labelTertiary else c.warnLabel, path = b.kind == WORKDIR_CHANGE)
 }
 
 @Composable
@@ -308,6 +344,7 @@ internal fun SugarActivityRow(
     onToggle: (() -> Unit)? = null,
     live: Boolean = false,
     summaryColor: Color = Dsh.colors.labelTertiary,
+    path: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = Dsh.colors
@@ -318,14 +355,15 @@ internal fun SugarActivityRow(
             stateDescription = state
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 34.dp).then(disclosure).padding(horizontal = 4.dp, vertical = 3.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(disclosure).padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        SugarCandyMark(candy.candy, 14.dp, glyph = candy.glyph)
+        if (live) Spinner(14.dp, colors.info) else SugarCandyMark(candy.candy, 14.dp, glyph = candy.glyph)
         if (summary.isNullOrEmpty()) {
-            Text(title, Modifier.weight(1f), style = DshType.xxs12, color = summaryColor)
+            Text(title, Modifier.weight(1f), style = DshType.xxs12, color = summaryColor,
+                maxLines = if (path) 1 else Int.MAX_VALUE, overflow = if (path) TextOverflow.MiddleEllipsis else TextOverflow.Clip)
         } else {
-            Text(title, Modifier.weight(.34f, fill = false), style = DshType.xxs12,
-                color = colors.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, Modifier.weight(.45f, fill = false), style = DshType.xs13m,
+                color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(summary, Modifier.weight(1f), style = DshType.xxs12, color = summaryColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke()

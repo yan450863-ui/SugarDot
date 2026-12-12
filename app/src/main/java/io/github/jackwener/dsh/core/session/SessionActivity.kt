@@ -30,7 +30,7 @@ internal fun sessionActivity(live: SessionLive, turn: Turn? = null): SessionActi
         !live.assistantPreview?.text.isNullOrEmpty() || (last as? Block.Text)?.streaming == true ->
             SessionActivity(SessionActivityKind.Replying)
         last is Block.Reasoning -> SessionActivity(SessionActivityKind.Thinking)
-        tools.isNotEmpty() -> SessionActivity(SessionActivityKind.NextStep, completedTools = tools.size)
+        tools.isNotEmpty() -> SessionActivity(SessionActivityKind.NextStep, completedTools = tools.count { it.state == ToolState.Done })
         else -> SessionActivity(SessionActivityKind.WaitingModel)
     }
 }

@@ -434,8 +434,12 @@ object Projector {
                     val err = d.o("error")
                     val isError = msg.b("isError") == true || err != null
                     val code = err?.s("code") ?: ""
-                    val rejected = listOf("REJECT", "DENIED", "NOT_AUTHORIZED").any { code.contains(it, ignoreCase = true) }
                     val text = textOf(msg["content"])
+                    // Older plugin-guard receipts used only the fixed refusal text. Do not classify
+                    // ordinary successful outputs or a different tool's quoted error as a decision.
+                    val legacyRefusal = "The call to \"${call.name}\" did not run because approval was not granted."
+                    val rejected = listOf("REJECT", "DENIED", "NOT_AUTHORIZED").any { code.contains(it, ignoreCase = true) } ||
+                        (isError && listOfNotNull(err?.s("reason"), text).any { it.removePrefix("Error: ").startsWith(legacyRefusal) })
                     t.blocks[index] = call.copy(
                         state = when { rejected -> ToolState.Rejected; isError -> ToolState.Error; else -> ToolState.Done },
                         result = text,

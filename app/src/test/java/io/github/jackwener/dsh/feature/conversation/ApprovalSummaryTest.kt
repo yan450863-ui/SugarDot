@@ -10,6 +10,15 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ApprovalSummaryTest {
+    @Test fun newFoldersAndWritesIdentifyOnlyTheirTargets() {
+        val dirs = Json.parseToJsonElement("""{"paths":["docs","design"]}""").jsonObject
+        val write = Json.parseToJsonElement("""{"path":"docs/t.txt","content":"text"}""").jsonObject
+        assertEquals(listOf("docs", "design"), approvalFileSummary("file_mkdir", dirs)?.paths?.map { it.first })
+        assertEquals(listOf("docs/t.txt" to null), approvalFileSummary("file_write", write)?.paths)
+        val malformed = Json.parseToJsonElement("""{"paths":["a",null,"b"]}""").jsonObject
+        assertNull(approvalFileSummary("file_delete", malformed))
+    }
+
     @Test fun structuredCopyShowsEverySourceAndDestination() {
         val args = Json.parseToJsonElement("""{"copy":true,"items":[{"from":"one.txt","to":"archive/"},{"from":"two.txt","to":"other.txt"}]}""").jsonObject
         val result = checkNotNull(approvalFileSummary("file_move", args))

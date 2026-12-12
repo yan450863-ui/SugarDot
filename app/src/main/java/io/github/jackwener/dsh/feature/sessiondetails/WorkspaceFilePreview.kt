@@ -320,12 +320,15 @@ private suspend fun readPreview(repository: WorkspaceRepository, sessionId: Stri
 }
 
 private fun fileIntent(context: Context, preview: FilePreview, uri: Uri, share: Boolean): Intent =
+    workspaceFileIntent(context, preview.entry.name, preview.mime, uri, share)
+
+internal fun workspaceFileIntent(context: Context, name: String, mime: String, uri: Uri, share: Boolean): Intent =
     Intent(if (share) Intent.ACTION_SEND else Intent.ACTION_VIEW).apply {
         if (share) {
-            type = preview.mime
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
-        } else setDataAndType(uri, preview.mime)
-        clipData = ClipData.newUri(context.contentResolver, preview.entry.name, uri)
+        } else setDataAndType(uri, mime)
+        clipData = ClipData.newUri(context.contentResolver, name, uri)
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 

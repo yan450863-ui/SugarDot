@@ -13,6 +13,18 @@ class ProjectorTest {
     private fun ev(seq: Long, type: String, json: String, time: Long = seq * 1000) =
         LoggedEvent(seq, type, time, RpcJson.parseToJsonElement(json) as JsonObject)
 
+    @Test fun `approval rejection survives old and structured receipts without changing regular outputs`() {
+        val start = ev(0, "turn/start", """{"turn":1}""")
+        val call = ev(1, "tool/call", """{"callId":"c1","name":"write","arguments":"{}"}""")
+        fun state(result: String) = Projector.conversation(listOf(start, call, ev(2, "tool/result", result)), true)
+            .turns.single().blocks.filterIsInstance<Block.Tool>().single().state
+        val legacy = """{"message":{"toolCallId":"c1","isError":true,"content":[{"type":"text","text":"Error: The call to \"write\" did not run because approval was not granted. Respect the decision."}]}}"""
+        assertEquals(ToolState.Rejected, state(legacy))
+        assertEquals(ToolState.Rejected, state("""{"message":{"toolCallId":"c1"},"error":{"code":"APPROVAL_REJECTED"}}"""))
+        assertEquals(ToolState.Done, state(legacy.replace("true", "false")))
+        assertEquals(ToolState.Error, state(legacy.replace("write", "read")))
+    }
+
     @Test fun `output speed spans token deltas and excludes time between requests`() {
         val stream = RpcJson.parseToJsonElement("""[
             {"type":"reasoning-chunks","time0":2000,"dt":[100,200]},

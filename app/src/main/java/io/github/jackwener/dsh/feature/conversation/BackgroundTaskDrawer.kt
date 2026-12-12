@@ -49,6 +49,7 @@ import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.ecosystem.DownloadPhase
 import io.github.jackwener.dsh.core.session.SessionTask
+import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.TaskPhase
 import java.text.DateFormat
 import java.util.Date
@@ -60,6 +61,7 @@ internal fun BackgroundTaskDrawer(
     onOpen: (BackgroundDownload) -> Unit,
     onRetry: (String) -> Unit,
     tasks: List<SessionTask>,
+    projection: Pair<String, Conversation>?,
     onOpenSession: (String) -> Unit,
     onStopSession: (String) -> Unit,
     onContinueSession: (String) -> Unit,
@@ -83,8 +85,12 @@ internal fun BackgroundTaskDrawer(
     }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val active = tasks.count { !it.clearable } + downloads.count { it.pending }
-            Text(if (active > 0) "进行中 $active" else "全部任务 ${downloads.size + tasks.size}",
+            val active = tasks.count { it.phase == TaskPhase.Running } + downloads.count { it.pending }
+            val waiting = tasks.count { it.phase == TaskPhase.Waiting || it.phase == TaskPhase.Offline } +
+                downloads.count { it.phase == DownloadPhase.AuthorizationRequired || it.phase == DownloadPhase.Uncertain }
+            val caption = listOfNotNull(if (active > 0) "进行中 $active" else null, if (waiting > 0) "等待 $waiting" else null)
+                .joinToString(" · ").ifEmpty { "全部任务 ${downloads.size + tasks.size}" }
+            Text(caption,
                 Modifier.weight(1f), style = DshType.s14m, color = Dsh.colors.labelPrimary)
             if (readKeys.isNotEmpty()) TextButton({ clearRequest = readKeys }) {
                 Text("清理已读", style = DshType.xs13m, color = Dsh.colors.labelSecondary)
@@ -100,7 +106,10 @@ internal fun BackgroundTaskDrawer(
             items(tasks, key = { "session/${it.session.id}" }) { task ->
                 val c = Dsh.colors
                 val title = task.session.title.ifBlank { stringResource(R.string.task_conversation) }
-                val status = stringResource(when (task.phase) {
+                val last = projection?.takeIf { it.first == task.session.id }?.second?.turns?.lastOrNull()
+                    ?.takeIf { it.endTime == task.updatedAt && task.phase == TaskPhase.Complete }
+                val issues = remember(last) { last?.let { executionSummary(it.blocks) }?.takeIf { it.hasIssues } }
+                val status = issues?.issues ?: if (task.phase == TaskPhase.Complete && last == null) "本轮已结束" else stringResource(when (task.phase) {
                     TaskPhase.Running -> R.string.task_running
                     TaskPhase.Waiting -> R.string.task_waiting
                     TaskPhase.Offline -> R.string.task_offline
@@ -110,7 +119,11 @@ internal fun BackgroundTaskDrawer(
                 }).removePrefix("SugarDot · ")
                 val tone = when (task.phase) {
                     TaskPhase.Running -> c.info
-                    TaskPhase.Complete -> c.success
+                    TaskPhase.Complete -> when {
+                        issues == null -> if (last == null) c.labelSecondary else c.success
+                        issues.failed > 0 -> c.error
+                        else -> c.warnLabel
+                    }
                     TaskPhase.Failed -> c.error
                     else -> c.warnLabel
                 }
@@ -122,7 +135,7 @@ internal fun BackgroundTaskDrawer(
                             Text(title, style = DshType.s14m, color = c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Box(Modifier.size(7.dp).background(tone, CircleShape))
-                                Text(status, Modifier.weight(1f, fill = false), style = DshType.xxs12, color = c.labelSecondary)
+                                Text(status, Modifier.weight(1f, fill = false), style = DshType.xxs12m, color = tone)
                                 Text(Fmt.stamp(LocalContext.current, task.updatedAt), style = DshType.xxs12, color = c.labelSecondary)
                             }
                         }
@@ -132,6 +145,9 @@ internal fun BackgroundTaskDrawer(
                         val resume = task.phase == TaskPhase.Interrupted || task.phase == TaskPhase.Failed
                         HorizontalDivider(color = c.borderL1)
                         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
+                            if (task.phase == TaskPhase.Waiting || resume) TextButton({ onOpenSession(task.session.id) }) {
+                                Text(if (resume) "查看记录" else "去处理", style = DshType.s14m, color = c.link)
+                            }
                             TextButton(onClick = { if (resume) onContinueSession(task.session.id) else onStopSession(task.session.id) }) {
                                 Text(stringResource(if (resume) R.string.task_continue else R.string.task_stop),
                                     color = if (resume) c.info else c.error, style = DshType.s14m)
@@ -192,9 +208,19 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
             TaskMenu(name, onDelete)
         }
         val label = stringResource(R.string.background_download_executor, state)
-        Text(task.progress?.let { stringResource(R.string.background_download_percent, label, it) } ?: label,
-            style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-        task.progress?.let { progress ->
+        val tone = when (task.phase) {
+            DownloadPhase.Complete -> Dsh.colors.success
+            DownloadPhase.Failed -> Dsh.colors.error
+            DownloadPhase.Uncertain, DownloadPhase.AuthorizationRequired -> Dsh.colors.warnLabel
+            else -> Dsh.colors.info
+        }
+        val progress = task.progress?.takeIf { task.pending && it in 0..100 }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(Modifier.size(7.dp).background(tone, CircleShape))
+            Text(progress?.let { stringResource(R.string.background_download_percent, label, it) } ?: label,
+                style = DshType.xxs12m, color = tone)
+        }
+        if (progress != null) {
             LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
         }
         val details = listOfNotNull(task.bytes?.let { Formatter.formatShortFileSize(context, it) },
