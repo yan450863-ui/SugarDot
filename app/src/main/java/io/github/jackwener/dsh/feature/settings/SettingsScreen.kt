@@ -308,6 +308,8 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     val settings by vm.settings.collectAsStateWithLifecycle()
     val model = settings.choice
     val modelName = model.provider?.modelNames?.get(model.model) ?: model.model.takeIf { it.isNotBlank() }
+    var foldersOpen by rememberSaveable { mutableStateOf(false) }
+    if (foldersOpen) AgentFolderSheet(vm.workspaces) { foldersOpen = false }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
     val groups = listOf(
         R.string.model to listOf(
@@ -328,7 +330,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
         ),
         R.string.settings_group_workspace to listOf(
                 settingsIndexEntry(SettingsSection.SystemPresets, onOpen),
-                settingsIndexEntry(SettingsSection.ChatFolders, onOpen),
+                settingsIndexEntry(SettingsSection.ChatFolders, { foldersOpen = true }, keywords = "内部文件夹 外部文件夹"),
                 SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = stringResource(R.string.busy_queue)) {
                     BusySendChoice(settings.busySend, vm::setBusySend)
                 },
@@ -342,10 +344,14 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                 },
         ),
         R.string.settings_group_advanced to listOf(
-                SettingsIndexEntry(stringResource(R.string.settings_github_login), keywords = "GitHub") { GitHubLoginContent() },
+                SettingsIndexEntry(stringResource(R.string.agent_project_site), keywords = "GitHub") {
+                    val uri = LocalUriHandler.current
+                    PreferenceRow(stringResource(R.string.agent_project_site), stringResource(R.string.agent_visit),
+                        R.drawable.dsw_globe_outline, inlineSummary = true) {
+                        runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
+                    }
+                },
                 settingsIndexEntry(SettingsSection.Remote, onOpen),
-                settingsIndexEntry(SettingsSection.Backup, onOpen),
-                settingsIndexEntry(SettingsSection.ExportFolders, onOpen),
                 settingsIndexEntry(SettingsSection.Maintenance, onOpen),
                 settingsIndexEntry(SettingsSection.About, onOpen, summary = BuildConfig.VERSION_NAME,
                     keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.engine_update_title)} ${stringResource(R.string.network_diagnosis_title)}"),
@@ -430,9 +436,13 @@ private fun WorkDetailsChoice(details: WorkDetails, onSelect: (WorkDetails) -> U
 
 @Composable
 private fun BusySendChoice(behavior: BusySend, onSelect: (BusySend) -> Unit) {
-    SettingsChoice(R.string.set_busy_send, stringResource(R.string.set_busy_send), null, icon = R.drawable.dsw_send_outline,
-        choices = listOf(stringResource(R.string.busy_queue), stringResource(R.string.busy_steer)), selected = behavior.ordinal) {
-        onSelect(BusySend.entries[it])
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 18.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsRowIcon(R.drawable.dsw_send_outline)
+        Text(stringResource(R.string.busy_send_short), Modifier.weight(1f), style = DshType.base16, color = Dsh.colors.labelPrimary)
+        SettingsPill(R.string.busy_queue_short, R.string.busy_steer_short, behavior == BusySend.Steer, Modifier.width(112.dp)) {
+            onSelect(if (it) BusySend.Steer else BusySend.Queue)
+        }
     }
 }
 

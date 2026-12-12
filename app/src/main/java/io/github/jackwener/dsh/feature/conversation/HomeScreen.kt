@@ -485,38 +485,12 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
-        // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when {
-                conv == null -> Unit
-                view == SessionView.Trajectory -> TrajectoryView(vm)
-                empty -> EmptyHero(vm, onQuickStart = { text ->
-                    composer.text = text
-                    composer.focusRequest++
-                })
-                else -> streams.SaveableStateProvider("chat/$currentId") {
-                    ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
-                        onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
-                        modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
-                            // The 44 dp title sits in a 60 dp bar: lift the fade across its 8 dp bottom gap.
-                            val overlap = 8.dp.roundToPx()
-                            val placeable = measurable.measure(constraints.offset(vertical = overlap))
-                            layout(placeable.width, constraints.constrainHeight(placeable.height - overlap)) {
-                                placeable.placeRelative(0, -overlap)
-                            }
-                        },
-                        actions = actions.takeIf { live.hostId == null },
-                        lineage = lineage, onOpenSession = vm::open,
-                        artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
-                        showRunStatusInStream = false, fadeTopEdge = true)
-                }
-            }
-        }
+        ConversationBody(vm, currentId, live, conv, view, empty, composer, settings, actions,
+            lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth())
         if (conv != null && view == SessionView.Chat) {
-            Column(Modifier.padding(top = if (empty) 0.dp else 6.dp)) {
+            if (!empty) Spacer(Modifier.height(6.dp))
             BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
                 engineState, screenRoute, downloads, locateDownload)
-            }
         }
         else if (view == SessionView.Trajectory && live.running) {
             Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
@@ -560,6 +534,42 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
             ensureReady = { vm.ensureWorkspace(file.sessionId) },
             onDismiss = { vm.requestedWorkspaceFile.compareAndSet(file, null) },
         )
+    }
+}
+
+@Composable
+private fun ConversationBody(
+    vm: HomeViewModel, currentId: String, live: SessionLive, conv: Conversation?, view: SessionView,
+    empty: Boolean, composer: ComposerState, settings: Settings, actions: MessageActions,
+    lineage: io.github.jackwener.dsh.core.session.Lineage, artifacts: WorkspaceArtifacts?,
+    streams: androidx.compose.runtime.saveable.SaveableStateHolder, onSettings: (String?) -> Unit, modifier: Modifier,
+) {
+    // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
+    Box(modifier) {
+        when {
+            conv == null -> Unit
+            view == SessionView.Trajectory -> TrajectoryView(vm)
+            empty -> EmptyHero(vm, onQuickStart = { text ->
+                composer.text = text
+                composer.focusRequest++
+            })
+            else -> streams.SaveableStateProvider("chat/$currentId") {
+                ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
+                    onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
+                    modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
+                        // The 44 dp title sits in a 60 dp bar: lift the fade across its 8 dp bottom gap.
+                        val overlap = 8.dp.roundToPx()
+                        val placeable = measurable.measure(constraints.offset(vertical = overlap))
+                        layout(placeable.width, constraints.constrainHeight(placeable.height - overlap)) {
+                            placeable.placeRelative(0, -overlap)
+                        }
+                    },
+                    actions = actions.takeIf { live.hostId == null },
+                    lineage = lineage, onOpenSession = vm::open,
+                    artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
+                    showRunStatusInStream = false, fadeTopEdge = true)
+            }
+        }
     }
 }
 

@@ -58,6 +58,7 @@ internal fun TitleCapsule(
     modifier: Modifier = Modifier,
     onTitle: (() -> Unit)? = null,
     plain: Boolean = false,
+    titleOverflow: TextOverflow = TextOverflow.Ellipsis,
     @DrawableRes icon: Int? = null,
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable RowScope.() -> Unit = {},
@@ -77,7 +78,7 @@ internal fun TitleCapsule(
                     key(title) {
                         Text(title, Modifier.weight(1f, fill = false),
                             style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 1, softWrap = false,
-                            overflow = TextOverflow.Ellipsis)
+                            overflow = titleOverflow)
                     }
                     if (onTitle != null && leading != null) DIcon(R.drawable.dsw_chevron_down_outline, size = 10.dp)
                 }
@@ -119,6 +120,7 @@ internal fun CapsuleMenuItem(
 internal fun CapsulePreview(
     title: String,
     onClose: () -> Unit,
+    titleOverflow: TextOverflow = TextOverflow.Ellipsis,
     @DrawableRes icon: Int? = null,
     onTitle: (() -> Unit)? = null,
     dismissEnabled: Boolean = true,
@@ -198,7 +200,7 @@ internal fun CapsulePreview(
             }
             Box(Modifier.align(Alignment.TopCenter).offset(y = top).width(width).height(height)) {
                 TitleCapsule(title, Modifier.fillMaxSize().graphicsLayer { alpha = expansion }, onTitle,
-                    trailing = actions, titleMenu = titleMenu)
+                    titleOverflow = titleOverflow, trailing = actions, titleMenu = titleMenu)
                 if (progress != null && expansion > 0f) Box(Modifier.align(Alignment.BottomCenter)
                     .fillMaxWidth(.8f).height(2.dp).clip(CircleShape)) {
                     Box(Modifier.fillMaxWidth(progress.coerceIn(.03f, 1f)).fillMaxHeight().background(Dsh.colors.brandPrimary))

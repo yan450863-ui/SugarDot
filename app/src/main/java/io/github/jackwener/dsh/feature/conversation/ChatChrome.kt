@@ -41,7 +41,8 @@ internal fun Modifier.chatBackground(): Modifier = background(ChatPalette.backgr
 
 @Composable
 internal fun ChatTopBar(title: String, onMenu: () -> Unit, onTitle: (() -> Unit)? = null,
-                        plainTitle: Boolean = false, right: @Composable RowScope.() -> Unit = {}) {
+                        plainTitle: Boolean = false, trailing: @Composable RowScope.() -> Unit = {},
+                        right: @Composable RowScope.() -> Unit = {}) {
     val c = Dsh.colors
     val anchor = LocalPreviewCapsuleAnchor.current
     SideEffect { anchor?.title = title }
@@ -49,10 +50,10 @@ internal fun ChatTopBar(title: String, onMenu: () -> Unit, onTitle: (() -> Unit)
         IconBtn(R.drawable.sugar_menu, onMenu,
             size = 48.dp, iconSize = 22.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.open_sidebar))
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            TitleCapsule(title, Modifier.widthIn(max = 220.dp).fillMaxWidth().height(44.dp)
+            TitleCapsule(title, Modifier.widthIn(max = 340.dp).fillMaxWidth().height(44.dp)
             .onGloballyPositioned { coordinates ->
                 anchor?.bounds = coordinates.boundsInWindow()
-            }.alpha(anchor?.titleVisibility ?: 1f), onTitle, plain = plainTitle)
+            }.alpha(anchor?.titleVisibility ?: 1f), onTitle, plain = plainTitle, trailing = trailing)
         }
         right()
     }

@@ -78,6 +78,15 @@ class BackNavigationTest {
         add(settings + section(SettingsSection.Phone) + NotifAppsRoute)
     }
 
+    @Test fun homeShortcutsReturnDirectlyToChat() {
+        for (name in listOf("Model", "About", "Remote", "SystemPresets", null)) {
+            nav.openHomeShortcut(name)
+            assertEquals(home + settingsRoute(name), pages())
+            assertTrue(back())
+            assertEquals(home, pages())
+        }
+    }
+
     @Test fun startsAtHomeAndHomeIsTheRoot() {
         assertEquals(home, pages())
         assertFalse("Back on home leaves the app", back())

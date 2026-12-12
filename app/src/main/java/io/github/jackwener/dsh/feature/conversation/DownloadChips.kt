@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,8 +79,7 @@ private fun DownloadChip(task: BackgroundDownload, modifier: Modifier, onOpen: (
                 DIcon(if (complete) R.drawable.dsw_check_outline else R.drawable.dsw_download_outline, size = 12.dp, tint = tint)
             }
             Text(task.file?.substringAfterLast('/') ?: task.name,
-                Modifier.basicMarquee(iterations = 1, initialDelayMillis = 700, velocity = 24.dp),
-                color = tint, style = DshType.xxs12m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = tint, style = DshType.xxs12m, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         }
     }
 }

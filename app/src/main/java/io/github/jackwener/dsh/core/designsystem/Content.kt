@@ -189,6 +189,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             image = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
             inlineImage = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
         ) else markdownComponents(
+            paragraph = { TechnicalParagraph(it.content, it.node, it.typography.paragraph) },
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             table = { DshTable(it.content, it.node, it.typography.table) },
         ),

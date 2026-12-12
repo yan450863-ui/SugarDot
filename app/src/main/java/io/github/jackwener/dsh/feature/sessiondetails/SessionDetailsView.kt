@@ -403,7 +403,7 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
                         size = 20.dp, tint = Dsh.colors.labelSecondary)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(entry.name, style = DshType.s14, color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(entry.name, style = DshType.s14, color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                         Text(listOfNotNull(if (entry.isDirectory) null else sizeText(entry.size), timeText(entry.modifiedAt),
                             if (entry.isSymlink) stringResource(R.string.sd_symbolic_link) else null).joinToString(" · "),
                             style = DshType.xxs12, color = Dsh.colors.labelTertiary)

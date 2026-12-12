@@ -1,7 +1,19 @@
 package io.github.jackwener.dsh.feature.settings
 
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.DshType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -15,11 +27,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.BtnSize
-import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
-import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.workspace.SharedDirectoryState
 import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
@@ -28,6 +36,34 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun ChatFolderSettings(repository: WorkspaceRepository) {
+    var open by rememberSaveable { mutableStateOf(true) }
+    if (open) AgentFolderSheet(repository) { open = false }
+    else DButton(stringResource(R.string.chat_folders_title), { open = true })
+}
+
+@Composable
+internal fun SettingsPill(left: Int, right: Int, second: Boolean, modifier: Modifier, select: (Boolean) -> Unit) {
+    val c = Dsh.colors
+    val shape = RoundedCornerShape(50)
+    Row(modifier.clip(shape).background(c.selector).padding(3.dp).selectableGroup()) {
+        listOf(left, right).forEachIndexed { index, label ->
+            val active = second == (index == 1)
+            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(shape)
+                .then(if (active) Modifier.background(c.floating) else Modifier)
+                .selectable(active, role = Role.Tab) { if (!active) select(index == 1) }, contentAlignment = Alignment.Center) {
+                Text(stringResource(label), style = DshType.s14m, color = if (active) c.labelPrimary else c.labelSecondary)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AgentFolderSheet(repository: WorkspaceRepository, dismiss: () -> Unit) {
+    var external by rememberSaveable { mutableStateOf(false) }
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    val index by repository.state.collectAsStateWithLifecycle()
+    val projects = index.projects.filter { repository.isPrivateWorkspace(it.path) }
     val exportModel: AgentExportModel = hiltViewModel()
     val scope = rememberCoroutineScope()
     val status by repository.sharedDirectoryState.collectAsStateWithLifecycle()
@@ -40,18 +76,48 @@ internal fun ChatFolderSettings(repository: WorkspaceRepository) {
         onPauseOrDispose { }
     }
 
-    val internalFolder = repository.defaultChatsDirectory().path
+    val path = projects.find { it.id == index.selectedProjectId }?.path ?: repository.defaultChatsDirectory().path
+    val root = repository.rootDirectory().path + "/"
+    val internalFolder = if (path.startsWith(root)) "/agent/" + path.removePrefix(root) else path
     val internalDescription = if (status == SharedDirectoryState.Unavailable) {
         "$internalFolder\n${stringResource(R.string.chat_folders_unavailable)}"
     } else internalFolder
     val externalDescription = externalFolder?.let { stringResource(R.string.chat_folders_external_path, it) }
         ?: stringResource(R.string.agent_export_not_authorized)
 
-    Spacer(Modifier.height(8.dp))
-    SettingsCard {
-        SettingsRow(stringResource(R.string.chat_folders_internal), internalDescription, divider = false)
-        SettingsRow(stringResource(R.string.chat_folders_external), externalDescription, trailing = {
-            DButton(stringResource(R.string.settings), configureExternal, variant = BtnVariant.Outline, size = BtnSize.Sm)
-        })
+    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Dsh.colors.bgBase) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(stringResource(R.string.chat_folders_title), style = DshType.l20, color = Dsh.colors.labelPrimary)
+            SettingsPill(R.string.agent_internal_tab, R.string.agent_external_tab, external, Modifier.fillMaxWidth()) { external = it }
+            Text(stringResource(if (external) R.string.agent_external_desc else R.string.agent_internal_desc),
+                style = DshType.s14, color = Dsh.colors.labelPrimary)
+            Text(if (external) externalDescription else internalDescription, style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            DButton(stringResource(R.string.settings), { if (external) configureExternal() else choosing = true }, modifier = Modifier.fillMaxWidth())
+        }
+    }
+    if (choosing) {
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(onDismissRequest = { choosing = false }, title = { Text(stringResource(R.string.agent_internal_tab)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
+                    val choices = listOf(null to stringResource(R.string.agent_default_dir)) + projects.map { it.id to it.name }
+                    for ((id, label) in choices) {
+                        val selected = id == index.selectedProjectId
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton) {
+                            scope.launch {
+                                try { repository.setSelectedProject(id); choosing = false }
+                                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                catch (failure: Exception) { error = failure.localizedMessage }
+                            }
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected, null)
+                            Text(label, Modifier.padding(start = 12.dp))
+                        }
+                    }
+                    error?.let { Text(it, color = Dsh.colors.error) }
+                }
+            }, confirmButton = { TextButton({ choosing = false }) { Text(stringResource(R.string.cancel)) } })
     }
 }

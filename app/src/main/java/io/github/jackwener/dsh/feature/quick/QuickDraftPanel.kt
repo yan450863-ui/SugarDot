@@ -73,7 +73,7 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
             }
             draft.staged.forEach { file ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(file.name, Modifier.weight(1f), style = DshType.xs13, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(file.name, Modifier.weight(1f), style = DshType.xs13, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                     IconBtn(R.drawable.dsw_close_outline, { if (!draft.busy) { file.discard(); draft.staged.remove(file) } },
                         size = 36.dp, contentDescription = stringResource(R.string.remove_attachment))
                 }

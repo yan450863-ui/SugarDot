@@ -42,9 +42,9 @@ internal fun SettingsSearch(query: String, change: (String) -> Unit) {
 }
 
 @Composable
-internal fun PreferenceRow(title: String, summary: String?, icon: Int?, onClick: () -> Unit) {
+internal fun PreferenceRow(title: String, summary: String?, icon: Int?, inlineSummary: Boolean = false, onClick: () -> Unit) {
     val c = Dsh.colors
-    val stacked = LocalDensity.current.fontScale > 1.2f || title.length > 11 || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
+    val stacked = !inlineSummary && (LocalDensity.current.fontScale > 1.2f || title.length > 11 || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350)
     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
         .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {

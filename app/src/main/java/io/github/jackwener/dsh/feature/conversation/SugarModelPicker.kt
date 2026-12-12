@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.BoxWithConstraints
 import io.github.jackwener.dsh.feature.settings.ProviderMark
 import androidx.compose.foundation.background
@@ -191,7 +193,7 @@ internal fun SugarModelPicker(
                 else -> validDraft.provider?.let { ReasoningLevels.of(it, draft.model, settings.reasoningCatalog) }
                     ?.levels.orEmpty().map { it.id to it.name }
             }
-            Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
+            Row(Modifier.fillMaxWidth().zIndex(1f).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reasoningOptions.isNotEmpty()) {
                     key(draft.provider, draft.model) {
@@ -323,13 +325,17 @@ internal fun ReasoningRail(
 ) {
     val colors = Dsh.colors
     val label = stringResource(R.string.sugar_reasoning_strength)
-    val defaultLabel = stringResource(R.string.sugar_reasoning_default)
-    val steps: List<Pair<String?, String>> = listOf(null to defaultLabel) + options
+    val steps = options.filterNot { it.first.isBlank() || it.first.equals("default", true) }
+    if (steps.isEmpty()) return
+    if (steps.size == 1) {
+        Text(steps.single().second, modifier.clickable { onPick(steps.single().first) }.padding(8.dp), style = DshType.s14m)
+        return
+    }
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
     val visibleValue = steps[index].second
     var dragging by remember { mutableStateOf(false) }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(58.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth().height(40.dp)) {
             Slider(
                 value = index.toFloat(),
                 onValueChange = { dragging = true; onPick(steps[it.roundToInt().coerceIn(steps.indices)].first) },
@@ -358,7 +364,7 @@ internal fun ReasoningRail(
                 },
             )
             if (dragging) {
-                Box(Modifier.align(Alignment.BottomStart).offset(x = (maxWidth - 64.dp).coerceAtLeast(0.dp) * (index.toFloat() / steps.lastIndex)).width(64.dp).clip(RoundedCornerShape(8.dp))
+                Box(Modifier.align(Alignment.TopStart).offset(y = 38.dp, x = (maxWidth - 64.dp).coerceAtLeast(0.dp) * (index.toFloat() / steps.lastIndex)).width(64.dp).clip(RoundedCornerShape(8.dp))
                     .background(colors.labelPrimary).padding(horizontal = 8.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
                     Text(visibleValue, style = DshType.xxs12m, color = colors.bgBase, maxLines = 1)
                 }

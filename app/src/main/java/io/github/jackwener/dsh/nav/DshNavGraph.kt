@@ -49,7 +49,7 @@ import io.github.jackwener.dsh.feature.settings.shellAccessOf
  */
 fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) {
     val open: (Route) -> Unit = { nav.navigate(it) }
-    composable<HomeRoute> { HomeScreen(home(), onSettings = { nav.openSettings(it) }, onAutomation = { nav.navigate(AutomationRoute) }) }
+    composable<HomeRoute> { HomeScreen(home(), onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) }) }
     composable<OnboardingRoute> { e -> OnboardingPage(nav, e, keyStep = false) }
     composable<OnboardingKeyRoute> { e -> OnboardingPage(nav, e, keyStep = true) }
     composable<EnhanceRoute> { e -> EnhanceStep(onDone = { nav.up(e) }) }
@@ -99,6 +99,10 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         composable<AppNotesGroupRoute> { e -> InSettings(nav, e) { AppNotesScreen(e.toRoute<AppNotesGroupRoute>().pkg, onBack = { nav.up(e) }) } }
         composable<NotifAppsRoute> { e -> InSettings(nav, e) { NotificationAppsScreen(onBack = { nav.up(e) }) } }
     }
+}
+
+internal fun NavHostController.openHomeShortcut(section: String?) {
+    if (currentDestination == getBackStackEntry<HomeRoute>().destination) navigate(settingsRoute(section))
 }
 
 /** Onboarding's credential choice, and its 使用 API Key step (the same screen with the key card open). */

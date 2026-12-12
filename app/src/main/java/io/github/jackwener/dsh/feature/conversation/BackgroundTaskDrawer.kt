@@ -129,7 +129,7 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(task.file?.substringAfterLast('/') ?: task.name, Modifier.weight(1f), style = DshType.xs13m,
-                color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             IconBtn(R.drawable.dsw_trash_outline, onDelete, size = 40.dp,
                 contentDescription = stringResource(R.string.task_remove_record))
         }

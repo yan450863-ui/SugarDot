@@ -194,9 +194,9 @@ private fun TurnFileRow(file: TurnFile, onOpen: () -> Unit) {
         DIcon(R.drawable.dsw_inspect_outline, size = 18.dp, tint = colors.link)
         Column(Modifier.weight(1f)) {
             Text(file.path.substringAfterLast('/'), style = DshType.xs13m, color = colors.link,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Text("${file.path} · ${Formatter.formatShortFileSize(context, file.bytes)}", style = DshType.xxs12,
-                color = colors.labelTertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                color = colors.labelTertiary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         }
         DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = colors.labelTertiary)
     }

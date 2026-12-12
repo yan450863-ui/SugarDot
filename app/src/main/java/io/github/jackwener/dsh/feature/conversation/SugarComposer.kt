@@ -375,9 +375,10 @@ internal fun SugarComposer(
                                 Row(Modifier.fillMaxWidth().height(44.dp).clip(Radius.lg)
                                     .clickable(role = Role.Button, onClickLabel = modelPickerLabel, onClick = openModelPicker)
                                     .padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(compactModelName, Modifier.weight(1f), style = DshType.s14m,
+                                    Text("<", style = DshType.s14m, color = colors.labelPrimary)
+                                    Text(compactModelName, Modifier.weight(1f, fill = false), style = DshType.s14m,
                                         color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    DIcon(R.drawable.dsw_chevron_down_outline, size = 18.dp, tint = colors.labelSecondary)
+                                    Text(">", style = DshType.s14m, color = colors.labelPrimary)
                                 }
                             }
                         }
@@ -585,7 +586,7 @@ private fun SugarAttachment(label: String, icon: Int, onRemove: () -> Unit) {
     Row(Modifier.widthIn(max = 180.dp).clip(CircleShape).background(colors.floating).padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         DIcon(icon, size = 16.dp, tint = colors.labelSecondary)
-        Text(label, Modifier.weight(1f, fill = false), style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, Modifier.weight(1f, fill = false), style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         IconButton(onRemove, Modifier.size(44.dp)) {
             DIcon(R.drawable.dsw_close_outline, size = 14.dp, contentDescription = stringResource(R.string.remove_attachment))
         }

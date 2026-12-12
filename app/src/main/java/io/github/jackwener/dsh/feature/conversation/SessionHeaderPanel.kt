@@ -62,7 +62,7 @@ internal fun SessionHeaderPanel(
         closeEditor()
         openPanel(target)
     }
-    ChatTopBar(title, onMenu, if (conversation == null) null else ({ show(HeaderPage.Menu) })) {
+    ChatTopBar(title, onMenu, if (conversation == null) null else ({ show(HeaderPage.Menu) }), trailing = {
         if (conversation != null) {
             IconButton({ show(HeaderPage.Permission) }, Modifier.size(44.dp)) {
                 SugarShield(live.preset, stringResource(R.string.sugar_current_permission,
@@ -75,6 +75,7 @@ internal fun SessionHeaderPanel(
                 }
             }
         }
+    }) {
         if (openBrowser != null) IconBtn(R.drawable.dsw_globe_outline, openBrowser, size = 44.dp,
             iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
