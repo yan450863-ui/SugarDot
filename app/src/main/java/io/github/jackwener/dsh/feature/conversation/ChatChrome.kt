@@ -45,17 +45,15 @@ internal fun ChatTopBar(title: String, onMenu: () -> Unit, onTitle: (() -> Unit)
     val c = Dsh.colors
     val anchor = LocalPreviewCapsuleAnchor.current
     SideEffect { anchor?.title = title }
-    BoxWithConstraints(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 12.dp)) {
-        val side = 64.dp
-        IconBtn(R.drawable.sugar_menu, onMenu, modifier = Modifier.align(Alignment.CenterStart),
+    Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconBtn(R.drawable.sugar_menu, onMenu,
             size = 48.dp, iconSize = 22.dp, tint = c.labelPrimary, contentDescription = stringResource(R.string.open_sidebar))
-        Row(Modifier.align(Alignment.CenterEnd).widthIn(max = side),
-            horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
-            content = right)
-        TitleCapsule(title, Modifier.align(Alignment.Center)
-            .width((maxWidth - side * 2).coerceIn(1.dp, 220.dp)).height(44.dp)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            TitleCapsule(title, Modifier.widthIn(max = 220.dp).fillMaxWidth().height(44.dp)
             .onGloballyPositioned { coordinates ->
                 anchor?.bounds = coordinates.boundsInWindow()
             }.alpha(anchor?.titleVisibility ?: 1f), onTitle, plain = plainTitle)
+        }
+        right()
     }
 }

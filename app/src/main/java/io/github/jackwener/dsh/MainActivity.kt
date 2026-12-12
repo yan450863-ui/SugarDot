@@ -134,6 +134,9 @@ class MainActivity : ComponentActivity() {
         }
         // Only for a fresh launch: after recreation (rotation, theme) the user may have moved on.
         if (savedInstanceState == null) {
+            intent.getStringExtra(io.github.jackwener.dsh.core.mainchat.ChatReminder.EXTRA_RECORD)?.let {
+                io.github.jackwener.dsh.core.mainchat.ChatReminder.pendingRecord.value = it
+            }
             pendingSession = sessionOf(intent)
             pendingSection = intent.getStringExtra(EXTRA_SECTION)
             pendingNew = intent.getBooleanExtra(EXTRA_NEW_SESSION, false)
@@ -185,6 +188,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        intent.getStringExtra(io.github.jackwener.dsh.core.mainchat.ChatReminder.EXTRA_RECORD)?.let {
+            io.github.jackwener.dsh.core.mainchat.ChatReminder.pendingRecord.value = it
+        }
         pendingSession = sessionOf(intent)
         pendingSection = intent.getStringExtra(EXTRA_SECTION)
         pendingNew = intent.getBooleanExtra(EXTRA_NEW_SESSION, false)

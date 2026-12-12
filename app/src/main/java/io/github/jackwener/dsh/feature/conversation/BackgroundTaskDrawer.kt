@@ -42,7 +42,6 @@ import java.util.Date
 internal fun BackgroundTaskDrawer(
     downloads: List<BackgroundDownload>,
     focusedId: String?,
-    onClose: () -> Unit,
     onOpen: (BackgroundDownload) -> Unit,
     onRetry: (String) -> Unit,
     tasks: List<SessionTask>,
@@ -59,12 +58,11 @@ internal fun BackgroundTaskDrawer(
     LaunchedEffect(focusedId, focusedIndex) {
         if (focusedIndex >= 0) listState.scrollToItem(focusedIndex)
     }
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 6.dp)) {
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(R.string.background_downloads), Modifier.weight(1f), style = DshType.base16m, color = Dsh.colors.labelPrimary)
             IconBtn(R.drawable.dsw_archive_check_outline, onClearRead, enabled = canClearRead,
                 contentDescription = stringResource(R.string.task_clear_read))
-            IconBtn(R.drawable.dsw_close_outline, onClose, contentDescription = stringResource(R.string.background_download_close))
         }
         if (downloads.isEmpty() && tasks.isEmpty()) {
             Text(stringResource(R.string.task_center_empty), Modifier.padding(vertical = 12.dp), color = Dsh.colors.labelSecondary)

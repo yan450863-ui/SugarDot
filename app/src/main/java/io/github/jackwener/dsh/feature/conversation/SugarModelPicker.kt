@@ -315,7 +315,7 @@ internal fun SugarModelPicker(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReasoningRail(
+internal fun ReasoningRail(
     options: List<Pair<String, String>>,
     level: String?,
     modifier: Modifier = Modifier,

@@ -13,7 +13,7 @@
     <string name="sugar_permission_menu_title">权限</string>
     <string name="sugar_learn_more">了解更多</string>
     <string name="sugar_read_only">仅查看</string>
-    <string name="sugar_ask">操作需确认（推荐）</string>
+    <string name="sugar_ask">操作需确认</string>
     <string name="sugar_full">完全访问权限</string>
     <string name="sugar_read_only_short">仅查看</string>
     <string name="sugar_ask_short">需确认</string>

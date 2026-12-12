@@ -4,9 +4,19 @@
 
 SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，把网页、文件和命令放进同一个可继续的工作区。免 Root，支持 Android 10 及以上的 ARM64 手机。
 
-![SugarDot overview](docs/screenshots/sugardot-overview.svg)
+![SugarDot 功能概览](docs/screenshots/sugardot-overview.svg)
 
 [下载最新版](https://github.com/yan450863-ui/SugarDot/releases) · [安装说明](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈问题](https://github.com/yan450863-ui/SugarDot/issues)
+
+## 会话与任务
+
+点击会话标题打开右侧面板，顶部可以切换「信息」和「任务」。向左滑动聊天页面可直接查看后台任务。
+
+- **信息**里可以查看运行轨迹、上下文用量、工作区和余额，调整思考深度与权限。打开计划模式后，下一条消息会使用计划模式。
+- **任务**里可以查看下载进度和后台对话，点击「回到对话」继续处理。
+- **笔记、记忆和计划**在信息页底部。手动添加的记忆保存在本机，不会自动发送给模型。
+
+标题右侧的盾牌和圆环分别打开权限与上下文详情。展开输入栏即可选择模型。
 
 ## 核心能力
 

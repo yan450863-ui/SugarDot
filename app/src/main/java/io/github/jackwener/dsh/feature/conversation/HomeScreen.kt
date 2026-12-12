@@ -119,6 +119,24 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
+    val panelLive by vm.live.collectAsStateWithLifecycle()
+    val panelComposer = rememberComposerState(panelLive.sessionId)
+    var panelPage by rememberSaveable(currentId) { mutableStateOf(HeaderPage.Menu) }
+    var recordId by rememberSaveable { mutableStateOf<String?>(null) }
+    val openPanel: (HeaderPage) -> Unit = { target ->
+        focusManager.clearFocus()
+        keyboard?.hide()
+        panelPage = target
+        scope.launch { rightDrawer.open() }
+    }
+    val pendingRecord by io.github.jackwener.dsh.core.mainchat.ChatReminder.pendingRecord.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingRecord) {
+        pendingRecord?.let {
+            recordId = it
+            openPanel(HeaderPage.Plans)
+            io.github.jackwener.dsh.core.mainchat.ChatReminder.pendingRecord.compareAndSet(it, null)
+        }
+    }
     val homeLifecycle = LocalLifecycleOwner.current.lifecycle
     val shownSession by rememberUpdatedState(currentId)
     var linkDialog by remember { mutableStateOf<io.github.jackwener.dsh.core.ecosystem.LinkDialogRequest?>(null) }
@@ -168,6 +186,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         focusManager.clearFocus()
         keyboard?.hide()
         scope.launch {
+            panelPage = HeaderPage.Tasks
             rightDrawer.open()
             focusedDownloadId = id
         }
@@ -177,10 +196,16 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val rightActive = rightDrawer.isOpen || rightDrawer.targetValue == DrawerValue.Open
     var hadRightDrawer by remember { mutableStateOf(false) }
     LaunchedEffect(rightActive) {
-        if (hadRightDrawer && !rightActive) { focusedDownloadId = null }
+        if (hadRightDrawer && !rightActive) { focusedDownloadId = null; recordId = null }
         hadRightDrawer = rightActive
     }
-    BackHandler(rightActive) { scope.launch { rightDrawer.close() } }
+    BackHandler(rightActive) {
+        when (panelPage) {
+            HeaderPage.Menu, HeaderPage.Tasks -> scope.launch { rightDrawer.close() }
+            HeaderPage.PermissionHelp, HeaderPage.ConfirmFull -> panelPage = HeaderPage.Permission
+            else -> panelPage = HeaderPage.Menu
+        }
+    }
     BackHandler(leftActive) {
         focusManager.clearFocus()
         keyboard?.hide()
@@ -203,15 +228,19 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             drawerContent = {
                 ModalDrawerSheet(Modifier.widthIn(max = 326.dp).fillMaxWidth(.91f),
                     drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
-                    drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
+                    drawerContainerColor = c.bgBase, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
                     if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-                        BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
+                        SessionPanel(vm, panelComposer, panelPage, recordId, temporary == null,
+                            onPage = { panelPage = it; recordId = null }, onSettings = onSettings,
+                            close = { scope.launch { rightDrawer.close() } }) {
+                        BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, openDownload, retryDownload,
                             tasks = visibleTasks,
                             onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
                             onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
                             onDelete = { vm.taskDrawerHistory.hide(listOf(it)) },
                             onClearRead = { vm.taskDrawerHistory.hide(readTaskKeys) }, canClearRead = readTaskKeys.isNotEmpty(),
                             onInspectDownload = inspectDownload)
+                        }
                     }
                 }
             },
@@ -257,7 +286,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             if (!leftActive && !rightActive && kotlin.math.abs(distance) >= threshold) {
                 focusManager.clearFocus()
                 keyboard?.hide()
-                scope.launch { if (distance > 0) drawer.open() else rightDrawer.open() }
+                scope.launch { if (distance > 0) drawer.open() else { panelPage = HeaderPage.Tasks; rightDrawer.open() } }
             }
         }
         val latestSwipe by rememberUpdatedState(handleSwipe)
@@ -271,7 +300,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         })) {
         if (temporary != null) androidx.compose.runtime.key(temporary) {
             temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { drawer.open() } }) }
-        } else ConversationPane(vm, leftActive || rightActive, onMenu = {
+        } else ConversationPane(vm, panelComposer, openPanel, leftActive || rightActive, onMenu = {
             focusManager.clearFocus()
             keyboard?.hide()
             scope.launch { drawer.open() }
@@ -303,7 +332,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
+private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPanel: (HeaderPage) -> Unit, drawerOpen: Boolean,
                              onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
                              downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     val c = Dsh.colors
@@ -317,7 +346,6 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     val artifacts by vm.workspaceArtifacts.collectAsStateWithLifecycle()
     val engineState by vm.engineState.collectAsStateWithLifecycle()
     val requestedFile by vm.requestedWorkspaceFile.collectAsStateWithLifecycle()
-    val composer = rememberComposerState(live.sessionId)
     composer.resolveWorkspace = { java.io.File(vm.ensureWorkspace(composer.sessionId).rootPath) }
     val takePicture = rememberSugarPhotoCapture(draftFor(currentId), view == SessionView.Chat) {
         vm.id.takeIf { vm.view.value == SessionView.Chat && vm.temporary.value == null }
@@ -450,15 +478,9 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             conv?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.sugar_new_conversation)
         }
-        ChatTopBar(title, onMenu, { if (view == SessionView.Trajectory) vm.closeDetails() else vm.openDetails() }) {
-            // Remote mode (#51): which computer this conversation runs on, and its link.
-            val remote by vm.remote.collectAsStateWithLifecycle()
-            remote?.let { RemoteBadge(it, onDisconnect = { vm.disconnectRemote() }, onHostSettings = { onSettings("Remote") }) }
-            if (browserAvailable) {
-                IconBtn(R.drawable.dsw_globe_outline, openBrowser,
-                    size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary,
-                    contentDescription = stringResource(R.string.browser_title))
-            }
+        androidx.compose.runtime.key(currentId) {
+            SessionHeaderPanel(vm, title, live, conv, openPanel, onMenu, onSettings,
+                openBrowser.takeIf { browserAvailable }, closeModelPicker)
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
@@ -700,7 +722,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
         onTrajectory = if (conv.isEmpty) null else ({ vm.view.value = SessionView.Trajectory }),
         onAutomation = onAutomation,
-        onPlan = { composer.text = "/plan " + composer.text.removePrefix("/goal ").removePrefix("/plan ") ; composer.focusRequest++ },
+        onPlan = { composer.text = planDraft(composer.text, true); composer.focusRequest++ },
         onGoal = { composer.text = "/goal " + composer.text.removePrefix("/plan ").removePrefix("/goal ") ; composer.focusRequest++ },
         onWorkingDirectory = if (remote != null) null else ({
             val ws = io.github.jackwener.dsh.core.platform.Workspace
@@ -720,7 +742,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         live.approval != null -> ApprovalCard(live.approval) { vm.approve(live.approval, it) }
         live.question != null -> QuestionCard(live.question, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
         sugarSettings != null && onTakePicture != null -> SugarComposer(
-            composer, live.preset, vm::setPreset, model.choice, conv.contextTokens,
+            composer, model.choice,
             onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,
             onTakePicture = onTakePicture, actions = actions,
             modelNotice = modelNotice, remoteLabel = remote?.label,

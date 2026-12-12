@@ -108,7 +108,7 @@
     <string name="workspace_open_desc">可在系统文件选择器里的「SugarDot」查看、编辑或添加智能体文件。</string>
     <string name="workspace_no_files_app">没有找到系统文件应用。可以从其他应用的文件选择器打开「SugarDot」。</string>
     <string name="preset_read_only">仅可查看</string>
-    <string name="preset_ask">操作需确认（推荐）</string>
+    <string name="preset_ask">操作需确认</string>
     <string name="preset_full">自动执行</string>
     <string name="preset_read_only_desc">只读取信息，拒绝所有改动手机的操作</string>
     <string name="preset_ask_desc">改动通常需要确认；工作目录和临时目录内的文件写入可直接执行</string>

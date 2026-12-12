@@ -129,7 +129,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private enum class SugarOverlay { Attachments, Permission, Context, PermissionHelp, ConfirmFull }
+internal enum class HeaderPage { Menu, Permission, Context, PermissionHelp, ConfirmFull, Reasoning, Usage, Tasks, Notes, Memory, Plans }
 
 internal class ComposerOutsideTap {
     var host: LayoutCoordinates? = null
@@ -162,10 +162,7 @@ internal val LocalComposerOutsideTap = staticCompositionLocalOf<ComposerOutsideT
 @Composable
 internal fun SugarComposer(
     state: ComposerState,
-    preset: PermissionPreset,
-    onPreset: (PermissionPreset?) -> Unit,
     model: ModelChoice,
-    contextTokens: Long,
     onSend: () -> Unit,
     onStop: () -> Unit,
     running: Boolean,
@@ -176,7 +173,7 @@ internal fun SugarComposer(
     nativeDeepSeekAvailable: Boolean,
 ) {
     val colors = Dsh.colors
-    var overlay by remember(state) { mutableStateOf<SugarOverlay?>(null) }
+    var attachmentsOpen by remember(state) { mutableStateOf(false) }
     var focused by remember(state) { mutableStateOf(false) }
     var editing by remember(state) { mutableStateOf(false) }
     var keyboardWasVisible by remember(state) { mutableStateOf(false) }
@@ -203,12 +200,12 @@ internal fun SugarComposer(
         }
     }
     val outsideTap = LocalComposerOutsideTap.current
-    SideEffect { outsideTap?.dismiss = closeEditor.takeIf { (editing || focused) && overlay == null && modelPicker?.open != true } }
+    SideEffect { outsideTap?.dismiss = closeEditor.takeIf { (editing || focused) && !attachmentsOpen && modelPicker?.open != true } }
     DisposableEffect(outsideTap, state) {
         onDispose { outsideTap?.dismiss = null; outsideTap?.bounds = null }
     }
-    val closeOverlay = { overlay = null }
-    BackHandler(overlay != null) { closeOverlay() }
+    val closeOverlay = { attachmentsOpen = false }
+    BackHandler(attachmentsOpen) { closeOverlay() }
     val placeholder = stringResource(R.string.sugar_composer_hint)
     val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
     val providerName = if (model.provider?.id == io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER)
@@ -218,10 +215,6 @@ internal fun SugarComposer(
         compactModelLabel(modelName, model.model)
     }
     val modelSummary = if (modelUnavailable) modelName else stringResource(R.string.sugar_model_with_provider, providerName, modelName)
-    val contextFraction = (contextTokens.toFloat() / model.contextWindow.coerceAtLeast(1)).coerceIn(0f, 1f)
-    val contextPercent = (contextFraction * 100).toInt().coerceAtLeast(if (contextTokens > 0) 1 else 0)
-    val contextDescription = stringResource(R.string.sugar_context_percent, contextPercent)
-    val permissionDescription = stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(preset)))
     val progress = animateFloatAsState(
         if (editing || focused || modelPicker?.open == true || modelPicker?.returningToEditor == true) 1f else 0f,
         animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "composer-height",
@@ -279,7 +272,7 @@ internal fun SugarComposer(
         else if (keyboardVisible && (editing || focused)) keyboardWasVisible = true
         else if (!keyboardVisible && keyboardWasVisible) {
             keyboardWasVisible = false
-            if ((editing || focused) && overlay == null && imeTo.getBottom(density) == 0) closeEditor()
+            if ((editing || focused) && !attachmentsOpen && imeTo.getBottom(density) == 0) closeEditor()
         }
     }
 
@@ -329,7 +322,7 @@ internal fun SugarComposer(
                         cursorBrush = SolidColor(colors.info),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp, max = 172.dp).padding(horizontal = 10.dp, vertical = 6.dp)
                             .focusRequester(focus).onFocusChanged { next ->
-                                if (focused && !next.isFocused && overlay == null) editing = false
+                                if (focused && !next.isFocused && !attachmentsOpen) editing = false
                                 focused = next.isFocused
                             },
                         decorationBox = { inner ->
@@ -355,13 +348,10 @@ internal fun SugarComposer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { overlay = SugarOverlay.Attachments },
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { attachmentsOpen = true },
                         contentAlignment = Alignment.Center) {
                         DIcon(R.drawable.dsw_plus_outline, size = 22.dp, tint = colors.labelPrimary,
                             contentDescription = stringResource(R.string.plus_hint))
-                    }
-                    if (!showCompactPreview) IconButton({ overlay = SugarOverlay.Permission }, Modifier.size(46.dp)) {
-                        SugarShield(preset, description = permissionDescription, iconSize = 26.dp)
                     }
                     Box(Modifier.weight(1f).height(44.dp).padding(horizontal = 4.dp).graphicsLayer { alpha = kotlin.math.abs(2f * progress.value - 1f) }) {
                         if (showCompactPreview) Box(
@@ -392,12 +382,6 @@ internal fun SugarComposer(
                             }
                         }
                     }
-                    if (remoteLabel == null && (!showCompactPreview && contextTokens > 0)) {
-                        IconButton({ overlay = SugarOverlay.Context }, Modifier.size(46.dp)
-                            .semantics { contentDescription = contextDescription }) {
-                            SugarContextRing(contextFraction, contextPercent, 28.dp)
-                        }
-                    }
                     val editingMessage = state.editing != null
                     val stop = running && state.isEmpty && !editingMessage
                     val sendEnabled = stop || (!state.isEmpty && state.pending == 0 && !(running && editingMessage))
@@ -426,100 +410,112 @@ internal fun SugarComposer(
                 val popupHeight = with(density) {
                     (actionsTop - WindowInsets.statusBars.getTop(density)).toDp().minus(18.dp).coerceIn(64.dp, 340.dp)
                 }
-                when (overlay) {
-                    SugarOverlay.Attachments -> SugarPopup(168.dp, popupHeight + 42.dp, false, closeOverlay, coverActions = true) {
+                if (attachmentsOpen) {
+                    SugarPopup(168.dp, popupHeight + 42.dp, false, closeOverlay, coverActions = true) {
                         commands.forEach { command ->
                             SugarMenuLine(command.icon, command.label) { closeOverlay(); command.run() }
                         }
                     }
-                    SugarOverlay.Permission -> SugarPopup(286.dp, popupHeight, false, closeOverlay) {
-                        SugarPermissionHeader(showPrivacy = remoteLabel == null, onHelp = { overlay = SugarOverlay.PermissionHelp })
-                        Column(Modifier.selectableGroup()) {
-                            PermissionPreset.entries.forEach { candidate ->
-                                val selected = preset == candidate
-                                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
-                                    .background(if (selected) colors.selector else colors.floating)
-                                    .selectable(selected, role = Role.RadioButton) {
-                                        if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
-                                            overlay = SugarOverlay.ConfirmFull
-                                        } else {
-                                            if (!selected) onPreset(candidate)
-                                            closeOverlay()
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    SugarShield(candidate)
-                                    Column(Modifier.weight(1f)) {
-                                        Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
-                                        Text(stringResource(PresetUi.desc(candidate)), style = DshType.xxs12, color = colors.labelSecondary)
-                                    }
-                                    if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.labelPrimary)
-                                }
-                            }
-                        }
-                    }
-                    SugarOverlay.Context -> SugarPopup(310.dp, popupHeight, true, closeOverlay) {
-                        Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(contextDescription, Modifier.weight(1f), style = DshType.base16m)
-                                Text(stringResource(R.string.sugar_context_counts, Fmt.tokens(contextTokens), Fmt.tokens(model.contextWindow)),
-                                    color = colors.labelSecondary, style = DshType.xxs12)
-                            }
-                            Text(modelSummary,
-                                Modifier.clip(CircleShape).background(colors.selector).padding(horizontal = 10.dp, vertical = 4.dp),
-                                color = colors.labelPrimary, style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(CircleShape).background(colors.selector)) {
-                                Box(Modifier.fillMaxWidth(contextFraction).height(6.dp).clip(CircleShape).background(colors.info))
-                            }
-                            model.contextSource?.let { source ->
-                                Text(stringResource(R.string.context_window_src, Fmt.tokens(model.contextWindow),
-                                    stringResource(io.github.jackwener.dsh.feature.settings.limitSourceLabel(source))),
-                                    color = colors.labelSecondary, style = DshType.xxs12)
-                            }
-                        }
-                    }
-                    SugarOverlay.PermissionHelp -> SugarPopup(286.dp, popupHeight, false, closeOverlay) {
-                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.sugar_permission_title), style = DshType.base16m)
-                            PermissionPreset.entries.forEach { candidate ->
-                                Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
-                                Text(stringResource(PresetUi.desc(candidate)), style = DshType.xs13)
-                            }
-                            if (remoteLabel == null) {
-                                Text(stringResource(R.string.privacy_enabled), style = DshType.s14m)
-                                Text(stringResource(R.string.privacy_permission_help), style = DshType.xs13)
-                            }
-                            TextButton(onClick = { overlay = SugarOverlay.Permission }) { Text(stringResource(android.R.string.ok)) }
-                        }
-                    }
-                    SugarOverlay.ConfirmFull -> SugarPopup(286.dp, popupHeight, false, closeOverlay) {
-                        var checked by remember { mutableStateOf(false) }
-                        val openedAt = remember { android.os.SystemClock.uptimeMillis() }
-                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(stringResource(R.string.full_confirm_title), style = DshType.base16m)
-                            Text(stringResource(R.string.full_confirm_body), style = DshType.xs13, color = colors.labelSecondary)
-                            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, role = Role.Checkbox) {
-                                if (android.os.SystemClock.uptimeMillis() - openedAt >= 500) checked = it
-                            }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                DCheckbox(checked, null)
-                                Text(stringResource(R.string.full_confirm_check), style = DshType.s14m)
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                TextButton(onClick = { overlay = SugarOverlay.Permission }) { Text(stringResource(R.string.cancel)) }
-                                TextButton(enabled = checked, onClick = {
-                                    onPreset(PermissionPreset.Full)
-                                    closeOverlay()
-                                }) {
-                                    Text(stringResource(R.string.full_confirm_ok))
-                                }
-                            }
-                        }
-                    }
-                    null -> Unit
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun SessionControlCard(
+    page: HeaderPage, preset: PermissionPreset, onPreset: (PermissionPreset) -> Unit,
+    local: Boolean, model: ModelChoice, meter: ContextMeter, modelSummary: String,
+    onPage: (HeaderPage) -> Unit, closeOverlay: () -> Unit,
+) {
+    val colors = Dsh.colors
+    when (page) {
+        HeaderPage.Permission -> {
+            SugarPermissionHeader(showPrivacy = local, onHelp = { onPage(HeaderPage.PermissionHelp) })
+            Column(Modifier.selectableGroup()) {
+                PermissionPreset.entries.forEach { candidate ->
+                    val selected = preset == candidate
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
+                        .background(if (selected) colors.selector else colors.floating)
+                        .selectable(selected, role = Role.RadioButton) {
+                            if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
+                                onPage(HeaderPage.ConfirmFull)
+                            } else {
+                                if (!selected) onPreset(candidate)
+                                closeOverlay()
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SugarShield(candidate)
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
+                            Text(stringResource(PresetUi.desc(candidate)), style = DshType.xxs12, color = colors.labelSecondary)
+                        }
+                        if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.labelPrimary)
+                    }
+                }
+            }
+        }
+        HeaderPage.Context -> {
+            val contextDescription = stringResource(R.string.sugar_context_percent, meter.percent)
+            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(contextDescription, Modifier.weight(1f), style = DshType.base16m)
+                    Text(stringResource(R.string.sugar_context_counts, Fmt.tokens(meter.tokens), Fmt.tokens(model.contextWindow)),
+                        color = colors.labelSecondary, style = DshType.xxs12)
+                }
+                Text(modelSummary,
+                    Modifier.clip(CircleShape).background(colors.selector).padding(horizontal = 10.dp, vertical = 4.dp),
+                    color = colors.labelPrimary, style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(CircleShape).background(colors.selector)) {
+                    Box(Modifier.fillMaxWidth(meter.fraction).height(6.dp).clip(CircleShape).background(colors.info))
+                }
+                model.contextSource?.let { source ->
+                    Text(stringResource(R.string.context_window_src, Fmt.tokens(model.contextWindow),
+                        stringResource(io.github.jackwener.dsh.feature.settings.limitSourceLabel(source))),
+                        color = colors.labelSecondary, style = DshType.xxs12)
+                }
+            }
+        }
+        HeaderPage.PermissionHelp -> {
+            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.sugar_permission_title), style = DshType.base16m)
+                PermissionPreset.entries.forEach { candidate ->
+                    Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
+                    Text(stringResource(PresetUi.desc(candidate)), style = DshType.xs13)
+                }
+                if (local) {
+                    Text(stringResource(R.string.privacy_enabled), style = DshType.s14m)
+                    Text(stringResource(R.string.privacy_permission_help), style = DshType.xs13)
+                }
+                TextButton(onClick = { onPage(HeaderPage.Permission) }) { Text(stringResource(android.R.string.ok)) }
+            }
+        }
+        HeaderPage.ConfirmFull -> {
+            var checked by remember { mutableStateOf(false) }
+            val openedAt = remember { android.os.SystemClock.uptimeMillis() }
+            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.full_confirm_title), style = DshType.base16m)
+                Text(stringResource(R.string.full_confirm_body), style = DshType.xs13, color = colors.labelSecondary)
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, role = Role.Checkbox) {
+                    if (android.os.SystemClock.uptimeMillis() - openedAt >= 500) checked = it
+                }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DCheckbox(checked, null)
+                    Text(stringResource(R.string.full_confirm_check), style = DshType.s14m)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = { onPage(HeaderPage.Permission) }) { Text(stringResource(R.string.cancel)) }
+                    TextButton(enabled = checked, onClick = {
+                        onPreset(PermissionPreset.Full)
+                        closeOverlay()
+                    }) {
+                        Text(stringResource(R.string.full_confirm_ok))
+                    }
+                }
+            }
+        }
+        else -> error("Unsupported session control $page")
     }
 }
 
@@ -605,7 +601,7 @@ private fun SugarMenuLine(icon: Int, title: String, onClick: () -> Unit) {
     }
 }
 
-private fun sugarPermissionLabel(preset: PermissionPreset) = when (preset) {
+internal fun sugarPermissionLabel(preset: PermissionPreset) = when (preset) {
     PermissionPreset.ReadOnly -> R.string.sugar_read_only
     PermissionPreset.Ask -> R.string.sugar_ask
     PermissionPreset.Full -> R.string.sugar_full
@@ -618,7 +614,7 @@ private fun sugarPermissionCandy(preset: PermissionPreset) = when (preset) {
 }
 
 @Composable
-private fun SugarShield(preset: PermissionPreset, description: String? = null, iconSize: Dp = 22.dp) {
+internal fun SugarShield(preset: PermissionPreset, description: String? = null, iconSize: Dp = 22.dp) {
     val palette = sugarPermissionCandy(preset)
     Canvas(Modifier.size(iconSize).then(if (description == null) Modifier else Modifier.semantics { contentDescription = description })) {
         val scale = size.width / 24f
