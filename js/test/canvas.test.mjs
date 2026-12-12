@@ -154,3 +154,19 @@ test('invalid geometry, dangling links and stale edits leave the event log uncha
   await assert.rejects(call('canvas_update', { region, revision: revision + 1, elements: [shape('left', 50)] }), /changed/)
   assert.equal(events.length, 1)
 })
+
+test('visual examples and canvas style edits survive replay without duplicate IDs', async () => {
+  const events = []
+  const { skill, call } = engine(events)
+  const visual = skill.find(s => s.name === 'sugardot-inline-visual')
+  const examples = [...visual.content.matchAll(/```sugardot-visual\n([^\n]+)\n```/g)].map(m => JSON.parse(m[1]))
+  assert.deepEqual(examples.map(v => v.type), ['bars', 'trend', 'metrics', 'changes', 'matrix'])
+  const { region, revision } = await call('canvas_update', { elements: [shape('a', 10)], fallback: '示意' })
+  const style = { id: 'a', color: 'accent', text: '说明', fill: 'none', opacity: 70, stroke: 2, dashed: true, layer: 3 }
+  await call('canvas_update', { region, revision, elements: [style] })
+  assert.deepEqual((await engine(events).call('canvas_read', { region })).elements[0], { ...shape('a', 10), ...style })
+  for (const invalid of [{ opacity: -1 }, { layer: 1001 }, { stroke: 1.5 }, { fill: 'invalid' }]) {
+    await assert.rejects(call('canvas_update', { region, revision: 2, elements: [{ id: 'a', ...invalid }] }))
+  }
+  assert.equal(events.length, 2)
+})

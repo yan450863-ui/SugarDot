@@ -218,7 +218,7 @@ private fun RoutingPicker(
                     picking = false
                     onChoice(option.id)
                 }, divider = false, trailing = {
-                    if (selected == option.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = Dsh.colors.labelPrimary)
+                    if (selected == option.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = Dsh.colors.selectionAccent)
                 })
             }
         }

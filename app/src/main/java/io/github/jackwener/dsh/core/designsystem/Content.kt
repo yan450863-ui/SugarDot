@@ -61,6 +61,7 @@ import coil3.compose.AsyncImage
 import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.MarkdownSuccess
+import com.mikepenz.markdown.compose.MarkdownElement
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
@@ -179,19 +180,19 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             text = body, code = code, inlineCode = inlineCode,
             quote = body.copy(color = c.labelSecondary), paragraph = body, ordered = body, bullet = body, list = body,
             textLink = links,
-            table = body.copy(fontSize = 13.sp, lineHeight = 22.sp),
+            table = body.copy(fontSize = if (chat && !breaks) 14.sp else 13.sp, lineHeight = 22.sp),
         ),
-        padding = markdownPadding(block = if (compact) 2.dp else if (chat) 12.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
+        padding = markdownPadding(block = if (compact) 2.dp else if (chat && breaks) 12.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
-            table = { DshTable(it.content, it.node, it.typography.table) },
+            table = { DshTable(it.content, it.node, it.typography.table, inline = chat && !breaks) },
             image = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
             inlineImage = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
         ) else markdownComponents(
             paragraph = { TechnicalParagraph(it.content, it.node, it.typography.paragraph) },
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
-            table = { DshTable(it.content, it.node, it.typography.table) },
+            table = { DshTable(it.content, it.node, it.typography.table, inline = chat && !breaks) },
         ),
         modifier = modifier,
         loading = { loadingModifier ->
@@ -206,7 +207,13 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
                 markdownHeights.put(heightKey(constraints), placeable.height)
                 layout(placeable.width, placeable.height) { placeable.place(0, 0) }
             } else Modifier
-            MarkdownSuccess(state, components, successModifier.onSizeChanged { lastHeight = it.height }.then(measureHeight))
+            val measured = successModifier.onSizeChanged { lastHeight = it.height }.then(measureHeight)
+            // Chat containers handle outer spacing. Add padding only between Markdown blocks.
+            if (chat) Column(measured) {
+                state.node.children.forEachIndexed { index, node ->
+                    MarkdownElement(node, components, state.content, includeSpacer = index > 0)
+                }
+            } else MarkdownSuccess(state, components, measured)
         },
     )
 }

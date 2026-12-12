@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.designsystem
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.TextStyle
@@ -28,7 +30,7 @@ import org.intellij.markdown.flavours.gfm.GFMTokenTypes
  * sideways. (The renderer's own table gives every column 160 dp and cuts each cell to one line.)
  */
 @Composable
-internal fun DshTable(content: String, node: ASTNode, style: TextStyle) {
+internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: Boolean = false) {
     val c = Dsh.colors
     val rows = remember(node) {
         node.children.filter { it.type == GFMElementTypes.HEADER || it.type == GFMElementTypes.ROW }
@@ -37,21 +39,51 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle) {
     val cols = rows.firstOrNull()?.size ?: 0
     if (cols == 0) return
     val header = style.copy(fontWeight = FontWeight(600))
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(Radius.md).background(c.bgModule)) {
+    if (inline && rows.size > 1) {
+        val data = remember(content, rows) {
+            val cells = rows.map { row -> List(cols) { i ->
+                row.getOrNull(i)?.let { cellText(content.substring(it.startOffset, it.endOffset)) }.orEmpty()
+            } }
+            TableData(cells.first(), cells.drop(1))
+        }
+        InteractiveTable(data) { r, col, numeric ->
+            rows[r].getOrNull(col)?.let {
+                val font = if (r == 0) header else style
+                MarkdownTableBasicText(content, it, if (numeric) font.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End) else font,
+                    maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
+            }
+        }
+        return
+    }
+    val modifier = if (inline) Modifier else Modifier.clip(Radius.md).background(c.bgModule)
+    TableGrid(rows.size, cols, modifier, freeze = false) { r, col ->
+        Box(Modifier.padding(horizontal = if (inline) 4.dp else 10.dp, vertical = 8.dp)) {
+            rows[r].getOrNull(col)?.let {
+                MarkdownTableBasicText(content, it, if (r == 0) header else style, maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
+            }
+        }
+    }
+}
+
+/** Move the first column with the viewport, keeping the same measured row heights on both sides. */
+@Composable
+internal fun TableGrid(
+    count: Int, cols: Int, modifier: Modifier = Modifier, freeze: Boolean = true,
+    scroll: ScrollState = rememberScrollState(), cell: @Composable (Int, Int) -> Unit,
+) {
+    val c = Dsh.colors
+    BoxWithConstraints(modifier.fillMaxWidth()) {
         val avail = if (constraints.hasBoundedWidth) constraints.maxWidth else 0
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
+        val pin = freeze && cols > 1 && avail > 0
+        Box(Modifier.clipToBounds().horizontalScroll(scroll)) {
             Layout(content = {
-                rows.forEachIndexed { r, cells ->
-                    repeat(cols) { col ->
-                        Box(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                            cells.getOrNull(col)?.let { MarkdownTableBasicText(content, it, if (r == 0) header else style, maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip) }
-                        }
-                    }
-                }
-                repeat(rows.size - 1) { Box(Modifier.background(c.borderL2)) }
+                repeat(count) { r -> repeat(cols) { col ->
+                    Box(if (col == 0 && pin) Modifier.background(c.bgBase) else Modifier) { cell(r, col) }
+                } }
+                repeat(count - 1) { Box(Modifier.background(c.borderL2)) }
             }) { measurables, _ ->
-                val cells = measurables.subList(0, rows.size * cols)
-                val dividers = measurables.subList(rows.size * cols, measurables.size)
+                val cells = measurables.subList(0, count * cols)
+                val dividers = measurables.subList(cells.size, measurables.size)
                 val min = IntArray(cols)
                 val max = IntArray(cols)
                 cells.forEachIndexed { i, m ->
@@ -60,16 +92,21 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle) {
                     max[col] = maxOf(max[col], m.maxIntrinsicWidth(Constraints.Infinity))
                 }
                 val widths = TableColumns.widths(min, max, avail, floor = 96.dp.roundToPx(), cap = 320.dp.roundToPx(), readable = 200.dp.roundToPx())
+                if (pin && widths.sum() > avail) widths[0] = minOf(widths[0], (avail * .4f).toInt())
                 val width = widths.sum()
-                val placed = cells.mapIndexed { i, m -> m.measure(Constraints.fixedWidth(widths[i % cols])) }
-                val rowHeights = IntArray(rows.size) { r -> (0 until cols).maxOf { placed[r * cols + it].height } }
+                val heights = IntArray(count) { r -> (0 until cols).maxOf { col -> cells[r * cols + col].minIntrinsicHeight(widths[col]) } }
+                val placed = cells.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i % cols], heights[i / cols])) }
                 val line = maxOf(1, Hairline.roundToPx())
                 val lines = dividers.map { it.measure(Constraints.fixed(width, line)) }
-                layout(width, rowHeights.sum() + line * lines.size) {
+                layout(width, heights.sum() + line * lines.size) {
                     var y = 0
-                    rowHeights.forEachIndexed { r, h ->
+                    heights.forEachIndexed { r, h ->
                         var x = 0
-                        repeat(cols) { col -> placed[r * cols + col].place(x, y); x += widths[col] }
+                        repeat(cols) { col ->
+                            val fixed = pin && col == 0
+                            placed[r * cols + col].placeRelative(if (fixed) scroll.value else x, y, zIndex = if (fixed) 1f else 0f)
+                            x += widths[col]
+                        }
                         y += h
                         lines.getOrNull(r)?.let { it.place(0, y); y += line }
                     }

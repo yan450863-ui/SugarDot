@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.core.session
 
 import io.github.jackwener.dsh.core.engine.RpcJson
+import io.github.jackwener.dsh.core.ecosystem.JianSpace
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,6 +56,13 @@ class SteerTest {
             .steersQueued(listOf("l1"))
         assertTrue(live.steers.isEmpty())
         assertEquals(listOf("now please", "later"), live.queue.map { it.text })
+    }
+
+    @Test fun `a refused steer keeps its own explicit space without assigning one to later messages`() {
+        val live = SessionLive("s", running = true, queue = listOf(QueuedMessage("q", "下一个任务")))
+            .withSteer(SteerMessage("a", "用 AI 空间查一下", space = JianSpace.AI))
+            .steersQueued()
+        assertEquals(listOf(JianSpace.AI, null), live.queue.map { it.space })
     }
 
     @Test fun `stop hands undelivered steers back to the composer before the queue`() {

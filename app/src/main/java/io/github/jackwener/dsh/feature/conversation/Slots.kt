@@ -1,6 +1,10 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import android.content.Intent
+import io.github.jackwener.dsh.core.ecosystem.JianSpace
+import io.github.jackwener.dsh.core.ecosystem.explicitJianSpace
+import io.github.jackwener.dsh.core.ecosystem.cancelJianSpace
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -281,9 +285,60 @@ private fun takeoverKind(kind: String) = when (kind) {
     else -> R.string.takeover_kind_other
 }
 
+/** Native request only. Model-authored questions cannot turn into browser authorization. */
+@Composable
+private fun JianSpaceCard(q: PendingQuestion, choose: (JianSpace) -> Unit, cancel: () -> Unit) {
+    val c = Dsh.colors
+    var input by remember(q.requestKey) { mutableStateOf("") }
+    var sent by remember(q.requestKey) { mutableStateOf(false) }
+    val settled = rememberSettled(400)
+    fun finish(space: JianSpace?) {
+        if (!settled() || sent) return
+        sent = true
+        if (space == null) cancel() else choose(space)
+    }
+    val parsed = explicitJianSpace(input)
+    val cancelling = cancelJianSpace(input)
+    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).elevated(Radius.xl, c.borderL2, 6.dp)
+        .clip(Radius.xl).background(c.inputMajor).heightIn(max = 400.dp).verticalScroll(rememberScrollState())
+        .padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("选择简浏览器空间", style = DshType.base16m, color = c.labelPrimary)
+                Text("仅用于本次任务", style = DshType.xs13, color = c.labelSecondary)
+            }
+            DButton("取消", { finish(null) }, variant = BtnVariant.Ghost, enabled = !sent)
+        }
+        JianSpace.entries.forEach { space ->
+            Row(Modifier.fillMaxWidth().clip(Radius.md).background(c.bgModule)
+                .pressable({ finish(space) }, Radius.md).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DIcon(if (space == JianSpace.AI) R.drawable.dsw_shield_outline else R.drawable.dsw_globe_outline,
+                    size = 20.dp, tint = c.selectionAccent)
+                Column(Modifier.weight(1f)) {
+                    Text(space.label, style = DshType.s14m, color = c.labelPrimary)
+                    Text(space.description, style = DshType.xs13, color = c.labelSecondary)
+                }
+                DIcon(R.drawable.dsw_chevron_right_outline, tint = c.labelSecondary)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DInput(input, { input = it.take(160) }, Modifier.weight(1f), "也可打字或语音输入空间名")
+            DButton(if (cancelling) "取消" else "确定", { finish(parsed) }, enabled = !sent && (parsed != null || cancelling))
+        }
+        if (input.isNotBlank() && parsed == null && !cancelling) {
+            Text("请明确选择一个空间，例如「用 AI 空间」", style = DshType.xs13, color = c.labelSecondary)
+        }
+    }
+}
+
 /** dsh QuestionComposer — replaces the composer: options with index badges, custom answer, pager. */
 @Composable
 fun QuestionCard(q: PendingQuestion, onSubmit: (Map<String, Pair<List<String>, String?>>) -> Unit, onSkip: () -> Unit) {
+    if (q.jianSpaceCard) {
+        JianSpaceCard(q, { onSubmit(mapOf("space" to (listOf(it.label) to null))) }, onSkip)
+        return
+    }
     val c = Dsh.colors
     var page by remember(q.requestKey) { mutableStateOf(0) }
     val selected = remember(q.requestKey) { mutableStateMapOf<String, Set<String>>() }

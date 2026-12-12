@@ -9,6 +9,9 @@ internal data class BrowserNavigation(
 ) {
     fun started(currentSequence: Long, loading: Boolean) = expected || currentSequence != sequence || loading
 
+    fun sameDocumentMove(document: String, url: String): Boolean =
+        previousDocument == document && !previousUrl.isNullOrBlank() && hasCurrentDocument(document, url)
+
     fun hasCurrentDocument(document: String, url: String): Boolean =
         document.isNotBlank() && url.isNotBlank() && url != "about:blank" &&
             (previousDocument == null || previousDocument != document || previousUrl != url)

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { canvasSkill } from '../prompts/reply-visual.js'
+import { canvasSkill, visualSkill } from '../prompts/reply-visual.js'
 
 export const canvasEvent = 'plugin:android-workspace/canvas-update'
 const outlines = ['rectangle', 'rounded', 'circle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'cloud',
@@ -29,6 +29,8 @@ const element = object({
   x: number, y: number, width: number, height: number,
   text: string(240, 'A short label, in the language of the reply.'),
   color: choice(colors), font: choice(fonts), dashed: { type: 'boolean' },
+  stroke: { type: 'integer', minimum: 1, maximum: 3 }, fill: choice(['auto', 'none', 'solid']),
+  opacity: { type: 'integer', minimum: 10, maximum: 100 }, layer: { type: 'integer', minimum: -1000, maximum: 1000 },
   from: id, to: id,
   points: array(point, 32),
 }, ['id'])
@@ -43,7 +45,12 @@ function validateElement(item) {
   const expect = allowed => {
     if (Object.keys(item).some(key => !allowed.includes(key))) error('A field does not apply to this canvas element.')
   }
-  const common = ['id', 'type', 'color', 'text', 'font']
+  const common = ['id', 'type', 'color', 'text', 'font', 'opacity', 'layer']
+  for (const [key, min, max] of [['stroke', 1, 3], ['opacity', 10, 100], ['layer', -1000, 1000]]) {
+    if (item[key] !== undefined && (!Number.isInteger(item[key]) || item[key] < min || item[key] > max)) error('Invalid canvas style range.')
+  }
+  if (item.fill !== undefined && !['auto', 'none', 'solid'].includes(item.fill)) error('Invalid canvas fill.')
+  if (item.dashed !== undefined && typeof item.dashed !== 'boolean') error('Invalid canvas line style.')
   if (item.color !== undefined && !colors.includes(item.color) ||
       item.font !== undefined && !fonts.includes(item.font) ||
       item.text !== undefined && !limitedText(item.text, 240)) error('Invalid canvas label or style.')
@@ -54,7 +61,7 @@ function validateElement(item) {
     }
   }
   if (item.type === 'shape' || item.type === 'text') {
-    expect(item.type === 'shape' ? [...common, 'x', 'y', 'width', 'height', 'shape', 'points'] :
+    expect(item.type === 'shape' ? [...common, 'x', 'y', 'width', 'height', 'shape', 'points', 'stroke', 'dashed', 'fill'] :
       [...common, 'x', 'y', 'width', 'height'])
     if (![item.x, item.y, item.width, item.height].every(coordinate) || item.width < 16 || item.height < 16 ||
         item.x + item.width > maxCoordinate || item.y + item.height > maxCoordinate) {
@@ -67,8 +74,7 @@ function validateElement(item) {
       else if (item.points !== undefined) error('Only polygon and curve shapes use local points.')
     }
   } else {
-    expect([...common, 'points', 'from', 'to', 'dashed'])
-    if (item.dashed !== undefined && typeof item.dashed !== 'boolean') error('Invalid canvas line style.')
+    expect([...common, 'points', 'from', 'to', 'dashed', 'stroke'])
     if (item.from !== undefined || item.to !== undefined) {
       if (!validId(item.from) || !validId(item.to) || item.from === item.to) error('A binding needs two different element IDs.')
       if (item.points !== undefined) checkPoints(1)
@@ -259,7 +265,7 @@ let defaultWriter
 const loadWriter = () => defaultWriter ??= import('@deepseek-ai/dsh-session').then(module => module.appendPluginRecord)
 
 export function registerCanvas(ctx, ownerOf, writer) {
-  ctx.inject(['skills'], child => { child.get('skills').register(canvasSkill) })
+  ctx.inject(['skills'], child => { child.get('skills').register(canvasSkill); child.get('skills').register(visualSkill) })
   const sessions = new WeakMap()
   async function canvasOf(agent, signal) {
     const session = ownerOf(agent)
@@ -303,7 +309,7 @@ export function registerCanvas(ctx, ownerOf, writer) {
   })
   ctx.tools.register({
     ...common, name: 'canvas_update',
-    description: 'Draw or edit a region of the current conversation canvas. Omit region to create. To edit, read the revision and send each changed element ID with only its changed properties. Including type replaces an element.',
+    description: 'Use for shared drawing, annotation and manual editing only. Merge each ID once per batch. Keep data charts in chat. Omit region to create. To edit, read the revision and send each changed element ID with only its changed properties. Including type replaces an element.',
     parameters: object({
       region: id, revision: { type: 'integer', minimum: 1 },
       elements: array(element, maxElements), remove: array(id, maxElements),

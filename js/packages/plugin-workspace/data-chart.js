@@ -265,7 +265,7 @@ export function registerDataCharts(ctx, rootOf) {
   })
   ctx.tools.register({
     name: 'generate_data_chart', parameters: planSchema, output,
-    description: 'Show a data visualization inline in the current chat. Use an inspected CSV/XLSX, latest_search for the previous search results, or a small inline table of observed values. Search results provide source metadata, not measured values from pages. Choose line for trends, bar for comparison, pie for shares, scatter for two numeric columns, or table for records. The app shows the chart automatically. Mention omissions; never invent values.',
+    description: 'Show a data visualization inline in the current chat. Use an inspected CSV/XLSX, latest_search for the previous search results, or a small inline table of observed values. Search results provide source metadata, not measured values from pages. Choose line for trends, bar for comparison, pie for shares, scatter for two numeric columns, or table for records. The app shows this chart automatically. Do not repeat it in a second visual block. Prefer native inline bars for short rankings and trend for short evenly spaced series. Mention omissions; never invent values.',
     timeoutMs: 20_000, isConcurrencySafe: () => false,
     execute: run(async (root, data, args, signal) => {
       const chart = result(data, args)

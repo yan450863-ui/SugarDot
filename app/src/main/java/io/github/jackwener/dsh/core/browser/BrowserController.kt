@@ -656,7 +656,7 @@ class BrowserController private constructor(
             awaitDownloadOr(tab, fresh = true) {
                 tab.pendingNavigation = navigation
                 action(web)
-                if (awaitPage(tab, web)) snapshot(tab, web, 8000, navigation) else pendingResult(tab)
+                if (awaitPage(tab, web)) snapshot(tab, web, 8000, navigation) else throw navigationTimeout(tab)
             }
         }
 
@@ -678,7 +678,7 @@ class BrowserController private constructor(
         val options = JSONObject().put("scope", if (viewport) "viewport" else "page")
             .put("query", query.orEmpty().take(160)).put("role", role.orEmpty().take(32))
             .put("maxElements", maxElements.coerceIn(1, 200)).put("section", section ?: "overview").put("cursor", cursor.orEmpty())
-        if (awaitPage(tab, web)) snapshot(tab, web, maxChars, options = options) else pendingResult(tab)
+        if (awaitPage(tab, web)) snapshot(tab, web, maxChars, options = options) else throw navigationTimeout(tab)
     }
 
     internal suspend fun agentDescribe(sessionId: String, id: Int?, snapshotId: String?): JSONObject = operation(sessionId, true) { tab, web ->
@@ -711,11 +711,11 @@ class BrowserController private constructor(
                     throw attachmentFailure(tab, result.optString("directAttachment"), null, null, -1)
                 }
                 val dispatched = action != "click" || result.optBoolean("dispatched")
-                val navigation = checkpoint.copy(expected = result.optBoolean("expectsNavigation"))
+                val navigation = checkpoint.copy(expected = submit || result.optBoolean("expectsNavigation"))
                 val observeFor = if (action == "click" || submit) 350L else 0L
                 if (awaitPage(tab, web, navigation, observeFor = observeFor)) {
                     browserActionResult(snapshot(tab, web, 3000, navigation), result.put("dispatched", dispatched), action)
-                } else browserActionResult(pendingResult(tab, dispatched = dispatched), result.put("dispatched", dispatched), action)
+                } else browserActionTimeout(navigationTimeout(tab).message.orEmpty(), result.put("dispatched", dispatched), action, "built_in", tab.id)
             }
         }
 
@@ -954,6 +954,13 @@ class BrowserController private constructor(
         status?.optString("documentId"), status?.optString("url"), tab.navigationSequence, expected,
     )
 
+    private fun navigationTimeout(tab: Tab): BrowserFailure {
+        val message = "页面加载超时，请检查当前页面。若已提交，请先核对结果，避免重复提交。"
+        tab.pendingNavigation = null
+        tab.state.value = tab.state.value.copy(loading = false, error = message)
+        return BrowserFailure("browser_navigation_timeout", message)
+    }
+
     private fun pendingResult(tab: Tab, dispatched: Boolean? = null): JSONObject = JSONObject()
         .put("ok", true).put("navigation", "pending").put("loading", true)
         .put("status", "navigation_pending").put("source", "built_in").put("sessionId", tab.id)
@@ -979,12 +986,18 @@ class BrowserController private constructor(
                 tab.pendingNavigation = null
                 throw BrowserFailure("browser_load_failed", error)
             }
-            val status = withTimeoutOrNull(remaining) { bridgeIfReady(web) } ?: continue
+            val budget = deadline - SystemClock.elapsedRealtime()
+            if (budget <= 0) break
+            val status = withTimeoutOrNull(minOf(4500L, budget)) { bridgeIfReady(web) } ?: continue
             val loading = tab.state.value.loading
             val started = navigation?.started(tab.navigationSequence, loading) == true
-            if (!loading && status.optString("readyState") == "complete" && status.optLong("quietMs") >= 120 &&
+            val url = status.optString("url")
+            val moved = navigation?.sameDocumentMove(status.optString("documentId"), url) == true && web.url == url
+            if ((!loading || moved) && status.optString("readyState") == "complete" &&
+                (status.optLong("quietMs") >= 120 || (moved && SystemClock.elapsedRealtime() - startedAt >= 1200)) &&
                 (if (started) navigation!!.hasCurrentDocument(status.optString("documentId"), status.optString("url"))
                  else SystemClock.elapsedRealtime() - startedAt >= observeFor)) {
+                if (moved) tab.state.value = tab.state.value.copy(url = url, loading = false, progress = 100, error = null)
                 tab.pendingNavigation = null
                 return true
             }

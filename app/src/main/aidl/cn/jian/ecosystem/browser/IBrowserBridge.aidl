@@ -18,4 +18,5 @@ interface IBrowserBridge {
     Bundle prepareAction(String session, String snapshot, String target, in Bundle action);
     Bundle describeAction(String grant);
     Bundle finishAction(String grant, boolean approved);
+    Bundle openBackgroundInSpace(String url, String space);
 }

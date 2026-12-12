@@ -193,7 +193,7 @@ private data class FunctionModelOption(val model: SessionModel, val label: Strin
 @Composable
 private fun FunctionModelOptionRow(label: String, detail: String?, selected: Boolean, onClick: () -> Unit) =
     SettingsRow(label, detail, divider = false, onClick = onClick, trailing = {
-        if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = Dsh.colors.info)
+        if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = Dsh.colors.selectionAccent)
     })
 
 @Composable

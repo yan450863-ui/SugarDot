@@ -77,7 +77,12 @@ data class DshColors(
     val kindSystem: Color,
     val kindTools: Color,
     val kindMessages: Color,
-)
+) {
+    val selectionAccent: Color get() = if (isDark) Color(0xFF9EC5FF) else Color(0xFF2459CE)
+    val onSelectionAccent: Color get() = if (isDark) Color(0xFF10254A) else Color.White
+    val selectedFill: Color get() = if (isDark) Color(0xFF203E69) else Color(0xFFDBEAFE)
+    val selectedInk: Color get() = if (isDark) Color(0xFFDBEAFE) else Color(0xFF1E40AF)
+}
 
 val LightDsh = DshColors(
     isDark = false,

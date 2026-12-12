@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.designsystem
 
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -31,6 +32,18 @@ class InlineTechnicalTextTest {
             append("readme.md 和 https://example.com/index.html，版本 3.1.12，12/24。")
             addLink(LinkAnnotation.Url("https://example.com"), 0, 9)
         }))
+    }
+
+    @Test fun wrappedCodeExcludesPaddingAndFollowingProse() {
+        val text = "写 color 和 text ，被拒绝"
+        fun box(i: Int): Rect {
+            val x = if (i < 2) 300f + i * 10f else (i - 2) * 10f
+            val y = if (i < 2) 0f else 20f
+            return Rect(x, y, x + 10f, y + 20f)
+        }
+        assertEquals(null, technicalBounds(text, 1, 2, ::box))
+        assertEquals(Rect(0f, 20f, 50f, 40f), technicalBounds(text, 2, 8, ::box))
+        assertEquals(Rect(80f, 20f, 120f, 40f), technicalBounds(text, 9, 15, ::box))
     }
 
     @Test fun codeIsOneRegion() {

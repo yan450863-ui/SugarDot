@@ -8,6 +8,7 @@ import io.github.jackwener.dsh.core.session.canvasIdPattern
 
 internal sealed interface ReplyPart {
     data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>) : ReplyPart
+    data class Matrix(val title: String, val columns: List<String>, val rows: List<ComparisonRow>) : ReplyPart
     data class Markdown(val text: String) : ReplyPart
     data class Visual(val kind: VisualKind, val items: List<VisualItem>) : ReplyPart
     data class Relationship(val root: String, val targets: List<VisualItem>) : ReplyPart
@@ -17,8 +18,58 @@ internal sealed interface ReplyPart {
     data object Loading : ReplyPart
 }
 
-internal data class Datum(val label: String, val number: Double, val display: String)
-private val dataLimits = mapOf("bars" to 12, "metrics" to 6, "progress" to 8, "donut" to 8, "estimate" to 8)
+internal data class Datum(
+    val label: String, val number: Double, val display: String,
+    val previous: String? = null, val unit: String? = null, val direction: String? = null,
+    val status: String? = null, val history: List<Double> = emptyList(),
+)
+
+internal data class ComparisonRow(val label: String, val values: List<String>, val direction: String?, val numeric: Boolean = direction != null) {
+    val different = if (numeric) values.map { it.toBigDecimal().stripTrailingZeros() }.distinct().size > 1
+        else values.distinct().size > 1
+    val best: Set<Int> = if (!different || direction == null) emptySet() else {
+        val numbers = values.map { it.toBigDecimal() }
+        val target = if (direction == "lower") numbers.min() else numbers.max()
+        numbers.indices.filter { numbers[it].compareTo(target) == 0 }.toSet()
+    }
+}
+
+// Keep exponent expansion bounded for decimal calculations and clipboard output.
+private fun JsonPrimitive.validNumber(): Boolean {
+    if (isString || content.length > 18) return false
+    val n = content.toBigDecimalOrNull() ?: return false
+    return n.scale() in -15..30 && n.abs() <= 1_000_000_000_000_000L.toBigDecimal()
+}
+
+private fun JsonObject.direction() = string("better")?.takeIf { it == "higher" || it == "lower" }
+
+private fun parseMatrix(data: JsonObject): ReplyPart.Matrix? {
+    val title = data.string("title").orEmpty().trim()
+    val columns = data["columns"] as? JsonArray ?: return null
+    val items = data["items"] as? JsonArray ?: return null
+    if (columns.size !in 2..5 || items.size !in 1..12 || title.length > 100) return null
+    val names = columns.map { col ->
+        (col as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.takeIf { it.length in 1..40 } ?: return null
+    }
+    if (names.distinct().size != names.size) return null
+    val rows = items.map { item ->
+        val row = item as? JsonObject ?: return null
+        val label = row.string("label")?.trim()?.takeIf { it.length in 1..60 } ?: return null
+        val values = row["values"] as? JsonArray ?: return null
+        if (values.size != names.size) return null
+        val cells = values.map { cell ->
+            val value = cell as? JsonPrimitive ?: return null
+            if (!value.isString && !value.validNumber()) return null
+            value.content.trim().takeIf { it.length in 1..120 } ?: return null
+        }
+        // A missing value or a textual feature cannot win a numeric comparison.
+        val numeric = values.all { !(it as JsonPrimitive).isString }
+        ComparisonRow(label, cells, row.direction()?.takeIf { numeric }, numeric)
+    }
+    return ReplyPart.Matrix(title, names, rows)
+}
+
+private val dataLimits = mapOf("changes" to 8, "trend" to 24, "bars" to 12, "metrics" to 6, "progress" to 8, "donut" to 8, "estimate" to 8)
 
 internal enum class VisualKind { Comparison, Steps }
 
@@ -85,6 +136,7 @@ private fun parseVisual(payload: String): ReplyPart {
     val version = data["version"]
     if (version != null && version != JsonPrimitive(1)) return ReplyPart.Fallback(fallback)
     val type = data.string("type").orEmpty()
+    if (type == "matrix") return parseMatrix(data) ?: ReplyPart.Fallback(fallback)
     dataLimits[type]?.let { limit ->
         val invalid = ReplyPart.Fallback(fallback)
         val rows = data["items"] as? JsonArray ?: return invalid
@@ -94,12 +146,28 @@ private fun parseVisual(payload: String): ReplyPart {
         val values = rows.map {
             val obj = it as? JsonObject ?: return invalid
             val label = obj.string("label")?.trim()?.takeIf { it.length in 1..80 } ?: return invalid
-            val raw = obj["value"] as? JsonPrimitive ?: return invalid
-            val value = raw.content.toDoubleOrNull() ?: return invalid
-            if (raw.isString || raw.content.length > 18 || !value.isFinite() || kotlin.math.abs(value) > 1e15 ||
-                type != "metrics" && value < 0 || type == "progress" && value > 100) return invalid
-            Datum(label, value, raw.content)
+            val changes = type == "changes"
+            val raw = (obj[if (changes) "after" else "value"] as? JsonPrimitive)?.takeIf { it.validNumber() } ?: return invalid
+            val value = raw.content.toDouble()
+            if (!changes && type != "metrics" && type != "trend" && value < 0 || type == "progress" && value > 100) return invalid
+            if (changes || type == "metrics") {
+                val previousKey = if (changes) "before" else "previous"
+                val previous = (obj[previousKey] as? JsonPrimitive)?.takeIf { it.validNumber() }?.content
+                if ((changes || previousKey in obj) && previous == null) return invalid
+                val rowUnit = obj.string("unit")?.trim()
+                val status = obj.string("status")?.trim()
+                if ((rowUnit?.length ?: 0) > 16 || (status?.length ?: 0) > 16) return invalid
+                val history = if (type == "metrics" && "history" in obj) {
+                    val points = obj["history"] as? JsonArray ?: return invalid
+                    if (points.size !in 2..24) return invalid
+                    val series = points.map { (it as? JsonPrimitive)?.takeIf { n -> n.validNumber() }?.content?.toDouble() ?: return invalid }
+                    if (series.last() != value) return invalid
+                    series
+                } else emptyList()
+                Datum(label, value, raw.content, previous, rowUnit, obj.direction(), status, history)
+            } else Datum(label, value, raw.content)
         }
+        if (type == "trend" && values.size < 2) return invalid
         if (type == "donut" && values.none { it.number > 0 }) return invalid
         return ReplyPart.Data(type, title, unit, values)
     }
@@ -159,7 +227,17 @@ private fun JsonObject.visualItem(textRequired: Boolean, textLimit: Int = 240): 
 internal fun replyTextForCopy(text: String): String = replyParts(text).joinToString("") { part ->
     when (part) {
         is ReplyPart.Data -> part.rows.joinToString("\n", prefix = "\n${part.title}\n", postfix = "\n\n") {
-            "${it.label}  ${it.display}${part.unit}"
+            val unit = it.unit ?: part.unit
+            val previous = it.previous?.let { n -> "${n}$unit → " }.orEmpty()
+            val status = it.status?.let { label -> " · $label" }.orEmpty()
+            val history = if (it.history.isEmpty()) "" else it.history.joinToString("、", prefix = " · 趋势 ")
+            "${it.label}  $previous${it.display}$unit$status$history"
+        }
+        is ReplyPart.Matrix -> buildString {
+            appendLine(); appendLine(part.title)
+            appendLine((listOf("指标") + part.columns).joinToString("\t"))
+            part.rows.forEach { appendLine((listOf(it.label) + it.values).joinToString("\t")) }
+            appendLine()
         }
         is ReplyPart.Markdown -> part.text
         is ReplyPart.Visual -> part.items.mapIndexed { index, item ->

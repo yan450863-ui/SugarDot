@@ -67,5 +67,5 @@ internal fun ReadAloudVoiceSetting() {
 @Composable
 private fun VoiceRow(title: String, detail: String?, selected: Boolean, choose: () -> Unit) {
     SettingsRow(title, detail, onClick = choose, divider = detail != null,
-        trailing = { if (selected) Text("✓", style = DshType.s14m, color = Dsh.colors.brandPrimary) })
+        trailing = { if (selected) Text("✓", style = DshType.s14m, color = Dsh.colors.selectionAccent) })
 }

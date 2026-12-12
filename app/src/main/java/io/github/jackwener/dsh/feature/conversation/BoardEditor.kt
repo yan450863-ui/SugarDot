@@ -34,7 +34,7 @@ internal fun boardPhoto(context: android.content.Context, key: String) =
 
 internal val LocalBoard = staticCompositionLocalOf<((String) -> Unit)?> { null }
 private enum class Tool(val title: String) {
-    Select("选择"), Pen("画笔"), Box("矩形"), Oval("椭圆"), Arrow("箭头"), Line("直线"), Label("文字"), Pan("平移")
+    Select("选择"), Pen("画笔"), Box("矩形"), Oval("椭圆"), Diamond("菱形"), Erase("橡皮擦"), Arrow("箭头"), Line("直线"), Label("文字"), Pan("平移")
 }
 
 internal fun boardPatch(id: String, original: CanvasRegion?, items: List<CanvasElement>): String = buildJsonObject {
@@ -95,6 +95,7 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
     val redo = remember(key) { mutableStateListOf<List<CanvasElement>>() }
     var selected by remember { mutableStateOf<String?>(null) }
     var tool by remember { mutableStateOf(Tool.Select) }
+    var styles by remember { mutableStateOf(false) }
     var color by remember { mutableStateOf("accent") }
     val palette = mapOf("default" to colors.labelPrimary, "accent" to colors.info, "success" to colors.success,
         "warning" to colors.warnLabel, "error" to colors.error, "muted" to colors.labelSecondary)
@@ -111,7 +112,11 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
         redo.clear()
         save(next)
     }
-    fun upsert(item: CanvasElement) = commit(items.filterNot { it.id == item.id } + item)
+    fun upsert(item: CanvasElement) = commit(if (items.any { it.id == item.id }) items.map { if (it.id == item.id) item else it } else items + item)
+    fun erase(target: CanvasElement) {
+        commit(items.filterNot { it.id == target.id || it.from == target.id || it.to == target.id })
+        selected = null
+    }
     val measurer = rememberTextMeasurer()
     val start = remember(key) { CanvasDrawing(original?.elements.orEmpty()).bounds }
     var zoom by remember(key) { mutableFloatStateOf(1f) }
@@ -154,7 +159,8 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                         val down = awaitFirstDown()
                         down.consume()
                         val first = (down.position - origin) / scale
-                        val hit = items.lastOrNull { it.hasBox && it.hit(first) } ?: items.lastOrNull { item ->
+                        val ordered = items.sortedBy { it.layer }
+                        val hit = ordered.lastOrNull { it.hasBox && it.hit(first) } ?: ordered.lastOrNull { item ->
                             if (item.from == null) item.hit(first) else {
                                 val from = items.find { it.id == item.from }
                                 val to = items.find { it.id == item.to }
@@ -177,14 +183,14 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                                     val box = Rect(minOf(first.x,end.x),minOf(first.y,end.y),maxOf(first.x,end.x),maxOf(first.y,end.y))
                                     pending = when (tool) {
                                         Tool.Select -> if (hit != null && !hit.hasBox && hit.from == null) hit.copy(points = hit.points.map { (Offset(it.x,it.y) + delta).point() }) else hit?.takeIf { it.hasBox }?.copy(x = (hit.x+delta.x).coerceIn(0f,4096f-hit.width), y = (hit.y+delta.y).coerceIn(0f,4096f-hit.height))
-                                        Tool.Box, Tool.Oval -> CanvasElement(uid,"shape",if (tool == Tool.Box) "rounded" else "ellipse",box.left,box.top,box.width,box.height,color=color)
+                                        Tool.Box, Tool.Oval, Tool.Diamond -> CanvasElement(uid,"shape",if (tool == Tool.Box) "rounded" else if (tool == Tool.Diamond) "diamond" else "ellipse",box.left,box.top,box.width,box.height,color=color)
                                         Tool.Pen -> {
                                             path.add(end.point())
                                             if (path.size > 64) { val kept = path.filterIndexed { i,_ -> i % 2 == 0 }; path.clear(); path.addAll(kept) }
                                             CanvasElement(uid,"line",color=color,points=if (path.size <= 32) path.toList() else List(32) { path[it*path.lastIndex/31] })
                                         }
                                         Tool.Arrow, Tool.Line -> {
-                                            val to = items.lastOrNull { it.hasBox && it.hit(end) }
+                                            val to = ordered.lastOrNull { it.hasBox && it.hit(end) }
                                             val edge = CanvasElement(uid,if (tool == Tool.Arrow) "arrow" else "line",color=color)
                                             if (hit?.hasBox == true && to != null && hit != to) edge.copy(from=hit.id,to=to.id)
                                             else edge.copy(points=listOf(first.point(),end.point()))
@@ -196,6 +202,7 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                             }
                         } finally {
                             if (finished) {
+                                if (tool == Tool.Erase && hit != null) erase(hit)
                                 if (tool == Tool.Label && items.size < 64) edit = CanvasElement(uid,"text",x=first.x.coerceIn(0f,3916f),y=first.y.coerceIn(0f,4044f),width=180f,height=52f,color=color)
                                 pending?.let { if (items.size < 64 || it.id == hit?.id) { upsert(it); selected = it.id } }
                             }
@@ -221,16 +228,20 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                 }
             }
             val active = items.find { it.id == selected }
-            Row(Modifier.fillMaxWidth().padding(horizontal=12.dp),verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically, horizontalArrangement=Arrangement.SpaceBetween) {
                 TextButton({ if (photo == null) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     else { photoFile.delete(); photo=null } },enabled=!saving) { Text(if (photo==null) "底图" else "移除底图") }
                 if (active != null) {
+                    TextButton({ styles=true }) { Text("样式") }
                     TextButton({ edit=active }) { Text("改字") }
-                    TextButton({ commit(items.filterNot { it.id == active.id || it.from == active.id || it.to == active.id });selected=null }) { Text("删除",color=colors.error) }
+                    TextButton({ erase(active) }) { Text("删除",color=colors.error) }
                 }
-                TextButton({ pan=Offset.Zero; zoom=1f }) { Text("复位") }
+                TextButton({ zoom = (zoom / 1.25f).coerceAtLeast(.25f) }) { Text("−") }
+                TextButton({ pan=Offset.Zero; zoom=1f }) { Text("${(zoom * 100).toInt()}%") }
+                TextButton({ zoom = (zoom * 1.25f).coerceAtMost(6f) }) { Text("+") }
                 Text("${items.size}/64",style=DshType.xs13,color=colors.labelSecondary)
             }
+            if (styles && active != null) BoardStyleDialog(active, { styles = false }) { upsert(it); styles = false }
             Row(Modifier.fillMaxWidth().padding(horizontal=14.dp),horizontalArrangement=Arrangement.SpaceEvenly) {
                 palette.forEach { (name,tint) ->
                     Box(Modifier.size(44.dp).semantics { contentDescription = name }.clickable {
@@ -242,11 +253,11 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(6.dp).background(colors.bgModule, CircleShape).padding(4.dp)) {
+            Row(Modifier.fillMaxWidth().padding(6.dp).background(colors.bgModule, CircleShape).horizontalScroll(rememberScrollState()).padding(4.dp)) {
                 Tool.entries.forEach { option ->
                     val chosen = tool == option
-                    val tint = if (chosen) colors.info else colors.labelPrimary
-                    Box(Modifier.weight(1f).height(44.dp).background(if (chosen) colors.selector else Color.Transparent,CircleShape)
+                    val tint = if (chosen) colors.onSelectionAccent else colors.labelPrimary
+                    Box(Modifier.size(46.dp).background(if (chosen) colors.selectionAccent else Color.Transparent,CircleShape)
                         .semantics { contentDescription=option.title }.clickable { tool=option;selected=null },contentAlignment=Alignment.Center) {
                         Canvas(Modifier.size(21.dp)) {
                             val u = size.width/24f
@@ -259,6 +270,8 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                                 Tool.Select -> line(4,3,21,10,14,13,18,20,15,22,11,15,6,20,4,3)
                                 Tool.Pen -> { line(3,21,4,16,17,3,21,7,8,20,3,21); line(14,6,18,10) }
                                 Tool.Box -> drawRoundRect(tint,Offset(3*u,4*u),Size(18*u,16*u),CornerRadius(3*u),stroke)
+                                Tool.Diamond -> line(12,2,22,12,12,22,2,12,12,2)
+                                Tool.Erase -> { line(3,14,14,3,21,10,10,21,3,14); line(8,9,15,16); line(10,21,22,21) }
                                 Tool.Oval -> drawCircle(tint,9*u,style=stroke)
                                 Tool.Line -> line(4,20,20,4)
                                 Tool.Arrow -> { line(4,20,20,4); line(10,4,20,4,20,14) }
@@ -277,4 +290,38 @@ internal fun BoardEditor(session: String, id: String, original: CanvasRegion?, c
                 dismissButton={ TextButton({edit=null}) { Text("取消") } })
         }
     }
+}
+
+@Composable
+private fun BoardStyleDialog(item: CanvasElement, dismiss: () -> Unit, apply: (CanvasElement) -> Unit) {
+    var draft by remember(item) { mutableStateOf(item) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text("对象样式") }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (item.type != "text") {
+                Text("描边宽度")
+                Segmented(listOf("细", "中", "粗"), draft.stroke - 1, { draft = draft.copy(stroke = it + 1) })
+                Segmented(listOf("实线", "虚线"), if (draft.dashed) 1 else 0, { draft = draft.copy(dashed = it == 1) })
+            }
+            if (item.type == "shape") {
+                Text("填充")
+                val fills = listOf("none", "auto", "solid")
+                Segmented(listOf("透明", "浅色", "浓色"), fills.indexOf(draft.fill), { draft = draft.copy(fill = fills[it]) })
+                if (item.shape in listOf("rounded", "rectangle")) {
+                    Segmented(listOf("直角", "圆角"), if (draft.shape == "rounded") 1 else 0,
+                        { draft = draft.copy(shape = if (it == 1) "rounded" else "rectangle") })
+                }
+            }
+            if (item.text.isNotEmpty()) {
+                val fonts = listOf("label", "body", "title", "mono", "art")
+                Segmented(listOf("小字", "正文", "标题", "等宽", "斜体"), fonts.indexOf(draft.font), { draft = draft.copy(font = fonts[it]) })
+            }
+            Text("不透明度 ${draft.opacity}%")
+            Slider(draft.opacity.toFloat(), { draft = draft.copy(opacity = it.toInt()) }, valueRange = 10f..100f)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("图层 ${draft.layer}", Modifier.weight(1f))
+                TextButton({ draft = draft.copy(layer = draft.layer - 1) }, enabled = draft.layer > -1000) { Text("下移") }
+                TextButton({ draft = draft.copy(layer = draft.layer + 1) }, enabled = draft.layer < 1000) { Text("上移") }
+            }
+        }
+    }, confirmButton = { TextButton({ apply(draft) }) { Text("应用") } }, dismissButton = { TextButton(dismiss) { Text("取消") } })
 }

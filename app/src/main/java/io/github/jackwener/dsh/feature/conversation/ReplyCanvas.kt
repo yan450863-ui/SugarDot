@@ -117,10 +117,10 @@ private fun ZoomButton(label: String, description: String, enabled: Boolean, cli
 }
 
 internal class CanvasDrawing(elements: List<CanvasElement>) {
-    private val boxes = elements.filter { it.hasBox }
+    private val boxes = elements.filter { it.hasBox }.sortedBy { it.layer }
     private val byId = boxes.associateBy { it.id }
     private val outlines = boxes.filter { it.type == "shape" }.associate { it.id to outline(it) }
-    private val connectors = elements.filterNot { it.hasBox }.mapNotNull { edge ->
+    private val connectors = elements.filterNot { it.hasBox }.sortedBy { it.layer }.mapNotNull { edge ->
         val via = edge.points.map(CanvasPoint::offset)
         val points = if (edge.from == null) via else {
             val from = byId[edge.from] ?: return@mapNotNull null
@@ -151,7 +151,7 @@ internal class CanvasDrawing(elements: List<CanvasElement>) {
             val align = if (centered) TextAlign.Center else TextAlign.Start
             val preferredSize = maxOf(fontSize.toFloat(), 10 * screenUnit)
             val constraints = Constraints(maxWidth = area.width.toInt(), maxHeight = area.height.toInt())
-            val style = TextStyle(color = ink, fontFamily = family, fontWeight = weight,
+            val style = TextStyle(color = (if (item.type == "text") palette[item.color] ?: ink else ink).copy(alpha = item.opacity / 100f), fontFamily = family, fontWeight = weight,
                 fontStyle = if (item.font == "art") FontStyle.Italic else FontStyle.Normal, textAlign = align)
             fun measure(size: Float) = measurer.measure(item.text, style.copy(fontSize = size.toSp()),
                 overflow = TextOverflow.Ellipsis, softWrap = true, maxLines = 4, constraints = constraints)
@@ -165,8 +165,8 @@ internal class CanvasDrawing(elements: List<CanvasElement>) {
             drawText(layout, topLeft = Offset(area.left, area.top + ((area.height - layout.size.height) / 2).coerceAtLeast(0f)))
         }
         for ((edge, points) in connectors) {
-            val color = palette[edge.color] ?: ink
-            val width = maxOf(1.4f, screenUnit)
+            val color = (palette[edge.color] ?: ink).copy(alpha = edge.opacity / 100f)
+            val width = maxOf(1.4f, screenUnit) * edge.stroke
             val path = polygon(points, closed = false)
             drawPath(path, color, style = Stroke(width, pathEffect = if (edge.dashed) PathEffect.dashPathEffect(floatArrayOf(6f, 5f)) else null))
             if (edge.type == "arrow") {
@@ -191,12 +191,16 @@ internal class CanvasDrawing(elements: List<CanvasElement>) {
             }
         }
         for (item in boxes) {
-            val color = palette[item.color] ?: ink
+            val color = (palette[item.color] ?: ink).copy(alpha = item.opacity / 100f)
             val box = item.box
             outlines[item.id]?.let { shape ->
-                drawPath(shape, paper)
-                drawPath(shape, color.copy(alpha = if (item.color == "default") 0.05f else 0.13f))
-                drawPath(shape, color, style = Stroke(maxOf(1.3f, screenUnit)))
+                if (item.fill != "none") {
+                    drawPath(shape, paper.copy(alpha = color.alpha))
+                    val strength = if (item.fill == "solid") .36f else if (item.color == "default") .05f else .13f
+                    drawPath(shape, color.copy(alpha = color.alpha * strength))
+                }
+                drawPath(shape, color, style = Stroke(maxOf(1.3f, screenUnit) * item.stroke,
+                    pathEffect = if (item.dashed) PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) else null))
             }
             val padding = if (item.type == "text") min(3f, min(box.width, box.height) / 8)
                 else min(9f, min(box.width, box.height) / 5)

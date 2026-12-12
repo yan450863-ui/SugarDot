@@ -43,15 +43,20 @@ internal fun ChatFolderSettings(repository: WorkspaceRepository) {
 
 @Composable
 internal fun SettingsPill(left: Int, right: Int, second: Boolean, modifier: Modifier, select: (Boolean) -> Unit) {
+    SettingsPill(listOf(left, right), if (second) 1 else 0, modifier) { select(it == 1) }
+}
+
+@Composable
+internal fun SettingsPill(labels: List<Int>, selected: Int, modifier: Modifier, select: (Int) -> Unit) {
     val c = Dsh.colors
     val shape = RoundedCornerShape(50)
     Row(modifier.clip(shape).background(c.selector).padding(3.dp).selectableGroup()) {
-        listOf(left, right).forEachIndexed { index, label ->
-            val active = second == (index == 1)
+        labels.forEachIndexed { index, label ->
+            val active = selected == index
             Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(shape)
-                .then(if (active) Modifier.background(c.floating) else Modifier)
-                .selectable(active, role = Role.Tab) { if (!active) select(index == 1) }, contentAlignment = Alignment.Center) {
-                Text(stringResource(label), style = DshType.s14m, color = if (active) c.labelPrimary else c.labelSecondary)
+                .then(if (active) Modifier.background(c.selectionAccent) else Modifier)
+                .selectable(active, role = Role.Tab) { if (!active) select(index) }, contentAlignment = Alignment.Center) {
+                Text(stringResource(label), style = DshType.s14m, color = if (active) c.onSelectionAccent else c.labelSecondary)
             }
         }
     }

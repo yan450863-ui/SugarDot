@@ -574,8 +574,8 @@ private fun MagpieOptions(options: List<Pair<String, String>>, selected: String,
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text(label, Modifier.weight(1f), style = DshType.s14,
-                        color = if (checked) Dsh.colors.info else Dsh.colors.labelPrimary)
-                    if (checked) DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = Dsh.colors.info)
+                        color = if (checked) Dsh.colors.selectedInk else Dsh.colors.labelPrimary)
+                    if (checked) DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = Dsh.colors.selectionAccent)
                 }
             }
         }

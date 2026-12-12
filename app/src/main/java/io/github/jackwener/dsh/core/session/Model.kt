@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.session
 
+import io.github.jackwener.dsh.core.ecosystem.JianSpace
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.model.Risk
 import kotlinx.serialization.json.JsonObject
@@ -25,6 +26,7 @@ data class PendingQuestion(
     val requestKey: String,
     val sessionId: String,
     val questions: List<Question>,
+    val jianSpaceCard: Boolean = false,
 ) {
     data class Option(val label: String, val description: String?)
     data class Question(
@@ -68,14 +70,14 @@ data class PendingTakeover(
 /** The user's answers on the takeover card, in card order. */
 enum class TakeoverAnswer { Start, Skip, Handled, DoneByUser, Abort }
 
-data class QueuedMessage(val id: String, val text: String)
+data class QueuedMessage(val id: String, val text: String, val space: JianSpace? = null)
 
 /**
  * A message sent into the running turn (插话发送 / 立即发送, ENGINE-CONTRACT §2 `mode: 'steer'`). Shown
  * as pending until dsh logs it as the turn's next `user/message` (`data.id` == [messageId], known
  * once the engine accepted it); [images]: attached image count, for the pending bubble.
  */
-data class SteerMessage(val id: String, val text: String, val images: Int = 0, val messageId: String? = null)
+data class SteerMessage(val id: String, val text: String, val images: Int = 0, val messageId: String? = null, val space: JianSpace? = null)
 
 /** In-memory preview of one model attempt, before the logged assistant message arrives. */
 data class AssistantReplyPreview(val attemptId: String, val turn: Int, val step: Int, val text: String = "")
@@ -196,7 +198,7 @@ data class SessionLive(
     fun steersQueued(ids: Collection<String> = steers.map { it.id }): SessionLive {
         val moved = steers.filter { it.id in ids }
         if (moved.isEmpty()) return this
-        return copy(steers = steers - moved.toSet(), queue = moved.map { QueuedMessage(it.id, it.text) } + queue)
+        return copy(steers = steers - moved.toSet(), queue = moved.map { QueuedMessage(it.id, it.text, it.space) } + queue)
     }
 
     private fun LoggedEvent.isUserMessage(messageId: String) = type == "user/message" && data.s("id") == messageId

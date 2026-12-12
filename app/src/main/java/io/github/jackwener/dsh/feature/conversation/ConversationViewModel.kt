@@ -265,11 +265,12 @@ open class ConversationController(
     }
 
     /** The session's preset is the store's own; [live] can still be the previous session's right after open/newSession. */
-    fun send(text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false) = viewModelScope.launch {
+    fun send(text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false,
+             space: io.github.jackwener.dsh.core.ecosystem.JianSpace? = null) = viewModelScope.launch {
         val requested = sessionId.value
         runCatching {
             awaitWorkspace(requested)
-            store.send(requested, text, images, now = now)
+            store.send(requested, text, images, now = now, space = space)
         }.onFailure {
             workspaceError.value = it.message
             val draft = draftFor(requested)
@@ -288,15 +289,18 @@ open class ConversationController(
      * ([kept]: the original's attachments, [images]: new ones). It is shown at once; the source again if the fork fails.
      */
     fun resend(messageId: String, kind: io.github.jackwener.dsh.core.session.ForkKind, text: String, images: List<Pair<String, String>>,
-               kept: List<kotlinx.serialization.json.JsonObject>) = viewModelScope.launch { store.resend(sessionId.value, messageId, kind, text, images, kept, ::open) }
+               kept: List<kotlinx.serialization.json.JsonObject>, space: io.github.jackwener.dsh.core.ecosystem.JianSpace? = null) = viewModelScope.launch {
+        store.resend(sessionId.value, messageId, kind, text, images, kept, ::open, space)
+    }
     /** 从这里分叉 (#2): a new conversation up to the end of a turn (before [nextMessageId]; null: all of it). */
     fun fork(nextMessageId: String?) = viewModelScope.launch { store.fork(sessionId.value, nextMessageId, ::open) }
     fun retry(e: TurnError) = viewModelScope.launch { store.retry(sessionId.value, e) }
     /** 继续 on a turn's end card (work remains). */
     fun continueTask() = viewModelScope.launch { store.continueTask(sessionId.value) }
     fun approve(a: PendingApproval, outcome: ApprovalOutcome) = store.answerApproval(a.requestKey, outcome)
-    fun answer(q: PendingQuestion, answers: Map<String, Pair<List<String>, String?>>) = store.answerQuestion(q.requestKey, answers)
-    fun skipQuestion(q: PendingQuestion) = store.answerQuestion(q.requestKey, q.questions.associate { it.id to (emptyList<String>() to null) })
+    fun answer(q: PendingQuestion, answers: Map<String, Pair<List<String>, String?>>) =
+        if (q.jianSpaceCard) store.answerSpace(q, answers["space"]?.first?.singleOrNull()) else store.answerQuestion(q.requestKey, answers)
+    fun skipQuestion(q: PendingQuestion) = answer(q, q.questions.associate { it.id to (emptyList<String>() to null) })
     fun answerPermission(requestKey: String, granted: Boolean) = store.answerPermission(requestKey, granted)
     fun answerTakeover(requestKey: String, answer: TakeoverAnswer) = store.answerTakeover(requestKey, answer)
     fun removeQueued(id: String) = store.removeQueued(sessionId.value, id)

@@ -13,6 +13,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -429,9 +431,19 @@ private fun LanguageChoice() {
 
 @Composable
 private fun WorkDetailsChoice(details: WorkDetails, onSelect: (WorkDetails) -> Unit) {
-    SettingsChoice(R.string.set_work_details, stringResource(R.string.set_work_details), null, icon = R.drawable.dsw_checklist_outline,
-        choices = listOf(stringResource(R.string.details_compact), stringResource(R.string.details_standard), stringResource(R.string.details_detailed)),
-        selected = details.ordinal) { onSelect(WorkDetails.entries[it]) }
+    val labels = listOf(R.string.details_compact, R.string.details_standard, R.string.details_detailed)
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp)) {
+        val stacked = maxWidth < 192.dp + 98.dp * LocalDensity.current.fontScale
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = if (stacked) 32.dp else 48.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsRowIcon(R.drawable.dsw_checklist_outline)
+                Text(stringResource(R.string.set_work_details), Modifier.weight(1f), style = DshType.base16, color = Dsh.colors.labelPrimary)
+                if (!stacked) SettingsPill(labels, details.ordinal, Modifier.width(144.dp)) { onSelect(WorkDetails.entries[it]) }
+            }
+            if (stacked) SettingsPill(labels, details.ordinal, Modifier.fillMaxWidth()) { onSelect(WorkDetails.entries[it]) }
+        }
+    }
 }
 
 @Composable

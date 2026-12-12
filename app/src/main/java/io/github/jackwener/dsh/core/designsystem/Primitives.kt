@@ -202,7 +202,7 @@ fun DButton(
 fun DSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = Dsh.colors
     Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(
-        checkedThumbColor = c.labelOnPrimary, checkedTrackColor = c.brandPrimary,
+        checkedThumbColor = c.onSelectionAccent, checkedTrackColor = c.selectionAccent,
         uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFCACED7), uncheckedBorderColor = Color.Transparent))
 }
 
@@ -210,7 +210,7 @@ fun DSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = tr
 fun DCheckbox(checked: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
     val c = Dsh.colors
     Checkbox(checked, onChange, modifier, colors = CheckboxDefaults.colors(
-        checkedColor = c.brandPrimary, uncheckedColor = c.labelTertiary, checkmarkColor = c.labelOnPrimary))
+        checkedColor = c.selectionAccent, uncheckedColor = c.labelTertiary, checkmarkColor = c.onSelectionAccent))
 }
 
 enum class DotKind { Done, Warn, Error, Idle, Info }
@@ -350,8 +350,8 @@ fun Tag(text: String, tone: Tone = Tone.Neutral, modifier: Modifier = Modifier, 
 fun FilterPill(text: String, selected: Boolean, onClick: () -> Unit) {
     val c = Dsh.colors
     FilterChip(selected, onClick, label = { Text(text, style = DshType.xs13m) }, shape = CircleShape,
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c.buttonPrimaryDimmed,
-            selectedLabelColor = c.labelPrimary, labelColor = c.labelSecondary))
+        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c.selectionAccent,
+            selectedLabelColor = c.onSelectionAccent, labelColor = c.labelSecondary))
 }
 
 @Composable
@@ -361,8 +361,8 @@ fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, mod
         options.forEachIndexed { index, label ->
             SegmentedButton(selected = index == selected, onClick = { onSelect(index) },
                 shape = SegmentedButtonDefaults.itemShape(index, options.size), icon = {},
-                colors = SegmentedButtonDefaults.colors(activeContainerColor = c.buttonPrimaryDimmed,
-                    activeContentColor = c.labelPrimary, activeBorderColor = c.borderL4,
+                colors = SegmentedButtonDefaults.colors(activeContainerColor = c.selectionAccent,
+                    activeContentColor = c.onSelectionAccent, activeBorderColor = c.selectionAccent,
                     inactiveContainerColor = c.bgModule, inactiveContentColor = c.labelSecondary,
                     inactiveBorderColor = c.borderL4)) {
                 Text(label, style = DshType.xs13m, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -411,7 +411,7 @@ fun MenuItem(
             if (description != null) Text(description, style = DshType.xxs12, color = c.labelCaption, maxLines = 2)
         }
         trailing?.invoke()
-        if (selected) DIcon(R.drawable.dsw_check_outline, size = 14.dp, tint = c.labelPrimary)
+        if (selected) DIcon(R.drawable.dsw_check_outline, size = 14.dp, tint = c.selectionAccent)
     }
 }
 

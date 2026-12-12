@@ -37,6 +37,28 @@ import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.session.CanvasRegion
 import io.github.jackwener.dsh.feature.sessiondetails.SvgPreview
 
+// Keep the original Markdown heading (including its unit) and suppress only the redundant chart label.
+internal fun ReplyPart.Data.afterHeading(previous: ReplyPart?): ReplyPart.Data =
+    if (matchesHeading(previous, title, kind, unit)) copy(title = "") else this
+
+private fun matchesHeading(previous: ReplyPart?, title: String, kind: String, unit: String = ""): Boolean {
+    if (title.isBlank() || previous !is ReplyPart.Markdown) return false
+    fun key(value: String): String {
+        var text = value.trim().trimEnd('：', ':').trim().removeSurrounding("**").trim()
+            .replace('（', '(').replace('）', ')').filterNot { it.isWhitespace() }.lowercase()
+        if (unit.isNotBlank()) text = text.removeSuffix("(" + unit.trim().lowercase() + ")")
+        return when (kind) {
+            "trend" -> text.removeSuffix("趋势图").removeSuffix("趋势")
+            "bars" -> text.removeSuffix("条形图")
+            else -> text
+        }
+    }
+    val last = previous.text.trimEnd().substringAfterLast('\n').trim()
+        .replaceFirst(Regex("^#{1,6} +"), "")
+    val label = key(title)
+    return label.isNotEmpty() && key(last) == label
+}
+
 @Composable
 internal fun ReplyMarkdown(
     text: String, streaming: Boolean = false, canvas: Map<String, CanvasRegion> = emptyMap(),
@@ -49,11 +71,12 @@ internal fun ReplyMarkdown(
         ReplyProse(onlyMarkdown.text)
         return
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        parts.forEach { part ->
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        parts.forEachIndexed { index, part ->
             when (part) {
                 is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text)
-                is ReplyPart.Data -> InlineFigures(part)
+                is ReplyPart.Data -> InlineFigures(part.afterHeading(parts.getOrNull(index - 1)))
+                is ReplyPart.Matrix -> InlineMatrix(part, !matchesHeading(parts.getOrNull(index - 1), part.title, "matrix"))
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
                 is ReplyPart.Drawing -> SvgPreview(part.svg, drawingFallback = part.fallback)

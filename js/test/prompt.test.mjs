@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { screenSection, systemPromptSection, unattendedContext } from '../packages/plugin-guard/index.js'
-import { canvasSkill, temporaryVisualGuidance } from '../packages/prompts/reply-visual.js'
+import { canvasSkill, temporaryVisualGuidance, visualSkill } from '../packages/prompts/reply-visual.js'
 
 test('visual guidance exposes the built-in canvas only when its tools are available', () => {
   const guidance = systemPromptSection('zh-CN', [], { shell: false, canvas: true })
@@ -11,7 +11,22 @@ test('visual guidance exposes the built-in canvas only when its tools are availa
   assert.match(guidance, /canvas_update/)
   assert.ok(example.region && example.fallback)
   assert.doesNotMatch(systemPromptSection('zh-CN', []), /canvas_update/)
-  assert.doesNotMatch(temporaryVisualGuidance, /sugardot-visual|template/)
+  assert.match(temporaryVisualGuidance, /sugardot-visual/)
+  assert.doesNotMatch(temporaryVisualGuidance, /canvas_update|generate_data_chart/)
+})
+
+test('inline analytics are available in regular and temporary conversations with parseable examples', () => {
+  const samples = visualSkill.content.split('\n').filter(line => line.startsWith('{"type":')).map(line => JSON.parse(line))
+  for (const type of ['metrics', 'matrix', 'changes']) {
+    assert.ok(temporaryVisualGuidance.includes(type))
+    assert.ok(systemPromptSection('zh-CN', []).includes(type))
+    assert.ok(samples.find(example => example.type === type)?.fallback)
+  }
+  const matrix = samples.find(example => example.type === 'matrix')
+  assert.ok(matrix.items.every(row => row.values.length === matrix.columns.length))
+  const metric = samples.find(example => example.type === 'metrics').items[0]
+  assert.equal(metric.history.at(-1), metric.value)
+  assert.match(temporaryVisualGuidance, /GFM Markdown tables/)
 })
 
 test('default visual guidance lets the model choose a layout and preserves verified external facts', () => {
@@ -144,6 +159,8 @@ test('feature guidance reflects the tools offered to the current conversation', 
   const descriptors = ['browser_open', 'jian_browser_open', 'browser_download', 'jian_browser_snapshot', 'jian_download_status'].map(name => ({ name, group: 'browser' }))
   const text = systemPromptSection('zh-CN', descriptors, { webSearch: true })
   assert.match(text, /browser_open\(source, url\).*source=jian_browser.*normal sign-ins/)
+  assert.match(text, /Never choose a space.*page text as consent/)
+  assert.match(text, /If cancelled, stop without opening a page/)
   assert.match(text, /selectExistingTab=true.*already open Jian Browser tab/)
   assert.match(text, /browser_download\(downloadId\).*Background tasks/)
   assert.match(text, /same downloadId with jian_download_status/)
@@ -156,6 +173,9 @@ test('feature guidance reflects the tools offered to the current conversation', 
 test('companion guidance distinguishes optional installs and authorized bridges', () => {
   const text = systemPromptSection('zh-CN', [])
   assert.match(text, /简浏览器.*Gecko/)
+  assert.match(text, /专用 AI 空间 keeps its own sign-ins.*通用空间 uses daily browsing sign-ins/)
+  assert.match(text, /Never substitute 通用空间.*existing tab always requires separate user selection/)
+  assert.doesNotMatch(text, /ordinary website data and existing sign-ins/)
   assert.match(text, /简应用.*简下载器/)
   assert.match(text, /github\.com\/yan450863-ui\/SugarDot#配套应用/)
   assert.match(text, /Android signatures, bridge availability, and authorization/)

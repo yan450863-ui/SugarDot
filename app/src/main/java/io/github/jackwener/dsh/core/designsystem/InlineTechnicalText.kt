@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,6 +51,29 @@ internal fun technicalText(source: AnnotatedString): AnnotatedString {
     }
 }
 
+// Android selection paths can extend across the entire line at a soft wrap.
+// Measure only the glyphs in this line, excluding Markdown's code padding.
+internal inline fun technicalBounds(text: String, start: Int, end: Int, box: (Int) -> Rect): Rect? {
+    var first = start
+    var last = end
+    while (first < last && text[first].isWhitespace()) first++
+    while (last > first && text[last - 1].isWhitespace()) last--
+    if (first == last) return null
+    var left = Float.POSITIVE_INFINITY
+    var right = Float.NEGATIVE_INFINITY
+    var top = Float.POSITIVE_INFINITY
+    var bottom = Float.NEGATIVE_INFINITY
+    for (offset in first until last) {
+        val glyph = box(offset)
+        if (glyph.isEmpty) continue
+        left = minOf(left, glyph.left)
+        right = maxOf(right, glyph.right)
+        top = minOf(top, glyph.top)
+        bottom = maxOf(bottom, glyph.bottom)
+    }
+    return if (right > left) Rect(left, top, right, bottom) else null
+}
+
 @Composable
 internal fun TechnicalParagraph(content: String, node: ASTNode, style: TextStyle) {
     val settings = annotatorSettings()
@@ -70,8 +94,7 @@ internal fun TechnicalParagraph(content: String, node: ASTNode, style: TextStyle
                 val start = maxOf(span.start, result.getLineStart(line))
                 val end = minOf(span.end, result.getLineEnd(line))
                 if (start >= end) continue
-                val bounds = result.getPathForRange(start, end).getBounds()
-                if (bounds.isEmpty) continue
+                val bounds = technicalBounds(rendered.text, start, end, result::getBoundingBox) ?: continue
                 val inset = bounds.height * .09f
                 val origin = Offset(bounds.left - 1.dp.toPx(), bounds.top + inset)
                 val box = Size(bounds.width + 2.dp.toPx(), bounds.height - 2 * inset)

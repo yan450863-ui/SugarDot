@@ -25,44 +25,32 @@ internal fun proseBlocks(text: String): List<String> {
 @Composable
 internal fun ReplyProse(text: String) {
     val blocks = remember(text) { proseBlocks(text) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         blocks.forEachIndexed { i, block ->
-            DshMarkdown(block, Modifier.padding(top = if (i > 0 && block.startsWith('#')) 10.dp else 0.dp), chat = true)
+            DshMarkdown(block, Modifier.padding(top = if (i > 0 && block.startsWith('#')) 4.dp else 0.dp), chat = true)
         }
     }
 }
 
 @Composable
 internal fun InlineFigures(data: ReplyPart.Data) {
+    if (data.kind == "metrics" || data.kind == "changes") {
+        InlineInsights(data)
+        return
+    }
+    if (data.kind in setOf("trend", "bars", "progress")) {
+        InlineSeries(data)
+        return
+    }
     val c = Dsh.colors
     val accents = listOf(c.info, c.success, Color(0xff9472dc), Color(0xffef9957), Color(0xff46adca),
         Color(0xffdc7392), Color(0xffa3af47), Color(0xff7d91ae))
     var selected by rememberSaveable(data) { mutableIntStateOf(-1) }
     var quantity by rememberSaveable(data) { mutableIntStateOf(1) }
     val total = data.rows.sumOf { it.number }
-    val max = if (data.kind == "progress") 100.0 else data.rows.maxOf { it.number }
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(13.dp)) {
         if (data.title.isNotEmpty()) Text(data.title, style = DshType.body.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
-        if (data.kind == "metrics") {
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val count = if (maxWidth >= 300.dp && data.rows.size == 3) 3 else if (maxWidth >= 230.dp) 2 else 1
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    data.rows.chunked(count).forEach { group ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            group.forEach { item ->
-                                Column(Modifier.weight(1f)) {
-                                    Text(item.label, style = DshType.xs13, color = c.labelSecondary)
-                                    Text(item.display + data.unit, style = DshType.body.copy(fontSize = 21.sp, lineHeight = 29.sp,
-                                        fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            return@Column
-        }
         if (data.kind == "donut") {
             Box(Modifier.align(Alignment.CenterHorizontally).size(166.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize().padding(14.dp)) {
@@ -87,12 +75,8 @@ internal fun InlineFigures(data: ReplyPart.Data) {
         }
         data.rows.forEachIndexed { i, item ->
             val donut = data.kind == "donut"
-            val accent = when (data.kind) {
-                "donut" -> accents[i]
-                "progress" -> if (item.number == 100.0) c.success else c.info
-                else -> if (item.number == max) c.info else c.info.copy(alpha = .64f)
-            }
-            val amount = if (data.kind == "estimate") java.math.BigDecimal(item.display).multiply(quantity.toBigDecimal()).toString() else item.display
+            val accent = accents[i]
+            val amount = if (data.kind == "estimate") java.math.BigDecimal(item.display).multiply(quantity.toBigDecimal()).stripTrailingZeros().toPlainString() else item.display
             Column(Modifier.fillMaxWidth().then(if (donut) Modifier.clickable { selected = if (selected == i) -1 else i } else Modifier),
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = if (donut) 40.dp else 22.dp),
@@ -102,11 +86,7 @@ internal fun InlineFigures(data: ReplyPart.Data) {
                     Text(amount + data.unit, Modifier.widthIn(max = 152.dp), style = DshType.s14m,
                         color = if (selected == i) c.info else c.labelPrimary)
                 }
-                if (data.kind == "bars" || data.kind == "progress") {
-                    Box(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(c.labelSecondary.copy(alpha = .1f))) {
-                        if (max > 0) Box(Modifier.fillMaxWidth((item.number / max).toFloat()).fillMaxHeight().background(accent, CircleShape))
-                    }
-                }
+
             }
         }
     }

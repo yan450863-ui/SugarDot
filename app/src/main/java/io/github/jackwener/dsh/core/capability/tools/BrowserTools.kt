@@ -47,6 +47,11 @@ class BrowserTools @Inject constructor(
     private val CallContext.browserSession get() = sessionId.substringBefore('/')
     private val CallContext.isLocalConversation get() = viaEngine && !unattended && sessionId.isNotBlank() && sessionId == browserSession
 
+    private fun actionResult(page: JSONObject): ToolResult {
+        if (page.optBoolean("ok", true)) return ToolResult.text(page.toString())
+        return ToolResult(false, listOf(Content.Text(page.toString())), page.optString("code"), page.optString("message"))
+    }
+
     private suspend fun result(action: suspend () -> ToolResult): ToolResult = try {
         action()
     } catch (cancelled: CancellationException) {
@@ -68,6 +73,8 @@ class BrowserTools @Inject constructor(
                 origins.mapIndexed { index, origin -> "${index + 1}. $origin" })
         }
 
+    private suspend fun jianOwner(call: CallContext) = sessions.get().browserTask(call.browserSession).owner
+
     private fun source(args: JsonObject, call: CallContext): String {
         val source = args.str("source") ?: "built_in"
         if (source !in setOf("built_in", "jian_browser")) throw InvalidArgsException("source")
@@ -82,7 +89,7 @@ class BrowserTools @Inject constructor(
 
     override val tools = listOf(
         object : Tool("browser_open", ToolGroup.Browser, Risk.read, false,
-            "Open a browser task and keep its source for every subsequent call. built_in uses SugarDot's WebView; jian_browser uses a separate Gecko task tab and normal website sign-ins. Returns a semantic page snapshot or pending navigation. Only select an existing Jian Browser tab when the user explicitly requests it. An offered attachment is not a saved file.", {
+            "Open a browser task and keep its source for every subsequent call. built_in uses SugarDot's WebView; jian_browser uses a Gecko task tab in the space chosen by the user in SugarDot. Do not choose a space or ask for it yourself. Stop on cancellation. Returns a semantic page snapshot or pending navigation. Only select an existing Jian Browser tab when the user explicitly requests it. An offered attachment is not a saved file.", {
                 string("source", "Browser backend, default built_in", enum = listOf("built_in", "jian_browser"))
                 string("url", "Page URL; HTTPS is required for jian_browser")
                 bool("selectExistingTab", "Select an already open Jian Browser tab only when requested")
@@ -91,9 +98,15 @@ class BrowserTools @Inject constructor(
                 val source = source(args, call)
                 val existing = args.bool("selectExistingTab") == true
                 if (existing && !args.str("url").isNullOrBlank()) throw InvalidArgsException("Use url or selectExistingTab.")
-                if (source == "jian_browser") return@result ToolResult.text(jianBrowser.automationOpen(call.browserSession,
-                    if (existing) null else args.reqStr("url"), existing) { chooseTab(call, it) }.toString())
+                if (source == "jian_browser") {
+                    val task = sessions.get().browserTask(call.browserSession)
+                    val page = jianBrowser.automationOpen(task, if (existing) null else args.reqStr("url"), existing,
+                        selectSpace = { call.waitFor("选择简浏览器空间") { sessions.get().chooseBrowserSpace(call.browserSession, task) } },
+                        choose = { chooseTab(call, it) })
+                    return@result ToolResult.text(page.toString())
+                }
                 if (existing) throw InvalidArgsException("selectExistingTab requires jian_browser")
+                sessions.get().checkBrowserOpen(call.browserSession)
                 ToolResult.text(browser.agentOpen(call.browserSession, args.reqStr("url")).toString())
             }
         },
@@ -120,7 +133,7 @@ class BrowserTools @Inject constructor(
                     val options = JSONObject().put("maxChars", maxChars).put("limit", limit).put("section", section)
                         .put("scope", args.str("scope") ?: "page").put("query", args.str("query").orEmpty())
                         .put("role", args.str("role").orEmpty()).put("cursor", args.str("cursor").orEmpty())
-                    return@result ToolResult.text(jianBrowser.automationRead(call.browserSession, options).toString())
+                    return@result ToolResult.text(jianBrowser.automationRead(jianOwner(call), options).toString())
                 }
                 ToolResult.text(browser.agentRead(call.browserSession, maxChars, args.str("scope") == "viewport",
                     args.str("query"), args.str("role"), limit, section, args.str("cursor")).toString())
@@ -145,14 +158,14 @@ class BrowserTools @Inject constructor(
                 val value = args.str("value") ?: if (action == "scroll") "down" else null
                 if (value.orEmpty().length > 16000 || action in setOf("type", "select", "check", "press") && value == null) throw InvalidArgsException("value")
                 val submit = args.bool("submit") == true
-                if (source == "jian_browser") return@result ToolResult.text(jianBrowser.automationAction(call.browserSession,
-                    snapshot, id, action, value, submit) { origin, label, kind -> approveAction(call, origin, label, kind) }.toString())
+                if (source == "jian_browser") return@result actionResult(jianBrowser.automationAction(jianOwner(call),
+                    snapshot, id, action, value, submit) { origin, label, kind -> approveAction(call, origin, label, kind) })
                 val detail = browser.agentDescribe(call.browserSession, id, snapshot)
                 if (!approveAction(call, detail.optString("origin"), detail.optString("name").ifBlank { action }, action))
                     throw BrowserFailure("user_declined", "The browser action was not approved.")
                 if (action == "back") return@result ToolResult.text(browserActionResult(browser.agentBack(call.browserSession),
                     JSONObject().put("ok", true).put("dispatched", true).put("before", detail), action).toString())
-                ToolResult.text(browser.agentAction(call.browserSession, action, id, value, submit, snapshot).toString())
+                actionResult(browser.agentAction(call.browserSession, action, id, value, submit, snapshot))
             }
         },
         object : Tool("browser_wait", ToolGroup.Browser, Risk.read, false,
@@ -171,7 +184,7 @@ class BrowserTools @Inject constructor(
                 val timeout = (args.int("timeoutMs") ?: 5000).toLong()
                 if (text.orEmpty().length > 160 || id != null && id <= 0 || state !in setOf("visible", "enabled", "selected", "expanded") ||
                     timeout !in 100..20000) throw InvalidArgsException("Invalid browser wait condition")
-                ToolResult.text((if (source == "jian_browser") jianBrowser.automationWait(call.browserSession, text, id, state, timeout)
+                ToolResult.text((if (source == "jian_browser") jianBrowser.automationWait(jianOwner(call), text, id, state, timeout)
                     else browser.agentWait(call.browserSession, text, timeout, id, state)).toString())
             }
         },
@@ -190,7 +203,7 @@ class BrowserTools @Inject constructor(
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
                 val source = source(args, call)
-                if (source == "jian_browser") jianBrowser.revoke(call.browserSession) else browser.agentRelease(call.browserSession)
+                if (source == "jian_browser") jianBrowser.revoke(jianOwner(call)) else browser.agentRelease(call.browserSession)
                 ToolResult.text(JSONObject().put("source", source).put("status", "released").toString())
             }
         },

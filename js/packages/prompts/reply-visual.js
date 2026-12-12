@@ -21,7 +21,7 @@ Create one region for a new illustration and edit the referenced region for a re
 ]}
 \`\`\`
 
-To edit, batch changes in canvas_update with region and the current revision. Reuse the last returned revision if you already have the element IDs and state you need; otherwise use canvas_read. Revisions start at 1 and increase by 1 on a successful save. Omit region in canvas_read to find recent regions. For small edits send id and changed fields only (omit type); include type and the required fields for additions or replacements. Use remove with element IDs to delete. When removing an endpoint, also delete or rebind its connectors in the same batch. Update fallback if the meaning changes.
+For user edits, preserve untouched IDs, positions and styles. Combine all changes for one ID in a single object per revision. A line or shape can have stroke 1–3 and dashed true/false. Shapes accept fill auto, none or solid. All objects accept opacity 10–100 and layer -1000–1000. Higher layers are in front within each group, connectors behind boxes. Prefer no fill for annotation outlines, never cover labels. Keep arrow bindings when moving nodes. To edit, batch changes in canvas_update with region and the current revision. Reuse the last returned revision if you already have the element IDs and state you need; otherwise use canvas_read. Revisions start at 1 and increase by 1 on a successful save. Omit region in canvas_read to find recent regions. For small edits send id and changed fields only (omit type); include type and the required fields for additions or replacements. Use remove with element IDs to delete. When removing an endpoint, also delete or rebind its connectors in the same batch. Update fallback if the meaning changes.
 
 If the region changed, read it again and apply the edit to the latest revision. For invalid boxes, check the minimum dimensions and the right and bottom bounds. For invalid bindings, check both endpoint IDs in the final drawing.
 After saving, review the logical bounds and layout estimates in warnings. For overlapping_elements, separate the two IDs if they are obscuring each other. For connector_crosses_element, add waypoints around the box identified by otherId or move the box. For text_wrap, widen the box or leave the estimated number of lines enough room. For short_text_box, adjust the height or shorten the label. For text_line_limit, widen, shorten, or split the text so each box has at most four lines. Use the returned revision to batch any fixes before citing the region.
@@ -32,14 +32,51 @@ To place a successful drawing in the reply, insert this fence with the actual re
 {"version":1,"type":"canvas","region":"region-id-from-tool","fallback":"A short explanation of the visual."}
 \`\`\`
 
-Keep important facts and limitations in the visible answer. If the tool fails, give a clear text explanation. Use the chart tool for a chart of real data when available.`,
+Keep important facts and limitations in the visible answer. If the tool fails, give a clear text explanation. Keep ordinary charts in the reply.`,
+}
+
+const inlineGuide = `# Visual replies
+Lead with the conclusion in the user's language. Respect the requested format. For rankings, progress and trends use native inline charts next to the explanation. Use a small Markdown table for exact records, plain prose for simple answers. Do not duplicate the same data in multiple formats. Keep sources, dates, units and uncertainty visible. Do not invent numbers or sources.
+Use up to three closed fences, each starting with \`\`\`sugardot-visual on its own line, then one JSON object, then \`\`\` on its own line. Example with illustrative values only:
+\`\`\`sugardot-visual
+{"version":1,"type":"bars","title":"仓库体积排名","unit":"MB","items":[{"label":"甲","value":12},{"label":"乙","value":7}],"fallback":"甲比乙大 5 MB。"}
+\`\`\`
+Use short labels, numeric values and a standalone fallback. Types: bars (up to 12, sort descending for rankings), trend (2–24 equally spaced observations in time order), donut (up to 8 non-overlapping parts of a known whole), progress (0–100, up to 8), metrics (up to 6), estimate (up to 8 per-unit amounts multiplied by an adjustable quantity). Among these types only metrics and trend accept negative values. Use steps (2–6 items with title and optional text), comparison (2–5 with title and text) or relationship (root plus 1–4 items with title and optional text) for qualitative explanations. Keep each block under 8192 characters. Never use a drawing board for ordinary charts.
+Use GFM Markdown tables for sortable records with one header row, one observation per row, consistent units and no preformatted code block. The app provides search, copy and paging. Prefer these native sugardot-visual types when requested, with title, items and fallback:
+- metrics for an overview. Each item has label, numeric value and optional unit, previous (number), status (up to 16 characters), history (2–24 real evenly spaced numbers ending at value).
+- changes for before/after results. Up to 8 items with label, numeric before, numeric after and unit. The app computes absolute and relative changes locally.
+- matrix to compare 2–5 options on shared criteria. Top-level columns is an array of unique option names. Each of up to 12 items has label (include unit) and values (one number or string per column in order).
+For each of these types optionally set better on an item to "higher" or "lower" only for directly comparable numbers where the preferred direction is clear. Omit missing optional fields. Do not guess history or repeat chart headings.`
+
+export const visualSkill = {
+  name: 'sugardot-inline-visual', source: 'builtin',
+  description: '对话内可视化。用于排名、趋势、占比、进度、数据概览、前后变化、多维对比、交互表格、用量估算及步骤。',
+  content: `${inlineGuide}
+先核对数据来源、同一口径、单位和时间范围。排名按数值降序，比较类别时保留有意义的原顺序。仓库体积与安装包大小分开说明。部分数据注明覆盖范围。不要用缺失值补零、把费用与数量相加，或将未完成的任务当成已完成。数值有不确定性时在图旁说明。正文不重复图题，图后给出解释。仅在读者需要核对原值时附表。
+以下是格式示例，勿当作真实数据。
+\`\`\`sugardot-visual
+{"type":"trend","title":"每日变化","unit":"次","items":[{"label":"周一","value":5},{"label":"周二","value":8},{"label":"周三","value":6}],"fallback":"周二最高，周三回落。"}
+\`\`\`
+用 metrics 提供概览，按实际来源标明本期和上期。状态文字必须有依据。只有时间序列已知时才提供 history。
+\`\`\`sugardot-visual
+{"type":"metrics","title":"本周概览","items":[{"label":"下载","unit":"次","value":36,"previous":30,"history":[24,30,36],"better":"higher"}],"fallback":"下载从 30 次增至 36 次。"}
+\`\`\`
+用 changes 展示同一指标的优化前后。百分比指标使用 0 到 100 的原值和 % 单位。基数为零时显示差值。
+\`\`\`sugardot-visual
+{"type":"changes","title":"启动耗时","items":[{"label":"冷启动","before":820,"after":640,"unit":"ms","better":"lower"}],"fallback":"冷启动减少 180 毫秒。"}
+\`\`\`
+多方案对比用 matrix。数值行把单位写在指标名中，纯文本行不要设置优劣方向。缺失数据写“未知”。
+\`\`\`sugardot-visual
+{"type":"matrix","title":"方案对比","columns":["甲","乙"],"items":[{"label":"耗时 (ms)","values":[24,17],"better":"lower"},{"label":"离线","values":["支持","支持"]}],"fallback":"两者均可离线，乙耗时更短。"}
+\`\`\`
+估算只适用于线性单价，写清每份的定义及未计入的开销。交互只在本地改变查看状态。用户要共同绘图、标注或修改图形时再使用画布。`,
 }
 
 export function replyVisualGuidance(canvas = false, chart = false) {
-  return `# Visual replies
-Lead with a plain-language answer. Keep everyday visualizations inline. For useful numeric comparisons, emit a fenced sugardot-visual block with JSON like {"type":"bars","title":"Storage","unit":" MB","items":[{"label":"A","value":12},{"label":"B","value":7}],"fallback":"A uses 5 MB more."}. Types: bars (up to 12), donut (up to 8 parts of a whole), progress (0-100, up to 8), metrics (up to 6), estimate (up to 8 per-unit prices with an interactive quantity). Only metrics can be negative. Use real values and user language. For steps use {"type":"steps","items":[{"title":"First"},{"title":"Next"}]}. Close each fence. At most three blocks. Never use a drawing board for ordinary charts. Use clear text for simple questions and respect requests for a specific format.
-${canvas ? 'For a shared editable drawing or a user board edit only, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. For a small drawing the canvas tool schemas are enough to proceed if the skill loader is unavailable. When canvas_update succeeds, place its returned region where the illustration belongs in a sugardot-visual fence with version 1, type canvas, region and fallback.' : ''}
-${chart ? 'Use generate_data_chart for verified data when readers need to see a trend, proportion, or numerical pattern.' : ''} Use a small Markdown table for simple side-by-side facts or precise values. Keep sources, dates, units and uncertainty visible. Do not invent numbers or sources.`
+  return [inlineGuide, 'For more examples, load sugardot-inline-visual if available.',
+    canvas && 'For a shared editable drawing or a user board edit only, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. Merge changes to the same ID before calling canvas_update. On success cite its returned region in a sugardot-visual fence with version 1, type canvas, region and fallback.',
+    chart && 'Use generate_data_chart for inspected worksheets, large datasets, scatter plots or multiple series. It displays its own chart. Do not emit another chart for the same data.',
+  ].filter(Boolean).join('\n')
 }
 
-export const temporaryVisualGuidance = 'Use clear plain text and Markdown. Use a small table or a short list when it makes the answer easier to read.'
+export const temporaryVisualGuidance = inlineGuide

@@ -4,6 +4,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SessionHeaderPanelTest {
+    @Test fun reasoningStepsHaveUniqueExplicitLevels() {
+        val levels = listOf("" to "空白", "DEFAULT" to "默认", "low" to "低", "low" to "低", "high" to "高")
+        assertEquals(listOf("low" to "低", "high" to "高"), reasoningSteps(levels))
+    }
+
+    @Test fun dockKeepsImeSpaceUntilTheEditorReturns() {
+        val dock = ModelPickerDock()
+        dock.viewportHeightPx = 1200
+        dock.show(460, 320)
+        assertEquals(460, dock.heightPx)
+        dock.returnToEditor()
+        assertEquals(false, dock.open)
+        assertEquals(460, dock.reservedHeightPx)
+        dock.finishReturn()
+        assertEquals(false, dock.returningToEditor)
+        dock.show(0, 320)
+        assertEquals(600, dock.heightPx)
+        dock.dismiss()
+        assertEquals(false, dock.open)
+    }
+
     @Test fun planPreservesDraft() {
         for (draft in listOf("", "中文\n 第二行 ", " /plan foo", "/planet")) {
             val planned = planDraft(draft, true)

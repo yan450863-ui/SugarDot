@@ -75,7 +75,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -107,6 +106,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.semantics.stateDescription
+import io.github.jackwener.dsh.core.designsystem.Spinner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
@@ -221,17 +222,16 @@ internal fun SugarComposer(
     )
     val openModelPicker = {
         val keyboardHeight = (ime.getBottom(density) - navBars.getBottom(density)).coerceAtLeast(0)
-        modelPicker?.show(keyboardHeight, with(density) { 240.dp.roundToPx() }, progress.value)
+        modelPicker?.show(keyboardHeight, with(density) { 320.dp.roundToPx() })
         closeEditor()
     }
-    val showCompactPreview by remember(progress) { derivedStateOf { progress.value < 0.5f } }
-    val compactPreview = when {
-        state.text.isNotBlank() -> state.text
-        state.pending > 0 -> placeholder
+    val compact by remember(progress) { derivedStateOf { progress.value < 0.5f } }
+    val preview = when {
+        state.text.isNotBlank() -> state.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
+        state.pending > 0 -> "正在准备附件…"
         state.files.isNotEmpty() -> state.files.first().name
-        // Images are intentionally silent in the collapsed capsule. The preview is only
-        // meaningful once the editor has opened.
-        else -> placeholder
+        state.images.isNotEmpty() -> "${state.images.size} 张图片"
+        else -> null
     }
     val images = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(MAX_IMAGES)) { uris ->
         scope.launch { addImages(context, state, uris); if (uris.isNotEmpty()) state.focusRequest++ }
@@ -320,13 +320,13 @@ internal fun SugarComposer(
                         onValueChange = { state.editorValue = it },
                         textStyle = DshType.chatInput.copy(color = colors.labelPrimary),
                         cursorBrush = SolidColor(colors.info),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 38.dp, max = 172.dp).padding(horizontal = 10.dp, vertical = 6.dp)
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 160.dp).padding(horizontal = 10.dp, vertical = 6.dp)
                             .focusRequester(focus).onFocusChanged { next ->
                                 if (focused && !next.isFocused && !attachmentsOpen) editing = false
                                 focused = next.isFocused
                             },
                         decorationBox = { inner ->
-                            Box {
+                            Box(contentAlignment = Alignment.CenterStart) {
                                 if (state.text.isEmpty()) Text(placeholder, style = DshType.chatInput, color = colors.labelSecondary)
                                 inner()
                             }
@@ -344,7 +344,7 @@ internal fun SugarComposer(
             var actionsTop by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxWidth().onGloballyPositioned { actionsTop = it.boundsInRoot().top.roundToInt() }) {
                 Row(
-                    Modifier.fillMaxWidth().height(46.dp).padding(horizontal = 2.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -353,38 +353,40 @@ internal fun SugarComposer(
                         DIcon(R.drawable.dsw_plus_outline, size = 22.dp, tint = colors.labelPrimary,
                             contentDescription = stringResource(R.string.plus_hint))
                     }
-                    Box(Modifier.weight(1f).height(44.dp).padding(horizontal = 4.dp).graphicsLayer { alpha = kotlin.math.abs(2f * progress.value - 1f) }) {
-                        if (showCompactPreview) Box(
-                            Modifier.fillMaxWidth().height(44.dp).clip(Radius.lg)
-                                .clickable(role = Role.Button) { editing = true }.padding(horizontal = 12.dp),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Text(compactPreview, style = DshType.chatInput,
-                                color = if (compactPreview == placeholder) colors.labelSecondary else colors.labelPrimary,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        } else if (remoteLabel != null) {
-                            Text(remoteLabel, Modifier.align(Alignment.CenterStart).padding(horizontal = 8.dp), style = DshType.xs13m,
-                                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        } else {
-                            val modelPickerLabel = stringResource(R.string.sugar_select_model)
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        if (!compact && remoteLabel == null && modelPicker != null) {
+                            val label = stringResource(R.string.sugar_select_model)
                             TooltipBox(
                                 positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                                tooltip = { PlainTooltip { Text(modelSummary) } },
-                                state = rememberTooltipState(),
+                                tooltip = { PlainTooltip { Text(modelSummary) } }, state = rememberTooltipState(),
                             ) {
-                                Row(Modifier.fillMaxWidth().height(44.dp).clip(Radius.lg)
-                                    .clickable(role = Role.Button, onClickLabel = modelPickerLabel, onClick = openModelPicker)
-                                    .padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("<", style = DshType.s14m, color = colors.labelPrimary)
-                                    Text(compactModelName, Modifier.weight(1f, fill = false), style = DshType.s14m,
-                                        color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(">", style = DshType.s14m, color = colors.labelPrimary)
+                                Box(Modifier.widthIn(max = 200.dp).heightIn(min = 48.dp)
+                                    .clip(Radius.md).clickable(role = Role.Button, onClickLabel = label, onClick = openModelPicker)
+                                    .semantics { stateDescription = modelSummary }, contentAlignment = Alignment.CenterStart) {
+                                    Row(Modifier.clip(CircleShape).background(colors.selector)
+                                        .padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("<", style = DshType.xs13m, color = colors.labelSecondary)
+                                        Text(compactModelName, Modifier.weight(1f, fill = false), style = DshType.xs13m,
+                                            color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                                        Text(">", style = DshType.xs13m, color = colors.labelSecondary)
+                                    }
                                 }
                             }
+                        } else if (!compact && remoteLabel != null) {
+                            Text(remoteLabel, Modifier.weight(1f).padding(horizontal = 8.dp), style = DshType.xs13m,
+                                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (compact) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Radius.md)
+                            .clickable(role = Role.Button) { editing = true }.padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.CenterStart) {
+                            Text(preview ?: placeholder, style = DshType.chatInput,
+                                color = if (preview == null) colors.labelSecondary else colors.labelPrimary,
+                                maxLines = 1, overflow = if (state.files.isNotEmpty() && state.text.isBlank())
+                                    TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
                         }
                     }
                     val editingMessage = state.editing != null
-                    val stop = running && state.isEmpty && !editingMessage
+                    val stop = running && state.isEmpty && !editingMessage && state.pending == 0
                     val sendEnabled = stop || (!state.isEmpty && state.pending == 0 && !(running && editingMessage))
                     val sendIcon = when {
                         stop -> R.drawable.dsw_stop_fill
@@ -397,12 +399,15 @@ internal fun SugarComposer(
                         else -> R.string.send_message
                     }
                     val sendFill = when {
-                        stop || sendEnabled -> Modifier.background(Color(0xFF14161C))
+                        stop -> Modifier.background(colors.labelPrimary)
+                        sendEnabled -> Modifier.background(colors.brandPrimary)
                         else -> Modifier.background(colors.buttonPrimaryDimmed)
                     }
                     IconButton(onClick = { if (stop) onStop() else { closeEditor(); onSend() } }, enabled = sendEnabled, modifier = Modifier.size(48.dp)) {
                         Box(Modifier.size(38.dp).clip(CircleShape).then(sendFill), contentAlignment = Alignment.Center) {
-                            DIcon(sendIcon, size = 21.dp, tint = if (sendEnabled) Color.White else colors.labelTertiary,
+                            if (state.pending > 0) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
+                                Spinner(20.dp, colors.info)
+                            } else DIcon(sendIcon, size = 21.dp, tint = if (sendEnabled) Color.White else colors.labelTertiary,
                                 contentDescription = stringResource(sendLabel))
                         }
                     }
@@ -683,10 +688,10 @@ internal fun SugarContextRing(fraction: Float, usedPercent: Int, iconSize: Dp = 
         fraction < .8f -> colors.warn
         else -> colors.error
     }
-    val numberSize = with(LocalDensity.current) { (iconSize * .34f).toSp() }
+    val numberSize = with(LocalDensity.current) { (iconSize * (if (usedPercent >= 100) .32f else .39f)).toSp() }
     Box(Modifier.size(iconSize), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            val stroke = 3.5.dp.toPx()
+            val stroke = (iconSize * .13f).toPx()
             val topLeft = Offset(stroke / 2, stroke / 2)
             val ringSize = Size(size.width - stroke, size.height - stroke)
             drawArc(colors.idle, 0f, 360f, false, topLeft, ringSize, style = Stroke(stroke))

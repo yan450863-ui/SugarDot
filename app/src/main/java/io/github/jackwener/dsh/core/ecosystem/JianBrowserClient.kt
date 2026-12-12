@@ -13,6 +13,7 @@ import cn.jian.ecosystem.browser.IBrowserBridge
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.browser.BrowserFailure
 import io.github.jackwener.dsh.core.browser.browserActionResult
+import io.github.jackwener.dsh.core.browser.browserActionTimeout
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.RejectedExecutionException
@@ -40,7 +41,7 @@ class JianBrowserClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val access: MultiAppAccess,
 ) {
-    private data class Control(val token: String, val deadline: Long, val existing: Boolean = false,
+    private data class Control(val token: String, val deadline: Long, val existing: Boolean = false, val space: JianSpace? = null,
         val snapshot: String = "", val targets: List<String> = emptyList(), val requestedUrl: String? = null,
         val targetState: String? = null, val documentId: String? = null)
     private val controls = ConcurrentHashMap<String, Control>()
@@ -48,14 +49,21 @@ class JianBrowserClient @Inject constructor(
         allowCoreThreadTimeOut(true)
     }
 
-    internal suspend fun automationOpen(owner: String, url: String?, existing: Boolean,
+    internal suspend fun automationOpen(task: JianBrowserTask, url: String?, existing: Boolean,
+                                        selectSpace: suspend () -> JianSpace,
                                         choose: suspend (List<String>) -> Int?): JSONObject {
         requireAutomation()
-        controlSnapshot(owner, 2500, existing, url, choose)
-        return automationRead(owner, JSONObject())
+        val space = if (existing) null else selectSpace()
+        task.checkActive()
+        controlSnapshot(task, 2500, existing, url, space, choose)
+        return automationRead(task.owner, JSONObject())
     }
 
-    internal suspend fun automationRead(owner: String, options: JSONObject): JSONObject {
+    internal suspend fun automationRead(owner: String, options: JSONObject, timeoutMs: Long = 15_000L): JSONObject =
+        withTimeoutOrNull(timeoutMs) { readSnapshot(owner, options) }
+            ?: throw BrowserFailure("browser_wait_timeout", "简浏览器页面加载超时，请检查当前页面。")
+
+    private suspend fun readSnapshot(owner: String, options: JSONObject): JSONObject {
         requireAgentConsent()
         val deadline = SystemClock.elapsedRealtime() + 20_000L
         do {
@@ -83,7 +91,7 @@ class JianBrowserClient @Inject constructor(
             val ids = (0 until items.length()).map { items.optJSONObject(it)?.optInt("id")?.takeIf { id -> id > 0 }?.toString() ?: throw controlLost() }
             if (!controls.replace(owner, control, control.copy(snapshot = snapshot, targets = ids, documentId = document,
                     targetState = page.optString("targetState"), deadline = SystemClock.elapsedRealtime() + TASK_IDLE_MS))) throw controlLost()
-            return page.put("source", "jian_browser").put("sessionId", control.token)
+            return page.put("source", "jian_browser").put("sessionId", control.token).put("space", control.space?.wire)
         } while (SystemClock.elapsedRealtime() < deadline)
         throw BrowserFailure("browser_wait_timeout", "Jian Browser is still loading. Keep this task tab and read it again.")
     }
@@ -125,10 +133,25 @@ class JianBrowserClient @Inject constructor(
             controls.computeIfPresent(owner) { _, live -> if (live.token == control.token) live.copy(snapshot = "", targets = emptyList()) else live }
             if (!finished) withContext(NonCancellable) { remoteCall(allowDisabled = true) { it.finishAction(grant, false) } }
         }
-        val page = try { automationRead(owner, JSONObject()) } catch (failure: BrowserFailure) {
-            if (failure.code !in setOf("browser_wait_timeout", "jian_browser_background_unavailable")) throw failure
-            JSONObject().put("status", "navigation_pending").put("source", "jian_browser").put("sessionId", control.token)
-                .put("nextAction", "Read the same task tab with browser_read before another action.")
+        val page = try {
+            val before = receipt.optJSONObject("before")
+            val waitForMove = (submit || receipt.optBoolean("expectsNavigation")) && before != null && !receipt.has("directAttachment")
+            val deadline = SystemClock.elapsedRealtime() + 15_000L
+            if (action == "click" || submit) delay(350)
+            var current: JSONObject
+            do {
+                current = automationRead(owner, JSONObject(), deadline - SystemClock.elapsedRealtime())
+                if (!waitForMove || current.optString("url") != before?.optString("url") ||
+                    current.optString("documentId") != before?.optString("documentId")) break
+                delay(150)
+            } while (true)
+            current
+        } catch (failure: BrowserFailure) {
+            val timeout = failure.code == "browser_wait_timeout"
+            val message = if (timeout) "简浏览器等待页面变化超时，请核对提交结果，避免重复提交。"
+                else "简浏览器未能读取操作后的页面，请先核对结果，避免重复提交。"
+            return browserActionTimeout(message, receipt, action, "jian_browser", control.token,
+                if (timeout) "browser_navigation_timeout" else failure.code)
         }
         if (receipt.has("directAttachment")) page.put("downloadUrl", receipt.optString("directAttachment"))
             .put("nextAction", "Use browser_download(url) for this attachment, then check the returned downloadId with jian_download_status.")
@@ -142,7 +165,7 @@ class JianBrowserClient @Inject constructor(
         elementId?.let { condition.put("elementId", it).put("documentId", control.documentId) }
         val deadline = SystemClock.elapsedRealtime() + timeoutMs.coerceIn(100, 20_000)
         do {
-            val page = automationRead(owner, JSONObject().put("condition", condition))
+            val page = automationRead(owner, JSONObject().put("condition", condition), deadline - SystemClock.elapsedRealtime())
             if (page.optBoolean("conditionMet")) return page
             delay(100)
         } while (SystemClock.elapsedRealtime() < deadline)
@@ -150,31 +173,38 @@ class JianBrowserClient @Inject constructor(
     }
 
     private suspend fun requireAutomation() {
+        requireRunningPeer()
         when (capabilitySupport("browser.automation.v1")) {
             true -> Unit
-            false -> throw BrowserFailure("jian_browser_update_required", "Update the paired Jian Browser to use the unified automation tools.")
+            false -> throw BrowserFailure("jian_browser_update_required", "请更新配套简浏览器后再使用浏览器工具。")
             null -> throw bridgeUnavailable()
         }
     }
 
-    internal suspend fun controlSnapshot(
-        owner: String, maxChars: Int, existing: Boolean, url: String? = null, choose: suspend (List<String>) -> Int?,
+    private suspend fun controlSnapshot(
+        task: JianBrowserTask, maxChars: Int, existing: Boolean, url: String?, space: JianSpace?, choose: suspend (List<String>) -> Int?,
     ): JSONObject {
+        val owner = task.owner
         require(!existing || url.isNullOrBlank()) { "公开链接和已有标签选择只能使用一种" }
         if (!existing) {
+            requireNotNull(space)
             if (!url.isNullOrBlank()) {
-                controls[owner]?.takeIf { jianCanReuseReadUrl(url, it.requestedUrl, it.deadline, SystemClock.elapsedRealtime()) }
+                controls[owner]?.takeIf { it.space == space && jianCanReuseReadUrl(url, it.requestedUrl, it.deadline, SystemClock.elapsedRealtime()) }
                     ?.let { return awaitSnapshot(owner, it, maxChars) }
-                return openBackground(owner, url, maxChars)
+                return openBackground(task, url, maxChars, space)
             }
-            val current = controls[owner]?.takeIf { SystemClock.elapsedRealtime() < it.deadline }
-                ?: return openBackground(owner, "", maxChars)
+            val current = controls[owner]?.takeIf { it.space == space && SystemClock.elapsedRealtime() < it.deadline }
+                ?: return openBackground(task, "", maxChars, space)
             return awaitSnapshot(owner, current, maxChars)
         }
         controls[owner]?.takeIf { it.existing && SystemClock.elapsedRealtime() < it.deadline }?.let {
             return awaitSnapshot(owner, it, maxChars)
         }
-        val token = selectExisting(true, choose) { revoke(owner) }
+        val token = selectExisting(true, choose) { task.checkActive(); revoke(owner) }
+        try { task.checkActive() } catch (failure: BrowserFailure) {
+            remoteCall(allowDisabled = true) { it.revoke(token) }
+            throw failure
+        }
         val control = Control(token, SystemClock.elapsedRealtime() + TASK_IDLE_MS, existing = true)
         controls[owner] = control
         return awaitSnapshot(owner, control, maxChars)
@@ -219,21 +249,28 @@ class JianBrowserClient @Inject constructor(
             ?.getString("grant")?.takeIf { it.length == 36 } ?: throw controlLost()
     }
 
-    internal suspend fun openBackground(owner: String, url: String, maxChars: Int): JSONObject {
+    private suspend fun openBackground(task: JianBrowserTask, url: String, maxChars: Int, space: JianSpace): JSONObject {
+        val owner = task.owner
         requireRunningPeer()
         if (url.isBlank() && capabilitySupport("browser.background.blank") == false) throw BrowserFailure("jian_browser_update_required",
             "当前简浏览器尚不支持默认新建空白任务页，请更新配套版本。可以直接提供公开 HTTPS 链接新建后台页。")
-        when (capabilitySupport("browser.background.open", "browser.background.shared", "browser.control.renewable")) {
+        val modern = useSpaceBridge(space, capabilitySupport(JIAN_SPACES) ?: throw bridgeUnavailable())
+        val loginCapability = if (modern) JIAN_SPACES else "browser.background.shared"
+        when (capabilitySupport("browser.background.open", loginCapability, "browser.control.renewable")) {
             true -> Unit
             false -> throw BrowserFailure("jian_browser_update_required", "请更新配套简浏览器以沿用网站登录和任务授权。")
             null -> throw bridgeUnavailable()
         }
         try { revoke(owner) } catch (cancelled: CancellationException) { throw cancelled } catch (_: BrowserFailure) { /* Expired read-only session. */ }
+        suspend fun request(): Bundle? {
+            task.checkActive()
+            return remoteCall { if (modern) it.openBackgroundInSpace(url, space.wire) else it.openBackground(url) }
+        }
         val reply = withTimeoutOrNull(6_000L) {
-            var response = remoteCall { it.openBackground(url) }
+            var response = request()
             while (response?.getString("status") == "STARTING") {
                 delay(200)
-                response = remoteCall { it.openBackground(url) }
+                response = request()
             }
             response
         }
@@ -241,7 +278,11 @@ class JianBrowserClient @Inject constructor(
         val token = reply?.getString("session")?.takeIf { it.length in 1..256 }
         if (status != "LOADING" || token == null) throw BrowserFailure("jian_browser_background_failed",
             "Jian Browser could not open a background tab ($status). Check the result before retrying.")
-        val control = Control(token, SystemClock.elapsedRealtime() + TASK_IDLE_MS, requestedUrl = url.takeIf { it.isNotBlank() })
+        if (!validSpaceReceipt(space, modern, reply.getString("space")) || !task.accepts(space)) {
+            remoteCall(allowDisabled = true) { it.revoke(token) }
+            throw BrowserFailure("jian_browser_space_mismatch", "简浏览器未确认所选空间，已停止本次操作。")
+        }
+        val control = Control(token, SystemClock.elapsedRealtime() + TASK_IDLE_MS, space = space, requestedUrl = url.takeIf { it.isNotBlank() })
         controls[owner] = control
         var opened = false
         try {
@@ -398,7 +439,7 @@ class JianBrowserClient @Inject constructor(
     }
 
     private fun bridgeUnavailable() = BrowserFailure("jian_browser_background_unavailable",
-        "简浏览器暂未回应。若在多应用联通显示「未启动」，点「打开简浏览器」后返回；若已启动，请在原对话重试读取，不必先重新选标签。")
+        "简浏览器暂未回应。首次安装后请先手动打开一次，在两端的设置中检查「多应用联通」，再回到原对话重试。")
 
     private fun requireRunningPeer() {
         access.requireEnabled()
@@ -436,7 +477,11 @@ class JianBrowserClient @Inject constructor(
     }
 
     internal suspend fun checkConnection(): Boolean? = if (access.enabled.value) {
-        try { capabilitySupport("browser.background.open", "browser.background.shared", "browser.consent.in_agent", "browser.control.renewable") }
+        try {
+            val spaces = capabilitySupport(JIAN_SPACES)
+            if (spaces == null) null else capabilitySupport("browser.background.open", if (spaces) JIAN_SPACES else "browser.background.shared",
+                "browser.consent.in_agent", "browser.control.renewable")
+        }
         catch (_: BrowserFailure) { null }
     } else null
 

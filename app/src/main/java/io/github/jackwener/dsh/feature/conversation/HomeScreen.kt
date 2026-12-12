@@ -238,7 +238,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                             onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
                             onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
                             onDelete = { vm.taskDrawerHistory.hide(listOf(it)) },
-                            onClearRead = { vm.taskDrawerHistory.hide(readTaskKeys) }, canClearRead = readTaskKeys.isNotEmpty(),
+                            onClearRead = { vm.taskDrawerHistory.hide(it) }, readKeys = readTaskKeys,
                             onInspectDownload = inspectDownload)
                         }
                     }
@@ -380,7 +380,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
     val waitingOnUser = live.approval != null || live.question != null || live.permission != null || live.takeover != null
     val composerOutsideTap = remember(composer) { ComposerOutsideTap() }
     val modelPicker = remember(currentId, composer) { ModelPickerDock() }
-    val pickerAllowed = conv != null && view == SessionView.Chat && !waitingOnUser
+    val pickerAllowed = conv != null && view == SessionView.Chat && !waitingOnUser && !drawerOpen
     val pickerOpen = pickerAllowed && modelPicker.open
     val density = LocalDensity.current
     val pickerHeight = with(density) { modelPicker.heightPx.toDp() }
@@ -467,7 +467,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
         .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
     val bottomSpace = when {
         drawerOpen -> Modifier
-        pickerOpen -> Modifier.padding(bottom = with(density) { modelPicker.reservedHeightPx.toDp() })
+        pickerOpen -> Modifier.padding(bottom = pickerHeight)
         modelPicker.returningToEditor -> Modifier.windowInsetsPadding(
             ime.union(navBars.add(WindowInsets(bottom = modelPicker.reservedHeightPx))),
         )
@@ -706,6 +706,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         else vm.setWorkingDirectory(dir.path) { ok -> if (!ok) android.widget.Toast.makeText(context, R.string.workdir_failed, android.widget.Toast.LENGTH_LONG).show() }
     }
     val send: () -> Unit = send@{
+        val space = io.github.jackwener.dsh.core.ecosystem.explicitJianSpace(composer.text.removePrefix("/goal ").removePrefix("/plan "))
         val outgoing = composer.outgoingText(context)
         val text = prepare(when {
             outgoing.startsWith("/plan ") -> "请为以下任务制定分步计划，先列出步骤和验收条件，等我确认后再执行。\n" + outgoing.removePrefix("/plan ")
@@ -716,8 +717,8 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         val editing = composer.editing
         composer.clear()
         // 编辑 (#2): the edited message goes to a new version of the conversation.
-        if (editing != null) vm.resend(editing.messageId, io.github.jackwener.dsh.core.session.ForkKind.Edit, text, images, editing.attachments)
-        else vm.send(text, images, now = settings.busySend == io.github.jackwener.dsh.core.data.BusySend.Steer)
+        if (editing != null) vm.resend(editing.messageId, io.github.jackwener.dsh.core.session.ForkKind.Edit, text, images, editing.attachments, space)
+        else vm.send(text, images, space = space, now = settings.busySend == io.github.jackwener.dsh.core.data.BusySend.Steer)
     }
     // Queued messages the run never sent (stopped / failed) come back into the composer.
     LaunchedEffect(live.sessionId, live.restoredDraft) {

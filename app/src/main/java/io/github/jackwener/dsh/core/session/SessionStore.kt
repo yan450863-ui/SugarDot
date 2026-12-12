@@ -1,6 +1,10 @@
 package io.github.jackwener.dsh.core.session
 
 import android.content.Context
+import io.github.jackwener.dsh.core.ecosystem.JianBrowserClient
+import io.github.jackwener.dsh.core.ecosystem.JianBrowserTask
+import io.github.jackwener.dsh.core.ecosystem.JianSpace
+import io.github.jackwener.dsh.core.ecosystem.spaceAnswerOnly
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.browser.BrowserAttachmentApproval
@@ -113,6 +117,7 @@ class SessionStore @Inject constructor(
     val workspaceChanges: io.github.jackwener.dsh.core.workspace.WorkspaceChanges,
     val conversationInstructions: io.github.jackwener.dsh.core.workspace.ConversationInstructions,
     private val checkpoints: SessionCheckpoints,
+    private val jianBrowser: dagger.Lazy<JianBrowserClient>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> android.util.Log.e(TAG, "session task crashed", e) })
     private val states = ConcurrentHashMap<String, MutableStateFlow<SessionLive>>()
@@ -121,6 +126,8 @@ class SessionStore @Inject constructor(
     private val loadLock = Mutex()
     private val presetLock = Mutex()
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<ApprovalOutcome>>()
+    private val browserTasks = ConcurrentHashMap<String, JianBrowserTask>()
+    private val spaceCards = ConcurrentHashMap<String, CompletableDeferred<JianSpace?>>()
     private val questions = ConcurrentHashMap<String, CompletableDeferred<JsonElement>>()
     private val permissions = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val systemPermissionRequests = PendingSystemPermissions()
@@ -276,6 +283,7 @@ class SessionStore @Inject constructor(
         val previous = flow.getAndUpdate(f)
         val s = flow.value
         if (previous.running && !s.running && s.hostId == null) {
+            endBrowserTask(sessionId)
             val displayOwner = sessionId.substringBefore('/')
             capabilities.releaseScreenAfterTurn(displayOwner) {
                 states.none { (id, state) -> id.substringBefore('/') == displayOwner && state.value.running && id !in deletedIds }
@@ -378,15 +386,22 @@ class SessionStore @Inject constructor(
      * (dsh 排队发送) unless [now] is set (插话发送) or it carries images: then it is steered into the
      * running turn ([steer]).
      */
-    suspend fun send(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false) {
+    suspend fun send(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false, space: JianSpace? = null) {
         // The session's preset is the store's (row value, or the settings default for a new id;
         // setPreset changes it): a caller's copy can belong to the previously shown session.
         val live = flowOf(sessionId).value
+        if (live.running && space != null) {
+            val card = live.question?.takeIf { it.jianSpaceCard }
+            if (card != null && images.isEmpty() && spaceCards[card.requestKey]?.complete(space) == true) return
+            val task = browserTasks[sessionId]
+            if (images.isEmpty() && spaceAnswerOnly(text) && task?.specify(space) == true) return
+            if (now || images.isNotEmpty()) task?.specify(space)
+        }
         if (live.running && !now && images.isEmpty()) {
-            mutate(sessionId) { it.copy(queue = it.queue + QueuedMessage(UUID.randomUUID().toString(), text)) }
+            mutate(sessionId) { it.copy(queue = it.queue + QueuedMessage(UUID.randomUUID().toString(), text, space)) }
             return
         }
-        if (live.steerable) steer(sessionId, text, images) else prompt(sessionId, text, images = images)
+        if (live.steerable) steer(sessionId, text, images, space) else prompt(sessionId, text, images = images, space = space)
     }
 
     fun removeQueued(sessionId: String, id: String) = scope.launch { mutate(sessionId) { s -> s.copy(queue = s.queue.filterNot { it.id == id }) } }
@@ -395,7 +410,10 @@ class SessionStore @Inject constructor(
     suspend fun sendQueuedNow(sessionId: String, id: String) {
         val q = flowOf(sessionId).value.queue.firstOrNull { it.id == id } ?: return
         mutate(sessionId) { s -> s.copy(queue = s.queue.filterNot { it.id == id }) }
-        if (flowOf(sessionId).value.steerable) steer(sessionId, q.text) else prompt(sessionId, q.text)
+        if (flowOf(sessionId).value.steerable) {
+            q.space?.let { browserTasks[sessionId]?.specify(it) }
+            steer(sessionId, q.text, space = q.space)
+        } else prompt(sessionId, q.text, space = q.space)
     }
 
     /** A turn runs in the engine now (not one waiting for the engine to start or for the network). */
@@ -410,12 +428,12 @@ class SessionStore @Inject constructor(
      * replaces ([SessionLive.withLogged]). A refused steer is not lost: while the run lasts it goes to
      * the queue (sent after the turn); with images, or once the run is over, through [prompt].
      */
-    private suspend fun steer(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList()) {
+    private suspend fun steer(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), space: JianSpace? = null) {
         val local = localDispatchFor(sessionId)
         val epoch = local.stopEpoch.get()
         if (local.cancelling) return
         val id = UUID.randomUUID().toString()
-        mutate(sessionId) { it.withSteer(SteerMessage(id, text, images.size)) }
+        mutate(sessionId) { it.withSteer(SteerMessage(id, text, images.size, space = space)) }
         // The user spoke: the capability guards start again, as for a prompt (steering stays the same task).
         capabilities.onUserPrompt(sessionId, text)
         try {
@@ -439,7 +457,7 @@ class SessionStore @Inject constructor(
             if (live.steers.none { it.id == id }) return
             if (images.isEmpty() && live.running) { mutate(sessionId) { it.steersQueued(listOf(id)) }; return }
             mutate(sessionId) { s -> s.copy(steers = s.steers.filterNot { it.id == id }) }
-            prompt(sessionId, text, images = images)
+            prompt(sessionId, text, images = images, space = space)
         }
     }
 
@@ -448,17 +466,17 @@ class SessionStore @Inject constructor(
      * engine problems: a failure becomes an `app/error` record in the log (shown as a failed
      * turn with a retry affordance) and the session goes back to idle.
      */
-    suspend fun prompt(sessionId: String, text: String, ruleId: Long? = null, images: List<Pair<String, String>> = emptyList(), attachments: List<JsonObject> = emptyList()): Boolean {
+    suspend fun prompt(sessionId: String, text: String, ruleId: Long? = null, images: List<Pair<String, String>> = emptyList(), attachments: List<JsonObject> = emptyList(), space: JianSpace? = null): Boolean {
         recoveryReady.await()
         synchronized(dataAdmission) {
             check(!maintenance.get()) { "正在备份或恢复，请完成后再发送" }
             admittedPrompts++
         }
-        try { return promptInternal(sessionId, text, ruleId, images, attachments) }
+        try { return promptInternal(sessionId, text, ruleId, images, attachments, space) }
         finally { synchronized(dataAdmission) { admittedPrompts-- } }
     }
 
-    private suspend fun promptInternal(sessionId: String, text: String, ruleId: Long?, images: List<Pair<String, String>>, attachments: List<JsonObject>): Boolean {
+    private suspend fun promptInternal(sessionId: String, text: String, ruleId: Long?, images: List<Pair<String, String>>, attachments: List<JsonObject>, space: JianSpace?): Boolean {
         if (sessionId in deletedIds) return false
         val now = System.currentTimeMillis()
         val existing = dao.get(sessionId)
@@ -492,6 +510,10 @@ class SessionStore @Inject constructor(
                         modelProvider = ownModel?.provider, modelId = ownModel?.model, modelEffort = ownModel?.effort, hostId = chosen.hostId))
                 } else dao.setRunning(sessionId, true)
             } else dao.setRunning(sessionId, true)
+            if (local != null && ruleId == null && !appPrompt) {
+                endBrowserTask(sessionId)
+                browserTasks[sessionId] = JianBrowserTask(space)
+            }
             // Steering a running session keeps it an engine run (no startingEngine): see hasEngineRuns.
             mutate(sessionId) { it.copy(running = true, exists = true, runStartedAt = it.runStartedAt.takeIf { _ -> live.running } ?: now,
                 startingEngine = it.startingEngine || !live.running, waitingForNetwork = false, model = it.model ?: ownModel) }
@@ -718,6 +740,7 @@ class SessionStore @Inject constructor(
             }
         }
         if (!accepted) return@withContext
+        browserTasks[id]?.finish()
         try {
             local.lock.withLock {
                 val live = state.value
@@ -819,7 +842,10 @@ class SessionStore @Inject constructor(
 
     private suspend fun cancelSessionRequests(s: SessionLive) {
         s.approvals.forEach { approvals[it.requestKey]?.complete(ApprovalOutcome.Reject) }
-        s.questions.forEach { questions[it.requestKey]?.completeExceptionally(JsonRpcException(-32000, "cancelled")) }
+        s.questions.forEach {
+            if (it.jianSpaceCard) spaceCards[it.requestKey]?.complete(null)
+            else questions[it.requestKey]?.completeExceptionally(JsonRpcException(-32000, "cancelled"))
+        }
         s.permissions.forEach { permissions[it.requestKey]?.complete(false) }
         s.takeovers.forEach { takeovers[it.requestKey]?.complete(TakeoverAnswer.Abort) }
         if (s.hasPendingRequest || s.waitingForUnlock) {
@@ -1059,6 +1085,7 @@ class SessionStore @Inject constructor(
     suspend fun delete(sessionId: String) {
         // Ignore late engine events while removing the app's records.
         deletedIds += sessionId
+        endBrowserTask(sessionId)
         capabilities.cancelSession(sessionId, "session deleted")
         if ('/' !in sessionId) capabilities.releaseScreenAfterTurn(sessionId) { true }
         dao.children(sessionId).forEach {
@@ -1114,13 +1141,13 @@ class SessionStore @Inject constructor(
      * text goes back into the source's composer). Refused while the source runs.
      */
     suspend fun resend(sessionId: String, messageId: String, kind: ForkKind, text: String, images: List<Pair<String, String>>,
-                       kept: List<JsonObject>, show: (String) -> Unit): Boolean {
+                       kept: List<JsonObject>, show: (String) -> Unit, space: JianSpace? = null): Boolean {
         val child = branch(sessionId, messageId, kind, show)
         if (child == null) {
             if (kind == ForkKind.Edit && text.isNotBlank()) mutate(sessionId) { it.copy(restoredDraft = listOfNotNull(it.restoredDraft, text).joinToString("\n\n")) }
             return false
         }
-        val accepted = prompt(child, text, images = images, attachments = kept)
+        val accepted = prompt(child, text, images = images, attachments = kept, space = space)
         // Keep the source recoverable until the engine accepts the replacement message.
         if (accepted && kind == ForkKind.Edit) delete(sessionId)
         return accepted
@@ -1525,6 +1552,43 @@ class SessionStore @Inject constructor(
 
     fun answerApproval(requestKey: String, outcome: ApprovalOutcome) { approvals[requestKey]?.complete(outcome) }
 
+    private fun endBrowserTask(sessionId: String) {
+        val task = browserTasks.remove(sessionId) ?: return
+        task.finish()
+        states[sessionId]?.value?.questions?.filter { it.jianSpaceCard }?.forEach { spaceCards[it.requestKey]?.complete(null) }
+        if (task.used) scope.launch { runCatching { jianBrowser.get().revoke(task.owner) } }
+    }
+
+    internal fun checkBrowserOpen(sessionId: String) {
+        // A rejected picker also blocks attempts to retry via the default WebView in this turn.
+        browserTasks[sessionId]?.checkActive()
+    }
+
+    internal suspend fun browserTask(sessionId: String): JianBrowserTask {
+        val live = flowOf(sessionId).value
+        if (!live.running || live.hostId != null || ruleIdOfSession(sessionId) != null || sessionId in deletedIds ||
+            localDispatch[sessionId]?.cancelling == true) throw BrowserFailure("not_authorized", "当前任务无法使用简浏览器。")
+        val task = browserTasks.computeIfAbsent(sessionId) { JianBrowserTask(null) }
+        task.checkActive()
+        task.used = true
+        return task
+    }
+
+    internal suspend fun chooseBrowserSpace(sessionId: String, task: JianBrowserTask): JianSpace = task.choose {
+        val key = UUID.randomUUID().toString()
+        val item = PendingQuestion.Question("space", null, "选择简浏览器空间", "仅用于本次任务",
+            JianSpace.entries.map { PendingQuestion.Option(it.label, it.description) }, false, allowCustom = false)
+        val deferred = CompletableDeferred<JianSpace?>()
+        spaceCards[key] = deferred
+        withTimeoutOrNull(120_000L) {
+            awaitCard(sessionId, PendingQuestion(key, sessionId, listOf(item), jianSpaceCard = true), key, spaceCards, deferred) {
+                if (browserTasks[sessionId] !== task || !flowOf(sessionId).value.running) deferred.complete(null)
+                else if (task.currentChoice() != null) deferred.complete(task.currentChoice())
+                else if (!AppVisibility.isForeground) announceWaiting(sessionId, item.text, null)
+            }
+        }
+    }
+
     internal suspend fun approveJianClick(sessionId: String, callId: String, origin: String, label: String): Boolean {
         return approveBrowserAction(sessionId, callId, origin, label, "click", "jian_browser_click")
     }
@@ -1602,6 +1666,11 @@ class SessionStore @Inject constructor(
 
     /** Called when the runtime cancels a pending question (`user-question.cancelled`). */
     fun cancelQuestion(requestKey: String) { questions[requestKey]?.completeExceptionally(JsonRpcException(-32000, "cancelled")) }
+
+    internal fun answerSpace(q: PendingQuestion, label: String?) {
+        if (!q.jianSpaceCard || states[q.sessionId]?.value?.question !== q) return
+        spaceCards[q.requestKey]?.complete(JianSpace.entries.singleOrNull { it.label == label })
+    }
 
     /** answers: questionId -> selected labels plus an optional custom text. */
     fun answerQuestion(requestKey: String, answers: Map<String, Pair<List<String>, String?>>) {
@@ -1699,7 +1768,7 @@ class SessionStore @Inject constructor(
             val local = localDispatch[sessionId]
             val epoch = local?.stopEpoch?.get()
             mutate(sessionId) { it.copy(queue = it.queue.drop(1)) }
-            scope.launch { if (local == null || local.stopEpoch.get() == epoch) prompt(sessionId, next.text) }
+            scope.launch { if (local == null || local.stopEpoch.get() == epoch) prompt(sessionId, next.text, space = next.space) }
             return
         }
         if (!hasRunning(live.hostId)) engineOf(live.hostId).scheduleIdleShutdown()

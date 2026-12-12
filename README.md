@@ -6,7 +6,20 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 
 ![SugarDot 功能概览](docs/screenshots/sugardot-overview.svg)
 
-[下载最新版](https://github.com/yan450863-ui/SugarDot/releases) · [安装说明](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈问题](https://github.com/yan450863-ui/SugarDot/issues)
+[下载最新版](https://github.com/yan450863-ui/SugarDot/releases/latest) · [安装说明](#安装) · [配套应用](#配套应用) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈问题](https://github.com/yan450863-ui/SugarDot/issues)
+
+## 在对话里查看和比较数据
+
+把数据发给小点，试试「比较三种方案的速度和成本，标出各自的优势，再列出启动时间的变化」。结果可以直接在回复里查看。
+
+| 看趋势和变化 | 对比不同方案 | 在表格里查找 |
+| --- | --- | --- |
+| ![下载量与延迟的变化趋势](docs/screenshots/overview-3.1.14.png) | ![速度、成本与离线使用对比](docs/screenshots/compare-3.1.14.png) | ![在名称列搜索 H 得到一条记录](docs/screenshots/filter-3.1.14.png) |
+| 点指标查看上期数值和历史记录。 | 点「仅看差异」隐藏相同项。 | 选择搜索范围，点行查看详情。 |
+
+以上为同一条示例回复的真机截图。启动时间从 820 毫秒缩短到 640 毫秒，点「查看差值」就能把下降 21.95% 换算成减少 180 毫秒。原值为零时只显示差值。
+
+表格支持按表头切换升序、降序和原顺序。长按可以复制单元格、整行或整张表。需要共同修改图形时，打开画布即可添加文字、图形和箭头，调整描边、填充和图层。
 
 ## 会话与任务
 
@@ -27,28 +40,23 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 - **清晰的结果呈现**  将命令输出、过程状态、代码、图片和结构化结果分开显示，减少互相遮挡。
 - **本地隐私控制**  凭据保存在 Android 安全存储中，发送前脱敏默认关闭，可按需要启用。
 
-## 截图
+## 配套应用
 
-| 对话工作区 | 模型与设置 |
-| --- | --- |
-| ![Chat](docs/screenshots/chat-home-3.1.5.png) | ![Settings](docs/screenshots/settings-3.1.7.png) |
+在 SugarDot 与配套应用的设置中开启「多应用联通」。首次安装后先打开一次配套应用。可在[简系列发行页](https://github.com/yan450863-ui/jian-app/releases)查看可用版本。
 
-| 模型服务 | 网页与文件结果 |
-| --- | --- |
-| ![Models](docs/screenshots/models-3.1.7.png) | ![Browser](docs/screenshots/browser-3.1.5.png) |
-
-截图用于展示主要流程。真实可用的模型、网页和文件能力取决于已配置的服务与授权。
+- **简浏览器**支持为当前任务选择浏览空间。「专用 AI 空间」独立保存网站登录，「通用空间」沿用日常浏览登录。可以直接说「用 AI 空间打开这个网页」，也可以等选择卡出现后点选或取消。访问已打开的标签仍需单独授权。旧版简浏览器不支持专用空间时会提示升级。
+- **简应用**可提供文件处理、网页模块和后台下载。实际可用功能取决于已安装版本和授权，下载进度可在任务面板查看。
 
 ## 安装
 
-当前公开发行面向 **ARM64 Android 设备**。从 [Releases](https://github.com/yan450863-ui/SugarDot/releases) 下载同一版本的 APK 和 Linux 依赖包。
+当前公开发行面向 **ARM64 Android 设备**。已有用户可以在应用内检查更新，或从[最新发行页](https://github.com/yan450863-ui/SugarDot/releases/latest)下载同签名 APK 覆盖安装，保留会话、模型配置和已安装的 v1 环境。
 
-1. 安装 `DSH-Android-Linux-<version>-arm64-v8a-release.apk`。
-2. 首次启动时导入或下载对应版本的 `DSH-Linux-Dependencies`。
+1. 安装 `DSH-Android-Linux-<版本号>-standalone-arm64-v8a-release.apk`。
+2. 首次启动时按提示自动下载 Linux 依赖，也可以从同一发行页下载 `DSH-Linux-Dependencies-v1-arm64-v8a.zip` 并选择「本地导入」。
 3. 在“设置 → 模型服务”中登录官方服务，或填写兼容接口地址和密钥。
 4. 获取模型并选择默认模型，然后开始对话。
 
-应用更新会保留会话、模型配置和已经导入的依赖。APK 与依赖包必须使用同一版本说明中的组合。
+下载遇到问题时，请核对文件名、下载大小和发行页 `SHA256SUMS.txt` 中的校验值。
 
 ## 系统要求
 

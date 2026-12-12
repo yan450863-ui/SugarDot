@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -48,6 +49,8 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
@@ -146,6 +149,7 @@ fun SessionDrawer(
             keyboard?.show()
         }
     }
+    BackHandler(drawerOpen && searching, onBack = ::clearSearch)
     var filterOpen by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var expanded by remember(currentId, projectIndex?.selectedProjectId) { mutableStateOf(setOf(null, projectIndex?.selectedProjectId)) }
@@ -159,6 +163,7 @@ fun SessionDrawer(
     }.filter { needle.isEmpty() || it.title.contains(needle, ignoreCase = true) }
 
     Column(Modifier.fillMaxHeight().background(c.sidebar).statusBarsPadding().navigationBarsPadding()
+        .then(if (searching) Modifier.imePadding() else Modifier)
         .padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +174,7 @@ fun SessionDrawer(
             IconBtn(R.drawable.dsw_settings_outline, { onSettings(null) }, size = 44.dp, iconSize = 20.dp,
                 contentDescription = stringResource(R.string.settings))
         }
-        Row(Modifier.padding(vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clip(Radius.lg).background(c.floating),
+        if (!searching) Row(Modifier.padding(vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clip(Radius.lg).background(c.floating),
             verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 52.dp).pressable(onNew, Radius.lg).padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -184,9 +189,14 @@ fun SessionDrawer(
             }
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 8.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(if (projectIndex != null) R.string.drawer_projects else R.string.sessions), Modifier.weight(1f),
+            val groupLabel = when (filter) {
+                ArchiveFilter.Hide -> stringResource(if (projectIndex != null) R.string.drawer_projects else R.string.sessions)
+                ArchiveFilter.All -> "全部会话"
+                ArchiveFilter.Only -> "已归档"
+            }
+            Text(if (searching) "搜索 · ${shown.size}" else groupLabel, Modifier.weight(1f),
                 style = DshType.xs13m, color = c.labelSecondary)
-            onCreateProject?.let { create ->
+            if (!searching) onCreateProject?.let { create ->
                 IconBtn(R.drawable.dsw_plus_outline, create, size = 44.dp, iconSize = 18.dp, tint = c.labelSecondary,
                     contentDescription = stringResource(R.string.drawer_create_project))
             }
@@ -194,8 +204,8 @@ fun SessionDrawer(
                 { if (searching) clearSearch() else searching = true }, size = 44.dp, iconSize = 18.dp, tint = c.labelSecondary,
                 contentDescription = stringResource(if (searching) R.string.sd_close_search else R.string.search_sessions))
             Box {
-                IconBtn(R.drawable.dsw_sliders_two_outline, { filterOpen = true }, size = 44.dp, iconSize = 18.dp, tint = c.labelSecondary,
-                    contentDescription = stringResource(R.string.filter_sessions))
+                IconBtn(R.drawable.dsw_sliders_two_outline, { filterOpen = true }, size = 48.dp, iconSize = 18.dp, tint = if (filter == ArchiveFilter.Hide) c.labelSecondary else c.info,
+                    contentDescription = stringResource(R.string.filter_sessions) + "，" + groupLabel)
                 DMenu(filterOpen, { filterOpen = false }) {
                     MenuSectionTitle(stringResource(R.string.filter_sessions))
                     MenuItem(stringResource(R.string.filter_hide_archived), { filter = ArchiveFilter.Hide; filterOpen = false }, selected = filter == ArchiveFilter.Hide)
@@ -209,7 +219,10 @@ fun SessionDrawer(
             val label = stringResource(R.string.search_sessions)
             DInput(query, { query = it }, Modifier.padding(horizontal = 2.dp, vertical = 4.dp)
                 .focusRequester(searchFocus).onFocusChanged { searchFocused = it.isFocused }
-                .semantics { contentDescription = label }, placeholder = label, minHeight = 44.dp)
+                .semantics { contentDescription = label }, placeholder = label, minHeight = 48.dp,
+                trailing = if (query.isEmpty()) null else ({
+                    IconBtn(R.drawable.dsw_close_outline, { query = ""; searchFocus.requestFocus() }, size = 48.dp, contentDescription = "清空搜索")
+                }))
         }
         // dsh: 会话已归档，可 [撤销].
         var archived by remember { mutableStateOf<String?>(null) }
@@ -219,7 +232,7 @@ fun SessionDrawer(
         val projectIds = projects.mapTo(hashSetOf()) { it.id }
         val grouped = shown.groupBy { projectIndex?.bindings?.get(it.id)?.projectId?.takeIf { id -> id in projectIds } }
         LazyColumn(Modifier.weight(1f)) {
-            if (projectIndex == null) {
+            if (projectIndex == null || needle.isNotEmpty()) {
                 items(shown, key = { it.id }) { s ->
                     SessionRow(s, status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
                 }
@@ -245,7 +258,7 @@ fun SessionDrawer(
                     }
                 }
             }
-            if (shown.isEmpty() && (needle.isNotEmpty() || projects.isEmpty())) item("empty") {
+            if (shown.isEmpty() && (needle.isNotEmpty() || projects.isEmpty() || filter == ArchiveFilter.Only)) item("empty") {
                 EmptyNote(stringResource(if (needle.isEmpty()) R.string.no_sessions else R.string.no_matching_sessions))
             }
         }
@@ -257,9 +270,16 @@ fun SessionDrawer(
                     style = DshType.xs13m, color = c.link)
             }
         }
-        Box {
-            IconBtn(R.drawable.dsw_ellipsis_outline, { overflow = true }, size = 48.dp, iconSize = 20.dp,
-                tint = c.labelSecondary, contentDescription = stringResource(R.string.remote_workspace))
+        if (!searching) Box {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
+                .clickable(role = Role.Button) { overflow = true }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                DIcon(R.drawable.dsw_workspace_tree_outline, size = 18.dp, tint = c.labelSecondary)
+                Text(hosts.find { it.id == workspaceId }?.name ?: workspaceId ?: stringResource(R.string.remote_this_phone),
+                    Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                DIcon(R.drawable.dsw_chevron_down_outline, size = 14.dp, tint = c.labelSecondary,
+                    contentDescription = stringResource(R.string.remote_workspace))
+            }
             DMenu(overflow, { overflow = false }) {
                 MenuSectionTitle(stringResource(R.string.remote_workspace))
                 MenuItem(stringResource(R.string.remote_this_phone), { overflow = false; onSwitchWorkspace(null) }, R.drawable.sugar_tetrahedron,
@@ -386,9 +406,8 @@ private fun SessionRow(
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md).background(if (selected) c.sidebarActive else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(indication = null, interactionSource = remember { MutableInteractionSource() },
-                onClick = onClick, onLongClick = { menu = true })
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md).semantics { this.selected = selected }.background(if (selected) c.selectedFill else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
             .padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                 when {
@@ -401,7 +420,7 @@ private fun SessionRow(
             }
             Spacer(Modifier.width(6.dp))
             Text(s.title.ifBlank { stringResource(R.string.untitled) }, Modifier.weight(1f), style = DshType.s14.copy(lineHeight = DshType.xs13.lineHeight),
-                color = if (s.archived) c.labelCaption else c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = if (selected) c.selectedInk else if (s.archived) c.labelSecondary else c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.width(8.dp))
             if (s.muted) {
                 DIcon(R.drawable.dsw_bell_off_outline, size = 12.dp, tint = c.labelCaption, contentDescription = stringResource(R.string.session_muted))
@@ -414,7 +433,7 @@ private fun SessionRow(
             }
             Text(trailing, style = DshType.tiny10, color = if (st == RowStatus.Approval) c.warnLabel else c.labelTertiary, maxLines = 1)
             // Explicit "…" (spec §1.2): rename / pin / archive / delete are not long-press-only.
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 44.dp, iconSize = 14.dp, tint = c.labelSecondary,
+            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 16.dp, tint = c.labelSecondary,
                 contentDescription = stringResource(R.string.more_actions))
         }
         DMenu(menu, { menu = false }) {

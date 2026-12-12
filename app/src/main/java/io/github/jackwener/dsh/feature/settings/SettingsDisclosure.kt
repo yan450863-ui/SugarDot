@@ -114,13 +114,13 @@ internal fun SettingsChoice(
                 val active = index == selected
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Radius.md)
-                        .then(if (active) Modifier.background(colors.sidebarActive) else Modifier)
+                        .then(if (active) Modifier.background(colors.selectedFill) else Modifier)
                         .selectable(active, role = Role.RadioButton) { close(); if (!active) onSelect(index) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(label, Modifier.weight(1f), style = DshType.base16, color = colors.labelPrimary)
-                    if (active) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.info)
+                    Text(label, Modifier.weight(1f), style = DshType.base16, color = if (active) colors.selectedInk else colors.labelPrimary)
+                    if (active) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.selectedInk)
                     else Box(Modifier.width(16.dp))
                 }
             }
