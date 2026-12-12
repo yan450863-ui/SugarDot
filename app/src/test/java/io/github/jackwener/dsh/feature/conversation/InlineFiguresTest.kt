@@ -31,10 +31,15 @@ class InlineFiguresTest {
             assertEquals(ReplyPart.Loading,replyParts(text.dropLast(3),true).single())
         }
         for ((type, n) in listOf("progress" to "101", "bars" to "-1", "donut" to "0", "metrics" to "1e999", "estimate" to "\"12\"")) {
-            assertEquals(ReplyPart.Fallback("不可用"),replyParts(block(type,n)).single())
+            assertEquals("不可用", (replyParts(block(type,n)).single() as ReplyPart.Unrendered).description)
         }
     }
     @Test fun proseKeepsStructuredMarkdownTogether() {
+        val prefix = "第一段\n\n第二段\n\n"
+        for (suffix in listOf("```kt\nval x", "```kt\nval x=1\n\n```", "|列|\n|---|\n|值|", "- one\n\n  two")) {
+            assertEquals(listOf("第一段", "第二段", suffix), proseBlocks(prefix + suffix))
+        }
+        assertEquals(1, proseBlocks("[来源][a]\n\n[a]: https://example.org").size)
         assertEquals(listOf("段落","## 标题"),proseBlocks("段落\n\n## 标题"))
         assertEquals(1,proseBlocks("```kt\n\nval a=1\n```").size)
         assertEquals(1,proseBlocks("- one\n\n  two").size)
@@ -59,7 +64,7 @@ class InlineFiguresTest {
         assertEquals(listOf(0f, 1f), seriesScale(parsed.rows, parsed.kind))
         assertEquals(listOf(.5f, .5f), seriesScale(List(2) { parsed.rows.first() }, parsed.kind))
         assertTrue(replyTextForCopy(trend).contains("-2"))
-        assertTrue(replyParts(block("trend", "1")).single() is ReplyPart.Fallback)
+        assertTrue(replyParts(block("trend", "1")).single() is ReplyPart.Unrendered)
     }
     @Test fun styleEditsSurviveBoardPatch() {
         val shape = CanvasElement("box", "shape", width=40f, height=40f, stroke=3, fill="none", opacity=60, layer=2, dashed=true)

@@ -24,6 +24,9 @@ test('inline analytics are available in regular and temporary conversations with
   }
   const matrix = samples.find(example => example.type === 'matrix')
   assert.ok(matrix.items.every(row => row.values.length === matrix.columns.length))
+  const compact = JSON.parse(temporaryVisualGuidance.match(/Example: (\{"type":"matrix".*\})/)[1])
+  assert.ok(compact.columns.every(col => typeof col === 'string'))
+  assert.ok(compact.items.every(row => row.values.length === compact.columns.length && row.values.every(cell => ['number', 'string'].includes(typeof cell))))
   const metric = samples.find(example => example.type === 'metrics').items[0]
   assert.equal(metric.history.at(-1), metric.value)
   assert.match(temporaryVisualGuidance, /GFM Markdown tables/)
@@ -150,9 +153,11 @@ test('preflight distinguishes blockers from build results and avoids redoing con
   assert.match(text, /Don't repeat confirmed work\. Recheck dependencies if the environment, working directory, or requirements changed/)
 })
 
-test('math is asked for as plain text: the app renders Markdown but not LaTeX (#85)', () => {
+test('math and source blocks match the offline renderer', () => {
   const text = systemPromptSection('zh-CN', [])
-  assert.ok(text.includes('not LaTeX') && text.includes('Unicode'))
+  assert.ok(text.includes('LaTeX') && text.includes('$…$') && text.includes('$$…$$'))
+  assert.doesNotMatch(text, /not LaTeX|up to three closed fences/i)
+  assert.match(text, /trends.*series/)
 })
 
 test('feature guidance reflects the tools offered to the current conversation', () => {

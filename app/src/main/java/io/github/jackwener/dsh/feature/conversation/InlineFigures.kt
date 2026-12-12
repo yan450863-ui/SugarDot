@@ -16,10 +16,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import io.github.jackwener.dsh.core.designsystem.*
 
-// Only separate unambiguous prose. Keep lists, fences, references and tables in one GFM document.
+private val structuredLine = Regex("(?m)^(?:[ \\t]|[-+*>~`_|]|\\d+[.)]|\\[|<)|[|`]")
+private val paragraphBreak = Regex("\\r?\\n(?:\\r?\\n)+")
+private val linkDefinition = Regex("(?m)^ {0,3}\\[[^\\n]+]:")
+
+// Split the settled prefix only. A later fence, table or list must not cause earlier paragraphs
+// to be disposed while a reply is still streaming. References can span the whole GFM document.
 internal fun proseBlocks(text: String): List<String> {
-    if (Regex("(?m)^(?:[ \\t]|[-+*>~`_|]|\\d+[.)]|\\[|<)|[|`]").containsMatchIn(text)) return listOf(text)
-    return text.split(Regex("\\r?\\n(?:\\r?\\n)+"), limit = 48).filter { it.isNotBlank() }
+    if (linkDefinition.containsMatchIn(text)) return listOf(text)
+    val protected = structuredLine.find(text)?.range?.first ?: text.length
+    val blocks = mutableListOf<String>()
+    var start = 0
+    for (gap in paragraphBreak.findAll(text)) {
+        if (gap.range.last >= protected || blocks.size == 47) break
+        if (gap.range.first > start) blocks.add(text.substring(start, gap.range.first))
+        start = gap.range.last + 1
+    }
+    if (start < text.length) blocks.add(text.substring(start))
+    return blocks
 }
 
 @Composable

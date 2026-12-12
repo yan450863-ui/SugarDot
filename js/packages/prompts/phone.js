@@ -177,7 +177,7 @@ Long tasks (working through a list, many screens): ${todo ? 'track progress with
 
 ${visualGuidance}
 
-${lang} Keep replies short and suited to a phone screen. Use Markdown **bold** for key conclusions, important values, or actions the user needs to take. Keep the surrounding explanation in regular text. The app renders Markdown (tables, lists, code blocks) but not LaTeX: write math as plain text with Unicode symbols (x² + y² = r², √2, a/b, ≤, π, Σ), never in $…$, $$…$$, \\(…\\) or \\[…\\].`
+${lang} Keep replies short and suited to a phone screen. Use Markdown **bold** for key conclusions, important values, or actions the user needs to take. Keep the surrounding explanation in regular text. Use GitHub-flavored Markdown, fenced code with language tags, and LaTeX math with $…$ inline or $$…$$ on separate lines for display. Keep currency outside math. Use plain Unicode for simple quantities.`
 }
 
 /** Runtime-context note for an unattended automation run (`auto_…` session). */

@@ -18,8 +18,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,14 +71,26 @@ internal fun ReplyMarkdown(
 ) {
     val parts = remember(text, streaming) { replyParts(text, streaming) }
     if (parts.isEmpty()) return
-    val onlyMarkdown = parts.singleOrNull() as? ReplyPart.Markdown
-    if (onlyMarkdown != null) {
-        ReplyProse(onlyMarkdown.text)
-        return
-    }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        parts.forEachIndexed { index, part ->
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        parts.forEachIndexed { index, source ->
+            val part = if (source is ReplyPart.Deferred) {
+                var show by rememberSaveable(source.number, source.payload) { mutableStateOf(false) }
+                TextButton({ show = !show }) { Text(if (show) "收起第 ${source.number} 个图示" else "展开第 ${source.number} 个图示") }
+                if (!show) return@forEachIndexed
+                remember(source) { resolveVisual(source.payload) }
+            } else source
             when (part) {
+                is ReplyPart.Deferred -> Unit
+                is ReplyPart.Trends -> TrendComparison(part)
+                is ReplyPart.Unrendered -> {
+                    var show by rememberSaveable(part.raw) { mutableStateOf(false) }
+                    Text(part.description ?: stringResource(R.string.sd_reply_visual_unavailable),
+                        style = DshType.s14, color = Dsh.colors.labelSecondary)
+                    if (part.raw.isNotBlank()) {
+                        TextButton({ show = !show }) { Text(if (show) "收起原文" else "查看原文") }
+                        if (show) io.github.jackwener.dsh.core.designsystem.CodeCard(part.raw, label = "原文")
+                    }
+                }
                 is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text)
                 is ReplyPart.Data -> InlineFigures(part.afterHeading(parts.getOrNull(index - 1)))
                 is ReplyPart.Matrix -> InlineMatrix(part, !matchesHeading(parts.getOrNull(index - 1), part.title, "matrix"))
@@ -90,8 +107,6 @@ internal fun ReplyMarkdown(
                         }
                     }
                 }
-                is ReplyPart.Fallback -> Text(part.text ?: stringResource(R.string.sd_reply_visual_unavailable),
-                    style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 ReplyPart.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }

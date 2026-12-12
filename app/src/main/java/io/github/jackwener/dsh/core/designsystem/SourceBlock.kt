@@ -1,0 +1,119 @@
+package io.github.jackwener.dsh.core.designsystem
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import dev.snipme.highlights.Highlights
+import dev.snipme.highlights.model.ColorHighlight
+import dev.snipme.highlights.model.SyntaxLanguage
+import dev.snipme.highlights.model.SyntaxThemes
+import io.github.jackwener.dsh.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+internal fun sourceLanguage(info: String?): SyntaxLanguage {
+    val tag = info?.trim()?.substringBefore(' ')?.lowercase().orEmpty()
+    return when (tag) {
+        "kt", "kts" -> SyntaxLanguage.KOTLIN
+        "py", "py3" -> SyntaxLanguage.PYTHON
+        "jsx", "js", "mjs", "json", "jsonl" -> SyntaxLanguage.JAVASCRIPT
+        "tsx", "ts" -> SyntaxLanguage.TYPESCRIPT
+        "sh", "bash", "zsh", "console" -> SyntaxLanguage.SHELL
+        "c++", "hpp" -> SyntaxLanguage.CPP
+        "cs", "c#" -> SyntaxLanguage.CSHARP
+        "rs" -> SyntaxLanguage.RUST
+        "rb" -> SyntaxLanguage.RUBY
+        else -> SyntaxLanguage.getByName(tag) ?: SyntaxLanguage.DEFAULT
+    }
+}
+
+internal fun highlightedCode(text: String, language: String?, dark: Boolean): AnnotatedString {
+    if (text.isBlank() || text.length > 24_576) return AnnotatedString(text)
+    val ranges = try {
+        Highlights.Builder(text, sourceLanguage(language), SyntaxThemes.atom(dark)).build().getHighlights()
+    } catch (_: RuntimeException) {
+        return AnnotatedString(text)
+    } catch (_: StackOverflowError) {
+        return AnnotatedString(text)
+    }
+    return buildAnnotatedString {
+        append(text)
+        for (highlight in ranges) if (highlight is ColorHighlight) {
+            val (start, end) = highlight.location
+            if (start >= 0 && end > start && end <= text.length) {
+                addStyle(SpanStyle(color = Color(highlight.rgb or 0xff000000.toInt())), start, end)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SourceBlock(text: String, language: String?) {
+    val context = LocalContext.current
+    val c = Dsh.colors
+    val name = language?.trim()?.substringBefore(' ')?.take(30)?.ifBlank { null } ?: "代码"
+    var folded by rememberSaveable(name) { mutableStateOf(false) }
+    var full by rememberSaveable(name) { mutableStateOf(false) }
+    @Composable fun toolbar(expanded: Boolean) {
+        DisableSelection {
+            Row(Modifier.fillMaxWidth().background(c.codeBanner).padding(start = 14.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(name, Modifier.weight(1f), style = DshType.xs13m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!expanded) IconBtn(if (folded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_up_outline,
+                    { folded = !folded }, contentDescription = if (folded) "展开代码" else "折叠代码")
+                IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text) }, contentDescription = "复制代码")
+                IconBtn(if (expanded) R.drawable.dsw_close_outline else R.drawable.dsw_fullscreen_outline,
+                    { full = !expanded }, contentDescription = if (expanded) "关闭全屏代码" else "全屏查看代码")
+            }
+        }
+    }
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.codeBlock)) {
+        toolbar(false)
+        if (!folded) SourceViewport(text, language, Modifier.heightIn(max = 320.dp))
+    }
+    if (full) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(c.codeBlock).safeDrawingPadding()) {
+            toolbar(true)
+            SourceViewport(text, language, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SourceViewport(text: String, language: String?, modifier: Modifier) {
+    val dark = Dsh.colors.isDark
+    val chunks = remember(text) { textChunks(text, maxLines = 64, maxCharacters = 8192) }
+    SelectionContainer(modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)) {
+            itemsIndexed(chunks, key = { i, _ -> i }) { _, chunk ->
+                val source = chunk.removeSuffix("\n").removeSuffix("\r")
+                val colored by produceState<AnnotatedString?>(null, source, language, dark) {
+                    // Skip repeated parsing of a code block while its last line is streaming in.
+                    delay(90)
+                    value = withContext(Dispatchers.Default) { highlightedCode(source, language, dark) }
+                }
+                Text(colored?.takeIf { it.text == source } ?: AnnotatedString(source),
+                    style = DshType.mono13, color = Dsh.colors.labelPrimary)
+            }
+        }
+    }
+}

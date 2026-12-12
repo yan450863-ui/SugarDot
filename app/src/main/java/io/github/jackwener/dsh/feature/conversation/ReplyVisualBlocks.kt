@@ -14,9 +14,13 @@ internal sealed interface ReplyPart {
     data class Relationship(val root: String, val targets: List<VisualItem>) : ReplyPart
     data class Drawing(val svg: String, val fallback: String) : ReplyPart
     data class Canvas(val region: String, val fallback: String) : ReplyPart
-    data class Fallback(val text: String?) : ReplyPart
+    data class Deferred(val payload: String, val number: Int) : ReplyPart
+    data class Unrendered(val raw: String, val description: String?) : ReplyPart
+    data class Trends(val title: String, val unit: String, val labels: List<String>, val series: List<TrendLine>) : ReplyPart
     data object Loading : ReplyPart
 }
+
+internal data class TrendLine(val label: String, val values: List<String>)
 
 internal data class Datum(
     val label: String, val number: Double, val display: String,
@@ -78,7 +82,7 @@ internal data class VisualItem(val title: String, val text: String)
 private val fenceLine = Regex(" {0,3}(`{3,}|~{3,})([^\r\n]*)")
 private const val visualLanguage = "sugardot-visual"
 private const val maxVisualLength = 8_192
-private const val maxVisualBlocks = 3
+private const val eagerVisuals = 3
 
 internal fun replyParts(text: String, streaming: Boolean = false): List<ReplyPart> {
     if (visualLanguage !in text) return listOf(ReplyPart.Markdown(text))
@@ -107,9 +111,8 @@ internal fun replyParts(text: String, streaming: Boolean = false): List<ReplyPar
             } else if (marker[0] == openFence[0] && marker.length >= openFence.length && info.isBlank()) {
                 if (visualStart >= 0) {
                     if (markdownStart < visualStart) parts += ReplyPart.Markdown(text.substring(markdownStart, visualStart))
-                    parts += if (++visualCount <= maxVisualBlocks && lineStart - payloadStart <= maxVisualLength) {
-                        parseVisual(text.substring(payloadStart, lineStart))
-                    } else ReplyPart.Fallback(null)
+                    val payload = text.substring(payloadStart, lineStart).removeSuffix("\n").removeSuffix("\r")
+                    parts += if (++visualCount <= eagerVisuals) resolveVisual(payload) else ReplyPart.Deferred(payload, visualCount)
                     markdownStart = nextLine
                 }
                 openFence = null
@@ -121,24 +124,51 @@ internal fun replyParts(text: String, streaming: Boolean = false): List<ReplyPar
     val markdownEnd = if (visualStart >= 0) visualStart else text.length
     if (markdownStart < markdownEnd) parts += ReplyPart.Markdown(text.substring(markdownStart, markdownEnd))
     if (visualStart >= 0) {
-        parts += if (streaming && visualCount < maxVisualBlocks && text.length - payloadStart <= maxVisualLength) {
-            ReplyPart.Loading
-        } else if (!streaming && visualCount < maxVisualBlocks && text.length - payloadStart <= maxVisualLength) {
-            ReplyPart.Fallback(parseVisualObject(text.substring(payloadStart)).fallback())
-        } else ReplyPart.Fallback(null)
+        parts += if (streaming) ReplyPart.Loading else {
+            val payload = text.substring(payloadStart)
+            val description = payload.takeIf { it.length <= maxVisualLength }?.let { parseVisualObject(it).fallback() }
+            ReplyPart.Unrendered(payload, description)
+        }
     }
     return parts
 }
 
+internal fun resolveVisual(payload: String): ReplyPart {
+    if (payload.length > maxVisualLength) {
+        val description = payload.takeIf { it.length <= 65_536 }?.let { parseVisualObject(it).fallback() }
+        return ReplyPart.Unrendered(payload, description)
+    }
+    return parseVisual(payload)
+}
+
+private fun parseTrends(data: JsonObject): ReplyPart.Trends? {
+    val title = data.string("title").orEmpty().trim()
+    val unit = data.string("unit").orEmpty().trim()
+    val keys = data["labels"] as? JsonArray ?: return null
+    val groups = data["series"] as? JsonArray ?: return null
+    if (keys.size !in 2..24 || groups.size !in 2..5 || title.length > 100 || unit.length > 16) return null
+    val labels = keys.map { (it as? JsonPrimitive)?.takeIf { v -> v.isString }?.content?.trim()
+        ?.takeIf { s -> s.length in 1..40 } ?: return null }
+    val series = groups.map { item ->
+        val obj = item as? JsonObject ?: return null
+        val name = obj.string("label")?.trim()?.takeIf { it.length in 1..40 } ?: return null
+        val values = (obj["values"] as? JsonArray)?.takeIf { it.size == labels.size } ?: return null
+        TrendLine(name, values.map { (it as? JsonPrimitive)?.takeIf { n -> n.validNumber() }?.content ?: return null })
+    }
+    if (series.distinctBy { it.label }.size != series.size) return null
+    return ReplyPart.Trends(title, unit, labels, series)
+}
+
 private fun parseVisual(payload: String): ReplyPart {
-    val data = parseVisualObject(payload) ?: return ReplyPart.Fallback(null)
+    val data = parseVisualObject(payload) ?: return ReplyPart.Unrendered(payload, null)
     val fallback = data.fallback()
     val version = data["version"]
-    if (version != null && version != JsonPrimitive(1)) return ReplyPart.Fallback(fallback)
+    if (version != null && version != JsonPrimitive(1)) return ReplyPart.Unrendered(payload, fallback)
     val type = data.string("type").orEmpty()
-    if (type == "matrix") return parseMatrix(data) ?: ReplyPart.Fallback(fallback)
+    if (type == "trends") return parseTrends(data) ?: ReplyPart.Unrendered(payload, fallback)
+    if (type == "matrix") return parseMatrix(data) ?: ReplyPart.Unrendered(payload, fallback)
     dataLimits[type]?.let { limit ->
-        val invalid = ReplyPart.Fallback(fallback)
+        val invalid = ReplyPart.Unrendered(payload, fallback)
         val rows = data["items"] as? JsonArray ?: return invalid
         val title = data.string("title").orEmpty().trim()
         val unit = if (type == "progress") "%" else data.string("unit").orEmpty().trim()
@@ -174,33 +204,33 @@ private fun parseVisual(payload: String): ReplyPart {
     if (data.string("type") == "canvas") {
         val region = data.string("region")?.takeIf(canvasIdPattern::matches)
         return if (version == JsonPrimitive(1) && region != null && fallback != null) ReplyPart.Canvas(region, fallback)
-        else ReplyPart.Fallback(fallback)
+        else ReplyPart.Unrendered(payload, fallback)
     }
     if (data.string("type") == "relationship") {
-        val root = data.string("root")?.trim()?.takeIf { it.length in 1..80 } ?: return ReplyPart.Fallback(fallback)
-        val rows = data["items"] as? JsonArray ?: return ReplyPart.Fallback(fallback)
-        if (rows.size !in 1..4) return ReplyPart.Fallback(fallback)
+        val root = data.string("root")?.trim()?.takeIf { it.length in 1..80 } ?: return ReplyPart.Unrendered(payload, fallback)
+        val rows = data["items"] as? JsonArray ?: return ReplyPart.Unrendered(payload, fallback)
+        if (rows.size !in 1..4) return ReplyPart.Unrendered(payload, fallback)
         val targets = rows.map { element ->
-            val row = element as? JsonObject ?: return ReplyPart.Fallback(fallback)
-            row.visualItem(textRequired = false, textLimit = 80) ?: return ReplyPart.Fallback(fallback)
+            val row = element as? JsonObject ?: return ReplyPart.Unrendered(payload, fallback)
+            row.visualItem(textRequired = false, textLimit = 80) ?: return ReplyPart.Unrendered(payload, fallback)
         }
         return ReplyPart.Relationship(root, targets)
     }
     if (data.string("type") == "svg") {
         val svg = data.string("svg")?.trim()?.takeIf { it.length in 1..6_000 }
-        return if (svg != null && fallback != null) ReplyPart.Drawing(svg, fallback) else ReplyPart.Fallback(fallback)
+        return if (svg != null && fallback != null) ReplyPart.Drawing(svg, fallback) else ReplyPart.Unrendered(payload, fallback)
     }
     val kind = when (data.string("type")) {
         "comparison" -> VisualKind.Comparison
         "steps" -> VisualKind.Steps
-        else -> return ReplyPart.Fallback(fallback)
+        else -> return ReplyPart.Unrendered(payload, fallback)
     }
-    val rows = data["items"] as? JsonArray ?: return ReplyPart.Fallback(fallback)
+    val rows = data["items"] as? JsonArray ?: return ReplyPart.Unrendered(payload, fallback)
     val capacity = if (kind == VisualKind.Steps) 2..6 else 2..5
-    if (rows.size !in capacity) return ReplyPart.Fallback(fallback)
+    if (rows.size !in capacity) return ReplyPart.Unrendered(payload, fallback)
     val items = rows.map { element ->
-        val row = element as? JsonObject ?: return ReplyPart.Fallback(fallback)
-        row.visualItem(textRequired = kind == VisualKind.Comparison) ?: return ReplyPart.Fallback(fallback)
+        val row = element as? JsonObject ?: return ReplyPart.Unrendered(payload, fallback)
+        row.visualItem(textRequired = kind == VisualKind.Comparison) ?: return ReplyPart.Unrendered(payload, fallback)
     }
     return ReplyPart.Visual(kind, items)
 }
@@ -224,8 +254,17 @@ private fun JsonObject.visualItem(textRequired: Boolean, textLimit: Int = 240): 
     return VisualItem(title, text)
 }
 
-internal fun replyTextForCopy(text: String): String = replyParts(text).joinToString("") { part ->
-    when (part) {
+internal fun replyTextForCopy(text: String): String = replyParts(text).joinToString("") { it.readableText() }
+
+internal fun ReplyPart.readableText(): String {
+    return when (val part = this) {
+        is ReplyPart.Deferred -> resolveVisual(part.payload).readableText()
+        is ReplyPart.Unrendered -> "\n${part.description ?: part.raw}\n\n"
+        is ReplyPart.Trends -> buildString {
+            appendLine(); appendLine(part.title)
+            appendLine((listOf("时间") + part.series.map { it.label + part.unit.takeIf(String::isNotBlank)?.let { unit -> " ($unit)" }.orEmpty() }).joinToString("\t"))
+            part.labels.forEachIndexed { i, label -> appendLine((listOf(label) + part.series.map { it.values[i] }).joinToString("\t")) }
+        }
         is ReplyPart.Data -> part.rows.joinToString("\n", prefix = "\n${part.title}\n", postfix = "\n\n") {
             val unit = it.unit ?: part.unit
             val previous = it.previous?.let { n -> "${n}$unit → " }.orEmpty()
@@ -249,7 +288,6 @@ internal fun replyTextForCopy(text: String): String = replyParts(text).joinToStr
         }
         is ReplyPart.Drawing -> "\n${part.fallback}\n\n"
         is ReplyPart.Canvas -> "\n${part.fallback}\n\n"
-        is ReplyPart.Fallback -> part.text?.let { "\n$it\n\n" }.orEmpty()
         ReplyPart.Loading -> ""
     }
 }

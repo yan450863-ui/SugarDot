@@ -76,6 +76,15 @@ internal inline fun technicalBounds(text: String, start: Int, end: Int, box: (In
 
 @Composable
 internal fun TechnicalParagraph(content: String, node: ASTNode, style: TextStyle) {
+    val source = remember(content, node) { content.substring(node.startOffset, node.endOffset) }
+    val ranges = remember(source) { formulaRanges(source) }
+    if (ranges.isNotEmpty() && "](" !in source && "][" !in source && "://" !in source) {
+        FormulaParagraph(source, ranges, style) { FormattedParagraph(content, node, style) }
+    } else FormattedParagraph(content, node, style)
+}
+
+@Composable
+private fun FormattedParagraph(content: String, node: ASTNode, style: TextStyle) {
     val settings = annotatorSettings()
     val raw = buildAnnotatedString {
         pushStyle(style.toSpanStyle())

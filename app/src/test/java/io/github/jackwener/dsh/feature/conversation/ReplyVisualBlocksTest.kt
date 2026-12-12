@@ -24,7 +24,7 @@ class ReplyVisualBlocksTest {
         val partial = "先选文件。\n\n```sugardot-visual\n{"
         val conclusion = ReplyPart.Markdown("先选文件。\n\n")
         assertEquals(listOf(conclusion, ReplyPart.Loading), replyParts(partial, streaming = true))
-        assertEquals(listOf(conclusion, ReplyPart.Fallback(null)), replyParts(partial))
+        assertEquals(listOf(conclusion, ReplyPart.Unrendered("{", null)), replyParts(partial))
     }
 
     @Test fun nestedCodeStaysMarkdown() {
@@ -34,18 +34,41 @@ class ReplyVisualBlocksTest {
 
     @Test fun invalidBlockNeverLeaksMarkupOrHidesFollowingText() {
         val text = "```sugardot-visual\n{invalid}\n```\n后一句。"
-        assertEquals(listOf(ReplyPart.Fallback(null), ReplyPart.Markdown("后一句。")), replyParts(text))
+        assertEquals(listOf(ReplyPart.Unrendered("{invalid}", null), ReplyPart.Markdown("后一句。")), replyParts(text))
         val future = "```sugardot-visual\n{\"version\":2,\"type\":\"svg\",\"fallback\":\"走直连。\"}\n```"
-        assertEquals(listOf(ReplyPart.Fallback("走直连。")), replyParts(future))
+        assertEquals("走直连。", (replyParts(future).single() as ReplyPart.Unrendered).description)
     }
 
     @Test fun drawingCopiesItsFallbackAndBlocksAreBounded() {
         val svg = "<svg><circle r='4'/></svg>"
         val drawing = "```sugardot-visual\n{\"version\":1,\"type\":\"svg\",\"svg\":\"$svg\",\"fallback\":\"一个圆。\"}\n```"
         assertEquals(listOf(ReplyPart.Drawing(svg, "一个圆。")), replyParts(drawing))
-        assertEquals(listOf(ReplyPart.Fallback("一个圆。")), replyParts(drawing.substringBeforeLast("\n```")))
+        assertEquals("一个圆。", (replyParts(drawing.substringBeforeLast("\n```")).single() as ReplyPart.Unrendered).description)
         assertEquals("一个圆。", replyTextForCopy(drawing).trim())
-        assertEquals(ReplyPart.Fallback(null), replyParts(List(4) { drawing }.joinToString("\n")).last())
+        val many = List(7) { drawing }.joinToString("\n")
+        assertEquals(3, replyParts(many).filterIsInstance<ReplyPart.Drawing>().size)
+        val last = replyParts(many).last() as ReplyPart.Deferred
+        assertEquals(7, last.number)
+        assertEquals(ReplyPart.Drawing(svg, "一个圆。"), resolveVisual(last.payload))
+        assertEquals(7, Regex("一个圆").findAll(replyTextForCopy(many)).count())
+    }
+
+    @Test fun oversizedAndBrokenFencesNeverEraseTheSourceOrFollowingProse() {
+        val raw = "中文😀".repeat(3000)
+        val reply = "```sugardot-visual\n$raw\n```\n最后一段。"
+        assertEquals(ReplyPart.Unrendered(raw, null), replyParts(reply).first())
+        assertTrue(replyTextForCopy(reply).contains(raw))
+        assertTrue(replyTextForCopy(reply).endsWith("最后一段。"))
+        assertTrue(replyTextForCopy("```sugardot-visual\n未完").contains("未完"))
+    }
+
+    @Test fun alignedSeriesKeepTheirValuesAndRejectMissingOrRepeatedGroups() {
+        val payload = """{"type":"trends","labels":["周一","周二"],"series":[{"label":"甲","values":[1,3]},{"label":"乙","values":[-1,2.0]}],"fallback":"两组上升"}"""
+        val chart = resolveVisual(payload) as ReplyPart.Trends
+        assertTrue(chart.readableText().contains("周二\t3\t2.0"))
+        for (bad in listOf(payload.replace("-1,", ""), payload.replace("乙", "甲"), payload.replace("-1", "null"))) {
+            assertEquals(ReplyPart.Unrendered(bad, "两组上升"), resolveVisual(bad))
+        }
     }
 
     @Test fun relationshipKeepsDirectionAndCopiesOptionalEdgeLabels() {
@@ -54,7 +77,7 @@ class ReplyVisualBlocksTest {
         val graph = ReplyPart.Relationship("糖点", listOf(VisualItem("简应用", "下载"), VisualItem("简浏览器", "")))
         assertEquals(listOf(graph), replyParts(reply))
         assertEquals("糖点 → 简应用（下载）\n糖点 → 简浏览器", replyTextForCopy(reply).trim())
-        assertEquals(listOf(ReplyPart.Fallback("糖点连接两个配套应用。")), replyParts(reply.replace("\"root\"", "\"unknown\"")))
+        assertEquals("糖点连接两个配套应用。", (replyParts(reply.replace("\"root\"", "\"unknown\"")).single() as ReplyPart.Unrendered).description)
     }
 
     @Test fun supportsSixStepsWithoutRequiringBoilerplateDescriptions() {

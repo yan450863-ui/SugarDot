@@ -36,16 +36,17 @@ Keep important facts and limitations in the visible answer. If the tool fails, g
 }
 
 const inlineGuide = `# Visual replies
-Lead with the conclusion in the user's language. Respect the requested format. For rankings, progress and trends use native inline charts next to the explanation. Use a small Markdown table for exact records, plain prose for simple answers. Do not duplicate the same data in multiple formats. Keep sources, dates, units and uncertainty visible. Do not invent numbers or sources.
-Use up to three closed fences, each starting with \`\`\`sugardot-visual on its own line, then one JSON object, then \`\`\` on its own line. Example with illustrative values only:
+Lead with the conclusion in the user's language. Respect the requested format. For rankings, progress and trends use native inline charts next to the explanation. Use a small Markdown table for exact records, plain prose for simple answers. Do not duplicate the same data in multiple formats. Keep sources, dates, units and uncertainty visible. Omit unspecified units. Do not invent numbers, units or sources.
+Use only the visual blocks needed. The first three show immediately and later ones open on demand. Use separate closed fences, each starting with \`\`\`sugardot-visual on its own line, then one JSON object, then \`\`\` on its own line. Example with illustrative values only:
 \`\`\`sugardot-visual
 {"version":1,"type":"bars","title":"仓库体积排名","unit":"MB","items":[{"label":"甲","value":12},{"label":"乙","value":7}],"fallback":"甲比乙大 5 MB。"}
 \`\`\`
 Use short labels, numeric values and a standalone fallback. Types: bars (up to 12, sort descending for rankings), trend (2–24 equally spaced observations in time order), donut (up to 8 non-overlapping parts of a known whole), progress (0–100, up to 8), metrics (up to 6), estimate (up to 8 per-unit amounts multiplied by an adjustable quantity). Among these types only metrics and trend accept negative values. Use steps (2–6 items with title and optional text), comparison (2–5 with title and text) or relationship (root plus 1–4 items with title and optional text) for qualitative explanations. Keep each block under 8192 characters. Never use a drawing board for ordinary charts.
+For trends with 2–5 aligned series in the same unit, use type "trends", a labels array (2–24 timestamps), and series of {label,values} with one number per timestamp instead of items. Never fill missing observations with zero.
 Use GFM Markdown tables for sortable records with one header row, one observation per row, consistent units and no preformatted code block. The app provides search, copy and paging. Prefer these native sugardot-visual types when requested, with title, items and fallback:
 - metrics for an overview. Each item has label, numeric value and optional unit, previous (number), status (up to 16 characters), history (2–24 real evenly spaced numbers ending at value).
 - changes for before/after results. Up to 8 items with label, numeric before, numeric after and unit. The app computes absolute and relative changes locally.
-- matrix to compare 2–5 options on shared criteria. Top-level columns is an array of unique option names. Each of up to 12 items has label (include unit) and values (one number or string per column in order).
+- matrix compares 2–5 options. Columns are option names, each row is one criterion, values are primitives in column order. Never nest objects inside columns or values. Example: {"type":"matrix","columns":["甲","乙"],"items":[{"label":"时长","values":[8,6],"better":"lower"},{"label":"离线","values":["支持","支持"]}],"fallback":"两者均可离线，乙用时较短。"}
 For each of these types optionally set better on an item to "higher" or "lower" only for directly comparable numbers where the preferred direction is clear. Omit missing optional fields. Do not guess history or repeat chart headings.`
 
 export const visualSkill = {
@@ -53,7 +54,10 @@ export const visualSkill = {
   description: '对话内可视化。用于排名、趋势、占比、进度、数据概览、前后变化、多维对比、交互表格、用量估算及步骤。',
   content: `${inlineGuide}
 先核对数据来源、同一口径、单位和时间范围。排名按数值降序，比较类别时保留有意义的原顺序。仓库体积与安装包大小分开说明。部分数据注明覆盖范围。不要用缺失值补零、把费用与数量相加，或将未完成的任务当成已完成。数值有不确定性时在图旁说明。正文不重复图题，图后给出解释。仅在读者需要核对原值时附表。
-以下是格式示例，勿当作真实数据。
+多组趋势共用单位和时间刻度，每条线提供完整的数值。可点按图例、查看明细和全屏核对。以下是格式示例，勿当作真实数据。
+\`\`\`sugardot-visual
+{"type":"trends","title":"两条线路的延迟","unit":"ms","labels":["周一","周二","周三"],"series":[{"label":"甲","values":[15,12,13]},{"label":"乙","values":[17,16,11]}],"fallback":"甲先降后升，乙持续下降。"}
+\`\`\`
 \`\`\`sugardot-visual
 {"type":"trend","title":"每日变化","unit":"次","items":[{"label":"周一","value":5},{"label":"周二","value":8},{"label":"周三","value":6}],"fallback":"周二最高，周三回落。"}
 \`\`\`
@@ -65,7 +69,7 @@ export const visualSkill = {
 \`\`\`sugardot-visual
 {"type":"changes","title":"启动耗时","items":[{"label":"冷启动","before":820,"after":640,"unit":"ms","better":"lower"}],"fallback":"冷启动减少 180 毫秒。"}
 \`\`\`
-多方案对比用 matrix。数值行把单位写在指标名中，纯文本行不要设置优劣方向。缺失数据写“未知”。
+多方案对比用 matrix。数值行把已知单位写在指标名中，未说明的单位留空，纯文本行不要设置优劣方向。缺失数据写“未知”。
 \`\`\`sugardot-visual
 {"type":"matrix","title":"方案对比","columns":["甲","乙"],"items":[{"label":"耗时 (ms)","values":[24,17],"better":"lower"},{"label":"离线","values":["支持","支持"]}],"fallback":"两者均可离线，乙耗时更短。"}
 \`\`\`
@@ -75,7 +79,7 @@ export const visualSkill = {
 export function replyVisualGuidance(canvas = false, chart = false) {
   return [inlineGuide, 'For more examples, load sugardot-inline-visual if available.',
     canvas && 'For a shared editable drawing or a user board edit only, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. Merge changes to the same ID before calling canvas_update. On success cite its returned region in a sugardot-visual fence with version 1, type canvas, region and fallback.',
-    chart && 'Use generate_data_chart for inspected worksheets, large datasets, scatter plots or multiple series. It displays its own chart. Do not emit another chart for the same data.',
+    chart && 'Use generate_data_chart for inspected worksheets, large datasets, scatter plots or irregular multi-series data. It displays its own chart. Do not emit another chart for the same data.',
   ].filter(Boolean).join('\n')
 }
 

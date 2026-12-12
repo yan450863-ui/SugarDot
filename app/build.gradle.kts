@@ -168,6 +168,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.caverock:androidsvg-aar:1.4")
     implementation(libs.markdown.m3)
+    implementation("dev.snipme:highlights:1.1.0")
     testImplementation(libs.junit)
     // Back-stack tests: the real nav graph on a TestNavHostController (Robolectric for the Android framework bits).
     testImplementation(libs.robolectric)

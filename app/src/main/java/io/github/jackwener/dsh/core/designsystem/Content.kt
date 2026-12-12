@@ -63,6 +63,8 @@ import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.MarkdownSuccess
 import com.mikepenz.markdown.compose.MarkdownElement
 import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.compose.elements.MarkdownCodeBlock
+import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.elements.MarkdownCheckBox
 import com.mikepenz.markdown.m3.markdownColor
@@ -185,11 +187,15 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
         padding = markdownPadding(block = if (compact) 2.dp else if (chat && breaks) 12.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
+            codeFence = { MarkdownCodeFence(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
+            codeBlock = { MarkdownCodeBlock(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             table = { DshTable(it.content, it.node, it.typography.table, inline = chat && !breaks) },
             image = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
             inlineImage = { Text(stringResource(R.string.file_preview_markdown_image), style = DshType.xs13, color = c.labelSecondary) },
         ) else markdownComponents(
+            codeFence = { MarkdownCodeFence(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
+            codeBlock = { MarkdownCodeBlock(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
             paragraph = { TechnicalParagraph(it.content, it.node, it.typography.paragraph) },
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             table = { DshTable(it.content, it.node, it.typography.table, inline = chat && !breaks) },

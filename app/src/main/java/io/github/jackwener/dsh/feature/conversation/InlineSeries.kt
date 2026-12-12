@@ -45,16 +45,19 @@ internal fun trendTicks(rows: List<Datum>): List<String> {
 }
 
 @Composable
-internal fun InlineSeries(data: ReplyPart.Data) {
+internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFocus: Int? = null) {
     val c = Dsh.colors
     val trend = data.kind == "trend"
     val rows = data.rows
     val scale = remember(data) { seriesScale(rows, data.kind) }
-    var focus by rememberSaveable(data) { mutableIntStateOf(if (trend) rows.lastIndex else -1) }
-    var expanded by rememberSaveable(data) { mutableStateOf(false) }
+    var focus by rememberSaveable(data) { mutableIntStateOf(initialFocus ?: if (trend) rows.lastIndex else -1) }
+    var expanded by rememberSaveable(data) { mutableStateOf(full) }
     val unit = if (data.unit.isBlank() || data.unit == "%" || data.unit.startsWith("°")) data.unit else " ${data.unit}"
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(if (trend) 6.dp else 2.dp)) {
-        if (data.title.isNotBlank()) Text(data.title, style = DshType.body.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
+        if (!full && (!trend || data.title.isNotBlank())) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(data.title, Modifier.weight(1f), style = DshType.body.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
+            if (!trend) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
+        }
         if (trend) {
             val point = rows[focus.coerceIn(rows.indices)]
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -63,10 +66,11 @@ internal fun InlineSeries(data: ReplyPart.Data) {
                     Text(point.display + unit, style = DshType.xl24, color = c.labelPrimary)
                 }
                 TextButton({ expanded = !expanded }) { Text(if (expanded) "收起数据" else "查看数据") }
+                if (!full) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
             }
             val ticks = remember(rows) { trendTicks(rows) }
             val inset = with(LocalDensity.current) { 10.sp.toDp() }
-            Row(Modifier.fillMaxWidth().height(134.dp + inset * 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height((if (full) 265.dp else 134.dp) + inset * 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.fillMaxHeight().widthIn(max = 88.dp), horizontalAlignment = Alignment.End,
                     verticalArrangement = if (ticks.size == 1) Arrangement.Center else Arrangement.SpaceBetween) {
                     ticks.forEach { Text(it, style = DshType.xxs12, lineHeight = 20.sp, maxLines = 1, color = c.labelSecondary) }
