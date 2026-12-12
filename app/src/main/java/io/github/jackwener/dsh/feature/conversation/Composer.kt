@@ -227,6 +227,8 @@ data class ComposerActions(
     val onNewSession: (() -> Unit)? = null,
     val onTrajectory: (() -> Unit)? = null,
     val onAutomation: (() -> Unit)? = null,
+    val onPlan: (() -> Unit)? = null,
+    val onGoal: (() -> Unit)? = null,
     /** 工作目录 (#76): picks the conversation's folder; [workingDirectory] is the current one as shown. */
     val onWorkingDirectory: (() -> Unit)? = null,
     val workingDirectory: String? = null,
@@ -312,6 +314,8 @@ fun Composer(
         actions.onWorkingDirectory?.let { add(ComposerCommand("cwd", stringResource(R.string.workdir_cmd), R.drawable.dsw_folder_open_outline,
             stringResource(R.string.workdir_cmd_desc, actions.workingDirectory ?: "~"), run = it)) }
         actions.onAutomation?.let { add(ComposerCommand("automation", stringResource(R.string.automation), R.drawable.dsw_clock_outline, run = it)) }
+        actions.onPlan?.let { add(ComposerCommand("plan", stringResource(R.string.chat_plan), R.drawable.dsw_plan_outline, run = it)) }
+        actions.onGoal?.let { add(ComposerCommand("goal", stringResource(R.string.chat_goal), R.drawable.dsw_goal_outline, run = it)) }
     }
     // "/" + a word: the matching commands, listed in the card above the editor (#76). Not a popup: a popup
     // takes the keyboard's taps as taps outside it and closed (and cleared the "/") on the next key.

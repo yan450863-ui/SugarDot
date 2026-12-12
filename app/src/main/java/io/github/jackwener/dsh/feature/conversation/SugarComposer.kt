@@ -173,7 +173,6 @@ internal fun SugarComposer(
     onSend: () -> Unit,
     onStop: () -> Unit,
     running: Boolean,
-    onPlugins: () -> Unit,
     onTakePicture: () -> Unit,
     actions: ComposerActions,
     modelNotice: String?,
@@ -281,20 +280,21 @@ internal fun SugarComposer(
         })
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.dsw_fullscreen_outline, run = openImages))
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, run = openFile))
-        add(ComposerCommand("plugins", stringResource(R.string.sugar_plugins), R.drawable.sugar_puzzle, run = onPlugins))
         add(ComposerCommand("approval", stringResource(R.string.session_approval), PresetUi.icon(preset)) { overlay = SugarOverlay.Permission })
         if (remoteLabel == null) add(ComposerCommand("model", stringResource(R.string.cmd_model), R.drawable.dsw_data_outline, run = openModelPicker))
         actions.onNewSession?.let { add(ComposerCommand("new", stringResource(R.string.new_session), R.drawable.dsw_new_chat_outline, run = it)) }
         actions.onTrajectory?.let { add(ComposerCommand("trajectory", stringResource(R.string.view_trajectory), R.drawable.dsw_inspect_outline, run = it)) }
         actions.onWorkingDirectory?.let { add(ComposerCommand("cwd", stringResource(R.string.workdir_cmd), R.drawable.dsw_folder_open_outline, run = it)) }
         actions.onAutomation?.let { add(ComposerCommand("automation", stringResource(R.string.automation), R.drawable.dsw_clock_outline, run = it)) }
+        actions.onPlan?.let { add(ComposerCommand("plan", stringResource(R.string.chat_plan), R.drawable.dsw_plan_outline, run = it)) }
+        actions.onGoal?.let { add(ComposerCommand("goal", stringResource(R.string.chat_goal), R.drawable.dsw_goal_outline, run = it)) }
     }
     val slash = SlashCommands.query(state.text)?.let { q -> commands.filter { SlashCommands.matches(q, it.id, it.label) } }.orEmpty()
     val slashGroups = if (SlashCommands.query(state.text) == null) emptyList() else listOf(
         SugarSlashGroup("skills", stringResource(R.string.ext_skills), R.drawable.dsw_skill_outline,
-            slash.filter { it.id in setOf("plugins", "approval", "model") }),
+            slash.filter { it.id in setOf("approval", "model") }),
         SugarSlashGroup("workspace", stringResource(R.string.remote_workspace), R.drawable.dsw_workspace_tree_outline,
-            slash.filter { it.id in setOf("new", "trajectory", "cwd", "automation") }),
+            slash.filter { it.id in setOf("new", "trajectory", "cwd", "automation", "plan", "goal") }),
         SugarSlashGroup("attachments", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline,
             slash.filter { it.id in setOf("camera", "image", "file") }),
     ).filter { it.commands.isNotEmpty() }

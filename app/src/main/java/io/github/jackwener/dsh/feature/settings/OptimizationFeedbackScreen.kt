@@ -311,8 +311,6 @@ internal fun GitHubLoginContent(vm: OptimizationFeedbackViewModel = hiltViewMode
                 }
             }
         }
-        if (!vm.githubConfigured) Text(stringResource(R.string.optimization_github_browser_only),
-            Modifier.padding(bottom = 8.dp), style = DshType.xs13, color = colors.labelSecondary)
         if (code != null) {
             SelectionContainer { Text(code, style = DshType.l20) }
             Text(stringResource(R.string.optimization_github_device_hint), style = DshType.xs13)

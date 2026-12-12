@@ -779,6 +779,8 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         onNewSession = if (conv.isEmpty || MainConversation.isMain(live.sessionId)) null else ({ vm.newSession() }),
         onTrajectory = if (conv.isEmpty) null else ({ vm.view.value = SessionView.Trajectory }),
         onAutomation = onAutomation,
+        onPlan = { composer.text = "/plan " ; composer.focusRequest++ },
+        onGoal = { composer.text = "/goal " ; composer.focusRequest++ },
         onWorkingDirectory = if (remote != null) null else ({
             val ws = io.github.jackwener.dsh.core.platform.Workspace
             val selectedPath = workingDirectory ?: vm.workspaceRepository.rootDirectory().path
@@ -799,7 +801,6 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         sugarSettings != null && onTakePicture != null -> SugarComposer(
             composer, live.preset, vm::setPreset, model.choice, conv.contextTokens,
             onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,
-            onPlugins = { sugarSettings("Extensions") },
             onTakePicture = onTakePicture, actions = actions,
             modelNotice = modelNotice, remoteLabel = remote?.label,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
