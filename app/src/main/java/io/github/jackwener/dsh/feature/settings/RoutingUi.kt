@@ -179,17 +179,10 @@ internal fun FunctionSettingsGroup(
     initiallyExpanded: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val savedContent = rememberSaveableStateHolder()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SettingsCard {
-            SettingsDisclosureHeader(title, summary, expanded, icon = icon) { expanded = !expanded }
-        }
-        if (expanded) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                savedContent.SaveableStateProvider("body", content)
-            }
+    SettingsDisclosure(icon, title, summary, icon, initiallyExpanded) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            savedContent.SaveableStateProvider("body", content)
         }
     }
 }

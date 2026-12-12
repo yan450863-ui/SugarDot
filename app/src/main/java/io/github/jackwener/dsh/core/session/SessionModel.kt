@@ -74,7 +74,7 @@ object SessionModels {
     }
 
     fun prefersLastModel(live: SessionLive, st: Settings): Boolean =
-        st.followLastConversationModel && !live.exists && acceptsRecentChoice(live) && !MainConversation.isMain(live.sessionId)
+        st.followLastConversationModel && !live.exists && acceptsRecentChoice(live)
 
     fun resolveConversation(live: SessionLive, st: Settings): ResolvedModel =
         resolve(live.model ?: lastChoice(st).takeIf { prefersLastModel(live, st) }, st)

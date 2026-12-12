@@ -69,43 +69,40 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
             SettingsRow(chatTitle, defaultSummary, divider = false, onClick = { chatPicker = true },
                 leading = { SettingsRowIcon(R.drawable.dsw_data_outline) },
                 trailing = { ModelPickerIcon() })
-        }
-        if (chatPicker) {
-            val dismiss = { chatPicker = false }
-            DDialog(dismiss, chatTitle, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-                DefaultModelCard(vm, nativeDeepSeekAvailable)
-                if (!nativeDeepSeekAvailable && settings.providers.none { it.enabled && it.models.isNotEmpty() }) {
-                    DButton(stringResource(R.string.prov_add), { dismiss(); onAddProvider() }, variant = BtnVariant.Outline)
+            if (chatPicker) {
+                val dismiss = { chatPicker = false }
+                DDialog(dismiss, chatTitle, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+                    DefaultModelCard(vm, nativeDeepSeekAvailable)
+                    if (!nativeDeepSeekAvailable && settings.providers.none { it.enabled && it.models.isNotEmpty() }) {
+                        DButton(stringResource(R.string.prov_add), { dismiss(); onAddProvider() }, variant = BtnVariant.Outline)
+                    }
                 }
             }
-        }
-        MagpieImageSettings(open, false, initiallyPicking = initialGroup == FunctionModelGroup.Image)
-        val searchTitle = stringResource(R.string.search_settings_title)
-        var searchOpen by remember { mutableStateOf(initialGroup == FunctionModelGroup.Search) }
-        SettingsCard {
-            SettingsRow(searchTitle, searchSummary(search, settings), divider = false,
+            MagpieImageSettings(open, false, initiallyPicking = initialGroup == FunctionModelGroup.Image)
+            val searchTitle = stringResource(R.string.search_settings_title)
+            var searchOpen by remember { mutableStateOf(initialGroup == FunctionModelGroup.Search) }
+            SettingsRow(searchTitle, searchSummary(search, settings), divider = true,
                 onClick = { searchOpen = true }, leading = { SettingsRowIcon(R.drawable.dsw_search_outline) },
                 trailing = { ModelPickerIcon() })
-        }
-        if (searchOpen) {
-            var manageOfficial by remember { mutableStateOf(false) }
-            val dismiss = { if (manageOfficial) manageOfficial = false else searchOpen = false }
-            val title = if (manageOfficial) stringResource(R.string.search_source_deepseek) else searchTitle
-            DDialog(dismiss, title, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-                if (manageOfficial) OfficialSearchCredentialsCard(searchVm, onSearch = { manageOfficial = false })
-                else SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
-                    manageOfficial = true
+            if (searchOpen) {
+                var manageOfficial by remember { mutableStateOf(false) }
+                val dismiss = { if (manageOfficial) manageOfficial = false else searchOpen = false }
+                val title = if (manageOfficial) stringResource(R.string.search_source_deepseek) else searchTitle
+                DDialog(dismiss, title, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+                    if (manageOfficial) OfficialSearchCredentialsCard(searchVm, onSearch = { manageOfficial = false })
+                    else SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
+                        manageOfficial = true
+                    }
                 }
             }
-        }
-        TitleSettings(settings, titleModel, nativeDeepSeekAvailable, vm)
-        SettingsCard {
+
             TextModelPicker(stringResource(R.string.function_compaction), settings, compactionModel, nativeDeepSeekAvailable,
                 summary = compactionSummary, followsConversation = !compactionUnavailable && compactionModel == null,
-                divider = false, icon = R.drawable.dsw_context_injection_outline, filter = { candidate ->
+                divider = true, icon = R.drawable.dsw_context_injection_outline, filter = { candidate ->
                     SessionCompaction.pinned(settings.copy(compactionProvider = candidate.provider, compactionModel = candidate.model)) != null
                 }, onSelect = vm::setCompactionModel)
         }
+        TitleSettings(settings, titleModel, nativeDeepSeekAvailable, vm)
     }
 }
 

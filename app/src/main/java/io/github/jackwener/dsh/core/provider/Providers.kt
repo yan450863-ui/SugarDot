@@ -138,6 +138,7 @@ data class ProviderConfig(
     val selectedCredentialId: String? = null,
     val compactionPercent: Int? = null,
     val modelNames: Map<String, String> = emptyMap(),
+    @kotlinx.serialization.Transient val displayIcon: String = "",
 ) {
     /** The engine's `interfaceType` for this route. */
     val interfaceType: String get() = if (api == API_RESPONSES) API_RESPONSES else API_CHAT

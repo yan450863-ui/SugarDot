@@ -1,0 +1,5 @@
+<resources>
+    <string name="settings_group_workspace">Workspace and chats</string>
+    <string name="settings_group_capabilities">Tools and automation</string>
+    <string name="settings_group_preferences">Preferences</string>
+</resources>

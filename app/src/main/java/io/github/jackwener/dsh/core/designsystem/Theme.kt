@@ -26,6 +26,7 @@ private fun style(size: Int, line: Int, weight: Int = 400, family: FontFamily = 
 
 /** dsh `--dsw-font-*` scale plus the markdown/code tokens (docs/design-tokens.md). */
 object DshType {
+    val display30 = style(30, 38, 650)
     val xl24 = style(24, 32, 600)
     val l20 = style(20, 28, 500)
     val base16 = style(16, 24)
@@ -70,8 +71,8 @@ object Radius {
     val tile = RoundedCornerShape(10.dp)
     val md = RoundedCornerShape(12.dp)
     val lg = RoundedCornerShape(16.dp)
-    val xl = RoundedCornerShape(20.dp)
-    val panel = RoundedCornerShape(28.dp)
+    val xl = RoundedCornerShape(22.dp)
+    val panel = RoundedCornerShape(30.dp)
 }
 
 private val M3Shapes = Shapes(extraSmall = Radius.xs, small = Radius.sm, medium = Radius.md, large = Radius.lg, extraLarge = Radius.panel)

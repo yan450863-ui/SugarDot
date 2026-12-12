@@ -87,7 +87,6 @@ class EngineService : Service() {
                 Os.close(appSide)
                 val bridgeName = "dsh-${Process.myUid()}-${UUID.randomUUID()}"
                 val server = LocalServerSocket(bridgeName).also { resources.add(it) }
-                runCatching { MainMemory.start(this@EngineService, env) }.getOrNull()?.let(resources::add)
                 val runId = env.getString(EngineRunJournal.RUN_ID)
                 env.remove(EngineRunJournal.RUN_ID)
                 val stderr = EngineDiagnostics.rotateLogs(this@EngineService)

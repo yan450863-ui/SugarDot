@@ -276,25 +276,27 @@ private fun MagpieUsageCard(title: String, provider: String?, usage: JSONObject)
 @Composable
 internal fun MagpieSettings(open: (Route) -> Unit, requestChatGptSignIn: Boolean = false,
                              onSignInPrompt: () -> Unit = {}, vm: MagpieSettingsViewModel = hiltViewModel()) {
-    MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt)
-    SettingsCard {
-        SettingsRow("DeepSeek", divider = false, leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") },
-            onClick = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
-        SettingsRow(stringResource(R.string.magpie_plugins), divider = false,
-            leading = { SettingsRowIcon(R.drawable.dsw_cordis_plugin_outline) },
-            onClick = { open(io.github.jackwener.dsh.nav.MagpiePluginsRoute) })
+    ServiceHeading(R.string.model_services_official)
+    MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt,
+        onDeepSeek = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
+    SettingsCard(Modifier.padding(top = 12.dp)) {
+        PreferenceRow(stringResource(R.string.magpie_plugins), null, R.drawable.dsw_cordis_plugin_outline) {
+            open(io.github.jackwener.dsh.nav.MagpiePluginsRoute)
+        }
     }
     MagpieContent(vm) { snapshot, working ->
         MagpieProviders(snapshot.rows("providers"), working, vm::setProviderEnabled) { id ->
             open(MagpieRoute(MagpiePageKind.Provider.name, id))
         }
+        ServiceHeading(R.string.model_services_tools)
         SettingsCard {
-            SettingsRow(stringResource(R.string.settings_model_test), divider = false,
-                leading = { SettingsRowIcon(R.drawable.dsw_inspect_outline) },
-                onClick = { open(io.github.jackwener.dsh.nav.SectionRoute(SettingsSection.CapabilityChecks)) })
-            SettingsRow(stringResource(R.string.magpie_groups), snapshot.rows("groups").size.toString(), divider = false,
-                leading = { SettingsRowIcon(R.drawable.dsw_branch_outline) },
-                onClick = { open(MagpieRoute(MagpiePageKind.Groups.name)) })
+            PreferenceRow(stringResource(R.string.settings_model_test), null, R.drawable.dsw_inspect_outline) {
+                open(io.github.jackwener.dsh.nav.SectionRoute(SettingsSection.CapabilityChecks))
+            }
+            io.github.jackwener.dsh.core.designsystem.HDivider(Modifier.padding(start = 54.dp))
+            PreferenceRow(stringResource(R.string.magpie_groups), snapshot.rows("groups").size.toString(), R.drawable.dsw_branch_outline) {
+                open(MagpieRoute(MagpiePageKind.Groups.name))
+            }
             SettingsRow(stringResource(R.string.magpie_refresh), leading = { SettingsRowIcon(R.drawable.dsw_refresh_outline) },
                 dividerInset = 62.dp, onClick = if (working) null else vm::refresh)
         }
@@ -302,9 +304,16 @@ internal fun MagpieSettings(open: (Route) -> Unit, requestChatGptSignIn: Boolean
 }
 
 @Composable
+private fun ServiceHeading(label: Int) {
+    Text(stringResource(label), Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp),
+        style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+}
+
+@Composable
 private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnabled: (String, Boolean) -> Unit,
                             openProvider: (String) -> Unit) {
     val providers = vendors.filterNot { it.optBoolean("plugin") || it.optBoolean("account") }
+    if (providers.isNotEmpty()) ServiceHeading(R.string.model_services_third_party)
     if (providers.isNotEmpty()) SettingsCard {
         providers.forEachIndexed { index, item ->
             val id = item.getString("id")
@@ -336,8 +345,8 @@ internal fun MagpieImageSettings(open: (Route) -> Unit, hasDirectDefault: Boolea
             "" -> stringResource(R.string.magpie_auto)
             else -> selected
         }
-        SettingsCard {
-            SettingsRow(stringResource(R.string.routing_image), summary, divider = false,
+        Column {
+            SettingsRow(stringResource(R.string.routing_image), summary, divider = true,
                 leading = { SettingsRowIcon(R.drawable.dsw_apps_add_outline) },
                 onClick = if (working) null else ({ picking = true }),
                 trailing = { DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp) })
@@ -423,7 +432,7 @@ internal fun MagpiePage(
                     official = {
                         MagpieAccountsCard(onChanged = vm::refresh, compact = true,
                             onDeepSeek = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
-                        SettingsRow(stringResource(R.string.magpie_plugins), divider = false,
+                        SettingsRow(stringResource(R.string.magpie_plugins), divider = true,
                             leading = { SettingsRowIcon(R.drawable.dsw_cordis_plugin_outline) },
                             onClick = { open(io.github.jackwener.dsh.nav.MagpiePluginsRoute) })
                     })

@@ -611,7 +611,25 @@ class EngineManager @Inject constructor(
                 return@launch
             }
             Log.i(TAG, "keep-alive: starting the engine")
-            runCatching { control() }.onFailure { Log.w(TAG, "keep-alive start failed", it) }
+            for (attempt in 1..RestartPolicy.MAX_FAILURES) {
+                try {
+                    control()
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: EngineStartException) {
+                    Log.w(TAG, "keep-alive start failed ($attempt)", failure)
+                    val retry = failure.retryInMs ?: return@launch
+                    if (attempt == RestartPolicy.MAX_FAILURES) return@launch
+                    delay(retry)
+                    if (restarts.open || !mayStartAutomatically() ||
+                        (!settings.current().engineKeepAlive && !imageRouting.settings.value.gatewayEnabled) ||
+                        !withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) return@launch
+                } catch (failure: Exception) {
+                    Log.w(TAG, "keep-alive unavailable", failure)
+                    return@launch
+                }
+            }
         }
     }
 

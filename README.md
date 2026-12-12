@@ -2,87 +2,72 @@
 
 **手机里的 AI Agent，让小点帮你查资料、处理文件、运行工具。**
 
-SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，把网页、文件和命令放进同一个对话。免 Root，支持 Android 10 及以上的 ARM64 手机。
+SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，把网页、文件和命令放进同一个可继续的工作区。免 Root，支持 Android 10 及以上的 ARM64 手机。
 
-[下载 3.1.10](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.10) · [安装](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈](https://github.com/yan450863-ui/SugarDot/issues)
+![SugarDot overview](docs/screenshots/sugardot-overview.svg)
 
-| 首页 | 设置 | 模型服务 |
-| --- | --- | --- |
-| <img src="docs/screenshots/home-3.1.7.png" width="260" alt="SugarDot 3.1.7 首页实拍"> | <img src="docs/screenshots/settings-3.1.7.png" width="260" alt="SugarDot 3.1.7 设置实拍"> | <img src="docs/screenshots/models-3.1.7.png" width="260" alt="SugarDot 3.1.7 模型服务实拍"> |
+[下载最新版](https://github.com/yan450863-ui/SugarDot/releases) · [安装说明](#安装) · [更新记录](https://github.com/yan450863-ui/SugarDot/releases) · [反馈问题](https://github.com/yan450863-ui/SugarDot/issues)
 
-截图来自 3.1.7 模拟器，列表中的服务为测试配置。
+## 核心能力
 
-## 能做什么
+- **连续对话工作区**  会话、草稿、附件和任务上下文独立保存，重新打开后可以继续工作。
+- **模型服务自由配置**  支持官方登录、自定义 OpenAI 兼容服务和多种模型选择方式。
+- **手机上的 Linux 工具箱**  通过 Debian + PRoot + Linux Node.js 提供 Bash、Git、Python 与项目文件操作。
+- **网页与文件协作**  可在授权范围内读取网页、处理文件，并把结果整理成图表、卡片和画布内容。
+- **清晰的结果呈现**  将命令输出、过程状态、代码、图片和结构化结果分开显示，减少互相遮挡。
+- **本地隐私控制**  凭据保存在 Android 安全存储中，发送前脱敏默认关闭，可按需要启用。
 
-| 场景 | 能力 |
+## 截图
+
+| 对话工作区 | 模型与设置 |
 | --- | --- |
-| 查资料 | 联网搜索、读取网页、整理来源；在对话中打开网页继续查看 |
-| 处理文件 | 在授权目录读写文件，使用 Python 整理 CSV、生成文件，预览和导出结果 |
-| 运行命令 | 在本机 Debian 中运行 Shell、Python 和已安装工具，查看执行过程与结果 |
-| 继续项目 | 关联工作目录和项目指令，保存进度，恢复对话或从回复创建分支 |
-| 看图与生图 | 查看图片和 SVG，展开图表与会话画布；生图使用单独配置的图片模型 |
-| 操作手机 | 按授权读屏、点击，通过悬浮小点唤起快捷对话 |
+| ![Chat](docs/screenshots/chat-home-3.1.5.png) | ![Settings](docs/screenshots/settings-3.1.7.png) |
 
-可以试试：`用 Python 汇总这份 CSV，生成一份表格。` 或 `查一下这个项目最近的更新，附上来源。`
+| 模型服务 | 网页与文件结果 |
+| --- | --- |
+| ![Models](docs/screenshots/models-3.1.7.png) | ![Browser](docs/screenshots/browser-3.1.5.png) |
 
-生成的文件保存在本机工作区。从对话标题进入文件列表，预览后导出到手机授权目录。内部工作区与外部目录不自动同步。
-
-## 3.1.10 更新
-
-- 模型服务改为“获取模型”，拉取列表后不再自动检测。
-- 整理思考强度、GitHub 登录和 DeepSeek 账号操作入口。
-- 关于页增加 Agent 执行引擎更新，下载校验后在任务空闲时覆盖启用。
-- 完善简浏览器视口和滚动回执，接入简应用网页模块安装与打开；需配套应用支持相应接口。
-
-## 模型与扩展
-
-模型服务支持 OpenAI 兼容接口和 Responses，保留 ChatGPT / Codex、DeepSeek 官方账号入口。内置 Magpie 管理模型目录、路由和用量；搜索与生图可单独配置。账号能用哪些模型和工具，以服务端权限与实际授权为准。
-
-扩展页集中管理技能和插件。主对话可保存本机笔记、偏好和计划；记忆可查看、修改、删除。模型、网络和工具是否可用，会影响任务结果。
+截图用于展示主要流程。真实可用的模型、网页和文件能力取决于已配置的服务与授权。
 
 ## 安装
 
-1. 在 [3.1.10 发行页](https://github.com/yan450863-ui/SugarDot/releases/tag/v3.1.10) 下载 ARM64 APK。
-2. 首次安装时可在应用内自动从 GitHub 下载 **ARM64 v1 Linux 依赖 ZIP**，也可手动下载后选择「本地导入」。建议预留至少 1.5 GB 空间。
-3. 在「设置 → 模型服务」登录支持的账号或添加 API 服务，再选择模型开始对话。
-4. 根据任务需要授予文件、屏幕或跨应用权限。
+当前公开发行面向 **ARM64 Android 设备**。从 [Releases](https://github.com/yan450863-ui/SugarDot/releases) 下载同一版本的 APK 和 Linux 依赖包。
 
-已有同签名 SugarDot 可以覆盖安装，保留会话、设置和已导入的 v1 环境，只需更新 APK。后续公开发行仅提供 ARM64。
+1. 安装 `DSH-Android-Linux-<version>-arm64-v8a-release.apk`。
+2. 首次启动时导入或下载对应版本的 `DSH-Linux-Dependencies`。
+3. 在“设置 → 模型服务”中登录官方服务，或填写兼容接口地址和密钥。
+4. 获取模型并选择默认模型，然后开始对话。
 
-应用内可从「设置 → 关于」检查更新，也可直接打开[最新发行页](https://github.com/yan450863-ui/SugarDot/releases/latest)。历史不同签名的安装无法直接覆盖，迁移前请保存重要数据。
+应用更新会保留会话、模型配置和已经导入的依赖。APK 与依赖包必须使用同一版本说明中的组合。
 
-## 配套应用
+## 系统要求
 
-SugarDot 可以独立使用，需要额外的网页、下载和文档能力时再连接配套应用。
+- Android 10 或更高版本
+- ARM64-v8a 设备
+- 首次安装 Linux 依赖需要约 100 MB 可用空间，运行任务还需要额外工作空间
+- 网络连接用于下载依赖、登录服务和调用远程模型
 
-| 应用 | 用途 | 入口 |
-| --- | --- | --- |
-| 简浏览器 | Gecko 网页浏览、多标签，授权读页与网页操作 | [发行与更新](https://github.com/yan450863-ui/jian-app/releases?q=browser-v) |
-| 简应用 | 后台下载、文件管理、文档及可选模块 | [发行与更新](https://github.com/yan450863-ui/jian-app/releases?q=app-v) |
+## 从源码构建
 
-各应用需在「多应用联通」中分别开启连接，检查接口、签名及授权。已有网页的访问、任务页共享和免重复确认需要兼容的配套版本及有效授权。
+构建环境和依赖来源记录在 [`docs/BUILD-LINUX.md`](docs/BUILD-LINUX.md)。正式构建使用固定签名、版本配置和共享入口。
 
-## 数据与权限
+```powershell
+.\tools\build-linux.ps1 -Architecture arm64 -BuildType Release `
+  -Toolchains T:\ -JavaHome C:\path\to\jdk-21 `
+  -NpmCli C:\path\to\npm-cli.js `
+  -GoExe C:\path\to\go.exe -Publish
+```
 
-会话、项目和配置保存在手机。模型请求会发送到配置的服务；搜索、网页和插件按功能联网。本机运行 Linux 工具不代表模型在本机推理。
+版本唯一来源是 [`tools/release.properties`](tools/release.properties)。发布前请阅读项目根目录的 `AGENTS.md` 与 `协作.md`。
 
-权限模式控制工具审批，Android 系统权限和配套应用授权仍分别生效。本机文本脱敏可处理接入通道中识别到的敏感内容，图片像素和插件直接联网不在文本规则覆盖范围内。
+## 隐私与权限
 
-加密备份支持会话、草稿、私有项目和部分配置，可选包含供应商密钥；不包含账号登录态、外部目录、系统权限和配套应用数据。
+SugarDot 需要的权限取决于实际使用的功能。文件、通知、无障碍、屏幕操作和网页访问都可以从应用设置中分别管理。未启用的功能不会因为安装应用而自动开启。详细说明见 [`docs/PRIVACY.md`](docs/PRIVACY.md)。
 
-## 开发与许可
+## 开源许可
 
-| 目录 | 内容 |
-| --- | --- |
-| `app/` | Android / Jetpack Compose 界面、会话与权限 |
-| `js/` | Agent 引擎、工具与插件 |
-| `native/linux-launcher/` | Debian / PRoot 启动器 |
-| `third_party/magpie/` | 模型网关及 Android 适配 |
-| `SugarDot-Memory/` | 本机记忆引擎 |
-| `tools/` | 构建、依赖打包和发布 |
+主项目和记忆引擎使用 Apache-2.0。Magpie 及其他第三方组件保留各自许可，完整清单见 [`docs/THIRD_PARTY-LINUX.md`](docs/THIRD_PARTY-LINUX.md)。
 
-[构建说明](docs/BUILD-LINUX.md) · [账号接入](docs/CHATGPT-ACCOUNTS.md) · [第三方声明](docs/THIRD_PARTY-LINUX.md)
+## 反馈
 
-基于 [DSH-Android](https://github.com/jackwener/DSH-Android) 独立维护，使用 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 和 [Magpie](https://github.com/yetone/magpie)。感谢上游项目及贡献者。
-
-SugarDot 与 SugarDot Memory 使用 [Apache-2.0](LICENSE)，Magpie 保留 [MIT](third_party/magpie/LICENSE)，其他依赖沿用原许可。
+请在 [Issues](https://github.com/yan450863-ui/SugarDot/issues) 中附上版本号、设备架构、复现步骤和相关日志。不要上传 API 密钥、个人文件或完整会话内容。

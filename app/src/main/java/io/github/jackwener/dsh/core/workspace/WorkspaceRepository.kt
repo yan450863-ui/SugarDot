@@ -8,7 +8,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.tools.hasAllFilesAccess
 import io.github.jackwener.dsh.core.platform.Workspace
-import io.github.jackwener.dsh.core.session.MainConversation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -72,7 +71,6 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
 
     fun defaultChatsDirectory(): File = File(rootDirectory(), DEFAULT_CHATS_DIRECTORY)
 
-    private fun mainConversationDirectory(): File = File(rootDirectory(), ".main-conversation-${MainConversation.ID.take(8)}")
 
     fun isPrivateWorkspace(path: String): Boolean = isPrivateWorkspace(File(path))
 
@@ -109,14 +107,7 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
         val projectIds = projects.associate { it.path to it.id }
         val bindings = saved.bindings.filterKeys { it in ids }.mapNotNull { (id, binding) ->
             restoredPath(binding.rootPath)?.let { path ->
-                if (MainConversation.isMain(id)) {
-                    val destination = mainConversationDirectory().apply { mkdirs() }
-                    File(path).listFiles().orEmpty().forEach { child ->
-                        val target = File(destination, child.name)
-                        if (!target.exists()) Files.move(child.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
-                    }
-                    id to WorkspaceBinding(id, null, destination.canonicalPath)
-                } else id to binding.copy(projectId = projectIds[path], rootPath = path, pendingProjectRoot = true)
+                id to binding.copy(projectId = projectIds[path], rootPath = path, pendingProjectRoot = true)
             }
         }.toMap()
         current.copy(projects = current.projects + projects, bindings = current.bindings + bindings) to bindings.size
@@ -124,20 +115,6 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
 
     suspend fun ensure(sessionId: String, legacyPath: String? = null): WorkspaceBinding = update { current ->
         require(sessionId.isNotBlank()) { "会话标识不能为空" }
-        if (MainConversation.isMain(sessionId)) {
-            requireWritableFolder(rootDirectory())
-            val target = mainConversationDirectory()
-            val directory = target.canonicalFile
-            check(current.projects.none { Workspace.inside(File(it.path), directory) || Workspace.inside(directory, File(it.path)) }) {
-                context.getString(R.string.main_conversation_project_forbidden)
-            }
-            val bound = WorkspaceBinding(sessionId, null, directory.path)
-            check(current.bindings[sessionId]?.let { it == bound } != false) {
-                context.getString(R.string.main_conversation_project_forbidden)
-            }
-            requireWritableFolder(target)
-            return@update current.copy(bindings = current.bindings + (sessionId to bound)) to bound
-        }
         current.bindings[sessionId]?.let { saved ->
             requireDirectory(saved.rootPath, write = true)
             return@update current to saved
@@ -160,7 +137,6 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
     }
 
     suspend fun selectProject(sessionId: String, projectId: String?): WorkspaceBinding? = update { current ->
-        check(!MainConversation.isMain(sessionId)) { context.getString(R.string.main_conversation_project_forbidden) }
         if (projectId == null) return@update current.copy(bindings = current.bindings - sessionId) to null
         val project = current.projects.firstOrNull { it.id == projectId } ?: throw IOException("项目已不存在")
         val binding = WorkspaceBinding(sessionId, project.id, project.path)
@@ -179,7 +155,6 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
         require(cleanName != DEFAULT_CHATS_DIRECTORY || path != null) { "默认对话是保留的收纳目录名称" }
         val target = File(path ?: File(parent, cleanName).path).canonicalFile
         requirePermittedPath(target)
-        requireOutsideMainConversation(target)
         require(target.path != parent.canonicalPath && target.path != defaultChatsDirectory().canonicalPath) { "请选择 agent 内的项目子文件夹" }
         current.projects.firstOrNull { it.path == target.path }?.let { return@update current to it }
         if (target.exists()) throw WorkspaceConflictException("文件夹已存在，请使用“选择文件夹”")
@@ -191,7 +166,6 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
 
     suspend fun attachFolder(path: String, name: String? = null): ProjectEntry = update { current ->
         val directory = requireDirectory(path, write = true)
-        requireOutsideMainConversation(directory)
         require(directory.path != rootDirectory().canonicalPath) { "请选择具体项目文件夹" }
         require(directory.path != defaultChatsDirectory().canonicalPath) { "请选择默认对话中的具体文件夹" }
         current.projects.firstOrNull { it.path == directory.path }?.let { return@update current to it }
@@ -202,7 +176,6 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
     suspend fun promote(sessionId: String, name: String): ProjectEntry {
         val bound = ensure(sessionId)
         return update { current ->
-            requireOutsideMainConversation(File(bound.rootPath))
             val existing = current.projects.firstOrNull { it.path == bound.rootPath }
             val project = existing ?: ProjectEntry(UUID.randomUUID().toString(), WorkspaceFiles.validName(name), bound.rootPath)
             val nextBinding = bound.copy(projectId = project.id, legacy = false)
@@ -229,7 +202,6 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
     }
 
     suspend fun inherit(parentSessionId: String, childSessionId: String) = update { current ->
-        if (MainConversation.isMain(childSessionId)) return@update current to Unit
         val source = current.bindings[parentSessionId]
         val next = source?.let { current.copy(bindings = current.bindings + (childSessionId to it.copy(sessionId = childSessionId))) } ?: current
         next to Unit
@@ -310,15 +282,8 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
 
     private fun projectDirectory(path: String): File = requireDirectory(path, write = true).also {
         require(it.path != rootDirectory().canonicalPath && it.path != defaultChatsDirectory().canonicalPath) { "请选择具体项目文件夹" }
-        requireOutsideMainConversation(it)
     }
 
-    private fun requireOutsideMainConversation(directory: File) {
-        val mainDirectory = mainConversationDirectory()
-        require(!Workspace.inside(mainDirectory, directory) && !Workspace.inside(directory, mainDirectory)) {
-            context.getString(R.string.main_conversation_project_forbidden)
-        }
-    }
 
     suspend fun importUri(sessionId: String, uri: Uri, relativeDirectory: String = "attachments"): WorkspaceFileEntry =
         withRoot(sessionId) { WorkspaceFiles.importUri(context, it, uri, relativeDirectory) }

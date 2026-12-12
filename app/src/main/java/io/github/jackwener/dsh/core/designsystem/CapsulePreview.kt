@@ -63,8 +63,9 @@ internal fun TitleCapsule(
     trailing: @Composable RowScope.() -> Unit = {},
     titleMenu: @Composable () -> Unit = {},
 ) {
-    Surface(modifier, shape = CircleShape, color = if (plain) Color.Transparent else SugarChatSurface.title,
-        shadowElevation = 0.dp) {
+    Surface(modifier, shape = Radius.lg, color = if (plain) Color.Transparent else SugarChatSurface.title,
+        shadowElevation = if (plain) 0.dp else 1.dp,
+        border = if (plain) null else androidx.compose.foundation.BorderStroke(Hairline, Dsh.colors.borderL1)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             leading?.invoke()
             Box(Modifier.weight(1f).fillMaxHeight()
@@ -180,7 +181,7 @@ internal fun CapsulePreview(
             val capsuleTargetWidth = (targetWidth - 48.dp).coerceAtLeast(152.dp)
             val fromWidth = origin?.let { with(density) { it.width.toDp() } } ?: 152.dp
             val width = lerp(fromWidth.coerceAtMost(capsuleTargetWidth), capsuleTargetWidth, expansion)
-            val height = lerp(40.dp, 44.dp, expansion)
+            val height = 44.dp
             val panelTop = top + 44.dp + 14.dp
             val bottomGap = 24.dp
             val panelHeight = (maxHeight - safeBottom - panelTop - bottomGap).coerceAtLeast(1.dp)

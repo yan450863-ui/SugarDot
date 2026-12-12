@@ -3,7 +3,6 @@
     <string name="sugar_settings_expanded">Развёрнуто</string>
     <string name="sugar_settings_collapsed">Свёрнуто</string>
     <string name="system_presets_title">Системные инструкции</string>
-    <string name="system_preset_main">Главный чат</string>
     <string name="system_preset_project">Все чаты проектов</string>
     <string name="system_preset_custom">Пользовательские</string>
     <string name="system_preset_unsaved">Есть несохранённые изменения</string>

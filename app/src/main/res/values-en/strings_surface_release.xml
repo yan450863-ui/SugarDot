@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="main_memory">Surface memory</string>
-    <string name="main_memory_desc">Main conversation only. Say “Remember that…” to save a preference for later chats.</string>
-    <string name="surface_memory_manage">Manage surface memory</string>
-    <string name="surface_memory_empty">No preferences yet. Ask the main conversation to remember one.</string>
-    <string name="surface_memory_retry_desc">Could not load or save notes. Open the main conversation and try again.</string>
-    <string name="surface_memory_reload">Reload</string>
-    <string name="surface_memory_edit">Edit</string>
-    <string name="surface_memory_delete">Delete</string>
-    <string name="surface_memory_confirm_delete">Confirm deletion</string>
     <string name="upd_patch_reminder">Patch reminders</string>
     <string name="upd_patch_reminder_desc">Check for patches in the current release series when entering the app.</string>
     <string name="upd_full_title">Full update %1$s</string>

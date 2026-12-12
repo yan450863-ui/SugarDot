@@ -49,3 +49,9 @@ const { runCli } = await import('@deepseek-ai/dsh/lib/bin.js')
 await runCli({ packageManager: boot.packageManager })
 ready = true
 markBoot('ready', boot.paths)
+// Android may reclaim this process without a normal Node exit. Persist the warm cache once.
+if (process.env.NODE_COMPILE_CACHE) {
+  setTimeout(async () => {
+    try { (await import('node:module')).flushCompileCache?.() } catch { /* optional cache */ }
+  }, 1500).unref()
+}

@@ -4,8 +4,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mainId, preset, temporaryRequests } from './session-policy.js'
-import { setupMainMemory } from './main-memory.js'
+import { preset, temporaryRequests } from './session-policy.js'
 import { registerDataCharts } from './data-chart.js'
 import { registerProjectProgress } from './project-progress.js'
 import { registerCanvas } from './canvas.js'
@@ -258,7 +257,6 @@ export function apply(ctx, config = {}) {
     return String(current.id)
   }
   const home = process.env.DSH_HOME || join(homedir(), '.dsh')
-  setupMainMemory(ctx, home)
   const instructionDirectory = config.conversationInstructionsDirectory || join(home, 'android', 'conversation-instructions')
   const presetDirectory = config.presetDirectory || join(home, 'android', 'system-presets')
   const temporary = temporaryRequests(() => ctx.get('llm'), presetDirectory)
@@ -270,7 +268,7 @@ export function apply(ctx, config = {}) {
     text: context => context.agent?.session ? conversationInstructions(instructionDirectory, String(context.agent.session.id)) : '',
   })
   ctx.systemPrompt.context({ name: 'android:system-preset', order: 10, interpolate: false, required: true,
-    text: context => context.agent?.session ? preset(presetDirectory, rootOf(context.agent.session) === mainId ? 'main' : 'project') : '' })
+    text: context => context.agent?.session ? preset(presetDirectory, 'project') : '' })
   const details = new WorkspaceDetails(config.directory || join(home, 'android', 'workspace-details'), {
     rootOf,
     notify: sessionId => ctx.emit('sdk-extensions/notify', 'android.workspace.changed', { sessionId }),
@@ -280,7 +278,7 @@ export function apply(ctx, config = {}) {
   registerProjectProgress(ctx, agent => {
     if (!agent?.session) return undefined
     const id = String(agent.session.id)
-    if (rootOf(agent.session) !== id || id === mainId) return undefined
+    if (rootOf(agent.session) !== id) return undefined
     return details.state(id).rootPath ?? undefined
   })
   registerDataCharts(ctx, agent => {

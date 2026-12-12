@@ -7,6 +7,9 @@
     <string name="settings_show_key">显示</string>
     <string name="settings_hide_key">隐藏</string>
     <string name="settings_agent_experience">Agent 经验</string>
+    <string name="settings_group_workspace">工作区与会话</string>
+    <string name="settings_group_capabilities">能力与自动化</string>
+    <string name="settings_group_preferences">偏好设置</string>
     <string name="settings_preset_projects">所有项目</string>
     <string name="settings_official_login">官方登录</string>
     <string name="settings_protocol">协议</string>

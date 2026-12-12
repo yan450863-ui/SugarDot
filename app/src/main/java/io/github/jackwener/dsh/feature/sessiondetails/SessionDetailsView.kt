@@ -138,7 +138,6 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
     val state: SessionDetailsStateModel = hiltViewModel()
     val details = remember(rawDetails) { SessionDetailsData.from(rawDetails) }
     val displayedSessionId = live.sessionId
-    val mainConversation = io.github.jackwener.dsh.core.session.MainConversation.isMain(displayedSessionId)
     val pages = rememberSaveableStateHolder()
     val scope = rememberCoroutineScope()
     var refresh by remember(live.sessionId) { mutableIntStateOf(0) }
@@ -164,10 +163,10 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
     Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(R.drawable.dsw_chevron_left_outline, onBack, contentDescription = stringResource(R.string.sd_back))
-            Text(if (mainConversation) stringResource(R.string.main_conversation) else live.title.ifBlank { stringResource(R.string.sd_title) },
+            Text(live.title.ifBlank { stringResource(R.string.sd_title) },
                 Modifier.weight(1f).padding(horizontal = 8.dp),
                 style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!remote && !mainConversation && binding?.projectId == null) DButton(stringResource(R.string.sd_make_project), { promote = true },
+            if (!remote && binding?.projectId == null) DButton(stringResource(R.string.sd_make_project), { promote = true },
                 size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !workspaceRunning && !preparing)
             IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = stringResource(R.string.sd_refresh))
         }

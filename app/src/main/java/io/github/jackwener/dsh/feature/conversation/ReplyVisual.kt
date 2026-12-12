@@ -46,20 +46,26 @@ internal fun ReplyMarkdown(
     if (parts.isEmpty()) return
     val onlyMarkdown = parts.singleOrNull() as? ReplyPart.Markdown
     if (onlyMarkdown != null) {
-        DshMarkdown(onlyMarkdown.text, chat = true)
+        ReplyProse(onlyMarkdown.text)
         return
     }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         parts.forEach { part ->
             when (part) {
-                is ReplyPart.Markdown -> if (part.text.isNotBlank()) DshMarkdown(part.text, chat = true)
+                is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text)
+                is ReplyPart.Data -> InlineFigures(part)
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
                 is ReplyPart.Drawing -> SvgPreview(part.svg, drawingFallback = part.fallback)
                 is ReplyPart.Canvas -> {
                     val region = canvas[part.region]
                     if (region == null) Text(part.fallback, style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                    else ReplyCanvas(region, expandedRegion == part.region, onToggle = { onCanvasToggle(part.region) })
+                    else Column {
+                        ReplyCanvas(region, expandedRegion == part.region, onToggle = { onCanvasToggle(part.region) })
+                        LocalBoard.current?.let { open ->
+                            androidx.compose.material3.TextButton({ open(part.region) }, Modifier.align(Alignment.End)) { Text("编辑画布 ↗") }
+                        }
+                    }
                 }
                 is ReplyPart.Fallback -> Text(part.text ?: stringResource(R.string.sd_reply_visual_unavailable),
                     style = DshType.xs13, color = Dsh.colors.labelSecondary)

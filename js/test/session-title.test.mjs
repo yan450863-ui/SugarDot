@@ -85,18 +85,6 @@ test('a rename (or engine stop) aborts the wait without a model call; automation
   assert.equal(h.calls.length, 0)
 })
 
-test('the Android main conversation keeps its fixed title without calling the title model', async () => {
-  const android = readFileSync(new URL('../../app/src/main/java/io/github/jackwener/dsh/core/session/MainConversation.kt', import.meta.url), 'utf8')
-  const id = android.match(/const val ID = "([0-9a-f-]+)"/)?.[1]
-  assert.ok(id)
-  const h = harness({ provider: 'kimi', model: 'kimi-k3' })
-  const events = [userMsg(1, 'a private question'), msg(2, 'turn/end', {})]
-  await assert.rejects(h.generate(h.session(id, events)), /fixed title/)
-  assert.equal(h.calls.length, 0)
-  await h.generate(h.session('ordinary-session', events))
-  assert.equal(h.calls.length, 1)
-})
-
 test('config, levels and output cleanup', () => {
   assert.deepEqual(resolveConfig(undefined), { reasoning: 'lowest' })
   assert.deepEqual(resolveConfig({ provider: 'kimi', reasoning: 'max' }), { reasoning: 'max' }, 'a provider without a model is ignored')

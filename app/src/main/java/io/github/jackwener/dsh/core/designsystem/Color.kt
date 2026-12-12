@@ -103,20 +103,20 @@ val LightDsh = DshColors(
 internal val SugarDsh = LightDsh.copy(
     labelPrimary = Color(0xFF14161C), labelSecondary = Color(0xFF5B6173), labelTertiary = Color(0xFF5E636B),
     labelCaption = Color(0xFF5E636B), link = Color(0xFF1673FF),
-    bgBase = Color(0xFFF7F9FF), bgLayer1 = Color(0xFFF0F3FB), bgLayer2 = Color(0xFFEDF1FA), bgLayer3 = Color(0xFFE9EEF8),
-    sidebar = Color(0xFFF0F3FB), sidebarActive = Color(0xFFE1EAFF), bubble = Color(0xFFE1EAFF),
-    selector = Color(0xFFEDF1FA), buttonPrimaryDimmed = Color(0xFFE4E8F2), brandPrimary = Color(0xFF1673FF),
+    bgBase = Color(0xFFF5F7FC), bgLayer1 = Color(0xFFFFFFFF), bgLayer2 = Color(0xFFFFFFFF), bgLayer3 = Color(0xFFEEF2F8),
+    sidebar = Color(0xFFF0F3FA), sidebarActive = Color(0xFFE5EDFF), bubble = Color(0xFFE7EEFF),
+    selector = Color(0xFFEDF3FF), buttonPrimaryDimmed = Color(0xFFE1E7F2), brandPrimary = Color(0xFF2F6BFF),
     businessTertiary = Color(0xFFE1EAFF),
-    business = Color(0xFF1673FF), info = Color(0xFF1673FF), idle = Color(0xFFBAC3D5), inlineCode = Color.White,
+    business = Color(0xFF2F6BFF), info = Color(0xFF2F6BFF), idle = Color(0xFFBAC3D5), inlineCode = Color.White,
     success = Color(0xFF14996A), warn = Color(0xFF865D20), warnLabel = Color(0xFF865D20), error = Color(0xFFD93A2B),
 )
 
 /** Opaque chat surfaces from the approved SugarDot frontend direction. */
 internal object SugarChatSurface {
-    val background = Color(0xFFE9EDF4)
-    val title = Color(0xFFF3F5FA)
-    val composer = Color(0xFFF3F5FA)
-    val detail = Color(0xFFEDF1F7)
+    val background = Color(0xFFF3F6FB)
+    val title = Color(0xFFFFFFFF)
+    val composer = Color(0xFFFFFFFF)
+    val detail = Color(0xFFEDF2F9)
 }
 
 /** Flat rows and compact typography are specific to the Settings screens. */
@@ -124,9 +124,9 @@ internal val LocalSugarSettings = staticCompositionLocalOf { false }
 
 /** Settings share the chat canvas, with opaque cards and distinguishable input surfaces. */
 internal val SettingsDsh = SugarDsh.copy(
-    bgBase = SugarChatSurface.background, bgLayer1 = Color.White, bgLayer2 = Color(0xFFF7F8FB),
-    bgLayer3 = Color(0xFFE6E9EF), bgModule = Color.White, inputMajor = Color(0xFFF3F5FA), selector = Color(0xFFE8EFFC),
-    sidebarActive = Color(0xFFD9E4FC), buttonPrimaryDimmed = Color(0xFFDADFEA),
+    borderL2 = Color(0x120F1935), bgBase = SugarChatSurface.background, bgLayer1 = Color.White, bgLayer2 = Color.White,
+    bgLayer3 = Color(0xFFE9EEF6), bgModule = Color.White, inputMajor = Color(0xFFF8FAFD), selector = Color(0xFFE8F0FF),
+    sidebarActive = Color(0xFFDDE8FF), buttonPrimaryDimmed = Color(0xFFDCE4F3),
 )
 
 val DarkDsh = DshColors(

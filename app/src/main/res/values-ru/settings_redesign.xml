@@ -1,0 +1,5 @@
+<resources>
+    <string name="settings_group_workspace">Проекты и чаты</string>
+    <string name="settings_group_capabilities">Инструменты и автоматизация</string>
+    <string name="settings_group_preferences">Настройки</string>
+</resources>

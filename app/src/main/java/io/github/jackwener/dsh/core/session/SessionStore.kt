@@ -259,7 +259,7 @@ class SessionStore @Inject constructor(
             runCatching { workspaces.ensure(sessionId, Projector.conversation(events, false).cwd ?: Workspace.home(context).path) }
                 .onFailure { android.util.Log.w(TAG, "legacy workspace unavailable", it) }
         }
-        val title = if (MainConversation.isMain(sessionId)) context.getString(R.string.main_conversation) else entity?.title.orEmpty()
+        val title = entity?.title.orEmpty()
         presetLock.withLock {
             val explicit = entity?.preset?.let { PermissionPreset.of(it) }
             val actual = effectivePermission(explicit, settings.defaultPermission())
@@ -326,7 +326,6 @@ class SessionStore @Inject constructor(
      * Fixed once its row exists: its history lives in that runtime.
      */
     suspend fun setHost(sessionId: String, hostId: String?) {
-        if (MainConversation.isMain(sessionId)) return
         if (dao.get(sessionId) == null) mutate(sessionId) { if (it.exists) it else it.copy(hostId = hostId) }
     }
 
@@ -483,7 +482,7 @@ class SessionStore @Inject constructor(
             val st = settings.current()
             if (appPrompt) SessionModels.default(st) else SessionModels.resolveConversation(live, st).selection
         } else null
-        val initialTitle = if (MainConversation.isMain(sessionId)) context.getString(R.string.main_conversation) else text.lineSequence().first().take(40)
+        val initialTitle = text.lineSequence().first().take(40)
         if (dispatchPrompt(sessionId, local, epoch) {
             if (existing == null) presetLock.withLock {
                 if (dao.get(sessionId) == null) {
@@ -831,7 +830,6 @@ class SessionStore @Inject constructor(
     // ---- session management ----------------------------------------------------------------------
 
     suspend fun rename(sessionId: String, title: String) {
-        if (MainConversation.isMain(sessionId)) return
         dao.setTitle(sessionId, title)
         mutate(sessionId) { it.copy(title = title) }
     }
@@ -842,7 +840,6 @@ class SessionStore @Inject constructor(
      * waiting for the first reply is dropped there too.
      */
     suspend fun renameByUser(sessionId: String, title: String) {
-        if (MainConversation.isMain(sessionId)) return
         appendLocal(sessionId, USER_TITLE, buildJsonObject { put("title", title) })
         rename(sessionId, title)
         if (flowOf(sessionId).value.hostId == null) engine.sdkIfReady()?.let { sdk ->
@@ -853,14 +850,14 @@ class SessionStore @Inject constructor(
 
     /** An engine `session/title` (dsh's fallback from the first words, then the model's title, #89): taken unless the user named the conversation. */
     private suspend fun onEngineTitle(sessionId: String, title: String) {
-        if (MainConversation.isMain(sessionId) || flowOf(sessionId).value.events.any { it.type == USER_TITLE }) return
+        if (flowOf(sessionId).value.events.any { it.type == USER_TITLE }) return
         rename(sessionId, title)
     }
     suspend fun setPinned(sessionId: String, pinned: Boolean) {
-        if (!MainConversation.isMain(sessionId)) dao.setPinned(sessionId, pinned)
+        dao.setPinned(sessionId, pinned)
     }
     suspend fun setArchived(sessionId: String, archived: Boolean) {
-        if (!MainConversation.isMain(sessionId)) dao.setArchived(sessionId, archived)
+        dao.setArchived(sessionId, archived)
     }
     /** 免打扰: no notification when its turns finish (cards that wait for the user still notify, see SessionNotices). */
     suspend fun setMuted(sessionId: String, muted: Boolean) {
@@ -1060,7 +1057,6 @@ class SessionStore @Inject constructor(
     }
 
     suspend fun delete(sessionId: String) {
-        if (MainConversation.isMain(sessionId)) return
         // Ignore late engine events while removing the app's records.
         deletedIds += sessionId
         capabilities.cancelSession(sessionId, "session deleted")
@@ -1093,7 +1089,7 @@ class SessionStore @Inject constructor(
         // Inspect every original before deleting any: an edit can itself have been edited.
         val originals = dao.localEditsWithSource().mapNotNull { edit ->
             val sourceId = edit.forkOf ?: return@mapNotNull null
-            if (sourceId == edit.id || MainConversation.isMain(sourceId)) return@mapNotNull null
+            if (sourceId == edit.id) return@mapNotNull null
             val originalMessages = userMessageIds(sourceId)
             sourceId.takeIf { originalMessages.isNotEmpty() && userMessageIds(edit.id).any { it !in originalMessages } }
         }.distinct()
@@ -1119,7 +1115,6 @@ class SessionStore @Inject constructor(
      */
     suspend fun resend(sessionId: String, messageId: String, kind: ForkKind, text: String, images: List<Pair<String, String>>,
                        kept: List<JsonObject>, show: (String) -> Unit): Boolean {
-        if (MainConversation.isMain(sessionId)) return false
         val child = branch(sessionId, messageId, kind, show)
         if (child == null) {
             if (kind == ForkKind.Edit && text.isNotBlank()) mutate(sessionId) { it.copy(restoredDraft = listOfNotNull(it.restoredDraft, text).joinToString("\n\n")) }
@@ -1147,7 +1142,6 @@ class SessionStore @Inject constructor(
      * the copy. Returns the new id, or null (the new conversation is discarded).
      */
     private suspend fun branch(sessionId: String, beforeMessageId: String?, kind: ForkKind, show: (String) -> Unit): String? {
-        if (MainConversation.isMain(sessionId)) return null
         val source = flowOf(sessionId).value
         if (source.running) { toast(context.getString(R.string.fork_busy)); return null }
         // android/session/fork is plugin-guard's: a computer's stock dsh cannot fork (#51; the UI offers none there).

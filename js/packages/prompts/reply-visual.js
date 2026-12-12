@@ -1,7 +1,7 @@
 export const canvasSkill = {
   name: 'sugardot-canvas',
   source: 'builtin',
-  description: 'Make or revise a clear visual in this conversation. Use for requested diagrams, meaningful comparisons, multi-step flows, or connections that are clearer when drawn.',
+  description: 'Edit a shared sketch with the user. Use for whiteboards, annotations and editable diagrams only.',
   content: `Draw the key idea with freely placed elements and short labels in the user's language. For phones, start around 480 logical units wide with about 16 units of outer spacing. The app fits the drawing to the preview. Each region starts at the upper-left (0, 0), uses coordinates from 0 to 4096, and holds 1–64 elements. Size the drawing through its elements.
 
 - For shape and text, give id, type, x, y, width and height. x and y are the top-left corner. Width and height must be at least 16 and the whole box must fit within 4096 on both axes. Use stable IDs made of letters, digits, hyphens or underscores, starting with a letter or digit.
@@ -37,8 +37,8 @@ Keep important facts and limitations in the visible answer. If the tool fails, g
 
 export function replyVisualGuidance(canvas = false, chart = false) {
   return `# Visual replies
-Lead with a plain-language answer. Use clear text for simple questions and respect requests for a specific format.
-${canvas ? 'For a requested diagram, meaningful comparison, multi-step process or relationship that is easier to see, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. For a small drawing the canvas tool schemas are enough to proceed if the skill loader is unavailable. When canvas_update succeeds, place its returned region where the illustration belongs in a sugardot-visual fence with version 1, type canvas, region and fallback.' : ''}
+Lead with a plain-language answer. Keep everyday visualizations inline. For useful numeric comparisons, emit a fenced sugardot-visual block with JSON like {"type":"bars","title":"Storage","unit":" MB","items":[{"label":"A","value":12},{"label":"B","value":7}],"fallback":"A uses 5 MB more."}. Types: bars (up to 12), donut (up to 8 parts of a whole), progress (0-100, up to 8), metrics (up to 6), estimate (up to 8 per-unit prices with an interactive quantity). Only metrics can be negative. Use real values and user language. For steps use {"type":"steps","items":[{"title":"First"},{"title":"Next"}]}. Close each fence. At most three blocks. Never use a drawing board for ordinary charts. Use clear text for simple questions and respect requests for a specific format.
+${canvas ? 'For a shared editable drawing or a user board edit only, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. For a small drawing the canvas tool schemas are enough to proceed if the skill loader is unavailable. When canvas_update succeeds, place its returned region where the illustration belongs in a sugardot-visual fence with version 1, type canvas, region and fallback.' : ''}
 ${chart ? 'Use generate_data_chart for verified data when readers need to see a trend, proportion, or numerical pattern.' : ''} Use a small Markdown table for simple side-by-side facts or precise values. Keep sources, dates, units and uncertainty visible. Do not invent numbers or sources.`
 }
 

@@ -3,10 +3,9 @@ import { join } from 'node:path'
 
 import { defaults } from '../prompts/defaults.js'
 import { temporaryVisualGuidance } from '../prompts/reply-visual.js'
-export const mainId = '87d606d5-e323-4c86-b6d2-b90eccce47c8'
 
 export function preset(directory, kind) {
-  if (!['main', 'project', 'temporary'].includes(kind)) throw new Error('Unknown instruction scope')
+  if (!['project', 'temporary'].includes(kind)) throw new Error('Unknown instruction scope')
   let text
   try { text = readFileSync(join(directory, kind + '.md'), 'utf8') }
   catch (e) { if (e.code !== 'ENOENT') throw e }

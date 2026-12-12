@@ -38,7 +38,7 @@ private const val PresetByteLimit = 65_536
 @Composable
 internal fun SystemPresetSettings() {
     var selected by rememberSaveable { mutableIntStateOf(0) }
-    val kinds = listOf("main" to R.string.system_preset_main, "project" to R.string.settings_preset_projects,
+    val kinds = listOf("project" to R.string.settings_preset_projects,
         "temporary" to R.string.temporary_chat_title)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         io.github.jackwener.dsh.core.designsystem.Segmented(kinds.map { stringResource(it.second) }, selected, { selected = it })

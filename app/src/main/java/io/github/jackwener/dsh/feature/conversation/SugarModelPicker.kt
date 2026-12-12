@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import io.github.jackwener.dsh.feature.settings.ProviderMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -32,7 +34,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,7 +72,6 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.DIcon
-import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.SugarMainBrush
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -79,7 +79,6 @@ import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.extensions.BETA_PROVIDER
 import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
 import io.github.jackwener.dsh.core.provider.ModelChoice
-import io.github.jackwener.dsh.core.provider.ModelSearch
 import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.session.ResolvedModel
@@ -175,13 +174,12 @@ internal fun SugarModelPicker(
     var tab by remember { mutableStateOf(initial.provider) }
     val route = routes.firstOrNull { it.id == tab } ?: routes.firstOrNull()
     val validDraft = routes.firstOrNull { it.id == draft.provider && draft.model in it.models }
-    var query by remember(route?.id) { mutableStateOf("") }
-    var searchFocused by remember(route?.id) { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val confirm = stringResource(R.string.sugar_model_confirm)
+    val manage = stringResource(R.string.sugar_manage)
     val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
-    Box(modifier.fillMaxWidth().then(if (searchFocused) Modifier.imePadding() else Modifier)) {
+    Box(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().height(height).clip(shape).background(ChatPalette.composer)
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .padding(horizontal = 12.dp, vertical = 4.dp),
@@ -195,26 +193,26 @@ internal fun SugarModelPicker(
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (reasoningOptions.size >= 2) {
+                if (reasoningOptions.isNotEmpty()) {
                     key(draft.provider, draft.model) {
                         ReasoningRail(reasoningOptions, draft.level, Modifier.weight(1f)) {
                             draft = draft.copy(level = it, effortChanged = true)
                         }
                     }
                 } else {
-                    Spacer(Modifier.weight(1f))
+                    Text(stringResource(R.string.sugar_select_model), Modifier.weight(1f).padding(start = 4.dp),
+                        style = DshType.base16m, color = colors.labelPrimary)
                 }
-                TextButton(onClick = onManage, modifier = Modifier.height(30.dp).clip(CircleShape)
-                    .background(colors.info.copy(alpha = .10f)), contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = colors.info, maxLines = 1)
+                IconButton(onClick = onManage, modifier = Modifier.size(34.dp).semantics { contentDescription = manage }) {
+                    DIcon(R.drawable.dsw_settings_outline, size = 18.dp, tint = colors.labelSecondary)
                 }
                 IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged) },
                     enabled = validDraft != null, modifier = Modifier.size(40.dp).semantics { contentDescription = confirm }) {
-                    Box(Modifier.size(40.dp).clip(CircleShape)
+                    Box(Modifier.size(32.dp).clip(CircleShape)
                         .then(if (validDraft != null) Modifier.background(SugarMainBrush)
                             else Modifier.background(colors.buttonPrimaryDimmed)),
                         contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_check_outline, size = 22.dp, tint = Color.White)
+                        DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = Color.White)
                     }
                 }
             }
@@ -226,64 +224,61 @@ internal fun SugarModelPicker(
             val listState = key(route.id) {
                 rememberLazyListState(if (draft.provider == route.id) route.models.indexOf(draft.model).coerceAtLeast(0) else 0)
             }
-            LaunchedEffect(query, listState) {
-                if (query.isNotEmpty()) listState.scrollToItem(0)
-            }
             fun label(id: String) = route.provider?.modelNames?.get(id) ?: modelLabel(id)
-            val shown = route.models.filter { ModelSearch.matches(query, it, label(it), route.name) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 Text(stringResource(R.string.sugar_picker_provider), Modifier.weight(.32f).padding(start = 3.dp).alignByBaseline(),
                     style = DshType.xxs12m, color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(stringResource(R.string.model), Modifier.weight(.68f).padding(start = 3.dp).alignByBaseline(),
                     style = DshType.xxs12m, color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.bgLayer3).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 LazyColumn(
                     state = rememberLazyListState(routes.indexOfFirst { it.id == route.id }.coerceAtLeast(0)),
-                    modifier = Modifier.weight(.32f).fillMaxHeight().clip(RoundedCornerShape(13.dp))
+                    modifier = Modifier.weight(.32f).fillMaxHeight()
                         .background(colors.bgLayer3).selectableGroup(),
-                    contentPadding = PaddingValues(vertical = 5.dp),
+                    contentPadding = PaddingValues(0.dp),
                 ) {
                     items(routes, key = { it.id }) { candidate ->
                         val selected = candidate.id == route.id
                         val candidateName = if (candidate.id == MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups) else candidate.name
-                        Row(Modifier.fillMaxWidth().height(38.dp)
-                            .background(if (selected) colors.selector else Color.Transparent)
+                        Row(Modifier.fillMaxWidth().height(46.dp).clip(RoundedCornerShape(topStart = 13.dp, bottomStart = 13.dp))
+                            .background(if (selected) colors.floating else Color.Transparent)
                             .selectable(selected, role = Role.Tab) {
                                 tab = candidate.id
                                 focus.clearFocus()
                                 keyboard?.hide()
                             }, verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Box(Modifier.padding(start = 6.dp).size(20.dp).clip(CircleShape)
-                                .background(colors.info.copy(alpha = .14f)), contentAlignment = Alignment.Center) {
-                                Text(candidateName.take(1).ifBlank { "·" }, style = DshType.xxs12m, color = colors.info,
-                                    maxLines = 1)
-                            }
+                            Box(Modifier.width(3.dp).height(21.dp).clip(CircleShape)
+                                .background(if (selected) colors.info else Color.Transparent))
+                            val mark = candidate.provider?.displayIcon.orEmpty().takeUnless { it.isBlank() || it == "builtin:" }
+                                ?: when {
+                                    candidate.provider == null || candidateName.contains("deepseek", true) -> "builtin:deepseek-color"
+                                    candidateName.contains("chatgpt", true) || candidateName.contains("openai", true) -> "builtin:openai"
+                                    else -> ""
+                                }
+                            if (candidate.id == MAGPIE_GROUP_PROVIDER) DIcon(R.drawable.dsw_data_outline, size = 22.dp, tint = colors.info)
+                            else ProviderMark(mark, candidateName, 22.dp)
                             Text(candidateName, Modifier.weight(1f).padding(end = 6.dp), style = DshType.xs13m,
-                                color = if (selected) colors.labelPrimary else colors.labelSecondary,
+                                color = if (selected) colors.info else colors.labelSecondary,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                Column(Modifier.weight(.68f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (ModelSearch.shown(route.models.size)) {
-                        DInput(query, { query = it }, Modifier.onFocusChanged { searchFocused = it.isFocused },
-                            placeholder = stringResource(R.string.search_models), minHeight = 34.dp)
-                    }
+                Column(Modifier.weight(.68f).fillMaxHeight().clip(RoundedCornerShape(topEnd = 13.dp, bottomEnd = 13.dp)).background(colors.floating).padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     LazyColumn(Modifier.weight(1f).fillMaxWidth().selectableGroup(), state = listState,
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (shown.isEmpty()) item {
+                        if (route.models.isEmpty()) item {
                             Text(stringResource(R.string.search_models_none), style = DshType.s14, color = colors.labelSecondary)
                         }
-                        items(shown, key = { it }) { id ->
+                        items(route.models, key = { it }) { id ->
                             val selected = draft.provider == route.id && draft.model == id
                             val card = RoundedCornerShape(10.dp)
                             val window = Fmt.tokens(ModelChoice(route.provider, id).contextWindow)
                                 .replace(".0M", "M").replace(".0K", "K")
-                            Row(Modifier.fillMaxWidth().height(40.dp).clip(card)
+                            Row(Modifier.fillMaxWidth().height(42.dp).clip(card)
                                 .background(if (selected) colors.selector else colors.floating)
-                                .border(1.dp, if (selected) colors.info else colors.borderL2, card)
+
                                 .selectable(selected, role = Role.RadioButton) {
                                     if (!selected) {
                                         val level = if (route.id == initial.provider && id == initial.model) {
@@ -332,19 +327,22 @@ private fun ReasoningRail(
     val steps: List<Pair<String?, String>> = listOf(null to defaultLabel) + options
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
     val visibleValue = steps[index].second
+    var dragging by remember { mutableStateOf(false) }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Slider(
-            value = index.toFloat(),
-            onValueChange = { onPick(steps[it.roundToInt().coerceIn(steps.indices)].first) },
-            valueRange = 0f..steps.lastIndex.toFloat(),
-            steps = steps.size - 2,
-            modifier = Modifier.fillMaxWidth().height(40.dp)
-                .semantics { contentDescription = label; stateDescription = visibleValue },
-            thumb = {
-                Box(Modifier.size(34.dp).background(Color.White, CircleShape)
-                    .border(1.dp, colors.borderL2, CircleShape))
-            },
-            track = { state ->
+        BoxWithConstraints(Modifier.fillMaxWidth().height(58.dp)) {
+            Slider(
+                value = index.toFloat(),
+                onValueChange = { dragging = true; onPick(steps[it.roundToInt().coerceIn(steps.indices)].first) },
+                onValueChangeFinished = { dragging = false },
+                valueRange = 0f..steps.lastIndex.toFloat(),
+                steps = steps.size - 2,
+                modifier = Modifier.fillMaxWidth().height(40.dp)
+                    .semantics { contentDescription = label; stateDescription = visibleValue },
+                thumb = {
+                    Box(Modifier.size(30.dp).background(Color.White, CircleShape)
+                        .border(1.dp, colors.borderL2, CircleShape))
+                },
+                track = { state ->
                 Canvas(Modifier.fillMaxWidth().height(24.dp)) {
                     val reversed = layoutDirection == LayoutDirection.Rtl
                     fun point(fraction: Float) = Offset(size.width * (if (reversed) 1f - fraction else fraction), center.y)
@@ -357,15 +355,14 @@ private fun ReasoningRail(
                         drawCircle(Color(0xFFC4C6CA), radius = 3.dp.toPx(), center = point(tick))
                     }
                 }
-            },
-        )
-        Text(
-            visibleValue,
-            Modifier.padding(top = 2.dp),
-            style = DshType.xxs12m,
-            color = colors.labelSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+                },
+            )
+            if (dragging) {
+                Box(Modifier.align(Alignment.BottomStart).offset(x = (maxWidth - 64.dp).coerceAtLeast(0.dp) * (index.toFloat() / steps.lastIndex)).width(64.dp).clip(RoundedCornerShape(8.dp))
+                    .background(colors.labelPrimary).padding(horizontal = 8.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
+                    Text(visibleValue, style = DshType.xxs12m, color = colors.bgBase, maxLines = 1)
+                }
+            }
+        }
     }
 }

@@ -3,6 +3,8 @@ package io.github.jackwener.dsh.feature.conversation
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +33,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,7 +80,6 @@ import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.remote.RemoteHost
 import io.github.jackwener.dsh.core.remote.RemoteState
-import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.workspace.ProjectEntry
 import io.github.jackwener.dsh.core.workspace.WorkspaceIndex
@@ -107,7 +109,6 @@ fun SessionDrawer(
     onMute: (String, Boolean) -> Unit,
     onArchive: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
-    onOpenMain: (() -> Unit)? = null,
     onTemporary: (() -> Unit)? = null,
     projectIndex: WorkspaceIndex? = null,
     onNewInProject: (String?) -> Unit = {},
@@ -152,15 +153,14 @@ fun SessionDrawer(
     var browsingProject by remember { mutableStateOf<ProjectEntry?>(null) }
     var overflow by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
-    val mainSession = sessions.firstOrNull { MainConversation.isMain(it.id) }
     val needle = query.trim()
-    val shown = sessions.filterNot { MainConversation.isMain(it.id) }.filter {
+    val shown = sessions.filter {
         when (filter) { ArchiveFilter.Hide -> !it.archived; ArchiveFilter.All -> true; ArchiveFilter.Only -> it.archived }
     }.filter { needle.isEmpty() || it.title.contains(needle, ignoreCase = true) }
 
     Column(Modifier.fillMaxHeight().background(c.sidebar).statusBarsPadding().navigationBarsPadding()
-        .then(if (searching) Modifier.imePadding() else Modifier).padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        .padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 SugarMascotVolume(SugarMascotPalette.OceanBlue, yaw = 0f, pitch = -8f, modifier = Modifier.size(28.dp))
                 Text(stringResource(R.string.sugar_brand), style = DshType.l20, color = c.labelPrimary,
@@ -168,12 +168,10 @@ fun SessionDrawer(
             }
             IconBtn(R.drawable.dsw_settings_outline, { onSettings(null) }, size = 44.dp, iconSize = 20.dp,
                 contentDescription = stringResource(R.string.settings))
-            IconBtn(R.drawable.dsw_panel_left_outline, onClose, size = 44.dp,
-                contentDescription = stringResource(R.string.collapse_sidebar))
         }
-        Row(Modifier.padding(vertical = 4.dp).fillMaxWidth().heightIn(min = 48.dp).clip(CircleShape).background(c.floating),
+        Row(Modifier.padding(vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clip(Radius.lg).background(c.floating),
             verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable(onNew, CircleShape).padding(horizontal = 16.dp, vertical = 6.dp),
+            Row(Modifier.weight(1f).heightIn(min = 52.dp).pressable(onNew, Radius.lg).padding(horizontal = 16.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 DIcon(R.drawable.dsw_new_chat_outline, size = 20.dp, tint = c.labelPrimary)
                 Text(stringResource(R.string.sugar_new_conversation), style = DshType.s14m, color = c.labelPrimary,
@@ -183,25 +181,6 @@ fun SessionDrawer(
                 Box(Modifier.width(1.dp).height(24.dp).background(c.borderL2))
                 IconBtn(R.drawable.sugar_eye_off, open, size = 48.dp, iconSize = 20.dp, tint = Color(0xFF50678C),
                     contentDescription = stringResource(R.string.temporary_chat_title))
-            }
-        }
-        onOpenMain?.let { open ->
-            val selected = MainConversation.isMain(currentId)
-            val rowStatus = status[MainConversation.ID] ?: RowStatus.Idle
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md)
-                .background(if (selected) c.sidebarActive else Color.Transparent)
-                .pressable(open, Radius.md).padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DIcon(R.drawable.dsw_sparkle, size = 20.dp, tint = c.labelPrimary)
-                Text(stringResource(R.string.main_conversation), Modifier.weight(1f), style = DshType.s14m,
-                    color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                when {
-                    rowStatus == RowStatus.Approval -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.warn))
-                    rowStatus == RowStatus.Question -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.business))
-                    rowStatus == RowStatus.Running -> Spinner(12.dp, c.labelTertiary)
-                    mainSession?.unread == true -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.business))
-                    else -> Unit
-                }
             }
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 8.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -323,7 +302,9 @@ private fun DrawerProjectRow(
     }
     Column {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable(onToggle, Radius.md).padding(horizontal = 8.dp),
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(
+                indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onToggle
+            ).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (project == null) Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(20.dp))
                 else DIcon(if (expanded) R.drawable.dsw_folder_open_outline else R.drawable.dsw_folder_close, size = 20.dp, tint = c.labelSecondary)
@@ -406,7 +387,9 @@ private fun SessionRow(
     var deleting by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md).background(if (selected) c.sidebarActive else androidx.compose.ui.graphics.Color.Transparent)
-            .pressable(onClick, Radius.md, onLongClick = { menu = true }).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            .combinedClickable(indication = null, interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick, onLongClick = { menu = true })
+            .padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                 when {
                     st == RowStatus.Approval -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.warn))

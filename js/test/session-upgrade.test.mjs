@@ -1,3 +1,4 @@
+import { temporaryVisualGuidance } from '../packages/prompts/reply-visual.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -17,12 +18,11 @@ test('temporary replies use their own default and immutable restriction without 
     yield {type:'finish', reason:{kind:'stop'}}
   }})}), missing)
   assert.notEqual(preset(missing, 'temporary'), preset(missing, 'project'))
-  assert.notEqual(preset(missing, 'main'), preset(missing, 'project'))
   assert.deepEqual(await api.reply(request), {text:'answer'})
   assert.deepEqual(input.tools, [])
   const defaults = JSON.parse(readFileSync(new URL('../packages/prompts/data/session-presets.json', import.meta.url)))
   assert.match(defaults.persona, /SugarDot.*小点/)
-  assert.equal(input.system, [defaults.persona.replace('{{model}}', 'local'), defaults.temporary,
+  assert.equal(input.system, [defaults.persona.replace('{{model}}', 'local'), defaults.temporary, temporaryVisualGuidance,
     '本对话专属指令：\nreply briefly', 'Use Markdown **bold** sparingly for key conclusions and important values.',
     defaults.restriction].join('\n\n'))
 })
@@ -30,9 +30,7 @@ test('temporary replies use their own default and immutable restriction without 
 test('updated defaults leave each saved instruction independent', () => {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-instructions-'))
   try {
-    writeFileSync(join(directory, 'main.md'), 'custom main')
     writeFileSync(join(directory, 'project.md'), 'custom project')
-    assert.equal(preset(directory, 'main'), 'custom main')
     assert.equal(preset(directory, 'project'), 'custom project')
     assert.equal(preset(directory, 'temporary'), preset(missing, 'temporary'))
     writeFileSync(join(directory, 'temporary.md'), 'custom temporary')
@@ -58,6 +56,8 @@ test('temporary cancellation only aborts the named call', async () => {
 
 test('browser click rejects old references and changed target meaning before dispatch', () => {
   class Element {
+    nodeType = 1
+    get ownerDocument() { return document }
     isConnected = true; tagName = 'BUTTON'; innerText = 'Next'; clicks = 0
     getBoundingClientRect() { return {width:20, height:10} }
     getClientRects() { return [1] }
@@ -68,10 +68,10 @@ test('browser click rejects old references and changed target meaning before dis
     removeEventListener() { this.listener = null }
     click() { this.clicks++; this.listener?.({defaultPrevented:false}) }
   }
-  const element = new Element(), document = {querySelectorAll: selector => selector === 'iframe' ? [] : [element]}
+  const element = new Element(), document = {createTreeWalker() { return {nextNode: () => null} }, documentElement:{scrollWidth:400,clientWidth:400,scrollHeight:1600,clientHeight:600},querySelectorAll: selector => selector === 'iframe' ? [] : [element]}
   const window = {getComputedStyle: () => ({})}
   runInNewContext(readFileSync(new URL('../../app/src/main/assets/browser/bridge.js', import.meta.url), 'utf8'), {
-    window, document, location:{href:'https://test.invalid'}, Element, ShadowRoot:class {}, MutationObserver:class { observe() {} },
+    window, document, location:{href:'https://test.invalid'}, Element, ShadowRoot:class {}, MutationObserver:class { observe() {} takeRecords() { return [] } },
   })
   const bridge = window.__dshBrowser, first = bridge.snapshot(), second = bridge.snapshot(), id = first.elements[0].id
   assert.equal(bridge.click(id, first.snapshotId).code, 'stale_snapshot')
@@ -84,6 +84,8 @@ test('browser click rejects old references and changed target meaning before dis
 
 test('browser opens a Code menu and identifies the real ZIP attachment without dispatching it', () => {
   class Element {
+    nodeType = 1
+    get ownerDocument() { return document }
     isConnected = true
     constructor(tag, text, attrs = {}, parentElement = null) {
       Object.assign(this, {tagName:tag.toUpperCase(), innerText:text, attrs, parentElement})
@@ -106,14 +108,14 @@ test('browser opens a Code menu and identifies the real ZIP attachment without d
   const zip = new Element('a', 'Download ZIP', {href:'https://example.test/repository.zip', download:''}, menu)
   zip.href = zip.attrs.href
   code.onClick = () => { menu.hidden = false; code.attrs['aria-expanded'] = 'true' }
-  const document = {body:{innerText:'Repository'}, querySelectorAll: selector => {
+  const document = {createTreeWalker() { return {nextNode: () => null} }, documentElement:{scrollWidth:400,clientWidth:400,scrollHeight:1600,clientHeight:600},body:{innerText:'Repository'}, querySelectorAll: selector => {
     if (selector === 'iframe' || selector === 'form') return []
     if (selector.startsWith('[role="dialog"]')) return [menu]
     return [code, zip]
   }}
   const window = {innerWidth:400, innerHeight:600, getComputedStyle: () => ({})}
   runInNewContext(readFileSync(new URL('../../app/src/main/assets/browser/bridge.js', import.meta.url), 'utf8'), {
-    window, document, location:{href:'https://example.test/repo'}, Element, ShadowRoot:class {}, MutationObserver:class { observe() {} },
+    window, document, location:{href:'https://example.test/repo'}, Element, ShadowRoot:class {}, MutationObserver:class { observe() {} takeRecords() { return [] } },
   })
   const bridge = window.__dshBrowser
   const initial = bridge.snapshot()
@@ -132,6 +134,8 @@ test('browser opens a Code menu and identifies the real ZIP attachment without d
 
 test('browser reads the viewport and finds controls beyond the default result cap', () => {
   class Element {
+    nodeType = 1
+    get ownerDocument() { return document }
     isConnected = true
     constructor(name, top, tag = 'button', attrs = {}) {
       Object.assign(this, { innerText: name, top, tagName: tag.toUpperCase(), attrs, type: attrs.type })
@@ -148,8 +152,9 @@ test('browser reads the viewport and finds controls beyond the default result ca
   const far = new Element('Confirm shipping', 1400)
   const input = new Element('', 20, 'input', { autocomplete:'one-time-code', 'aria-label':'Verification', type:'text' })
   const nodes = [near, far].map(parentElement => ({ parentElement, nodeValue: parentElement.innerText }))
+  nodes.push({ parentElement: far, nodeValue: 'Order   complete' })
   const controls = [near, ...Array.from({length:220}, (_, index) => new Element(`Option ${index}`, 1200)), far, input]
-  const document = {
+  const document = {documentElement:{scrollWidth:400,clientWidth:400,scrollHeight:1600,clientHeight:600},
     body:{innerText:'First control\n' + 'x'.repeat(900) + '\nConfirm shipping\nOrder   complete'},
     readyState:'complete', querySelectorAll:s => s === 'iframe' ? [] : controls,
     createTreeWalker() { let i = 0; return {nextNode: () => nodes[i++]} },
@@ -157,11 +162,12 @@ test('browser reads the viewport and finds controls beyond the default result ca
   }
   const window = {innerHeight:600, innerWidth:400, getComputedStyle:() => ({})}
   runInNewContext(readFileSync(new URL('../../app/src/main/assets/browser/bridge.js', import.meta.url), 'utf8'), {
-    window, document, location:{href:'https://test.invalid'}, Element, ShadowRoot:class {}, MutationObserver:class { observe() {} },
+    window, document, location:{href:'https://test.invalid'}, Element, ShadowRoot:class {}, MutationObserver:class { observe() {} takeRecords() { return [] } },
   })
   const bridge = window.__dshBrowser
   const initial = bridge.snapshot()
-  assert.equal(initial.elements.length, 200)
+  assert.equal(initial.elements.length, 48)
+  assert.ok(initial.nextCursor)
   assert.equal(initial.elementsTruncated, true)
   const viewport = bridge.snapshot(500, {scope:'viewport', role:'button'})
   assert.equal(viewport.text, 'First control')

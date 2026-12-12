@@ -1,9 +1,9 @@
 package io.github.jackwener.dsh.feature.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,23 +16,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -47,67 +36,28 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 
-private class DisclosureState {
-    var current by mutableStateOf<Int?>(null)
-    var bounds: Rect? = null
-    var host: LayoutCoordinates? = null
-
-    fun close() {
-        current = null
-        bounds = null
-    }
-}
-
-private val LocalDisclosure = staticCompositionLocalOf<DisclosureState?> { null }
-
-@Composable
-internal fun SettingsDisclosureHost(content: @Composable (Modifier) -> Unit) {
-    val disclosure = remember { DisclosureState() }
-    val modifier = Modifier.onGloballyPositioned { disclosure.host = it }
-        .pointerInput(disclosure) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val opened = disclosure.current ?: return@awaitEachGesture
-                val host = disclosure.host?.takeIf { it.isAttached } ?: return@awaitEachGesture
-                if (disclosure.bounds?.contains(host.localToRoot(down.position)) != false) return@awaitEachGesture
-                // Let the target handle the tap before collapsing; collapsing on down would move it.
-                do {
-                    val event = awaitPointerEvent(PointerEventPass.Final)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) break
-                    if (change.changedToUpIgnoreConsumed()) {
-                        if (disclosure.current == opened) disclosure.close()
-                        break
-                    }
-                } while (change.pressed)
-            }
-        }
-    CompositionLocalProvider(LocalDisclosure provides disclosure) { content(modifier) }
-}
-
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsDisclosure(
     id: Int,
     title: String,
     summary: String? = null,
     icon: Int? = null,
+    initiallyOpen: Boolean = false,
     content: @Composable (() -> Unit) -> Unit,
 ) {
-    val disclosure = LocalDisclosure.current ?: remember { DisclosureState() }
-    val expanded = disclosure.current == id
-    DisposableEffect(disclosure, id) {
-        onDispose { if (disclosure.current == id) disclosure.close() }
-    }
-    Column(Modifier.fillMaxWidth().onGloballyPositioned {
-        if (disclosure.current == id) disclosure.bounds = it.boundsInRoot()
-    }) {
-        SettingsDisclosureHeader(title, summary, expanded, icon = icon) {
-            if (expanded) disclosure.close() else {
-                disclosure.close()
-                disclosure.current = id
-            }
+    var open by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(initiallyOpen) }
+    PreferenceRow(title, summary, icon) { open = true }
+    if (open) {
+        val close = { open = false }
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = close,
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Dsh.colors.bgLayer1) {
+            Text(title, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                style = DshType.l20, color = Dsh.colors.labelPrimary)
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                .padding(bottom = 20.dp)) { content(close) }
         }
-        if (expanded) content(disclosure::close)
     }
 }
 
@@ -163,13 +113,13 @@ internal fun SettingsChoice(
             choices.forEachIndexed { index, label ->
                 val active = index == selected
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md)
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Radius.md)
                         .then(if (active) Modifier.background(colors.sidebarActive) else Modifier)
                         .selectable(active, role = Role.RadioButton) { close(); if (!active) onSelect(index) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(label, Modifier.weight(1f), style = DshType.s14, color = colors.labelPrimary)
+                    Text(label, Modifier.weight(1f), style = DshType.base16, color = colors.labelPrimary)
                     if (active) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.info)
                     else Box(Modifier.width(16.dp))
                 }

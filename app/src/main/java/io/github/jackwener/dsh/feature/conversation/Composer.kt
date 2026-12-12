@@ -270,9 +270,6 @@ fun Composer(
     remoteLabel: String? = null,
     nativeDeepSeekAvailable: Boolean,
     honorDraftFocusRequests: Boolean = true,
-    defaultPreset: PermissionPreset? = null,
-    followsDefault: Boolean = false,
-    onDefault: (() -> Unit)? = null,
 ) {
     val c = Dsh.colors
     val context = LocalContext.current
@@ -299,14 +296,12 @@ fun Composer(
         if (uri != null) scope.launch { addFile(context, state, uri) }
     }
 
-    // The "+" menu and the "/" commands are the same list.
     val commands = buildList {
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.dsw_fullscreen_outline, add = true) {
             pickImages.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         })
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, add = true) { pickFile.launch(arrayOf("*/*")) })
         if (showChips) {
-            add(ComposerCommand("approval", stringResource(R.string.session_approval), PresetUi.icon(preset)) { approvalOpen = true })
             if (remoteLabel == null) add(ComposerCommand("model", stringResource(R.string.cmd_model), R.drawable.dsw_data_outline, stringResource(R.string.cmd_model_desc)) { modelOpen = true })
         }
         actions.onNewSession?.let { add(ComposerCommand("new", stringResource(R.string.new_session), R.drawable.dsw_new_chat_outline, run = it)) }
@@ -317,16 +312,10 @@ fun Composer(
         actions.onPlan?.let { add(ComposerCommand("plan", stringResource(R.string.chat_plan), R.drawable.dsw_plan_outline, run = it)) }
         actions.onGoal?.let { add(ComposerCommand("goal", stringResource(R.string.chat_goal), R.drawable.dsw_goal_outline, run = it)) }
     }
-    // "/" + a word: the matching commands, listed in the card above the editor (#76). Not a popup: a popup
-    // takes the keyboard's taps as taps outside it and closed (and cleared the "/") on the next key.
-    val slash = SlashCommands.query(state.text)?.let { q -> commands.filter { SlashCommands.matches(q, it.id, it.label) } }.orEmpty()
 
     Column(
         modifier.fillMaxWidth().elevated(Radius.panel, c.borderL2, 8.dp).clip(Radius.panel).background(c.inputMajor).padding(top = 8.dp),
     ) {
-        if (slash.isNotEmpty()) Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 2.dp)) {
-            slash.forEach { cmd -> MenuItem(cmd.label, { state.text = ""; cmd.run() }, cmd.icon, cmd.description) }
-        }
         state.editing?.let { e -> EditStrip(e, onCancel = { state.editing = null; state.text = "" }, onDropAttachments = { state.editing = e.copy(attachments = emptyList()) }) }
         if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -392,8 +381,7 @@ fun Composer(
                 }
             }
             if (showChips) androidx.compose.runtime.key(state) {
-                ApprovalChip(preset, narrow, onPreset, approvalOpen, { approvalOpen = it }, settled,
-                    defaultPreset, followsDefault, onDefault)
+                ApprovalChip(preset, narrow, onPreset, approvalOpen, { approvalOpen = it }, settled)
             }
             // The context ring and model chip take only the space left, so Send always stays on screen.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
@@ -640,7 +628,7 @@ suspend fun addFile(context: Context, state: ComposerState, uri: Uri) {
     else android.widget.Toast.makeText(context, R.string.file_import_failed, android.widget.Toast.LENGTH_SHORT).show()
 }
 
-private suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = withContext(Dispatchers.IO) {
+internal suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = withContext(Dispatchers.IO) {
     runCatching {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
@@ -654,7 +642,7 @@ private suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = wi
 private fun encodeImage(bmp: Bitmap): ImageAttachment {
     val out = ByteArrayOutputStream()
     check(bmp.compress(Bitmap.CompressFormat.JPEG, 85, out))
-    val thumbScale = 128f / maxOf(bmp.width, bmp.height)
+    val thumbScale = 360f / maxOf(bmp.width, bmp.height)
     val thumb = if (thumbScale < 1f) Bitmap.createScaledBitmap(
         bmp, (bmp.width * thumbScale).toInt().coerceAtLeast(1), (bmp.height * thumbScale).toInt().coerceAtLeast(1), true,
     ) else bmp

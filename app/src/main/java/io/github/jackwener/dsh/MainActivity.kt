@@ -112,7 +112,6 @@ class MainActivity : ComponentActivity() {
     private var pendingSession by mutableStateOf<String?>(null)
     /** EXTRA_NEW_SESSION (the 新会话 app shortcut): home on a new conversation. */
     private var pendingNew by mutableStateOf(false)
-    private var pendingMainRecord by mutableStateOf<String?>(null)
     /** Settings section to open (EXTRA_SECTION, e.g. the quick panel's 登录 / 添加 API Key / 打开自检). */
     private var pendingSection by mutableStateOf<String?>(null)
     private var navReady by mutableStateOf(false)
@@ -136,7 +135,6 @@ class MainActivity : ComponentActivity() {
         // Only for a fresh launch: after recreation (rotation, theme) the user may have moved on.
         if (savedInstanceState == null) {
             pendingSession = sessionOf(intent)
-            pendingMainRecord = mainRecordOf(intent)
             pendingSection = intent.getStringExtra(EXTRA_SECTION)
             pendingNew = intent.getBooleanExtra(EXTRA_NEW_SESSION, false)
         }
@@ -182,28 +180,18 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Provision the private workspace on first launch and retry if creation failed.
         lifecycleScope.launch { workspaces.initializeSharedDirectory() }
-        lifecycleScope.launch {
-            try { io.github.jackwener.dsh.core.mainchat.ChatRecords.alarm(applicationContext, null, null) }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { /* The records panel reports any read error without logging data. */ }
-        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingSession = sessionOf(intent)
-        pendingMainRecord = mainRecordOf(intent)
         pendingSection = intent.getStringExtra(EXTRA_SECTION)
         pendingNew = intent.getBooleanExtra(EXTRA_NEW_SESSION, false)
         handleAppLink(intent)
         handleExtensionShare(intent)
     }
 
-    private fun mainRecordOf(intent: Intent): String? =
-        intent.getStringExtra(io.github.jackwener.dsh.core.mainchat.ChatReminder.EXTRA_RECORD)
-            .takeIf { intent.getStringExtra(EXTRA_SESSION) == io.github.jackwener.dsh.core.session.MainConversation.ID }
-            ?.let { io.github.jackwener.dsh.core.mainchat.ChatReminder.validId(it) }
 
     /** The conversation to show: EXTRA_SESSION, or for EXTRA_OPEN_RUNNING the one running / waiting now (null: leave the page as it is). */
     private fun sessionOf(intent: Intent): String? =
@@ -255,11 +243,7 @@ class MainActivity : ComponentActivity() {
             pendingSession?.let { id ->
                 if (!sessions.isForeign(id)) {
                     home.open(id)
-                    if (id == io.github.jackwener.dsh.core.session.MainConversation.ID) {
-                        home.requestedMainRecord.value = pendingMainRecord
-                    }
                 }
-                pendingMainRecord = null
                 nav.toHome()
                 pendingSession = null
             }

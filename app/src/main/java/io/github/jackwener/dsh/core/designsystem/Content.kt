@@ -127,7 +127,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
         else -> DshType.body
     }.copy(color = color)
     fun h(size: Int, line: Int, w: Int) = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(w))
-    val code = DshType.mono12.copy(fontSize = 11.sp, lineHeight = 19.sp, color = c.labelPrimary)
+    val code = DshType.mono12.copy(fontSize = if (chat) 13.sp else 11.sp, lineHeight = 20.sp, color = c.labelPrimary)
     val inlineCode = body.copy(fontFamily = FontFamily.Monospace, fontSize = body.fontSize * 0.875f)
     val links = TextLinkStyles(SpanStyle(color = c.link, fontWeight = FontWeight.Medium))
     val colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = c.inlineCode,
@@ -136,10 +136,10 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
     val config = markdownAnnotatorConfig(eolAsNewLine = breaks)
     val defaultAnnotator = markdownAnnotator(config)
     val annotator = if (!compact) {
-        val strongStyle = SpanStyle(fontWeight = FontWeight.ExtraBold)
+        val strongStyle = SpanStyle(fontWeight = FontWeight.SemiBold)
         val settings = annotatorSettings(
             linkTextSpanStyle = links,
-            codeSpanStyle = inlineCode.copy(background = c.inlineCode, fontWeight = FontWeight.ExtraBold).toSpanStyle(),
+            codeSpanStyle = inlineCode.copy(background = c.inlineCode, fontWeight = FontWeight.SemiBold).toSpanStyle(),
             annotator = defaultAnnotator,
             referenceLinkHandler = references,
             highlightSpanStyle = SpanStyle(color = colors.highlightText, background = colors.highlightBackground),
@@ -172,8 +172,8 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
         imageTransformer = LocalDshMarkdownImages.current,
         colors = colors,
         typography = markdownTypography(
-            h1 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(21, 30, 700),
-            h2 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(19, 28, 700),
+            h1 = if (compact) body.copy(fontWeight = FontWeight(600)) else if (chat) h(24, 34, 700) else h(21, 30, 700),
+            h2 = if (compact) body.copy(fontWeight = FontWeight(600)) else if (chat) h(20, 30, 650) else h(19, 28, 700),
             h3 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(18, 26, 700),
             h4 = body.copy(fontWeight = FontWeight(600)), h5 = body.copy(fontWeight = FontWeight(600)), h6 = body.copy(fontWeight = FontWeight(600)),
             text = body, code = code, inlineCode = inlineCode,
@@ -181,7 +181,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             textLink = links,
             table = body.copy(fontSize = 13.sp, lineHeight = 22.sp),
         ),
-        padding = markdownPadding(block = if (compact) 2.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
+        padding = markdownPadding(block = if (compact) 2.dp else if (chat) 12.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },

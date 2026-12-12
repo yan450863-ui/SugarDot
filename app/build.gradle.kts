@@ -130,7 +130,6 @@ android {
     sourceSets["main"].assets.directories += providers.gradleProperty("dsh.engineOut").orElse("../toolchains/out/engine").get()
     sourceSets["main"].assets.directories += "../js/packages/prompts/data"
     magpieAssets?.let { sourceSets["main"].assets.directories += it }
-    providers.gradleProperty("dsh.memoryNativeOut").orNull?.let { sourceSets["main"].jniLibs.directories += it }
 }
 
 kotlin { jvmToolchain(21) }

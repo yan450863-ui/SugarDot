@@ -19,7 +19,6 @@ import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.session.ApprovalOutcome
 import io.github.jackwener.dsh.core.session.Conversation
-import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.PendingApproval
 import io.github.jackwener.dsh.core.session.PendingQuestion
 import io.github.jackwener.dsh.core.session.Projector
@@ -466,7 +465,7 @@ class HomeViewModel @Inject constructor(
 
     fun selectProject(projectId: String?) {
         leaveTemporary()
-        if (MainConversation.isMain(id) || live.value.exists || live.value.running) super.newSession()
+        if (live.value.exists || live.value.running) super.newSession()
         val target = id
         prepareWorkspace(target) {
             workspaceRepository.setSelectedProject(projectId)
@@ -486,22 +485,16 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    internal val requestedMainRecord = MutableStateFlow<String?>(null)
 
     override fun open(id: String) {
         leaveTemporary()
         super.open(id)
         prepareWorkspace(id) {
             store.state(id)
-            if (MainConversation.isMain(id)) workspaceRepository.ensure(id)
-            else if (this.id == id) workspaceRepository.setSelectedProject(workspaceRepository.binding(id)?.projectId)
+            if (this.id == id) workspaceRepository.setSelectedProject(workspaceRepository.binding(id)?.projectId)
         }
     }
 
-    fun openMainConversation() {
-        prefill.value = null
-        open(MainConversation.ID)
-    }
 
     /** Switches the workspace; the screen moves to a new conversation there. */
     fun setWorkspace(hostId: String?) = viewModelScope.launch {
@@ -553,12 +546,10 @@ class HomeViewModel @Inject constructor(
     fun pin(id: String, pinned: Boolean) = viewModelScope.launch { store.setPinned(id, pinned) }
     fun mute(id: String, muted: Boolean) = viewModelScope.launch { store.setMuted(id, muted) }
     fun archive(id: String, archived: Boolean) = viewModelScope.launch {
-        if (MainConversation.isMain(id)) return@launch
         store.setArchived(id, archived)
         if (archived && id == this@HomeViewModel.id) newSession()
     }
     fun delete(id: String) = viewModelScope.launch {
-        if (MainConversation.isMain(id)) return@launch
         store.delete(id)
         if (id == this@HomeViewModel.id) newSession()
     }

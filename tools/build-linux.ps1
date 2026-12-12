@@ -10,7 +10,6 @@ param(
     [string]$BetaRelayUrl,
     [string]$BetaModel,
     [string]$BetaModelName,
-    [string]$MemoryNativeOut,
     [switch]$SkipEngine,
     [switch]$SkipRuntime,
     [switch]$LocalModel,
@@ -209,10 +208,6 @@ try {
     if ($BetaRelayUrl) { $gradleArgs += "-Pdsh.betaRelayUrl=$BetaRelayUrl" }
     if ($BetaModel) { $gradleArgs += "-Pdsh.betaModel=$BetaModel" }
     if ($BetaModelName) { $gradleArgs += "-Pdsh.betaModelName=$BetaModelName" }
-    if (!$MemoryNativeOut -and (Test-Path -LiteralPath (Join-Path $toolRoot "out/memory-native/$abi/libsugardot_memory.so"))) {
-        $MemoryNativeOut = Join-Path $toolRoot 'out/memory-native'
-    }
-    if ($MemoryNativeOut) { $gradleArgs += "-Pdsh.memoryNativeOut=$MemoryNativeOut" }
     & (Join-Path $repo 'gradlew.bat') @gradleArgs
     if ($LASTEXITCODE -ne 0) { throw 'APK build failed.' }
     $sourceAfter = Read-SourceState

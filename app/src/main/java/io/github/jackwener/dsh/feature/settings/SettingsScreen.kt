@@ -168,13 +168,12 @@ enum class SettingsSection(val label: Int, val icon: Int) {
 fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
                  footer: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides SettingsDsh) {
-      MaterialTheme(colorScheme = schemeOf(SettingsDsh)) {
-        SettingsDisclosureHost { modifier ->
-            Column(modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().imePadding(),
+        MaterialTheme(colorScheme = schemeOf(SettingsDsh)) {
+            Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp),
+                Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(Dsh.colors.bgLayer1)
+                    Box(Modifier.size(48.dp).clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
                         DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
                             contentDescription = stringResource(R.string.back))
@@ -185,13 +184,12 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                 }
                 // Apply IME insets before scrolling so visible editor controls stay above the keyboard.
                 Column(Modifier.widthIn(max = 640.dp).weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp)) {
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp)) {
                     content()
                 }
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().navigationBarsPadding()) { footer() }
             }
         }
-      }
     }
 }
 
@@ -199,14 +197,8 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
 @Composable
 fun SettingsIndexScreen(onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     var query by rememberSaveable { mutableStateOf("") }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    SettingsPage(stringResource(R.string.settings), onBack,
-        actions = {
-            SettingsSearchAction(query, searchOpen,
-                onOpen = { searchOpen = true },
-                onChange = { query = it; searchOpen = true },
-                onClose = { query = ""; searchOpen = false })
-        }) {
+    SettingsPage(stringResource(R.string.settings), onBack) {
+        SettingsSearch(query) { query = it }
         SettingsIndex(vm, open = open, query = query)
     }
 }
@@ -315,43 +307,47 @@ fun RemoteHostScreen(id: String?, onBack: () -> Unit, vm: RemoteViewModel = hilt
 private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: String) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val model = settings.choice
-    val modelName = model.provider?.modelNames?.get(model.model) ?: model.model.takeIf { model.provider != null }
+    val modelName = model.provider?.modelNames?.get(model.model) ?: model.model.takeIf { it.isNotBlank() }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
     val groups = listOf(
-        listOf(
+        R.string.model to listOf(
+            settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName?.substringAfterLast('/'), keywords = model.model),
+            settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = stringResource(R.string.search_settings_title)),
+            settingsIndexEntry(SettingsSection.Usage, onOpen),
+        ),
+        R.string.settings_group_capabilities to listOf(
+            settingsIndexEntry(SettingsSection.Extensions, onOpen),
+            SettingsIndexEntry(stringResource(R.string.settings_agent_experience)) {
+                PreferenceRow(stringResource(R.string.settings_agent_experience), null, R.drawable.dsw_skill_outline) { open(AppNotesRoute) }
+            },
+            SettingsIndexEntry(stringResource(R.string.automation)) {
+                PreferenceRow(stringResource(R.string.automation), null, R.drawable.dsw_clock_outline) { open(AutomationRoute) }
+            },
+            settingsIndexEntry(SettingsSection.Phone, onOpen),
+            settingsIndexEntry(SettingsSection.MultiApp, onOpen),
+        ),
+        R.string.settings_group_workspace to listOf(
                 settingsIndexEntry(SettingsSection.SystemPresets, onOpen),
                 settingsIndexEntry(SettingsSection.ChatFolders, onOpen),
                 SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = stringResource(R.string.busy_queue)) {
                     BusySendChoice(settings.busySend, vm::setBusySend)
                 },
         ),
-        listOf(
-                SettingsIndexEntry(stringResource(R.string.settings_agent_experience)) {
-                    SettingsIndexRow(stringResource(R.string.settings_agent_experience), R.drawable.dsw_skill_outline) { open(AppNotesRoute) }
-                },
-                SettingsIndexEntry(stringResource(R.string.automation)) {
-                    SettingsIndexRow(stringResource(R.string.automation), R.drawable.dsw_clock_outline) { open(AutomationRoute) }
-                },
-        ),
-        listOf(
-                settingsIndexEntry(SettingsSection.Phone, onOpen),
-                settingsIndexEntry(SettingsSection.MultiApp, onOpen),
-                settingsIndexEntry(SettingsSection.Privacy, onOpen),
-        ),
-        listOf(
+        R.string.settings_group_preferences to listOf(
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.General, onOpen),
+                settingsIndexEntry(SettingsSection.Privacy, onOpen),
                 SettingsIndexEntry(stringResource(R.string.set_work_details)) {
                     WorkDetailsChoice(settings.workDetails, vm::setWorkDetails)
                 },
         ),
-        listOf(
-                settingsIndexEntry(SettingsSection.Usage, onOpen),
+        R.string.settings_group_advanced to listOf(
+                SettingsIndexEntry(stringResource(R.string.settings_github_login), keywords = "GitHub") { GitHubLoginContent() },
                 settingsIndexEntry(SettingsSection.Remote, onOpen),
                 settingsIndexEntry(SettingsSection.Backup, onOpen),
                 settingsIndexEntry(SettingsSection.ExportFolders, onOpen),
                 settingsIndexEntry(SettingsSection.Maintenance, onOpen),
-                settingsIndexEntry(SettingsSection.About, onOpen,
+                settingsIndexEntry(SettingsSection.About, onOpen, summary = BuildConfig.VERSION_NAME,
                     keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.engine_update_title)} ${stringResource(R.string.network_diagnosis_title)}"),
         ),
     )
@@ -359,77 +355,32 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     val officialSummary = stringResource(R.string.deepseek_official_settings_summary)
     val openOfficial = { open(ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) }
     val official = SettingsIndexEntry(officialTitle, summary = officialSummary, keywords = "DeepSeek API OAuth") {
-        SettingsIndexRow(officialTitle, R.drawable.deepseek_official_mark, summary = officialSummary, onClick = openOfficial)
-    }
-    val githubLogin = SettingsIndexEntry(stringResource(R.string.settings_github_login), keywords = "GitHub") {
-        GitHubLoginContent()
+        PreferenceRow(officialTitle, officialSummary, R.drawable.deepseek_official_mark, onClick = openOfficial)
     }
     val modelServices = stringResource(SettingsSection.Model.label)
     val modelEntries = listOfNotNull(
         if (BuildConfig.HAS_MAGPIE) SettingsIndexEntry(stringResource(R.string.magpie_groups), keywords = modelServices) {
-            SettingsIndexRow(stringResource(R.string.magpie_groups), R.drawable.dsw_branch_outline) {
+            PreferenceRow(stringResource(R.string.magpie_groups), null, R.drawable.dsw_branch_outline) {
                 open(MagpieRoute(MagpiePageKind.Groups.name))
             }
         } else null,
     )
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(21.dp)) {
-        if (query.isBlank()) {
-            SettingsHomeHero(vm) { onOpen(SettingsSection.Model) }
-            SettingsCard { githubLogin.content() }
-            SettingsHomeShortcuts({ onOpen(SettingsSection.FunctionModels) }, { onOpen(SettingsSection.Extensions) })
-            groups.forEach { group ->
-                SettingsCard {
-                    group.forEach { entry -> entry.content() }
-                }
-            }
-        } else {
-            val results = (listOf(official, settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName), githubLogin,
-                settingsIndexEntry(SettingsSection.FunctionModels, onOpen), settingsIndexEntry(SettingsSection.Extensions, onOpen)) + groups.flatten() + modelEntries).filter {
-                ModelSearch.matches(query, it.title, it.summary, it.keywords)
-            }
-            if (results.isEmpty()) EmptyNote(stringResource(R.string.settings_search_none))
-            else SettingsCard { results.forEach { entry -> entry.content() } }
+    val entries = if (query.isBlank()) groups else {
+        val matches = (groups.flatMap { it.second } + official + modelEntries).filter {
+            ModelSearch.matches(query, it.title, it.summary, it.keywords)
         }
+        if (matches.isEmpty()) EmptyNote(stringResource(R.string.settings_search_none))
+        listOf(0 to matches)
     }
-}
-
-@Composable
-private fun SettingsSearchAction(
-    query: String,
-    open: Boolean,
-    onOpen: () -> Unit,
-    onChange: (String) -> Unit,
-    onClose: () -> Unit,
-) {
-    if (open || query.isNotBlank()) {
-        DInput(query, onChange, Modifier.widthIn(min = 150.dp, max = 220.dp).height(40.dp),
-            placeholder = stringResource(R.string.settings_search_hint), minHeight = 40.dp,
-            trailing = {
-                IconBtn(R.drawable.dsw_close_outline, onClose, size = 36.dp,
-                    contentDescription = stringResource(R.string.settings_search_clear))
-            })
-    } else {
-        IconBtn(R.drawable.dsw_search_outline, onOpen, size = 40.dp,
-            contentDescription = stringResource(R.string.settings_search_hint))
-    }
-}
-
-@Composable
-private fun OfficialAccountCard(vm: SettingsViewModel, onOpen: () -> Unit) {
-    val state by vm.account.state.collectAsStateWithLifecycle()
-    val action = when {
-        state.signedIn -> R.string.deepseek_official_signed_in
-        state.active -> R.string.acct_waiting
-        else -> R.string.acct_sign_in
-    }
-    SettingsCard {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            DeepSeekOfficialMark(36.dp)
-            Text(stringResource(R.string.deepseek_official_title), Modifier.weight(1f),
-                style = DshType.base16m, color = Dsh.colors.labelPrimary)
-            DButton(stringResource(action), onOpen, size = BtnSize.Sm,
-                variant = if (state.signedIn || state.active) BtnVariant.Outline else BtnVariant.Primary)
+    entries.forEach { (label, group) ->
+        if (label != 0) Text(stringResource(label), Modifier.padding(start = 6.dp, top = 20.dp, bottom = 8.dp),
+            style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+        else Spacer(Modifier.height(12.dp))
+        if (group.isNotEmpty()) SettingsCard {
+            group.forEachIndexed { index, entry ->
+                if (index > 0) HDivider(Modifier.padding(start = 54.dp))
+                androidx.compose.runtime.key(entry.title) { entry.content() }
+            }
         }
     }
 }
@@ -448,32 +399,12 @@ private fun SettingsIndexIcon(icon: Int) = SettingsRowIcon(icon)
 private fun settingsIndexEntry(
     section: SettingsSection,
     onOpen: (SettingsSection) -> Unit,
-    badge: Int = 0,
     summary: String? = null,
     keywords: String? = null,
 ): SettingsIndexEntry {
     val title = stringResource(section.label)
     return SettingsIndexEntry(title, summary, keywords) {
-        SettingsIndexRow(title, section.icon, badge, summary) { onOpen(section) }
-    }
-}
-
-@Composable
-private fun SettingsIndexRow(title: String, icon: Int, badge: Int = 0, summary: String? = null, onClick: () -> Unit) {
-    val c = Dsh.colors
-    val titleStyle = DshType.base16m.copy(fontSize = 17.sp)
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (icon == R.drawable.deepseek_official_mark) DeepSeekOfficialMark(36.dp) else SettingsIndexIcon(icon)
-        if (summary.isNullOrBlank()) Text(title, Modifier.weight(1f), style = titleStyle, color = c.labelPrimary)
-        else {
-            Text(title, Modifier.weight(.57f), style = titleStyle, color = c.labelPrimary)
-            Text(summary, Modifier.weight(.43f, fill = false), style = DshType.xs13, color = c.labelSecondary,
-                maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        if (badge > 0) Tag(stringResource(R.string.ext_updates_badge, badge), Tone.Info)
-        DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = c.labelSecondary)
+        PreferenceRow(title, summary, section.icon) { onOpen(section) }
     }
 }
 
@@ -492,27 +423,16 @@ private fun LanguageChoice() {
 
 @Composable
 private fun WorkDetailsChoice(details: WorkDetails, onSelect: (WorkDetails) -> Unit) {
-    InlineSettingsChoice(stringResource(R.string.set_work_details), R.drawable.dsw_checklist_outline,
-        listOf(stringResource(R.string.details_compact), stringResource(R.string.details_standard), stringResource(R.string.details_detailed)),
-        details.ordinal) { onSelect(WorkDetails.entries[it]) }
+    SettingsChoice(R.string.set_work_details, stringResource(R.string.set_work_details), null, icon = R.drawable.dsw_checklist_outline,
+        choices = listOf(stringResource(R.string.details_compact), stringResource(R.string.details_standard), stringResource(R.string.details_detailed)),
+        selected = details.ordinal) { onSelect(WorkDetails.entries[it]) }
 }
 
 @Composable
 private fun BusySendChoice(behavior: BusySend, onSelect: (BusySend) -> Unit) {
-    InlineSettingsChoice(stringResource(R.string.set_busy_send), R.drawable.dsw_send_outline,
-        listOf(stringResource(R.string.busy_queue), stringResource(R.string.busy_steer)), behavior.ordinal) {
+    SettingsChoice(R.string.set_busy_send, stringResource(R.string.set_busy_send), null, icon = R.drawable.dsw_send_outline,
+        choices = listOf(stringResource(R.string.busy_queue), stringResource(R.string.busy_steer)), selected = behavior.ordinal) {
         onSelect(BusySend.entries[it])
-    }
-}
-
-@Composable
-private fun InlineSettingsChoice(title: String, icon: Int, options: List<String>, selected: Int, select: (Int) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsIndexIcon(icon)
-            Text(title, style = DshType.base16m, color = Dsh.colors.labelPrimary)
-        }
-        Segmented(options, selected, select, Modifier.fillMaxWidth())
     }
 }
 
@@ -691,17 +611,18 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
         }
     }
     Spacer(Modifier.height(8.dp))
-    SettingsDisclosure(R.string.set_capabilities, stringResource(R.string.set_capabilities),
-        stringResource(R.string.sugar_tools_enabled_count, s.enabledGroups.size, ToolGroup.entries.size),
-        icon = R.drawable.dsw_apps_add_outline) {
-        ToolGroup.entries.forEach { group ->
-            val (title, _) = groupLabel(group)
-            SettingsRow(stringResource(title), divider = false,
-                trailing = { DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) }) })
+    SettingsCard {
+        SettingsDisclosure(R.string.set_capabilities, stringResource(R.string.set_capabilities),
+            stringResource(R.string.sugar_tools_enabled_count, s.enabledGroups.size, ToolGroup.entries.size),
+            icon = R.drawable.dsw_apps_add_outline) {
+            ToolGroup.entries.forEach { group ->
+                val (title, _) = groupLabel(group)
+                SettingsRow(stringResource(title), divider = false,
+                    trailing = { DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) }) })
+            }
         }
-    }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc), divider = false, onClick = onNotificationApps,
+        HDivider(Modifier.padding(start = 54.dp))
+        SettingsRow(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc), leading = { SettingsRowIcon(R.drawable.dsw_flat_list_outline) }, divider = false, onClick = onNotificationApps,
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
     }
     Spacer(Modifier.height(8.dp))
@@ -775,7 +696,7 @@ private fun MaintenanceSection(vm: SettingsViewModel) {
         EngineState.Stopped -> R.string.engine_idle
         is EngineState.Failed -> R.string.sugar_engine_unavailable
     })
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsCard(Modifier.padding(top = 12.dp)) {
         FunctionSettingsGroup(stringResource(R.string.doctor), checkSummary, R.drawable.dsw_checklist_outline,
             initiallyExpanded = engine is EngineState.Failed) {
             checks.filterNot { it.fix != null }.forEach { ch ->
@@ -786,12 +707,17 @@ private fun MaintenanceSection(vm: SettingsViewModel) {
             DButton(stringResource(R.string.doctor_rerun), { vm.runDoctor() }, variant = BtnVariant.Outline,
                 size = BtnSize.Sm, icon = R.drawable.dsw_refresh_outline)
         }
+        HDivider(Modifier.padding(start = 54.dp))
         FunctionSettingsGroup(stringResource(R.string.engine), engineSummary, R.drawable.dsw_settings_outline) {
             EngineSettings(vm, engine)
         }
+        HDivider(Modifier.padding(start = 54.dp))
+        FunctionSettingsGroup(stringResource(R.string.keep_alive), null, R.drawable.dsw_clock_outline) { KeepAliveCard(vm) }
+        HDivider(Modifier.padding(start = 54.dp))
         FunctionSettingsGroup(stringResource(R.string.engine_log), null, R.drawable.dsw_inspect_outline) {
             EngineDiagnosticLogs(vm, engine)
         }
+        HDivider(Modifier.padding(start = 54.dp))
         FunctionSettingsGroup(stringResource(R.string.about_disclaimer_title), null, R.drawable.dsw_info_outline) {
             Text(stringResource(R.string.about_disclaimer), Modifier.padding(horizontal = 14.dp),
                 style = DshType.xs13, color = Dsh.colors.labelSecondary)
@@ -817,7 +743,6 @@ private fun EngineSettings(vm: SettingsViewModel, engine: EngineState) {
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary) })
         EngineOptionRows(vm)
     }
-    FunctionSettingsGroup(stringResource(R.string.keep_alive), null, R.drawable.dsw_clock_outline) { KeepAliveCard(vm) }
 }
 
 @Composable

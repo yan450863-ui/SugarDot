@@ -309,7 +309,8 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
             }
         }
         if (!compact) SettingsRow("ChatGPT", if (state.busy) stringResource(R.string.chatgpt_working) else null,
-            leading = { ProviderMark("builtin:openai", "ChatGPT") },
+            leading = { ProviderMark("builtin:openai", "ChatGPT", 28.dp) },
+            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = Dsh.colors.labelSecondary) },
             divider = false, onClick = if (enabled) ({ methods = true }) else null)
         if (!compact) state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
@@ -319,6 +320,9 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
                 onClick = if (enabled) ({ selected = account }) else null,
                 trailing = { if (account.active) DIcon(R.drawable.dsw_check_outline, tint = Dsh.colors.labelSecondary) })
         }
+        if (!compact && onDeepSeek != null) SettingsRow("DeepSeek",
+            leading = { ProviderMark("builtin:deepseek-color", "DeepSeek", 28.dp) }, onClick = onDeepSeek,
+            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = Dsh.colors.labelSecondary) })
         if (signIn != null) {
             SettingsRow(stringResource(R.string.magpie_plugin_sign_in_waiting), signIn.code.ifBlank { null },
                 onClick = { openBrowser(signIn.url) }, trailing = {

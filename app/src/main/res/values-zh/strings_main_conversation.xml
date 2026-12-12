@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="main_conversation">主对话</string>
-    <string name="main_conversation_project_forbidden">主对话目录是专用目录，不能用作项目。</string>
-</resources>

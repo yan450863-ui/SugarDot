@@ -1,56 +1,61 @@
 package io.github.jackwener.dsh.feature.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 
 @Composable
-internal fun SettingsHomeHero(vm: SettingsViewModel, open: () -> Unit) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    SettingsCard(Modifier.clickable(role = Role.Button, onClick = open)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.set_model), Modifier.weight(1f), style = DshType.l20, color = Dsh.colors.labelPrimary)
-                DIcon(R.drawable.dsw_chevron_right_outline, size = 18.dp)
-            }
-            settings.choice.model.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = DshType.xs13, color = Dsh.colors.labelSecondary, maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("ChatGPT" to "openai", "DeepSeek" to "deepseek-color", "Magpie" to "magpie").forEach { (name, icon) ->
-                    ProviderMark("builtin:$icon", name, 30.dp)
+internal fun SettingsSearch(query: String, change: (String) -> Unit) {
+    val c = Dsh.colors
+    val hint = stringResource(R.string.settings_search_hint)
+    BasicTextField(query, change, Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgLayer1)
+        .semantics { contentDescription = hint }, singleLine = true,
+        textStyle = DshType.base16.copy(color = c.labelPrimary), cursorBrush = SolidColor(c.info),
+        decorationBox = { field ->
+            Row(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DIcon(R.drawable.dsw_search_outline, size = 19.dp, tint = c.labelSecondary)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) Text(hint, style = DshType.base16, color = c.labelTertiary)
+                    field()
                 }
+                if (query.isNotEmpty()) IconBtn(R.drawable.dsw_close_outline, { change("") }, size = 48.dp,
+                    contentDescription = stringResource(R.string.settings_search_clear))
             }
-        }
-    }
+        })
 }
 
 @Composable
-internal fun SettingsHomeShortcuts(capabilities: () -> Unit, extensions: () -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOf(Triple(R.string.settings_default_capabilities, R.drawable.dsw_context_injection_outline, capabilities),
-            Triple(R.string.set_extensions, R.drawable.dsw_cordis_plugin_outline, extensions)).forEachIndexed { index, (label, icon, action) ->
-            SettingsCard(Modifier.weight(1f).clickable(role = Role.Button, onClick = action)) {
-                Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    DIcon(icon, size = 24.dp, tint = if (index == 0) Dsh.colors.business else Dsh.colors.success)
-                    Text(stringResource(label), style = DshType.base16m, color = Dsh.colors.labelPrimary)
-                }
-            }
+internal fun PreferenceRow(title: String, summary: String?, icon: Int?, onClick: () -> Unit) {
+    val c = Dsh.colors
+    val stacked = LocalDensity.current.fontScale > 1.2f || title.length > 11 || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350
+    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        icon?.let { SettingsRowIcon(it) }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = DshType.base16, color = c.labelPrimary)
+            if (stacked && !summary.isNullOrBlank()) Text(summary, style = DshType.s14, color = c.labelSecondary,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
+        if (!stacked && !summary.isNullOrBlank()) Text(summary, Modifier.widthIn(max = 132.dp),
+            style = DshType.s14, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = c.labelSecondary.copy(alpha = .65f))
     }
 }

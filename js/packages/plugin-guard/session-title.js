@@ -19,8 +19,6 @@ const PROVIDER_ID = 'android-first-reply-llm'
 export const RENAME_METHOD = 'android/session/title'
 /** Automation runs are named after their rule (app); no model call for them. */
 const AUTO_PREFIX = 'auto_'
-// MainConversation.ID in the Android app: a fixed title needs no model request.
-export const MAIN_CONVERSATION_ID = '87d606d5-e323-4c86-b6d2-b90eccce47c8'
 /** Excerpts sent to the title model, in characters. */
 export const USER_CHARS = 1000
 export const REPLY_CHARS = 1500
@@ -141,7 +139,6 @@ export function setupSessionTitle(ctx, config, deps = {}) {
     const first = request.messages[0]
     if (first === undefined) throw new Error('no human message to name the conversation after')
     if (String(session.id).startsWith(AUTO_PREFIX)) throw new Error('automation run: not named by a model')
-    if (session.id === MAIN_CONVERSATION_ID) throw new Error('main conversation: fixed title')
     await load()
     // After the first reply, never alongside the conversation's own first request.
     await turnEnded(session, first.seq, signal)

@@ -20,7 +20,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationRowsTest {
-    @Test fun mainConversationCanForkWithoutReplacingItsSourceAndBusyActionsStayInactive() {
+    @Test fun restrictedActionsCanForkWithoutReplacingItsSourceAndBusyActionsStayInactive() {
         val turn = conversation(false).turns.single()
         var forks = 0
         var replacements = 0

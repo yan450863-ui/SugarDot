@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="main_conversation">Main chat</string>
-    <string name="main_conversation_project_forbidden">The main chat folder is reserved and can’t be used as a project.</string>
-</resources>

@@ -190,6 +190,9 @@ class MagpieGateway @Inject constructor(
             .groupBy { it.getString("owner") }.map { (owner, entries) ->
                 ProviderConfig("magpie-core-$owner", MAGPIE_PRESET, vendors[owner] ?: "Routing groups", MAGPIE_API,
                     entries.map { it.getString("id") },
+                    displayIcon = providers.firstOrNull { it.optString("id") == owner }?.let {
+                        it.optString("iconData").ifBlank { "builtin:${it.optString("icon")}" }
+                    }.orEmpty(),
                     limits = entries.associate { entry ->
                         val stored = entry.optJSONObject("limits")?.magpieModelLimit() ?: ModelLimits()
                         val context = entry.optLong("context").takeIf { it > 0 }

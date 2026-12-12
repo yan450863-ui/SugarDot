@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import io.github.jackwener.dsh.core.session.canvasIdPattern
 
 internal sealed interface ReplyPart {
+    data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>) : ReplyPart
     data class Markdown(val text: String) : ReplyPart
     data class Visual(val kind: VisualKind, val items: List<VisualItem>) : ReplyPart
     data class Relationship(val root: String, val targets: List<VisualItem>) : ReplyPart
@@ -15,6 +16,9 @@ internal sealed interface ReplyPart {
     data class Fallback(val text: String?) : ReplyPart
     data object Loading : ReplyPart
 }
+
+internal data class Datum(val label: String, val number: Double, val display: String)
+private val dataLimits = mapOf("bars" to 12, "metrics" to 6, "progress" to 8, "donut" to 8, "estimate" to 8)
 
 internal enum class VisualKind { Comparison, Steps }
 
@@ -80,6 +84,25 @@ private fun parseVisual(payload: String): ReplyPart {
     val fallback = data.fallback()
     val version = data["version"]
     if (version != null && version != JsonPrimitive(1)) return ReplyPart.Fallback(fallback)
+    val type = data.string("type").orEmpty()
+    dataLimits[type]?.let { limit ->
+        val invalid = ReplyPart.Fallback(fallback)
+        val rows = data["items"] as? JsonArray ?: return invalid
+        val title = data.string("title").orEmpty().trim()
+        val unit = if (type == "progress") "%" else data.string("unit").orEmpty().trim()
+        if (title.length > 100 || unit.length > 16 || rows.size !in 1..limit) return invalid
+        val values = rows.map {
+            val obj = it as? JsonObject ?: return invalid
+            val label = obj.string("label")?.trim()?.takeIf { it.length in 1..80 } ?: return invalid
+            val raw = obj["value"] as? JsonPrimitive ?: return invalid
+            val value = raw.content.toDoubleOrNull() ?: return invalid
+            if (raw.isString || raw.content.length > 18 || !value.isFinite() || kotlin.math.abs(value) > 1e15 ||
+                type != "metrics" && value < 0 || type == "progress" && value > 100) return invalid
+            Datum(label, value, raw.content)
+        }
+        if (type == "donut" && values.none { it.number > 0 }) return invalid
+        return ReplyPart.Data(type, title, unit, values)
+    }
     if (data.string("type") == "canvas") {
         val region = data.string("region")?.takeIf(canvasIdPattern::matches)
         return if (version == JsonPrimitive(1) && region != null && fallback != null) ReplyPart.Canvas(region, fallback)
@@ -135,6 +158,9 @@ private fun JsonObject.visualItem(textRequired: Boolean, textLimit: Int = 240): 
 
 internal fun replyTextForCopy(text: String): String = replyParts(text).joinToString("") { part ->
     when (part) {
+        is ReplyPart.Data -> part.rows.joinToString("\n", prefix = "\n${part.title}\n", postfix = "\n\n") {
+            "${it.label}  ${it.display}${part.unit}"
+        }
         is ReplyPart.Markdown -> part.text
         is ReplyPart.Visual -> part.items.mapIndexed { index, item ->
             val prefix = if (part.kind == VisualKind.Steps) "${index + 1}." else "-"

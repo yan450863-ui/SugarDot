@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="main_memory">Поверхностная память</string>
-    <string name="main_memory_desc">Только для главной беседы. Начните сообщение со слова «Запомни», чтобы сохранить предпочтение.</string>
-    <string name="surface_memory_manage">Управление памятью</string>
-    <string name="surface_memory_empty">Сохранённых предпочтений пока нет. Добавьте их в главной беседе.</string>
-    <string name="surface_memory_retry_desc">Не удалось загрузить или сохранить заметки. Откройте главную беседу и повторите попытку.</string>
-    <string name="surface_memory_reload">Обновить список</string>
-    <string name="surface_memory_edit">Изменить</string>
-    <string name="surface_memory_delete">Удалить</string>
-    <string name="surface_memory_confirm_delete">Подтвердить удаление</string>
     <string name="upd_patch_reminder">Уведомления об исправлениях</string>
     <string name="upd_patch_reminder_desc">Проверять исправления для текущей версии при входе.</string>
     <string name="upd_full_title">Полное обновление %1$s</string>

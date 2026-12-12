@@ -31,6 +31,13 @@ internal object ComposerDraftJournal {
 
     suspend fun forget(context: Context, id: String) = withContext(Dispatchers.IO) {
         forgotten.add(id)
+        val boards = context.getSharedPreferences("board-drafts", 0)
+        val changes = boards.edit()
+        boards.all.keys.filter { it.startsWith("$id/") }.forEach { key ->
+            boardPhoto(context,key).delete()
+            changes.remove(key)
+        }
+        changes.apply()
         lock.withLock { pending.remove(id); file(context, id).delete() }
     }
 

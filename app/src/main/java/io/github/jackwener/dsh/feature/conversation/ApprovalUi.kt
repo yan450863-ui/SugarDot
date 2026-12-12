@@ -43,16 +43,12 @@ internal fun ApprovalChip(
     open: Boolean,
     onOpen: (Boolean) -> Unit,
     settled: () -> Boolean,
-    defaultPreset: PermissionPreset? = null,
-    followsDefault: Boolean = false,
-    onDefault: (() -> Unit)? = null,
 ) {
     val c = Dsh.colors
     val presetLabel = stringResource(PresetUi.label(preset))
     val desc = stringResource(R.string.session_approval_desc, presetLabel)
     val full = preset == PermissionPreset.Full
     var confirmFull by remember { mutableStateOf(false) }
-    var confirmDefault by remember { mutableStateOf(false) }
     LaunchedEffect(open, preset) { confirmFull = false }
     Row(Modifier.heightIn(min = 28.dp).widthIn(max = 180.dp).clip(Radius.sm)
         .background(if (full) c.warnTertiary else c.selector).pressable({ if (settled()) onOpen(true) }, Radius.sm)
@@ -68,22 +64,13 @@ internal fun ApprovalChip(
     if (open) DDialog({ onOpen(false) }, stringResource(R.string.session_approval), buttons = {
         DButton(stringResource(R.string.close), { onOpen(false) })
     }) {
-        if (defaultPreset != null && onDefault != null) MenuItem(
-            stringResource(R.string.permission_follow_default, stringResource(PresetUi.label(defaultPreset))), {
-                if (defaultPreset == PermissionPreset.Full && preset != PermissionPreset.Full) {
-                    confirmDefault = true
-                    confirmFull = true
-                } else onDefault()
-            }, PresetUi.icon(defaultPreset), selected = followsDefault,
-        )
         PermissionPreset.entries.forEach { candidate ->
             MenuItem(stringResource(PresetUi.label(candidate)), {
                 if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
-                    confirmDefault = false
                     confirmFull = true
-                } else if (candidate != preset || followsDefault) onPreset(candidate)
+                } else if (candidate != preset) onPreset(candidate)
             }, PresetUi.icon(candidate), stringResource(PresetUi.desc(candidate)),
-                selected = !followsDefault && candidate == preset)
+                selected = candidate == preset)
         }
     }
     if (confirmFull) RiskConfirmDialog(
@@ -91,7 +78,7 @@ internal fun ApprovalChip(
         stringResource(R.string.full_confirm_ok), stringResource(R.string.cancel),
         onConfirm = {
             confirmFull = false
-            if (confirmDefault) onDefault?.invoke() else onPreset(PermissionPreset.Full)
+            onPreset(PermissionPreset.Full)
         }, onDismiss = { confirmFull = false },
     )
 }

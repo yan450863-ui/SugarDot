@@ -116,7 +116,7 @@ private fun ZoomButton(label: String, description: String, enabled: Boolean, cli
     }
 }
 
-private class CanvasDrawing(elements: List<CanvasElement>) {
+internal class CanvasDrawing(elements: List<CanvasElement>) {
     private val boxes = elements.filter { it.hasBox }
     private val byId = boxes.associateBy { it.id }
     private val outlines = boxes.filter { it.type == "shape" }.associate { it.id to outline(it) }

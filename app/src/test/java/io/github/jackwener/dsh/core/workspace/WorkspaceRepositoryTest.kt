@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.core.workspace
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import io.github.jackwener.dsh.core.platform.Workspace
-import io.github.jackwener.dsh.core.session.MainConversation
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -53,48 +52,6 @@ class WorkspaceRepositoryTest {
         assertEquals(project, reopened.project(project.id))
         assertEquals(newChat, reopened.ensure("default-chat"))
         assertEquals("keep", existing.readText())
-    }
-
-    @Test
-    fun mainConversationReopensItsOwnWorkspaceWithoutChangingOldProjectsOrChats() = runBlocking {
-        val repo = WorkspaceRepository(app)
-        val defaultChat = repo.ensure("existing-chat")
-        val project = repo.createProject("Existing project")
-        repo.selectProject("project-chat", project.id)
-        repo.setSelectedProject(project.id)
-        val main = (1..3).map { async { repo.ensure(MainConversation.ID, defaultChat.rootPath) } }.awaitAll().distinct().single()
-        val directory = File(main.rootPath)
-        assertEquals(repo.rootDirectory().canonicalFile, directory.parentFile)
-        assertTrue(repo.isPrivateWorkspace(main.rootPath))
-        assertNull(main.projectId)
-        assertFalse(main.legacy)
-        repo.createFile(MainConversation.ID, "", "note.txt", "main chat only")
-
-        val reopened = WorkspaceRepository(app)
-        assertEquals(main, reopened.ensure(MainConversation.ID))
-        assertEquals("main chat only", reopened.readText(MainConversation.ID, "note.txt").text)
-        assertEquals(defaultChat, reopened.ensure("existing-chat"))
-        assertEquals(project.path, reopened.ensure("project-chat").rootPath)
-        assertEquals(project.id, reopened.state.value.selectedProjectId)
-        assertFalse(reopened.listFiles("existing-chat").any { it.name == "note.txt" })
-        assertFalse(reopened.listPrivateProjectDirectories("").any { it.name == directory.name })
-    }
-
-    @Test
-    fun mainConversationWorkspaceCannotBecomeAProject() = runBlocking {
-        val repo = WorkspaceRepository(app)
-        val project = repo.createProject("Project")
-        val main = repo.ensure(MainConversation.ID)
-        val directory = File(main.rootPath)
-        val nested = File(directory, "nested").apply { mkdir() }
-        assertTrue(runCatching { repo.selectProject(MainConversation.ID, project.id) }.isFailure)
-        assertTrue(runCatching { repo.promote(MainConversation.ID, "Main") }.isFailure)
-        assertTrue(runCatching { repo.attachFolder(main.rootPath) }.isFailure)
-        assertTrue(runCatching { repo.attachFolder(nested.path) }.isFailure)
-        assertTrue(runCatching { repo.createProject("Child project", File(directory, "new").path) }.isFailure)
-        assertTrue(runCatching { repo.inspectProjectDirectory(main.rootPath) }.isFailure)
-        assertEquals(main, repo.ensure(MainConversation.ID))
-        assertEquals(listOf(project), repo.state.value.projects)
     }
 
     @Test

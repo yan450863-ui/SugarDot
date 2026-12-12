@@ -74,8 +74,6 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.session.Conversation
-import io.github.jackwener.dsh.core.mainchat.ChatRecords
-import io.github.jackwener.dsh.core.session.MainConversation
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.feature.browser.BrowserScreen
 import io.github.jackwener.dsh.feature.browser.ReplyWebLink
@@ -175,32 +173,11 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         }
     }
     val retryDownload: (String) -> Unit = { id -> scope.launch { vm.downloads.retry(id) } }
-    var recordsRequest by remember { mutableStateOf<ChatRecordsRequest?>(null) }
-    var recordReceipt by remember { mutableStateOf<ChatRecordReceipt?>(null) }
-    val pendingRecord by vm.requestedMainRecord.collectAsStateWithLifecycle()
-    val displayRecords: (ChatRecordsRequest) -> Unit = { request ->
-        if (MainConversation.isMain(vm.id) && vm.temporary.value == null) {
-            focusManager.clearFocus()
-            keyboard?.hide()
-            recordsRequest = request
-            scope.launch { if (drawer.isOpen) drawer.close(); rightDrawer.open() }
-        }
-    }
-    LaunchedEffect(currentId, temporary, pendingRecord) {
-        if (!MainConversation.isMain(currentId) || temporary != null) {
-            if (recordsRequest != null) rightDrawer.close()
-            recordsRequest = null
-            recordReceipt = null
-        } else pendingRecord?.let { id ->
-            displayRecords(ChatRecordsRequest(id = id))
-            vm.requestedMainRecord.value = null
-        }
-    }
     val leftActive = drawer.isOpen || drawer.targetValue == DrawerValue.Open
     val rightActive = rightDrawer.isOpen || rightDrawer.targetValue == DrawerValue.Open
     var hadRightDrawer by remember { mutableStateOf(false) }
     LaunchedEffect(rightActive) {
-        if (hadRightDrawer && !rightActive) { focusedDownloadId = null; recordsRequest = null }
+        if (hadRightDrawer && !rightActive) { focusedDownloadId = null }
         hadRightDrawer = rightActive
     }
     BackHandler(rightActive) { scope.launch { rightDrawer.close() } }
@@ -228,11 +205,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                     drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
                     if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-                        val request = recordsRequest?.takeIf { MainConversation.isMain(currentId) && temporary == null }
-                        if (request != null) ChatRecordsPanel(request, { scope.launch { rightDrawer.close() } }) {
-                            recordReceipt = it
-                            if (it.label != R.string.chat_missing) scope.launch { rightDrawer.close() }
-                        } else BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
+                        BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, { scope.launch { rightDrawer.close() } }, openDownload, retryDownload,
                             tasks = visibleTasks,
                             onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
                             onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
@@ -256,7 +229,6 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     SessionDrawer(
                         sessions, status, currentId,
                         onNew = { vm.newSession(null); scope.launch { drawer.close() } },
-                        onOpenMain = if (local) ({ vm.openMainConversation(); scope.launch { drawer.close() } }) else null,
                         onTemporary = if (local) ({ vm.openTemporary(); scope.launch { drawer.close() } }) else null,
                         onOpen = { vm.open(it); scope.launch { drawer.close() } },
                         onSettings = { section -> scope.launch { drawer.close() }; onSettings(section) },
@@ -304,8 +276,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             keyboard?.hide()
             scope.launch { drawer.open() }
         }, onSettings = onSettings, onAutomation = onAutomation, downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
-            locateDownload = locateDownload, displayRecords = displayRecords,
-            receipt = recordReceipt, onReceipt = { if (MainConversation.isMain(vm.id) && vm.temporary.value == null) recordReceipt = it })
+            locateDownload = locateDownload)
         }
     } }
     }
@@ -334,16 +305,9 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
 @Composable
 private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                              onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
-                             downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit,
-                             displayRecords: (ChatRecordsRequest) -> Unit, receipt: ChatRecordReceipt?,
-                             onReceipt: (ChatRecordReceipt?) -> Unit) {
+                             downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     val c = Dsh.colors
     val currentId by vm.currentId.collectAsStateWithLifecycle()
-    val mainConversation = MainConversation.isMain(currentId)
-    val recordsScope = rememberCoroutineScope()
-    val recordsContext = androidx.compose.ui.platform.LocalContext.current
-    val receiptSink by rememberUpdatedState(onReceipt)
-    val recordsController = remember { ChatRecordsController { receiptSink(it) } }
     val live by vm.live.collectAsStateWithLifecycle()
     val projection by vm.conversationBySession.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -359,12 +323,12 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         vm.id.takeIf { vm.view.value == SessionView.Chat && vm.temporary.value == null }
     }
     // 编辑 / 重试 / 从这里分叉 (#2): each makes a new conversation (dsh's fork), shown right away.
-    val actions = remember(vm, composer, mainConversation) {
+    val actions = remember(vm, composer) {
         MessageActions(
             onEdit = { u -> u.messageId?.let { composer.edit(EditTarget(it, u.attachments), u.text) } },
             onRetry = { u -> u.messageId?.let { vm.resend(it, io.github.jackwener.dsh.core.session.ForkKind.Retry, u.text, emptyList(), u.attachments) } },
             onFork = { turns, t -> vm.fork(io.github.jackwener.dsh.core.session.Forks.nextMessageId(turns, t)) },
-            canReplaceSource = !mainConversation,
+            canReplaceSource = true,
         )
     }
     LaunchedEffect(prefill, live.sessionId) {
@@ -395,9 +359,6 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     val ime = WindowInsets.ime
     val imeTarget = WindowInsets.imeAnimationTarget
     val navBars = WindowInsets.navigationBars
-    val overlapHomeDock = empty && view == SessionView.Chat && !pickerOpen &&
-        !modelPicker.returningToEditor && !waitingOnUser && live.queue.isEmpty() && downloads.isEmpty() &&
-        (!mainConversation || receipt == null) && ime.getBottom(density) <= navBars.getBottom(density)
     val closeModelPicker = {
         focusManager.clearFocus()
         keyboard?.hide()
@@ -452,7 +413,20 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             modelPicker.finishReturn()
         }
     }
+    var boardId by rememberSaveable(currentId) { mutableStateOf<String?>(null) }
+    boardId?.let { id ->
+        if (live.sessionId == currentId && conv != null) androidx.compose.runtime.key(currentId, id) {
+            BoardEditor(currentId, id, conv.canvas[id], { boardId = null }) { patch, photo ->
+                if (photo != null && !addBitmap(composer, photo) { vm.id == currentId }) return@BoardEditor false
+                composer.text = composer.text.takeIf { it.isNotBlank() }?.let { "$it\n$patch" } ?: patch
+                boardId = null
+                composer.focusRequest++
+                true
+            }
+        }
+    }
     CompositionLocalProvider(
+        LocalBoard provides if (live.hostId == null) ({ id: String -> boardId = id }) else null,
         LocalComposerOutsideTap provides composerOutsideTap,
         LocalModelPickerDock provides modelPicker,
         LocalReplyLinkOpener provides { url ->
@@ -464,6 +438,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
     Box(Modifier.fillMaxSize().chatBackground().statusBarsPadding().navigationBarsPadding()
         .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
     val bottomSpace = when {
+        drawerOpen -> Modifier
         pickerOpen -> Modifier.padding(bottom = with(density) { modelPicker.reservedHeightPx.toDp() })
         modelPicker.returningToEditor -> Modifier.windowInsetsPadding(
             ime.union(navBars.add(WindowInsets(bottom = modelPicker.reservedHeightPx))),
@@ -471,7 +446,7 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         else -> Modifier.imePadding()
     }
     Column(with(composerOutsideTap) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
-        val title = if (mainConversation) stringResource(R.string.main_conversation) else live.title.takeIf { live.sessionId == currentId && !empty }.orEmpty().ifBlank {
+        val title = live.title.takeIf { live.sessionId == currentId && !empty }.orEmpty().ifBlank {
             conv?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.sugar_new_conversation)
         }
@@ -479,11 +454,6 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
             // Remote mode (#51): which computer this conversation runs on, and its link.
             val remote by vm.remote.collectAsStateWithLifecycle()
             remote?.let { RemoteBadge(it, onDisconnect = { vm.disconnectRemote() }, onHostSettings = { onSettings("Remote") }) }
-            if (mainConversation && live.hostId == null) {
-                IconBtn(R.drawable.dsw_list_pen_outline, { displayRecords(ChatRecordsRequest()) },
-                    size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary,
-                    contentDescription = stringResource(R.string.chat_records))
-            }
             if (browserAvailable) {
                 IconBtn(R.drawable.dsw_globe_outline, openBrowser,
                     size = 48.dp, iconSize = 20.dp, tint = c.labelPrimary,
@@ -494,16 +464,11 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
-        Box(Modifier.weight(1f).fillMaxWidth().then(if (overlapHomeDock) Modifier.layout { measurable, constraints ->
-            // Extend the backdrop under the dock while preserving the space it occupies in the column.
-            val overlap = 18.dp.roundToPx()
-            val child = measurable.measure(constraints.offset(vertical = overlap))
-            layout(child.width, constraints.constrainHeight(child.height - overlap)) { child.placeRelative(0, 0) }
-        } else Modifier)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
                 conv == null -> Unit
                 view == SessionView.Trajectory -> TrajectoryView(vm)
-                empty -> EmptyHero(vm, overlapHomeDock, onQuickStart = { text ->
+                empty -> EmptyHero(vm, onQuickStart = { text ->
                     composer.text = text
                     composer.focusRequest++
                 })
@@ -511,15 +476,15 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
                     ChatStream(conv, live, settings.workDetails, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
                         onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
                         modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
-                            // The 40 dp title sits in a 56 dp bar: lift the fade across its 8 dp bottom gap.
+                            // The 44 dp title sits in a 60 dp bar: lift the fade across its 8 dp bottom gap.
                             val overlap = 8.dp.roundToPx()
                             val placeable = measurable.measure(constraints.offset(vertical = overlap))
                             layout(placeable.width, constraints.constrainHeight(placeable.height - overlap)) {
                                 placeable.placeRelative(0, -overlap)
                             }
                         },
-                        actions = actions.takeIf { live.hostId == null && !mainConversation },
-                        lineage = if (mainConversation) io.github.jackwener.dsh.core.session.Lineage() else lineage, onOpenSession = vm::open,
+                        actions = actions.takeIf { live.hostId == null },
+                        lineage = lineage, onOpenSession = vm::open,
                         artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
                         showRunStatusInStream = false, fadeTopEdge = true)
                 }
@@ -527,33 +492,8 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
         }
         if (conv != null && view == SessionView.Chat) {
             Column(Modifier.padding(top = if (empty) 0.dp else 6.dp)) {
-            if (mainConversation && receipt != null) {
-                val undo = receipt.record?.takeIf { receipt.undo }?.let { row ->
-                    {
-                        recordsScope.launch {
-                            try {
-                                val removed = ChatRecords.remove(recordsContext, MainConversation.ID, row.id, expected = row)
-                                onReceipt(ChatRecordReceipt(if (removed) R.string.chat_undone else R.string.chat_invalid))
-                            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-                            catch (_: Exception) { onReceipt(ChatRecordReceipt(R.string.chat_invalid)) }
-                        }
-                        Unit
-                    }
-                }
-                ChatReceiptView(receipt, displayRecords, undo, { onReceipt(null) })
-            }
             BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
-                engineState, screenRoute, downloads, locateDownload, intercept = {
-                    if (!mainConversation || vm.temporary.value != null || live.hostId != null ||
-                        live.sessionId != vm.id || composer.editing != null) false
-                    else {
-                        val original = composer.text
-                        recordsController.submit(recordsContext, vm.id, composer.sessionId, original,
-                            composer.images.isNotEmpty() || composer.files.isNotEmpty(), recordsScope, displayRecords) {
-                            if (composer.text == original && composer.images.isEmpty() && composer.files.isEmpty()) composer.clear()
-                        }
-                    }
-                })
+                engineState, screenRoute, downloads, locateDownload)
             }
         }
         else if (view == SessionView.Trajectory && live.running) {
@@ -602,16 +542,16 @@ private fun ConversationPane(vm: HomeViewModel, drawerOpen: Boolean,
 }
 
 @Composable
-private fun EmptyHero(vm: HomeViewModel, overlapDock: Boolean, onQuickStart: (String) -> Unit) {
+private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val recent = remember(sessions, currentId) {
-        sessions.filter { !MainConversation.isMain(it.id) && it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
+        sessions.filter { it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
             .maxByOrNull { it.updatedAt }
     }
     val remote by vm.remote.collectAsStateWithLifecycle()
-    HomeHero(remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle, overlapDock,
+    HomeHero(remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle,
         onOpen = vm::open, onQuickStart = onQuickStart)
 }
 
@@ -619,7 +559,6 @@ private fun EmptyHero(vm: HomeViewModel, overlapDock: Boolean, onQuickStart: (St
 private fun HomeHero(
     remoteHost: String?,
     recent: io.github.jackwener.dsh.core.data.SessionEntity?, recentStatus: RowStatus,
-    overlapDock: Boolean,
     onOpen: (String) -> Unit, onQuickStart: (String) -> Unit,
 ) {
     val c = Dsh.colors
@@ -635,39 +574,20 @@ private fun HomeHero(
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val compact = maxHeight < 390.dp
         val columns = if (maxWidth < 320.dp || LocalDensity.current.fontScale >= 1.5f) 1 else 2
-        val mascotSize = if (compact) (maxWidth * .45f).coerceIn(120.dp, 175.dp)
-            else (maxWidth * .88f).coerceIn(210.dp, 330.dp)
-        val titleSize = if (compact) 25.sp else 35.sp
         val viewportHeight = maxHeight
-        val heroHeight = if (compact) 130.dp else (maxHeight * .64f).coerceIn(245.dp, 360.dp)
-        val titleWidth = maxWidth * if (compact) .66f else .60f
-        val shortcutPanel = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 24.dp, bottomEnd = 24.dp)
-        val shortcutShape = RoundedCornerShape(16.dp)
-        val panelBrush = Brush.linearGradient(listOf(Color(0xFFE7F1FF), Color(0xFFB8D2FF), Color(0xFFD6E9FE)))
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight),
-            verticalArrangement = Arrangement.Bottom) {
-            Box(Modifier.fillMaxWidth().heightIn(min = heroHeight).zIndex(1f)) {
-                Box(Modifier.matchParentSize()) {
-                    HomeMascot(mascotSize, Modifier.align(Alignment.BottomEnd)
-                        .wrapContentSize(Alignment.BottomEnd, unbounded = true)
-                        .offset(x = mascotSize * .33f, y = mascotSize * if (compact) .22f else .28f)
-                        .graphicsLayer { rotationZ = -21f })
-                }
-                Column(Modifier.width(titleWidth)
-                    .padding(start = 24.dp, top = if (compact) 14.dp else 27.dp, bottom = 10.dp)) {
-                    Text(stringResource(R.string.sugar_default_greeting),
-                        style = DshType.xl24.copy(fontSize = titleSize, lineHeight = if (compact) 31.sp else 41.sp),
-                        color = c.labelPrimary)
-                    remoteHost?.let { name ->
-                        Text(stringResource(R.string.remote_hero, name), Modifier.padding(top = 6.dp),
-                            style = DshType.xs13, color = c.labelSecondary)
-                    }
-                }
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp).background(panelBrush, shortcutPanel)
-                .padding(start = 10.dp, end = 10.dp, top = if (compact) 21.dp else 40.dp,
-                    bottom = if (overlapDock) 29.dp else 10.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val mascotSize = if (compact) 92.dp else (maxHeight * .28f).coerceIn(116.dp, 196.dp)
+        val shortcutShape = RoundedCornerShape(14.dp)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewportHeight)
+            .padding(horizontal = 16.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.weight(1f))
+            HomeMascot(mascotSize)
+            Text(stringResource(R.string.sugar_default_greeting), Modifier.padding(top = 12.dp),
+                style = if (compact) DshType.xl24 else DshType.display30, color = c.labelPrimary)
+            remoteHost?.let { Text(stringResource(R.string.remote_hero, it), Modifier.padding(top = 6.dp),
+                style = DshType.xs13, color = c.labelSecondary) }
+            Spacer(Modifier.weight(1.5f))
+            if (!compact) Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(top = 20.dp)
+                .background(Color.White, RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
                 recent?.let { session ->
                     val candy = when (recentStatus) {
                         RowStatus.Running -> SugarCandy.Tool
@@ -680,10 +600,10 @@ private fun HomeHero(
                         RowStatus.Idle -> null
                     }
                     val time = remember(session.updatedAt) { Fmt.relative(context, session.updatedAt) }
-                    Row(Modifier.fillMaxWidth().heightIn(min = 51.dp).clip(shortcutShape)
-                        .background(Color.White.copy(alpha = .50f)).pressable({ onOpen(session.id) }, shortcutShape)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(shortcutShape)
+                        .pressable({ onOpen(session.id) }, shortcutShape)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         SugarCandyMark(candy, 18.dp)
                         Column(Modifier.weight(1f)) {
                             Text(session.title, style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -691,18 +611,16 @@ private fun HomeHero(
                         }
                         io.github.jackwener.dsh.core.designsystem.DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.labelSecondary)
                     }
+                    io.github.jackwener.dsh.core.designsystem.HDivider(Modifier.padding(horizontal = 8.dp))
                 }
                 shortcuts.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         row.forEach { (label, prompt, candy) ->
                             val text = stringResource(prompt)
-                            Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(shortcutShape)
-                                .pressable({ onQuickStart(text) }, shortcutShape).padding(horizontal = 6.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box(Modifier.size(27.dp).background(candy.softBrush, RoundedCornerShape(9.dp)),
-                                    contentAlignment = Alignment.Center) {
-                                    SugarCandyMark(candy, 15.dp)
-                                }
+                            Row(Modifier.weight(1f).heightIn(min = 54.dp).clip(shortcutShape)
+                                .pressable({ onQuickStart(text) }, shortcutShape).padding(horizontal = 8.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SugarCandyMark(candy, 18.dp)
                                 Text(stringResource(label), Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
                             }
                         }
@@ -718,8 +636,7 @@ private fun HomeHero(
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
                        engineState: io.github.jackwener.dsh.core.engine.EngineState, screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute,
-                       downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit,
-                       intercept: () -> Boolean) {
+                       downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
         QueueDock(live.queue, onEdit = { q -> vm.removeQueued(q.id); composer.text = q.text }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
@@ -729,7 +646,7 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
         DownloadChips(downloads, locateDownload)
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
-                sugarSettings = onSettings, onTakePicture = onTakePicture, intercept = intercept)
+                sugarSettings = onSettings, onTakePicture = onTakePicture)
         }
     }
 }
@@ -741,7 +658,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
                  sugarSettings: ((String?) -> Unit)? = null,
                  onTakePicture: (() -> Unit)? = null,
                  honorDraftFocusRequests: Boolean = true,
-                 intercept: () -> Boolean = { false }, prepare: (String) -> String = { it }) {
+                 prepare: (String) -> String = { it }) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val modelChangePending by vm.modelChangePending.collectAsStateWithLifecycle()
     val model by vm.model.collectAsStateWithLifecycle()
@@ -757,8 +674,12 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         else vm.setWorkingDirectory(dir.path) { ok -> if (!ok) android.widget.Toast.makeText(context, R.string.workdir_failed, android.widget.Toast.LENGTH_LONG).show() }
     }
     val send: () -> Unit = send@{
-        if (intercept()) return@send
-        val text = prepare(composer.outgoingText(context))
+        val outgoing = composer.outgoingText(context)
+        val text = prepare(when {
+            outgoing.startsWith("/plan ") -> "请为以下任务制定分步计划，先列出步骤和验收条件，等我确认后再执行。\n" + outgoing.removePrefix("/plan ")
+            outgoing.startsWith("/goal ") -> "请以以下目标为准推进任务，说明完成标准，执行后核对结果。\n" + outgoing.removePrefix("/goal ")
+            else -> outgoing
+        })
         val images = composer.images.map { it.mime to it.base64 }
         val editing = composer.editing
         composer.clear()
@@ -776,11 +697,11 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         stringResource(R.string.session_model_gone, modelLabel(it.model), modelLabel(model.choice.model))
     }
     val actions = ComposerActions(
-        onNewSession = if (conv.isEmpty || MainConversation.isMain(live.sessionId)) null else ({ vm.newSession() }),
+        onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
         onTrajectory = if (conv.isEmpty) null else ({ vm.view.value = SessionView.Trajectory }),
         onAutomation = onAutomation,
-        onPlan = { composer.text = "/plan " ; composer.focusRequest++ },
-        onGoal = { composer.text = "/goal " ; composer.focusRequest++ },
+        onPlan = { composer.text = "/plan " + composer.text.removePrefix("/goal ").removePrefix("/plan ") ; composer.focusRequest++ },
+        onGoal = { composer.text = "/goal " + composer.text.removePrefix("/plan ").removePrefix("/goal ") ; composer.focusRequest++ },
         onWorkingDirectory = if (remote != null) null else ({
             val ws = io.github.jackwener.dsh.core.platform.Workspace
             val selectedPath = workingDirectory ?: vm.workspaceRepository.rootDirectory().path
@@ -804,11 +725,6 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             onTakePicture = onTakePicture, actions = actions,
             modelNotice = modelNotice, remoteLabel = remote?.label,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
-            defaultPreset = settings.defaultPreset.takeIf {
-                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
-            },
-            followsDefault = live.presetOverride == null &&
-                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId),
         )
         else -> Composer(
             composer, live.running, live.preset, vm::setPreset, model.choice, settings.providers, vm::setModel, conv.contextTokens,
@@ -824,12 +740,6 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             remoteLabel = remote?.label,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
             honorDraftFocusRequests = honorDraftFocusRequests,
-            defaultPreset = settings.defaultPreset.takeIf {
-                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
-            },
-            followsDefault = live.presetOverride == null &&
-                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId),
-            onDefault = { vm.setPreset(null) },
         )
     }
 }

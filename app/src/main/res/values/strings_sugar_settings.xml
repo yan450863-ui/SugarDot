@@ -3,7 +3,6 @@
     <string name="sugar_settings_expanded">已展开</string>
     <string name="sugar_settings_collapsed">已收起</string>
     <string name="system_presets_title">系统指令</string>
-    <string name="system_preset_main">主对话</string>
     <string name="system_preset_project">所有项目对话</string>
     <string name="system_preset_custom">自定义</string>
     <string name="system_preset_unsaved">有未保存的修改</string>

@@ -114,7 +114,7 @@ fun Modifier.hairline(shape: Shape, color: Color) = border(Hairline, color, shap
 /** dsh elevation: a 0.5 px stroke as the first layer plus a very soft shadow. */
 @Composable
 fun Modifier.elevated(shape: Shape, stroke: Color = Dsh.colors.borderL2, elevation: Dp = 6.dp) =
-    shadow(elevation, shape, ambientColor = Color(0x14000000), spotColor = Color(0x14000000)).border(Hairline, stroke, shape)
+    shadow(elevation, shape, ambientColor = Color(0x100F2A5A), spotColor = Color(0x100F2A5A)).border(Hairline, stroke, shape)
 
 @Composable
 fun DIcon(@DrawableRes res: Int, modifier: Modifier = Modifier, size: Dp = 16.dp, tint: Color = LocalContentColor.current, contentDescription: String? = null) =
@@ -149,7 +149,7 @@ fun IconBtn(
 
 enum class BtnVariant { Primary, Outline, Ghost, Danger, Info }
 enum class BtnSize(val height: Dp, val hPad: Dp, val style: TextStyle, val shape: Shape) {
-    Sm(28.dp, 10.dp, DshType.xxs12m, Radius.sm), Md(36.dp, 14.dp, DshType.s14, Radius.md), Lg(44.dp, 16.dp, DshType.s14m, Radius.lg)
+    Sm(34.dp, 12.dp, DshType.xxs12m, Radius.md), Md(42.dp, 16.dp, DshType.s14, Radius.lg), Lg(50.dp, 20.dp, DshType.s14m, Radius.xl)
 }
 
 @Composable
@@ -185,8 +185,11 @@ fun DButton(
             FilledTonalButton(onClick, buttonModifier, enabled, shape = size.shape, contentPadding = padding,
                 colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.hoverDanger, contentColor = c.error),
                 content = content)
-        BtnVariant.Outline ->
-            OutlinedButton(onClick, buttonModifier, enabled, shape = size.shape, contentPadding = padding,
+        BtnVariant.Outline -> if (sugar) {
+            FilledTonalButton(onClick, buttonModifier, enabled, shape = CircleShape, contentPadding = padding,
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = c.bgLayer3, contentColor = c.labelPrimary),
+                content = content)
+        } else OutlinedButton(onClick, buttonModifier, enabled, shape = size.shape, contentPadding = padding,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = c.labelPrimary),
                 border = androidx.compose.foundation.BorderStroke(Hairline, c.borderL3), content = content)
         BtnVariant.Ghost ->
@@ -199,8 +202,8 @@ fun DButton(
 fun DSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = Dsh.colors
     Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(
-        checkedThumbColor = c.labelOnPrimary, checkedTrackColor = c.info,
-        uncheckedThumbColor = c.labelTertiary, uncheckedTrackColor = c.bgModule, uncheckedBorderColor = c.borderL4))
+        checkedThumbColor = c.labelOnPrimary, checkedTrackColor = c.brandPrimary,
+        uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFCACED7), uncheckedBorderColor = Color.Transparent))
 }
 
 @Composable
@@ -554,11 +557,7 @@ fun SettingsGroupTitle(text: String) {
 
 @Composable
 fun SettingsRowIcon(@DrawableRes icon: Int, tint: Color = Dsh.colors.labelSecondary) {
-    val colors = Dsh.colors
-    Box(Modifier.size(36.dp).clip(CircleShape).background(tint.copy(alpha = if (colors.isDark) .21f else .13f)),
-        contentAlignment = Alignment.Center) {
-        DIcon(icon, size = 18.dp, tint = colors.labelPrimary)
-    }
+    DIcon(icon, size = 24.dp, tint = tint)
 }
 
 /**
@@ -579,14 +578,14 @@ fun SettingsRow(
 ) {
     val c = Dsh.colors
     val sugar = LocalSugarSettings.current
-    val descriptionStyle = if (sugar) DshType.xxs12 else DshType.xs13
+    val descriptionStyle = DshType.xs13
     val descriptionColor = if (sugar) c.labelSecondary else c.labelTertiary
-    val titleStyle = if (sugar) DshType.base16m.copy(fontSize = 17.sp) else DshType.s14
+    val titleStyle = if (sugar) DshType.base16 else DshType.s14
     Column {
-        if (divider) HDivider(Modifier.padding(start = dividerInset))
-        val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 60.dp)
+        if (divider) HDivider(Modifier.padding(start = if (sugar && leading != null) 54.dp else dividerInset))
+        val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 58.dp)
             .then(if (onClick != null) Modifier.clip(Radius.md).clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
+            .padding(horizontal = 18.dp, vertical = 8.dp)
             else Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 12.dp)
         if (stacked) Column(base, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -618,7 +617,7 @@ fun Chevron(modifier: Modifier = Modifier, open: Boolean = false, size: Dp = 14.
 @Composable
 fun DTopBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit = {}) {
     val settings = LocalSugarSettings.current
-    Row(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().heightIn(min = if (settings) 68.dp else 56.dp).padding(horizontal = if (settings) 12.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconBtn(R.drawable.dsw_chevron_left_outline, onBack, size = if (settings) 48.dp else 40.dp, iconSize = 18.dp, tint = Dsh.colors.labelPrimary,
             contentDescription = androidx.compose.ui.res.stringResource(R.string.back))
         else Spacer(Modifier.width(8.dp))
