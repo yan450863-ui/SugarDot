@@ -6,6 +6,8 @@ packages: ["cn.jianbrowser.smartcookielab"]
 aliases: ["简浏览器", "Jian Browser"]
 ---
 
+## 简浏览器后台任务
+
 - `browser_open(source="jian_browser", url)` 新建 HTTPS 后台任务页；后续 `browser_read`、`browser_act`、`browser_wait`、`browser_release` 都传相同来源。用户指定已有标签时才使用 `selectExistingTab=true`。
 - 按 `query`、`role`、`section` 和 `nextCursor` 定位控件。每次操作引用最新 `snapshotId` 与 `elementId`；填写、选择、勾选、按键、滚动和返回共用 `browser_act`。表单提交须显式设置 `submit=true`。
 - 每步核对新快照及 `verified`、`effect`。旧元素重新读取，未知提交不重复，滚动到边界就停止。密码、验证码、支付、跨源框架和真实输入阻塞交由用户；Gecko 截图暂未开放，不能暗中切换到内置浏览器。
