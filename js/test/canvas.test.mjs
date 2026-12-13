@@ -160,7 +160,9 @@ test('visual examples and canvas style edits survive replay without duplicate ID
   const { skill, call } = engine(events)
   const visual = skill.find(s => s.name === 'sugardot-inline-visual')
   const examples = [...visual.content.matchAll(/```sugardot-visual\n([^\n]+)\n```/g)].map(m => JSON.parse(m[1]))
-  assert.deepEqual(examples.map(v => v.type), ['bars', 'trend', 'metrics', 'changes', 'matrix'])
+  for (const type of ['bars', 'trend', 'trends', 'metrics', 'changes', 'matrix', 'flowchart', 'mindmap', 'gantt']) {
+    assert.ok(examples.some(v => v.type === type && v.fallback), type)
+  }
   const { region, revision } = await call('canvas_update', { elements: [shape('a', 10)], fallback: '示意' })
   const style = { id: 'a', color: 'accent', text: '说明', fill: 'none', opacity: 70, stroke: 2, dashed: true, layer: 3 }
   await call('canvas_update', { region, revision, elements: [style] })
@@ -169,4 +171,16 @@ test('visual examples and canvas style edits survive replay without duplicate ID
     await assert.rejects(call('canvas_update', { region, revision: 2, elements: [{ id: 'a', ...invalid }] }))
   }
   assert.equal(events.length, 2)
+})
+
+test('locked groups survive round trips and reject ordinary edits', async () => {
+  const log = []
+  const { call } = engine(log)
+  const { region, revision } = await call('canvas_update', { elements: [{ ...shape('a', 20), group: 'g', locked: true }], fallback: '锁定' })
+  await assert.rejects(call('canvas_update', { region, revision, elements: [{ id: 'a', x: 26 }] }), /Unlock/)
+  await assert.rejects(call('canvas_update', { region, revision, remove: ['a'] }), /Unlock/)
+  const data = await engine(log).call('canvas_read', { region })
+  assert.equal(data.elements[0].group, 'g')
+  assert.equal(data.elements[0].locked, true)
+  assert.equal(log.length, 1)
 })

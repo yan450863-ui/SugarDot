@@ -23,7 +23,7 @@ Create one region for a new illustration and edit the referenced region for a re
 
 For user edits, preserve untouched IDs, positions and styles. Combine all changes for one ID in a single object per revision. A line or shape can have stroke 1–3 and dashed true/false. Shapes accept fill auto, none or solid. All objects accept opacity 10–100 and layer -1000–1000. Higher layers are in front within each group, connectors behind boxes. Prefer no fill for annotation outlines, never cover labels. Keep arrow bindings when moving nodes. To edit, batch changes in canvas_update with region and the current revision. Reuse the last returned revision if you already have the element IDs and state you need; otherwise use canvas_read. Revisions start at 1 and increase by 1 on a successful save. Omit region in canvas_read to find recent regions. For small edits send id and changed fields only (omit type); include type and the required fields for additions or replacements. Use remove with element IDs to delete. When removing an endpoint, also delete or rebind its connectors in the same batch. Update fallback if the meaning changes.
 
-If the region changed, read it again and apply the edit to the latest revision. For invalid boxes, check the minimum dimensions and the right and bottom bounds. For invalid bindings, check both endpoint IDs in the final drawing.
+When the user selects objects, edit only the named IDs. Preserve group IDs and locked objects. Never unlock an object yourself. A user-supplied explicit unlock uses locked=false. If the region changed, read it again and reconcile the latest revision before editing. For invalid boxes, check dimensions and bounds. For invalid bindings, check both endpoint IDs in the final drawing.
 After saving, review the logical bounds and layout estimates in warnings. For overlapping_elements, separate the two IDs if they are obscuring each other. For connector_crosses_element, add waypoints around the box identified by otherId or move the box. For text_wrap, widen the box or leave the estimated number of lines enough room. For short_text_box, adjust the height or shorten the label. For text_line_limit, widen, shorten, or split the text so each box has at most four lines. Use the returned revision to batch any fixes before citing the region.
 
 To place a successful drawing in the reply, insert this fence with the actual returned region ID and a short plain-text fallback:
@@ -43,6 +43,7 @@ Use only the visual blocks needed. The first three show immediately and later on
 \`\`\`
 Use short labels, numeric values and a standalone fallback. Types: bars (up to 12, sort descending for rankings), trend (2–24 equally spaced observations in time order), donut (up to 8 non-overlapping parts of a known whole), progress (0–100, up to 8), metrics (up to 6), estimate (up to 8 per-unit amounts multiplied by an adjustable quantity). Among these types only metrics and trend accept negative values. Use steps (2–6 items with title and optional text), comparison (2–5 with title and text) or relationship (root plus 1–4 items with title and optional text) for qualitative explanations. Keep each block under 8192 characters. Never use a drawing board for ordinary charts.
 For trends with 2–5 aligned series in the same unit, use type "trends", a labels array (2–24 timestamps), and series of {label,values} with one number per timestamp instead of items. Never fill missing observations with zero.
+Use flowchart, architecture, tree, mindmap, timeline or gantt directly in chat. Provide title, fallback and nodes (1–16) with short unique ASCII id, label and optional detail. Links use edges:[{"from":"a","to":"b","label":"可选"}]. Sequential flowchart and timeline infer links in order. For tree and mindmap give each nonroot node a parent ID. Timeline needs date per node, gantt needs inclusive start and end as YYYY-MM-DD. Do not invent dates.
 Use GFM Markdown tables for sortable records with one header row, one observation per row, consistent units and no preformatted code block. The app provides search, copy and paging. Prefer these native sugardot-visual types when requested, with title, items and fallback:
 - metrics for an overview. Each item has label, numeric value and optional unit, previous (number), status (up to 16 characters), history (2–24 real evenly spaced numbers ending at value).
 - changes for before/after results. Up to 8 items with label, numeric before, numeric after and unit. The app computes absolute and relative changes locally.
@@ -51,8 +52,18 @@ For each of these types optionally set better on an item to "higher" or "lower" 
 
 export const visualSkill = {
   name: 'sugardot-inline-visual', source: 'builtin',
-  description: '对话内可视化。用于排名、趋势、占比、进度、数据概览、前后变化、多维对比、交互表格、用量估算及步骤。',
+  description: '对话内图表、数据概览、前后变化、多维对比、交互表格、用量估算、步骤、流程、思维导图、架构、树、甘特和时间轴。',
   content: `${inlineGuide}
+知识图形优先在对话内展示，节点可点按，用户可转为画布继续编辑。节点标签简短，补充信息放在 detail。分支关系只写在 parent 或 edges 其中一处。以下为格式示例。
+\`\`\`sugardot-visual
+{"type":"flowchart","title":"到货流程","nodes":[{"id":"a","label":"到货"},{"id":"b","label":"验收","detail":"核对数量和品名"},{"id":"c","label":"入库"}],"fallback":"到货验收后入库。"}
+\`\`\`
+\`\`\`sugardot-visual
+{"type":"mindmap","title":"选题","nodes":[{"id":"root","label":"选题"},{"id":"a","label":"读者","parent":"root"},{"id":"b","label":"素材","parent":"root"}],"fallback":"选题需要确定读者和素材。"}
+\`\`\`
+\`\`\`sugardot-visual
+{"type":"gantt","title":"项目排期","nodes":[{"id":"a","label":"设计","start":"2026-06-01","end":"2026-06-04"},{"id":"b","label":"开发","start":"2026-06-03","end":"2026-06-08"}],"fallback":"设计与开发重叠两天。"}
+\`\`\`
 先核对数据来源、同一口径、单位和时间范围。排名按数值降序，比较类别时保留有意义的原顺序。仓库体积与安装包大小分开说明。部分数据注明覆盖范围。不要用缺失值补零、把费用与数量相加，或将未完成的任务当成已完成。数值有不确定性时在图旁说明。正文不重复图题，图后给出解释。仅在读者需要核对原值时附表。
 多组趋势共用单位和时间刻度，每条线提供完整的数值。可点按图例、查看明细和全屏核对。以下是格式示例，勿当作真实数据。
 \`\`\`sugardot-visual

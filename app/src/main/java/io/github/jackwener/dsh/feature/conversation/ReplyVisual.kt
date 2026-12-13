@@ -81,6 +81,7 @@ internal fun ReplyMarkdown(
             } else source
             when (part) {
                 is ReplyPart.Deferred -> Unit
+                is ReplyPart.Graph -> KnowledgeCard(part.graph)
                 is ReplyPart.Trends -> TrendComparison(part)
                 is ReplyPart.Unrendered -> {
                     var show by rememberSaveable(part.raw) { mutableStateOf(false) }

@@ -24,7 +24,7 @@ const array = (items, maxItems) => ({ type: 'array', items, maxItems })
 const id = string(48, 'Stable ID using letters, digits, hyphens or underscores.')
 const point = object({ x: number, y: number }, ['x', 'y'])
 const element = object({
-  id, type: choice(['shape', 'text', 'line', 'arrow']),
+  id, type: choice(['shape', 'text', 'line', 'arrow']), group: id, locked: { type: 'boolean' },
   shape: choice(outlines),
   x: number, y: number, width: number, height: number,
   text: string(240, 'A short label, in the language of the reply.'),
@@ -45,7 +45,9 @@ function validateElement(item) {
   const expect = allowed => {
     if (Object.keys(item).some(key => !allowed.includes(key))) error('A field does not apply to this canvas element.')
   }
-  const common = ['id', 'type', 'color', 'text', 'font', 'opacity', 'layer']
+  const common = ['id', 'type', 'color', 'text', 'font', 'opacity', 'layer', 'locked', 'group']
+  if (item.group !== undefined && !validId(item.group)) error('Invalid group ID.')
+  if (item.locked !== undefined && typeof item.locked !== 'boolean') error('Invalid lock state.')
   for (const [key, min, max] of [['stroke', 1, 3], ['opacity', 10, 100], ['layer', -1000, 1000]]) {
     if (item[key] !== undefined && (!Number.isInteger(item[key]) || item[key] < min || item[key] > max)) error('Invalid canvas style range.')
   }
@@ -330,10 +332,14 @@ export function registerCanvas(ctx, ownerOf, writer) {
       const ids = new Set(remove)
       const merged = new Map(previous?.elements)
       const elements = []
-      for (const key of remove) merged.delete(key)
+      for (const key of remove) {
+        if (merged.get(key)?.locked) error('Unlock the element on the board before removing it.')
+        merged.delete(key)
+      }
       for (const change of changes) {
         if (!change || !validId(change.id)) error('Invalid canvas element ID.')
         const original = merged.get(change.id)
+        if (original?.locked && change.locked !== false) error('Unlock the element on the board before editing it.')
         const item = original && change.type === undefined ? { ...original, ...change } : change
         validateElement(item)
         if (ids.has(item.id)) error('Submit each element ID at most once.')

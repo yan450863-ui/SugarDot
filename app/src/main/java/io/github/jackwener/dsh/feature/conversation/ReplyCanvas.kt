@@ -117,10 +117,10 @@ private fun ZoomButton(label: String, description: String, enabled: Boolean, cli
 }
 
 internal class CanvasDrawing(elements: List<CanvasElement>) {
-    private val boxes = elements.filter { it.hasBox }.sortedBy { it.layer }
+    val boxes = elements.filter { it.hasBox }.sortedBy { it.layer }
     private val byId = boxes.associateBy { it.id }
-    private val outlines = boxes.filter { it.type == "shape" }.associate { it.id to outline(it) }
-    private val connectors = elements.filterNot { it.hasBox }.sortedBy { it.layer }.mapNotNull { edge ->
+    val outlines by lazy { boxes.filter { it.type == "shape" }.associate { it.id to outline(it) } }
+    val connectors = elements.filterNot { it.hasBox }.sortedBy { it.layer }.mapNotNull { edge ->
         val via = edge.points.map(CanvasPoint::offset)
         val points = if (edge.from == null) via else {
             val from = byId[edge.from] ?: return@mapNotNull null
@@ -143,6 +143,7 @@ internal class CanvasDrawing(elements: List<CanvasElement>) {
     fun draw(
         scope: DrawScope, palette: Map<String, Color>, ink: Color, paper: Color, measurer: TextMeasurer, screenUnit: Float,
     ) = with(scope) {
+        val targetDensity = this
         fun label(item: CanvasElement, area: Rect, centered: Boolean) {
             if (item.text.isBlank() || area.width < 2 || area.height < 2) return
             val fontSize = when (item.font) { "title" -> 24; "label" -> 14; "art" -> 23; else -> 18 }
@@ -150,11 +151,12 @@ internal class CanvasDrawing(elements: List<CanvasElement>) {
             val family = when (item.font) { "mono" -> FontFamily.Monospace; "art" -> FontFamily.Serif; else -> FontFamily.SansSerif }
             val align = if (centered) TextAlign.Center else TextAlign.Start
             val preferredSize = maxOf(fontSize.toFloat(), 10 * screenUnit)
-            val constraints = Constraints(maxWidth = area.width.toInt(), maxHeight = area.height.toInt())
+            val constraints = Constraints(minWidth = if (centered) area.width.toInt() else 0,
+                maxWidth = area.width.toInt(), maxHeight = area.height.toInt())
             val style = TextStyle(color = (if (item.type == "text") palette[item.color] ?: ink else ink).copy(alpha = item.opacity / 100f), fontFamily = family, fontWeight = weight,
                 fontStyle = if (item.font == "art") FontStyle.Italic else FontStyle.Normal, textAlign = align)
             fun measure(size: Float) = measurer.measure(item.text, style.copy(fontSize = size.toSp()),
-                overflow = TextOverflow.Ellipsis, softWrap = true, maxLines = 4, constraints = constraints)
+                overflow = TextOverflow.Ellipsis, softWrap = true, maxLines = 4, constraints = constraints, density = targetDensity)
             var layout = measure(preferredSize)
             // Keep padding and the preferred font when possible. For small boxes, reflow before dropping text.
             val minimumSize = min(preferredSize, maxOf(fontSize * .70f, 8 * screenUnit))
@@ -202,7 +204,7 @@ internal class CanvasDrawing(elements: List<CanvasElement>) {
                 drawPath(shape, color, style = Stroke(maxOf(1.3f, screenUnit) * item.stroke,
                     pathEffect = if (item.dashed) PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) else null))
             }
-            val padding = if (item.type == "text") min(3f, min(box.width, box.height) / 8)
+            val padding = if (item.type == "text" || item.font == "label" && box.width <= 48f) min(3f, min(box.width, box.height) / 8)
                 else min(9f, min(box.width, box.height) / 5)
             label(item, box.deflate(padding), item.type == "shape")
         }

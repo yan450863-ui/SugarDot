@@ -21,10 +21,12 @@ data class CanvasElement(
     val dashed: Boolean = false, val from: String? = null, val to: String? = null,
     val points: List<CanvasPoint> = emptyList(),
     val stroke: Int = 1, val opacity: Int = 100, val fill: String = "auto", val layer: Int = 0,
+    val group: String? = null, val locked: Boolean = false,
 ) {
     internal val hasBox: Boolean get() = type == "shape" || type == "text"
 
     internal fun valid(): Boolean {
+        if (group != null && !canvasIdPattern.matches(group)) return false
         if (stroke !in 1..3 || opacity !in 10..100 || layer !in -1000..1000 || fill !in setOf("auto", "none", "solid")) return false
         if (!canvasIdPattern.matches(id) || text.length > 240 || points.size > 32 || points.any { !it.valid() }) return false
         return when {

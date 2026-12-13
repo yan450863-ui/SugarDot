@@ -444,6 +444,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
         }
     }
     var boardId by rememberSaveable(currentId) { mutableStateOf<String?>(null) }
+    val boardContext = androidx.compose.ui.platform.LocalContext.current
     boardId?.let { id ->
         if (live.sessionId == currentId && conv != null) androidx.compose.runtime.key(currentId, id) {
             BoardEditor(currentId, id, conv.canvas[id], { boardId = null }) { patch, photo ->
@@ -457,6 +458,13 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
     }
     CompositionLocalProvider(
         LocalBoard provides if (live.hostId == null) ({ id: String -> boardId = id }) else null,
+        LocalGraphBoard provides if (live.hostId == null) ({ graph: KnowledgeGraph ->
+            val id = graph.draftId
+            val prefs = boardContext.getSharedPreferences("board-drafts", 0)
+            val key = "$currentId/$id/0"
+            if (!prefs.contains(key)) prefs.edit().putString(key, kotlinx.serialization.json.Json.encodeToString(graph.toBoard())).apply()
+            boardId = id
+        }) else null,
         LocalComposerOutsideTap provides composerOutsideTap,
         LocalModelPickerDock provides modelPicker,
         LocalReplyLinkOpener provides { url ->
