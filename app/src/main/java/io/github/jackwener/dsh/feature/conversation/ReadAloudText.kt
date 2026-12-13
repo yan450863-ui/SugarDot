@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.session.Turn
 import org.intellij.markdown.MarkdownElementTypes as Element
 import org.intellij.markdown.MarkdownTokenTypes as Token
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
@@ -19,7 +20,60 @@ private val hiddenSpeechTokens = setOf(Token.ATX_HEADER, Token.SETEXT_1, Token.S
 private val speechSpace = Regex("[^\\S\n]+")
 private val speechLines = Regex(" *\n+(?: *\n+)* *")
 
-internal fun speechPlainText(markdown: String): String = runCatching {
+// Remove inline reasoning before Markdown discards the tags or classifies the answer as HTML.
+// Some gateways omit the opening marker, e.g. "…</think>answer".
+private val thoughtMarker = Regex(
+    """<(/?)(?:think|thinking|reasoning|analysis|thought)\s*>|<\|(begin|end)_of_thought\|>|<\|channel\|>(analysis|final)<\|message\|>""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun withoutThoughts(source: String): String {
+    if ('<' !in source || !thoughtMarker.containsMatchIn(source)) return source
+    val code = ArrayDeque<IntRange>()
+    if ('`' in source || "~~~" in source) {
+        val root = MarkdownParser(GFMFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable)
+            .buildMarkdownTreeFromString(source as CharSequence)
+        val pending = ArrayDeque(listOf(root))
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (node.type == Element.CODE_FENCE || node.type == Element.CODE_BLOCK || node.type == Element.CODE_SPAN) {
+                code.addLast(node.startOffset until node.endOffset)
+            } else for (i in node.children.indices.reversed()) pending.addLast(node.children[i])
+        }
+    }
+    return buildString {
+        var start = 0
+        var depth = 0
+        for (match in thoughtMarker.findAll(source)) {
+            val at = match.range.first
+            while (code.isNotEmpty() && code.first().last < at) code.removeFirst()
+            if (code.firstOrNull()?.contains(at) == true || source.getOrNull(at - 1) == '\\') continue
+            val (_, slash, boundary, channel) = match.groupValues
+            if (slash == "/" || boundary.equals("end", true) || channel.equals("final", true)) {
+                if (depth == 0) setLength(0) else depth--
+                start = match.range.last + 1
+            } else {
+                if (depth == 0) append(source, start, at)
+                depth++
+            }
+        }
+        if (depth == 0) append(source, start, source.length)
+    }
+}
+
+internal fun replySpeech(turn: Turn): String = speechPlainText(
+    finalReplyBlocks(turn).filterNot { it.streaming }.joinToString("\n\n") { it.text },
+)
+
+private fun ReplyPart.forSpeech(): String = when (this) {
+    is ReplyPart.Deferred -> resolveVisual(payload).forSpeech()
+    is ReplyPart.Unrendered -> description.orEmpty()
+    else -> readableText()
+}
+
+internal fun speechPlainText(source: String): String = runCatching {
+    val body = withoutThoughts(source)
+    val markdown = if ("sugardot-visual" in body) withoutThoughts(replyParts(body).joinToString("\n") { it.forSpeech() }) else body
     val root = MarkdownParser(GFMFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable)
         .buildMarkdownTreeFromString(markdown as CharSequence)
     val nodes = ArrayDeque(listOf(root))

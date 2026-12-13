@@ -47,7 +47,7 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
                         UserBubble(text, Modifier.widthIn(max = bubbleWidth), onDisclosure = {})
                     } else Column {
                         ReplyLinkPreview { SelectionContainer { ReplyMarkdown(text) } }
-                        ReadAloudButton(readAloud, index.toString()) { replyTextForCopy(text) }
+                        ReadAloudButton(readAloud, index.toString()) { speechPlainText(text) }
                     }
                 }
                 if (chat.busy) item { WaitingCandies() }

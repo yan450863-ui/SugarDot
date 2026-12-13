@@ -68,7 +68,7 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
                 copyText(context, reply.joinToString("\n\n") { replyTextForCopy(it.text) })
             }, size = 32.dp, iconSize = 15.dp, tint = colors.labelSecondary,
                 contentDescription = stringResource(R.string.reply_copy_full))
-            ReadAloudButton(readAloud, turn.key, size = 32.dp) { reply.joinToString("\n\n") { replyTextForCopy(it.text) } }
+            ReadAloudButton(readAloud, turn.key, size = 32.dp) { replySpeech(turn) }
         }
         if (onFork != null) Box {
             IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 32.dp, iconSize = 17.dp,

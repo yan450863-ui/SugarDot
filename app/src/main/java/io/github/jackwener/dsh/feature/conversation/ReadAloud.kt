@@ -45,14 +45,14 @@ internal class ReadAloud(private val context: Context, private val scope: Corout
     var active by mutableStateOf<String?>(null)
         private set
 
-    fun toggle(key: String, text: () -> String) {
+    fun toggle(key: String, spokenText: () -> String) {
         val wasActive = active == key
         stop()
         if (wasActive) return
         active = key
         val token = request
         prepare = scope.launch {
-            val plain = withContext(Dispatchers.Default) { speechPlainText(text()) }
+            val plain = withContext(Dispatchers.Default) { spokenText() }
             if (token != request) return@launch
             if (plain.isBlank()) {
                 fail(R.string.read_aloud_empty)
