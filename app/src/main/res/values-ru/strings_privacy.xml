@@ -23,4 +23,8 @@
     <string name="privacy_read_error">Не удалось прочитать настройки. Повторите попытку.</string>
     <string name="privacy_write_error">Не удалось сохранить изменения.</string>
     <string name="privacy_reload">Загрузить снова</string>
+    <string name="privacy_flow_input">Входящий запрос</string>
+    <string name="privacy_flow_local">Маскировка на устройстве</string>
+    <string name="privacy_flow_route">Перед отправкой модели или поисковой службе текст маскируется на устройстве.</string>
+    <string name="privacy_flow_route_off">Маскировка отключена. Текст отправляется модели или поисковой службе без локальной маскировки.</string>
 </resources>

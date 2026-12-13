@@ -827,8 +827,11 @@
     <string name="model_pick_offline">Switched to %1$s, but the provider is unreachable right now, so it is untested. %2$s</string>
     <string name="diag_entry">Copy diagnostics</string>
     <string name="diag_entry_desc">Builds a problem report to paste into a GitHub issue. No API keys, sign-in credentials, conversations or screen content.</string>
-    <string name="diag_title">Diagnostics</string>
-    <string name="diag_note">This is everything in the report. API keys, sign-in credentials, conversations and screen content are not included; IP addresses and emails are hidden. It leaves this page only when you tap Copy, Share or Export to file; nothing is sent automatically. The exported file also holds the engine log tail, redacted the same way.</string>
+    <string name="diag_generate">Generate diagnostic report</string>
+    <string name="diag_generation_error">Could not generate the diagnostic report</string>
+    <string name="diag_generating">Generating diagnostic report…</string>
+    <string name="diag_title">Diagnostic report</string>
+    <string name="diag_note">The report is redacted on this device and never sent automatically. Copy and Share use only the preview. The exported file also includes redacted engine logs and process exit records.</string>
     <string name="diag_export">Export to file</string>
     <string name="diag_exported">Saved to %s (with the engine log)</string>
     <string name="diag_export_failed">Export failed: %s</string>

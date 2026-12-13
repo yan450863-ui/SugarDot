@@ -162,7 +162,7 @@
     <string name="err_needs_git">This address needs git (an ssh URL or a private repo), and phones don\'t have git. Use the GitHub web link or the npm package name instead.</string>
     <string name="err_needs_build">This GitHub repo is source code that has to be built first. Ask the author to publish it to npm or attach a .tgz to a release.</string>
     <string name="err_github_unreachable">Couldn\'t reach GitHub. Use the npm package name, or download the .tgz and install it from a file.</string>
-    <string name="err_bad_result">The engine is running, but the app couldn\'t read its answer (most likely a plugin with unusual metadata). Retry, or export diagnostics from About → Self-check to report it.</string>
+    <string name="err_bad_result">The engine is running, but the app couldn\'t read its answer. A plugin may have returned unexpected metadata. Retry, or go to About → Generate diagnostic report to export a report for feedback.</string>
     <string name="err_bad_entry">The app couldn\'t read this plugin\'s metadata and can only show its name. You can uninstall it, or send us the diagnostics.</string>
     <string name="err_bad_entry_short">Unreadable plugin metadata</string>
     <string name="err_index_unreachable">None of the plugin index\'s sources could be reached. Check the network or proxy, then retry.</string>

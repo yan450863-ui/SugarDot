@@ -494,6 +494,7 @@
     <string name="floating_ball_desc">轻点唤起SugarDot，双击打开快捷小窗。</string>
     <string name="ball_status_setting">操作时显示状态</string>
     <string name="ball_status_setting_desc">悬浮球旁显示智能体正在做什么；它操作你的屏幕时，屏幕边缘会亮起</string>
+    <string name="ball_status_requires_floating_ball">开启悬浮球后可用</string>
     <string name="default_assistant">设为默认数字助手</string>
     <string name="default_assistant_desc">长按电源键或用手势打开助手。启用无障碍服务后可读取当前页面</string>
     <string name="key_connected">已连接</string>
@@ -827,8 +828,8 @@
     <string name="model_pick_offline">已切换到 %1$s，但现在连不上服务商，还没测试。%2$s</string>
     <string name="diag_entry">复制诊断信息</string>
     <string name="diag_entry_desc">生成一份问题报告，反馈时贴到 GitHub Issue。不含 API Key、登录凭据、对话和屏幕内容。</string>
-    <string name="diag_title">诊断信息</string>
-    <string name="diag_note">下面就是全部内容。API Key、登录凭据、对话和屏幕内容都不在里面，IP 地址和邮箱也已隐藏。只有点「复制」「分享」或「导出到文件」才会带出去，不会自动发送；导出的文件另附引擎日志末尾（同样隐藏了敏感信息）。</string>
+    <string name="diag_title">诊断报告</string>
+    <string name="diag_note">报告已在本机脱敏，不会自动发送。复制和分享仅包含预览内容，导出文件另附脱敏的引擎日志和进程退出记录。</string>
     <string name="diag_export">导出到文件</string>
     <string name="diag_exported">已保存到 %s（含引擎日志）</string>
     <string name="diag_export_failed">导出失败：%s</string>
@@ -906,6 +907,10 @@
     <string name="engine_jitless">兼容模式（关闭 JIT）</string>
     <string name="engine_jitless_desc">引擎在本机反复闪退（SIGSEGV，常见于 Android 16）时打开：V8 不再即时编译，更稳定但更慢，依赖 WebAssembly 的功能（如图片附件处理）不可用。引擎空闲时重启生效。</string>
     <string name="engine_jitless_auto">%1$s 检测到引擎连续崩溃，已自动开启；关闭后不再自动开启。</string>
+    <string name="engine_public_version" translatable="false">v2.0</string>
+    <string name="diag_generate">生成诊断报告</string>
+    <string name="diag_generation_error">未能生成诊断报告</string>
+    <string name="diag_generating">正在生成诊断报告…</string>
     <string name="engine_version">引擎版本</string>
     <string name="title_group">对话标题</string>
     <string name="title_auto">自动生成对话标题</string>

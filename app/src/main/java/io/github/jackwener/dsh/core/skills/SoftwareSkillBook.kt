@@ -31,9 +31,11 @@ private val handoffErrors = setOf("permission_missing", "waiting_for_user", "use
 private val exportErrors = setOf("agent_folder_not_authorized", "agent_export_wrong_folder", "agent_export_changed")
 private val networkErrors = setOf("browser_load_failed", "browser_wait_timeout", "browser_navigation_timeout", "timeout")
 private val troubleshootingErrors = setOf("invalid_args", "loop_guard", "result_unknown", "failed", "timeout")
+private val linuxErrors = setOf("linux_not_installed", "linux_busy", "linux_failed", "linux_exit", "timeout")
 private const val NO_EFFECT = "no_effect"
 
 internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null): SoftwareSkill? = when {
+    tool == "linux_exec" && error in linuxErrors -> SoftwareSkill("development", checkNotNull(error))
     tool == "multi_app_check" || error == "multi_app_disabled" ||
         (tool.startsWith("browser_") && error?.startsWith("jian_browser_") == true) ||
         (tool.startsWith("jian_browser_") && error?.startsWith("jian_browser_") == true) ->

@@ -1,5 +1,5 @@
 <resources>
-    <string name="task_position">状态位置</string>
+    <string name="task_position">状态显示位置</string>
     <string name="task_beside">球旁</string>
     <string name="task_island">灵动岛</string>
     <string name="island_status_desc">在屏幕顶部显示糖点任务，轻点返回对话。操作手机时优先显示控制条。</string>

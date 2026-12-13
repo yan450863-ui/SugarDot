@@ -1,6 +1,15 @@
 package io.github.jackwener.dsh.feature.automation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import io.github.jackwener.dsh.core.trigger.RuleTime
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,19 +64,16 @@ import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.DTopBar
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.FilterPill
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
-import io.github.jackwener.dsh.core.designsystem.SugarMark
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.model.Condition
 import io.github.jackwener.dsh.core.model.RuleAction
@@ -95,45 +101,114 @@ class AutomationViewModel @Inject constructor(private val hub: TriggerHub, priva
     val runs: Flow<List<RuleRunEntity>> = ruleId?.let { dao.runs(it) } ?: emptyFlow()
     fun toggle(id: Long, on: Boolean) = viewModelScope.launch { hub.setEnabled(id, on) }
     fun delete(id: Long) = viewModelScope.launch { hub.delete(id) }
+    var saving by mutableStateOf(false)
+        private set
+    var saveFailed by mutableStateOf(false)
+        private set
+
+    fun startEditing() { saveFailed = false }
+
+    fun save(spec: RuleSpec, done: (Long) -> Unit) {
+        if (saving) return
+        saving = true
+        saveFailed = false
+        viewModelScope.launch {
+            val savedId = try {
+                if (ruleId == null) hub.create(spec) else {
+                    checkNotNull(hub.update(ruleId, spec, null))
+                    ruleId
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                saveFailed = true
+                return@launch
+            } finally {
+                saving = false
+            }
+            done(savedId)
+        }
+    }
 }
 
 private enum class RuleFilter { All, On, Off }
 
-/**
- * dsh 自动化任务 (ui-schedule) list: search, 全部 / 已开启 / 已关闭 filter strip, R16 hairline
- * rows with an enable switch and last trigger. Rules are created by talking to the agent.
- */
+@Composable
+private fun taskBackground() = if (Dsh.colors.isDark) Dsh.colors.bgBase else Color(0xFFF1F4FA)
+
+@Composable
+private fun taskAccent() = if (Dsh.colors.isDark) Color(0xFFA3C4FF) else Color(0xFF275EC5)
+
+@Composable
+private fun TaskOptions(labels: List<String>, selected: Int, choose: (Int) -> Unit) {
+    val colors = Dsh.colors
+    Row(Modifier.fillMaxWidth().selectableGroup().background(colors.bgLayer1, Radius.lg).padding(4.dp)) {
+        labels.forEachIndexed { index, label ->
+            val active = index == selected
+            Box(Modifier.weight(1f).clip(Radius.md)
+                .background(if (active) taskAccent() else Color.Transparent)
+                .selectable(active, role = Role.RadioButton) { choose(index) }
+                .heightIn(min = 40.dp).padding(4.dp), contentAlignment = Alignment.Center) {
+                Text(label, style = DshType.xs13m, color = if (active) colors.bgLayer1 else colors.labelSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskHeading(label: String) {
+    Text(label, Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp), style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+}
+
 @Composable
 fun AutomationScreen(onBack: () -> Unit, onNew: (String) -> Unit, onOpenRule: (Long) -> Unit, vm: AutomationViewModel = hiltViewModel()) {
     val c = Dsh.colors
     val zh = isZh()
     val context = LocalContext.current
     val rules by vm.rules.collectAsStateWithLifecycle()
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(RuleFilter.All) }
-    val shown = rules.filter { r ->
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(RuleFilter.All) }
+    var creating by rememberSaveable { mutableStateOf(false) }
+    val chat = { onNew(context.getString(R.string.new_rule_prefill)) }
+    val create = { vm.startEditing(); creating = true }
+    if (creating) {
+        TaskEditor(null, vm, { creating = false }, {
+            creating = false
+            query = ""
+            filter = RuleFilter.All
+            onOpenRule(it)
+        }, { creating = false; chat() })
+        return
+    }
+    val matches = rules.filter { row ->
+        query.isBlank() || row.spec?.let { it.name.contains(query.trim(), true) || describeTrigger(it.trigger, zh).contains(query.trim(), true) } == true
+    }
+    val enabledCount = matches.count { it.entity.enabled }
+    val shown = matches.filter { r ->
         when (filter) { RuleFilter.All -> true; RuleFilter.On -> r.entity.enabled; RuleFilter.Off -> !r.entity.enabled }
-    }.filter { r -> query.isBlank() || (r.spec?.name ?: "").contains(query, true) || (r.spec?.let { describeTrigger(it.trigger, zh) } ?: "").contains(query, true) }
-    Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding().imePadding()) {
+    }
+    Column(Modifier.fillMaxSize().background(taskBackground()).statusBarsPadding().imePadding()) {
         DTopBar(stringResource(R.string.automation), onBack) {
-            DButton(stringResource(R.string.new_), { onNew(context.getString(R.string.new_rule_prefill)) }, size = BtnSize.Sm, icon = R.drawable.dsw_plus_outline, modifier = Modifier.padding(end = 8.dp))
+            DButton(stringResource(R.string.new_), create, size = BtnSize.Sm, icon = R.drawable.dsw_plus_outline, modifier = Modifier.padding(end = 8.dp))
         }
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (rules.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DInput(query, { query = it }, placeholder = stringResource(R.string.search_rules), minHeight = 36.dp)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterPill(stringResource(R.string.filter_all_rules), filter == RuleFilter.All) { filter = RuleFilter.All }
-                FilterPill(stringResource(R.string.filter_on), filter == RuleFilter.On) { filter = RuleFilter.On }
-                FilterPill(stringResource(R.string.filter_off), filter == RuleFilter.Off) { filter = RuleFilter.Off }
-            }
+            TaskOptions(listOf(
+                "${stringResource(R.string.filter_all_rules)}  ${matches.size}",
+                "${stringResource(R.string.filter_on)}  $enabledCount",
+                "${stringResource(R.string.filter_off)}  ${matches.size - enabledCount}",
+            ), filter.ordinal) { filter = RuleFilter.entries[it] }
         }
-        if (rules.isEmpty()) Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            SugarMark(width = 40.dp)
+        if (rules.isEmpty()) Column(Modifier.padding(16.dp).fillMaxWidth().background(c.bgLayer1, Radius.xl).verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            DIcon(R.drawable.dsw_alarm_clock_outline, size = 32.dp, tint = taskAccent())
             Spacer(Modifier.height(16.dp))
             Text(stringResource(R.string.rules_empty_title), style = DshType.base16m, color = c.labelPrimary)
             Spacer(Modifier.height(6.dp))
-            Text(stringResource(R.string.rules_empty_body), style = DshType.xs13, color = c.labelTertiary)
+            Text(if (zh) "设置时间和执行内容，或直接告诉智能体。" else stringResource(R.string.rules_empty_body), style = DshType.xs13, color = c.labelSecondary)
             Spacer(Modifier.height(16.dp))
-            DButton(stringResource(R.string.new_rule_via_chat), { onNew(context.getString(R.string.new_rule_prefill)) }, variant = BtnVariant.Outline)
+            DButton(if (zh) "新建任务" else stringResource(R.string.new_), create, Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            DButton(if (zh) "用对话创建" else stringResource(R.string.new_rule_via_chat), chat, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
         } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (shown.isEmpty()) item { EmptyNote(stringResource(R.string.no_matching_rules)) }
             items(shown, key = { it.entity.id }) { r -> RuleCard(r, zh, { onOpenRule(r.entity.id) }) { vm.toggle(r.entity.id, it) } }
@@ -148,24 +223,110 @@ private fun RuleCard(r: RuleRow, zh: Boolean, onClick: () -> Unit, onToggle: (Bo
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgLayer1).border(Hairline, c.borderL2, Radius.lg).pressable(onClick, Radius.lg)
         .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(36.dp).clip(Radius.tile).background(c.selector), contentAlignment = Alignment.Center) {
-            DIcon(if (r.spec?.trigger is Trigger.Time) R.drawable.dsw_alarm_clock_outline else R.drawable.dsw_clock_outline, size = 18.dp, tint = c.labelSecondary)
+        val tint = if (r.entity.enabled) taskAccent() else c.labelTertiary
+        Box(Modifier.size(36.dp).clip(Radius.tile).background(tint.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+            DIcon(if (r.spec?.trigger is Trigger.Time) R.drawable.dsw_alarm_clock_outline else R.drawable.dsw_clock_outline, size = 18.dp, tint = tint)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(r.spec?.name ?: "#${r.entity.id}", style = DshType.s14m, color = if (r.entity.enabled) c.labelPrimary else c.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            r.spec?.let { Text(describeTrigger(it.trigger, zh), style = DshType.xs13, color = c.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            r.spec?.let { Text(describeTrigger(it.trigger, zh), style = DshType.xs13, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 r.spec?.let { Tag(stringResource(if (it.action is RuleAction.Steps) R.string.rule_fixed_steps else R.string.rule_agent_run), if (it.action is RuleAction.Steps) Tone.Success else Tone.Info) }
                 Text(r.entity.lastFiredAt?.let { stringResource(R.string.rule_last_fired, Fmt.relative(context, it)) } ?: stringResource(R.string.rule_never_fired),
-                    style = DshType.xxs12, color = c.labelCaption)
+                    style = DshType.xxs12, color = c.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        DSwitch(r.entity.enabled, onToggle)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            DSwitch(r.entity.enabled, onToggle)
+            Text(stringResource(if (r.entity.enabled) R.string.filter_on else R.string.filter_off), style = DshType.xxs12, color = tint)
+        }
     }
 }
 
-/** Rule detail: trigger, conditions, action, whitelisted tools, recent runs (open their sessions), delete. */
+@Composable
+private fun TaskEditor(original: RuleSpec?, vm: AutomationViewModel, close: () -> Unit, saved: (Long) -> Unit, chat: (() -> Unit)? = null) {
+    val zh = isZh()
+    val colors = Dsh.colors
+    val schedule = original?.trigger as? Trigger.Time
+    val editableTime = original == null || schedule?.at != null || schedule?.everyMinutes != null
+    val agent = original?.action as? RuleAction.Agent
+    var name by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
+    var prompt by rememberSaveable { mutableStateOf(agent?.prompt.orEmpty()) }
+    var interval by rememberSaveable { mutableStateOf(schedule?.everyMinutes != null) }
+    var minutes by rememberSaveable { mutableStateOf(schedule?.everyMinutes?.toString() ?: "60") }
+    var time by rememberSaveable { mutableStateOf(schedule?.at ?: "09:00") }
+    var days by rememberSaveable { mutableStateOf(schedule?.days.orEmpty()) }
+    val invalid = editableTime && if (interval) (minutes.toIntOrNull() ?: 0) < 15 else RuleTime.parse(time) == null
+    val ready = !vm.saving && !invalid && name.isNotBlank() && (original?.action is RuleAction.Steps || prompt.isNotBlank())
+    val back = { if (!vm.saving) close() }
+    BackHandler(onBack = back)
+    Column(Modifier.fillMaxSize().background(taskBackground()).statusBarsPadding().imePadding()) {
+        DTopBar(if (original == null) (if (zh) "新建任务" else "New task") else (if (zh) "编辑任务" else "Edit task"), back)
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 16.dp)) {
+            if (chat != null) DButton(if (zh) "用对话创建复杂任务" else stringResource(R.string.new_rule_via_chat), chat,
+                Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !vm.saving)
+            TaskHeading(if (zh) "任务名称" else "Task name")
+            DInput(name, { name = it }, placeholder = if (zh) "例如：每日简报" else "Daily briefing")
+            TaskHeading(stringResource(R.string.rule_trigger))
+            if (editableTime) {
+                TaskOptions(if (zh) listOf("定时", "间隔") else listOf("Time", "Interval"), if (interval) 1 else 0) { interval = it == 1 }
+                Spacer(Modifier.height(8.dp))
+                if (interval) {
+                    DInput(minutes, { minutes = it }, keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, isError = invalid)
+                    Text(if (zh) "间隔分钟数，至少 15 分钟" else "Minutes, minimum 15", Modifier.padding(6.dp), style = DshType.xs13, color = if (invalid) colors.error else colors.labelSecondary)
+                } else {
+                    DInput(time, { time = it }, placeholder = "09:00", isError = invalid)
+                    if (invalid) Text(if (zh) "请输入 24 小时时间，如 09:00" else "Use 24-hour time, e.g. 09:00", style = DshType.xs13, color = colors.error)
+                    TaskHeading(if (zh) "重复 · 不选则每天执行" else "Repeat · no selection means daily")
+                    Row(Modifier.fillMaxWidth().background(colors.bgLayer1, Radius.lg).padding(4.dp)) {
+                        for (day in 1..7) {
+                            val checked = day in days
+                            Box(Modifier.weight(1f).clip(Radius.md).background(if (checked) taskAccent() else Color.Transparent)
+                                .selectable(checked, role = Role.Checkbox) { days = if (checked) days - day else (days + day).sorted() }
+                                .heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                                Text(weekday(day, zh), style = DshType.xs13m, color = if (checked) colors.bgLayer1 else colors.labelSecondary)
+                            }
+                        }
+                    }
+                }
+            } else if (original != null) {
+                Text(describeTrigger(original.trigger, zh), Modifier.fillMaxWidth().background(colors.bgLayer1, Radius.lg).padding(16.dp), style = DshType.s14, color = colors.labelPrimary)
+            }
+            original?.conditions?.forEach { Text(describeCondition(it, zh), Modifier.padding(6.dp), style = DshType.xs13, color = colors.labelSecondary) }
+            val steps = original?.action as? RuleAction.Steps
+            if (steps == null) {
+                TaskHeading(if (zh) "执行内容" else "Instructions")
+                DInput(prompt, { prompt = it }, placeholder = if (zh) "告诉智能体要做什么" else "What should the agent do?", singleLine = false, minLines = 3, maxLines = 8)
+            } else {
+                TaskHeading(stringResource(R.string.rule_fixed_steps))
+                steps.steps.forEach { Text("${it.tool} ${it.args}", style = DshType.mono12, color = colors.labelSecondary) }
+            }
+            if (!original?.allowedTools.isNullOrEmpty()) {
+                TaskHeading(stringResource(R.string.rule_allowed_tools))
+                Text(original!!.allowedTools.joinToString(", "), style = DshType.mono12, color = colors.labelSecondary)
+            }
+            if (vm.saveFailed) Text(if (zh) "保存失败，请检查任务设置后重试" else "Could not save. Check task settings.", Modifier.padding(8.dp), color = colors.error, style = DshType.xs13)
+            Spacer(Modifier.height(20.dp))
+            DButton(when {
+                vm.saving -> if (zh) "保存中…" else "Saving…"
+                original == null -> if (zh) "创建并开启" else "Create and enable"
+                else -> if (zh) "保存修改" else "Save changes"
+            }, {
+                val trigger = when {
+                    !editableTime -> requireNotNull(original).trigger
+                    interval -> Trigger.Time(everyMinutes = minutes.toIntOrNull())
+                    else -> Trigger.Time(at = time.trim(), days = days)
+                }
+                val action = steps ?: RuleAction.Agent(prompt.trim())
+                vm.save(original?.copy(name = name.trim(), trigger = trigger, action = action)
+                    ?: RuleSpec(name.trim(), trigger, action = action), saved)
+            }, Modifier.fillMaxWidth(), enabled = ready)
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+}
+
 @Composable
 fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: AutomationViewModel = hiltViewModel()) {
     val c = Dsh.colors
@@ -175,12 +336,25 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
     val runs by vm.runs.collectAsStateWithLifecycle(emptyList())
     var deleting by remember { mutableStateOf(false) }
     val r = row
-    Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding()) {
-        DTopBar(r?.spec?.name ?: stringResource(R.string.automation), onBack) { r?.let { DSwitch(it.entity.enabled, { on -> vm.toggle(it.entity.id, on) }) }; Spacer(Modifier.width(8.dp)) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    if (editing && r?.spec != null) {
+        TaskEditor(r.spec, vm, { editing = false }, { editing = false })
+        return
+    }
+    Column(Modifier.fillMaxSize().background(taskBackground()).statusBarsPadding()) {
+        DTopBar(r?.spec?.name ?: stringResource(R.string.automation), onBack) {
+            if (r?.spec != null) DButton(if (zh) "编辑" else "Edit", { vm.startEditing(); editing = true }, Modifier.padding(end = 8.dp), size = BtnSize.Sm)
+        }
         if (r == null) return@Column
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding()) {
             val s = r.spec
-            SettingsGroupTitle(stringResource(R.string.rule_when))
+            SettingsCard {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(if (r.entity.enabled) R.string.filter_on else R.string.filter_off), Modifier.weight(1f), style = DshType.s14m, color = if (r.entity.enabled) taskAccent() else c.labelSecondary)
+                    DSwitch(r.entity.enabled, { on -> vm.toggle(r.entity.id, on) })
+                }
+            }
+            TaskHeading(stringResource(R.string.rule_when))
             SettingsCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     KeyValue(stringResource(R.string.rule_trigger), s?.let { describeTrigger(it.trigger, zh) } ?: "—")
@@ -189,7 +363,7 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
                     KeyValue(stringResource(R.string.rule_last_trigger), r.entity.lastFiredAt?.let { Fmt.dateTime(it) } ?: stringResource(R.string.rule_never_fired))
                 }
             }
-            SettingsGroupTitle(stringResource(R.string.rule_then))
+            TaskHeading(stringResource(R.string.rule_then))
             SettingsCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (val a = s?.action) {
@@ -203,7 +377,7 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
                     }
                 }
             }
-            SettingsGroupTitle(stringResource(R.string.rule_recent_runs))
+            TaskHeading(stringResource(R.string.rule_recent_runs))
             SettingsCard {
                 if (runs.isEmpty()) SettingsRow(stringResource(R.string.rule_no_runs), divider = false)
                 runs.forEachIndexed { i, run ->
@@ -215,7 +389,7 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
                         else -> run.outcome
                     }
                     SettingsRow(Fmt.dateTime(run.firedAt), outcome, onClick = run.sessionId?.let { sid -> { onOpenSession(sid) } }, divider = i > 0,
-                        leading = { StateDot(when { run.outcome == "ok" || run.outcome == "started" -> DotKind.Done; run.outcome.startsWith("fail") || run.outcome.startsWith("error") -> DotKind.Error; else -> DotKind.Idle }) },
+                        leading = { StateDot(when { run.outcome == "ok" -> DotKind.Done; run.outcome == "started" -> DotKind.Info; run.outcome.startsWith("fail") || run.outcome.startsWith("error") -> DotKind.Error; else -> DotKind.Idle }) },
                         trailing = if (run.sessionId != null) ({ Text(stringResource(R.string.open_session), style = DshType.xs13, color = c.link) }) else null)
                 }
             }
@@ -231,7 +405,11 @@ fun RuleDetailScreen(onBack: () -> Unit, onOpenSession: (String) -> Unit, vm: Au
 }
 
 fun describeTrigger(t: Trigger, zh: Boolean): String = when (t) {
-    is Trigger.Time -> t.at?.let { (if (zh) "每天 " else "Daily ") + it + if (t.days.isNotEmpty()) " (${t.days.joinToString(if (zh) "、" else ", ") { weekday(it, zh) }})" else "" }
+    is Trigger.Time -> t.at?.let { time ->
+        val repeatDays = if (t.days.isEmpty() || t.days.toSet().size == 7) (if (zh) "每天" else "Daily")
+            else t.days.sorted().joinToString(if (zh) "、" else ", ", prefix = if (zh) "每周" else "") { weekday(it, zh) }
+        "$repeatDays $time"
+    }
         ?: t.everyMinutes?.let { if (zh) "每 $it 分钟" else "Every $it min" }
         ?: t.onceAtEpochMs?.let { (if (zh) "单次 · " else "Once · ") + Fmt.dateTime(it) } ?: (if (zh) "单次" else "Once")
     is Trigger.Wifi -> (if (t.connected) (if (zh) "连上 Wi‑Fi" else "Wi‑Fi connected") else (if (zh) "断开 Wi‑Fi" else "Wi‑Fi disconnected")) + (t.ssid?.let { " $it" } ?: "")

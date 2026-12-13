@@ -74,7 +74,6 @@ class SettingsViewModel @Inject constructor(
     private val sessionDao: io.github.jackwener.dsh.core.data.SessionDao,
     private val agentScreen: io.github.jackwener.dsh.core.capability.AgentScreen,
     val updater: io.github.jackwener.dsh.core.update.AppUpdater,
-    val engineUpdater: io.github.jackwener.dsh.core.update.EngineUpdater,
     val workspaces: io.github.jackwener.dsh.core.workspace.WorkspaceRepository,
     private val triggerHub: dagger.Lazy<io.github.jackwener.dsh.core.trigger.TriggerHub>,
     val multiApp: io.github.jackwener.dsh.core.ecosystem.MultiAppAccess,
@@ -347,11 +346,6 @@ class SettingsViewModel @Inject constructor(
     }
 
     // ── 复制诊断信息 ──
-    /** The report shown in the diagnostics sheet; null = closed. Built on request, never sent anywhere by the app. */
-    val diagnostics = MutableStateFlow<String?>(null)
-    fun openDiagnostics() = viewModelScope.launch { diagnostics.value = buildDiagnostics() }
-    fun closeDiagnostics() { diagnostics.value = null }
-
     /** Collects the facts for [DiagnosticsReport]: versions, device, access states, routes (hosts only), recent run ends, engine errors. */
     suspend fun buildDiagnostics(): String {
         val st = settings.value

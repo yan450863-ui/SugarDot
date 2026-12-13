@@ -22,4 +22,7 @@
     <string name="privacy_stats_failed">Failed or blocked requests</string>
     <string name="privacy_stats_count">%1$,d</string>
     <string name="privacy_stats_numbered_provider">%1$s (%2$d)</string>
+    <string name="privacy_stats_total_values">Sensitive values replaced</string>
+    <string name="privacy_stats_details">View service details</string>
+    <string name="privacy_stats_services">%1$d entries</string>
 </resources>

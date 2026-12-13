@@ -36,6 +36,7 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -185,7 +186,7 @@ fun ShellGuideActions(s: ShellState, flow: ShellGuideFlow, onDecline: (() -> Uni
  * — once ready, and again whenever it stopped after a reboot — the "start on boot (wireless debugging)" tip.
  */
 @Composable
-fun ShellAccessCard(modifier: Modifier = Modifier, onDecline: (() -> Unit)? = null) {
+fun ShellAccessCard(modifier: Modifier = Modifier, showSwitch: Boolean = false, onDecline: (() -> Unit)? = null) {
     val c = Dsh.colors
     val (access, s) = rememberShellState()
     val flow = rememberShellGuideFlow(access, s)
@@ -196,6 +197,13 @@ fun ShellAccessCard(modifier: Modifier = Modifier, onDecline: (() -> Unit)? = nu
                 StateDot(when (s) { ShellState.Ready -> DotKind.Done; is ShellState.Unsupported -> DotKind.Error; ShellState.NotInstalled -> DotKind.Idle; else -> DotKind.Warn })
                 Text("Shizuku", Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
                 Tag(shellStateLabel(LocalContext.current, s), when (s) { ShellState.Ready -> Tone.Success; is ShellState.Unsupported -> Tone.Warn; else -> Tone.Neutral })
+                if (showSwitch) DSwitch(s.ready, {
+                    when {
+                        s == ShellState.NotInstalled -> flow.download()
+                        s is ShellState.RunningNoPermission && !s.denied -> flow.requestPermission()
+                        else -> flow.openShizuku()
+                    }
+                })
             }
             ShellGuideBody(s, null)
             // Which Shizuku this is, so "installed" / "too old" can be checked against the app itself (#42).

@@ -66,7 +66,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     })
     row(general, R.string.default_assistant, "语音助手 系统助手 默认助手")
     row(general, R.string.allow_external_apps, "外部调用 第三方应用")
-    row(general, R.string.read_aloud_voice, "声音 语音 播报 朗读声音 语音合成 音色选择 语音朗读 tts")
+    row(general, R.string.read_aloud_voice, "声音 语音 播报 朗读声音 语音朗读 朗读音色 系统音色 系统语音设置 语音合成 文字转语音 tts")
     val privacy = SettingsSection.Privacy
     row(privacy, R.string.privacy_enabled, "隐私 脱敏开关 敏感信息")
     row(privacy, R.string.privacy_credentials, "脱敏 密码 凭据")
@@ -88,13 +88,14 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
         }
         add(SearchDestination(title, text(phone.label), phone.icon, "权限 ${item.titleEn} ${item.titleZh} ${item.why(zh)} $extra", SectionRoute(phone, target = title)))
     }
-    row(phone, R.string.set_capabilities, "工具开关 工具权限 手机工具", R.string.set_capabilities)
+    row(phone, R.string.phone_basic, "应用授权 手机能力 工具开关 工具权限 手机工具")
+    row(phone, R.string.phone_advanced, "增强能力")
     ToolGroup.entries.forEach { group ->
         val (label, description) = groupLabel(group)
-        row(phone, label, text(description), R.string.set_capabilities)
+        row(phone, phoneGroupTitle(group), text(label) + " " + text(description), R.string.phone_basic)
     }
     page(phone, R.string.notification_apps, NotifAppsRoute, "通知读取范围 屏蔽通知 通知黑名单 通知过滤")
-    add(SearchDestination("Shizuku", text(phone.label), phone.icon, "增强能力 shell 授权", SectionRoute(phone, target = "Shizuku")))
+    add(SearchDestination("Shizuku", text(phone.label), phone.icon, "shell 授权", SectionRoute(phone, target = "Shizuku")))
     if (Build.VERSION.SDK_INT >= 30) row(phone, R.string.adb_card_title, "无线调试 配对码 本地ADB")
     row(phone, R.string.agent_screen_setting, "虚拟屏 后台屏幕 后台操作")
     val multi = SettingsSection.MultiApp
@@ -107,30 +108,27 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     add(SearchDestination(text(R.string.agent_external_tab), text(folders.label), folders.icon, "导出目录 文件保存位置 外部存储 下载目录", externalFolder = true))
     val about = SettingsSection.About
     fun aboutPage(section: SettingsSection, synonyms: String) = page(about, section.label, SectionRoute(section), synonyms)
+    row(about, R.string.engine_version, "引擎版本号 当前版本 ${text(R.string.engine_public_version)}")
+    row(about, R.string.diag_generate, legacyDiagnosticTitles(context).joinToString(" ") +
+        " 导出诊断报告 运行检查 故障排查 健康检查 运行日志 错误日志 崩溃记录 异常退出 log diagnostics")
     aboutPage(SettingsSection.GettingStarted, "入门 使用指南 帮助 教程 新手教程")
     aboutPage(SettingsSection.ReleaseHistory, "更新日志 版本记录 历史版本 版本历史 changelog")
     aboutPage(SettingsSection.NetworkDiagnosis, "网络检测 网络测试 网络连接 代理")
     aboutPage(SettingsSection.OptimizationFeedback, "提交反馈 问题反馈 建议 bug")
     aboutPage(SettingsSection.AppUpdate, "版本升级 软件更新 应用升级")
-    aboutPage(SettingsSection.EngineUpdate, "检查引擎更新 引擎升级 更新引擎 独立更新 engine")
-    row(SettingsSection.EngineUpdate, R.string.engine_update_current, "引擎版本号")
     row(SettingsSection.AppUpdate, R.string.upd_check, "检查新版本 检查应用更新")
     row(SettingsSection.AppUpdate, R.string.upd_auto, "自动检查更新 自动更新 更新通知")
     row(SettingsSection.AppUpdate, R.string.upd_patch_reminder, "补丁提醒 增量更新")
     row(SettingsSection.AppUpdate, R.string.upd_local_title, "本地安装 手动更新 apk 离线更新")
-    val maintenance = SettingsSection.Maintenance
-    fun panel(id: Int, aliases: String) = row(maintenance, id, aliases, id)
-    panel(R.string.doctor, "运行检查 运行环境 故障排查 健康检查")
-    panel(R.string.engine, "重启引擎 重启服务 Linux Python Node Debian")
-    panel(R.string.keep_alive, "后台运行 省电策略 锁屏运行")
-    panel(R.string.engine_log, "运行日志 错误日志 log")
-    panel(R.string.about_disclaimer_title, "免责声明")
-    row(maintenance, R.string.engine_jitless, "JIT 兼容模式 闪退", R.string.engine)
-    row(maintenance, R.string.ext_safe_mode_start, "禁用扩展 安全启动", R.string.engine)
-    row(maintenance, R.string.set_engine_options, "Node 参数 内存限制", R.string.engine)
-    row(maintenance, R.string.engine_version, "当前版本", R.string.engine)
-    row(maintenance, R.string.engine_keep_alive, "保持运行 常驻后台", R.string.keep_alive)
-    row(maintenance, R.string.auto_start_app, "开机启动 允许应用自启动 自启动", R.string.keep_alive)
+    row(about, R.string.engine, "引擎维护 引擎状态 Node", R.string.engine)
+    row(about, R.string.restart_engine, "重启引擎 重启服务", R.string.engine)
+    row(about, R.string.ext_safe_mode_start, "禁用扩展 安全启动", R.string.engine)
+    row(about, R.string.engine_jitless, "JIT 兼容模式 闪退", R.string.engine)
+    row(about, R.string.set_engine_options, "Node 参数 内存限制", R.string.engine)
+    row(about, R.string.keep_alive, "后台运行 省电策略 锁屏运行", R.string.keep_alive)
+    row(about, R.string.engine_keep_alive, "保持运行 常驻后台", R.string.keep_alive)
+    row(about, R.string.auto_start_app, "开机启动 允许应用自启动 自启动", R.string.keep_alive)
+    row(about, R.string.about_disclaimer_title, "免责声明", R.string.about_disclaimer_title)
 }
 
 private data class ResultRow(val title: String, val path: String, val keywords: String, val render: @Composable () -> Unit)
@@ -198,5 +196,20 @@ internal fun SettingsResults(
                 result.render()
             }
         }
+    }
+}
+
+private fun legacyDiagnosticTitles(context: Context) = listOf(
+    R.string.sugar_diagnostics_report, R.string.diag_entry, R.string.doctor, R.string.engine_log,
+).map { context.getString(it) }
+
+internal fun aboutSearchRoute(context: Context, target: String?, panel: String?): SectionRoute {
+    val about = SettingsSection.About
+    if (target == null && panel == null) return SectionRoute(about)
+    val previousTitles = legacyDiagnosticTitles(context)
+    return when {
+        target in previousTitles || panel in previousTitles -> SectionRoute(about, target = context.getString(R.string.diag_generate))
+        target == context.getString(R.string.engine_version) -> SectionRoute(about, target = target)
+        else -> SectionRoute(about, target = target, panel = panel)
     }
 }

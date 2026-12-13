@@ -50,7 +50,18 @@ import io.github.jackwener.dsh.core.designsystem.copyText
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsSheet(text: String, onDismiss: () -> Unit) {
+fun DiagnosticsSheet(generate: suspend () -> String, onDismiss: () -> Unit) {
+    var report by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(failed) {
+        if (!failed) try {
+            report = generate()
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
     val c = Dsh.colors
     val context = LocalContext.current
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -62,6 +73,12 @@ fun DiagnosticsSheet(text: String, onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp).navigationBarsPadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.diag_title), style = DshType.s14m, color = c.labelPrimary)
+            val text = report
+            if (text == null) {
+                Text(stringResource(if (failed) R.string.diag_generation_error else R.string.diag_generating), Modifier.padding(bottom = 16.dp))
+                if (failed) DButton(stringResource(R.string.retry), { failed = false })
+                return@Column
+            }
             Text(stringResource(R.string.diag_note), style = DshType.xxs12, color = c.labelTertiary)
             SelectionContainer(Modifier.weight(1f, fill = false).fillMaxWidth().clip(Radius.lg).background(c.codeBlock)) {
                 Text(text, Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp),

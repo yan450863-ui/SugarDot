@@ -21,6 +21,15 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class SoftwareSkillBookTest {
+    @Test fun linuxExecutionErrorsUseDevelopmentGuidance() {
+        for (error in listOf("linux_not_installed", "linux_busy", "linux_failed", "linux_exit", "timeout")) {
+            assertEquals(SoftwareSkill("development", error), softwareSkillFor("linux_exec", error))
+        }
+        assertNull(softwareSkillFor("linux_exec", null))
+        assertNull(softwareSkillFor("file_read", "linux_not_installed"))
+        assertEquals("user-handoff", softwareSkillFor("linux_exec", "user_declined")?.id)
+    }
+
     private val download = checkNotNull(softwareSkillFor("browser_click", "download_unsupported"))
     private val downloadOpen = checkNotNull(softwareSkillFor("browser_open", "download_unsupported"))
 

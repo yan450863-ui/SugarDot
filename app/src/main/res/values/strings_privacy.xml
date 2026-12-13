@@ -23,4 +23,8 @@
     <string name="privacy_scope_title">脱敏范围</string>
     <string name="privacy_status_unknown">脱敏状态未知</string>
     <string name="privacy_custom_scope">由内置 Magpie 网关应用。Bing 和 360 的直连搜索使用内置规则。</string>
+    <string name="privacy_flow_input">输入请求</string>
+    <string name="privacy_flow_local">本机脱敏</string>
+    <string name="privacy_flow_route">输入文本经本机脱敏后发往模型或搜索服务。</string>
+    <string name="privacy_flow_route_off">脱敏已关闭。发往模型或搜索服务的文本会跳过本机脱敏。</string>
 </resources>

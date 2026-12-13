@@ -30,6 +30,7 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -85,6 +86,10 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
     var manual by remember { mutableStateOf(false) }
     var connectPort by remember { mutableStateOf("") }
     fun openDevOptions() { runCatching { context.startActivity(wirelessDebuggingIntent()) } }
+    fun connectAdb() {
+        scope.launch { if (adb.connect(manualPort = connectPort.toIntOrNull(), userInitiated = true) != null) manual = false }
+    }
+    val needsPairing = s == LocalAdbState.NotPaired || (s as? LocalAdbState.Unreachable)?.issue == LocalAdbState.Issue.PairingRemoved
 
     SettingsCard(modifier) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -95,8 +100,17 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
                     LocalAdbState.Connecting -> DotKind.Info
                     else -> DotKind.Idle
                 })
-                Text(stringResource(R.string.adb_card_title), Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
-                Tag(localAdbStateLabel(context, s), when (s) { is LocalAdbState.Ready -> Tone.Success; is LocalAdbState.Unreachable -> Tone.Warn; else -> Tone.Neutral })
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.adb_card_title), style = DshType.xs13m, color = c.labelTertiary)
+                    Tag(localAdbStateLabel(context, s), when (s) { is LocalAdbState.Ready -> Tone.Success; is LocalAdbState.Unreachable -> Tone.Warn; else -> Tone.Neutral })
+                }
+                DSwitch(s.ready, { enable ->
+                    when {
+                        !enable -> adb.disconnect()
+                        needsPairing -> { adb.startPairing(); openDevOptions() }
+                        else -> connectAdb()
+                    }
+                }, enabled = pairing == null && s != LocalAdbState.Connecting)
             }
             val body = when (s) {
                 is LocalAdbState.Ready -> R.string.adb_body_ready
@@ -135,17 +149,15 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
                         enabled = !p.busy && code.length == 6 && port != null, size = BtnSize.Sm)
                 }
                 s == LocalAdbState.NotPaired -> DButton(stringResource(R.string.adb_pair_start), { adb.startPairing(); openDevOptions() }, size = BtnSize.Sm)
-                s is LocalAdbState.Ready -> DButton(stringResource(R.string.adb_disconnect), adb::disconnect, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                s is LocalAdbState.Ready -> Unit
                 s == LocalAdbState.Connecting -> {}
                 else -> { // Off / Unreachable
-                    if (s is LocalAdbState.Unreachable && (s as LocalAdbState.Unreachable).issue == LocalAdbState.Issue.PairingRemoved)
+                    if (needsPairing)
                         DButton(stringResource(R.string.adb_repair), { adb.startPairing(); openDevOptions() }, size = BtnSize.Sm)
                     else {
                         if (!manual) DButton(stringResource(R.string.adb_manual_port), { manual = true }, variant = BtnVariant.Outline, size = BtnSize.Sm)
                         DButton(stringResource(R.string.shz_dev_options), ::openDevOptions, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                        DButton(stringResource(R.string.adb_connect), {
-                            scope.launch { if (adb.connect(manualPort = connectPort.toIntOrNull(), userInitiated = true) != null) manual = false }
-                        }, size = BtnSize.Sm)
+                        DButton(stringResource(R.string.adb_connect), ::connectAdb, size = BtnSize.Sm)
                     }
                 }
             }

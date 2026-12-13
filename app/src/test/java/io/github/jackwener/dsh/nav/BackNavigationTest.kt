@@ -102,7 +102,7 @@ class BackNavigationTest {
             nav.openSettings(first.name)
             nav.openFromSection(nav.currentBackStackEntry!!, first, section(second))
             assertEquals(settings + section(first) + section(second), pages())
-            nav.openFromSection(nav.currentBackStackEntry!!, second, section(SettingsSection.EngineUpdate))
+            nav.openFromSection(nav.currentBackStackEntry!!, second, section(SettingsSection.AppUpdate))
             assertTrue(back())
             assertEquals(settings + section(first) + section(second), pages())
             nav.openFromSection(nav.currentBackStackEntry!!, second, section(first))
@@ -201,6 +201,17 @@ class BackNavigationTest {
         nav.toHome(); nav.openSettings("Modes"); assertEquals(settings, pages())
         nav.toHome(); nav.openSettings("WebSearch"); assertEquals(settings + SectionRoute(SettingsSection.FunctionModels, "Search"), pages())
         nav.toHome(); nav.openSettings("phone"); assertEquals(settings + section(SettingsSection.Phone), pages())
+    }
+
+    @Test fun oldMaintenanceLinksReuseAboutAndReturnToSettings() {
+        assertEquals(SettingsSection.About, SettingsSection.of("Maintenance"))
+        assertTrue(nav.openSettings("maintenance"))
+        assertEquals(settings + section(SettingsSection.About), pages())
+        val entry = nav.currentBackStackEntry!!.id
+        assertTrue(nav.openSettings("About"))
+        assertEquals(entry, nav.currentBackStackEntry!!.id)
+        assertTrue(back())
+        assertEquals(settings, pages())
     }
 
     @Test fun aNewLinkReplacesWhateverIsOpenNeverAStaleSection() {

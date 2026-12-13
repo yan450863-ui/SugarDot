@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.settings
 
 import android.content.Intent
+import android.widget.Toast
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
 import io.github.jackwener.dsh.core.engine.LinuxExtension
 import io.github.jackwener.dsh.core.platform.AppLanguage
@@ -42,7 +43,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -71,7 +71,6 @@ import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.findActivity
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
-import io.github.jackwener.dsh.core.designsystem.CodeCard
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
@@ -98,6 +97,7 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
+import io.github.jackwener.dsh.core.diagnostics.Redactor
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.model.ToolGroup
@@ -117,9 +117,7 @@ import io.github.jackwener.dsh.nav.ProviderRoute
 import io.github.jackwener.dsh.nav.Route
 import io.github.jackwener.dsh.nav.SectionRoute
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private fun openKeyPage(context: android.content.Context) {
     runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/api_keys")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -141,23 +139,24 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     Extensions(R.string.set_extensions, R.drawable.dsw_cordis_plugin_outline),
     /** 远程主机 (#51): computers whose dsh the app drives over SSH. */
     Remote(R.string.set_remote, R.drawable.dsw_workspace_tree_outline),
-    Usage(R.string.set_usage, R.drawable.dsw_gauge_outline), Privacy(R.string.privacy_title, R.drawable.dsw_shield_outline), Phone(R.string.app_authorization, R.drawable.dsw_perm_full_access),
+    Usage(R.string.set_usage, R.drawable.dsw_gauge_outline), Privacy(R.string.privacy_title, R.drawable.dsw_shield_outline), Phone(R.string.phone_access_title, R.drawable.dsw_perm_full_access),
     About(R.string.set_about, R.drawable.dsw_info_outline),
     GettingStarted(R.string.getting_started, R.drawable.dsw_question_outline),
     OptimizationFeedback(R.string.optimization_feedback, R.drawable.dsw_edit_outline),
     GitHubLogin(R.string.settings_github_login, R.drawable.dsw_globe_outline),
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
-    EngineUpdate(R.string.engine_update_title, R.drawable.dsw_download_outline),
     ReleaseHistory(R.string.release_history_title, R.drawable.dsw_flat_list_outline),
     NetworkDiagnosis(R.string.network_diagnosis_title, R.drawable.dsw_inspect_outline),
-    Maintenance(R.string.sugar_diagnostics_report, R.drawable.dsw_inspect_outline),
     ExportFolders(R.string.app_authorization_storage, R.drawable.dsw_data_outline),
     MultiApp(R.string.multi_app_title, R.drawable.dsw_share_outline),
     CapabilityChecks(R.string.capability_check_title, R.drawable.dsw_check_circle_outline),
     Backup(R.string.backup_title, R.drawable.dsw_archive_outline);
     companion object {
-        fun of(name: String?): SettingsSection? =
-            if (name.equals("Account", true)) Model else entries.firstOrNull { it.name.equals(name, true) }
+        fun of(name: String?): SettingsSection? = when {
+            name.equals("Account", true) -> Model
+            name.equals("Maintenance", true) -> About
+            else -> entries.firstOrNull { it.name.equals(name, true) }
+        }
     }
 }
 
@@ -223,7 +222,9 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
         SettingsSection.LegacyProviders, SettingsSection.Routing)
     var providersOpen by rememberSaveable { mutableStateOf(panel == "addProvider") }
     var chatGptSignIn by remember { mutableStateOf(false) }
-    CompositionLocalProvider(LocalSearchTarget provides target, LocalSearchPanel provides panel) {
+    val about = if (section == SettingsSection.About) aboutSearchRoute(LocalContext.current, target, panel) else null
+    CompositionLocalProvider(LocalSearchTarget provides (if (about != null) about.target else target),
+        LocalSearchPanel provides (if (about != null) about.panel else panel)) {
         SettingsPage(stringResource(when {
             section == SettingsSection.CapabilityChecks -> R.string.settings_model_test
             section == SettingsSection.WebSearch -> R.string.set_function_models
@@ -254,9 +255,9 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.Privacy -> PrivacySettings(vm)
                 SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
                 SettingsSection.About -> AboutSection(
+                    vm = vm, onTop = onTop,
                     openGuide = { open(SectionRoute(SettingsSection.GettingStarted)) },
                     openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) },
-                    openEngineUpdate = { open(SectionRoute(SettingsSection.EngineUpdate)) },
                     openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
                     openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
                     openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
@@ -266,10 +267,8 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.GitHubLogin -> GitHubLoginSection()
                 SettingsSection.AppUpdate -> AppUpdateSection(vm,
                     openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
-                SettingsSection.EngineUpdate -> io.github.jackwener.dsh.feature.update.EngineUpdateSection(vm.engineUpdater)
                 SettingsSection.ReleaseHistory -> ReleaseHistorySection()
                 SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
-                SettingsSection.Maintenance -> MaintenanceSection(vm)
                 SettingsSection.ExportFolders -> SettingsCard { io.github.jackwener.dsh.feature.sessiondetails.AgentExportPermissionRows() }
                 SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
                 SettingsSection.CapabilityChecks -> CapabilityChecks(vm, { open(SectionRoute(it)) }, modelOnly = true)
@@ -346,7 +345,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
             SettingsIndexEntry(stringResource(R.string.automation), keywords = "定时任务 计划任务 定时提醒 规则") {
                 PreferenceRow(stringResource(R.string.automation), null, R.drawable.dsw_clock_outline) { open(AutomationRoute) }
             },
-            settingsIndexEntry(SettingsSection.Phone, onOpen, keywords = "权限管理 系统权限 手机权限"),
+            settingsIndexEntry(SettingsSection.Phone, onOpen, keywords = "应用授权 手机能力 权限管理 系统权限 手机权限"),
             settingsIndexEntry(SettingsSection.MultiApp, onOpen),
         ),
         R.string.settings_group_workspace to listOf(
@@ -361,7 +360,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                 settingsIndexEntry(SettingsSection.General, onOpen),
                 settingsIndexEntry(SettingsSection.Privacy, onOpen),
         ),
-        R.string.settings_group_advanced to listOf(
+        R.string.set_more to listOf(
                 SettingsIndexEntry(stringResource(R.string.agent_project_site), keywords = "GitHub") {
                     val uri = LocalUriHandler.current
                     PreferenceRow(stringResource(R.string.agent_project_site), stringResource(R.string.agent_visit),
@@ -370,7 +369,6 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                     }
                 },
                 settingsIndexEntry(SettingsSection.Remote, onOpen, keywords = "SSH 服务器 远程连接"),
-                settingsIndexEntry(SettingsSection.Maintenance, onOpen),
                 settingsIndexEntry(SettingsSection.About, onOpen, summary = BuildConfig.VERSION_NAME,
                     keywords = "版本号 关于糖点"),
         ),
@@ -430,12 +428,18 @@ private fun LanguageChoice() {
 
 @Composable
 private fun BusySendChoice(behavior: BusySend, onSelect: (BusySend) -> Unit) {
+    val context = LocalContext.current
+    var hint by remember { mutableStateOf<Toast?>(null) }
+    DisposableEffect(Unit) { onDispose { hint?.cancel() } }
     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 18.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsRowIcon(R.drawable.dsw_send_outline)
         Text(stringResource(R.string.busy_send_short), Modifier.weight(1f), style = DshType.base16, color = Dsh.colors.labelPrimary)
         SettingsPill(R.string.busy_queue_short, R.string.busy_steer_short, behavior == BusySend.Steer, Modifier.width(112.dp)) {
             onSelect(if (it) BusySend.Steer else BusySend.Queue)
+            hint?.cancel()
+            hint = Toast.makeText(context, if (it) R.string.busy_steer_hint else R.string.busy_queue_hint,
+                Toast.LENGTH_SHORT).also { toast -> toast.show() }
         }
     }
 }
@@ -470,18 +474,26 @@ private fun GeneralSection(vm: SettingsViewModel) {
     }
     Spacer(Modifier.height(8.dp))
     SettingsCard {
-        val ballBlocked = (s.floatingBall || wantBall) && !canOverlay
-        SettingsRow(stringResource(R.string.floating_ball), stringResource(if (ballBlocked) R.string.overlay_needed else R.string.floating_ball_desc), divider = false,
+        val ballBlocked = !canOverlay
+        val statusDescription = when {
+            ballBlocked -> stringResource(R.string.overlay_needed)
+            !s.floatingBall -> stringResource(R.string.ball_status_requires_floating_ball)
+            s.taskIsland -> stringResource(R.string.island_status_desc)
+            else -> stringResource(R.string.ball_status_setting_desc)
+        }
+        SettingsRow(stringResource(R.string.ball_status_setting), statusDescription, divider = false,
+            trailing = { DSwitch(s.ballStatus && s.floatingBall && canOverlay, { vm.setBallStatus(it) }, enabled = s.floatingBall && canOverlay) })
+        SettingsRow(stringResource(R.string.floating_ball), stringResource(if (ballBlocked) R.string.overlay_needed else R.string.floating_ball_desc),
             onClick = if (ballBlocked) openOverlay else null,
             trailing = { DSwitch(s.floatingBall && canOverlay, { on -> if (on && !canOverlay) openOverlay() else { wantBall = false; vm.setBall(on) } }) })
-        if (s.floatingBall && canOverlay) SettingsRow(stringResource(R.string.ball_status_setting), stringResource(if (s.taskIsland) R.string.island_status_desc else R.string.ball_status_setting_desc),
-            trailing = { DSwitch(s.ballStatus, { vm.setBallStatus(it) }) })
-        if (s.floatingBall && canOverlay && s.ballStatus) SettingsRow(stringResource(R.string.task_position),
+        SettingsRow(stringResource(R.string.task_position),
             trailing = {
                 SettingsPill(R.string.task_beside, R.string.task_island, s.taskIsland, Modifier.width(146.dp)) {
                     vm.setTaskIsland(it)
                 }
             })
+    }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.default_assistant), stringResource(R.string.default_assistant_desc), onClick = { vm.openAssistantSettings(context) },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -491,8 +503,8 @@ private fun GeneralSection(vm: SettingsViewModel) {
             })
         SettingsRow(stringResource(R.string.allow_external_apps), stringResource(R.string.allow_external_apps_desc),
             trailing = { DSwitch(s.allowExternalApps, { vm.setAllowExternalApps(it) }) })
-        ReadAloudVoiceSetting()
     }
+    SettingsCard(Modifier.padding(top = 8.dp)) { ReadAloudVoiceSetting() }
 }
 
 @Composable
@@ -576,7 +588,16 @@ private fun SettingsLink(title: String, description: String? = null, icon: Int? 
         leading = { if (icon != null) SettingsIndexIcon(icon) }, dividerInset = if (icon != null) 62.dp else 16.dp,
         trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary) })
 
-/** 手机权限: every Android permission the tools may need, with status and a jump to its system page. */
+internal fun phoneGroupTitle(group: ToolGroup) =
+    if (group == ToolGroup.Notifications) R.string.phone_notify_tool else groupLabel(group).first
+
+internal fun PermissionItem.displayGroup(): ToolGroup? = when {
+    groups.size == ToolGroup.entries.size -> null
+    ToolGroup.Screen in groups -> ToolGroup.Screen
+    ToolGroup.Notifications in groups -> ToolGroup.Notifications
+    else -> groups.firstOrNull()
+}
+
 @Composable
 private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) {
     val c = Dsh.colors
@@ -586,64 +607,90 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
     var bump by remember { mutableStateOf(0) }
     val tick = resumeTick() + bump
     // Runtime permissions denied with "don't ask again": 去授权 opens the app's settings page instead.
-    var requested by remember { mutableStateOf<String?>(null) }
+    var requested by rememberSaveable { mutableStateOf<String?>(null) }
     var blocked by rememberSaveable { mutableStateOf(setOf<String>()) }
     val runtime = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         bump++
         val id = requested
         requested = null
-        if (id != null && res.values.none { it } && PermissionCatalog.permanentlyDenied(context, res.keys)) blocked = blocked + id
+        if (id != null && PermissionCatalog.permanentlyDenied(context, res.filterValues { !it }.keys)) blocked = blocked + id
     }
     val permissions = remember(context, tick) {
         PermissionCatalog.all.filter { it.available(context) }.map { item ->
             val systemBlocked = item.runtime?.singleOrNull()?.let { PermissionCatalog.systemBlocked(context, it) } == true
             Triple(item, item.check(context) && !systemBlocked, systemBlocked)
-        }
+        }.groupBy { it.first.displayGroup() }
     }
-    SettingsCard {
-        permissions.forEach { (p, granted, systemBlocked) ->
-            val openSettings = p.id in blocked || systemBlocked
-            val detail = if (systemBlocked) stringResource(R.string.permission_system_blocked) else null
-            SettingsRow(p.title(zh), detail, divider = false,
-                leading = { StateDot(if (granted) DotKind.Done else if (systemBlocked) DotKind.Error else DotKind.Idle) },
-                trailing = {
-                    if (granted) Text(stringResource(R.string.granted), style = DshType.xs13, color = c.labelSecondary)
-                    else DButton(stringResource(if (openSettings) R.string.open_system_settings else R.string.go_grant), {
-                        val rt = p.runtime
-                        if (rt != null && !openSettings) { requested = p.id; runtime.launch(rt.toTypedArray()) }
-                        else if (rt != null) runCatching { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        else runCatching { context.startActivity((p.intent(context) ?: PermissionCatalog.appDetails(context)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                })
+    val legacyPanel = LocalSearchPanel.current == stringResource(R.string.set_capabilities)
+    val target = LocalSearchTarget.current
+    val resolved = when {
+        legacyPanel && target == stringResource(R.string.grp_notif) -> stringResource(R.string.phone_notify_tool)
+        target == stringResource(R.string.set_capabilities) -> stringResource(R.string.phone_basic)
+        else -> target
+    }
+    CompositionLocalProvider(LocalSearchTarget provides resolved) {
+        val basic = stringResource(R.string.phone_basic)
+        Text(basic, Modifier.settingSearchTarget(basic), style = DshType.base16m, color = c.labelPrimary)
+        Text(stringResource(R.string.phone_basic_hint), style = DshType.xs13, color = c.labelSecondary)
+        for (group in ToolGroup.entries + listOf<ToolGroup?>(null)) {
+            SettingsCard {
+                if (group != null) {
+                    SettingsRow(stringResource(phoneGroupTitle(group)), stringResource(groupLabel(group).second), divider = false,
+                        trailing = { DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) }) })
+                }
+                val rows = permissions[group].orEmpty()
+                rows.forEachIndexed { index, (item, granted, systemBlocked) ->
+                    val status = when {
+                        systemBlocked -> R.string.permission_system_blocked
+                        granted -> R.string.granted
+                        item.id in blocked -> R.string.open_system_settings
+                        else -> R.string.shizuku_unauthorized
+                    }
+                    val runtimePermissions = item.runtime
+                    val intent = item.intent(context)
+                    val manageable = runtimePermissions != null || intent != null
+                    SettingsRow(item.title(zh), stringResource(status) + " · " + item.why(zh), divider = group != null || index > 0,
+                        leading = { StateDot(if (granted) DotKind.Done else if (systemBlocked) DotKind.Error else DotKind.Idle) },
+                        trailing = {
+                            DSwitch(granted, { enable ->
+                                if (enable && runtimePermissions != null && item.id !in blocked && !systemBlocked) {
+                                    requested = item.id
+                                    runtime.launch(runtimePermissions.toTypedArray())
+                                } else {
+                                    val destination = if (!enable && item.id == "battery") Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else intent
+                                    runCatching { context.startActivity(destination ?: PermissionCatalog.appDetails(context)) }
+                                        .onFailure { runCatching { context.startActivity(PermissionCatalog.appDetails(context)) } }
+                                }
+                            }, enabled = manageable && requested == null)
+                        })
+                }
+                if (group == ToolGroup.Notifications) {
+                    SettingsLink(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc), onClick = onNotificationApps)
+                }
+            }
         }
-        if (permissions.any { (item, granted, _) -> item.restrictedSetting && !granted }) {
+        if (permissions.values.flatten().any { (item, granted, _) -> item.restrictedSetting && !granted }) {
             Text(stringResource(R.string.restricted_hint), Modifier.padding(horizontal = 14.dp), style = DshType.xxs12, color = c.labelSecondary)
         }
     }
-    Spacer(Modifier.height(8.dp))
-    SettingsCard {
-        SettingsDisclosure(R.string.set_capabilities, stringResource(R.string.set_capabilities),
-            stringResource(R.string.sugar_tools_enabled_count, s.enabledGroups.size, ToolGroup.entries.size),
-            icon = R.drawable.dsw_apps_add_outline) {
-            ToolGroup.entries.forEach { group ->
-                val (title, _) = groupLabel(group)
-                SettingsRow(stringResource(title), divider = false,
-                    trailing = { DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) }) })
-            }
-        }
-        HDivider(Modifier.padding(start = 54.dp))
-        SettingsRow(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc), leading = { SettingsRowIcon(R.drawable.dsw_flat_list_outline) }, divider = false, onClick = onNotificationApps,
-            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
-    }
-    Spacer(Modifier.height(8.dp))
+    val advanced = stringResource(R.string.phone_advanced)
+    Text(advanced, Modifier.settingSearchTarget(advanced), style = DshType.base16m, color = c.labelPrimary)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShellAccessCard(Modifier.settingSearchTarget("Shizuku"))
+        ShellAccessCard(Modifier.settingSearchTarget("Shizuku"), showSwitch = true)
         LocalAdbCard(Modifier.settingSearchTarget(stringResource(R.string.adb_card_title)))
         SettingsCard {
-            val degraded = remember { vm.agentScreenDegraded }
-            SettingsRow(stringResource(R.string.agent_screen_setting), stringResource(R.string.agent_screen_setting_desc) +
-                (if (degraded) "\n" + stringResource(R.string.agent_screen_setting_desc_degraded) else ""), divider = false,
-                trailing = { DSwitch(s.agentScreen, vm::setAgentScreen) })
+            val supported = android.os.Build.VERSION.SDK_INT >= 30
+            val shell by remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle()
+            val status = when {
+                !supported -> R.string.phone_screen_old
+                !s.agentScreen -> R.string.filter_off
+                !shell.ready -> R.string.phone_screen_pending
+                vm.agentScreenDegraded -> R.string.agent_screen_setting_desc_degraded
+                else -> R.string.phone_screen_ready
+            }
+            SettingsRow(stringResource(R.string.agent_screen_setting), stringResource(status) + "\n" +
+                stringResource(R.string.agent_screen_setting_desc), divider = false,
+                trailing = { DSwitch(supported && s.agentScreen, vm::setAgentScreen, enabled = supported) })
         }
     }
 }
@@ -660,30 +707,36 @@ private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
 }
 
 @Composable
-private fun AboutSection(openGuide: () -> Unit, openUpdate: () -> Unit, openEngineUpdate: () -> Unit, openHistory: () -> Unit,
+private fun AboutSection(vm: SettingsViewModel, onTop: Boolean, openGuide: () -> Unit, openUpdate: () -> Unit, openHistory: () -> Unit,
                          openNetwork: () -> Unit, openFeedback: () -> Unit) {
     val uri = LocalUriHandler.current
+    var showDiagnostics by remember(onTop) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.sugar_brand),
                 stringResource(R.string.app_name), Modifier.size(64.dp))
             Text(stringResource(R.string.version, BuildConfig.VERSION_NAME), Modifier.padding(top = 8.dp),
                 style = DshType.base16m, color = Dsh.colors.labelPrimary)
+            val engineLabel = stringResource(R.string.engine_version)
+            Text("$engineLabel ${stringResource(R.string.engine_public_version)}", Modifier.settingSearchTarget(engineLabel).padding(top = 4.dp),
+                style = DshType.s14, color = Dsh.colors.labelSecondary)
         }
         SettingsCard {
             SettingsLink(stringResource(R.string.upd_app_title), icon = R.drawable.dsw_download_outline, divider = false, onClick = openUpdate)
-            SettingsLink(stringResource(R.string.engine_update_title), icon = R.drawable.dsw_download_outline, onClick = openEngineUpdate)
             SettingsLink(stringResource(R.string.release_history_title), icon = R.drawable.dsw_flat_list_outline, onClick = openHistory)
-            SettingsLink(stringResource(R.string.network_diagnosis_title), icon = R.drawable.dsw_inspect_outline, onClick = openNetwork)
+            SettingsLink(stringResource(R.string.getting_started), icon = SettingsSection.GettingStarted.icon, onClick = openGuide)
         }
         SettingsCard {
-            SettingsLink(stringResource(R.string.getting_started), icon = SettingsSection.GettingStarted.icon, divider = false, onClick = openGuide)
+            SettingsLink(stringResource(R.string.network_diagnosis_title), icon = R.drawable.dsw_inspect_outline, divider = false, onClick = openNetwork)
+            SettingsLink(stringResource(R.string.diag_generate), icon = R.drawable.dsw_checklist_outline) { showDiagnostics = true }
             SettingsLink(stringResource(R.string.optimization_feedback), icon = R.drawable.dsw_edit_outline, onClick = openFeedback)
             SettingsLink("GitHub", icon = R.drawable.dsw_globe_outline, onClick = {
                 runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
             })
         }
+        MaintenanceSettings(vm)
     }
+    if (onTop && showDiagnostics) DiagnosticsSheet(vm::buildDiagnostics) { showDiagnostics = false }
 }
 
 @Composable
@@ -696,57 +749,30 @@ private fun GettingStartedSection(open: (SettingsSection) -> Unit) {
             link(SettingsSection.Model, R.string.getting_started_models, first = true)
             link(SettingsSection.Phone, R.string.getting_started_permissions)
             link(SettingsSection.MultiApp, R.string.getting_started_linked_apps)
+            SettingsRow("Linux v2", stringResource(R.string.getting_started_linux))
         }
         SettingsCard {
             link(SettingsSection.AppUpdate, R.string.getting_started_app_update, first = true)
-            link(SettingsSection.EngineUpdate, R.string.getting_started_engine_update)
             link(SettingsSection.About, R.string.getting_started_about)
         }
     }
 }
 
 @Composable
-private fun MaintenanceSection(vm: SettingsViewModel) {
-    val checks by vm.doctor.collectAsStateWithLifecycle()
+private fun MaintenanceSettings(vm: SettingsViewModel) {
     val engine by vm.engineState.collectAsStateWithLifecycle()
-    val report by vm.diagnostics.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { vm.runDoctor() }
-    Spacer(Modifier.height(8.dp))
-    SettingsCard {
-        SettingsLink(stringResource(R.string.sugar_diagnostics_report), stringResource(R.string.diag_entry_desc),
-            icon = R.drawable.dsw_inspect_outline, divider = false, onClick = { vm.openDiagnostics() })
-    }
-    report?.let { DiagnosticsSheet(it, vm::closeDiagnostics) }
-    val checkSummary = checks.takeIf { it.isNotEmpty() }?.let {
-        stringResource(R.string.sugar_diagnostics_check_summary, it.count { check -> check.ok == true }, it.size)
-    }
     val engineSummary = stringResource(when (engine) {
         EngineState.Ready -> R.string.engine_ready
         EngineState.Starting -> R.string.starting_engine
         EngineState.Stopped -> R.string.engine_idle
         is EngineState.Failed -> R.string.sugar_engine_unavailable
     })
-    SettingsCard(Modifier.padding(top = 12.dp)) {
-        FunctionSettingsGroup(stringResource(R.string.doctor), checkSummary, R.drawable.dsw_checklist_outline,
-            initiallyExpanded = engine is EngineState.Failed && LocalSearchPanel.current == null) {
-            checks.filterNot { it.fix != null }.forEach { ch ->
-                SettingsRow(ch.title, ch.detail, divider = false,
-                    leading = { StateDot(when (ch.ok) { true -> DotKind.Done; false -> DotKind.Error; null -> DotKind.Idle }) },
-                    onClick = ch.fix?.let { f -> { runCatching { vm.context.startActivity(Intent(f).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } })
-            }
-            DButton(stringResource(R.string.doctor_rerun), { vm.runDoctor() }, variant = BtnVariant.Outline,
-                size = BtnSize.Sm, icon = R.drawable.dsw_refresh_outline)
-        }
-        HDivider(Modifier.padding(start = 54.dp))
+    SettingsCard {
         FunctionSettingsGroup(stringResource(R.string.engine), engineSummary, R.drawable.dsw_settings_outline) {
             EngineSettings(vm, engine)
         }
         HDivider(Modifier.padding(start = 54.dp))
         FunctionSettingsGroup(stringResource(R.string.keep_alive), null, R.drawable.dsw_clock_outline) { KeepAliveCard(vm) }
-        HDivider(Modifier.padding(start = 54.dp))
-        FunctionSettingsGroup(stringResource(R.string.engine_log), null, R.drawable.dsw_inspect_outline) {
-            EngineDiagnosticLogs(vm, engine)
-        }
         HDivider(Modifier.padding(start = 54.dp))
         FunctionSettingsGroup(stringResource(R.string.about_disclaimer_title), null, R.drawable.dsw_info_outline) {
             Text(stringResource(R.string.about_disclaimer), Modifier.padding(horizontal = 14.dp),
@@ -760,35 +786,18 @@ private fun EngineSettings(vm: SettingsViewModel, engine: EngineState) {
     val ext: io.github.jackwener.dsh.feature.extensions.ExtensionsViewModel = hiltViewModel()
     val starting = engine == EngineState.Starting
     SettingsCard {
-        vm.engineVersion?.let { SettingsRow(stringResource(R.string.engine_version), "DeepSeek Harness $it", divider = false) }
         (engine as? EngineState.Failed)?.let { failure ->
-            SettingsRow(stringResource(R.string.sugar_engine_unavailable), failure.message.take(300),
-                divider = vm.engineVersion != null, leading = { StateDot(DotKind.Error) })
+            SettingsRow(stringResource(R.string.sugar_engine_unavailable), Redactor.redact(failure.message).take(300),
+                divider = false, leading = { StateDot(DotKind.Error) })
         }
-        DButton(stringResource(R.string.restart_engine), { vm.restartEngine(); vm.runDoctor() }, Modifier.padding(horizontal = 14.dp),
+        val restart = stringResource(R.string.restart_engine)
+        DButton(restart, { vm.restartEngine() }, Modifier.settingSearchTarget(restart).padding(horizontal = 14.dp),
             variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !starting)
         SettingsRow(stringResource(R.string.ext_safe_mode_start), stringResource(R.string.ext_safe_mode_start_desc),
-            onClick = if (starting) null else ({ ext.startSafeMode(); vm.runDoctor() }),
+            onClick = if (starting) null else ({ ext.startSafeMode() }),
             leading = { SettingsRowIcon(R.drawable.dsw_shield_outline) }, dividerInset = 62.dp,
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary) })
         EngineOptionRows(vm)
-    }
-}
-
-@Composable
-private fun EngineDiagnosticLogs(vm: SettingsViewModel, engine: EngineState) {
-    val snapshot by produceState<Pair<String?, String?>?>(null, vm, engine) {
-        value = withContext(Dispatchers.IO) {
-            vm.engineLog to runCatching { vm.lastEngineExit }.getOrNull()
-        }
-    }
-    val logs = snapshot
-    if (logs == null || (logs.first.isNullOrBlank() && logs.second.isNullOrBlank())) {
-        Text(stringResource(if (logs == null) R.string.loading else R.string.sugar_diagnostics_no_logs),
-            Modifier.padding(horizontal = 14.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-    } else {
-        logs.first?.takeIf { it.isNotBlank() }?.let { CodeCard(it, label = "engine.log", maxHeight = 320.dp) }
-        logs.second?.takeIf { it.isNotBlank() }?.let { CodeCard(it, label = stringResource(R.string.engine_last_exit), maxHeight = 320.dp) }
     }
 }
 

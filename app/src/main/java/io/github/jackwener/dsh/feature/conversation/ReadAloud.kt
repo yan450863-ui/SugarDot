@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -28,11 +27,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 internal class ReadAloud(private val context: Context, private val scope: CoroutineScope) {
     private val handler = Handler(Looper.getMainLooper())
-    private val preferences = context.getSharedPreferences("reply_read_aloud", Context.MODE_PRIVATE)
     private var engine: TextToSpeech? = null
     private var initializing = false
     private var engineGeneration = 0L
@@ -64,11 +61,10 @@ internal class ReadAloud(private val context: Context, private val scope: Corout
                     fail(R.string.read_aloud_engine_unavailable)
                     return@withEngine
                 }
-                val voices = offlineVoices(speaker)
-                val preferred = preference(speaker)
-                val defaultVoice = runCatching { speaker.defaultVoice?.name }.getOrNull()
-                val choices = speechVoiceCandidates(voices, preferred, defaultVoice, speechLocale(plain))
-                if (choices.none { runCatching { speaker.setVoice(it) == TextToSpeech.SUCCESS }.getOrDefault(false) }) {
+                // Keep the system voice and the existing offline-only playback guarantee.
+                val voice = runCatching { speaker.voice }.getOrNull()
+                if (voice == null || voice.isNetworkConnectionRequired ||
+                    TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED in voice.features.orEmpty()) {
                     fail(R.string.read_aloud_voice_unavailable)
                     return@withEngine
                 }
@@ -77,22 +73,6 @@ internal class ReadAloud(private val context: Context, private val scope: Corout
             }
         }
     }
-
-    fun loadVoices(callback: (List<Voice>?, String?) -> Unit) = withEngine { speaker ->
-        if (speaker == null) callback(null, null) else callback(offlineVoices(speaker), preference(speaker))
-    }
-
-    fun selectVoice(voice: Voice?) {
-        val speaker = engine ?: return
-        preferences.edit().putString("voice:${speaker.defaultEngine}", voice?.name).apply()
-    }
-
-    private fun preference(speaker: TextToSpeech) = preferences.getString("voice:${speaker.defaultEngine}", null)
-
-    private fun offlineVoices(speaker: TextToSpeech): List<Voice> = runCatching {
-        speaker.voices.orEmpty().filter { !it.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }
-            .sortedWith(compareBy<Voice> { it.locale.language == "und" }.thenBy { it.locale.displayName }.thenBy { it.name })
-    }.getOrDefault(emptyList())
 
     private fun withEngine(callback: (TextToSpeech?) -> Unit) {
         if (!initializing && engine != null) {
@@ -105,7 +85,7 @@ internal class ReadAloud(private val context: Context, private val scope: Corout
         initializing = true
         timeout = Runnable { initialized(generation, TextToSpeech.ERROR) }.also { handler.postDelayed(it, 8_000) }
         try {
-            engine = TextToSpeech(context) { status -> handler.post { initialized(generation, status) } }
+            engine = TextToSpeech(context, { status -> handler.post { initialized(generation, status) } })
         } catch (_: RuntimeException) {
             initialized(generation, TextToSpeech.ERROR)
         }
@@ -182,19 +162,12 @@ internal class ReadAloud(private val context: Context, private val scope: Corout
     }
 }
 
-private fun speechVoiceCandidates(voices: List<Voice>, preferred: String?, default: String?, locale: Locale): List<Voice> {
-    val selected = voices.firstOrNull { it.name == preferred }
-    val language = voices.filter { it.locale.language == locale.language }
-        .sortedWith(compareByDescending<Voice> { it.locale == locale }.thenByDescending { it.name == default }.thenByDescending { it.quality })
-    return (listOfNotNull(selected) + language).distinctBy { it.name }
-}
-
 @Composable
 internal fun rememberReadAloud(owner: Any): ReadAloud {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val speaker = remember(context, owner) { ReadAloud(context, scope) }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { speaker.stop() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { speaker.close() }
     DisposableEffect(speaker) { onDispose { speaker.close() } }
     return speaker
 }

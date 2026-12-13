@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.feature.settings
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.nav.*
 import org.junit.Assert.*
@@ -20,21 +21,65 @@ class SettingsDestinationsTest {
     private val items get() = settingsDestinations(ApplicationProvider.getApplicationContext(), Settings(), true)
     private fun best(query: String) = items.maxBy { SettingTerms(it.title, it.path, it.aliases).score(SettingTerms.words(query)) }
     @Test fun deepLinksAndAliases() {
-        assertEquals(SectionRoute(SettingsSection.EngineUpdate), best("引擎更新").route)
-        assertEquals(SectionRoute(SettingsSection.EngineUpdate), best("引擎更心").route)
+        assertEquals(SectionRoute(SettingsSection.AppUpdate), best("应用升级").route)
         assertEquals(SectionRoute(SettingsSection.FunctionModels, "Search"), best("联网搜索").route)
         assertEquals(NotifAppsRoute, best("通知黑名单").route)
         assertEquals(true, best("导出目录").externalFolder)
         assertEquals(false, best("内部文件夹").externalFolder)
-        assertEquals("朗读音色", (best("tts").route as SectionRoute).target)
+        assertEquals(SectionRoute(SettingsSection.About, target = "生成诊断报告"), best("查看诊断报告").route)
+        val voiceTitle = ApplicationProvider.getApplicationContext<Application>().getString(R.string.read_aloud_voice)
+        assertEquals("系统音色", voiceTitle)
+        for (query in listOf("tts", "朗读音色", "系统音色", "系统语音设置")) {
+            assertEquals(SectionRoute(SettingsSection.General, target = voiceTitle), best(query).route)
+        }
         assertEquals("后台保活", (best("引擎常驻").route as SectionRoute).panel)
-        assertEquals("手机能力", (best("剪贴板").route as SectionRoute).panel)
+        assertEquals("基础能力", (best("剪贴板").route as SectionRoute).panel)
         assertEquals("管理授权", (best("公开附件下载").route as SectionRoute).panel)
     }
+    @Test fun diagnosticsSearchOnlyHighlightsTheGenerateRow() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val report = SectionRoute(SettingsSection.About, target = "生成诊断报告")
+        val oldTitles = listOf("查看诊断报告", "复制诊断信息", "自检", "引擎日志")
+        for (title in oldTitles) {
+            assertEquals(report, best(title).route)
+            assertEquals(report, aboutSearchRoute(context, title, null))
+            assertEquals(report, aboutSearchRoute(context, null, title))
+        }
+        assertEquals(report, best("生成诊断报告").route)
+        assertEquals(report, best("导出诊断报告").route)
+        assertEquals(1, items.count { it.route == report })
+        assertTrue(items.none { it.title in oldTitles || (it.route as? SectionRoute)?.section == "Maintenance" })
+        assertEquals(SectionRoute(SettingsSection.NetworkDiagnosis), best("网络诊断").route)
+        assertEquals(SectionRoute(SettingsSection.OptimizationFeedback), best("问题反馈").route)
+    }
+    @Test fun engineVersionAndRecoveryTargets() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val about = SettingsSection.About
+        val version = SectionRoute(about, target = "引擎版本")
+        assertEquals("v2.0", context.getString(R.string.engine_public_version))
+        assertEquals(version, best("引擎版本").route)
+        assertEquals(version, best("v2.0").route)
+        assertEquals(version, aboutSearchRoute(context, "引擎版本", "智能体引擎"))
+        assertEquals(SectionRoute(about, target = "重启", panel = "智能体引擎"), best("重启引擎").route)
+        assertEquals(SectionRoute(about, target = "安全模式启动", panel = "智能体引擎"), best("安全模式启动").route)
+        val keepAlive = SectionRoute(about, target = "引擎常驻", panel = "后台保活")
+        assertEquals(keepAlive, best("引擎常驻").route)
+        assertEquals(keepAlive, aboutSearchRoute(context, keepAlive.target, keepAlive.panel))
+    }
+    @Test fun phoneAccessTargets() {
+        val phone = SettingsSection.Phone
+        assertEquals(SectionRoute(phone, target = "基础能力"), best("基础能力").route)
+        assertEquals(SectionRoute(phone, target = "高级能力"), best("高级能力").route)
+        assertEquals(SectionRoute(phone, target = "通知"), best("通知").route)
+        assertEquals(SectionRoute(phone, target = "读取通知", panel = "基础能力"), best("读取通知").route)
+        assertEquals(SectionRoute(phone, target = "Shizuku"), best("Shizuku").route)
+        assertEquals(SectionRoute(phone, target = "直接 ADB 授权（无需 Shizuku）"), best("无线调试").route)
+        assertEquals(SectionRoute(phone, target = "在后台屏操作 App"), best("后台操作").route)
+    }
     @Test fun actualChinesePinyin() {
-        val result = pinyinTerms(listOf("朗读音色", "引擎更新", "悬浮球"))
+        val result = pinyinTerms(listOf("系统音色", "朗读音色", "悬浮球"))
+        assertEquals("xitongyinse xtys", result["系统音色"])
         assertEquals("langduyinse ldys", result["朗读音色"])
-        assertEquals("yinqinggengxin yqgx", result["引擎更新"])
         assertEquals("xuanfuqiu xfq", result["悬浮球"])
     }
     @Test fun onlyRealDestinations() {

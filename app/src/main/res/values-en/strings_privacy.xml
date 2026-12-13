@@ -23,4 +23,8 @@
     <string name="privacy_scope_title">What masking covers</string>
     <string name="privacy_status_unknown">Status unavailable</string>
     <string name="privacy_custom_scope">Applied by the built-in Magpie gateway. Direct Bing and 360 searches use the built-in rules.</string>
+    <string name="privacy_flow_input">Input request</string>
+    <string name="privacy_flow_local">Local masking</string>
+    <string name="privacy_flow_route">Text is masked on this device before it goes to a model or search service.</string>
+    <string name="privacy_flow_route_off">Masking is off. Text sent to a model or search service skips local masking.</string>
 </resources>

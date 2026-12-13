@@ -1,54 +1,99 @@
 package io.github.jackwener.dsh.feature.settings
 
+import android.animation.ValueAnimator
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.browser.BrowserController
-import io.github.jackwener.dsh.feature.browser.BrowserSiteDataDialog
+import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
-import io.github.jackwener.dsh.core.designsystem.DSwitch
+import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.DarkDsh
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.HDivider
+import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
-import io.github.jackwener.dsh.core.designsystem.Tag
-import io.github.jackwener.dsh.core.designsystem.Tone
+import io.github.jackwener.dsh.core.designsystem.schemeOf
+import io.github.jackwener.dsh.core.designsystem.settingSearchTarget
 import io.github.jackwener.dsh.core.privacy.PrivacyDestination
 import io.github.jackwener.dsh.core.privacy.PrivacyFailure
 import io.github.jackwener.dsh.core.privacy.PrivacyRepository
 import io.github.jackwener.dsh.core.privacy.PrivacyStatistics
 import io.github.jackwener.dsh.core.privacy.PrivacyStatsRow
 import io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK
+import io.github.jackwener.dsh.feature.browser.BrowserSiteDataDialog
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -125,76 +170,68 @@ class PrivacySettingsViewModel @Inject constructor(
 
 @Composable
 fun PrivacySettings(settingsViewModel: SettingsViewModel = hiltViewModel(), viewModel: PrivacySettingsViewModel = hiltViewModel()) {
+    val colors = if (isSystemInDarkTheme()) DarkDsh else Dsh.colors
+    CompositionLocalProvider(LocalDshColors provides colors) {
+        MaterialTheme(colorScheme = schemeOf(colors)) {
+            PrivacyContent(settingsViewModel, viewModel)
+        }
+    }
+}
+
+@Composable
+private fun PrivacyContent(settingsViewModel: SettingsViewModel, viewModel: PrivacySettingsViewModel) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
-    val config = state.config
+    val config = state.config?.takeIf { state.failure == null }
     val colors = Dsh.colors
-    val stats by viewModel.stats.collectAsStateWithLifecycle()
     val enabled = config?.enabled == true
-    val canChange = config != null && !state.busy && state.failure == null
+    val canChange = config != null && !state.busy
     LaunchedEffect(viewModel) { viewModel.refresh() }
-    Spacer(Modifier.height(8.dp))
     SettingsCard {
-        SettingsRow(stringResource(R.string.privacy_enabled), stringResource(R.string.privacy_enabled_description), divider = false,
-            leading = {
-                SettingsRowIcon(R.drawable.dsw_shield_outline,
-                    tint = if (enabled && state.failure == null) colors.success else colors.labelSecondary)
-            },
-            trailing = {
-                DSwitch(enabled, viewModel::setEnabled, enabled = canChange)
-            })
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when {
-                state.busy -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Spinner()
-                    Text(stringResource(if (config == null) R.string.privacy_loading else R.string.privacy_saving),
-                        style = DshType.xs13, color = colors.labelSecondary)
-                }
-                state.failure != null -> {
-                    val message = if (state.failure == PrivacyFailure.Read) R.string.privacy_read_error else R.string.privacy_write_error
-                    Text(stringResource(message), style = DshType.xs13, color = colors.error)
-                    DButton(stringResource(R.string.privacy_reload), viewModel::refresh, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                }
-                enabled -> Tag(stringResource(R.string.privacy_permission_on), Tone.Success)
-                else -> Tag(stringResource(R.string.privacy_permission_off), Tone.Warn)
+        val description = when {
+            state.busy -> if (config == null) R.string.privacy_loading else R.string.privacy_saving
+            config == null -> R.string.privacy_status_unknown
+            enabled -> R.string.privacy_enabled_description
+            else -> R.string.privacy_rules_paused
+        }
+        PrivacySwitchRow(stringResource(R.string.privacy_enabled), stringResource(description),
+            config?.enabled, canChange, viewModel::setEnabled, primary = true)
+        when {
+            state.failure != null -> Column(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val message = if (state.failure == PrivacyFailure.Read) R.string.privacy_read_error else R.string.privacy_write_error
+                PrivacyError(stringResource(message))
+                DButton(stringResource(R.string.privacy_reload), viewModel::refresh, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            }
+            config != null -> Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                PrivacyFlow(enabled, animate = canChange)
             }
         }
+        HDivider(Modifier.padding(horizontal = 18.dp))
+        PrivacyStatisticsSection(viewModel)
     }
 
     SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.privacy_credentials), stringResource(R.string.privacy_credentials_desc), divider = false,
-            titleColor = if (enabled) colors.labelPrimary else colors.labelSecondary)
-        SettingsRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
-            titleColor = if (enabled) colors.labelPrimary else colors.labelSecondary,
-            trailing = {
-                DSwitch(config?.personal == true, viewModel::setPersonal,
-                    enabled = enabled && canChange)
-            })
-        if (config?.enabled == false && state.failure == null) {
-            Text(stringResource(R.string.privacy_rules_paused), Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                style = DshType.xs13, color = colors.labelSecondary)
-        }
-    }
-    if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) MagpieRedactionWords(enabled && canChange)
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.privacy_notice_title), stringResource(R.string.privacy_notice_desc), divider = false,
-            leading = { SettingsRowIcon(R.drawable.dsw_shield_outline) })
+            titleColor = if (enabled && canChange) colors.labelPrimary else colors.labelSecondary)
+        HDivider(Modifier.padding(start = 18.dp))
+        PrivacySwitchRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
+            config?.personal, enabled && canChange, viewModel::setPersonal)
+        HDivider(Modifier.padding(start = 18.dp))
         SettingsDisclosure(R.string.privacy_scope_title, stringResource(R.string.privacy_scope_title)) {
-            Text(stringResource(R.string.privacy_scope), Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
-                style = DshType.xs13, color = colors.labelSecondary)
+            Text(stringResource(R.string.privacy_scope), Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                style = DshType.s14, color = colors.labelPrimary)
         }
     }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        DefaultApprovalRow(settings.defaultPreset, settingsViewModel::setDefaultPreset)
-    }
-    Spacer(Modifier.height(8.dp))
-    PrivacyStatisticsSection(viewModel, stats)
+    if (BuildConfig.HAS_MAGPIE) MagpieRedactionWords(enabled && canChange)
     var browserDataOpen by rememberSaveable { mutableStateOf(false) }
     SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.browser_site_data), stringResource(R.string.browser_site_scope_shared), divider = false,
-            leading = { SettingsRowIcon(R.drawable.dsw_globe_outline) },
-            trailing = { DButton(stringResource(R.string.browser_site_data_manage), { browserDataOpen = true },
-                variant = BtnVariant.Outline, size = BtnSize.Sm) })
+        SettingsRow(stringResource(R.string.privacy_notice_title), stringResource(R.string.privacy_notice_desc), divider = false)
+        HDivider(Modifier.padding(start = 18.dp))
+        DefaultApprovalRow(settings.defaultPreset, settingsViewModel::setDefaultPreset)
+        HDivider(Modifier.padding(start = 18.dp))
+        PreferenceRow(stringResource(R.string.browser_site_data), stringResource(R.string.browser_site_scope_shared),
+            icon = null) { browserDataOpen = true }
     }
     if (browserDataOpen) {
         val browser = viewModel.browserController
@@ -203,55 +240,80 @@ fun PrivacySettings(settingsViewModel: SettingsViewModel = hiltViewModel(), view
 }
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel, stats: PrivacyStatsUiState) {
-    val providerNames by viewModel.providerNames.collectAsStateWithLifecycle()
+private fun PrivacySwitchRow(
+    title: String, description: String, checked: Boolean?, enabled: Boolean, onChange: (Boolean) -> Unit,
+    primary: Boolean = false,
+) {
+    val colors = Dsh.colors
+    val toggle = if (checked == null) Modifier.semantics(mergeDescendants = true) {}
+        else Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+    Row(Modifier.settingSearchTarget(title).fillMaxWidth().heightIn(min = 58.dp).then(toggle)
+        .padding(horizontal = 18.dp, vertical = if (primary) 12.dp else 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = if (primary) DshType.base16m else DshType.base16,
+                color = if (enabled || primary) colors.labelPrimary else colors.labelSecondary)
+            Text(description, style = DshType.xs13, color = colors.labelSecondary)
+        }
+        if (checked != null) Switch(checked, onCheckedChange = null, enabled = enabled, colors = SwitchDefaults.colors(
+            checkedThumbColor = colors.onSelectionAccent, checkedTrackColor = colors.selectionAccent,
+            uncheckedThumbColor = colors.bgLayer1, uncheckedTrackColor = colors.labelSecondary.copy(alpha = .48f),
+            uncheckedBorderColor = colors.borderL2))
+    }
+}
+
+@Composable
+private fun PrivacyError(message: String) {
+    Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = DshType.xs13, color = Dsh.colors.error)
+}
+
+@Composable
+private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel) {
+    val stats by viewModel.stats.collectAsStateWithLifecycle()
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     val colors = Dsh.colors
-    LaunchedEffect(viewModel) {
-        viewModel.refreshStats()
+    val title = stringResource(R.string.privacy_stats_title)
+    val canClear = !stats.busy && (stats.rows.isNotEmpty() || stats.failure != null)
+    LaunchedEffect(viewModel) { viewModel.refreshStats() }
+    Row(Modifier.settingSearchTarget(title).fillMaxWidth().padding(start = 18.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), style = DshType.s14m, color = colors.labelPrimary)
+        IconBtn(R.drawable.dsw_refresh_outline, viewModel::refreshStats, size = 48.dp, iconSize = 18.dp,
+            contentDescription = stringResource(R.string.privacy_stats_reload), tint = colors.selectionAccent, enabled = !stats.busy)
+        DButton(stringResource(R.string.privacy_stats_clear), { confirmClear = true },
+            variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = canClear)
     }
-    SettingsCard {
-        SettingsRow(stringResource(R.string.privacy_stats_title), divider = false,
-            leading = { SettingsRowIcon(R.drawable.dsw_inspect_outline) })
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (stats.loaded && stats.rows.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PrivacyStatMetric(R.string.privacy_stats_masked_requests, stats.rows.sumOf { it.maskedRequests }, Modifier.weight(1f))
-                PrivacyStatMetric(R.string.privacy_stats_masked_values, stats.rows.sumOf { it.maskedValues }, Modifier.weight(1f))
-            }
-            Text(stringResource(R.string.privacy_stats_scope), style = DshType.xs13, color = colors.labelSecondary)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        when {
+            stats.failure != null -> {
+                val message = if (stats.failure == PrivacyStatsFailure.Clear) R.string.privacy_stats_clear_error
+                    else R.string.privacy_stats_read_error
+                PrivacyError(stringResource(message))
                 DButton(stringResource(R.string.privacy_stats_reload), viewModel::refreshStats,
-                    variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !stats.busy)
-                DButton(stringResource(R.string.privacy_stats_clear), { confirmClear = true },
-                    variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !stats.busy && (stats.rows.isNotEmpty() || stats.failure != null))
+                    variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
+            stats.busy || !stats.loaded -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Spinner()
+                Text(stringResource(R.string.loading), style = DshType.xs13, color = colors.labelSecondary)
+            }
+            stats.rows.isEmpty() -> Text(stringResource(R.string.privacy_stats_empty),
+                style = DshType.s14, color = colors.labelSecondary)
+            else -> PrivacyTotals(stats.rows)
+        }
+        if (stats.loaded && !stats.busy && stats.failure == null) {
+            Text(stringResource(R.string.privacy_stats_scope), style = DshType.xxs12, color = colors.labelSecondary)
         }
     }
-    if (stats.failure != null) {
-        val message = if (stats.failure == PrivacyStatsFailure.Clear) R.string.privacy_stats_clear_error else R.string.privacy_stats_read_error
-        Text(stringResource(message), Modifier.padding(4.dp), style = DshType.xs13, color = colors.error)
-    }
-    if (stats.busy || (!stats.loaded && stats.failure == null)) {
-        Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spinner()
-            Text(stringResource(R.string.loading), style = DshType.xs13, color = colors.labelSecondary)
-        }
-    } else if (stats.loaded && stats.rows.isEmpty() && stats.failure == null) {
-        Text(stringResource(R.string.privacy_stats_empty), Modifier.padding(4.dp), style = DshType.s14, color = colors.labelSecondary)
-    }
-    val rowsWithNames = stats.rows.map { row -> row to privacyStatisticsProviderName(row, providerNames) }
-    val nameCounts = rowsWithNames.groupingBy { (row, name) -> row.key.destination to name }.eachCount()
-    val displayedNames = mutableMapOf<Pair<PrivacyDestination, String>, Int>()
-    Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        for ((row, name) in rowsWithNames) key(row.key) {
-            val identity = row.key.destination to name
-            val displayName = if (nameCounts.getValue(identity) > 1) {
-                val number = displayedNames.getOrDefault(identity, 0) + 1
-                displayedNames[identity] = number
-                stringResource(R.string.privacy_stats_numbered_provider, name, number)
-            } else name
-            PrivacyStatisticsCard(row, displayName)
+    if (stats.loaded && stats.rows.isNotEmpty() && !stats.busy && stats.failure == null) {
+        HDivider(Modifier.padding(start = 18.dp))
+        SettingsDisclosure(R.string.privacy_stats_details, stringResource(R.string.privacy_stats_details),
+            summary = stringResource(R.string.privacy_stats_services, stats.rows.size)) {
+            val providerNames by viewModel.providerNames.collectAsStateWithLifecycle()
+            Text(stringResource(R.string.privacy_stats_scope), Modifier.padding(horizontal = 20.dp),
+                style = DshType.xs13, color = colors.labelSecondary)
+            PrivacyServiceDetails(stats.rows, providerNames)
         }
     }
     if (confirmClear) {
@@ -260,10 +322,38 @@ private fun PrivacyStatisticsSection(viewModel: PrivacySettingsViewModel, stats:
             DButton(stringResource(R.string.privacy_stats_clear), {
                 confirmClear = false
                 viewModel.clearStats()
-            }, variant = BtnVariant.Danger)
+            }, variant = BtnVariant.Danger, enabled = canClear)
         }) {
             Text(stringResource(R.string.privacy_stats_clear_body), style = DshType.s14)
         }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun PrivacyTotals(rows: List<PrivacyStatsRow>) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PrivacyStatMetric(R.string.privacy_stats_total_values, rows.sumOf { it.maskedValues },
+            Modifier.padding(end = 10.dp), primary = true)
+        PrivacyStatMetric(R.string.privacy_stats_masked_requests, rows.sumOf { it.maskedRequests }, Modifier.padding(end = 10.dp))
+        PrivacyStatMetric(R.string.privacy_stats_checked, rows.sumOf { it.checked })
+    }
+}
+
+@Composable
+private fun PrivacyServiceDetails(rows: List<PrivacyStatsRow>, providerNames: Map<String, String>) {
+    val rowsWithNames = rows.map { row -> row to privacyStatisticsProviderName(row, providerNames) }
+    val nameCounts = rowsWithNames.groupingBy { (row, name) -> row.key.destination to name }.eachCount()
+    val displayedNames = mutableMapOf<Pair<PrivacyDestination, String>, Int>()
+    for ((row, name) in rowsWithNames) {
+        val identity = row.key.destination to name
+        val displayName = if (nameCounts.getValue(identity) > 1) {
+            val number = displayedNames.getOrDefault(identity, 0) + 1
+            displayedNames[identity] = number
+            stringResource(R.string.privacy_stats_numbered_provider, name, number)
+        } else name
+        key(row.key) { PrivacyStatisticsCard(row, displayName) }
     }
 }
 
@@ -289,35 +379,152 @@ private fun privacyStatisticsProviderName(row: PrivacyStatsRow, providerNames: M
 private fun PrivacyStatisticsCard(row: PrivacyStatsRow, name: String) {
     val search = row.key.destination == PrivacyDestination.Search
     val kind = stringResource(if (search) R.string.privacy_stats_search_kind else R.string.privacy_stats_model_kind)
-    SettingsCard {
-        SettingsRow(name, kind, divider = false, leading = {
-            SettingsRowIcon(if (search) R.drawable.dsw_search_outline else R.drawable.dsw_agent_preset_outline)
-        })
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            PrivacyStatisticsLine(R.string.privacy_stats_checked, row.checked)
-            PrivacyStatisticsLine(R.string.privacy_stats_masked_requests, row.maskedRequests)
-            PrivacyStatisticsLine(R.string.privacy_stats_masked_values, row.maskedValues, primary = true)
-            PrivacyStatisticsLine(R.string.privacy_stats_unchanged, row.unchanged)
-            PrivacyStatisticsLine(R.string.privacy_stats_disabled, row.disabled)
-            PrivacyStatisticsLine(R.string.privacy_stats_failed, row.failed)
-        }
+    HDivider(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+    SettingsRow(name, kind, divider = false, leading = {
+        SettingsRowIcon(if (search) R.drawable.dsw_search_outline else R.drawable.dsw_agent_preset_outline)
+    })
+    Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        PrivacyStatisticsLine(R.string.privacy_stats_masked_values, row.maskedValues, primary = true)
+        PrivacyStatisticsLine(R.string.privacy_stats_masked_requests, row.maskedRequests)
+        PrivacyStatisticsLine(R.string.privacy_stats_checked, row.checked)
+        PrivacyStatisticsLine(R.string.privacy_stats_unchanged, row.unchanged)
+        PrivacyStatisticsLine(R.string.privacy_stats_disabled, row.disabled)
+        PrivacyStatisticsLine(R.string.privacy_stats_failed, row.failed)
     }
 }
 
 @Composable
-private fun PrivacyStatMetric(label: Int, count: Long, modifier: Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(stringResource(R.string.privacy_stats_count, count), style = DshType.xl24, color = Dsh.colors.labelPrimary)
-        Text(stringResource(label), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+private fun PrivacyStatMetric(label: Int, count: Long, modifier: Modifier = Modifier, primary: Boolean = false) {
+    Column(modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(stringResource(R.string.privacy_stats_count, count),
+            style = if (primary) DshType.display30 else DshType.l20.copy(lineHeight = DshType.display30.lineHeight),
+            color = if (primary) Dsh.colors.selectionAccent else Dsh.colors.labelPrimary)
+        Text(stringResource(label), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
     }
 }
 
 @Composable
 private fun PrivacyStatisticsLine(label: Int, count: Long, primary: Boolean = false) {
     val colors = Dsh.colors
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(label), Modifier.weight(1f), style = DshType.xs13, color = colors.labelSecondary)
         Text(stringResource(R.string.privacy_stats_count, count),
-            style = if (primary) DshType.s14m else DshType.xs13m, color = colors.labelPrimary)
+            style = if (primary) DshType.s14m else DshType.xs13m,
+            color = if (primary) colors.selectionAccent else colors.labelPrimary)
     }
+}
+
+@Composable
+private fun PrivacyFlow(enabled: Boolean, animate: Boolean) {
+    val colors = Dsh.colors
+    val input = stringResource(R.string.privacy_flow_input)
+    val local = stringResource(if (enabled) R.string.privacy_flow_local else R.string.privacy_permission_off)
+    val model = stringResource(R.string.model)
+    val search = stringResource(R.string.search)
+    val route = stringResource(if (enabled) R.string.privacy_flow_route else R.string.privacy_flow_route_off)
+    val ink = if (enabled) colors.selectionAccent else colors.labelSecondary
+    BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = route }) {
+        val compact = maxWidth < 248.dp || LocalDensity.current.fontScale > 1.2f ||
+            model.length > 2 || search.length > 2 || local.length > 4
+        val sourceWidth = if (compact) 32.dp else 64.dp
+        val targetWidth = if (compact) 32.dp else 72.dp
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth().height(104.dp)) {
+                Box(Modifier.fillMaxSize().padding(start = sourceWidth / 2, end = targetWidth - 16.dp),
+                    contentAlignment = Alignment.Center) {
+                    PrivacyCurves(enabled, animate)
+                    Box(Modifier.size(44.dp).background(colors.bgLayer1, CircleShape)
+                        .border(1.dp, ink.copy(alpha = .48f), CircleShape)
+                        .padding(4.dp).background(if (enabled) colors.selectedFill else colors.bgLayer3, CircleShape),
+                        contentAlignment = Alignment.Center) {
+                        DIcon(R.drawable.dsw_shield_outline, size = 23.dp, tint = ink)
+                    }
+                    if (!compact) Text(local, Modifier.offset(y = 36.dp), style = DshType.xxs12m, color = ink)
+                }
+                Box(Modifier.align(Alignment.CenterStart).width(sourceWidth), contentAlignment = Alignment.Center) {
+                    PrivacyNode(R.drawable.dsw_edit_outline, active = false)
+                    if (!compact) Text(input, Modifier.offset(y = 36.dp), style = DshType.xxs12, color = colors.labelSecondary)
+                }
+                fun destinationModifier(alignment: Alignment) = Modifier.align(alignment).width(targetWidth)
+                Row(destinationModifier(Alignment.TopEnd), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PrivacyNode(R.drawable.dsw_agent_preset_outline, enabled)
+                    if (!compact) Text(model, style = DshType.xs13m, color = colors.labelPrimary)
+                }
+                Row(destinationModifier(Alignment.BottomEnd), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PrivacyNode(R.drawable.dsw_search_outline, enabled)
+                    if (!compact) Text(search, style = DshType.xs13m, color = colors.labelPrimary)
+                }
+            }
+            if (compact) Text(route, Modifier.padding(top = 4.dp), style = DshType.xxs12m,
+                color = colors.labelSecondary, textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
+private fun PrivacyNode(icon: Int, active: Boolean) {
+    val colors = Dsh.colors
+    Box(Modifier.size(32.dp).background(colors.bgLayer1, CircleShape)
+        .border(1.dp, if (active) colors.selectionAccent.copy(alpha = .28f) else colors.borderL4, CircleShape),
+        contentAlignment = Alignment.Center) {
+        DIcon(icon, size = 17.dp, tint = if (active) colors.selectionAccent else colors.labelSecondary)
+    }
+}
+
+@Composable
+private fun PrivacyCurves(enabled: Boolean, animate: Boolean) {
+    val colors = Dsh.colors
+    var visible by remember { mutableStateOf(false) }
+    val running = enabled && animate && visible && LocalWindowInfo.current.isWindowFocused && ValueAnimator.areAnimatorsEnabled()
+    val progress = if (running) rememberInfiniteTransition(label = "privacy flow").animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing)), label = "privacy lights",
+    ) else null
+    Spacer(Modifier.fillMaxSize().onGloballyPositioned {
+        visible = !it.boundsInWindow().isEmpty
+    }.drawWithCache {
+        val middle = size.width / 2f
+        val level = size.height / 2f
+        val incoming = colors.labelSecondary.copy(alpha = .32f)
+        val outgoing = if (enabled) colors.business.copy(alpha = .62f) else incoming
+        val gradient = Brush.horizontalGradient(0f to incoming, .49f to incoming, .51f to outgoing, 1f to outgoing)
+        val stroke = Stroke(.85.dp.toPx())
+        val bundle = Path()
+        val tracks = mutableListOf<PathMeasure>()
+        for (side in listOf(-1f, 1f)) {
+            for (lane in -2..2) {
+                val start = level + side * 4.dp.toPx() + lane * 1.5.dp.toPx()
+                val hub = level + side * 11.dp.toPx() + lane * 3.5.dp.toPx()
+                val end = level + side * (level - 16.dp.toPx()) + lane * 2.dp.toPx()
+                val curve = Path().apply {
+                    moveTo(0f, start)
+                    cubicTo(middle * .54f, start, middle * .48f, hub, middle, hub)
+                    cubicTo(middle * 1.52f, hub, middle * 1.46f, end, middle * 2f, end)
+                }
+                bundle.addPath(curve)
+                if (running && (lane == -1 || lane == 1)) tracks.add(PathMeasure().apply { setPath(curve, false) })
+            }
+        }
+        val spacing = 12.dp.toPx()
+        val grid = colors.labelSecondary.copy(alpha = .14f)
+        onDrawBehind {
+            val columns = (middle / spacing).toInt()
+            for (column in -columns..columns) {
+                for (row in -3..2) drawCircle(grid, .65.dp.toPx(), Offset(middle + column * spacing, level + row * spacing))
+            }
+            drawLine(outgoing, Offset(middle, 4.dp.toPx()), Offset(middle, level - 21.dp.toPx()), .85.dp.toPx())
+            drawPath(bundle, gradient, style = stroke)
+            val phase = progress?.value ?: return@onDrawBehind
+            tracks.forEachIndexed { index, track ->
+                val position = track.getPosition(track.length * ((phase + index * .25f) % 1f))
+                val light = if (position.x < middle) colors.labelSecondary else colors.business
+                drawCircle(light.copy(alpha = .16f), 5.dp.toPx(), position)
+                drawCircle(light, 2.3.dp.toPx(), position)
+                drawCircle(colors.bgLayer1, .9.dp.toPx(), position)
+            }
+        }
+    })
 }

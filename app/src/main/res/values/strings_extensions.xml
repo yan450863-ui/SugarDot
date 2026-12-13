@@ -162,7 +162,7 @@
     <string name="err_needs_git">这个地址需要 git 才能下载（ssh 地址或私有仓库），手机上没有 git。请改用 GitHub 网页链接或 npm 包名。</string>
     <string name="err_needs_build">这个 GitHub 仓库是源代码，要先构建才能用。请让作者发布到 npm，或者在 Releases 里附上 .tgz 包。</string>
     <string name="err_github_unreachable">访问 GitHub 失败。可以改用 npm 包名，或者下载 .tgz 后从文件安装。</string>
-    <string name="err_bad_result">引擎在运行，但返回的数据 App 读不懂（多半是某个插件的信息格式特殊）。可以重试，或到 关于 → 自检 导出诊断信息反馈。</string>
+    <string name="err_bad_result">引擎正在运行，但应用无法读取返回的数据，可能是插件信息格式异常。请重试，或在「关于 → 生成诊断报告」中导出报告用于反馈。</string>
     <string name="err_bad_entry">这个插件的信息格式 App 读不懂，只能显示名字。可以卸载，或者把诊断信息反馈给我们。</string>
     <string name="err_bad_entry_short">插件信息读不懂</string>
     <string name="err_index_unreachable">连不上插件索引的任何一个下载源。检查网络或代理后重试。</string>

@@ -1,0 +1,10 @@
+<resources>
+    <string name="phone_access_title">应用授权与手机能力</string>
+    <string name="phone_basic">基础能力</string>
+    <string name="phone_advanced">高级能力</string>
+    <string name="phone_basic_hint">能力开关决定智能体能使用哪些工具。系统权限需单独确认，关闭工具不会撤销已授予的权限。</string>
+    <string name="phone_notify_tool">读取通知</string>
+    <string name="phone_screen_old">需要 Android 11 或更高版本</string>
+    <string name="phone_screen_pending">已开启，等待 Shizuku 就绪</string>
+    <string name="phone_screen_ready">已开启，后台屏会在使用时创建</string>
+</resources>

@@ -64,10 +64,28 @@ test('Android shell and optional Debian tools are described separately', () => {
   const tools = [screen, alarm, { name: 'linux_exec', risk: 'write' }]
   const text = systemPromptSection('zh-CN', tools)
   assert.ok(text.includes('linux_exec for GNU Bash'))
+  assert.match(text, /Never probe Linux routinely/)
+  assert.match(text, /bash for Android, linux_exec only for required Debian tools/)
+  assert.doesNotMatch(text, /linux_status|linux_install\b/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', tools, { deviceTools: false }), /linux_exec/)
   assert.ok(text.includes('Operating apps on screen'))
   assert.ok(text.includes('toybox utilities'))
   assert.ok(!systemPromptSection('zh-CN', [screen]).includes('linux_exec for GNU Bash'))
-  assert.ok(!systemPromptSection('zh-CN', tools, { shell: false }).includes('GNU Bash'))
+  const linuxOnly = systemPromptSection('zh-CN', tools, { shell: false })
+  assert.match(linuxOnly, /linux_not_installed/)
+  assert.doesNotMatch(linuxOnly, /toybox utilities|existing bash tool/)
+})
+
+test('Linux installation requires user confirmation and a new request in both guidance paths', () => {
+  const skills = JSON.parse(readFileSync(new URL('../packages/prompts/data/software-skills.json', import.meta.url), 'utf8'))
+  const prompt = systemPromptSection('zh-CN', [{ name: 'linux_exec' }], { guide: true })
+  for (const text of [prompt, skills.development]) {
+    assert.match(text, /Linux v2.*Linux v1 is unavailable/)
+    assert.match(text, /linux_not_installed.*nothing ran.*user.*confirm installation.*request .*attempt/)
+    assert.match(text, /Never auto-replay/)
+  }
+  assert.match(skills.development, /linux_busy, stop without polling/)
+  assert.match(skills.development, /linux_failed or linux_exit.*partial results/)
 })
 
 test('screen operation section only when screen tools are registered', () => {
