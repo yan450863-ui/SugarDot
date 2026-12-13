@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_3_1_16">检查更新遇到延迟或连接失败时，自动尝试 GitHub 备用入口。下载和重试前重新核对版本，避免安装旧包。引擎更新会区分暂无独立更新、连接超时和网络异常。新手指引和关于页可以相互跳转，补齐了 3.1.11 至 3.1.15 的更新记录。</string>
+</resources>
