@@ -53,13 +53,15 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
 
-internal enum class PreviewFormat(val defaultRender: Boolean) { Markdown(true), Svg(true), Html(false) }
+internal enum class PreviewFormat(val defaultRender: Boolean) { Markdown(true), Svg(true), Html(false), Csv(true), Tsv(true) }
 
 private data class FilePreview(val entry: WorkspaceFileEntry, val file: File, val text: WorkspaceText?, val mime: String) {
     val format = previewFormat(file.name, mime)
 }
 
 internal fun previewFormat(name: String, mime: String): PreviewFormat? = when {
+    name.endsWith(".csv", true) || mime == "text/csv" -> PreviewFormat.Csv
+    name.endsWith(".tsv", true) || mime == "text/tab-separated-values" -> PreviewFormat.Tsv
     mime == "image/svg+xml" || name.substringAfterLast('.', "").equals("svg", ignoreCase = true) -> PreviewFormat.Svg
     name.substringAfterLast('.', "").lowercase() in setOf("md", "markdown", "mdown") || mime == "text/markdown" -> PreviewFormat.Markdown
     name.substringAfterLast('.', "").lowercase() in setOf("html", "htm") || mime == "text/html" -> PreviewFormat.Html
@@ -203,7 +205,10 @@ internal fun WorkspaceFilePreview(
                     }
         }) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (preview != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth()) {
+            val kind = preview?.let { documentKind(it.entry.name, it.mime) }
+            if (kind != null) Box(Modifier.weight(1f).fillMaxWidth()) {
+                Column(Modifier.fillMaxSize()) { DocumentPreview(kind, preview.file) }
+            } else if (preview != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth(), preview.entry.name) {
                 when {
                     preview.mime.startsWith("image/") && preview.mime != "image/svg+xml" -> PreviewRaster(preview.file, preview.entry.modifiedAt)
                     else -> Text(stringResource(R.string.sd_external_preview), Modifier.padding(12.dp), style = DshType.xs13)
@@ -231,7 +236,7 @@ internal fun WorkspaceFilePreview(
 }
 
 @Composable
-internal fun FilePreviewBody(text: WorkspaceText?, format: PreviewFormat?, render: Boolean, wrap: Boolean, modifier: Modifier,
+internal fun FilePreviewBody(text: WorkspaceText?, format: PreviewFormat?, render: Boolean, wrap: Boolean, modifier: Modifier, name: String,
                              fallback: @Composable () -> Unit = {}) {
     val sourceScroll = rememberScrollState()
     val wrappedScroll = rememberScrollState()
@@ -239,6 +244,10 @@ internal fun FilePreviewBody(text: WorkspaceText?, format: PreviewFormat?, rende
     val horizontalScroll = rememberScrollState()
     var htmlX by rememberSaveable { mutableStateOf(0) }
     var htmlY by rememberSaveable { mutableStateOf(0) }
+    if (render && text != null && (format == PreviewFormat.Csv || format == PreviewFormat.Tsv)) {
+        Box(modifier) { CsvViewer(text.text, format == PreviewFormat.Tsv) }
+        return
+    }
     if (render && format == PreviewFormat.Html && text != null) {
         StaticHtmlPreview(text.text, modifier.fillMaxSize(), IntOffset(htmlX, htmlY)) {
             htmlX = it.x
@@ -259,7 +268,7 @@ internal fun FilePreviewBody(text: WorkspaceText?, format: PreviewFormat?, rende
         when {
             render && format == PreviewFormat.Markdown && text != null -> PreviewMarkdown(text.text)
             render && format == PreviewFormat.Svg && text != null -> SvgPreview(text.text)
-            text != null -> PreviewSourceText(text.text, wrap, horizontalScroll)
+            text != null -> PreviewSourceText(text.text, wrap, horizontalScroll, name.substringAfterLast('.', ""))
             else -> fallback()
         }
     }
@@ -332,5 +341,5 @@ internal fun workspaceFileIntent(context: Context, name: String, mime: String, u
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-internal val previewTextExtensions = setOf("md", "markdown", "mdown", "txt", "json", "jsonl", "yaml", "yml", "toml", "csv", "xml", "html", "htm", "svg",
+internal val previewTextExtensions = setOf("md", "markdown", "mdown", "txt", "json", "jsonl", "yaml", "yml", "toml", "csv", "tsv", "xml", "html", "htm", "svg",
     "py", "js", "ts", "tsx", "jsx", "mjs", "cjs", "kt", "java", "c", "h", "cpp", "hpp", "rs", "go", "sh", "css", "sql", "ini", "conf", "log", "gradle")

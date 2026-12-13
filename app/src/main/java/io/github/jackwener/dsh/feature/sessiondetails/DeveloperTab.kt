@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -47,10 +46,12 @@ internal fun diagnosticEvents(events: List<LoggedEvent>): JsonArray {
 }
 
 @Composable
-internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEvent>, local: Boolean, running: Boolean) {
+internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEvent>, local: Boolean, running: Boolean,
+    rootPath: String?, openFile: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var diff by remember(id) { mutableStateOf("") }
+    var diff by remember(id, rootPath) { mutableStateOf<List<DiffFile>>(emptyList()) }
+    var selected by remember(id, rootPath) { mutableIntStateOf(0) }
     var feedback by remember(id) { mutableStateOf("") }
     var busy by remember(id) { mutableStateOf(false) }
     val report = remember(events) { diagnosticEvents(events) }
@@ -70,12 +71,10 @@ internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEven
         }
         if (local) {
             DButton("查看 Git 差异", {
-                busy = true; diff = ""; feedback = ""
+                busy = true; diff = emptyList(); feedback = ""; selected = 0
                 scope.launch { try {
                     val result = vm.gitDiff(id)
-                    diff = listOf("staged" to "已暂存", "working" to "未暂存", "untracked" to "未跟踪文件").mapNotNull { (key, label) ->
-                        result[key]?.jsonPrimitive?.content?.takeIf(String::isNotBlank)?.let { "$label\n$it" }
-                    }.joinToString("\n")
+                    diff = withContext(Dispatchers.Default) { gitFiles(result) }
                     if (diff.isEmpty()) feedback = "工作区无差异"
                 } catch (c: CancellationException) { throw c } catch (e: Exception) { feedback = e.localizedMessage.orEmpty() } finally { busy = false } }
             }, enabled = !busy)
@@ -84,6 +83,7 @@ internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEven
             }, enabled = !running && !busy)
         }
         if (feedback.isNotEmpty()) Text(feedback)
-        if (diff.isNotEmpty()) SelectionContainer { Text(diff, style = DshType.mono11) }
+        if (diff.isNotEmpty()) ChangeViewer(diff, selected, { selected = it }, { diff = emptyList() },
+            if (rootPath != null) openFile else null)
     }
 }

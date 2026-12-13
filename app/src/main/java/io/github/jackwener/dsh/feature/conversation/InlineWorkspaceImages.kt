@@ -2,10 +2,10 @@ package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,17 +52,23 @@ internal fun InlineWorkspaceImages(turn: Turn, artifacts: WorkspaceArtifacts?, w
         }
     }
     if (paths.isEmpty()) return
-    Column(Modifier.fillMaxWidth()) {
-        for (path in paths) key(artifacts.sessionId, artifacts.rootPath, path) {
-            val painter = workspaceImagePainter(artifacts, path)
-            if (painter != null) Image(
-                painter, path.substringAfterLast('/'),
-                Modifier.padding(vertical = 5.dp).fillMaxWidth().heightIn(max = 380.dp)
-                    .clip(Radius.lg).clickable { artifacts.open(path) },
-                contentScale = ContentScale.Fit,
-            )
+    var selected by remember(artifacts.sessionId, paths) { mutableStateOf<Int?>(null) }
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        val tileWidth = when (paths.size) { 1 -> maxWidth; 2 -> (maxWidth - 6.dp) / 2; else -> maxWidth * .45f }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(paths.size) { index ->
+                val path = paths[index]
+                val painter = workspaceImagePainter(artifacts, path)
+                val tile = Modifier.width(tileWidth).then(if (paths.size > 1) Modifier.aspectRatio(1f) else Modifier.heightIn(max = 380.dp))
+                    .clip(Radius.lg).clickable { selected = index }
+                if (painter != null) Image(painter, path.substringAfterLast('/'), tile,
+                    contentScale = if (paths.size > 1) ContentScale.Crop else ContentScale.Fit)
+                else Box(tile.height(72.dp))
+            }
         }
     }
+    selected?.let { index -> ImageGallery(paths.size, index, { i -> workspacePreviewBitmap(artifacts, paths[i]) },
+        { selected = null }, openFile = { i -> selected = null; artifacts.open(paths[i]) }) }
 }
 
 /** This loader accepts checked workspace paths only and does not use a network fetcher. */

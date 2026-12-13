@@ -145,6 +145,7 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
     var promoteBusy by remember(live.sessionId) { mutableStateOf(false) }
     var promoteError by remember(live.sessionId) { mutableStateOf<String?>(null) }
     var snapshotChoice by remember(live.sessionId) { mutableStateOf<String?>(null) }
+    var changePreview by remember(live.sessionId, binding?.rootPath) { mutableStateOf<String?>(null) }
     val titles = listOf(R.string.sd_trajectory, R.string.sd_changes, R.string.sd_files,
         R.string.sd_instructions, R.string.sd_context, R.string.developer_tools_title)
     val remote = live.hostId != null
@@ -198,19 +199,24 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
                         when (tab) {
                             0 -> TrajectoryView(vm)
                             1 -> if (remote) EmptyMessage(R.string.sd_remote_files) else
-                                ChangesTab(live.sessionId, state.changes, refresh, conversation, focusedTurnKey, binding?.rootPath, workspaceRunning)
+                                ChangesTab(live.sessionId, state.changes, refresh, conversation, focusedTurnKey, binding?.rootPath, workspaceRunning) { changePreview = it }
                             2 -> if (remote) EmptyMessage(R.string.sd_remote_files) else FilesTab(live.sessionId, binding, repository, workspaceRunning, refresh,
                                 ensureReady = { vm.ensureWorkspace(displayedSessionId) })
                             3 -> if (remote) EmptyMessage(R.string.sd_remote_instructions) else InstructionsTab(live.sessionId, vm.conversationInstructions, details, refresh,
                                 state.draft(live.sessionId), live.running, onRefresh = { snapshotChoice = null; refresh++ },
                                 onSnapshot = { snapshotChoice = it })
-                            5 -> DeveloperTab(vm, live.sessionId, live.events, !remote, live.running)
+                            5 -> DeveloperTab(vm, live.sessionId, live.events, !remote, live.running, binding?.rootPath) { changePreview = it }
                             else -> ContextTab(conversation, model, live.events)
                         }
                     }
                 }
             }
         }
+    }
+    val currentRoot = binding?.rootPath
+    if (!remote && currentRoot != null) changePreview?.let { path ->
+        WorkspaceFilePreview(repository, displayedSessionId, currentRoot, path,
+            ensureReady = { vm.ensureWorkspace(displayedSessionId) }, onDismiss = { changePreview = null })
     }
     if (promote) {
         var name by remember { mutableStateOf(live.title) }
@@ -613,7 +619,7 @@ private fun PromptCard(title: String, content: String) {
 
 @Composable
 private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh: Int, conversation: Conversation,
-    focusedTurnKey: String?, rootPath: String?, running: Boolean) {
+    focusedTurnKey: String?, rootPath: String?, running: Boolean, openFile: (String) -> Unit) {
     val revision by repository.revision.collectAsStateWithLifecycle()
     var history by remember(sessionId) { mutableStateOf<List<WorkspaceChangeSet>?>(null) }
     var error by remember(sessionId) { mutableStateOf<String?>(null) }
@@ -670,7 +676,7 @@ private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh:
                     Row(Modifier.fillMaxWidth().clickable { expanded = change; selectedSet = set; verification = null }.padding(vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(change.relativePath, style = DshType.s14, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(change.relativePath, style = DshType.s14, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                             Text(listOfNotNull(change.beforeSize?.let(::sizeText), change.afterSize?.let(::sizeText)).joinToString(" → "),
                                 style = DshType.xxs12, color = Dsh.colors.labelTertiary)
                         }
@@ -691,10 +697,22 @@ private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh:
         }
     }
     expanded?.let { change ->
-        DDialog({ expanded = null }, change.relativePath, buttons = {
+        val selected = selectedSet ?: return@let
+        val files = remember(selected) { selected.changes.map { DiffFile(it.relativePath, "本轮记录", deleted = it.kind == "deleted") } }
+        val sameRoot = selected.rootPath == rootPath
+        ChangeViewer(files, selected.changes.indexOf(change), onSelect = {
+            expanded = selected.changes[it]; verification = null
+        }, onClose = { expanded = null }, onOpen = if (sameRoot) openFile else null, change = change, busy = restoring) {
+            val status = when {
+                !sameRoot -> "工作目录已切换，当前仅可查看历史记录"
+                running -> stringResource(R.string.change_restore_busy)
+                else -> verification
+            }
+            if (status != null) Text(status, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             DButton(stringResource(R.string.change_verify), {
                 scope.launch {
-                    verification = try {
+                    val statusText = try {
                         val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             io.github.jackwener.dsh.core.workspace.WorkspaceRestore.verify(File(requireNotNull(rootPath)), change)
                         }
@@ -705,17 +723,12 @@ private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh:
                         })
                     } catch (cancelled: CancellationException) { throw cancelled }
                     catch (failure: Exception) { failure.message }
+                    if (expanded == change && selectedSet == selected) verification = statusText
                 }
-            }, variant = BtnVariant.Outline, enabled = rootPath != null && !restoring)
-            DButton(stringResource(R.string.change_restore), { restoreConfirm = true }, enabled = !running && !restoring && rootPath != null,
+            }, variant = BtnVariant.Outline, enabled = sameRoot && !restoring)
+            DButton(stringResource(R.string.change_restore), { restoreConfirm = true }, enabled = !running && !restoring && sameRoot,
                 variant = BtnVariant.Outline)
-            DButton(stringResource(R.string.sd_close), { expanded = null }, variant = BtnVariant.Outline)
-        }) {
-            verification?.let { Text(it, style = DshType.xs13, color = Dsh.colors.labelSecondary) }
-            if (running) Text(stringResource(R.string.change_restore_busy), style = DshType.xs13)
-            if (change.beforeText == null && change.afterText == null) Text(stringResource(R.string.sd_change_metadata_only), style = DshType.xs13)
-            change.beforeText?.let { CodeCard(it, label = stringResource(R.string.sd_before), maxHeight = 240.dp) }
-            change.afterText?.let { CodeCard(it, label = stringResource(R.string.sd_after), maxHeight = 240.dp) }
+            }
         }
     }
     if (restoreConfirm) DDialog({ restoreConfirm = false }, stringResource(R.string.change_restore), buttons = {

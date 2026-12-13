@@ -292,13 +292,22 @@ export function apply(ctx, config = {}) {
       const cwd = details.state(sessionIdOf(params?.sessionId)).rootPath
       if (!cwd) throw new Error('请先打开工作区')
       // Keep the diff within the selected project, including a project below the repository root.
-      const git = async args => (await promisify(execFile)('git', ['--no-pager', '-c', 'core.fsmonitor=false', ...args],
+      const git = async args => (await promisify(execFile)('git', ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', ...args],
         { cwd, timeout: 10000, maxBuffer: 512 * 1024, windowsHide: true })).stdout
-      const options = ['--no-ext-diff', '--no-textconv', '--no-color', '--relative', '--', '.']
-      const staged = await git(['diff', '--cached', ...options])
-      const working = await git(['diff', ...options])
+      const options = ['--no-ext-diff', '--no-textconv', '--no-color', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '--relative', '--', '.']
+      // Preserve enough context for before/after views on small projects. Fall back to hunks
+      // without pretending a partial file is complete if the response would be too large.
+      const diff = async args => {
+        try { return [await git(['diff', ...args, '--unified=524288', ...options]), true] }
+        catch (error) {
+          if (error?.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw error
+          return [await git(['diff', ...args, '--unified=3', ...options]), false]
+        }
+      }
+      const [staged, stagedFull] = await diff(['--cached'])
+      const [working, workingFull] = await diff([])
       const untracked = await git(['ls-files', '--others', '--exclude-standard', '--', '.'])
-      return { staged, working, untracked }
+      return { staged, working, untracked, stagedFull, workingFull }
     }
     if (method === 'android/temporary/reply') return temporary.reply
     if (method === 'android/temporary/cancel') return temporary.cancel

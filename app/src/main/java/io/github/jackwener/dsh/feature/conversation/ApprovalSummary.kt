@@ -15,6 +15,16 @@ internal data class ApprovalSummary(
 
 internal val shellApprovalTools = setOf("bash", "shell", "pwsh", "adb_shell", "termux_run")
 
+// Some first-call receipts only include the tool's technical reason. This is solely a display
+// fallback. Never substitute it for explicit arguments or use it for permission decisions.
+internal fun approvalDisplayArgs(tool: String, arguments: String?, reason: String?): JsonObject? {
+    val raw = arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" }
+    if (raw != null) return io.github.jackwener.dsh.core.session.parseArgs(raw)
+    if (tool !in setOf("write", "file_write", "edit", "str_replace_editor")) return null
+    val message = reason?.trim()?.takeIf { it.startsWith("$tool:") } ?: return null
+    return io.github.jackwener.dsh.core.session.parseArgs(message.removePrefix("$tool:").trim())
+}
+
 internal fun approvalFileSummary(tool: String, args: JsonObject?): ApprovalSummary? {
     args ?: return null
     fun paths(key: String): List<String> = (args[key] as? JsonArray)?.map {

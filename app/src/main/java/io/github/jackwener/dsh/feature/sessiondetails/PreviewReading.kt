@@ -20,6 +20,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.asAndroidBitmap
+import io.github.jackwener.dsh.feature.conversation.ImageGallery
+import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.BtnSize
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +46,8 @@ import io.github.jackwener.dsh.core.designsystem.DshMarkdown
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.imageZoom
+import io.github.jackwener.dsh.core.designsystem.highlightedCode
+import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,10 +55,16 @@ import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
-internal fun PreviewSourceText(text: String, wrap: Boolean, horizontal: androidx.compose.foundation.ScrollState = rememberScrollState()) {
+internal fun PreviewSourceText(text: String, wrap: Boolean, horizontal: androidx.compose.foundation.ScrollState = rememberScrollState(), tag: String = "") {
     val modifier = Modifier.fillMaxWidth().then(if (wrap) Modifier else Modifier.horizontalScroll(horizontal))
+    val dark = Dsh.colors.isDark
+    val styled by produceState(AnnotatedString(text), text, tag, dark) {
+        value = AnnotatedString(text)
+        if (tag.lowercase() in previewTextExtensions && tag.lowercase() !in setOf("txt", "log", "csv", "tsv", "md", "markdown", "mdown"))
+            value = withContext(Dispatchers.Default) { highlightedCode(text, tag, dark) }
+    }
     SelectionContainer {
-        Text(text, modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = DshType.mono12,
+        Text(styled, modifier.padding(horizontal = 12.dp, vertical = 8.dp), style = DshType.mono12,
             color = Dsh.colors.labelPrimary, softWrap = wrap)
     }
 }
@@ -92,10 +105,13 @@ internal fun PreviewRaster(file: File, isChangedAt: Long) {
     val image = rendered?.getOrNull()
     when {
         image != null -> {
+            var gallery by remember(image) { mutableStateOf(false) }
             Box(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
                 Image(image, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize()
                     .imageZoom(file to isChangedAt, image.width.toFloat() / image.height), contentScale = ContentScale.Fit)
+                DButton("标注与识别", { gallery = true }, Modifier.align(Alignment.BottomEnd).padding(14.dp), size = BtnSize.Sm)
             }
+            if (gallery) ImageGallery(1, 0, { image.asAndroidBitmap() }, { gallery = false })
         }
         rendered == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
         else -> Text(stringResource(R.string.file_preview_image_unavailable), Modifier.padding(12.dp), style = DshType.xs13)

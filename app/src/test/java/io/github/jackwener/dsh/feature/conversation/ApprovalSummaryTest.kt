@@ -10,6 +10,14 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ApprovalSummaryTest {
+    @Test fun missingWriteArgumentsMayUseOnlyTheMatchingCompleteReceiptForDisplay() {
+        val reason = """write: {"file_path":"ux3-before.svg","content":"<svg/>"}"""
+        assertEquals("ux3-before.svg", approvalDisplayArgs("write", null, reason)?.approvalString("file_path"))
+        assertEquals("primary", approvalDisplayArgs("write", """{"file_path":"primary"}""", reason)?.approvalString("file_path"))
+        assertNull(approvalDisplayArgs("write", "{truncated", reason))
+        assertNull(approvalDisplayArgs("write", null, reason.dropLast(1)))
+        assertNull(approvalDisplayArgs("edit", null, reason))
+    }
     @Test fun newFoldersAndWritesIdentifyOnlyTheirTargets() {
         val dirs = Json.parseToJsonElement("""{"paths":["docs","design"]}""").jsonObject
         val write = Json.parseToJsonElement("""{"path":"docs/t.txt","content":"text"}""").jsonObject

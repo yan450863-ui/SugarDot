@@ -570,11 +570,7 @@ private fun UserMessage(u: UserMsg, compact: Boolean, actions: TurnActions?, loc
             Column(horizontalAlignment = Alignment.End) {
                 val imageBlocks = remember(u.attachments) { u.attachments.filter { (it["type"] as? JsonPrimitive)?.contentOrNull == "image" } }
                 if (imageBlocks.isNotEmpty()) {
-                    FlowRow(Modifier.widthIn(max = maxW).padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        imageBlocks.forEach { SentImagePreview(it, local) }
-                    }
+                    SentImageGroup(imageBlocks, local, Modifier.widthIn(max = maxW).padding(bottom = 8.dp))
                 }
                 val unlistedImages = (u.images - imageBlocks.size).coerceAtLeast(0)
                 if (unlistedImages > 0 || u.files > 0) {

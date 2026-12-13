@@ -16,15 +16,22 @@ test('Git changes stay within the bound directory and separate index, working tr
   writeFileSync(join(project, 'tracked'), 'staged\n')
   git('add', 'project/tracked')
   writeFileSync(join(project, 'tracked'), 'unstaged\n')
+  writeFileSync(join(project, '项目 记录.md'), '旧值\n')
+  git('add', 'project/项目 记录.md')
+  writeFileSync(join(project, '项目 记录.md'), '新值\n')
   writeFileSync(join(project, 'new-file'), 'new\n')
   writeFileSync(join(other, 'outside'), 'outside')
   const hooks = new Map()
-  apply({agents:{list:()=>[]}, tools:{register(){}}, systemPrompt:{context(){}}, provide(){}, emit(){}, effect(){}, on:(n,f)=>hooks.set(n,f)}, {directory:join(root,'state')})
+  apply({inject(){}, agents:{list:()=>[]}, tools:{register(){}}, systemPrompt:{context(){}}, provide(){}, emit(){}, effect(){}, on:(n,f)=>hooks.set(n,f)}, {directory:join(root,'state')})
   const method = hooks.get('sdk-extensions/resolve')
   method('android/workspace/bind')({sessionId:'test',rootPath:project})
   const result = await method('android/workspace/git-diff')({sessionId:'test'})
   assert.match(result.staged, /\+staged/)
+  assert.equal(result.stagedFull, true)
+  assert.equal(result.workingFull, true)
   assert.match(result.working, /\+unstaged/)
+  assert.match(result.working, /\+\+\+ b\/项目 记录\.md/)
+  assert.doesNotMatch(result.working, /outside/)
   assert.equal(result.untracked.trim(), 'new-file')
 })
 
@@ -108,6 +115,7 @@ test('plugin exposes SDK methods and descendants inherit only their root binding
   const agents = []
   const services = new Map()
   const ctx = {
+    inject() {},
     agents: { list: () => agents },
     tools: { register() {} },
     systemPrompt: { context() {} },
@@ -133,6 +141,7 @@ test('conversation instructions apply to one exact session, refresh, and clear',
   const rulePath = id => join(rules, createHash('sha256').update(id).digest('hex') + '.md')
   const contexts = []
   const ctx = {
+    inject() {},
     agents: { list: () => [] },
     tools: { register() {} },
     systemPrompt: { context: context => contexts.push(context) },

@@ -487,8 +487,10 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
-        ConversationBody(vm, currentId, live, conv, view, empty, composer, actions,
-            lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth())
+        CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
+            ConversationBody(vm, currentId, live, conv, view, empty, composer, actions,
+                lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth())
+        }
         if (conv != null && view == SessionView.Chat) {
             if (!empty) Spacer(Modifier.height(6.dp))
             BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
@@ -528,6 +530,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
         onClose = { browserOpen = false },
     )
     requestedFile?.takeIf { it.sessionId == currentId && view == SessionView.Chat }?.let { file ->
+        CompositionLocalProvider(LocalImageDraft provides composer.takeIf { it.sessionId == file.sessionId }) {
         io.github.jackwener.dsh.feature.sessiondetails.WorkspaceFilePreview(
             repository = vm.workspaceRepository,
             sessionId = file.sessionId,
@@ -536,6 +539,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
             ensureReady = { vm.ensureWorkspace(file.sessionId) },
             onDismiss = { vm.requestedWorkspaceFile.compareAndSet(file, null) },
         )
+        }
     }
 }
 

@@ -32,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +68,7 @@ import io.github.jackwener.dsh.core.session.PanelSession
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.feature.conversation.ChatStream
+import io.github.jackwener.dsh.feature.conversation.LocalImageDraft
 import io.github.jackwener.dsh.feature.conversation.ComposerSlot
 import io.github.jackwener.dsh.feature.conversation.QuickViewModel
 import io.github.jackwener.dsh.feature.conversation.addBitmap
@@ -196,8 +198,10 @@ class QuickActivity : ComponentActivity() {
                         }
                         if (review == null && (!conv.isEmpty || live.running)) {
                             // weight(fill = false): the stream gives way first, so the composer / approval buttons stay on screen.
-                            ChatStream(conv, live, list, onInspect = { open(vm.id) }, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { openSettings(it) },
-                                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp), compact = true)
+                            CompositionLocalProvider(LocalImageDraft provides composer.takeIf { it.sessionId == currentId }) {
+                                ChatStream(conv, live, list, onInspect = { open(vm.id) }, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { openSettings(it) },
+                                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp), compact = true)
+                            }
                         }
                         if (review == null) Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                             ComposerSlot(vm, composer, settings, live, conv, hero = false, honorDraftFocusRequests = false) { text ->

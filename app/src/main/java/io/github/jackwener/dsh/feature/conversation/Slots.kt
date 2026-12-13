@@ -69,7 +69,6 @@ import io.github.jackwener.dsh.core.session.PendingTakeover
 import io.github.jackwener.dsh.core.session.TakeoverAnswer
 import io.github.jackwener.dsh.core.session.PendingQuestion
 import io.github.jackwener.dsh.core.session.ToolState
-import io.github.jackwener.dsh.core.session.parseArgs
 import io.github.jackwener.dsh.core.platform.SHIZUKU_WHAT
 import io.github.jackwener.dsh.feature.settings.PermissionCatalog
 import io.github.jackwener.dsh.feature.settings.ShellGuideActions
@@ -113,7 +112,7 @@ fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
     var details by remember(a.requestKey) { mutableStateOf(false) }
     ReenableAfter(answered) { answered = false }
     val info = ToolPresentation.info(a.toolName)
-    val args = remember(a.arguments) { parseArgs(a.arguments) }
+    val args = remember(a.toolName, a.arguments, a.reason) { approvalDisplayArgs(a.toolName, a.arguments, a.reason) }
     val files = remember(a.toolName, args) { approvalFileSummary(a.toolName, args) }
     val shell = a.toolName in shellApprovalTools
     val reason = a.reason?.trim()?.takeIf { it.isNotEmpty() }
@@ -132,7 +131,7 @@ fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
             style = DshType.s14m.copy(fontSize = DshType.base16.fontSize * 0.94f, lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
         if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
         else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
-        if (a.toolName == "file_write" && files != null) {
+        if (a.toolName in setOf("file_write", "write") && files != null) {
             Text(if (args?.get("append").toString() == "true") "在文件末尾追加" else "若文件已存在，将覆盖原内容",
                 style = DshType.xs13m, color = c.warnLabel)
         }

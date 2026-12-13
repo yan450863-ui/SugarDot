@@ -9,6 +9,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -39,7 +40,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.InputStream
 
-internal data class ReadOnlyDocument(val name: String, val mime: String, val text: WorkspaceText?, val imageFile: File? = null)
+internal data class ReadOnlyDocument(val name: String, val mime: String, val text: WorkspaceText?, val file: File? = null,
+    val stream: (() -> InputStream?)? = null)
 
 @Composable
 internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Unit, browserUri: (suspend () -> Uri)? = null,
@@ -80,10 +82,13 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
                 }
         }) {
         if (result == null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (result != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth()) {
+        val kind = document?.let { documentKind(it.name, it.mime) }
+        if (kind != null) Column(Modifier.weight(1f).fillMaxWidth()) {
+            DocumentPreview(kind, document.file, document.stream)
+        } else if (result != null) FilePreviewBody(text, format, render, wrap, Modifier.weight(1f).fillMaxWidth(), document?.name.orEmpty()) {
             when {
                 result?.isFailure == true -> Text(stringResource(R.string.sd_file_unavailable), Modifier.padding(12.dp), style = DshType.xs13, color = colors.error)
-                document?.imageFile != null -> PreviewRaster(document.imageFile, document.imageFile.lastModified())
+                document?.file != null && document.mime.startsWith("image/") -> PreviewRaster(document.file, document.file.lastModified())
                 document != null -> Text(stringResource(R.string.sd_external_preview), Modifier.padding(12.dp), style = DshType.xs13)
             }
         }
@@ -101,7 +106,7 @@ internal fun projectPreview(file: File): ReadOnlyDocument {
     check(file.isFile)
     val mime = WorkspaceProvider.mimeOf(file)
     val text = if (acceptsText(file.name, mime)) readTextPreview { file.inputStream() } else null
-    return ReadOnlyDocument(file.name, mime, text, file.takeIf { mime.startsWith("image/") && previewFormat(file.name, mime) == null })
+    return ReadOnlyDocument(file.name, mime, text, file)
 }
 
 private fun acceptsText(name: String, mime: String) = mime.startsWith("text/") || previewFormat(name, mime) != null ||
@@ -138,5 +143,5 @@ private fun contentPreview(resolver: ContentResolver, uri: Uri, requestedMime: S
     } ?: "Document"
     val mime = resolver.getType(uri)?.takeUnless { it == "application/octet-stream" } ?: requestedMime
     val text = if (acceptsText(name, mime)) readTextPreview { resolver.openInputStream(uri) } else null
-    return ReadOnlyDocument(name, mime, text)
+    return ReadOnlyDocument(name, mime, text, stream = { resolver.openInputStream(uri) })
 }
