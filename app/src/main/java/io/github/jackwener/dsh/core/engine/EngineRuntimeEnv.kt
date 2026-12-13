@@ -90,8 +90,16 @@ object EngineRuntimeEnv {
         vars += io.github.jackwener.dsh.core.privacy.PrivacyRepository.environment(context)
         CaBundle.export(context)?.let { vars["NODE_EXTRA_CA_CERTS"] = it.path }
         vars["NODE_COMPILE_CACHE"] = File(context.cacheDir, "node24-android-cache").apply { mkdirs() }.path
-        mergeNodeOptions(vars["NODE_OPTIONS"], RUNTIME_NODE_OPTIONS + parseExtraNodeOptions(env.getString(EXTRA_OPTIONS_ENV)))
+        val extraOptions = parseExtraNodeOptions(env.getString(EXTRA_OPTIONS_ENV))
+        mergeNodeOptions(vars["NODE_OPTIONS"], RUNTIME_NODE_OPTIONS + extraOptions)
             .takeIf { it.isNotEmpty() }?.let { vars["NODE_OPTIONS"] = it }
+        // V8 --jitless disables WebAssembly. Tell the Android LLM adapter to reject image
+        // projections before dsh-attachment reaches sharp's WASM build.
+        if (extraOptions.any { it.substringBefore('=') == JITLESS }) {
+            vars["DSH_ANDROID_DISABLE_WASM_IMAGES"] = "1"
+        } else {
+            vars.remove("DSH_ANDROID_DISABLE_WASM_IMAGES")
+        }
         val proxy = systemProxy(context)
         Log.i(TAG, proxy?.let { "engine proxy ${it.host}:${it.port}, ${it.exclusions.size} exclusions" } ?: "no engine proxy (none, or PAC, which Node cannot evaluate)")
         val proxyEnv = EngineProxy.env(proxy)

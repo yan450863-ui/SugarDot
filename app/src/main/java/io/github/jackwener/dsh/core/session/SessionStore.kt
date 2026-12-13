@@ -1838,7 +1838,11 @@ class SessionStore @Inject constructor(
         val hostId = source.hostId
         val remote = hostId != null
         val detail = if (remote) null else localExitCode?.let { context.getString(R.string.engine_child_exit_detail, it) }
-        android.util.Log.w(TAG, "${if (remote) "remote $hostId" else "engine"} gen $gen lost; retry in $retryInMs ms")
+        // A native SIGSEGV is not a transient transport loss. Retrying the interrupted turn can
+        // immediately re-enter the same native/image path, producing a loop of provider errors.
+        // Leave a visible retry action for the user instead.
+        val nativeCrash = !remote && localExitCode == 139
+        android.util.Log.w(TAG, "${if (remote) "remote $hostId" else "engine"} gen $gen lost; retry in $retryInMs ms${if (nativeCrash) " (native crash; auto-resume disabled)" else ""}")
         cancelPending(hostId)
         // A session waiting for the network has no turn in the engine; its continuation starts a new one.
         val waiting = states.values.map { it.value }.filter { it.waitingForNetwork }.map { it.sessionId }.toSet()
@@ -1853,7 +1857,7 @@ class SessionStore @Inject constructor(
         }
         roots.forEach { id ->
             preservePartialReply(id)
-            if (retryInMs != null && autoContinued.add(id)) {
+            if (!nativeCrash && retryInMs != null && autoContinued.add(id)) {
                 // Continues the same task: its queue stays and is sent after the continuation, as usual;
                 // steers the lost engine never ran join it (the resumed engine drops them).
                 mutate(id) { it.steersQueued().copy(running = true, startingEngine = true, runStartedAt = System.currentTimeMillis(), waitingForUnlock = false, assistantPreview = null) }
