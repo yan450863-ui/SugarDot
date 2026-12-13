@@ -82,6 +82,7 @@ internal fun ReplyMarkdown(
             when (part) {
                 is ReplyPart.Deferred -> Unit
                 is ReplyPart.Graph -> KnowledgeCard(part.graph)
+                is ReplyPart.Widget -> ReplyWidgetCard(part.widget)
                 is ReplyPart.Trends -> TrendComparison(part)
                 is ReplyPart.Unrendered -> {
                     var show by rememberSaveable(part.raw) { mutableStateOf(false) }

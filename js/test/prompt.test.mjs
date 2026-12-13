@@ -32,6 +32,17 @@ test('inline analytics are available in regular and temporary conversations with
   assert.match(temporaryVisualGuidance, /GFM Markdown tables/)
 })
 
+test('local interactive examples have safe fallbacks in both conversation modes', () => {
+  const samples = visualSkill.content.split('\n').filter(line => line.startsWith('{"type":')).map(line => JSON.parse(line))
+  for (const type of ['calculator','form','map','route','audio','sources']) {
+    const example = samples.find(item => item.type === type)
+    assert.ok(example.title && example.fallback)
+    assert.ok(temporaryVisualGuidance.includes(type) && systemPromptSection('zh-CN', []).includes(type))
+    assert.ok(!example.action && !example.submit && !example.script)
+  }
+  assert.match(temporaryVisualGuidance, /Never represent approval/)
+})
+
 test('default visual guidance lets the model choose a layout and preserves verified external facts', () => {
   const text = systemPromptSection('zh-CN', [], { webSearch: true, canvas: true })
   assert.match(text, /Choose the layout and shapes/)

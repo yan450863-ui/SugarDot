@@ -15,6 +15,7 @@ internal sealed interface ReplyPart {
     data class Drawing(val svg: String, val fallback: String) : ReplyPart
     data class Canvas(val region: String, val fallback: String) : ReplyPart
     data class Graph(val graph: KnowledgeGraph) : ReplyPart
+    data class Widget(val widget: ReplyWidget) : ReplyPart
     data class Deferred(val payload: String, val number: Int) : ReplyPart
     data class Unrendered(val raw: String, val description: String?) : ReplyPart
     data class Trends(val title: String, val unit: String, val labels: List<String>, val series: List<TrendLine>) : ReplyPart
@@ -166,6 +167,8 @@ private fun parseVisual(payload: String): ReplyPart {
     val version = data["version"]
     if (version != null && version != JsonPrimitive(1)) return ReplyPart.Unrendered(payload, fallback)
     val type = data.string("type").orEmpty()
+    if (type in widgetKinds) return parseWidget(data, type, fallback)?.let { ReplyPart.Widget(it) }
+        ?: ReplyPart.Unrendered(payload, fallback)
     if (type in knowledgeKinds) return parseKnowledge(type, data, fallback)?.let { ReplyPart.Graph(it) }
         ?: ReplyPart.Unrendered(payload, fallback)
     if (type == "trends") return parseTrends(data) ?: ReplyPart.Unrendered(payload, fallback)
@@ -263,6 +266,7 @@ internal fun ReplyPart.readableText(): String {
     return when (val part = this) {
         is ReplyPart.Deferred -> resolveVisual(part.payload).readableText()
         is ReplyPart.Graph -> "\n${part.graph.plainText()}\n"
+        is ReplyPart.Widget -> "\n${part.widget.plainText()}\n"
         is ReplyPart.Unrendered -> "\n${part.description ?: part.raw}\n\n"
         is ReplyPart.Trends -> buildString {
             appendLine(); appendLine(part.title)

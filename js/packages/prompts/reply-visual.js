@@ -48,12 +48,20 @@ Use GFM Markdown tables for sortable records with one header row, one observatio
 - metrics for an overview. Each item has label, numeric value and optional unit, previous (number), status (up to 16 characters), history (2–24 real evenly spaced numbers ending at value).
 - changes for before/after results. Up to 8 items with label, numeric before, numeric after and unit. The app computes absolute and relative changes locally.
 - matrix compares 2–5 options. Columns are option names, each row is one criterion, values are primitives in column order. Never nest objects inside columns or values. Example: {"type":"matrix","columns":["甲","乙"],"items":[{"label":"时长","values":[8,6],"better":"lower"},{"label":"离线","values":["支持","支持"]}],"fallback":"两者均可离线，乙用时较短。"}
-For each of these types optionally set better on an item to "higher" or "lower" only for directly comparable numbers where the preferred direction is clear. Omit missing optional fields. Do not guess history or repeat chart headings.`
+For each of these types optionally set better on an item to "higher" or "lower" only for directly comparable numbers where the preferred direction is clear. Omit missing optional fields. Do not guess history or repeat chart headings.
+Interactive types require title and fallback. For calculator give fields with id, label, type (slider with min/max/step, or number), value and optional unit, plus formula using IDs, decimal constants, + - * / and parentheses. For form use fields or steps with title and fields. Field types include single/multi with options, date, time, slider, number and text. Results stay local until the user sends a draft. Never represent approval or ask for secrets. No actions or scripts. For sources use items with title and verified HTTPS url. For map or route use items with label and optional verified lat and lon. For local audio use type audio with optional workspace relative path. Omit path to let the user pick a file for playback or offline Chinese transcription.`
 
 export const visualSkill = {
   name: 'sugardot-inline-visual', source: 'builtin',
-  description: '对话内图表、数据概览、前后变化、多维对比、交互表格、用量估算、步骤、流程、思维导图、架构、树、甘特和时间轴。',
+  description: '对话内图表、表格、计算器、分步表单、日期、选项、地图、路线、来源、音频转录、流程图、导图、架构、甘特和时间轴。',
   content: `${inlineGuide}
+交互组件可用来核对偏好或调整参数。最多 6 步、每步 8 项、合计 16 项。数字最多 6 位小数。滑块范围须可被步长整除。时间为 24 小时 HH:mm，日期为 YYYY-MM-DD。可选字段用 required=false。不要用组件执行真实任务或代替权限申请。引用须可核对，位置示意不代表实际道路。没有坐标可只用地点名。不要编造转录内容。以下各行为独立示例，按需单独放在 sugardot-visual 围栏中。
+{"type":"calculator","title":"用餐预算","fields":[{"id":"n","label":"人数","type":"slider","min":1,"max":12,"step":1,"value":3},{"id":"price","label":"人均","type":"number","value":45,"unit":"元"}],"formula":"n * price","unit":"元","fallback":"3 人按人均 45 元估算共 135 元。"}
+{"type":"form","title":"活动安排","steps":[{"title":"日期和时间","fields":[{"type":"date","label":"日期"},{"type":"time","label":"开始时间"}]},{"title":"偏好","fields":[{"type":"single","label":"地点","options":["室内","户外"]},{"type":"multi","label":"准备","options":["茶水","纸笔","点心"]}]}],"fallback":"请填写活动日期、时间、地点和所需物品。"}
+{"type":"sources","title":"参考资料","items":[{"title":"Android 开发文档","url":"https://developer.android.com/"}],"fallback":"Android 官方网站。"}
+{"type":"route","title":"步行顺序","items":[{"label":"苏州博物馆"},{"label":"拙政园"}],"fallback":"由苏州博物馆前往拙政园。"}
+{"type":"map","title":"目的地","items":[{"label":"杭州西湖"}],"fallback":"在地图中查看杭州西湖。"}
+{"type":"audio","title":"会议录音","fallback":"请在手机上选择要转录的音频。"}
 知识图形优先在对话内展示，节点可点按，用户可转为画布继续编辑。节点标签简短，补充信息放在 detail。分支关系只写在 parent 或 edges 其中一处。以下为格式示例。
 \`\`\`sugardot-visual
 {"type":"flowchart","title":"到货流程","nodes":[{"id":"a","label":"到货"},{"id":"b","label":"验收","detail":"核对数量和品名"},{"id":"c","label":"入库"}],"fallback":"到货验收后入库。"}

@@ -100,7 +100,10 @@ internal fun WorkspaceReplyLinks(artifacts: WorkspaceArtifacts, endedAt: Long?, 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val images = remember(artifacts, endedAt, workingDirectory) { WorkspaceImageTransformer(artifacts, endedAt, workingDirectory) }
-    CompositionLocalProvider(LocalDshMarkdownImages provides images, LocalUriHandler provides object : UriHandler {
+    val audio = remember(artifacts, endedAt, workingDirectory) {
+        AudioWorkspace(artifacts, endedAt, workingDirectory)
+    }
+    CompositionLocalProvider(LocalAudioWorkspace provides audio, LocalDshMarkdownImages provides images, LocalUriHandler provides object : UriHandler {
         override fun openUri(uri: String) {
             if (!WorkspaceArtifactPaths.isLocalLink(uri)) {
                 if (!uri.startsWith('#')) previous.openUri(uri)

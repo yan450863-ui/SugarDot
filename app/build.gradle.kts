@@ -169,6 +169,8 @@ dependencies {
     implementation("com.caverock:androidsvg-aar:1.4")
     implementation(libs.markdown.m3)
     implementation("dev.snipme:highlights:1.1.0")
+    // File transcription stays on the device. The Chinese acoustic model is installed on demand.
+    implementation("com.alphacephei:vosk-android:0.3.75")
     testImplementation(libs.junit)
     // Back-stack tests: the real nav graph on a TestNavHostController (Robolectric for the Android framework bits).
     testImplementation(libs.robolectric)
