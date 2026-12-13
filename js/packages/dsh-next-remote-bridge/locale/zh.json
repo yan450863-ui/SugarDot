@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "SugarDot 局域网连接",
+    "description": "让 SugarDot 通过加密 SSH 通道连接当前 DSH NEXT 配置。",
+    "detail": "docs/DETAIL.md"
+  }
+}

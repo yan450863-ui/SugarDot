@@ -1,0 +1,8 @@
+- insert:
+    - id: sugardot-remote-bridge
+      name: sugardot-remote-bridge
+      config:
+        listenAddress: ""
+        port: 2222
+        username: sugardot
+        allowedRoot: 'D:\工作间\DSH-Android-Linux'
