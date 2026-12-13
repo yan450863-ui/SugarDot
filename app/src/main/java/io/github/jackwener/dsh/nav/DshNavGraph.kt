@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -68,7 +69,8 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         composable<SectionRoute> { e ->
             val route = e.toRoute<SectionRoute>()
             val section = SettingsSection.of(route.section)
-            InSettings(nav, e) { top -> if (section != null) SettingsSectionScreen(section, home(), onBack = { nav.up(e) }, open = open, onTop = top, function = route.function) }
+            InSettings(nav, e) { top -> if (section != null) SettingsSectionScreen(section, home(), onBack = { nav.up(e) },
+                open = { nav.openFromSection(e, section, it) }, onTop = top, function = route.function) }
         }
         composable<ProviderRoute> { e ->
             val route = e.toRoute<ProviderRoute>()
@@ -105,11 +107,30 @@ internal fun NavHostController.openHomeShortcut(section: String?) {
     if (currentDestination == getBackStackEntry<HomeRoute>().destination) navigate(settingsRoute(section))
 }
 
+/** Return to the existing guide/about page when following its reciprocal link. */
+internal fun NavHostController.openFromSection(entry: NavBackStackEntry, from: SettingsSection, target: Route) {
+    if (currentBackStackEntry?.id != entry.id) return
+    if (from == SettingsSection.GettingStarted && target == SectionRoute(SettingsSection.Model) && onboardingOnStack()) {
+        finishOnboarding(target)
+        return
+    }
+    if ((from == SettingsSection.About && target == SectionRoute(SettingsSection.GettingStarted)) ||
+        (from == SettingsSection.GettingStarted && target == SectionRoute(SettingsSection.About))) {
+        val previous = previousBackStackEntry
+        if (previous?.destination?.hasRoute(SectionRoute::class) == true && previous.toRoute<SectionRoute>() == target) {
+            up(entry)
+            return
+        }
+    }
+    navigate(target)
+}
+
 /** Onboarding's credential choice, and its 使用 API Key step (the same screen with the key card open). */
 @Composable
 private fun OnboardingPage(nav: NavHostController, e: NavBackStackEntry, keyStep: Boolean) {
     val context = LocalContext.current
     Onboarding(showKey = keyStep, onShowKey = { show -> if (show && !keyStep) nav.navigate(OnboardingKeyRoute) { launchSingleTop = true } else if (!show && keyStep) nav.up(e) },
+        onGuide = { nav.navigate(SectionRoute(SettingsSection.GettingStarted)) { launchSingleTop = true } },
         onThirdParty = {
             nav.finishOnboarding(SectionRoute(SettingsSection.Model))
         },

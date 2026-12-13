@@ -34,6 +34,11 @@ data class UpdateManifest(
     /** Notes in the UI language ([lang] `zh` / `en` …), else English, else any. */
     fun notesFor(lang: String): String? = notes[lang] ?: notes["en"] ?: notes.values.firstOrNull()
 
+    /** A cached offer only authorizes the release the user actually reviewed. */
+    internal fun matchesOffer(offer: UpdateManifest): Boolean =
+        versionCode == offer.versionCode && versionName == offer.versionName && minSdk == offer.minSdk &&
+            apk == offer.apk && signerSha256 == offer.signerSha256 && notes == offer.notes
+
     fun changesSince(installedCode: Long, lang: String): List<Pair<String, String>> =
         (earlierChanges + ReleaseChange(versionCode, versionName, notes))
             .filter { it.versionCode > installedCode }.sortedByDescending { it.versionCode }

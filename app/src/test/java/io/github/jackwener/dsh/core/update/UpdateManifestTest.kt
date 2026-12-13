@@ -5,7 +5,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
-import java.io.File
 
 class UpdateManifestTest {
     private val sha = "aa1b6d28eeed618be26a6dd35c247f4be8378dfbc5ba5f56f1454f0faf0b796a"
@@ -89,14 +88,26 @@ class UpdateManifestTest {
         assertEquals(Offer.Offer, Offer.of(UpdateManifest.parse(manifest(code = "23")), installedCode = 21, sdk = 34, skippedCode = 22))
     }
 
-    /** The committed update/latest.json (what raw.githubusercontent.com / jsDelivr serve) must stay readable by the app. */
-    @Test fun committedManifestIsValid() {
-        val f = File("../update/latest.json")
-        assertTrue("run from the app module: ${f.absolutePath}", f.isFile)
-        val m = UpdateManifest.parse(f.readText(), "io.github.jackwener.dsh")
+    @Test fun historicalUpstreamFixtureIsNeverAcceptedForSugarDot() {
+        val text = requireNotNull(javaClass.getResource("/updates/upstream-0.3.11.json")).readText()
+        assertTrue(runCatching { UpdateManifest.parseGitHub(text) }.isFailure)
+        val m = UpdateManifest.parse(text, "io.github.jackwener.dsh")
         assertEquals(signer, m.signerSha256)
         assertTrue(m.apk.urls.first().startsWith("https://github.com/jackwener/DSH-Android/releases/download/v${m.versionName}/"))
         assertTrue(m.notes.keys.containsAll(listOf("zh", "en")))
+    }
+
+    @Test fun restoredPromptOnlyApprovesTheSameOfficialRelease() {
+        assertEquals("https://github.com/yan450863-ui/SugarDot/releases/latest/download/sugardot-update-arm64.json",
+            UpdateManifest.GITHUB_SOURCE)
+        val approved = UpdateManifest.parse(manifest())
+        assertTrue(approved.copy(raw = "different whitespace").matchesOffer(approved))
+        for (changed in listOf(
+            approved.copy(versionCode = 23), approved.copy(versionCode = 21), approved.copy(versionName = "0.3.5"),
+            approved.copy(apk = approved.apk.copy(sha256 = "f".repeat(64))),
+            approved.copy(apk = approved.apk.copy(urls = listOf("https://example.org/old.apk"))),
+            approved.copy(signerSha256 = "a".repeat(64)), approved.copy(minSdk = 31), approved.copy(notes = emptyMap()),
+        )) assertTrue(!changed.matchesOffer(approved))
     }
 
     @Test fun publicUpdateChannelOnlyAcceptsTheOfficialStandaloneArm64Asset() {

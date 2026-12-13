@@ -73,6 +73,8 @@ interface UpdateNet {
 }
 
 class RangeNotSatisfiable : IOException("HTTP 416")
+internal class UpdateHttpException(val code: Int, val direct: Boolean) : IOException("HTTP $code")
+internal class OversizedManifest(max: Int) : IOException("response larger than $max bytes")
 
 /**
  * Where a response body starts given what was asked: 206 must answer `bytes <from>-…`; a 200 is
@@ -103,12 +105,14 @@ class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 
         return c
     }
 
-    override fun text(url: String): String {
-        val c = connect(url) { setRequestProperty("Accept", "application/json"); setRequestProperty("Cache-Control", "no-cache") }
+    override fun text(url: String): String = text(url, "application/json")
+
+    internal fun text(url: String, accept: String): String {
+        val c = connect(url) { setRequestProperty("Accept", accept); setRequestProperty("Cache-Control", "no-cache") }
         try {
             val code = c.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code")
             if (c.url.protocol != "https") throw IOException("redirected off https")
+            if (code !in 200..299) throw UpdateHttpException(code, direct = c.url.toExternalForm() == url)
             val bytes = c.inputStream.use { it.readNBytesCompat(MAX_MANIFEST) }
             return bytes.toString(Charsets.UTF_8)
         } finally { c.disconnect() }
@@ -138,7 +142,7 @@ private fun InputStream.readNBytesCompat(max: Int): ByteArray {
     while (true) {
         val n = read(buf); if (n < 0) break
         out.write(buf, 0, n)
-        if (out.size() > max) throw IOException("response larger than $max bytes")
+        if (out.size() > max) throw OversizedManifest(max)
     }
     return out.toByteArray()
 }

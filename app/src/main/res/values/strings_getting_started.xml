@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="getting_started">新手指引</string>
+    <string name="getting_started_models">登录或填写接口地址和密钥。获取模型列表后，在对话输入栏选择模型。</string>
+    <string name="getting_started_permissions">聊天可以直接开始。需要操作手机或读取通知时，再开启对应权限。</string>
+    <string name="getting_started_linked_apps">要使用简浏览器或简应用，先打开一次配套应用，再在两边开启联通。</string>
+    <string name="getting_started_app_update">安装新版糖点时会一起更新内置引擎，保留对话和模型配置。</string>
+    <string name="getting_started_engine_update">引擎有独立版本号。这里仅检查适配当前糖点版本的引擎包。</string>
+    <string name="getting_started_about">查看版本记录、诊断网络或反馈问题。</string>
+</resources>

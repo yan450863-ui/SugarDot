@@ -90,6 +90,17 @@ class EngineUpdateTest {
         assertFalse(m.newerThan(0, m.artifact.sha256))
     }
 
+    @Test fun engineDownloadRequiresCurrentSignedOfferAndHost() {
+        val zip = archive()
+        val approved = manifest(zip, 2)
+        assertTrue(verify(approved.raw).matchesApproval(approved, host))
+        assertFalse(approved.matchesApproval(null, host))
+        assertFalse(approved.matchesApproval(approved, host.copy(code = 112)))
+        assertFalse(manifest(zip, 1).matchesApproval(approved, host))
+        assertFalse(manifest(zip, 3).matchesApproval(approved, host))
+        assertFalse(approved.copy(notes = emptyMap()).matchesApproval(approved, host))
+    }
+
     @Test fun resumesDownloadAndOnlyActivatesAfterExplicitIdleBoundary() = runBlocking {
         val zip = archive()
         val m = manifest(zip)

@@ -174,9 +174,9 @@ dsh-base 自带 DeepSeek 账号 provider（OAuth + PKCE，凭据存在 `DSH_HOME
 
 ## 应用内更新（core/update/）
 
-- 不在 Google Play 上分发，更新走 GitHub Releases：每个版本附带 `update.json`（`tools/make-update-manifest.py` 从 APK 生成，同一份提交为 `update/latest.json`），发布步骤见 [发布流程](RELEASE.md)。
-- `AppUpdater`（单例，`DshApp` 启动时 `start()`）：从 GitHub Release、raw.githubusercontent.com 和 jsDelivr 依次错开请求清单（`firstSuccess`，先到的有效清单生效），自动检查每天最多一次；`ApkDownloader` 断点续传到 `cacheDir/update/`，SHA-256 不符换下一个地址；`ApkCheck` 用 `getPackageArchiveInfo` 核对包名、versionCode 和签名证书（与已安装的 App 比，不只看清单）；最后用 `PackageInstaller` 会话安装。
-- 界面：`feature/update/UpdateUi.kt` 的提示弹窗挂在 `MainActivity` 上（对话框自带返回处理，不加 BackHandler），设置 → 关于有“检查更新”和“自动检查更新”。
+- SugarDot 使用 GitHub 最新正式发行的 [ARM64 更新清单](https://github.com/yan450863-ui/SugarDot/releases/latest/download/sugardot-update-arm64.json)。`AppUpdateIndex` 在主请求慢或失败时尝试 GitHub Releases API，也可在构建时配置独立托管的签名索引。`SignedUpdateIndex` 使用已安装应用的证书验签，校验索引有效期。详见[发布流程](RELEASE.md)。
+- `AppUpdater` 在下载和重试前重新核对最新清单。已撤下或不再适用的更新会停止下载。版本、附件或更新说明有变化时重新展示给用户。`ApkDownloader` 支持断点续传并核对 SHA-256。`ApkCheck` 校验包名、递增的版本码和签名证书后，再由 `PackageInstaller` 请求用户确认。
+- 在「设置 → 关于」可进入应用更新、新手指引和[独立引擎更新](AGENT-ENGINE-UPDATES.md)。
 
 ## 存储
 

@@ -142,6 +142,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     Remote(R.string.set_remote, R.drawable.dsw_workspace_tree_outline),
     Usage(R.string.set_usage, R.drawable.dsw_gauge_outline), Privacy(R.string.privacy_title, R.drawable.dsw_shield_outline), Phone(R.string.app_authorization, R.drawable.dsw_perm_full_access),
     About(R.string.set_about, R.drawable.dsw_info_outline),
+    GettingStarted(R.string.getting_started, R.drawable.dsw_question_outline),
     OptimizationFeedback(R.string.optimization_feedback, R.drawable.dsw_edit_outline),
     GitHubLogin(R.string.settings_github_login, R.drawable.dsw_globe_outline),
     AppUpdate(R.string.upd_app_title, R.drawable.dsw_download_outline),
@@ -238,11 +239,13 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             SettingsSection.Privacy -> PrivacySettings(vm)
             SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
             SettingsSection.About -> AboutSection(
+                openGuide = { open(SectionRoute(SettingsSection.GettingStarted)) },
                 openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) },
                 openEngineUpdate = { open(SectionRoute(SettingsSection.EngineUpdate)) },
                 openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
                 openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
                 openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
+            SettingsSection.GettingStarted -> GettingStartedSection { open(SectionRoute(it)) }
             SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection(
                 openGitHubLogin = { open(SectionRoute(SettingsSection.GitHubLogin)) }, onTop = onTop)
             SettingsSection.GitHubLogin -> GitHubLoginSection()
@@ -368,7 +371,8 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
         } else null,
     )
     val entries = if (query.isBlank()) groups else {
-        val matches = (groups.flatMap { it.second } + official + modelEntries).filter {
+        val guide = settingsIndexEntry(SettingsSection.GettingStarted, onOpen, keywords = "入门 使用指南 帮助 教程")
+        val matches = (groups.flatMap { it.second } + official + modelEntries + guide).filter {
             ModelSearch.matches(query, it.title, it.summary, it.keywords)
         }
         if (matches.isEmpty()) EmptyNote(stringResource(R.string.settings_search_none))
@@ -649,7 +653,7 @@ private fun AppUpdateSection(vm: SettingsViewModel, openHistory: () -> Unit) {
 }
 
 @Composable
-private fun AboutSection(openUpdate: () -> Unit, openEngineUpdate: () -> Unit, openHistory: () -> Unit,
+private fun AboutSection(openGuide: () -> Unit, openUpdate: () -> Unit, openEngineUpdate: () -> Unit, openHistory: () -> Unit,
                          openNetwork: () -> Unit, openFeedback: () -> Unit) {
     val uri = LocalUriHandler.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -666,10 +670,30 @@ private fun AboutSection(openUpdate: () -> Unit, openEngineUpdate: () -> Unit, o
             SettingsLink(stringResource(R.string.network_diagnosis_title), icon = R.drawable.dsw_inspect_outline, onClick = openNetwork)
         }
         SettingsCard {
-            SettingsLink(stringResource(R.string.optimization_feedback), icon = R.drawable.dsw_edit_outline, divider = false, onClick = openFeedback)
+            SettingsLink(stringResource(R.string.getting_started), icon = SettingsSection.GettingStarted.icon, divider = false, onClick = openGuide)
+            SettingsLink(stringResource(R.string.optimization_feedback), icon = R.drawable.dsw_edit_outline, onClick = openFeedback)
             SettingsLink("GitHub", icon = R.drawable.dsw_globe_outline, onClick = {
                 runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
             })
+        }
+    }
+}
+
+@Composable
+private fun GettingStartedSection(open: (SettingsSection) -> Unit) {
+    @Composable fun link(section: SettingsSection, detail: Int, first: Boolean = false) {
+        SettingsLink(stringResource(section.label), stringResource(detail), section.icon, divider = !first) { open(section) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsCard {
+            link(SettingsSection.Model, R.string.getting_started_models, first = true)
+            link(SettingsSection.Phone, R.string.getting_started_permissions)
+            link(SettingsSection.MultiApp, R.string.getting_started_linked_apps)
+        }
+        SettingsCard {
+            link(SettingsSection.AppUpdate, R.string.getting_started_app_update, first = true)
+            link(SettingsSection.EngineUpdate, R.string.getting_started_engine_update)
+            link(SettingsSection.About, R.string.getting_started_about)
         }
     }
 }
@@ -889,7 +913,8 @@ fun NotificationAppsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewM
  * Key (the key card). Straight into the conversation once either exists.
  */
 @Composable
-fun Onboarding(showKey: Boolean, onShowKey: (Boolean) -> Unit, onDone: () -> Unit, onThirdParty: () -> Unit = {}, vm: SettingsViewModel = hiltViewModel()) {
+fun Onboarding(showKey: Boolean, onShowKey: (Boolean) -> Unit, onDone: () -> Unit, onThirdParty: () -> Unit = {},
+               onGuide: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val c = Dsh.colors
     Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -910,6 +935,7 @@ fun Onboarding(showKey: Boolean, onShowKey: (Boolean) -> Unit, onDone: () -> Uni
             }
         }
         Spacer(Modifier.height(12.dp))
+        DButton(stringResource(R.string.getting_started), onGuide, variant = BtnVariant.Ghost, icon = SettingsSection.GettingStarted.icon)
         Text(stringResource(R.string.onb_disclaimer), style = DshType.xxs12, color = c.labelTertiary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }

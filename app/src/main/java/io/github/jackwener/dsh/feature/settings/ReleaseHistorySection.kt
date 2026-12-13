@@ -13,10 +13,15 @@ import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 
-private data class ReleaseNote(val version: String, val date: String?, @StringRes val note: Int)
+internal data class ReleaseNote(val version: String, val date: String?, @StringRes val note: Int)
 
 // Entries track shipped mobile packages; internal build 40 never shipped independently.
-private val releaseNotes = listOf(
+internal val releaseNotes = listOf(
+    ReleaseNote("3.1.15", "2026-12-12", R.string.release_note_sugar_3_1_15),
+    ReleaseNote("3.1.14", "2026-12-12", R.string.release_note_sugar_3_1_14),
+    ReleaseNote("3.1.13", "2026-12-12", R.string.release_note_sugar_3_1_13),
+    ReleaseNote("3.1.12", "2026-12-12", R.string.release_note_sugar_3_1_12),
+    ReleaseNote("3.1.11", "2026-12-11", R.string.release_note_sugar_3_1_11),
     ReleaseNote("3.1.10", "2026-12-11", R.string.release_note_sugar_3_1_10),
     ReleaseNote("3.1.9", "2026-12-11", R.string.release_note_sugar_3_1_9),
     ReleaseNote("3.1.8", "2026-12-10", R.string.release_note_sugar_3_1_8),
@@ -81,7 +86,7 @@ internal fun ReleaseHistorySection() {
         SettingsCard {
             entries.forEachIndexed { index, item ->
                 val title = if (item.version == BuildConfig.VERSION_NAME)
-                    "${item.version} 路 ${stringResource(R.string.release_history_current)}" else item.version
+                    "${item.version} · ${stringResource(R.string.release_history_current)}" else item.version
                 SettingsRow(title, stringResource(item.note), divider = index > 0)
             }
         }

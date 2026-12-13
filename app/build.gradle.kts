@@ -1,3 +1,4 @@
+import java.net.URI
 import java.util.Properties
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -17,6 +18,11 @@ val releaseConfig = Properties().apply {
 
 val magpieAssets = providers.gradleProperty("dsh.magpieAssets").orNull
 val appAbi = providers.gradleProperty("dsh.abi").orElse("arm64-v8a").get()
+val updateIndexUrl = releaseConfig.getProperty("updateIndexUrl", "")
+require(updateIndexUrl.isEmpty() || (Regex("https://[A-Za-z0-9.-]+/[A-Za-z0-9_./-]+\\.json").matches(updateIndexUrl) &&
+    !URI(updateIndexUrl).host.isNullOrBlank() && ".." !in updateIndexUrl)) {
+    "updateIndexUrl must be a fixed public HTTPS JSON address"
+}
 val githubFeedbackClientId = providers.gradleProperty("dsh.githubFeedbackClientId")
     .orElse(providers.environmentVariable("SUGARDOT_GITHUB_FEEDBACK_CLIENT_ID")).orElse("").get()
 require(githubFeedbackClientId.isEmpty() || Regex("Iv1\\.[a-fA-F0-9]{16}|Iv23[A-Za-z0-9]{16}").matches(githubFeedbackClientId)) {
@@ -42,6 +48,7 @@ android {
         applicationId = providers.gradleProperty("dsh.applicationId").orElse(releaseConfig.getProperty("applicationId")).get()
         buildConfigField("boolean", "HAS_MAGPIE", (magpieAssets != null).toString())
         buildConfigField("String", "APP_ABI", "\"$appAbi\"")
+        buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
         buildConfigField("String", "GITHUB_FEEDBACK_CLIENT_ID", "\"$githubFeedbackClientId\"")
         buildConfigField("String", "BETA_RELAY_URL", "\"$betaRelay\"")
         buildConfigField("String", "BETA_MODEL_ID", "\"$betaModel\"")

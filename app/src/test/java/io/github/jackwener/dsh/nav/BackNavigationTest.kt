@@ -87,6 +87,36 @@ class BackNavigationTest {
         }
     }
 
+    @Test fun guideAndAboutReuseTheirOriginAndKeepUpdateBackNavigation() {
+        val guide = SettingsSection.GettingStarted
+        val about = SettingsSection.About
+        for ((first, second) in listOf(guide to about, about to guide)) {
+            nav.openSettings(first.name)
+            nav.openFromSection(nav.currentBackStackEntry!!, first, section(second))
+            assertEquals(settings + section(first) + section(second), pages())
+            nav.openFromSection(nav.currentBackStackEntry!!, second, section(SettingsSection.EngineUpdate))
+            assertTrue(back())
+            assertEquals(settings + section(first) + section(second), pages())
+            nav.openFromSection(nav.currentBackStackEntry!!, second, section(first))
+            assertEquals(settings + section(first), pages())
+            assertTrue(back())
+            assertEquals(settings, pages())
+        }
+    }
+
+    @Test fun firstRunGuideCanBeDismissedOrStartModelSetup() {
+        val guide = SettingsSection.GettingStarted
+        nav.startOnboarding()
+        nav.navigate(section(guide))
+        nav.openFromSection(nav.currentBackStackEntry!!, guide, section(SettingsSection.About))
+        assertTrue(back())
+        assertTrue(back())
+        assertEquals(listOf(OnboardingRoute), pages())
+        nav.navigate(section(guide))
+        nav.openFromSection(nav.currentBackStackEntry!!, guide, section(SettingsSection.Model))
+        assertEquals(settings + section(SettingsSection.Model), pages())
+    }
+
     @Test fun startsAtHomeAndHomeIsTheRoot() {
         assertEquals(home, pages())
         assertFalse("Back on home leaves the app", back())

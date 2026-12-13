@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.core.update
 
 import android.content.Context
 import android.os.StatFs
+import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.engine.EngineManager
@@ -14,7 +15,17 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 enum class EngineUpdatePhase { Idle, Checking, UpToDate, Available, Downloading, Verifying, Waiting, Applying, Installed, Incompatible, Failed }
-enum class EngineUpdateError { Network, Package, Space, Start }
+sealed interface EngineUpdateError {
+    data object Network : EngineUpdateError
+    data object Dns : EngineUpdateError
+    data object Connect : EngineUpdateError
+    data object Tls : EngineUpdateError
+    data object Timeout : EngineUpdateError
+    data class Http(val code: Int) : EngineUpdateError
+    data object Package : EngineUpdateError
+    data object Space : EngineUpdateError
+    data object Start : EngineUpdateError
+}
 data class EngineUpdateStatus(
     val phase: EngineUpdatePhase = EngineUpdatePhase.Idle,
     val version: String = "",
@@ -38,10 +49,13 @@ class EngineUpdater @Inject constructor(
     private var manifest: EngineUpdateManifest? = null
     private var job: Job? = null
     private val net = HttpUpdateNet(appUserAgent(BuildConfig.VERSION_NAME))
+    private val indexNet = HttpUpdateNet(appUserAgent(BuildConfig.VERSION_NAME), connectMs = 4_000, readMs = 5_000)
+    // DNS resolution may outlive a socket timeout. Only the bounded read runs independently.
+    private val indexIo = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
         job = scope.launch {
-            var failure = EngineUpdateError.Package
+            var failure: EngineUpdateError = EngineUpdateError.Package
             try {
                 val pending = withContext(Dispatchers.IO) {
                     refreshVersion()
@@ -57,55 +71,60 @@ class EngineUpdater @Inject constructor(
         }
     }
 
-    fun checkNow() {
+    private suspend fun readIndex(source: EngineIndexSource): String {
+        val read = indexIo.async { indexNet.text(source.url, source.accept) }
+        try {
+            return read.await().also { Log.i("EngineIndex", "${hostOf(source.url)} received index") }
+        } catch (e: IOException) {
+            val status = (e as? UpdateHttpException)?.code ?: e.javaClass.simpleName
+            Log.i("EngineIndex", "${hostOf(source.url)} $status")
+            throw e
+        } finally { read.cancel() }
+    }
+
+    fun checkNow() = checkOffer(approved = null)
+
+    fun download() {
+        val approved = manifest ?: return
+        checkOffer(approved)
+    }
+
+    /** Both initial check and download/retry read the signed index. Only the reviewed offer may run. */
+    private fun checkOffer(approved: EngineUpdateManifest?) {
         if (job?.isCompleted == false) return
         job = scope.launch {
             manifest = null
             mutable.value = EngineUpdateStatus(EngineUpdatePhase.Checking)
-            var failure = EngineUpdateError.Network
-            try {
-                val raw = withContext(Dispatchers.IO) {
-                    try { net.text(EngineUpdateManifest.source(EngineUpdates(context).host.abi)) }
-                    catch (e: IOException) { if (e.message == "HTTP 404") null else throw e }
-                }
-                failure = EngineUpdateError.Package
-                val found = withContext(Dispatchers.IO) {
-                    val runtime = EngineUpdates(context)
-                    val m = raw?.let(runtime::verify)
-                    val active = runtime.selected()
-                    when {
-                        m == null -> null
-                        !m.fits(runtime.host) -> m
-                        m.newerThan(active?.revision ?: 0, active?.artifact?.sha256 ?: runtime.host.bundledSha) -> m
-                        else -> null
-                    }
-                }
-                manifest = found
-                val phase = when {
-                    found == null -> EngineUpdatePhase.UpToDate
-                    !withContext(Dispatchers.IO) { found.fits(EngineUpdates(context).host) } -> EngineUpdatePhase.Incompatible
-                    else -> EngineUpdatePhase.Available
-                }
-                mutable.value = EngineUpdateStatus(phase, found?.version.orEmpty(), found?.notes.orEmpty())
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { fail(failure) }
-        }
-    }
-
-    fun download() {
-        if (job?.isCompleted == false) return
-        val m = manifest ?: return
-        job = scope.launch {
-            var failure = EngineUpdateError.Package
+            var failure: EngineUpdateError = EngineUpdateError.Package
             try {
                 val runtime = withContext(Dispatchers.IO) { EngineUpdates(context) }
-                require(m.fits(runtime.host))
-                val active = withContext(Dispatchers.IO) { runtime.selected() }
-                if (!m.newerThan(active?.revision ?: 0, active?.artifact?.sha256 ?: runtime.host.bundledSha)) {
-                    withContext(Dispatchers.IO) { refreshVersion() }
-                    mutable.value = EngineUpdateStatus(EngineUpdatePhase.UpToDate)
+                val raw = try {
+                    fetchEngineIndex(runtime.host.abi, indexUrl = BuildConfig.UPDATE_INDEX_URL, verifyIndex = { raw ->
+                        withContext(Dispatchers.IO) {
+                            runtime.verifyIndex(raw).also { it.app.requireAtLeast(runtime.host.code) }
+                        }
+                    }, request = ::readIndex)
+                } catch (e: IOException) {
+                    fail(engineNetworkError(e))
                     return@launch
                 }
+                val found = withContext(Dispatchers.IO) {
+                    val m = raw?.let(runtime::verify) ?: return@withContext null
+                    if (!m.fits(runtime.host)) return@withContext m
+                    val active = runtime.selected()
+                    m.takeIf { it.newerThan(active?.revision ?: 0, active?.artifact?.sha256 ?: runtime.host.bundledSha) }
+                }
+                val phase = when {
+                    found == null -> EngineUpdatePhase.UpToDate
+                    !found.fits(runtime.host) -> EngineUpdatePhase.Incompatible
+                    else -> EngineUpdatePhase.Available
+                }
+                manifest = found?.takeIf { phase == EngineUpdatePhase.Available }
+                if (found == null || !found.matchesApproval(approved, runtime.host)) {
+                    mutable.value = EngineUpdateStatus(phase, found?.version.orEmpty(), found?.notes.orEmpty())
+                    return@launch
+                }
+                val m = found
                 failure = EngineUpdateError.Space
                 withContext(Dispatchers.IO) {
                     require(StatFs(context.filesDir.path).availableBytes > m.artifact.size + 512L * 1024 * 1024)

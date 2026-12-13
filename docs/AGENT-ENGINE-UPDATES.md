@@ -6,9 +6,15 @@
 
 仅更新 `engine.zip` 内的 Agent JS、工具、提示词和 SDK。Magpie 原生网关、Node/Linux 运行时、Android UI 与能力桥接仍随 APK 更新。没有改动的原始运行环境继续复用。
 
+下载和重试前重新读取、验证索引。只有用户已查看并确认的签名清单仍然有效、兼容且比当前引擎更新时才开始下载。索引变化后需重新查看，无法核实时停止下载并显示原因。
+
 ## 包与兼容范围
 
-更新索引固定为公开仓库 main 下 `updates/sugardot-engine-arm64-v8a.json`。未发布索引（404）表示暂无独立更新。索引采用 `{payload, signature}` 信封，两者都是 Base64，SHA256withRSA 签名覆盖原始 payload 字节，手机使用已安装 APK 的签名证书验证；下载 URL 固定为本仓库 `agent-engine-<revision>` Release 的 `SugarDot-Agent-<revision>-arm64-v8a.zip`。
+更新索引固定为 `yan450863-ui/SugarDot` 的 `main` 分支下的 `updates/sugardot-engine-arm64-v8a.json`。先访问 `raw.githubusercontent.com`。遇到网络故障时依次尝试 GitHub Contents API 的原始文件响应和 `github.com` 的 Raw 入口。每个地址最多等待 6 秒。原地址直接返回 404 时显示「暂无独立更新」。所有入口均无法访问时，显示主请求的错误类别或 HTTP 状态码。收到内容后仅验证该内容，签名失败或文件超限立即停止检查。
+
+如果已配置[独立托管的签名索引](RELEASE.md#应用与引擎的备用查询)，ARM64 设备在主请求遇到网络错误后先尝试该站点。备用站点自身的 404 不能证明暂无更新。只有签名有效、未过期、未落后于当前应用且明确包含 `engine: null` 的索引才能报告暂无更新。若包含独立包，仍需验证其原始签名和宿主兼容性。
+
+索引采用 `{payload, signature}` 信封，两者都是 Base64。SHA256withRSA 签名覆盖原始 payload 字节，手机使用已安装 APK 的签名证书验证。下载 URL 固定为本仓库 `agent-engine-<revision>` Release 的 `SugarDot-Agent-<revision>-arm64-v8a.zip`。
 
 payload 包括 format=1、递增 revision、version、packageName、hostVersionCode、abi、baseEngineSha256、size、sha256、url、notes。严格绑定目标 APK 的 versionCode、架构与内置引擎摘要，避免只有 JS 更新却调用了宿主不存在的接口。签名或兼容校验失败不执行；不自动加载任意上游 DSH 包。重新安装更高版本 APK 后，旧独立包因宿主不同不再覆盖新版内置引擎。
 

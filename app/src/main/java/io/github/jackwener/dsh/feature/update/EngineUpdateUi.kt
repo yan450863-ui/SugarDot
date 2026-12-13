@@ -25,7 +25,7 @@ fun EngineUpdateSection(updater: EngineUpdater) {
     val state by updater.state.collectAsStateWithLifecycle()
     val version by updater.currentVersion.collectAsStateWithLifecycle()
     var showChanges by remember { mutableStateOf(false) }
-    val status = stringResource(when (state.phase) {
+    val statusId = when (state.phase) {
         EngineUpdatePhase.Idle -> R.string.upd_never
         EngineUpdatePhase.Checking -> R.string.upd_checking
         EngineUpdatePhase.UpToDate -> R.string.engine_update_none
@@ -38,11 +38,18 @@ fun EngineUpdateSection(updater: EngineUpdater) {
         EngineUpdatePhase.Incompatible -> R.string.engine_update_incompatible
         EngineUpdatePhase.Failed -> when (state.error) {
             EngineUpdateError.Network -> R.string.engine_update_network
+            EngineUpdateError.Dns -> R.string.network_diagnosis_error_dns
+            EngineUpdateError.Connect -> R.string.network_diagnosis_error_connect
+            EngineUpdateError.Tls -> R.string.network_diagnosis_error_tls
+            EngineUpdateError.Timeout -> R.string.network_diagnosis_error_timeout
+            is EngineUpdateError.Http -> R.string.engine_update_http
             EngineUpdateError.Space -> R.string.engine_update_space
             EngineUpdateError.Start -> R.string.engine_update_start_failed
-            else -> R.string.engine_update_invalid
+            EngineUpdateError.Package, null -> R.string.engine_update_invalid
         }
-    })
+    }
+    val httpError = state.error as? EngineUpdateError.Http
+    val status = if (httpError != null) stringResource(statusId, httpError.code) else stringResource(statusId)
     SettingsCard {
         SettingsRow(stringResource(R.string.engine_update_current), version, divider = false)
         SettingsRow(stringResource(R.string.engine_update_title), status, trailing = {

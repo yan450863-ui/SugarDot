@@ -35,7 +35,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.lang.ref.WeakReference
 import java.util.UUID
@@ -149,7 +148,7 @@ class AppUpdater @Inject constructor(
     /** A found update from an earlier run (no network needed to show it again); stale ones and their files go. */
     private fun restore() {
         val m = prefs.getString(KEY_MANIFEST, null)?.let { runCatching { UpdateManifest.parseGitHub(it) }.getOrNull() }
-        if (m == null || Offer.of(m, installedVersionCode, Build.VERSION.SDK_INT, null) != Offer.Offer) {
+        if (m == null || m.versionCode < minimumCode() || Offer.of(m, installedVersionCode, Build.VERSION.SDK_INT, null) != Offer.Offer) {
             prefs.edit().remove(KEY_MANIFEST).apply()
             scope.launch(Dispatchers.IO) { dir.deleteRecursively() }
             return
@@ -169,27 +168,54 @@ class AppUpdater @Inject constructor(
     /** 检查更新 (manual): also offers a version skipped before. */
     fun checkNow() { if (!localOnly) scope.launch { check(manual = true) } }
 
+    private fun minimumCode() = maxOf(installedVersionCode, prefs.getLong(KEY_HIGHEST_CODE, 0L), skippedCode() ?: 0L,
+        _state.value.manifest?.takeIf(::signerOk)?.versionCode ?: 0L)
+
+    private suspend fun latestManifest(): UpdateManifest {
+        val manifest = fetchAppManifest(minimumCode(), indexUrl = BuildConfig.UPDATE_INDEX_URL, verifyIndex = { raw ->
+            withContext(Dispatchers.IO) { verifyUpdateIndex(raw, updateSigningKeys(context)) }
+        }) { url, accept ->
+            val read = io.async { net.text(url, accept) }
+            try { read.await() } finally { read.cancel() }
+        }
+        // A foreground check and a download confirmation can finish out of order.
+        manifest.requireAtLeast(minimumCode())
+        if (signerOk(manifest)) prefs.edit().putLong(KEY_HIGHEST_CODE, manifest.versionCode).apply()
+        Log.i(TAG, "SugarDot update ${manifest.versionName} (${manifest.versionCode})")
+        return manifest
+    }
+
+    private fun recordOffer(m: UpdateManifest, manual: Boolean): Offer {
+        val offer = Offer.of(m, installedVersionCode, Build.VERSION.SDK_INT, if (manual) null else skippedCode())
+        record(when (offer) {
+            Offer.Offer -> CheckResult.Found(m.versionName)
+            Offer.NotNewer -> CheckResult.UpToDate
+            Offer.Unsupported -> CheckResult.Unsupported(m.versionName, m.minSdk)
+            Offer.Skipped -> CheckResult.Skipped(m.versionName)
+        })
+        return offer
+    }
+
     private suspend fun check(manual: Boolean) {
         if (_checking.value) return
         _checking.value = true
         try {
-            val m = withTimeout(CHECK_DEADLINE_MS) {
-                UpdateManifest.parseGitHub(io.async { net.text(UpdateManifest.GITHUB_SOURCE) }.await())
-            }
-            Log.i(TAG, "GitHub update ${m.versionName} (${m.versionCode})")
-            val offer = Offer.of(m, installedVersionCode, Build.VERSION.SDK_INT, if (manual) null else skippedCode())
-            record(when (offer) {
-                Offer.Offer -> CheckResult.Found(m.versionName)
-                Offer.NotNewer -> CheckResult.UpToDate
-                Offer.Unsupported -> CheckResult.Unsupported(m.versionName, m.minSdk)
-                Offer.Skipped -> CheckResult.Skipped(m.versionName)
-            })
-            if (offer != Offer.Offer) return
+            val m = latestManifest()
+            val offer = recordOffer(m, manual)
             // A download / install of this version in progress stays; a newer release replaces an older offer.
             val cur = _state.value
             if (cur is UpdateState.Installing || cur is UpdateState.AwaitingUnknownSources) return
+            if (offer != Offer.Offer) {
+                if (cur.manifest?.matchesOffer(m) == false) {
+                    cancelDownload()
+                    prefs.edit().remove(KEY_MANIFEST).apply()
+                    _state.value = UpdateState.None
+                    _prompt.value = false
+                }
+                return
+            }
             prefs.edit().putString(KEY_MANIFEST, m.raw).apply()
-            if (cur.manifest?.versionCode != m.versionCode || cur is UpdateState.Available) {
+            if (cur.manifest?.matchesOffer(m) != true || cur is UpdateState.Available) {
                 if (cur is UpdateState.Downloading || cur is UpdateState.Verifying) cancelDownload()
                 _state.value = UpdateState.Available(m, signerOk(m))
             }
@@ -203,11 +229,10 @@ class AppUpdater @Inject constructor(
                 _prompt.value = true
                 if (!manual && !AppVisibility.isForeground) notifyFound(m)
             }
-        } catch (e: CancellationException) {
-            if (e is kotlinx.coroutines.TimeoutCancellationException) record(CheckResult.Failed("timeout")) else throw e
-        } catch (e: Throwable) {
+        } catch (e: CancellationException) { throw e }
+        catch (e: Throwable) {
             Log.w(TAG, "update check failed", e)
-            record(CheckResult.Failed(e.message ?: e.javaClass.simpleName))
+            record(CheckResult.Failed(appCheckError(e)))
         } finally { _checking.value = false }
     }
 
@@ -237,14 +262,38 @@ class AppUpdater @Inject constructor(
     }
 
     // ── download ──
+    /** Revalidate even on retry: a restored prompt can be several releases old. */
+    private suspend fun confirmLatest(approved: UpdateManifest): Boolean {
+        val fresh = try { latestManifest() }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            val reason = appCheckError(e)
+            record(CheckResult.Failed(reason))
+            _state.value = UpdateState.Failed(approved, UpdateFailure.Network(reason))
+            return false
+        }
+        if (recordOffer(fresh, manual = true) != Offer.Offer) {
+            prefs.edit().remove(KEY_MANIFEST).apply()
+            _state.value = UpdateState.None
+            _prompt.value = false
+            return false
+        }
+        if (fresh.matchesOffer(approved)) return true
+        prefs.edit().putString(KEY_MANIFEST, fresh.raw).apply()
+        _state.value = UpdateState.Available(fresh, signerOk(fresh))
+        _prompt.value = true
+        return false
+    }
+
     fun startDownload() {
         val cur = _state.value
         val m = cur.manifest ?: return
-        if (cur is UpdateState.Downloading || cur is UpdateState.Verifying || cur is UpdateState.Installing) return
+        if (cur !is UpdateState.Available && cur !is UpdateState.Failed) return
         if (!signerOk(m)) return
         download = scope.launch {
             _state.value = UpdateState.Downloading(m, 0, m.apk.size)
             try {
+                if (!confirmLatest(m)) return@launch
                 val part = downloader.partFile(dir, m.apk).length()
                 val needed = m.apk.size + (m.apk.size - part).coerceAtLeast(0) + SPACE_MARGIN
                 if (withContext(Dispatchers.IO) { freeBytes() } < needed) { _state.value = UpdateState.Failed(m, UpdateFailure.NoSpace(needed)); return@launch }
@@ -252,7 +301,11 @@ class AppUpdater @Inject constructor(
                 val file = withContext(Dispatchers.IO) {
                     downloader.download(m.apk, dir) { done, total ->
                         // About 200 steps: enough for the bar, few enough for recomposition.
-                        if (done == total || done - shown >= total / 200) { shown = done; _state.value = UpdateState.Downloading(m, done, total) }
+                        if (done == total || done - shown >= total / 200) {
+                            shown = done
+                            val current = _state.value as? UpdateState.Downloading
+                            if (current?.m === m) _state.compareAndSet(current, UpdateState.Downloading(m, done, total))
+                        }
                     }
                 }
                 _state.value = UpdateState.Verifying(m)
@@ -523,6 +576,7 @@ class AppUpdater @Inject constructor(
         private const val ACTION_LOCAL_STATUS = "io.github.jackwener.dsh.LOCAL_UPDATE_STATUS"
         private const val EXTRA_UPDATE_ATTEMPT = "local_update_attempt"
         private const val KEY_MANIFEST = "manifest"
+        private const val KEY_HIGHEST_CODE = "highest_official_version_code"
         private const val KEY_SKIPPED = "skipped_version_code"
         private const val KEY_SNOOZED = "snoozed_at"
         private const val KEY_AWAITING = "awaiting_unknown_sources"
@@ -530,7 +584,6 @@ class AppUpdater @Inject constructor(
         private const val KEY_LAST_KIND = "last_check_kind"
         private const val KEY_LAST_A = "last_check_a"
         private const val KEY_LAST_B = "last_check_b"
-        private const val CHECK_DEADLINE_MS = 60_000L
         private const val RESUME_WINDOW_MS = 10 * 60_000L
         /** Free space kept beyond the APK (the session copies it once more while installing). */
         private const val SPACE_MARGIN = 50_000_000L
