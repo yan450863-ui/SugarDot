@@ -26,8 +26,8 @@ const require = createRequire(import.meta.url)
 const gate = require('../packages/plugin-extensions/pnpmfile.cjs')
 const tmp = () => mkdtempSync(join(tmpdir(), 'dsh-ext-unit-'))
 
-test('extension processes use the Linux Node supplied by the current launcher', () => {
-  assert.equal(nodeBinary({ DSH_RUNTIME: 'linux', DSH_NODE_BIN: '/usr/local/bin/node' }), '/usr/local/bin/node')
+test('extension processes use the Android launcher for native Node', () => {
+  assert.equal(nodeBinary({ DSH_RUNTIME: 'android', DSH_NODE_BIN: '/app/libdshnode.so' }), '/app/libdshnode.so')
   assert.equal(nodeBinary({ DSH_NODE_BIN: '/old/libdshnode.so', DSH_NATIVE_DIR: '/old' }), process.execPath)
 })
 

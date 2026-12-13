@@ -23,6 +23,7 @@ import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.engine.EngineBackgroundStartException
 import io.github.jackwener.dsh.core.engine.EngineManager
+import io.github.jackwener.dsh.core.engine.EngineMetrics
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.engine.JsonRpcPeer
 import io.github.jackwener.dsh.core.engine.TurnWakeLock
@@ -90,6 +91,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 enum class ApprovalOutcome { AllowOnce, AllowSession, Reject }
+
+internal fun LoggedEvent.recordEngineUsage(metrics: EngineMetrics, generation: Int, local: Boolean, appended: Boolean) {
+    if (local && appended && type == "assistant/message" && !isReplacement()) {
+        metrics.recordUsage(generation, Usage.of(data.o("usage")))
+    }
+}
 
 /** The engine refused a conversation's model route (`android/session/model`, #53). */
 class SessionModelRefused(val label: String, message: String, cause: Throwable) : Exception(message, cause)
@@ -478,6 +485,7 @@ class SessionStore @Inject constructor(
 
     private suspend fun promptInternal(sessionId: String, text: String, ruleId: Long?, images: List<Pair<String, String>>, attachments: List<JsonObject>, space: JianSpace?): Boolean {
         if (sessionId in deletedIds) return false
+        val sendAccepted = EngineMetrics.shared.beginSend()
         val now = System.currentTimeMillis()
         val existing = dao.get(sessionId)
         val live = flowOf(sessionId).value
@@ -590,6 +598,7 @@ class SessionStore @Inject constructor(
                 sendPendingWorkingDirectory(sdk, sessionId)
                 dispatchPrompt(sessionId, local, epoch) { sdk.request("session/prompt", request) } ?: return false
             }
+            if (local != null && !appPrompt && ruleId == null && ruleIdOfSession(sessionId) == null) sendAccepted(gen)
             resumedIn[sessionId] = gen
             return true
         } catch (e: RemoteException) {
@@ -1320,14 +1329,17 @@ class SessionStore @Inject constructor(
                 if (dao.get(sessionId) != null) dao.insertEvent(EventEntity(sessionId, seq, type, data.toString(), time))
                 else if (source.androidExtensions) noteBackgroundSession(sessionId)
                 val logged = LoggedEvent(seq, type, time, data)
+                var appended = false
                 mutate(sessionId) { s ->
-                    if (s.events.any { it.seq == seq }) s else s.copy(
+                    appended = s.events.none { it.seq == seq }
+                    if (!appended) s else s.copy(
                         events = s.events + logged,
                         assistantPreview = s.assistantPreview?.takeUnless { preview ->
                             type == "turn/end" || (type in ASSISTANT_SETTLEMENTS && preview.turn == data.i("turn") && preview.step == data.i("step"))
                         },
                     ).withLogged(logged)
                 }
+                logged.recordEngineUsage(EngineMetrics.shared, gen, local = source === engine && gen > source.retiredGeneration, appended = appended)
                 if (type == "session/title") data.s("title")?.let { onEngineTitle(sessionId, it) }
                 if (source.hostId == null && type == "turn/end") {
                     recordWorkspaceChanges(sessionId, time)

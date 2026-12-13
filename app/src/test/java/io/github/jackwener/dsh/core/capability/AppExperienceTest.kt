@@ -1,10 +1,11 @@
 package io.github.jackwener.dsh.core.capability
 
 import io.github.jackwener.dsh.core.capability.AppNotes.Kind
+import io.github.jackwener.dsh.core.capability.AppNotes.Outcome
+import io.github.jackwener.dsh.core.capability.tools.AppNoteTool
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -44,7 +45,7 @@ class AppExperienceTest {
     @Test fun `back pops a step and the route survives`() {
         val r = RouteTracker()
         r.newTurn("s1", "")
-        r.launch(); r.tap("我的"); r.tap("钱包")
+        r.launch(); r.tap("我的"); r.tap("收藏")
         r.observe("s1", "screen_key", args("key" to "back"), true, "", ActionOutcome.Effective, null)
         r.tap("设置"); r.tap("返回"); r.tap("全部订单")
         assertEquals(listOf("我的", "全部订单"), r.route("s1")?.second)
@@ -66,7 +67,7 @@ class AppExperienceTest {
         assertTrue("unlabelled", broken { tap(null) })
         assertFalse(broken { observe("s1", "screen_scroll", args("direction" to "down"), true, "", ActionOutcome.Effective, null) })
         val r = RouteTracker(); r.newTurn("s1", ""); r.launch()
-        repeat(RouteTracker.MAX_STEPS + 1) { r.tap("页$it".replace(Regex("\\d"), "") + ('a' + it)) }
+        repeat(RouteTracker.MAX_STEPS + 1) { r.tap("设置") }
         assertNull("too many steps", r.route("s1"))
     }
 
@@ -83,38 +84,45 @@ class AppExperienceTest {
         assertTrue("one step is not a route", r.finish("s1", ok = true).let { it.success && it.route == null })
     }
 
-    @Test fun `routes are kept once per target, replaced when the path changes`() {
+    @Test fun `new routes never replace approved or stale records even with the same target`() {
         var version = "1 (1)"
         val notes = AppNotes(File(tmp.root, AppNotes.FILE), { if (it == "com.shop") version else null })
         val a = (notes.addRoute("com.shop", listOf("我的", "全部订单")) as AppNotes.Outcome.Saved).note
         assertEquals(Kind.route, a.kind)
         assertEquals("到「全部订单」：我的 → 全部订单", a.text)
         assertEquals("全部订单", AppNotes.routeTarget(a.text))
-        assertEquals(1, (notes.addRoute("com.shop", listOf("我的", "全部订单")) as AppNotes.Outcome.Saved).note.uses)
+        assertTrue(notes.isPending(a))
+        val original = notes.approve(a.id)!!
+        assertEquals(original, (notes.addRoute("com.shop", listOf("我的", "全部订单")) as Outcome.Duplicate).note)
         version = "2 (2)"
-        val b = (notes.addRoute("com.shop", listOf("我", "订单中心", "全部订单")) as AppNotes.Outcome.Saved).note
-        assertEquals(a.id, b.id)
-        assertEquals("2 (2)", b.appVersion)
-        assertTrue(notes.addRoute("com.shop", listOf("我的", "待付款")) is AppNotes.Outcome.Saved)
-        assertTrue("a route does not block a similar fact", notes.add("com.shop", "到「待付款」：我的 → 待付款", Kind.fact) is AppNotes.Outcome.Saved)
-        assertTrue(notes.addRoute("com.shop", listOf("我的")) is AppNotes.Outcome.Rejected)
-        val notice = notes.notice(listOf("com.shop"), "商城")!!
-        assertTrue(notice.contains("(路线) 到「全部订单」：我 → 订单中心 → 全部订单"))
-        assertTrue(notice.contains("hints only, verify each step"))
+        val candidate = (notes.addRoute("com.shop", listOf("个人中心", "全部订单")) as Outcome.Saved).note
+        assertTrue(a.id != candidate.id)
+        assertEquals(original, notes.get(a.id))
+        assertTrue(notes.addRoute("com.shop", listOf("我的", "张三")) is Outcome.Rejected)
+        assertTrue(notes.addRoute("com.shop", listOf("我的")) is Outcome.Rejected)
+        assertNull(notes.notice(listOf("com.shop"), "商城", query = "全部订单"))
+        notes.approve(candidate.id)
+        val notice = notes.notice(listOf("com.shop"), "商城", query = "全部订单")!!
+        assertTrue(notice.contains("个人中心 → 全部订单"))
+        assertFalse(notice.contains("我的 → 全部订单"))
     }
 
-    @Test fun `over the cap, notes matching the request come first`() {
+    @Test fun `recall prioritizes the taught goal and caps matching records at three`() {
         val now = longArrayOf(0)
         val notes = AppNotes(File(tmp.root, AppNotes.FILE), { "1 (1)" }, { ++now[0] })
-        val fillers = listOf("首页顶部有扫一扫", "消息页可以左滑删除", "通讯录在底部第二格", "视频号在发现页", "钱包在我页面中间", "设置在我页面最下面")
-        // The oldest note: left out by default, but the request mentions 朋友圈.
-        val target = (notes.add("com.a", "朋友圈发图要长按右上角相机图标", Kind.trap) as AppNotes.Outcome.Saved).note
-        fillers.forEach { notes.add("com.a", it, Kind.fact) }
-        val plain = notes.notice(listOf("com.a"), "微信", max = 3)!!
-        assertFalse(plain.contains(target.id + "]"))
-        val ranked = notes.notice(listOf("com.a"), "微信", max = 3, query = "帮我发一条朋友圈")!!
-        assertTrue(ranked.lines()[1].startsWith("[${target.id}]"))
-        assertEquals(listOf(target.text), AppNotes.rank(notes.forPackages(listOf("com.a")), "朋友圈").take(1).map { it.text })
+        val steps = listOf("点击「我的」", "点击「收藏」")
+        val teaching = (notes.addTeaching("com.a", "查看收藏", steps) as Outcome.Saved).note
+        assertTrue(notes.addTeaching("com.a", "查看收藏", steps) is Outcome.Duplicate)
+        assertTrue(notes.addTeaching("com.a", "找回历史订单", steps) is Outcome.Saved)
+        listOf("收藏在顶部", "收藏夹有搜索框", "收藏需要点星形图标", "按住收藏可排序", "设置在我的页面").forEach { notes.add("com.a", it, Kind.fact) }
+        notes.all.value.forEach { notes.approve(it.id) }
+        assertNull(notes.notice(listOf("com.a"), "商城"))
+        assertNull(notes.notice(listOf("com.b"), "其他应用", query = "查看收藏"))
+        val ranked = notes.notice(listOf("com.a"), "商城", max = 100, query = "帮我查看收藏")!!
+        assertEquals(3, ranked.lines().count { it.startsWith("{") })
+        assertTrue(ranked.lines()[1].contains("点击「收藏」"))
+        assertFalse(ranked.contains("设置在我的页面"))
+        assertEquals(listOf(teaching.id), AppNotes.rank(notes.all.value, "查看收藏").filter { it.teaching }.map { it.id })
     }
 
     @Test fun `turn end records the route and asks for reflection only after success`() = runBlocking {
@@ -127,12 +135,7 @@ class AppExperienceTest {
         assertEquals("true", reply["reflect"]?.jsonPrimitive?.content)
         assertEquals("com.shop", reply["package"]?.jsonPrimitive?.content)
         assertEquals("到「全部订单」：我的 → 全部订单", notes.all.value.single().text)
-        on = false
-        assertEquals("false", x.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", true) })["reflect"]?.jsonPrimitive?.content)
-        on = true
-        assertEquals("false", x.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", false) })["reflect"]?.jsonPrimitive?.content)
-
-        val added = x.reflected(buildJsonObject {
+        val reflection = buildJsonObject {
             put("sessionId", "s1"); put("package", "com.shop")
             putJsonArray("notes") {
                 addJsonObject { put("text", "退款入口在订单详情页底部"); put("kind", "entry") }
@@ -140,26 +143,69 @@ class AppExperienceTest {
                 addJsonObject { put("text", "客服电话 400 123 4567") }
                 addJsonObject { put("text", "beyond the cap of three") }
             }
-        })
-        assertEquals(2, added)
+        }
+        assertEquals(2, x.reflected(reflection))
         assertEquals(Kind.fact, notes.all.value.last().kind)
-        assertEquals(1, x.reflected(buildJsonObject {
-            put("package", "com.shop")
-            putJsonArray("notes") { addJsonObject { put("text", "退款入口在订单详情页底部。") }; add(JsonPrimitive("not an object")); addJsonObject { put("text", "搜索框在首页顶部") } }
-        }))
-        assertEquals(0, x.reflected(buildJsonObject { put("package", "com.gone"); putJsonArray("notes") { addJsonObject { put("text", "x 在 y") } } }))
+        assertTrue(notes.all.value.all(notes::isPending))
+        assertNull(notes.notice(listOf("com.shop"), "商城", query = "退款入口"))
+        assertEquals(0, x.reflected(reflection))
+        on = false
+        x.newTurn("s1", "查看设置")
+        x.tracker.launch(); x.tracker.tap("我的"); x.tracker.tap("设置")
+        assertEquals("false", x.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", true) })["reflect"]?.jsonPrimitive?.content)
+        on = true
+        x.newTurn("s1", "查看设置")
+        x.tracker.launch(); x.tracker.tap("我的"); x.tracker.tap("设置")
+        assertEquals("false", x.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", false) })["reflect"]?.jsonPrimitive?.content)
+        assertEquals(3, notes.all.value.size)
     }
 
-    @Test fun `an entry note or a confirmation records the route that led there`() {
+    @Test fun `app note only proposes candidates and never exposes or changes a teaching`() = runBlocking {
         val notes = AppNotes(File(tmp.root, AppNotes.FILE), { "1 (1)" })
-        val x = AppExperience(notes, { true }) { it }
-        x.newTurn("s1", "")
-        x.tracker.launch(); x.tracker.tap("我的"); x.tracker.tap("设置")
-        x.noteUsed("s1", "com.other")
+        val teaching = (notes.addTeaching("com.shop", "查看设置", listOf("点击「我的」", "点击「设置」")) as Outcome.Saved).note
+        val approved = notes.approve(teaching.id)!!
+        var learning = true
+        val experience = AppExperience(notes, { learning }) { it }
+        val tool = AppNoteTool(experience) { it }
+        val call = CallContext("s1", "test", false)
+        experience.newTurn("s1", "设置")
+        for (action in listOf("confirm", "approve", "update", "remove", "delete", "setEnabled", "correct", "add")) {
+            val result = tool.invoke(args("action" to action, "id" to teaching.id, "app" to "com.shop", "text" to "换掉这个入口"), call)
+            assertFalse(result.ok)
+        }
+        val proposal = args("action" to "add", "app" to "com.shop", "kind" to "entry", "text" to "设置在个人中心的右上角")
+        val result = tool.invoke(proposal, call)
+        assertTrue(result.ok)
+        assertTrue(notes.isPending(notes.all.value.last()))
+        assertTrue(tool.invoke(proposal, call).ok)
+        learning = false
+        assertFalse(tool.invoke(proposal, call).ok)
+        assertEquals(2, notes.all.value.size)
+        assertEquals(approved, notes.get(teaching.id))
+        assertFalse(result.content.filterIsInstance<Content.Text>().any { it.text.contains("右上角") })
+    }
+
+    @Test fun `a delayed model reflection cannot restore a deleted note or bypass the learning switch`() = runBlocking {
+        val notes = AppNotes(File(tmp.root, AppNotes.FILE), { "1 (1)" })
+        var learning = true
+        val experience = AppExperience(notes, { learning }) { it }
+        val reflection = buildJsonObject {
+            put("sessionId", "s1")
+            put("package", "com.shop")
+            putJsonArray("notes") { addJsonObject { put("text", "搜索框在首页顶部") } }
+        }
+        suspend fun finish() {
+            experience.newTurn("s1", "找到搜索框")
+            experience.tracker.launch()
+            experience.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", true) })
+        }
+        val existing = (notes.add("com.shop", "搜索框在首页顶部", Kind.entry) as Outcome.Saved).note
+        finish()
+        notes.remove(existing.id)
+        assertEquals(0, experience.reflected(reflection))
+        finish()
+        learning = false
+        assertEquals(0, experience.reflected(reflection))
         assertTrue(notes.all.value.isEmpty())
-        x.noteUsed("s1", "com.shop")
-        x.noteUsed("s1", "com.shop")
-        assertEquals(listOf("到「设置」：我的 → 设置"), notes.all.value.map { it.text })
-        assertEquals(0, notes.all.value.single().uses)
     }
 }

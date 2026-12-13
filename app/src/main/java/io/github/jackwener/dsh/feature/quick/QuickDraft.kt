@@ -14,6 +14,8 @@ import androidx.lifecycle.ViewModel
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.workspace.WorkspaceFiles
 import io.github.jackwener.dsh.feature.conversation.ComposerState
+import io.github.jackwener.dsh.feature.conversation.ImageAttachment
+import io.github.jackwener.dsh.service.DshAccessibilityService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,9 +43,69 @@ internal class QuickDraft(val isScreen: Boolean, val originalTarget: String) {
     val staged = mutableStateListOf<StagedAttachment>()
     var kind: QuickDraftKind? by mutableStateOf(if (isScreen) QuickDraftKind.Image else null)
     var error by mutableStateOf<Int?>(null)
+    var sendFailed by mutableStateOf(false)
     var busy by mutableStateOf(false)
-    var preset by mutableStateOf<String?>(null)
+    private var preset: String? = null
+    private var originalQuestion: String? = null
+    private var screenRemoved by mutableStateOf(false)
+    var captureError by mutableStateOf<Int?>(null)
+        private set
     val hasContent: Boolean get() = !composer.isEmpty || staged.isNotEmpty()
+
+    private fun isPlainQuestion(source: ComposerState) = source.sessionId == originalTarget && source.editing == null &&
+        source.images.isEmpty() && source.files.isEmpty() && source.pending == 0 && source.text.isNotBlank()
+
+    fun startScreen(source: ComposerState, prompt: String?) {
+        if (isPlainQuestion(source)) {
+            originalQuestion = source.text
+            composer.text = source.text
+        }
+        if (prompt != null) applyPreset(prompt)
+    }
+
+    fun applyPreset(text: String) {
+        val previous = preset
+        val existing = composer.text
+        composer.text = if (previous != null && existing.startsWith(previous)) text + existing.removePrefix(previous)
+            else if (existing.isNotBlank()) "$text\n\n$existing" else text
+        preset = text
+    }
+
+    fun replaceScreen(image: ImageAttachment) {
+        check(isScreen)
+        composer.images.clear()
+        composer.images += image
+        screenRemoved = false
+        captureError = null
+        error = null
+    }
+
+    fun captureFailed(message: Int) {
+        captureError = message
+    }
+
+    fun removeImage(image: ImageAttachment) {
+        if (busy || !composer.images.remove(image) || !isScreen) return
+        screenRemoved = true
+        captureError = null
+        if (error == R.string.quick_draft_vision_required) error = null
+        preset?.let { prefix ->
+            composer.text = if (composer.text == prefix) "" else composer.text.removePrefix("$prefix\n\n")
+        }
+        preset = null
+    }
+
+    fun canSend(acceptsImages: Boolean): Boolean = !busy && hasContent && composer.pending == 0 &&
+        (composer.images.isEmpty() || acceptsImages) &&
+        (!isScreen || composer.images.isNotEmpty() || (screenRemoved && captureError == null))
+
+    fun outgoingImages() = composer.images.map { it.mime to it.base64 }
+
+    fun consumeQuestion(source: ComposerState): Boolean {
+        if (!isPlainQuestion(source) || source.text != originalQuestion) return false
+        source.text = ""
+        return true
+    }
 
     fun discard() {
         staged.forEach(StagedAttachment::discard)
@@ -53,6 +115,7 @@ internal class QuickDraft(val isScreen: Boolean, val originalTarget: String) {
 }
 
 class QuickDraftState : ViewModel() {
+    internal var captureSource: DshAccessibilityService.QuickSource? = null
     internal var active by mutableStateOf<QuickDraft?>(null)
         private set
     private var pendingShare: SharedDraftInput? by mutableStateOf(null)
@@ -67,7 +130,13 @@ class QuickDraftState : ViewModel() {
 
     internal fun takeShare() = pendingShare.also { pendingShare = null }
 
-    internal fun showScreen(originalTarget: String) = QuickDraft(isScreen = true, originalTarget = originalTarget).also { active = it }
+    internal fun showScreen(source: ComposerState, prompt: String?): QuickDraft {
+        check(active == null)
+        return QuickDraft(isScreen = true, originalTarget = source.sessionId).also {
+            it.startScreen(source, prompt)
+            active = it
+        }
+    }
 
     internal fun clear() {
         active?.discard()

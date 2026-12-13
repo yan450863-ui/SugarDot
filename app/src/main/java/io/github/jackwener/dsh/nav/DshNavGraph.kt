@@ -70,7 +70,7 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
             val route = e.toRoute<SectionRoute>()
             val section = SettingsSection.of(route.section)
             InSettings(nav, e) { top -> if (section != null) SettingsSectionScreen(section, home(), onBack = { nav.up(e) },
-                open = { nav.openFromSection(e, section, it) }, onTop = top, function = route.function) }
+                open = { nav.openFromSection(e, section, it) }, onTop = top, function = route.function, target = route.target, panel = route.panel) }
         }
         composable<ProviderRoute> { e ->
             val route = e.toRoute<ProviderRoute>()
@@ -96,7 +96,10 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
         composable<RemoteHostRoute> { e -> InSettings(nav, e) { io.github.jackwener.dsh.feature.settings.RemoteHostScreen(e.toRoute<RemoteHostRoute>().id, onBack = { nav.up(e) }) } }
         composable<PluginRoute> { e -> ExtensionsPage(nav, e, e.toRoute<PluginRoute>()) }
         composable<MarketEntryRoute> { e -> ExtensionsPage(nav, e, e.toRoute<MarketEntryRoute>()) }
-        composable<IndexesRoute> { e -> ExtensionsPage(nav, e, IndexesRoute) }
+        // Links from older versions still land on a working market.
+        composable<IndexesRoute> { e -> InSettings(nav, e) { top ->
+            SettingsSectionScreen(SettingsSection.Extensions, home(), onBack = { nav.up(e) }, open = open, onTop = top)
+        } }
         composable<AppNotesRoute> { e -> InSettings(nav, e) { AppNotesScreen(null, onBack = { nav.up(e) }, onOpen = { open(AppNotesGroupRoute(it)) }) } }
         composable<AppNotesGroupRoute> { e -> InSettings(nav, e) { AppNotesScreen(e.toRoute<AppNotesGroupRoute>().pkg, onBack = { nav.up(e) }) } }
         composable<NotifAppsRoute> { e -> InSettings(nav, e) { NotificationAppsScreen(onBack = { nav.up(e) }) } }

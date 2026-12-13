@@ -46,7 +46,8 @@ internal fun SettingsDisclosure(
     initiallyOpen: Boolean = false,
     content: @Composable (() -> Unit) -> Unit,
 ) {
-    var open by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(initiallyOpen) }
+    val requestedPanel = io.github.jackwener.dsh.core.designsystem.LocalSearchPanel.current
+    var open by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(initiallyOpen || requestedPanel == title) }
     PreferenceRow(title, summary, icon) { open = true }
     if (open) {
         val close = { open = false }

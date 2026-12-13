@@ -224,8 +224,12 @@ class InstallFlow(private val store: ExtensionsStore, private val scope: Corouti
         data class Confirm(val input: InstallInput, val info: InspectResult) : State
         data class Installing(val input: InstallInput, val info: InspectResult?, val requestId: String) : State
         /** Installed; [view] says whether a restart applies it. */
-        data class Done(val info: InspectResult?, val view: ChangeView) : State
-        data class Failed(val input: InstallInput, val error: UserError, val info: InspectResult? = null) : State
+        data class Done(val info: InspectResult?, val view: ChangeView, val previousVersion: String? = null) : State
+        data class Failed(val input: InstallInput, val error: UserError, val info: InspectResult? = null) : State {
+            val canForce: Boolean get() = input.pin == null && input.marketEntry == null &&
+                error.code == "incompatible-version" && info != null && info.bundle &&
+                info.name.isNotBlank() && info.spec.isNotBlank()
+        }
     }
 
     private val _state = MutableStateFlow<State>(State.Idle)
@@ -233,26 +237,50 @@ class InstallFlow(private val store: ExtensionsStore, private val scope: Corouti
     private var job: Job? = null
 
     /** Starts with whatever the user gave: a name, a link, a staged file path. */
-    fun start(raw: String) {
-        val input = InstallSource.classify(raw)
+    fun start(raw: String) = start(InstallSource.classify(raw))
+
+    fun startMarket(entry: MarketEntry, installed: ExtPlugin? = null) {
+        val pin = MarketInstall.pin(entry)
+        val input = InstallInput(SourceKind.Github, pin?.spec ?: entry.name, entry.name, entry.installVersion?.version,
+            marketEntry = entry, previousVersion = installed?.version)
+        val error = MarketInstall.blocked(entry, installed)
+        if (error != null) {
+            job?.cancel()
+            _state.value = State.Failed(input.copy(kind = SourceKind.Rejected), error)
+            return
+        }
+        start(input)
+    }
+
+    fun retry() {
+        val failed = _state.value as? State.Failed ?: return
+        if (failed.input.installable) start(failed.input)
+    }
+
+    private fun start(input: InstallInput) {
         job?.cancel()
         when (input.kind) {
             SourceKind.Rejected -> { _state.value = State.Failed(input, UserError(input.code ?: "needs-git")); return }
             SourceKind.Unknown -> { _state.value = State.Failed(input, UserError("bad-input")); return }
             else -> {}
         }
-        _state.value = State.Inspecting(input)
+        val inspecting = State.Inspecting(input)
+        _state.value = inspecting
         job = scope.launch {
-            _state.value = try {
+            val next = try {
                 val info = store.client.inspect(input.spec)
-                when {
-                    info.error != null -> State.Failed(input, info.error, info)
-                    !info.bundle -> State.Failed(input, UserError("not-bundle"), info)
-                    else -> State.Confirm(input, info)
+                val error = when {
+                    input.pin != null -> MarketInstall.checkInspection(input, info)
+                    info.error != null -> info.error
+                    !info.bundle -> UserError("not-bundle")
+                    info.name.isBlank() || info.spec.isBlank() -> UserError(ExtCodes.BAD_RESULT)
+                    else -> null
                 }
+                if (error == null) State.Confirm(input, info) else State.Failed(input, error, info)
             } catch (e: ExtException) {
                 State.Failed(input, e.error)
             }
+            _state.compareAndSet(inspecting, next)
         }
     }
 
@@ -260,20 +288,35 @@ class InstallFlow(private val store: ExtensionsStore, private val scope: Corouti
     fun confirm(force: Boolean = false) {
         val s = _state.value
         val (input, info) = when (s) {
-            is State.Confirm -> s.input to s.info
-            is State.Failed -> s.input to s.info
+            is State.Confirm -> {
+                val needsOverride = !s.info.compatible
+                if (force != needsOverride) return
+                s.input to s.info
+            }
+            is State.Failed -> {
+                if (!force || !s.canForce) return
+                s.input to (s.info ?: return)
+            }
             else -> return
         }
         val requestId = ExtensionsStore.newRequestId()
-        _state.value = State.Installing(input, info, requestId)
+        val installing = State.Installing(input, info, requestId)
+        if (!_state.compareAndSet(s, installing)) return
         job = scope.launch {
-            val view = store.change(info?.name) { install(info?.spec ?: input.spec, requestId, force) }
-            store.clearProgress(requestId)
-            _state.value = when {
+            val view = try {
+                store.change(info.name) {
+                    if (input.pin != null) installMarket(input, info, requestId)
+                    else install(info.spec, requestId, force)
+                }
+            } finally {
+                store.clearProgress(requestId)
+            }
+            val next = when {
                 view.cancelled -> State.Idle
                 view.failed -> State.Failed(input, view.error ?: UserError("pnpm-failed"), info)
-                else -> State.Done(info, view)
+                else -> State.Done(info, view, input.previousVersion)
             }
+            _state.compareAndSet(installing, next)
         }
     }
 

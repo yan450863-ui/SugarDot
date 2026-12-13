@@ -18,7 +18,6 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -116,32 +115,41 @@ class ConfigEditor(
     }
 }
 
-/** Browsing and searching take place in the app. Index edits go through the engine's settings. */
 class MarketState(
     private val catalog: MarketCatalog,
-    private val client: ExtensionsClient,
+    @Suppress("UNUSED_PARAMETER") client: ExtensionsClient,
     private val scope: CoroutineScope,
 ) {
     data class State(
-        val indexes: List<MarketIndexSummary> = emptyList(),
+        val indexes: List<MarketIndexSummary> = listOf(MarketIndexSummary(MarketIndex.DEFAULT_URL)),
         val results: Map<String, MarketSearchResult> = emptyMap(),
-        /** Per index URL ("" = the index list itself). */
         val errors: Map<String, UserError> = emptyMap(),
         val loading: Boolean = false,
         val searching: Boolean = false,
         val initialized: Boolean = false,
         val query: String = "",
+        val categories: List<String> = MarketDiscovery.categories,
+        val category: String = MarketDiscovery.ALL,
+        val hideInstalled: Boolean = false,
+        val sortByName: Boolean = false,
+        val catalogSize: Int = 0,
+        val revision: Int = 0,
     ) {
-        /** Every result, de-duplicated by name (first index wins), with the index URL each came from. */
-        val entries: List<Pair<String, MarketEntry>> get() {
-            val seen = HashSet<String>()
-            return indexes.flatMap { ix -> results[ix.url]?.entries.orEmpty().map { ix.url to it } }.filter { seen.add(it.second.name) }
+        private val result = results[MarketIndex.DEFAULT_URL]
+        val total: Int get() = result?.total ?: 0
+        val hasMore: Boolean get() = !searching && result?.nextOffset != null
+        val entries: List<Pair<String, MarketEntry>> = object : AbstractList<Pair<String, MarketEntry>>() {
+            private val visible = result?.entries.orEmpty()
+            override val size: Int get() = visible.size
+            override fun get(index: Int) = MarketIndex.DEFAULT_URL to visible[index]
         }
     }
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
-    private val documents = mutableMapOf<String, MarketIndex.Document>()
+    private var discovery: MarketDiscovery? = null
+    private var installedNames = emptySet<String>()
+    private var matches = emptyList<MarketEntry>()
     private var loadJob: Job? = null
     private var searchJob: Job? = null
 
@@ -149,94 +157,108 @@ class MarketState(
         if (!state.value.initialized && loadJob?.isActive != true) load()
     }
 
-    fun entry(url: String, name: String): MarketEntry? = documents[url]?.plugins?.firstOrNull { it.name == name }
+    fun entry(url: String, name: String): MarketEntry? = if (MarketIndex.isDefault(url)) discovery?.entry(name) else null
 
     fun load(refresh: Boolean = false) {
         loadJob?.cancel()
+        _state.update { it.copy(loading = true, initialized = true, errors = emptyMap()) }
         loadJob = scope.launch {
-            _state.update { it.copy(loading = true, errors = emptyMap()) }
+            val url = MarketIndex.DEFAULT_URL
             try {
-                val urls = catalog.sources()
-                documents.keys.retainAll(urls.toSet())
-                _state.update { previous ->
-                    val known = previous.indexes.associateBy { it.url }
-                    previous.copy(
-                        initialized = true,
-                        indexes = urls.map { known[it] ?: MarketIndexSummary(url = it) },
-                        results = previous.results.filterKeys { it in urls },
-                    )
-                }
-                // Render the seed or the last usable directory before requesting an update.
-                coroutineScope {
-                    urls.forEach { url -> launch {
-                        try {
-                            catalog.local(url)?.let { publish(url, it) }
-                            publish(url, catalog.refresh(url, force = refresh))
-                        } catch (_: MarketIndex.InvalidIndex) {
-                            rememberError(url, "index-invalid")
-                        } catch (_: IOException) {
-                            rememberError(url, "index-unreachable")
-                        }
-                    } }
-                }
+                catalog.local(url)?.let { publish(it) }
+                publish(catalog.refresh(url, force = refresh))
+            } catch (_: MarketIndex.InvalidIndex) {
+                rememberError(url, "index-invalid")
             } catch (_: IOException) {
-                rememberError("", "index-unreachable")
+                rememberError(url, "index-unreachable")
             } finally {
-                if (currentCoroutineContext().isActive) _state.update { it.copy(loading = false, initialized = true) }
+                if (currentCoroutineContext().isActive) _state.update { it.copy(loading = false) }
             }
         }
     }
 
     fun query(text: String) {
         if (text == state.value.query) return
-        _state.update { it.copy(query = text) }
-        search(debounce = true)
+        search(debounce = text.isNotBlank()) { it.copy(query = text) }
     }
 
-    private fun publish(url: String, document: MarketIndex.Document) {
-        if (documents.put(url, document) === document) return
-        _state.update { current ->
-            current.copy(indexes = current.indexes.map { index ->
-                if (index.url == url) index.copy(title = document.title, description = document.description) else index
-            })
+    fun selectCategory(name: String) {
+        if (name == state.value.category || name !in state.value.categories) return
+        search { it.copy(category = name) }
+    }
+
+    fun setInstalled(names: Set<String>) {
+        if (installedNames == names) return
+        installedNames = names.toSet()
+        if (state.value.hideInstalled) search { it }
+    }
+
+    fun setFilters(hideInstalled: Boolean, sortByName: Boolean) {
+        if (hideInstalled == state.value.hideInstalled && sortByName == state.value.sortByName) return
+        search { it.copy(hideInstalled = hideInstalled, sortByName = sortByName) }
+    }
+
+    fun resetFilters() {
+        search { it.copy(query = "", category = MarketDiscovery.ALL, hideInstalled = false, sortByName = false) }
+    }
+
+    fun loadMore() {
+        val current = state.value
+        if (current.hasMore) show(current.entries.size + MarketDiscovery.PAGE_SIZE)
+    }
+
+    private suspend fun publish(document: MarketIndex.Document) {
+        if (discovery?.document === document) return
+        val index = withContext(Dispatchers.Default) { MarketDiscovery(document) }
+        discovery = index
+        val summary = MarketIndexSummary(MarketIndex.DEFAULT_URL, document.title, document.description)
+        search(limit = maxOf(state.value.entries.size, MarketDiscovery.PAGE_SIZE), keepResults = true) {
+            it.copy(indexes = listOf(summary), catalogSize = document.plugins.size, categories = index.availableCategories,
+                revision = it.revision + 1)
         }
-        search()
     }
 
-    private fun rememberError(url: String, code: String) {
+    private suspend fun rememberError(url: String, code: String) {
+        currentCoroutineContext().ensureActive()
         _state.update { it.copy(errors = it.errors + (url to UserError(code))) }
     }
 
-    private fun search(debounce: Boolean = false) {
+    private fun search(
+        debounce: Boolean = false,
+        limit: Int = MarketDiscovery.PAGE_SIZE,
+        keepResults: Boolean = false,
+        change: (State) -> State,
+    ) {
         searchJob?.cancel()
-        val text = state.value.query.trim()
-        val snapshot = documents.toMap()
-        _state.update { it.copy(searching = true) }
+        val index = discovery
+        matches = emptyList()
+        _state.update { change(it).copy(results = if (keepResults) it.results else emptyMap(), searching = index != null) }
+        if (index == null) return
+        val criteria = state.value
+        val hidden = if (criteria.hideInstalled) installedNames else emptySet()
         searchJob = scope.launch {
-            if (debounce) delay(300)
-            val results = withContext(Dispatchers.Default) {
-                snapshot.mapValues { (url, document) ->
-                    val hits = ArrayList<MarketEntry>(30)
-                    var total = 0
-                    for (entry in document.plugins) {
-                        ensureActive()
-                        if (text.isNotEmpty() && !MarketIndex.matches(text, MarketIndex.haystack(entry))) continue
-                        total++
-                        if (hits.size < 30) hits.add(entry)
-                    }
-                    MarketSearchResult(url = url, title = document.title, description = document.description,
-                        metadata = document.metadata, entries = hits, total = total)
-                }
+            if (debounce) delay(180)
+            matches = withContext(Dispatchers.Default) {
+                index.search(criteria.query, criteria.category, hidden, criteria.sortByName)
             }
-            _state.update { it.copy(results = results, searching = false) }
+            ensureActive()
+            show(limit)
         }
     }
 
-    /** 管理索引: add, remove or restore the default index. */
-    suspend fun setIndexes(urls: List<String>): UserError? = try {
-        client.setMarketIndexes(MarketIndex.migrateIndexes(urls.map { it.trim() }.filter { it.isNotEmpty() }))
-        load(refresh = false); null
-    } catch (e: ExtException) { e.error }
+    private fun show(limit: Int) {
+        val document = discovery?.document ?: return
+        val end = minOf(limit, matches.size)
+        val page = MarketSearchResult(
+            url = MarketIndex.DEFAULT_URL, title = document.title, description = document.description,
+            metadata = document.metadata, entries = matches.subList(0, end), total = matches.size,
+            nextOffset = end.takeIf { it < matches.size },
+        )
+        _state.update { it.copy(results = mapOf(page.url to page), searching = false) }
+    }
+
+    suspend fun setIndexes(urls: List<String>): UserError? =
+        if (urls == listOf(MarketIndex.DEFAULT_URL)) null else UserError("index-invalid", "仅支持 DSH Desk 市场")
 }
 
 /** 技能 (§10): the catalog and the import preview (pick → 覆盖 / 跳过 in place → import). */

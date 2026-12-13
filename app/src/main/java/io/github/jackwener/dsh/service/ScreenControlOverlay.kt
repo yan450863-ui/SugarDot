@@ -89,6 +89,7 @@ internal class ScreenControlOverlay(
     private var hidden = 0
     private var edgeMist: EdgeMist? = null
     private var capsule: TextView? = null
+    internal val occupiesTop get() = capsule != null
     private var motion: ValueAnimator? = null
     private val screenEvents = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -297,7 +298,10 @@ internal class ScreenControlOverlay(
             }
         }
         val lp = window(-2, -2, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL).apply { y = dp(36) }
-        return if (runCatching { wm.addView(pane, lp) }.isSuccess) pane.also { capsule = it } else null
+        if (runCatching { wm.addView(pane, lp) }.isFailure) return null
+        capsule = pane
+        FloatingBallService.onControlOverlayChanged()
+        return pane
     }
 
     private fun cancelMotion() {
@@ -307,8 +311,10 @@ internal class ScreenControlOverlay(
 
     private fun detach() {
         cancelMotion()
+        val hadCapsule = occupiesTop
         listOfNotNull(edgeMist, capsule).forEach { runCatching { wm.removeViewImmediate(it) } }
         edgeMist = null; capsule = null
+        if (hadCapsule) FloatingBallService.onControlOverlayChanged()
     }
 
     suspend fun <T> withoutOverlay(block: suspend () -> T): T {

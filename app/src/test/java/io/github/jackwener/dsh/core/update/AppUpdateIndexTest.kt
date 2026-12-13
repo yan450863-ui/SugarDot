@@ -82,12 +82,26 @@ class AppUpdateIndexTest {
         )) {
             val error = assertThrows(AllSourcesFailed::class.java) {
                 runBlocking { fetchAppManifest(115) { url, _ -> when (url) {
-                    UpdateManifest.GITHUB_SOURCE -> throw UnknownHostException()
+                    UpdateManifest.GITHUB_SOURCE, WEBSITE_INDEX -> throw UnknownHostException()
                     "$api/latest" -> bad
                     else -> raw
                 } } }
             }
             assertTrue(appCheckError(error).contains("校验失败"))
+        }
+    }
+
+    @Test fun websiteSupportsOfflineGithubAndRejectsChangedLocations() = runBlocking {
+        val offer = fetchAppManifest(116) { url, _ -> if (url == WEBSITE_INDEX) raw else throw UnknownHostException() }
+        assertTrue(offer.matchesOffer(UpdateManifest.parseGitHub(raw)))
+        for (copy in listOf(raw.replace("github.com", "other.invalid"), raw.replace("116", "115"), raw)) {
+            val result = fetchAppManifest(116, acceptWebsite = { false }) { url, _ -> when (url) {
+                WEBSITE_INDEX -> copy
+                "$api/latest" -> release
+                "$api/assets/48" -> raw
+                else -> throw UnknownHostException()
+            } }
+            assertEquals(raw, result.raw)
         }
     }
 

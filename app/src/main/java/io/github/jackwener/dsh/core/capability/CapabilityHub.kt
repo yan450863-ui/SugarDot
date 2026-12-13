@@ -12,6 +12,8 @@ import io.github.jackwener.dsh.core.capability.tools.ClipboardTools
 import io.github.jackwener.dsh.core.capability.tools.CommsTools
 import io.github.jackwener.dsh.core.capability.tools.FileTools
 import io.github.jackwener.dsh.core.capability.tools.KnowledgeTools
+import io.github.jackwener.dsh.core.capability.tools.LinuxTools
+import io.github.jackwener.dsh.core.capability.tools.stream
 import io.github.jackwener.dsh.core.capability.tools.MediaTools
 import io.github.jackwener.dsh.core.capability.tools.NotificationTools
 import io.github.jackwener.dsh.core.capability.tools.OptimizationFeedbackTools
@@ -93,14 +95,34 @@ class CapabilityHub @Inject constructor(
     private val softwareSkills: io.github.jackwener.dsh.core.skills.SoftwareSkillBook,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    val allTools: Map<String, Tool> = listOf(files, apps, screen, system, notifications, comms, media, clipboard, browser,
-        ruleTools, knowledge, agentExports, publicJson, optimizationFeedback, jianPersonalModules)
-        .flatMap { it.tools }.associateBy { it.name }
     @Volatile private var bridge: JsonRpcPeer? = null
     private val liveSeq = java.util.concurrent.atomic.AtomicLong()
     private val _live = MutableStateFlow<Map<Long, LiveCall>>(emptyMap())
     /** Calls executing now, keyed per call: read-only, for status surfaces outside the app (floating ball). */
     val liveCalls: StateFlow<Map<Long, LiveCall>> = _live.asStateFlow()
+
+    private val linux = LinuxTools(context, sessions) { entry, background ->
+        if (background) {
+            // Keep the same live-call and cancellation channels after the RPC returns.
+            val key = liveSeq.incrementAndGet()
+            _live.update { it + (key to LiveCall(entry.session, "linux_exec", mainScreen = false, acts = true,
+                engineManaged = true, dangerous = true)) }
+            entry.worker.invokeOnCompletion { _live.update { it - key } }
+        }
+        val peer = bridge
+        if (peer != null) scope.launch {
+            try {
+                entry.stream { frame ->
+                    if (bridge !== peer) throw CancellationException("Linux command bridge retired")
+                    peer.notify("capability/progress", frame)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: java.io.IOException) { /* Closed bridge. The job's bounded receipt remains available. */ }
+        }
+    }
+    val allTools: Map<String, Tool> = listOf(files, apps, screen, system, notifications, comms, media, clipboard, browser,
+        ruleTools, knowledge, agentExports, publicJson, optimizationFeedback, jianPersonalModules, linux)
+        .flatMap { it.tools }.associateBy { it.name }
 
     init {
         scope.launch {
@@ -133,17 +155,20 @@ class CapabilityHub @Inject constructor(
     fun cancel(callId: String, sessionId: String?, reason: String = "cancelled by the engine") {
         val keys = if (sessionId != null) listOf(callKey(sessionId, callId)) else inFlight.keys.filter { it.endsWith("\u0000$callId") }
         keys.forEach { k -> inFlight[k]?.let { Log.i(TAG, "cancel $k: $reason"); it.cancel(CancellationException(reason)) } }
+        linux.cancel(sessionId, callId)
     }
 
     /** Cancels every in-flight call of a session tree (the user pressed stop, the session was closed). */
     fun cancelSession(sessionId: String, reason: String = "session stopped") {
         inFlight.keys.filter { it.substringBefore('\u0000').let { s -> s == sessionId || s.startsWith("$sessionId/") } }
             .forEach { k -> inFlight[k]?.cancel(CancellationException(reason)) }
+        linux.cancel(sessionId)
     }
 
     /** Cancels every in-flight bridge call (engine loss / teardown). */
     fun cancelAll(reason: String) {
         inFlight.values.toList().forEach { it.cancel(CancellationException(reason)) }
+        linux.cancel(null)
     }
 
     /** Bridge notifications (EngineManager routes the capability channel's notifications here). */
@@ -260,7 +285,10 @@ class CapabilityHub @Inject constructor(
     internal fun releaseScreenAfterTurn(sessionId: String, stillIdle: () -> Boolean) =
         agentScreen.releaseAfterTurn(sessionId, stillIdle)
 
-    internal fun forgetSoftwareSkills(sessionId: String) = softwareSkills.forget(sessionId)
+    internal fun forgetSoftwareSkills(sessionId: String) {
+        linux.forget(sessionId)
+        softwareSkills.forget(sessionId)
+    }
 
     /**
      * The user spoke (a new turn or steering): the loop guard, the app-guide cap and route tracking

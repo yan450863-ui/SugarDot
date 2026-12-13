@@ -10,7 +10,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.URL
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicReference
 
@@ -21,17 +23,27 @@ class MarketCatalogTest {
     private val directory get() = File(tmp.root, "market-indexes")
     private var time = 1_000_000L
 
-    private fun market() = MarketCatalog(settings, directory, { index("dsh-seed").byteInputStream() }, { time })
+    private val desk = MarketIndex.DEFAULT_URL
 
-    @Test fun `settings migration preserves other sources and explicit empty lists`() = runBlocking {
+    private fun market(server: CatalogServer? = null) = MarketCatalog(settings, directory, { index("dsh-seed").byteInputStream() }, { time }) { target ->
+        assertEquals(desk, target.toString())
+        URL(checkNotNull(server).url).openConnection() as HttpURLConnection
+    }
+
+    @Test fun `former defaults and custom settings stay archived and never supply a request`() = runBlocking {
         val market = market()
-        assertEquals(listOf(MarketIndex.DEFAULT_URL), market.sources())
-        settings.writeText("""{"marketIndexes":["https://host.test/index.json","https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json","${MarketIndex.DEFAULT_URL}"]}""")
-        assertEquals(listOf("https://host.test/index.json", MarketIndex.DEFAULT_URL), market.sources())
-        settings.writeText("""{"marketIndexes":[]}""")
-        assertEquals(emptyList<String>(), market.sources())
-        settings.writeText("""{"marketIndexes":[true]}""")
-        assertTrue(runCatching { market.sources() }.exceptionOrNull() is IOException)
+        val custom = "https://host.test/index.json"
+        val former = "https://cdn.jsdelivr.net/gh/jackwener/DSH-Android@main/plugins/index.json"
+        assertEquals(listOf(desk), market.sources())
+        for (raw in listOf("""{"marketIndexes":["$custom","$former","$desk"]}""", """{"marketIndexes":[]}""", "{")) {
+            settings.writeText(raw)
+            assertEquals(listOf(desk), market().sources())
+            assertEquals(raw, settings.readText())
+        }
+        for (url in listOf(custom, former, "$desk?other=1")) {
+            assertNull(market.local(url))
+            assertTrue(runCatching { market.refresh(url, force = true) }.exceptionOrNull() is IOException)
+        }
     }
 
     @Test fun `a fresh install can browse the default seed before network access`() = runBlocking {
@@ -42,40 +54,40 @@ class MarketCatalogTest {
 
     @Test fun `manual refresh revalidates a persisted catalog with ETag and retains body on 304`() = runBlocking {
         CatalogServer().use { server ->
-            val first = market()
-            assertNull(first.local(server.url))
-            assertEquals("dsh-first", first.refresh(server.url).plugins.single().name)
+            val first = market(server)
+            assertEquals("dsh-seed", first.local(desk)?.plugins?.single()?.name)
+            assertEquals("dsh-first", first.refresh(desk).plugins.single().name)
             assertEquals(listOf<String?>(null), server.ifNoneMatches)
 
-            val reopened = market()
-            assertEquals("dsh-first", reopened.local(server.url)?.plugins?.single()?.name)
-            assertEquals("dsh-first", reopened.refresh(server.url).plugins.single().name)
+            val reopened = market(server)
+            assertEquals("dsh-first", reopened.local(desk)?.plugins?.single()?.name)
+            assertEquals("dsh-first", reopened.refresh(desk).plugins.single().name)
             assertEquals(listOf<String?>(null), server.ifNoneMatches)
 
             time += 1_000
-            assertEquals("dsh-first", reopened.refresh(server.url, force = true).plugins.single().name)
+            assertEquals("dsh-first", reopened.refresh(desk, force = true).plugins.single().name)
             assertEquals(listOf(null, "\"first\""), server.ifNoneMatches)
-            assertEquals("dsh-first", market().local(server.url)?.plugins?.single()?.name)
+            assertEquals("dsh-first", market().local(desk)?.plugins?.single()?.name)
 
             time += 11 * 60 * 1_000L
             server.reply.set(Reply(index("dsh-latest"), "\"latest\""))
-            assertEquals("dsh-latest", market().refresh(server.url).plugins.single().name)
+            assertEquals("dsh-latest", market(server).refresh(desk).plugins.single().name)
             assertEquals(listOf(null, "\"first\"", "\"first\""), server.ifNoneMatches)
-            assertEquals("dsh-latest", market().local(server.url)?.plugins?.single()?.name)
+            assertEquals("dsh-latest", market().local(desk)?.plugins?.single()?.name)
         }
     }
 
     @Test fun `failed or malformed refresh preserves the last successful catalog on disk`() = runBlocking {
         CatalogServer().use { server ->
-            val market = market()
-            market.refresh(server.url)
+            val market = market(server)
+            market.refresh(desk)
             server.reply.set(Reply("{}", "\"bad\""))
-            assertTrue(runCatching { market.refresh(server.url, force = true) }.exceptionOrNull() is MarketIndex.InvalidIndex)
-            assertEquals("dsh-first", market.local(server.url)?.plugins?.single()?.name)
+            assertTrue(runCatching { market.refresh(desk, force = true) }.exceptionOrNull() is MarketIndex.InvalidIndex)
+            assertEquals("dsh-first", market.local(desk)?.plugins?.single()?.name)
 
             server.reply.set(Reply("", null, status = 503))
-            assertTrue(runCatching { market.refresh(server.url, force = true) }.exceptionOrNull() is IOException)
-            assertEquals("dsh-first", market().local(server.url)?.plugins?.single()?.name)
+            assertTrue(runCatching { market.refresh(desk, force = true) }.exceptionOrNull() is IOException)
+            assertEquals("dsh-first", market().local(desk)?.plugins?.single()?.name)
             assertEquals(listOf(null, "\"first\"", "\"first\""), server.ifNoneMatches)
         }
     }

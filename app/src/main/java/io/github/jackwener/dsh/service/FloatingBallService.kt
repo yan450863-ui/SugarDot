@@ -3,6 +3,11 @@ package io.github.jackwener.dsh.service
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.BroadcastReceiver
+import android.content.IntentFilter
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -97,7 +102,20 @@ class FloatingBallService : Service() {
     private var borderPulse: ObjectAnimator? = null
     private var inFront = false
     private var dragging = false
-    private var statusOn = true
+    private var statusOn = false
+    private var island = false
+    private var displayedStatus: CapsuleStatus? = null
+    private var displayedApp: String? = null
+    private var screenHidden = true
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            screenHidden = intent.action == Intent.ACTION_SCREEN_OFF || screenLocked()
+            render()
+        }
+    }
+
+    private fun screenLocked() = !getSystemService(PowerManager::class.java).isInteractive ||
+        getSystemService(KeyguardManager::class.java).isKeyguardLocked
     private var controlling = false
     /** Captures in progress that asked for the overlays to be hidden, and when the first hid them (0: nothing was shown). */
     private var shotHides = 0
@@ -188,14 +206,27 @@ class FloatingBallService : Service() {
         view = v
         drawTuck()
         addCapsule()
+        ContextCompat.registerReceiver(this, screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        screenHidden = screenLocked()
         active = this
         lifecycle.addObserver(appInFront)
         scope.launch {
             store.status.map { st -> st.entries.firstOrNull { it.value == RowStatus.Approval || it.value == RowStatus.Question }?.key to st.values.any { it == RowStatus.Running } }
                 .distinctUntilChanged().collect { (waiting, running) -> show(waiting, running) }
         }
-        scope.launch { settings.settings.map { it.ballStatus }.distinctUntilChanged().collect { statusOn = it; render() } }
+        scope.launch {
+            settings.settings.map { it.ballStatus to it.taskIsland }.distinctUntilChanged().collect { (enabled, top) ->
+                statusOn = enabled
+                island = top
+                showCapsule(capsuleSession, displayedStatus, displayedApp)
+            }
+        }
         scope.launch { followStatus() }
+        scope.launch { AppTeaching.state.map { it.active }.distinctUntilChanged().collect { render() } }
         scope.launch { followControl() }
     }
 
@@ -210,7 +241,21 @@ class FloatingBallService : Service() {
         } else if (!tucked && tuckJob?.isActive != true && view != null) {
             tuckJob = scope.launch { delay(3000); setTucked(true) }
         }
-        capsule?.visibility = if (statusOn && !inFront && !shooting && !dragging && capsuleSession != null) View.VISIBLE else View.GONE
+        val visible = statusOn && !screenHidden && !inFront && !shooting && !dragging && capsuleSession != null &&
+            (!island || (DshAccessibilityService.instance?.controlOccupiesTop != true && !AppTeaching.state.value.active))
+        capsule?.let { c ->
+            if (!visible) {
+                c.animate().cancel()
+                c.visibility = View.GONE
+            } else if (c.visibility != View.VISIBLE) {
+                c.visibility = View.VISIBLE
+                c.translationY = 0f
+                if (island && ValueAnimator.areAnimatorsEnabled()) {
+                    c.translationY = -dp(8).toFloat()
+                    c.animate().translationY(0f).setDuration(180).setInterpolator(DecelerateInterpolator()).start()
+                }
+            }
+        }
         val showBorder = statusOn && controlling && !shooting && DshAccessibilityService.instance?.showsControlOverlay != true &&
             (border != null || addBorder())
         border?.visibility = if (showBorder) View.VISIBLE else View.GONE
@@ -329,17 +374,18 @@ class FloatingBallService : Service() {
         placeCapsule()
     }
 
-    /** Beside the ball, on the side of the screen with room (the ball docks to an edge). */
+    /** The top layout uses the same system bar and display cutout insets as the ball. */
     private fun placeCapsule() {
         val c = capsule ?: return
         val ball = view?.layoutParams as? WindowManager.LayoutParams ?: return
         val lp = c.layoutParams as? WindowManager.LayoutParams ?: return
         val w = overlaySize().first
         val gap = dp(6)
-        lp.gravity = edgeGravity(dockRight)
-        lp.x = ball.x + ball.width + gap
-        lp.y = ball.y + (ball.height - lp.height) / 2
-        c.maxWidth = (w - lp.x - dp(26)).coerceIn(0, dp(240))
+        lp.height = dp(if (island) 40 else 32)
+        lp.gravity = if (island) Gravity.TOP or Gravity.CENTER_HORIZONTAL else edgeGravity(dockRight)
+        lp.x = if (island) 0 else ball.x + ball.width + gap
+        lp.y = if (island) gap else ball.y + (ball.height - lp.height) / 2
+        c.maxWidth = (w - lp.x - dp(if (island) 104 else 26)).coerceIn(0, dp(240))
         runCatching { wm.updateViewLayout(c, lp) }
     }
 
@@ -388,17 +434,31 @@ class FloatingBallService : Service() {
 
     private fun showCapsule(sessionId: String?, status: CapsuleStatus?, app: String?) {
         val c = capsule ?: return
+        displayedStatus = status
+        displayedApp = app
         capsuleSession = sessionId.takeIf { status != null }
         if (status != null) {
-            c.text = capsuleText(status, app)
+            c.text = if (island) status.islandLabel { getString(it) } else capsuleText(status, app)
             c.contentDescription = c.text
-            (c.background as? GradientDrawable)?.setStroke(dp(1), when (status) {
+            val color = when (status) {
                 is CapsuleStatus.NeedsYou -> COLOR_NEEDS_YOU
                 is CapsuleStatus.Working -> COLOR_WORKING
                 is CapsuleStatus.Ended -> when (status.end) {
                     CapsuleStatus.End.Done -> COLOR_DONE; CapsuleStatus.End.Stopped -> COLOR_STOPPED; CapsuleStatus.End.Failed -> COLOR_FAILED
                 }
-            })
+            }
+            (c.background as? GradientDrawable)?.apply {
+                cornerRadius = dp(22).toFloat()
+                setColor(if (island) 0xFF101218.toInt() else CAPSULE_FILL)
+                setStroke(if (island) 0 else dp(1), color)
+            }
+            val dot = if (island) GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setSize(dp(9), dp(9))
+                setColor(color)
+            } else null
+            c.compoundDrawablePadding = if (island) dp(9) else 0
+            c.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
             placeCapsule()
         }
         render()
@@ -533,6 +593,7 @@ class FloatingBallService : Service() {
 
     override fun onDestroy() {
         destroyed = true
+        runCatching { unregisterReceiver(screenReceiver) }
         if (active === this) active = null
         scope.cancel()
         tuckMotion?.cancel(); tuckMotion = null

@@ -98,6 +98,10 @@ class EngineUpdater @Inject constructor(
             var failure: EngineUpdateError = EngineUpdateError.Package
             try {
                 val runtime = withContext(Dispatchers.IO) { EngineUpdates(context) }
+                if (!runtime.supported) {
+                    mutable.value = EngineUpdateStatus(EngineUpdatePhase.Incompatible)
+                    return@launch
+                }
                 val raw = try {
                     fetchEngineIndex(runtime.host.abi, indexUrl = BuildConfig.UPDATE_INDEX_URL, verifyIndex = { raw ->
                         withContext(Dispatchers.IO) {
@@ -108,12 +112,7 @@ class EngineUpdater @Inject constructor(
                     fail(engineNetworkError(e))
                     return@launch
                 }
-                val found = withContext(Dispatchers.IO) {
-                    val m = raw?.let(runtime::verify) ?: return@withContext null
-                    if (!m.fits(runtime.host)) return@withContext m
-                    val active = runtime.selected()
-                    m.takeIf { it.newerThan(active?.revision ?: 0, active?.artifact?.sha256 ?: runtime.host.bundledSha) }
-                }
+                val found = withContext(Dispatchers.IO) { raw?.let(runtime.store::offer) }
                 val phase = when {
                     found == null -> EngineUpdatePhase.UpToDate
                     !found.fits(runtime.host) -> EngineUpdatePhase.Incompatible
@@ -132,7 +131,7 @@ class EngineUpdater @Inject constructor(
                 failure = EngineUpdateError.Network
                 mutable.value = EngineUpdateStatus(EngineUpdatePhase.Downloading, m.version, m.notes, total = m.artifact.size)
                 val archive = withContext(Dispatchers.IO) {
-                    ApkDownloader(net).download(m.artifact, runtime.store.downloads) { done, total ->
+                    ReleaseDownloader(net).download(m.artifact, runtime.store.downloads) { done, total ->
                         mutable.value = mutable.value.copy(done = done, total = total)
                     }
                 }
@@ -178,13 +177,15 @@ class EngineUpdater @Inject constructor(
                 }) break
             delay(1_000)
         }
-        withContext(Dispatchers.IO) { refreshVersion() }
+        withContext(Dispatchers.IO) { check(refreshVersion() == m) { "engine switch did not commit the approved update" } }
         mutable.value = EngineUpdateStatus(EngineUpdatePhase.Installed, m.version)
     }
 
-    private fun refreshVersion() {
-        current.value = EngineUpdates(context).selected()?.version
-            ?: context.assets.open("engine-version.txt").bufferedReader().use { it.readText().trim() }
+    private fun refreshVersion(): EngineUpdateManifest? {
+        val runtime = EngineUpdates(context)
+        val selected = runtime.selected()
+        current.value = selected?.version ?: runtime.bundledVersion
+        return selected
     }
 
     private fun fail(error: EngineUpdateError) {

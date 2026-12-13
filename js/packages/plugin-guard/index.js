@@ -327,6 +327,13 @@ export function apply(ctx, config = {}) {
 
   // ── 1. Hardline floor ──────────────────────────────────────────────────────
   const hardlineVerdict = exec => {
+    if (exec.name === 'linux_exec') {
+      const { command, cwd } = exec.arguments ?? {}
+      if (typeof command !== 'string') return undefined
+      const home = sessionCwd(exec.agent) ?? process.env.HOME ?? '/'
+      const directory = typeof cwd === 'string' ? posix.resolve(home, cwd.replace(/^~(?=\/|$)/, home)) : home
+      return checkCommand(command, { cwd: directory, env: { HOME: home } })
+    }
     const device = DEVICE_SHELL_TOOLS.get(exec.name)
     if (device !== undefined) {
       const text = exec.arguments?.[device.field]

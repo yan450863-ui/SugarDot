@@ -14,13 +14,18 @@
 //  - skill import and MCP helpers.
 // Every operation returns plain JSON; failures are UserError objects (errors.js), never throws
 // for an expected refusal.
-import { existsSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { DEFAULT_INDEXES, bundlesOf, installedOf, isThirdParty, migrateIndexes, settleSafeMode, registryPlanFromEnv, paths as pathsOf, preparePnpmProject, readManifest, readState, removeTree, writeState } from './boot.js'
+import semver from 'semver'
+import { DEFAULT_INDEXES, bundlesOf, installedOf, isThirdParty, settleSafeMode, registryPlanFromEnv, paths as pathsOf, preparePnpmProject, readJson, readManifest, readState, removeTree, writeState } from './boot.js'
+import { packageRoot, readTar, subtree } from './archive.js'
+import { parseGithub, parseNpmSpec } from './sources.js'
 import { KNOWN_WEB_ONLY } from './precheck.js'
-import { fromManagerResult, labelsOf, localizedString, localizedText, marketError, userError } from './errors.js'
-import { fetchFirst, fetchLinkJson, fetchMirrored, fetchText, npmFileUrls, usePreferences } from './fetch-sources.js'
+import { fromManagerResult, labelsOf, linkFailure, localizedString, localizedText, marketError, userError } from './errors.js'
+import { fetchFirst, fetchLink, fetchLinkJson, fetchText, npmFileUrls, usePreferences } from './fetch-sources.js'
 import { skillScripts } from './skills.js'
 import { clientPlatform, clientPlatformOf, hasPlainConfig } from './rows.js'
 
@@ -73,15 +78,22 @@ const ROW_LABELS = {
 }
 export const rowLabel = id => (ROW_LABELS[id]?.[/^zh\b/i.test(process.env.DSH_ANDROID_LOCALE ?? '') ? 0 : 1]) ?? id
 
-/** Ids of built-in rows a bundle patch text changes (its non-insert entries). */
-export async function overridesOfPatch(text) {
+async function readPatchEntries(text) {
   const { load, Type, DEFAULT_SCHEMA } = (await import('js-yaml')).default ?? await import('js-yaml')
-  const js = new Type('tag:yaml.org,2002:js', { kind: 'scalar', construct: v => v })
-  let doc
-  try { doc = load(String(text), { schema: DEFAULT_SCHEMA.extend([js]) }) } catch { return [] }
-  if (!Array.isArray(doc)) return []
-  const inserted = new Set(flatten(doc.flatMap(e => Array.isArray(e?.insert) ? e.insert : [])).map(r => r?.id))
-  return [...new Set(doc.filter(e => e && e.insert === undefined && typeof e.id === 'string' && !inserted.has(e.id)).map(e => e.id))]
+  const js = new Type('tag:yaml.org,2002:js', { kind: 'scalar', construct: value => value })
+  const entries = load(String(text), { schema: DEFAULT_SCHEMA.extend([js]) })
+  if (!Array.isArray(entries) || entries.some(entry => !entry || typeof entry !== 'object' || Array.isArray(entry) ||
+      (entry.insert === undefined ? typeof entry.id !== 'string' || !entry.id : !Array.isArray(entry.insert)))) throw new Error('插件补丁格式无效')
+  return entries
+}
+
+function overrideIds(entries) {
+  const inserted = new Set(flatten(entries.flatMap(entry => entry.insert ?? [])).map(row => row.id))
+  return [...new Set(entries.filter(entry => entry.insert === undefined && typeof entry.id === 'string' && !inserted.has(entry.id)).map(entry => entry.id))]
+}
+
+export async function overridesOfPatch(text) {
+  try { return overrideIds(await readPatchEntries(text)) } catch { return [] }
 }
 
 /** `{description}` from the first usable LocalizedText candidate, else `{}`. */
@@ -90,16 +102,79 @@ const descriptionOf = (...candidates) => { const d = candidates.map(localizedTex
 /** First line of an error for one-line status. */
 const firstLine = e => String(e?.message ?? e ?? '').split('\n')[0].slice(0, 300)
 
-/**
- * Index documents through fetch-sources (dsh-plugin-market calls this through js patch 20): a
- * GitHub-hosted index is read from the first of its equivalent CDNs that answers. The market's own
- * signal (fetchTimeoutMs, disposal) bounds the whole read.
- */
+const indexRefusal = () => userError('index-invalid', { reason: '仅支持 DSH 市场' })
+
 export async function fetchIndexResponse(url, init) {
-  // timeoutMs under the market's own 30 s, so a failure names every source tried.
-  return (await fetchMirrored(url, { init, headerTimeoutMs: 6000, staggerMs: 2000, timeoutMs: 25000 })).response
+  if (!DEFAULT_INDEXES.includes(url)) throw new Error(indexRefusal().message)
+  return (await fetchFirst([url], { init: { ...init, redirect: 'error' }, headerTimeoutMs: 6000, timeoutMs: 25000 })).response
 }
 
+const refusal = (code, reason) => userError(code, { reason }, { message: reason })
+const identityError = () => refusal('unexpected-package', '插件包名、版本或来源与确认内容不一致，请重新检查。')
+const previewError = () => refusal('inspection-required', '安装包已变化或预览已失效，请重新预览后再安装。')
+const archiveError = () => refusal('rollback-unavailable', '旧版安装包缺失或校验失败，无法恢复原版本，已停止更新。')
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
+const validName = name => typeof name === 'string' && name.length <= 214 && parseNpmSpec(name)?.name === name
+const exactVersion = version => typeof version === 'string' && /^\d/.test(version) && version.trim() === version && semver.valid(version) !== null
+const matchesPackage = (manifest, expected) => manifest?.name === expected.name && manifest.version === expected.version
+
+function npmPackage(spec) {
+  const parsed = typeof spec === 'string' && parseNpmSpec(spec)
+  return parsed && (!parsed.version || semver.validRange(parsed.version) || /^[\w.-]+$/.test(parsed.version)) ? parsed : undefined
+}
+
+function npmSource(name, record, dependency) {
+  return record?.kind === 'npm' && npmPackage(record.spec)?.name === name &&
+    typeof dependency === 'string' && dependency.trim() !== '' && semver.validRange(dependency) !== null
+}
+
+function pinnedGithub(input) {
+  const parsed = typeof input === 'string' && parseGithub(input)
+  if (!parsed?.pinned) return undefined
+  const repo = `${parsed.owner}/${parsed.repo}`.toLowerCase()
+  return { repo, directory: parsed.dir, commit: parsed.ref }
+}
+
+function matchesRepository(manifest, pin) {
+  const repository = manifest.repository
+  if (repository == null) return true
+  const url = typeof repository === 'string' ? repository : repository.url
+  if (typeof url !== 'string') return false
+  const slug = url.replace(/^(?:(?:git\+)?(?:https?|git|ssh):\/\/(?:git@)?github\.com\/|git@github\.com:|github:)/i, '').replace(/\/$/, '')
+  if (repository.directory != null && typeof repository.directory !== 'string') return false
+  const directory = repository.directory?.replace(/^\.\/?$/, '').replace(/^\.\//, '').replace(/\/$/, '')
+  return slug.replace(/\.git$/i, '').toLowerCase() === pin.repo && (directory == null || directory === pin.directory)
+}
+
+function readBundleArchive(bytes) {
+  const entries = readTar(bytes)
+  const root = packageRoot(entries)
+  if (root === undefined) throw new Error('Missing package.json')
+  const files = subtree(entries, root)
+  const byPath = new Map()
+  for (const file of files) {
+    if (byPath.has(file.path) || file.path.split('/').some(segment => !segment || segment === '.')) throw new Error('Ambiguous package path')
+    byPath.set(file.path, file)
+  }
+  const manifest = JSON.parse(byPath.get('package.json').data.toString('utf8'))
+  if (!validName(manifest?.name)) throw new Error('Invalid package name')
+  return { files: byPath, manifest }
+}
+
+function fileDependency(profileDir, dependency, spec) {
+  if (typeof dependency !== 'string' || !dependency.startsWith('file:') || typeof spec !== 'string' || !spec.startsWith('file:')) return false
+  const path = dependency.slice(5).replace(/^~(?=$|[\\/])/, () => homedir())
+  return isAbsolute(spec.slice(5)) && resolve(profileDir, path) === resolve(spec.slice(5))
+}
+
+function saveArchive(directory, bytes, digest) {
+  mkdirSync(directory, { recursive: true })
+  const file = join(directory, `${digest}.tgz`)
+  try { writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 }) } catch (error) {
+    if (error.code !== 'EEXIST' || sha256(readFileSync(file)) !== digest) throw error
+  }
+  return `file:${file}`
+}
 
 export function apply(ctx) {
   const p = pathsOf()
@@ -116,17 +191,13 @@ export function apply(ctx) {
     await ctx.plugin(mod.default ?? mod.PluginManager, { ...registryConfig, idleTimeoutMs: 180000 })
     return ctx.get('pluginManager')
   })().catch(error => { managerReady = undefined; throw error })
-  let marketFiber
   let marketReady
-  const marketIndexes = () => Array.isArray(state.marketIndexes) ? state.marketIndexes : DEFAULT_INDEXES
   const market = () => marketReady ??= (async () => {
     await pm()
     const mod = await import('@deepseek-ai/dsh-plugin-market')
     const PluginMarket = mod.default ?? mod.PluginMarket
     PluginMarket.fetchResponse = fetchIndexResponse
-    // Up to five sources, started 2 s apart, 6 s each to answer: well inside 30 s.
-    marketFiber = ctx.plugin(PluginMarket, { indexes: marketIndexes(), fetchTimeoutMs: 30000 })
-    await marketFiber
+    await ctx.plugin(PluginMarket, { indexes: [...DEFAULT_INDEXES], fetchTimeoutMs: 30000 })
     return ctx.get('pluginMarket')
   })().catch(error => { marketReady = undefined; throw error })
   const dshVersion = () => { try { return JSON.parse(readFileSync(join(profile.installAnchor), 'utf8')).version } catch { return '' } }
@@ -134,14 +205,10 @@ export function apply(ctx) {
   const save = () => writeState(state, p)
   /** Safe mode ends with the last plugin it paused (resumed, re-enabled, removed); see boot.js. */
   const settle = () => { if (settleSafeMode(state, installedOf(readManifest(p)))) save() }
-  // Replace the former bundled sources in saved configurations before the market first loads.
-  {
-    const migrated = migrateIndexes(state.marketIndexes)
-    if (migrated.changed) { state.marketIndexes = migrated.urls; try { save() } catch {} }
-  }
   // The mirror that answered last (GitHub files, npm package files), kept across restarts.
   usePreferences(state.sourcePreferences, prefs => { state.sourcePreferences = prefs; try { save() } catch {} })
   const cancels = new Map()
+  const inspected = new Map()
   let chain = Promise.resolve()
   /** One extension operation at a time (pnpm and the profile files are shared). */
   const exclusive = fn => { const next = chain.then(fn, fn); chain = next.catch(() => {}); return next }
@@ -280,6 +347,7 @@ export function apply(ctx) {
       }
       const suspended = state.suspended[nm]
       const from = state.installedFrom[nm]
+      const updatable = npmSource(nm, from, manifest.dependencies?.[nm])
       let status
       let statusDetail
       if (b.error?.code === 'incompatible-version') {
@@ -311,7 +379,7 @@ export function apply(ctx) {
         title: [meta.title, meta.displayName, pkg.displayName].map(localizedText).find(t => t !== undefined) ?? nm,
         ...descriptionOf(meta.description, b.description, pkg.description),
         ...(b.version ?? pkg.version) ? { version: b.version ?? pkg.version } : {},
-        source: { kind: from?.kind ?? (b.source && /^(file:|link:)/.test(b.source) ? 'file' : /^https?:/.test(b.source ?? '') ? 'tarball' : 'npm'), spec: from?.spec ?? b.source ?? nm, ...from?.input ? { input: from.input } : {}, ...from?.registry ? { registry: from.registry } : {}, ...from?.repo ? { repo: from.repo } : {} },
+        source: { kind: from?.kind ?? (b.source && /^(file:|link:)/.test(b.source) ? 'file' : /^https?:/.test(b.source ?? '') ? 'tarball' : 'unknown'), spec: from?.spec ?? b.source ?? nm, ...from?.input ? { input: from.input } : {}, ...from?.registry ? { registry: from.registry } : {}, ...from?.repo ? { repo: from.repo } : {} },
         ...pkg.license ? { license: typeof pkg.license === 'string' ? pkg.license : pkg.license.type } : {},
         ...pkg.homepage ? { homepage: pkg.homepage } : {},
         ...pkg.author ? { publisher: typeof pkg.author === 'string' ? pkg.author : pkg.author.name } : {},
@@ -324,8 +392,8 @@ export function apply(ctx) {
         commands: commands.get(nm) ?? [],
         overrides: (b.overrides ?? []).map(id => ({ rowId: id, label: rowLabel(id) })),
         skippedOptional: state.skippedOptional?.[nm] ?? [],
-        updatable: (from?.kind ?? 'npm') === 'npm',
-        ...state.updates.latest[nm] && b.version && state.updates.latest[nm].version !== b.version ? { update: state.updates.latest[nm] } : {},
+        updatable,
+        ...updatable && state.updates.latest[nm] && b.version && state.updates.latest[nm].version !== b.version ? { update: state.updates.latest[nm] } : {},
         askBeforeCall: state.askBeforeCall.includes(nm),
         ...suspended ? { suspended } : {},
       })
@@ -367,21 +435,189 @@ export function apply(ctx) {
     return { skipped: [...new Set(out.skipped)], peers: [...new Set(out.peers)] }
   }
 
-  async function rollback(name, previous) {
-    const manager = await pm()
-    if (previous !== undefined) await manager.installBundle(`${name}@${previous}`, { enabled: false, saveExact: true }).catch(() => {})
-    else await manager.removeBundle(name).catch(error => log('warn', `rollback of ${name} failed: ${error?.message ?? error}`))
-    removeTree(p.store)
+  const installedPackage = name => readJson(join(p.profile, 'node_modules', name, 'package.json'))
+  const selected = name => bundlesOf(readManifest(p)).includes(name)
+  const archiveDir = join(p.android, 'extension-archives')
+  const hasPackage = (manifest, name) => installedOf(manifest).includes(name) || Object.hasOwn(manifest?.devDependencies ?? {}, name) ||
+    Object.hasOwn(manifest?.optionalDependencies ?? {}, name) || Object.hasOwn(state.installedFrom, name) || Object.hasOwn(state.suspended, name)
+
+  function releaseArchive(spec) {
+    if (typeof spec !== 'string' || !spec.startsWith('file:')) return
+    const file = spec.slice(5)
+    if (dirname(file) !== archiveDir || !/^[0-9a-f]{64}\.tgz$/.test(basename(file))) return
+    const manifest = readManifest(p)
+    if (!manifest || Object.values(state.installedFrom).some(record => record?.spec === spec)) return
+    for (const dependencies of [manifest.dependencies, manifest.optionalDependencies, manifest.devDependencies]) {
+      if (Object.values(dependencies ?? {}).some(value => fileDependency(p.profile, value, spec))) return
+    }
+    try { rmSync(file, { force: true }) } catch {}
   }
 
-  /** pnpm add → binary scan → service precheck → enable. [previous] = version being updated. */
-  async function installSpec(spec, { requestId, force, previous, enable = true, source }) {
-    const manager = await pm()
-    if (manager === undefined) return failed(userError('installer-broken'))
+  function previousGitInstall(manifest, expected, version, pin) {
+    const { name } = expected
+    const record = state.installedFrom[name]
+    const original = record?.kind === 'github' && pinnedGithub(record.input)
+    if (!original || original.repo !== pin.repo || original.directory !== pin.directory ||
+        (record.repo && !matchesRepository({ repository: record.repo }, original))) {
+      return { error: refusal('source-mismatch', '无法确认插件来自同一 GitHub 仓库和目录，已停止更新。') }
+    }
+    const current = installedPackage(name)
+    if (!exactVersion(version) || !matchesPackage(current, { name, version }) || !matchesRepository(current, original) ||
+        original.commit === pin.commit || !semver.gt(expected.version, version)) {
+      return { error: refusal('version-mismatch', '当前版本已变化，或新提交没有更高版本，请重新检查更新。') }
+    }
+    if (!fileDependency(p.profile, manifest.dependencies?.[name], record.spec)) return { error: archiveError() }
+    try {
+      const bytes = readFileSync(record.spec.slice(5))
+      const digest = sha256(bytes)
+      const validDigest = record.sha256 ? record.sha256 === digest : record.spec.endsWith(`-${digest.slice(0, 12)}.tgz`)
+      if (!validDigest) return { error: archiveError() }
+      const old = readBundleArchive(bytes).manifest
+      if (!matchesPackage(old, { name, version }) || !old.dsh?.bundle || !matchesRepository(old, original)) return { error: archiveError() }
+      return { previous: { spec: record.spec, version, input: record.input, sha256: digest, enabled: bundlesOf(manifest).includes(name) } }
+    } catch { return { error: archiveError() } }
+  }
+
+  function checkTarget(expected, pin, previousVersion) {
+    const { name } = expected
+    const manifest = readManifest(p)
+    const engine = readJson(profile.installAnchor)
+    if (!manifest || !engine) return { error: userError('installer-broken') }
+    if (!isThirdParty(name) || Object.hasOwn(engine.dependencies ?? {}, name)) return { error: userError('management-required', { name }) }
+    if (state.pendingRemoval.includes(name)) return { error: refusal('pending-removal', '插件正在等待移除，请重启后再安装。') }
+    if (previousVersion != null && pin) return previousGitInstall(manifest, expected, previousVersion, pin)
+    if (hasPackage(manifest, name)) return { error: userError('already-installed', { name }) }
+    return {}
+  }
+
+  async function inspectPinned(source, archive, digest, pin, out) {
+    const { files, manifest } = archive
+    const { name, version } = manifest
+    if (!source.spec.endsWith(`-${digest.slice(0, 12)}.tgz`) || name !== source.display || !exactVersion(version) || !matchesRepository(manifest, pin)) {
+      return { ...out, error: identityError() }
+    }
+    if (!manifest.dsh?.bundle || typeof manifest.dsh.bundle !== 'object') return { ...out, bundle: false, error: userError('not-bundle', { name }) }
+    const current = hasPackage(readManifest(p), name) ? installedPackage(name)?.version : undefined
+    const target = checkTarget({ name, version }, pin, current)
+    if (target.error) return { ...out, error: target.error }
+    const boot = await appBoot
+    const issue = boot.evaluatePluginCompatibility(manifest)
+    if (issue !== undefined) {
+      const error = fromManagerResult({ error: { code: 'incompatible-version', incompatible: [issue] } }, { name, dsh: dshVersion() })
+      return { ...out, compatible: false, incompatible: [issue], error }
+    }
+    const entries = []
+    for (const path of boot.bundlePatchFiles(manifest.dsh.bundle)) {
+      const relative = path.replace(/^\.\//, '')
+      const patch = files.get(relative)
+      if (!patch) throw new Error('插件补丁缺失')
+      entries.push(...await readPatchEntries(patch.data.toString('utf8')))
+    }
+    const overrides = overrideIds(entries).map(id => ({ rowId: id, label: rowLabel(id) }))
+    inspected.set(source.input, { ...source, sha256: digest, previousInput: target.previous?.input })
+    if (inspected.size > 64) inspected.delete(inspected.keys().next().value)
+    return { ...out, bundle: true, compatible: true, overrides, marketSpec: source.input }
+  }
+
+  async function planInstall(params, signal) {
+    const { input, marketSpec, expectedName, expectedVersion, previousVersion } = params
+    let source
+    if (marketSpec != null) {
+      if (!pinnedGithub(marketSpec) || !validName(expectedName) || !exactVersion(expectedVersion)) return { error: identityError() }
+      source = inspected.get(marketSpec)
+      if (!source || input !== source.spec) return { error: previewError() }
+    } else {
+      if (previousVersion != null) return { error: identityError() }
+      const resolved = await resolveInput(input)
+      if (resolved.error) return resolved
+      source = resolved.source
+    }
+    const pin = source.kind === 'github' && pinnedGithub(source.input)
+    let expected
+    let bytes
+    if (source.kind === 'npm') {
+      const parsed = npmPackage(source.spec)
+      if (!parsed) return { error: identityError() }
+      expected = { name: parsed.name, version: exactVersion(parsed.version) ? parsed.version : expectedVersion }
+    } else {
+      if (source.kind === 'tarball') {
+        try { bytes = (await fetchLink(source.spec, { urls: [source.spec], signal })).bytes } catch (error) {
+          return { error: userError(...linkFailure(error, source.spec)) }
+        }
+      } else {
+        try { bytes = readFileSync(source.spec.slice(5)) } catch { return { error: marketSpec ? previewError() : userError('bad-archive') } }
+      }
+      const digest = sha256(bytes)
+      if (marketSpec && digest !== source.sha256) return { error: previewError() }
+      let pkg
+      try { pkg = readBundleArchive(bytes).manifest } catch { return { error: userError('bad-archive') } }
+      if (!pkg.dsh?.bundle) return { error: userError('not-bundle', { name: pkg.name }) }
+      if (pin && (!exactVersion(pkg.version) || !matchesRepository(pkg, pin))) return { error: identityError() }
+      expected = { name: pkg.name, version: pkg.version }
+      source = { ...source, sha256: digest }
+    }
+    const { name, version } = expected
+    if (!validName(name) || (expectedName != null && name !== expectedName) ||
+        (expectedVersion != null && (!exactVersion(expectedVersion) || version !== expectedVersion))) return { error: identityError() }
+    const { previous, error } = checkTarget(expected, pin, previousVersion)
+    if (error) return { error }
+    if (marketSpec && source.previousInput !== previous?.input) return { error: previewError() }
+    if (bytes) {
+      source = { ...source, spec: saveArchive(pin ? archiveDir : p.staging, bytes, source.sha256) }
+    }
+    return { source, previous, expected }
+  }
+
+  async function restoreInstallation(manager, name, previous) {
+    const dependency = readManifest(p)?.dependencies?.[name]
+    if (!previous) {
+      if (dependency !== undefined || selected(name)) {
+        const removal = await manager.removeBundle(name)
+        if (removal.application === 'failed' || readManifest(p)?.dependencies?.[name] !== undefined || selected(name)) throw new Error('无法移除未完成的安装')
+      }
+      return
+    }
+    const expected = { name, version: previous.version }
+    const restored = () => matchesPackage(installedPackage(name), expected) &&
+      (!previous.sha256 || fileDependency(p.profile, readManifest(p)?.dependencies?.[name], previous.spec))
+    if (!restored()) {
+      if (previous.sha256 && sha256(readFileSync(previous.spec.slice(5))) !== previous.sha256) throw new Error('旧版安装包校验失败')
+      const result = await manager.installBundle(previous.spec, { enabled: false, saveExact: true, expected })
+      if (result.application === 'failed' || !restored()) throw new Error('旧版安装包恢复失败')
+    }
+    if (selected(name) !== previous.enabled) await manager.setBundleEnabled(name, previous.enabled)
+    if (selected(name) !== previous.enabled) throw new Error('原启停状态恢复失败')
+  }
+
+  async function installSpec(options) {
+    const { previous, expected, source } = options
+    let result
+    try {
+      const manager = await pm()
+      if (manager === undefined) return failed(userError('installer-broken'))
+      try { result = await applyInstall(manager, options) } catch (error) {
+        result = failed(userError('unknown', { reason: firstLine(error) }))
+      }
+      if (result.application === 'failed' || result.application === 'cancelled') {
+        try { await restoreInstallation(manager, expected.name, previous) } catch (error) {
+          return failed(refusal('rollback-failed', `未能恢复安装前的状态，请检查插件。${firstLine(error)}`))
+        }
+      } else if (previous?.sha256) releaseArchive(previous.spec)
+      return result
+    } finally {
+      if (source.kind === 'github' && result?.application !== 'restart-required') releaseArchive(source.spec)
+      removeTree(p.store)
+    }
+  }
+
+  async function applyInstall(manager, { requestId, force, previous, expected, source, signal }) {
+    const { spec } = source
+    const enable = previous?.enabled ?? true
+    const pinned = source.kind === 'github' && pinnedGithub(source.input)
     const { installedPackages, changedPackages, scanInstall } = await import('./scan.js')
     const nm = join(p.profile, 'node_modules')
     const progress = (phase, extra = {}) => NOTIFY(ctx, 'android.ext.progress', { requestId, phase, ...extra })
-    try { preparePnpmProject(p.profile, p) } catch {}
+    preparePnpmProject(p.profile, p)
     const before = installedPackages(nm)
     try { writeFileSync(p.pnpmReport, '') } catch {}
     const off = ctx.on('plugin-manager/install-state', event => {
@@ -390,25 +626,28 @@ export function apply(ctx) {
     })
     let result
     try {
+      if (signal?.aborted) return { application: 'cancelled', restartRequired: false }
       progress('installing')
-      result = await manager.installBundle(spec, { enabled: false, ...requestId ? { requestId } : {}, ...previous !== undefined ? { saveExact: false } : {} })
-      if (result.application === 'failed' && result.error?.code === 'incompatible-version' && force === true) {
+      const options = { enabled: false, ...requestId ? { requestId } : {}, ...expected.version ? { expected } : {} }
+      result = await manager.installBundle(spec, options)
+      if (result.application === 'failed' && result.error?.code === 'incompatible-version' && force === true && !pinned && !signal?.aborted) {
         for (const inc of result.error.incompatible ?? []) await manager.setVersionExemption(`${inc.name}@${inc.version}`, inc.runtimeVersion ?? dshVersion(), true, true)
-        result = await manager.installBundle(spec, { enabled: false, ...requestId ? { requestId } : {} })
+        result = await manager.installBundle(spec, options)
       }
     } finally { off?.() }
-    removeTree(p.store)
-    if (result.application === 'cancelled') return { application: 'cancelled', restartRequired: false }
-    if (result.application === 'failed') return failed(fromManagerResult(result, { name: source?.display ?? spec, dsh: dshVersion() }))
+    if (signal?.aborted || result.application === 'cancelled') return { application: 'cancelled', restartRequired: false }
+    if (result.application !== 'restart-required' && result.application !== 'applied') return failed(fromManagerResult(result, { name: source?.display ?? spec, dsh: dshVersion() }))
     const bundle = result.bundle
+    const actual = installedPackage(expected.name)
+    if (bundle !== expected.name || actual?.name !== bundle || !actual?.dsh?.bundle || (expected.version && !matchesPackage(actual, expected)) ||
+        (result.version && result.version !== actual.version) || (source.sha256 && !fileDependency(p.profile, readManifest(p)?.dependencies?.[bundle], spec))) {
+      return failed(identityError())
+    }
     const report = readReport()
     progress('checking')
     // gate 2: binaries no manifest announced
     const hit = scanInstall(nm, changedPackages(before, installedPackages(nm)), [bundle])
-    if (hit !== undefined) {
-      await rollback(bundle, previous)
-      return failed(userError(hit.code, { name: bundle, pkg: hit.pkg, file: hit.file }))
-    }
+    if (hit !== undefined) return failed(userError(hit.code, { name: bundle, pkg: hit.pkg, file: hit.file }))
     // gate 3: services only the web app has
     try {
       const boot = await appBoot
@@ -417,34 +656,45 @@ export function apply(ctx) {
       const rows = manager.bundleRows(bundle).filter(r => typeof r.name === 'string' && !r.group)
       const from = pathToFileURL(join(dir, 'package.json')).href
       const check = await precheckBundle(rows.map(r => ({ rowId: r.id, specifier: r.name, from })), pathToFileURL(profile.installAnchor).href)
+      if (pinned && (check.skipped !== undefined || check.rows?.length !== rows.length || check.rows.some(row => row.error))) {
+        return failed(refusal('precheck-failed', '未能完成插件服务预检，已停止安装。'))
+      }
       if (check.skipped) log('warn', `service precheck skipped for ${bundle}: ${check.skipped}`)
       else if (check.unavailable.length > 0) {
-        await rollback(bundle, previous)
-        state.webOnly[bundle] = { services: check.unavailable }
-        save()
+        if (!previous) {
+          state.webOnly[bundle] = { services: check.unavailable }
+          save()
+        }
         return failed(userError('needs-web-services', { name: bundle, services: check.unavailable, labels: labelsOf(check.unavailable) }))
       }
-    } catch (error) { log('warn', `service precheck failed for ${bundle}: ${error?.message ?? error}`) }
-    progress('applying')
-    let enabled = { application: 'restart-required' }
-    if (enable && !bundlesOf(readManifest(p)).includes(bundle)) enabled = await manager.setBundleEnabled(bundle, true)
-    if (enabled.application === 'failed') {
-      await rollback(bundle, previous)
-      return failed(fromManagerResult(enabled, { name: bundle, dsh: dshVersion() }))
+    } catch (error) {
+      if (pinned) return failed(refusal('precheck-failed', `插件服务预检失败。${firstLine(error)}`))
+      log('warn', `service precheck failed for ${bundle}: ${error?.message ?? error}`)
     }
-    if (source !== undefined) state.installedFrom[bundle] = { kind: source.kind, input: source.input, spec, registry: result.registries?.at(-1) ?? undefined, ...source.repo ? { repo: source.repo } : {}, at: Date.now() }
-    state.skippedOptional = { ...state.skippedOptional, [bundle]: report.skipped }
-    delete state.suspended[bundle]
-    state.pendingRemoval = state.pendingRemoval.filter(n => n !== bundle)
-    state.activated = [...new Set([...(state.activated ?? []), bundle])]
-    save()
+    if (signal?.aborted) return { application: 'cancelled', restartRequired: false }
+    progress('applying')
+    if (selected(bundle) !== enable) {
+      const enabled = await manager.setBundleEnabled(bundle, enable)
+      if (enabled.application === 'failed') return failed(fromManagerResult(enabled, { name: bundle, dsh: dshVersion() }))
+      if (selected(bundle) !== enable) return failed(refusal('activation-failed', '未能保存插件的启停状态。'))
+    }
+    if (signal?.aborted) return { application: 'cancelled', restartRequired: false }
+    const record = { kind: source.kind, input: source.input, spec, registry: result.registries?.at(-1), repo: source.repo, sha256: source.sha256, at: Date.now() }
+    const activated = (state.activated ?? []).filter(name => name !== bundle)
+    if (enable) activated.push(bundle)
+    const next = { ...state, activated, installedFrom: { ...state.installedFrom, [bundle]: record }, skippedOptional: { ...state.skippedOptional, [bundle]: report.skipped } }
+    writeState(next, p)
+    state = next
     changed()
-    return { application: 'restart-required', restartRequired: true, name: bundle, ...result.version ? { version: result.version } : {}, ...report.skipped.length ? { skippedOptional: report.skipped } : {}, ...report.peers.length ? { sharedWithEngine: report.peers } : {} }
+    return { application: 'restart-required', restartRequired: true, name: bundle, ...actual.version ? { version: actual.version } : {}, ...report.skipped.length ? { skippedOptional: report.skipped } : {}, ...report.peers.length ? { sharedWithEngine: report.peers } : {} }
   }
 
   async function resolveInput(input) {
     const { resolveSource, SourceError } = await import('./sources.js')
     try {
+      if (input.startsWith('file:') && isAbsolute(input.slice(5)) && /\.(tgz|tar\.gz|tar)$/i.test(input) && statSync(input.slice(5), { throwIfNoEntry: false })?.isFile()) {
+        return { source: { input, spec: input, kind: 'file', display: basename(input.slice(5)), updatable: false } }
+      }
       return { source: { ...await resolveSource(input, { registry: plan()[0], staging: p.staging }), input: String(input) } }
     } catch (error) {
       if (error instanceof SourceError) return { error: userError(error.code, { input: String(input).slice(0, 200), ...error.params }) }
@@ -469,6 +719,7 @@ export function apply(ctx) {
   async function removeNow(bundle) {
     const manager = await pm()
     const ids = await bundleRowIds(bundle)
+    const archive = state.installedFrom[bundle]?.spec
     const result = await manager.removeBundle(bundle)
     removeTree(p.store)
     if (result.application === 'failed') return failed(fromManagerResult(result, { name: bundle }))
@@ -478,6 +729,7 @@ export function apply(ctx) {
     state.askBeforeCall = state.askBeforeCall.filter(k => k !== bundle)
     state.pendingRemoval = state.pendingRemoval.filter(n => n !== bundle)
     save()
+    releaseArchive(archive)
     settle()
     changed()
     return changeView(result)
@@ -523,28 +775,44 @@ export function apply(ctx) {
       return r.error ? { error: r.error } : { spec: r.source.spec, kind: r.source.kind, display: r.source.display, updatable: r.source.updatable, ...r.source.repo ? { repo: r.source.repo } : {}, ...r.source.note ? { note: r.source.note } : {} }
     },
     'android/ext/inspect': async params => {
-      const r = await resolveInput(need(params, 'input'))
+      const input = need(params, 'input')
+      inspected.delete(input)
+      const r = await resolveInput(input)
       if (r.error) return { error: r.error }
-      const manager = await pm()
-      if (manager === undefined) return { error: userError('installer-broken') }
-      const inspection = await manager.inspect(r.source.spec)
-      const base = { spec: r.source.spec, kind: r.source.kind, display: r.source.display, ...r.source.repo ? { repo: r.source.repo } : {} }
-      if (inspection.status === 'refused') {
+      const pin = r.source.kind === 'github' && pinnedGithub(r.source.input)
+      const base = { spec: r.source.spec, kind: r.source.kind, display: r.source.display, ...r.source.repo ? { repo: r.source.repo } : {}, ...pin ? { bundle: false, compatible: false } : {} }
+      let inspection
+      try {
+        const manager = await pm()
+        if (manager === undefined) return { ...base, error: userError('installer-broken') }
+        inspection = await manager.inspect(r.source.spec)
+        if (pin && !['accepted', 'refused'].includes(inspection.status)) throw new Error('插件检查未返回结果')
+      } catch (error) { return { ...base, error: refusal('inspection-failed', `未能检查插件。${firstLine(error)}`) } }
+      if (inspection.status === 'refused' && !(pin && inspection.problem === 'already-installed' && hasPackage(readManifest(p), r.source.display))) {
         const code = { 'not-a-bundle': 'not-bundle', 'already-installed': 'already-installed', 'not-found': 'not-found', network: 'network', 'invalid-spec': 'bad-input', 'not-a-package': 'bad-archive' }[inspection.problem] ?? 'unknown'
         const registry = inspection.registries?.at(-1) ?? plan()[0]
         return { ...base, error: userError(code, { name: r.source.display, input: r.source.input, registry: new URL(registry).host, host: new URL(registry).host, reason: firstLine(inspection.reason) }, { detail: inspection.reason }) }
       }
-      const out = { ...base, name: inspection.name ?? r.source.display, version: inspection.version, ...descriptionOf(inspection.description), ...localizedText(inspection.title) ? { title: localizedText(inspection.title) } : {}, bundle: inspection.bundle, registry: inspection.registry }
-      if (r.source.spec.startsWith('file:') && /\.(tgz|tar\.gz|tar)$/.test(r.source.spec)) {
+      const out = { ...base, name: inspection.name ?? r.source.display, version: inspection.version, ...descriptionOf(inspection.description), ...localizedText(inspection.title) ? { title: localizedText(inspection.title) } : {}, bundle: inspection.bundle === true, registry: inspection.registry }
+      if (r.source.spec.startsWith('file:') && /\.(tgz|tar\.gz|tar)$/i.test(r.source.spec)) {
+        let archive
+        let digest
         try {
-          const { readTar, packageRoot, subtree } = await import('./archive.js')
-          const entries = readTar(readFileSync(r.source.spec.slice(5)))
-          const pkgEntries = subtree(entries, packageRoot(entries) ?? '')
-          const m = JSON.parse(pkgEntries.find(e => e.path === 'package.json').data.toString('utf8'))
-          Object.assign(out, { name: m.name, version: m.version, ...descriptionOf(m.description), ...localizedText(m.displayName) ? { title: localizedText(m.displayName) } : {}, bundle: m.dsh?.bundle !== undefined, ...m.license ? { license: typeof m.license === 'string' ? m.license : m.license.type } : {} })
+          const bytes = readFileSync(r.source.spec.slice(5))
+          archive = readBundleArchive(bytes)
+          if (pin) digest = sha256(bytes)
+        } catch { return { ...base, error: userError('bad-archive') } }
+        const { files: pkgEntries, manifest: m } = archive
+        Object.assign(out, { name: m.name, version: m.version, ...descriptionOf(m.description), ...localizedText(m.displayName) ? { title: localizedText(m.displayName) } : {}, bundle: m.dsh?.bundle !== undefined, ...m.license ? { license: typeof m.license === 'string' ? m.license : m.license.type } : {} })
+        if (pin) {
+          try { return await inspectPinned(r.source, archive, digest, pin, out) } catch (error) {
+            return { ...out, compatible: false, error: refusal('inspection-failed', `未能核验插件兼容性或覆盖项。${firstLine(error)}`) }
+          }
+        }
+        try {
           const ids = []
           for (const rel of [m.dsh?.bundle?.patch].flat().filter(x => typeof x === 'string')) {
-            const e = pkgEntries.find(x => x.path === rel.replace(/^\.\//, ''))
+            const e = pkgEntries.get(rel.replace(/^\.\//, ''))
             if (e) ids.push(...await overridesOfPatch(e.data.toString('utf8')))
           }
           out.overrides = [...new Set(ids)].map(id => ({ rowId: id, label: rowLabel(id) }))
@@ -591,16 +859,18 @@ export function apply(ctx) {
       return out
     },
     'android/ext/install': params => exclusive(async () => {
-      const input = need(params, 'input')
+      need(params, 'input')
       const requestId = typeof params.requestId === 'string' ? params.requestId : undefined
       const abort = new AbortController()
       if (requestId) cancels.set(requestId, abort)
       try {
         NOTIFY(ctx, 'android.ext.progress', { requestId, phase: 'resolving' })
-        const r = await resolveInput(input)
-        if (r.error) return { result: failed(r.error) }
+        const installation = await planInstall(params, abort.signal)
         if (abort.signal.aborted) return { result: { application: 'cancelled', restartRequired: false } }
-        return { result: await installSpec(r.source.spec, { requestId, force: params.force === true, source: r.source }) }
+        if (installation.error) return { result: failed(installation.error) }
+        return { result: await installSpec({ ...installation, requestId, force: params.force === true, signal: abort.signal }) }
+      } catch (error) {
+        return { result: failed(userError('unknown', { reason: firstLine(error) })) }
       } finally { if (requestId) cancels.delete(requestId) }
     }),
     'android/ext/cancel': async params => {
@@ -659,7 +929,7 @@ export function apply(ctx) {
       if (fresh) {
         const latest = {}
         for (const nm of Object.keys(manifest.dependencies ?? {}).filter(isThirdParty)) {
-          if ((state.installedFrom[nm]?.kind ?? 'npm') !== 'npm') continue
+          if (!npmSource(nm, state.installedFrom[nm], manifest.dependencies[nm])) continue
           try {
             const l = await latestOf(nm, plan())
             latest[nm] = { version: l.version, ...compatibility(l.manifest, exemptions) }
@@ -670,6 +940,7 @@ export function apply(ctx) {
       }
       const updates = []
       for (const [nm, l] of Object.entries(state.updates.latest)) {
+        if (!npmSource(nm, state.installedFrom[nm], manifest.dependencies?.[nm])) continue
         let current
         try { current = JSON.parse(readFileSync(join(p.profile, 'node_modules', nm, 'package.json'), 'utf8')).version } catch { continue }
         if (newer(l.version, current)) updates.push({ name: nm, current, latest: l.version, compatible: l.compatible, ...l.range ? { range: l.range } : {} })
@@ -678,23 +949,35 @@ export function apply(ctx) {
     },
     'android/ext/update': params => exclusive(async () => {
       const nm = need(params, 'name')
-      let previous
-      try { previous = JSON.parse(readFileSync(join(p.profile, 'node_modules', nm, 'package.json'), 'utf8')).version } catch {}
-      if (previous === undefined) return failed(userError('not-installed', { name: nm }))
-      // An exact version: pnpm's cached metadata may still call an older one `latest`.
+      const manifest = readManifest(p)
+      const record = state.installedFrom[nm]
+      if (!Object.hasOwn(manifest?.dependencies ?? {}, nm)) return failed(userError('not-installed', { name: nm }))
+      if (!validName(nm) || !isThirdParty(nm) || state.pendingRemoval.includes(nm) || !npmSource(nm, record, manifest?.dependencies?.[nm])) {
+        return failed(refusal('source-mismatch', '无法确认原 npm 来源，请从 DSH 市场检查原仓库的固定提交。'))
+      }
+      const current = installedPackage(nm)
+      if (current?.name !== nm || !exactVersion(current.version)) return failed(userError('not-installed', { name: nm }))
       let version = typeof params.version === 'string' && params.version !== '' ? params.version : state.updates.latest[nm]?.version
-      if (version === undefined) { try { version = (await (await import('./updates.js')).latestOf(nm, plan())).version } catch { version = 'latest' } }
-      const r = await installSpec(`${nm}@${version}`, { requestId: params.requestId, previous, force: params.force === true, source: { ...state.installedFrom[nm] ?? { kind: 'npm' }, input: `${nm}@${version}` } })
-      return r
+      if (version === undefined) {
+        try { version = (await (await import('./updates.js')).latestOf(nm, plan())).version } catch (error) {
+          return failed(userError('network', { host: new URL(plan()[0]).host, reason: firstLine(error) }))
+        }
+      }
+      if (!exactVersion(version) || !semver.gt(version, current.version)) return failed(identityError())
+      const spec = `${nm}@${version}`
+      return installSpec({ requestId: params.requestId, force: params.force === true, expected: { name: nm, version },
+        previous: { spec: `${nm}@${current.version}`, version: current.version, enabled: bundlesOf(manifest).includes(nm) }, source: { ...record, input: spec, spec } })
     }),
     'android/ext/detail': async params => {
       const nm = need(params, 'name')
+      if (!validName(nm)) return {}
       const lang = String(params.language ?? '').toLowerCase()
       const dir = join(p.profile, 'node_modules', nm)
       const candidates = [lang && `README.${lang}.md`, lang.startsWith('zh') && 'README.zh.md', lang.startsWith('zh') && 'README.zh-CN.md', 'README.md', 'readme.md', 'Readme.md'].filter(Boolean)
       for (const f of candidates) {
         try { return { markdown: readFileSync(join(dir, f), 'utf8'), origin: `file:${join(dir, f)}` } } catch {}
       }
+      if (!npmSource(nm, state.installedFrom[nm], readManifest(p)?.dependencies?.[nm])) return {}
       try {
         const { response, url } = await fetchFirst(npmFileUrls(nm, params.version, 'README.md'), { family: 'npm-file', headerTimeoutMs: 6000, staggerMs: 1500, init: { signal: AbortSignal.timeout(20000) } })
         return { markdown: await response.text(), origin: url }
@@ -772,19 +1055,15 @@ export function apply(ctx) {
     },
     // dsh's plugin market (index format 1), passed through
     'android/ext/market/indexes': async () => ({ indexes: (await market()).listIndexes() }),
-    // Index sources live in extensions-state.json (the market is mounted by this row, not a profile row).
     'android/ext/market/setIndexes': async params => {
-      const urls = Array.isArray(params.urls) ? migrateIndexes([...new Set(params.urls.map(String))]).urls : []
-      for (const u of urls) if (!/^https?:\/\/\S+$/.test(u)) return { error: userError('bad-input', { input: u }) }
-      state.marketIndexes = urls
-      save()
-      if (marketFiber !== undefined) { try { marketFiber.dispose() } catch {} }
-      marketReady = undefined
+      const urls = params?.urls
+      if (!Array.isArray(urls) || urls.length !== DEFAULT_INDEXES.length || DEFAULT_INDEXES.some((url, index) => urls[index] !== url)) return { error: indexRefusal() }
       return { indexes: (await market()).listIndexes() }
     },
     // A failed read answers `{error: UserError}` (index-unreachable names the sources tried).
     'android/ext/market/search': async params => {
-      const url = need(params, 'url')
+      const url = params?.url
+      if (!DEFAULT_INDEXES.includes(url)) return { error: indexRefusal() }
       const text = params.query ?? params.text ?? ''
       try {
         const result = await (await market()).search(url, {
@@ -799,7 +1078,8 @@ export function apply(ctx) {
       } catch (error) { return { error: marketError(error, url) } }
     },
     'android/ext/market/entry': async params => {
-      const url = need(params, 'url')
+      const url = params?.url
+      if (!DEFAULT_INDEXES.includes(url)) return { error: indexRefusal() }
       try { const entry = await (await market()).entry(url, need(params, 'name')); return { entry: entry ? withWebOnly(entry) : null } } catch (error) { return { error: marketError(error, url) } }
     },
     // skills

@@ -60,18 +60,14 @@ const guide = { name: 'app_guide', group: 'apps', risk: 'read', needsUnlock: fal
 const note = { name: 'app_note', group: 'apps', risk: 'read', needsUnlock: false }
 const alarm = { name: 'alarm_set', group: 'system', risk: 'write', needsUnlock: false }
 
-test('Linux runtime describes the Debian shell while keeping device tool guidance', context => {
-  const previous = process.env.DSH_RUNTIME
-  context.after(() => {
-    if (previous === undefined) delete process.env.DSH_RUNTIME
-    else process.env.DSH_RUNTIME = previous
-  })
-  process.env.DSH_RUNTIME = 'linux'
-  const text = systemPromptSection('zh-CN', [screen, alarm])
-  assert.ok(text.includes('GNU Bash inside a Debian user-space environment'))
+test('Android shell and optional Debian tools are described separately', () => {
+  const tools = [screen, alarm, { name: 'linux_exec', risk: 'write' }]
+  const text = systemPromptSection('zh-CN', tools)
+  assert.ok(text.includes('linux_exec for GNU Bash'))
   assert.ok(text.includes('Operating apps on screen'))
-  assert.ok(!text.includes('toybox utilities'))
-  assert.ok(!systemPromptSection('zh-CN', [screen], { shell: false }).includes('GNU Bash'))
+  assert.ok(text.includes('toybox utilities'))
+  assert.ok(!systemPromptSection('zh-CN', [screen]).includes('linux_exec for GNU Bash'))
+  assert.ok(!systemPromptSection('zh-CN', tools, { shell: false }).includes('GNU Bash'))
 })
 
 test('screen operation section only when screen tools are registered', () => {
@@ -98,7 +94,7 @@ test('app tools are only mentioned when the Apps group is enabled', () => {
 
 test('app note guidance only when app_note is registered', () => {
   const withNote = screenSection([screen, launch, guide, note])
-  for (const s of ['app_note', 'ONE concise factual note', 'no personal data', 'confirm it', 'update or remove'])
+  for (const s of ['app_note(action="add")', 'ONE concise factual note', 'no personal data', 'Only the user can approve', 'Verify each step on screen', 'grant no authorization'])
     assert.ok(withNote.includes(s), s)
   assert.ok(!screenSection([screen, launch, guide]).includes('app_note'))
   assert.ok(withNote.endsWith('\n\n'))

@@ -8,6 +8,8 @@ import java.net.SocketTimeoutException
 private const val API = "https://api.github.com/repos/yan450863-ui/SugarDot/releases"
 private const val JSON = "application/json"
 private const val MANIFEST = "sugardot-update-arm64.json"
+internal const val WEBSITE_INDEX = "https://jian.sugardot.top/updates/sugardot.json"
+internal const val WEBSITE_APK = "https://jian.sugardot.top/download/sugardot"
 
 /** A slow release redirect can finish while the API is being tried. Both paths share one deadline. */
 internal suspend fun fetchAppManifest(
@@ -16,13 +18,15 @@ internal suspend fun fetchAppManifest(
     deadlineMs: Long = 25_000,
     indexUrl: String = "",
     verifyIndex: suspend (String) -> SignedUpdateIndex = { error("No signed index configured") },
+    acceptWebsite: (UpdateManifest) -> Boolean = { true },
     request: suspend (url: String, accept: String) -> String,
 ): UpdateManifest = withTimeoutOrNull(deadlineMs) {
-    val sources = listOf(UpdateManifest.GITHUB_SOURCE, indexUrl, "$API/latest").filter { it.isNotBlank() }.distinct()
+    val sources = listOf(UpdateManifest.GITHUB_SOURCE, indexUrl, WEBSITE_INDEX, "$API/latest").filter { it.isNotBlank() }.distinct()
     firstSuccess(sources, staggerMs) { url ->
         val text = request(url, JSON)
         val manifest = when (url) {
             UpdateManifest.GITHUB_SOURCE -> UpdateManifest.parseGitHub(text)
+            WEBSITE_INDEX -> UpdateManifest.parseGitHub(text).also { require(acceptWebsite(it)) }
             "$API/latest" -> readReleaseAsset(text, request)
             else -> verifyIndex(text).app
         }

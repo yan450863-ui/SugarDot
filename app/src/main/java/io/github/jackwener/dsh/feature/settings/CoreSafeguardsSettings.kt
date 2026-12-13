@@ -42,7 +42,8 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
     val checking by vm.checkingPeers.collectAsStateWithLifecycle()
     val authorization by vm.authorizationMessage.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
-    var managing by remember { mutableStateOf(false) }
+    val panel = io.github.jackwener.dsh.core.designsystem.LocalSearchPanel.current
+    var managing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(panel == "管理授权") }
     var confirmSharing by remember { mutableStateOf(false) }
     LifecycleResumeEffect(enabled) {
         vm.checkPeers()

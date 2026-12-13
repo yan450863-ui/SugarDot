@@ -21,7 +21,7 @@ internal suspend fun fetchEngineIndex(
 ): String? {
     var firstFailure: IOException? = null
     val sources = EngineUpdateManifest.sources(abi).toMutableList()
-    val backup = if (abi == UpdateManifest.ARM64 && indexUrl.isNotBlank()) EngineIndexSource(indexUrl) else null
+    val backup = if (indexUrl.isNotBlank()) EngineIndexSource(indexUrl) else null
     if (backup != null) sources.add(1, backup)
     for (source in sources) {
         currentCoroutineContext().ensureActive()
@@ -31,6 +31,7 @@ internal suspend fun fetchEngineIndex(
             val index = try { verifyIndex(text) }
             catch (e: IllegalArgumentException) { continue }
             catch (e: NoSuchElementException) { continue }
+            catch (e: UpdateManifest.Invalid) { continue }
             return index.engine
         } catch (e: IOException) {
             if (source === backup) continue

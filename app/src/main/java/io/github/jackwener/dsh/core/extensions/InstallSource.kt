@@ -36,8 +36,17 @@ data class InstallInput(
     val version: String? = null,
     /** For [SourceKind.Rejected]: the §15 code (`needs-git`). */
     val code: String? = null,
+    val marketEntry: MarketEntry? = null,
+    val previousVersion: String? = null,
 ) {
     val installable: Boolean get() = kind in setOf(SourceKind.Npm, SourceKind.Github, SourceKind.Tarball, SourceKind.Zip, SourceKind.File)
+    internal val pin = InstallSource.pinnedGithub(spec)
+}
+
+internal data class GithubPin(val repository: String, val commit: String, val path: String?) {
+    val spec: String get() = "git+$repository.git#$commit" + (path?.let { "&path:/$it" } ?: "")
+    val treeUrl: String get() = "$repository/tree/$commit" + (path?.let { "/$it" } ?: "")
+    fun sameSource(other: GithubPin) = repository.equals(other.repository, ignoreCase = true) && path == other.path
 }
 
 object InstallSource {
@@ -47,7 +56,14 @@ object InstallSource {
     private val RANGE = Regex("^[A-Za-z0-9.^~<>=*|x+\\- ]+$")
     private val COMMAND = Regex("^(?:npx\\s+(?:-y\\s+)?|npm\\s+(?:i|install|add)\\s+|pnpm\\s+(?:add|i|install)\\s+|yarn\\s+add\\s+|dsh\\s+plugin\\s+(?:--profile\\s+\\S+\\s+)?(?:add|install)\\s+)(?:-[-\\w]+\\s+)*")
     private val NPM_HOSTS = setOf("www.npmjs.com", "npmjs.com", "npmmirror.com", "www.npmmirror.com", "npm.im")
-    private val PINNED_GITHUB = Regex("git\\+https://github\\.com/[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/([A-Za-z0-9._-]+)\\.git#[a-f0-9]{40}(?:&path:/([A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*))?")
+    private val PINNED_GITHUB = Regex("git\\+(https://github\\.com/[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?/([A-Za-z0-9._-]+))\\.git#([a-f0-9]{40})(?:&path:/([A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*))?")
+
+    internal fun pinnedGithub(spec: String?): GithubPin? {
+        val match = PINNED_GITHUB.matchEntire(spec ?: return null) ?: return null
+        val (repository, name, commit, path) = match.destructured
+        if (name == "." || name == ".." || path.split('/').any { it == "." || it == ".." }) return null
+        return GithubPin(repository, commit, path.ifEmpty { null })
+    }
 
     fun classify(raw: String): InstallInput {
         val text = raw.trim().removeSurrounding("`").removeSurrounding("\"").removeSurrounding("'").trim()
@@ -57,11 +73,7 @@ object InstallSource {
         if (stripped.isEmpty()) return InstallInput(SourceKind.Unknown, text)
 
         val lower = stripped.lowercase()
-        val pinned = PINNED_GITHUB.matchEntire(stripped)
-        if (pinned != null && pinned.groupValues[1] !in setOf(".", "..") &&
-            pinned.groupValues[2].split('/').none { it == "." || it == ".." }) {
-            return InstallInput(SourceKind.Github, stripped)
-        }
+        if (pinnedGithub(stripped) != null) return InstallInput(SourceKind.Github, stripped)
         if (lower.startsWith("git+") || lower.startsWith("git://") || lower.startsWith("ssh://") || Regex("^[\\w.-]+@[\\w.-]+:").containsMatchIn(stripped))
             return InstallInput(SourceKind.Rejected, stripped, code = "needs-git")
         if (lower.startsWith("github:")) return github("https://github.com/" + stripped.substringAfter(':'))

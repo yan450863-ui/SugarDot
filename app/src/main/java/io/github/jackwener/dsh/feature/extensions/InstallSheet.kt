@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,6 +48,8 @@ import io.github.jackwener.dsh.core.extensions.ExtProgress
 import io.github.jackwener.dsh.core.extensions.ExtText
 import io.github.jackwener.dsh.core.extensions.InspectResult
 import io.github.jackwener.dsh.core.extensions.InstallFlow
+import io.github.jackwener.dsh.core.extensions.InstallInput
+import io.github.jackwener.dsh.core.extensions.SourceKind
 import io.github.jackwener.dsh.core.extensions.UserError
 
 /**
@@ -68,11 +73,11 @@ fun InstallSheet(vm: ExtensionsViewModel) {
                 is InstallFlow.State.Inspecting -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Spinner(16.dp); Spacer(Modifier.width(10.dp))
                     Column {
-                        Text(s.input.spec, style = DshType.s14m, color = c.labelPrimary, maxLines = 2)
+                        Text(s.input.marketEntry?.let(MarketDiscovery::title) ?: s.input.spec, style = DshType.s14m, color = c.labelPrimary, maxLines = 2)
                         ShimmerText(stringResource(R.string.ext_inspecting), DshType.xs13, c.labelTertiary, true)
                     }
                 }
-                is InstallFlow.State.Confirm -> ConfirmCard(vm, s.info, error = null)
+                is InstallFlow.State.Confirm -> ConfirmCard(vm, s.input, s.info, error = null)
                 is InstallFlow.State.Installing -> {
                     Header(s.info?.titleText ?: s.info?.name ?: s.input.spec, s.info?.version)
                     val progress by vm.store.progress.collectAsStateWithLifecycle()
@@ -86,14 +91,18 @@ fun InstallSheet(vm: ExtensionsViewModel) {
                 }
                 is InstallFlow.State.Done -> {
                     Header(s.info?.titleText ?: s.info?.name.orEmpty(), s.view.version ?: s.info?.version)
-                    Text(stringResource(R.string.ext_installed_done, s.info?.titleText ?: s.info?.name.orEmpty()), style = DshType.s14, color = c.labelPrimary)
-                    Text(stringResource(R.string.ext_installed_restart), style = DshType.xs13, color = c.labelTertiary)
+                    val result = if (s.previousVersion != null) "已更新 · ${s.previousVersion} → ${s.info?.version}"
+                        else stringResource(R.string.ext_installed_done, s.info?.titleText ?: s.info?.name.orEmpty())
+                    Text(result, style = DshType.s14, color = c.labelPrimary)
+                    if (s.view.restartRequired || s.view.application == "restart-required") {
+                        Text(stringResource(R.string.ext_installed_restart), style = DshType.xs13, color = c.labelTertiary)
+                    }
                     s.view.warnings.forEach { Text(it, style = DshType.xxs12, color = c.warnLabel) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                         DButton(stringResource(R.string.close), { vm.install.dismiss() }, size = BtnSize.Sm)
                     }
                 }
-                is InstallFlow.State.Failed -> if (s.info != null && s.error.code == "incompatible-version") ConfirmCard(vm, s.info, s.error)
+                is InstallFlow.State.Failed -> if (s.canForce && s.info != null) ConfirmCard(vm, s.input, s.info, s.error)
                     else FailedCard(vm, s)
                 InstallFlow.State.Idle -> {}
             }
@@ -102,10 +111,12 @@ fun InstallSheet(vm: ExtensionsViewModel) {
 }
 
 @Composable
-private fun Header(title: String, version: String?) {
+private fun Header(title: String, version: String?, input: InstallInput? = null) {
     val c = Dsh.colors
     Row(verticalAlignment = Alignment.CenterVertically) {
-        PluginIcon(null, null)
+        val entry = input?.marketEntry
+        if (entry != null) Image(painterResource(extensionIcon(entry.name, MarketDiscovery.category(entry))), null, Modifier.size(40.dp))
+        else PluginIcon(null, null)
         Spacer(Modifier.width(10.dp))
         Text(title, Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary, maxLines = 2)
         version?.let { Text(it, style = DshType.mono12, color = c.labelTertiary) }
@@ -122,27 +133,42 @@ private fun phaseText(p: ExtProgress?): String = when (p?.phase) {
 }
 
 @Composable
-private fun ConfirmCard(vm: ExtensionsViewModel, info: InspectResult, error: UserError?) {
+private fun ConfirmCard(vm: ExtensionsViewModel, input: InstallInput, info: InspectResult, error: UserError?) {
     val c = Dsh.colors
     val context = LocalContext.current
     val list by vm.store.list.collectAsStateWithLifecycle()
-    Header(info.titleText ?: info.name, info.version)
-    info.descriptionText?.let { Text(it, style = DshType.xs13, color = c.labelSecondary) }
+    val entry = input.marketEntry
+    val previous = input.previousVersion
+    val pin = input.pin
+    val action = if (previous != null) "确认更新" else if (pin != null) "确认安装" else stringResource(R.string.ext_install)
+    Header(entry?.let(MarketDiscovery::title) ?: info.titleText ?: info.name, if (pin == null) info.version else null, input)
+    (entry?.let(MarketDiscovery::description)?.ifBlank { null } ?: info.descriptionText)?.let {
+        Text(it, style = DshType.xs13, color = c.labelSecondary, maxLines = 4)
+    }
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        val source = listOfNotNull(sourceLabel(info.kind) ?: info.kind, info.repo ?: info.registry?.removePrefix("https://")?.trimEnd('/')).joinToString(" · ")
-        if (source.isNotBlank()) KeyValue(stringResource(R.string.ext_card_source), source)
-        KeyValue("spec", info.spec, mono = true)
+        if (pin != null) {
+            KeyValue("包名", info.name, mono = true)
+            KeyValue("版本", listOfNotNull(previous, info.version).joinToString(" → "), mono = true)
+            MarketSourceInfo(pin, entry, list?.dshVersion)
+            KeyValue("安装检查", "包名、版本和引擎兼容性已核对")
+        } else {
+            val source = listOfNotNull(sourceLabel(info.kind) ?: info.kind, info.repo ?: info.registry?.removePrefix("https://")?.trimEnd('/')).joinToString(" · ")
+            if (source.isNotBlank()) KeyValue(stringResource(R.string.ext_card_source), source)
+            KeyValue("包名", info.name, mono = true)
+            KeyValue("安装来源", input.spec, mono = true)
+        }
         (info.publisher ?: info.maintainers.firstOrNull())?.let { KeyValue(stringResource(R.string.ext_card_publisher), (listOf(it) + info.maintainers.filter { m -> m != it }.take(2)).joinToString(", ")) }
         info.downloads?.let { KeyValue(stringResource(R.string.ext_card_downloads), "%,d".format(it)) }
         info.license?.let { KeyValue(stringResource(R.string.ext_card_license), it) }
         info.publishedAt?.let { KeyValue(stringResource(R.string.ext_card_published), Fmt.relative(context, if (it < 100_000_000_000L) it * 1000 else it)) }
         info.sizeBytes?.let { KeyValue(stringResource(R.string.ext_card_size), android.text.format.Formatter.formatShortFileSize(context, it)) }
     }
-    if (info.provenance == true) Row(verticalAlignment = Alignment.CenterVertically) {
+    if (pin == null && info.provenance == true) Row(verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_check_circle_outline, size = 14.dp, tint = c.success); Spacer(Modifier.width(6.dp))
         Text(stringResource(R.string.ext_card_provenance), style = DshType.xs13, color = c.labelSecondary)
     }
     if (info.overrides.isNotEmpty()) Text(stringResource(R.string.ext_card_changes, info.overrides.joinToString("、") { it.label }), style = DshType.xs13m, color = c.warnLabel)
+    if (previous != null) Text("更新将保留原有配置和启停状态。", style = DshType.xs13, color = c.labelSecondary)
     // The trust notice is the card body, not an extra dialog (§8.1).
     Text(stringResource(R.string.ext_trust_notice), style = DshType.xs13, color = c.labelTertiary)
     val incompatible = error?.code == "incompatible-version" || !info.compatible
@@ -153,9 +179,9 @@ private fun ConfirmCard(vm: ExtensionsViewModel, info: InspectResult, error: Use
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
         DButton(stringResource(R.string.cancel), { vm.install.dismiss() }, variant = BtnVariant.Outline, size = BtnSize.Md)
-        if (!incompatible) DButton(stringResource(R.string.ext_install), { vm.install.confirm() }, size = BtnSize.Md)
+        if (!incompatible) DButton(action, { vm.install.confirm() }, size = BtnSize.Md)
     }
-    if (incompatible) DButton(stringResource(R.string.ext_force_install), { vm.install.confirm(force = true) }, Modifier.fillMaxWidth(), variant = BtnVariant.Ghost, size = BtnSize.Sm)
+    if (incompatible && pin == null) DButton(stringResource(R.string.ext_force_install), { vm.install.confirm(force = true) }, Modifier.fillMaxWidth(), variant = BtnVariant.Ghost, size = BtnSize.Sm)
 }
 
 @Composable
@@ -163,7 +189,8 @@ private fun FailedCard(vm: ExtensionsViewModel, s: InstallFlow.State.Failed) {
     val c = Dsh.colors
     val context = LocalContext.current
     val log by vm.log.collectAsStateWithLifecycle()
-    Header(s.info?.titleText ?: s.info?.name ?: s.input.spec.take(80), s.info?.version)
+    Header(s.input.marketEntry?.let(MarketDiscovery::title) ?: s.info?.titleText ?: s.info?.name?.ifBlank { null } ?: s.input.spec.take(80),
+        s.input.version ?: s.info?.version, s.input)
     Text(ExtText.error(context, s.error), style = DshType.s14, color = c.labelPrimary)
     s.error.detail?.takeIf { it.isNotBlank() }?.let { CodeCard(it, maxHeight = 160.dp) }
     log?.let { l -> CodeCard(l.text.ifBlank { "—" }, label = l.path ?: "log", maxHeight = 240.dp) }
@@ -178,9 +205,9 @@ private fun FailedCard(vm: ExtensionsViewModel, s: InstallFlow.State.Failed) {
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
         DButton(stringResource(R.string.close), { vm.closeLog(); vm.install.dismiss() }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-        if (networkish) DButton(stringResource(R.string.ext_retry_mirror), { vm.closeLog(); vm.retryOtherRegistry(s.input.spec) }, size = BtnSize.Sm)
-        else if (s.input.installable && s.error.code !in setOf("needs-web-services", "native-addon", "prebuilt-binary", "needs-desktop-browser", "not-bundle", "needs-git", "needs-build", "already-installed"))
-            DButton(stringResource(R.string.retry), { vm.closeLog(); vm.install.start(s.input.spec) }, size = BtnSize.Sm)
+        if (networkish && s.input.kind == SourceKind.Npm) DButton(stringResource(R.string.ext_retry_mirror), { vm.closeLog(); vm.retryOtherRegistry(s.input.spec) }, size = BtnSize.Sm)
+        else if (s.input.installable && s.error.code !in setOf("needs-web-services", "native-addon", "prebuilt-binary", "needs-desktop-browser", "not-bundle", "needs-git", "needs-build", "already-installed", "market-engine-required", "incompatible-version"))
+            DButton(stringResource(R.string.retry), { vm.closeLog(); vm.install.retry() }, size = BtnSize.Sm)
     }
     Spacer(Modifier.height(4.dp))
 }

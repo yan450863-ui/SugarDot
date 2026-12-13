@@ -581,7 +581,7 @@ fun SettingsRow(
     val descriptionStyle = DshType.xs13
     val descriptionColor = if (sugar) c.labelSecondary else c.labelTertiary
     val titleStyle = if (sugar) DshType.base16 else DshType.s14
-    Column {
+    Column(Modifier.settingSearchTarget(title)) {
         if (divider) HDivider(Modifier.padding(start = if (sugar && leading != null) 54.dp else dividerInset))
         val base = if (sugar) Modifier.fillMaxWidth().heightIn(min = 58.dp)
             .then(if (onClick != null) Modifier.clip(Radius.md).clickable(role = Role.Button, onClick = onClick) else Modifier)

@@ -4,10 +4,15 @@ The Android app (Kotlin) and the embedded dsh engine (Node 24 in process `:engin
 
 ## 1. Launch
 
-`NodeRuntime.nativeStart(argv, stdinFd, stdoutFd, stderrFd)` (JNI, `libdshengine.so`) runs:
+SugarDot 4.0 runs the local Agent in Android's `:engine` process on ARM64. The APK supplies
+`libnode.so` (Node 24), `libdshengine.so` (JNI) and `libdshnode.so` (child processes). The optional
+Linux v2 extension runs tools separately. Agent startup and updates work without a Linux installation.
+
+`EngineRuntimeEnv.prepare` builds the arguments for `NodeRuntime.nativeStart(args, stdinFd, stdoutFd, stderrFd)`.
+JNI provides `argv[0]`. The equivalent command is
 
 ```
-node --expose-internals <NODE_OPTIONS flags> --require <ENGINE_DIR>/node_modules/@dsh-android/bundle-android/android-env.cjs \
+node --expose-internals <NODE_OPTIONS flags> [--use-env-proxy] --require <ENGINE_DIR>/node_modules/@dsh-android/bundle-android/android-env.cjs \
      <ENGINE_DIR>/node_modules/@dsh-android/bundle-android/main.mjs
 ```
 
@@ -15,8 +20,8 @@ node --expose-internals <NODE_OPTIONS flags> --require <ENGINE_DIR>/node_modules
 [`PLUGINS-CONTRACT.md`](PLUGINS-CONTRACT.md) §1 (crash attribution, safe mode, the app layer as a `--patch` overlay,
 the bundled pnpm as dsh's package manager). Arguments after it reach the booted app like bin.js's inner arguments.
 
-`--expose-internals` replaces the `node-addon-require-builtin` native addon (js patch 02); Node rejects it in
-`NODE_OPTIONS`, so it is argv-only (`EngineRuntimeEnv.nodeArgv`). stderr goes to `<filesDir>/logs/engine.log`
+`--expose-internals` replaces the `node-addon-require-builtin` native addon (js patch 02). Node rejects it in
+`NODE_OPTIONS`, so it is argv-only. stderr goes to `<filesDir>/logs/engine.log`
 (previous runs rotated to `engine.log.1..3`).
 
 **AT_SECURE.** Zygote-forked app processes run with `AT_SECURE=1`, so Node's `SafeGetenv` ignores
@@ -33,8 +38,10 @@ Environment (set with `Os.setenv` before start):
 | `HOME` | `<filesDir>/home` (also the default workspace / cwd; the user's "DSH" folder in the system Files app, #76) |
 | `TMPDIR` | `<cacheDir>/tmp` |
 | `SHELL` | `/system/bin/sh` |
-| `PATH` | `<filesDir>/bin:/system/bin:/system/xbin` (`files/bin/rg` → `<nativeLibraryDir>/librg.so`, `files/bin/node` → `<nativeLibraryDir>/libdshnode.so`) |
-| `DSH_NODE_BIN` | `<nativeLibraryDir>/libdshnode.so`, the node launcher for engine children (pnpm, npm stdio MCP servers). Optional: the engine falls back to `$DSH_NATIVE_DIR/libdshnode.so` and exports the value it uses |
+| `DSH_RUNTIME` | `android` inside the process. The separate update compatibility identifier is `android-node24-v1` |
+| `PATH` | `/system/bin:/system/xbin` |
+| `DSH_RG_PATH` | `<nativeLibraryDir>/librg.so` for ripgrep |
+| `DSH_NODE_BIN` | `<nativeLibraryDir>/libdshnode.so`, the Node launcher for engine children such as pnpm and npm stdio MCP servers |
 | `DSH_PLUGIN_REGISTRY`, `DSH_PLUGIN_FALLBACK_REGISTRIES`, `DSH_ANDROID_SAFE_MODE`, `DSH_MCP_*` | plugin download source, safe-mode start, MCP header secrets: [`PLUGINS-CONTRACT.md`](PLUGINS-CONTRACT.md) §1 |
 | `DSH_NATIVE_DIR` | `<nativeLibraryDir>` (native addons ship there as `libdsh_pty.so`, `libdsh_flock.so`) |
 | `DSH_BRIDGE_FD` | fd number of the capability socket (see §3) |
@@ -45,12 +52,37 @@ Environment (set with `Os.setenv` before start):
 | `DSH_ANDROID_LOCALE` | e.g. `zh-CN` (system prompt language hint) |
 | `TZ`, `DSH_ANDROID_TZ` | the device's IANA zone (`TimeZone.getDefault().id`, e.g. `Asia/Shanghai`). Node's ICU finds no zone on Android otherwise (UTC). `android-env.cjs` assigns `process.env.TZ` from `DSH_ANDROID_TZ` when the resolved zone differs, which resets ICU; drives the time context (patch 11), budget day rollover and log times. A zone change needs an engine restart. |
 | `NODE_EXTRA_CA_CERTS` | `<filesDir>/certs/android-ca.pem`: `AndroidCAStore` (system minus user-disabled, plus user-installed CAs), re-exported when its digest changes |
-| `NODE_COMPILE_CACHE` | `<cacheDir>/node-compile-cache` (V8 code cache) |
-| `NODE_OPTIONS` | `--max-old-space-size=768`; composed only in `EngineRuntimeEnv` (app options + runtime options, de-duplicated) |
+| `NODE_COMPILE_CACHE` | `<cacheDir>/node24-android-cache` (V8 code cache) |
+| `NODE_OPTIONS` | `EngineRuntimeEnv` merges the `--max-old-space-size=768` default, runtime flags and accepted user options by flag name |
 | `DSH_TELEMETRY_DISABLED` | `1` |
 | `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` (+ lowercase), `NODE_USE_ENV_PROXY=1` | only when Android has a proxy for the default network (`ConnectivityManager.getDefaultProxy()`, else the `http(s).proxyHost` properties): `http://host:port`; `NO_PROXY` = Android's exclusion list verbatim + loopback. dsh's launcher (`dsh-http-proxy`) installs fetch's global dispatcher from these; Android globs such as `192.168.*` need patch 15. argv also gets `--use-env-proxy` (`NODE_USE_ENV_PROXY` itself is ignored under AT_SECURE). PAC proxies are not applied (logged). Read at engine start; a proxy change applies on the next start. Mirrors what `HttpURLConnection` (获取模型列表) uses, so the connection test and chat take the same route. |
 
-`ENGINE_DIR` normally uses `<filesDir>/engine/<first 16 hex chars of engine.sha256>/`, unpacked from the APK asset `engine.zip` (flat tree, **no symlinks**) when its `.installed` marker is missing. A separately signed Agent update matching this exact APK may select `<filesDir>/engine-updates/<sha256>/` instead. New packages are authenticated and staged before the idle engine is stopped and replaced; there is no automatic rollback. See [AGENT-ENGINE-UPDATES.md](AGENT-ENGINE-UPDATES.md) for compatibility, download and publishing rules.
+### Engine selection and update indexes
+
+The default `ENGINE_DIR` is `<filesDir>/engine/<first 16 hex chars of engine.sha256>/`. `EngineInstaller`
+unpacks the APK's `assets/engine.zip` there when the `.installed` marker is missing. The APK and the
+embedded ZIP carry matching `engine-version.txt` files. The version is `0.2.2-rc.5-android-arm64-`
+followed by ten lowercase hexadecimal characters. The build record identifies `engineRuntime` as
+`android-node24-v1` and records the full ZIP digest in `engineSha256`.
+
+The independent engine manifest uses `format=2` and `runtime=android-node24-v1`. Its signed payload binds
+`packageName`, `hostVersionCode`, `abi` and `baseEngineSha256` to that APK. The update's own `version` must
+follow the same Android ARM64 pattern. The APK name and application ID retain their historical `Linux` and
+`linux` components for release and upgrade compatibility. Neither identifies the running engine.
+
+The optional `sugardot-release-v1` index retains the format 1 app manifest. Before signing the outer index,
+`tools/make-update-index.py` checks the release against GitHub latest, the APK and its build record. It
+verifies the independent signature using the pinned APK signer and preserves the original envelope as the
+`engine` string. Only a direct 404 from the official engine index produces `engine: null`. An incompatible
+or invalid response stops generation. The client verifies the inner signature again. The download remains
+`agent-engine-<revision>/SugarDot-Agent-<revision>-arm64-v8a.zip` under the official GitHub Releases URL.
+
+Each host has its own `<filesDir>/engine-updates/<runtime>/<hostVersionCode>/<abi>/<baseEngineSha256>/`
+directory. The selected `ENGINE_DIR` is `<sha256>/` inside that directory, using the update ZIP's full
+digest. Legacy unscoped caches are ignored. `highest.json` tracks the highest verified offer across restarts.
+After verification and staging, `pending.json` records the approved update. The idle switch or fresh engine
+startup commits `current.json` atomically before removing the previous package. There is no automatic rollback.
+See [AGENT-ENGINE-UPDATES.md](AGENT-ENGINE-UPDATES.md) for the publication and recovery rules.
 
 ### 1.1 App settings layer (third-party providers)
 
@@ -499,7 +531,7 @@ later, or send an SMS twice after a retry). The rules:
   rows (browser connection, uploads, workspaces, file references, `present`) and experimental bundles; shell →
   `/system/bin/sh`; DeepSeek web search on, through DeepSeek Messages search on every route (`web.searchProvider:
   deepseek-official`; dsh 0.2.2's default for non-DeepSeek routes is the per-search-billed DeepSeek Search API).
-- `patches/`: platform `android` support (flock loader → `DSH_NATIVE_DIR`, require-builtin → `--expose-internals`), `bash -c` → `/system/bin/sh -c`, attachment hard-link → copy fallback, ripgrep path → `PATH`, android profile template, sharp wasm, SDK extension methods, SDK prompt time zone, SDK prompt steer, tool/command owners, plugin-market fetch hook; sandbox chain: none on android (approval-only). node-pty is not patched (no terminal row is mounted; `libdsh_pty.so` is unused).
+- `patches/` provides Android support (flock loader → `DSH_NATIVE_DIR`, require-builtin → `--expose-internals`), `bash -c` → `/system/bin/sh -c`, attachment hard-link → copy fallback, ripgrep → `DSH_RG_PATH`, the Android profile template, sharp wasm, SDK extension methods, SDK prompt time zone, SDK prompt steer, tool/command owners and the plugin-market fetch hook. Android uses approvals without a sandbox chain. No terminal row is mounted, so `libdsh_pty.so` is unused.
 
 ## 5. Remote mode: a computer's dsh over SSH (#51)
 

@@ -125,6 +125,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += "**/libmagpie.so"
+            keepDebugSymbols += "**/libbun.so"
             // require-builtin is replaced by --expose-internals (js/patches/02); never ship the old addon.
             excludes += "**/libdsh_require_builtin.so"
         }

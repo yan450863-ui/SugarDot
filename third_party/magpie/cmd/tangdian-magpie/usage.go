@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/yetone/magpie/internal/fx"
 	"github.com/yetone/magpie/internal/usage"
 )
 
@@ -30,8 +31,122 @@ func modelUsage(w http.ResponseWriter, r *http.Request) {
 		}
 		since = time.Unix(seconds, 0)
 	}
+	if bucket := r.URL.Query().Get("bucket"); bucket != "" {
+		end, err := strconv.ParseInt(r.URL.Query().Get("until"), 10, 64)
+		zone, zoneErr := time.LoadLocation(r.URL.Query().Get("zone"))
+		until := time.Unix(end, 0)
+		if err != nil || zoneErr != nil || !until.After(since) || (bucket != "hour" && bucket != "day" && bucket != "month") ||
+			(bucket == "hour" && (since.IsZero() || since.In(zone).Format("2006-01-02") != until.Add(-time.Second).In(zone).Format("2006-01-02"))) {
+			http.Error(w, "invalid usage range", http.StatusBadRequest)
+			return
+		}
+		acc := newUsageTimeline(until, zone, bucket, usage.NewCoster())
+		usage.Visit(since, acc.add)
+		rate := fx.Soon()
+		writeJSON(w, map[string]any{"points": acc.out, "rate": rate.CNYPerUSD, "fallback": rate.At.IsZero()})
+		return
+	}
 	result, summary := summarizeModelUsage(usage.Load(since))
 	writeJSON(w, map[string]any{"usageModels": result, "summary": summary})
+}
+
+// The phone receives additive counters only, never request bodies, account or key identifiers.
+type usagePoint struct {
+	modelTotal
+	Bucket    string  `json:"bucket"`
+	Agent     string  `json:"agent"`
+	Calls     int     `json:"calls"`
+	Failed    int     `json:"failed,omitempty"`
+	Canceled  int     `json:"canceled,omitempty"`
+	Bytes     int64   `json:"bytes,omitempty"`
+	TTFT      int64   `json:"ttft,omitempty"`
+	Timed     int     `json:"timed,omitempty"`
+	DecodeMS  int64   `json:"decodeMs,omitempty"`
+	DecodeOut int64   `json:"decodeOut,omitempty"`
+	DecodeN   int     `json:"decodeN,omitempty"`
+	USD       float64 `json:"usd,omitempty"`
+	Priced    int     `json:"priced,omitempty"`
+	Unpriced  int     `json:"unpriced,omitempty"`
+}
+
+func usageTimeline(rows []usage.Record, until time.Time, zone *time.Location, bucket string, cost func(usage.Record) (float64, bool)) []*usagePoint {
+	acc := newUsageTimeline(until, zone, bucket, cost)
+	for _, r := range rows {
+		acc.add(r)
+	}
+	return acc.out
+}
+
+type usageTimelineAccumulator struct {
+	until  time.Time
+	zone   *time.Location
+	format string
+	groups map[[4]string]*usagePoint
+	out    []*usagePoint
+	cost   func(usage.Record) (float64, bool)
+}
+
+func newUsageTimeline(until time.Time, zone *time.Location, bucket string, cost func(usage.Record) (float64, bool)) *usageTimelineAccumulator {
+	format := map[string]string{"hour": "15", "day": "2006-01-02", "month": "2006-01"}[bucket]
+	return &usageTimelineAccumulator{until: until, zone: zone, format: format, groups: make(map[[4]string]*usagePoint), cost: cost}
+}
+
+func (a *usageTimelineAccumulator) add(r usage.Record) {
+	if !r.Time.Before(a.until) || r.Time.IsZero() || r.IsProbe() {
+		return
+	}
+	model := r.Served
+	if model == "" {
+		model = r.Wire
+	}
+	if model == "" {
+		model = r.Model
+	}
+	agent := usage.AgentOf(r.Agent)
+	stamp := r.Time.In(a.zone).Format(a.format)
+	key := [4]string{stamp, model, r.Provider, agent}
+	p := a.groups[key]
+	if p == nil {
+		p = &usagePoint{modelTotal: modelTotal{Model: model, Provider: r.Provider}, Bucket: stamp, Agent: agent}
+		a.groups[key] = p
+		a.out = append(a.out, p)
+	}
+	p.Bytes += int64(r.UpBytes) + int64(r.DownBytes)
+	if !r.HandedOn {
+		p.Calls++
+		if r.Failed() {
+			p.Failed++
+		}
+		if r.Canceled() {
+			p.Canceled++
+		}
+	}
+	if r.TriedOnly() {
+		return
+	}
+	p.add(r)
+	if r.Input+r.Output > 0 {
+		if amount, ok := a.cost(r); ok {
+			p.USD += amount
+			p.Priced++
+		} else {
+			p.Unpriced++
+		}
+	} else if r.CacheRead+r.CacheWrite > 0 {
+		// A successful request is not itself evidence of billable usage.
+		// Only token-bearing records without a usable token price belong
+		// in the unpriced count.
+		p.Unpriced++
+	}
+	if r.Answered() && r.TTFT > 0 {
+		p.Timed++
+		p.TTFT += r.TTFT
+		if n, ms := r.Decode(); ms > 0 {
+			p.DecodeOut += int64(n)
+			p.DecodeMS += ms
+			p.DecodeN++
+		}
+	}
 }
 
 func summarizeModelUsage(rows []usage.Record) ([]modelTotal, modelTotal) {

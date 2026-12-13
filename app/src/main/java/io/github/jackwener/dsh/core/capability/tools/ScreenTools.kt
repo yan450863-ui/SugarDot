@@ -84,6 +84,7 @@ class ScreenTools @Inject constructor(
         @Volatile var reads = 0
         @Volatile var ocr: List<OcrLine> = emptyList()
         @Volatile var lastPackage: String? = null
+        @Volatile var lastTurn: Any? = null
     }
     private val views = ConcurrentHashMap<String, View>()
     private fun view(call: CallContext, d: Int) = views.getOrPut("${call.sessionId.substringBefore('/')}|$d") { View() }
@@ -153,9 +154,12 @@ class ScreenTools @Inject constructor(
     private suspend fun visit(call: CallContext, t: ScreenTarget, f: Frame): String {
         val v = view(call, t.displayId)
         val pkg = f.packageName ?: return ""
-        if (pkg == v.lastPackage) return ""
+        val turn = knowledge.turnToken(call.sessionId)
+        val enteredApp = pkg != v.lastPackage
+        if (!enteredApp && turn === v.lastTurn) return ""
         v.lastPackage = pkg
-        if (t.agent) agent.mute(call.sessionId, pkg)
+        v.lastTurn = turn
+        if (enteredApp && t.agent) agent.mute(call.sessionId, pkg)
         return knowledge.firstVisitNotice(call.sessionId, pkg)?.let { "\n\n$it" } ?: ""
     }
 

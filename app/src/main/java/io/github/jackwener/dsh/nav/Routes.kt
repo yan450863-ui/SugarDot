@@ -43,8 +43,12 @@ sealed interface Route
 /** The settings section index (the settings graph's start). */
 @Serializable data object SettingsRoute : Route
 /** One section (a [SettingsSection] name). */
-@Serializable data class SectionRoute(val section: String, val function: String? = null) : Route {
-    constructor(s: SettingsSection, function: String? = null) : this(s.name, function)
+@Serializable data class SectionRoute(
+    val section: String, val function: String? = null,
+    val target: String? = null, val panel: String? = null,
+) : Route {
+    constructor(s: SettingsSection, function: String? = null, target: String? = null, panel: String? = null) :
+        this(s.name, function, target, panel)
 }
 /** 模型服务 → an existing provider ([id]), the preset picker (both null), or a new provider from [preset] (opened from the picker). */
 @Serializable data class ProviderRoute(val id: String? = null, val preset: String? = null) : Route

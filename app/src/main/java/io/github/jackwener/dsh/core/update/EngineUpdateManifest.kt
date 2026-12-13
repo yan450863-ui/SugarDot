@@ -3,20 +3,31 @@ package io.github.jackwener.dsh.core.update
 import kotlinx.serialization.json.*
 import java.security.PublicKey
 
-internal data class EngineHost(val packageName: String, val code: Long, val abi: String, val bundledSha: String)
+internal const val ANDROID_ENGINE_RUNTIME = "android-node24-v1"
+
+internal data class EngineHost(
+    val packageName: String,
+    val code: Long,
+    val abi: String,
+    val bundledSha: String,
+    val runtime: String,
+)
 
 /** The signature covers the exact payload bytes, including compatibility, URL and release notes. */
 internal data class EngineUpdateManifest(
     val revision: Long,
     val version: String,
     val host: EngineHost,
-    val artifact: UpdateManifest.Apk,
+    val artifact: ReleaseAsset,
     val notes: Map<String, String>,
     val raw: String,
 ) {
     fun fits(installed: EngineHost) = host == installed
-    fun matchesApproval(approved: EngineUpdateManifest?, installed: EngineHost) = fits(installed) && this == approved
-    fun newerThan(currentRevision: Long, currentSha: String) = revision > currentRevision && artifact.sha256 != currentSha
+    // GitHub and the signed mirror can use different whitespace around the same signed payload.
+    fun matchesApproval(approved: EngineUpdateManifest?, installed: EngineHost) =
+        approved != null && fits(installed) && copy(raw = approved.raw) == approved
+    fun newerThan(currentRevision: Long, currentSha: String) =
+        revision > currentRevision && artifact.sha256 != currentSha && artifact.sha256 != host.bundledSha
     fun notesFor(language: String) = notes[language] ?: notes["en"] ?: notes.values.firstOrNull().orEmpty()
 
     companion object {
@@ -24,10 +35,15 @@ internal data class EngineUpdateManifest(
         const val REPO = "https://github.com/$PROJECT"
         const val MAX_ARCHIVE = 128L * 1024 * 1024
         private val hex = Regex("[0-9a-f]{64}")
-        private val version = Regex("[A-Za-z0-9][A-Za-z0-9._+\\-]{0,127}")
+        private val nativeVersion = Regex("""0\.2\.2-rc\.5-android-arm64-[0-9a-f]{10}""")
+
+        fun supports(host: EngineHost, version: String) =
+            host.packageName == UpdateManifest.SUGARDOT_PACKAGE && host.code > 0 &&
+                host.abi == UpdateManifest.ARM64 && host.runtime == ANDROID_ENGINE_RUNTIME &&
+                hex.matches(host.bundledSha) && nativeVersion.matches(version)
 
         fun sources(abi: String): List<EngineIndexSource> {
-            require(abi in setOf("arm64-v8a", "x86_64"))
+            require(abi == UpdateManifest.ARM64)
             val path = "updates/sugardot-engine-$abi.json"
             return listOf(
                 EngineIndexSource("https://raw.githubusercontent.com/$PROJECT/main/$path"),
@@ -38,28 +54,31 @@ internal data class EngineUpdateManifest(
 
         fun parse(raw: String, keys: List<PublicKey>): EngineUpdateManifest {
             val m = verifiedUpdatePayload(raw, keys)
-            require(m.number("format") == 1L) { "unknown engine format" }
+            // Legacy clients only understand format 1 and must also reject native bundles.
+            require(m.number("format") == 2L) { "unknown engine format" }
             val revision = m.number("revision").also { require(it > 0) }
-            val name = m.text("version").also { require(version.matches(it)) }
-            val pkg = m.text("packageName").also { require(it == UpdateManifest.SUGARDOT_PACKAGE) }
-            val code = m.number("hostVersionCode").also { require(it > 0) }
-            val abi = m.text("abi").also { require(it in setOf("arm64-v8a", "x86_64")) }
-            val base = m.text("baseEngineSha256").also { require(hex.matches(it)) }
-            val sha = m.text("sha256").also { require(hex.matches(it)) }
+            val name = m.text("version")
+            val host = EngineHost(m.text("packageName"), m.number("hostVersionCode"), m.text("abi"),
+                m.text("baseEngineSha256"), m.text("runtime"))
+            require(supports(host, name)) { "unsupported Android engine or host" }
+            val sha = m.text("sha256").also { require(hex.matches(it) && it != host.bundledSha) }
             val size = m.number("size").also { require(it in 1..MAX_ARCHIVE) }
-            val file = "SugarDot-Agent-$revision-$abi.zip"
+            val file = "SugarDot-Agent-$revision-${host.abi}.zip"
             val url = "$REPO/releases/download/agent-engine-$revision/$file"
             require(m.text("url") == url) { "unexpected engine source" }
             val notes = m["notes"]?.jsonObject?.mapValues { (_, v) -> v.jsonPrimitive.content } ?: emptyMap()
-            return EngineUpdateManifest(revision, name, EngineHost(pkg, code, abi, base),
-                UpdateManifest.Apk(file, size, sha, listOf(url)), notes, raw)
+            return EngineUpdateManifest(revision, name, host, ReleaseAsset(size, sha, listOf(url), "zip"), notes, raw)
         }
 
-        private fun JsonObject.text(key: String) = getValue(key).jsonPrimitive.let {
-            require(it.isString); it.content
+        private fun JsonObject.text(key: String): String {
+            val value = this[key] as? JsonPrimitive ?: throw IllegalArgumentException("missing $key")
+            require(value.isString) { "$key must be text" }
+            return value.content
         }
-        private fun JsonObject.number(key: String) = getValue(key).jsonPrimitive.let {
-            require(!it.isString); requireNotNull(it.longOrNull)
+        private fun JsonObject.number(key: String): Long {
+            val value = this[key] as? JsonPrimitive ?: throw IllegalArgumentException("missing $key")
+            require(!value.isString) { "$key must be an integer" }
+            return requireNotNull(value.longOrNull) { "$key must be an integer" }
         }
     }
 }

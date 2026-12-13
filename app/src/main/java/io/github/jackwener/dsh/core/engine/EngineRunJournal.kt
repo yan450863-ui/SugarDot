@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 import java.util.UUID
 import org.json.JSONObject
 
-/** App-side journal for the Linux child, separate from the SDK's plugin boot journal. */
+/** Process diagnostics for the embedded engine. Only the session event log can settle a turn. */
 internal object EngineRunJournal {
     const val RUN_ID = "engine_run_id"
     private const val KEEP = 8
@@ -50,11 +50,18 @@ internal object EngineRunJournal {
         }.onFailure { Log.w("EngineRunJournal", "Could not record engine phase ${phase.name}") }
     }
 
+    // A missing, partially written or corrupt diagnostic must never prevent onEngineLost from
+    // reaching the sessions. In particular JSONObject.getInt can throw or coerce a bogus value.
     fun exitCode(context: Context, id: String?): Int? {
         if (id == null || !idFormat.matches(id)) return null
-        val event = read(File(File(root(context), id), "${Phase.ChildExited.name}.json")) ?: return null
-        return if (event.has("exitCode")) event.getInt("exitCode") else null
+        return runCatching {
+            val event = read(File(File(root(context), id), "${Phase.ChildExited.name}.json"))
+            event?.childExitCode()
+        }.getOrNull()
     }
+
+    private fun JSONObject.childExitCode(): Int? =
+        if (opt("phase") == Phase.ChildExited.name) opt("exitCode") as? Int else null
 
     fun report(context: Context): String? = runs(context).take(KEEP).mapNotNull { run ->
         val events = Phase.entries.mapNotNull { phase -> read(File(run, "${phase.name}.json")) }
@@ -65,7 +72,7 @@ internal object EngineRunJournal {
             for (event in events) {
                 append(event.optString("phase"))
                 if (event.has("reason")) append(" · ").append(event.optString("reason"))
-                if (event.has("exitCode")) append(" · exit=").append(event.optInt("exitCode"))
+                event.childExitCode()?.let { append(" · exit=").append(it) }
                 append('\n')
                 if (event.has("stderrTail")) append(event.optString("stderrTail")).append('\n')
             }

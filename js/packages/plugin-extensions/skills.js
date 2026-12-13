@@ -5,8 +5,8 @@
 // preview(input) → { previewId, skills: [{ name, description, path, files, scripts[], valid, problem?, exists }] }
 // import(previewId, names, overwrite) → { imported[], skipped[] }
 import { randomUUID } from 'node:crypto'
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { basename, dirname, join, relative } from 'node:path'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { parse as parseYaml } from 'yaml'
 import { commonTop, readArchive } from './archive.js'
 import { linkFailure } from './errors.js'
@@ -43,7 +43,7 @@ const ARCHIVE = /\.(zip|tgz|tar\.gz|tar|skill)$/i
 function writeEntries(entries, dir) {
   for (const e of entries) {
     const file = join(dir, e.path)
-    if (!file.startsWith(dir + '/')) continue
+    if (!file.startsWith(dir + sep)) continue
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, e.data)
   }
@@ -125,9 +125,9 @@ async function stageInput(input, dir, fetchImpl, env) {
   if (text === '') throw new SkillError('bad-input', { input: text })
   mkdirSync(dir, { recursive: true })
   const local = text.startsWith('file:') ? text.slice(5) : text
-  if (local.startsWith('/')) {
+  if (isAbsolute(local)) {
     if (!existsSync(local)) throw new SkillError('bad-archive', { reason: 'file not found' })
-    if (statSync(local).isDirectory()) { cpSync(local, join(dir, basename(local)), { recursive: true, dereference: false, filter: s => !s.includes('/node_modules') }); return }
+    if (statSync(local).isDirectory()) { cpSync(local, join(dir, basename(local)), { recursive: true, dereference: false, filter: path => basename(path) !== 'node_modules' }); return }
     if (/\.md$/i.test(local)) { cpSync(local, join(dir, basename(local))); return }
     writeEntries(readArchive(readFileSync(local)), dir)
     return
@@ -173,7 +173,7 @@ function findSkills(root) {
   walk(root, 0)
   // A directory with SKILL.md owns its other .md files.
   const owners = new Set(found.filter(f => f.dir !== undefined).map(f => f.dir))
-  return found.filter(f => f.dir !== undefined || ![...owners].some(o => f.file.startsWith(o + '/')))
+  return found.filter(f => f.dir !== undefined || ![...owners].some(o => f.file.startsWith(o + sep)))
 }
 
 function filesOf(dir) {
@@ -190,8 +190,35 @@ export function skillScripts(dir) {
 
 export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
   const previews = new Map()
-  const root = () => paths.skills
-  const exists = name => existsSync(join(paths.skills, name)) || existsSync(join(paths.skills, `${name}.md`))
+  const locations = (root, name) => [join(root, name), join(root, `${name}.md`)].filter(existsSync)
+  const existing = name => [...locations(paths.skillsDisabled, name), ...locations(paths.skills, name)]
+
+  function installSkill(skill, overwrite) {
+    const { name } = skill
+    const current = existing(name)
+    if (current.length && !overwrite) return false
+    const root = current.length ? dirname(current[0]) : paths.skills
+    mkdirSync(root, { recursive: true })
+    const work = mkdtempSync(join(root, '.import-'))
+    const pending = join(work, 'new')
+    const backups = []
+    try {
+      if (skill._dir !== undefined) cpSync(skill._dir, pending, { recursive: true })
+      else { mkdirSync(pending); cpSync(skill._file, join(pending, 'SKILL.md')) }
+      for (const path of current) {
+        const backup = join(work, String(backups.length))
+        renameSync(path, backup)
+        backups.push({ path, backup })
+      }
+      renameSync(pending, join(root, name))
+    } catch (error) {
+      for (const { path, backup } of backups.reverse()) renameSync(backup, path)
+      rmSync(work, { recursive: true, force: true })
+      throw error
+    }
+    rmSync(work, { recursive: true, force: true })
+    return true
+  }
 
   return {
     async preview(input) {
@@ -205,7 +232,7 @@ export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
         const name = parsed.name ?? basename(owner ?? file, '.md')
         return {
           name, description: parsed.description ?? '', path: relative(dir, file), files: files.length, scripts,
-          valid: parsed.problem === undefined, ...parsed.problem ? { problem: parsed.problem } : {}, exists: exists(name),
+          valid: parsed.problem === undefined, ...parsed.problem ? { problem: parsed.problem } : {}, exists: parsed.problem === undefined && existing(name).length > 0,
           _file: file, _dir: owner,
         }
       })
@@ -219,16 +246,12 @@ export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
       if (p === undefined) throw new SkillError('bad-input', { input: previewId })
       const imported = []
       const skipped = []
-      mkdirSync(root(), { recursive: true })
+      const selected = new Set(Array.isArray(names) ? names : [])
+      const replacements = new Set(Array.isArray(overwrite) ? overwrite : [])
       for (const s of p.skills) {
-        if (!names.includes(s.name)) continue
+        if (!selected.has(s.name)) continue
         if (!s.valid) { skipped.push({ name: s.name, reason: 'invalid' }); continue }
-        if (s.exists && !overwrite.includes(s.name)) { skipped.push({ name: s.name, reason: 'exists' }); continue }
-        const target = join(root(), s.name)
-        rmSync(target, { recursive: true, force: true })
-        rmSync(join(paths.skillsDisabled, s.name), { recursive: true, force: true })
-        if (s._dir !== undefined) cpSync(s._dir, target, { recursive: true })
-        else { mkdirSync(target, { recursive: true }); cpSync(s._file, join(target, 'SKILL.md')) }
+        if (!installSkill(s, replacements.delete(s.name))) { skipped.push({ name: s.name, reason: 'exists' }); continue }
         imported.push(s.name)
       }
       previews.delete(previewId)
@@ -238,11 +261,12 @@ export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
     setEnabled(name, enabled) {
       if (!SKILL_NAME.test(name)) throw new SkillError('bad-input', { input: name })
       const [from, to] = enabled ? [paths.skillsDisabled, paths.skills] : [paths.skills, paths.skillsDisabled]
-      const src = join(from, name)
-      if (!existsSync(src)) { if (existsSync(join(to, name))) return {}; throw new SkillError('not-installed', { name }) }
+      const sources = locations(from, name)
+      const targets = locations(to, name)
+      if (!sources.length) { if (targets.length) return {}; throw new SkillError('not-installed', { name }) }
+      if (sources.length > 1 || targets.length) throw new SkillError('already-installed', { name })
       mkdirSync(to, { recursive: true })
-      rmSync(join(to, name), { recursive: true, force: true })
-      renameSync(src, join(to, name))
+      renameSync(sources[0], join(to, basename(sources[0])))
       return {}
     },
     remove(name) {
@@ -254,11 +278,13 @@ export function createSkills({ paths, fetchImpl = fetch, env = process.env }) {
     disabled() {
       let names = []
       try { names = readdirSync(paths.skillsDisabled) } catch {}
-      return names.map(name => {
+      return names.filter(file => SKILL_NAME.test(basename(file, '.md'))).map(file => {
+        const name = basename(file, '.md')
+        const path = join(paths.skillsDisabled, file)
         let parsed = {}
-        try { parsed = parseSkill(readFileSync(join(paths.skillsDisabled, name, 'SKILL.md'), 'utf8')) } catch {}
+        try { parsed = parseSkill(readFileSync(file === name ? join(path, 'SKILL.md') : path, 'utf8')) } catch {}
         let scripts = []
-        try { scripts = skillScripts(join(paths.skillsDisabled, name)) } catch {}
+        if (file === name) try { scripts = skillScripts(path) } catch {}
         return { name, description: parsed.description ?? '', scripts, source: 'imported', enabled: false, removable: true }
       })
     },

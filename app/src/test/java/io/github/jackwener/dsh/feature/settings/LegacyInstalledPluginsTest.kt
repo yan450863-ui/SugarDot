@@ -1,0 +1,89 @@
+package io.github.jackwener.dsh.feature.settings
+
+import android.app.Application
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@Suppress("DEPRECATION") @SQLiteMode(SQLiteMode.Mode.LEGACY)
+class LegacyInstalledPluginsTest {
+    private fun inventory(json: String) = requireNotNull(legacyPluginInventory(JSONObject(json)))
+
+    @Test fun onlyExplicitlyInstalledPackagesAppear() {
+        val entries = inventory("""{
+            "supported":[{"package":"@guotree/magpie-websearch"}],
+            "plugins":[
+                {"package":"@guotree/magpie-websearch","installed":false},
+                {"package":"unknown","version":"1"},
+                {"package":" ","installed":true},
+                {"package":"@other/magpie-websearch","installed":true,"version":"2"},
+                {"package":"@other/magpie-websearch","installed":true,"version":"2"}
+            ]
+        }""")
+        assertEquals("@other/magpie-websearch", entries.single().id)
+        assertEquals("@other/magpie-websearch", entries.single().name)
+        assertEquals("2", entries.single().version)
+        assertTrue(inventory("""{"plugins":[],"supported":[{"package":"example"}]}""").isEmpty())
+    }
+
+    @Test fun accountsRemainManageableWithoutMarketMetadata() {
+        val entry = inventory("""{"plugins":[{
+            "package":"@magpie-community/opencode-workbuddy-auth","installed":true,
+            "providers":[{"id":"workbuddy","name":"WorkBuddy","signedIn":true,"user":"private-user",
+                "methods":[{"type":"oauth"},{"type":"api"}]}]
+        }]}""").single()
+        assertEquals("WorkBuddy", entry.name)
+        assertEquals(2, entry.providers.single().getJSONArray("methods").length())
+        assertTrue(entry.matches(" workBUDDY ", enabledOnly = true))
+        assertTrue(entry.matches("@magpie-community/opencode-workbuddy-auth", enabledOnly = false))
+        assertFalse(entry.matches("private-user", enabledOnly = false))
+    }
+
+    @Test fun enabledFilterUsesActiveSourcesOrAccountsWhenPluginFlagIsAbsent() {
+        val entries = inventory("""{"plugins":[
+            {"package":"@guotree/magpie-websearch","installed":true,"sources":[
+                {"id":"custom","enabled":false,"url":"https://private.example"},
+                {"id":"bing","name":"必应","enabled":true}]},
+            {"package":"inactive","installed":true,"sources":[{"id":"bing","enabled":false,"hasKey":true}]},
+            {"package":"account","installed":true,"providers":[{"id":"provider","signedIn":false}]},
+            {"package":"disabled","installed":true,"enabled":false,"providers":[{"signedIn":true}]}
+        ]}""")
+        val active = entries.single { it.matches("", enabledOnly = true) }
+        assertEquals("联网搜索", active.name)
+        assertTrue(active.matches("必应", enabledOnly = true))
+        assertTrue(active.matches("BING", enabledOnly = true))
+        assertFalse(active.matches("private.example", enabledOnly = false))
+        assertEquals(4, entries.count { it.matches("旧版插件", enabledOnly = false) })
+        assertTrue(entries.none { it.matches("unrelated", enabledOnly = false) })
+    }
+
+    @Test fun failureKeepsLastInventoryAndSuccessfulRemovalClearsIt() {
+        val state = LegacyPluginState().updated(JSONObject("""{"plugins":[{"package":"one","installed":true}]}"""), 1)
+        for (json in listOf("{}", """{"error":"state_failed"}""", """{"error":"remove_failed","plugins":[]}""")) {
+            val failure = state.updated(JSONObject(json), 2)
+            assertSame(state.entries, failure.entries)
+            assertEquals(2, failure.error)
+            val removed = failure.updated(JSONObject("""{"plugins":[{"package":"one","installed":false}]}"""), 3)
+            assertNull(removed.error)
+            assertTrue(requireNotNull(removed.entries).isEmpty())
+        }
+    }
+
+    @Test fun sourceSwitchRequiresOnlyMissingConfiguration() {
+        val source = JSONObject("""{"needUrl":true,"hasKey":true,"url":"https://example.org"}""")
+        assertTrue(source.canEnableLegacySource())
+        assertFalse(source.canEnableLegacySource(url = "  "))
+        source.put("hasKey", false)
+        assertFalse(source.canEnableLegacySource())
+        assertTrue(source.canEnableLegacySource(key = "new"))
+        assertTrue(JSONObject("""{"keyOptional":true}""").canEnableLegacySource())
+    }
+}

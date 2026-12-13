@@ -78,6 +78,14 @@ class BackNavigationTest {
         add(settings + section(SettingsSection.Phone) + NotifAppsRoute)
     }
 
+    @Test fun searchTargetReturnsDirectlyToSettings() {
+        nav.navigate(SettingsRoute)
+        val target = SectionRoute(SettingsSection.Phone, target = "剪贴板", panel = "手机能力")
+        nav.navigate(target)
+        assertEquals(target, pages().last())
+        assertTrue(back())
+        assertEquals(SettingsRoute, pages().last())
+    }
     @Test fun homeShortcutsReturnDirectlyToChat() {
         for (name in listOf("Model", "About", "Remote", "SystemPresets", null)) {
             nav.openHomeShortcut(name)

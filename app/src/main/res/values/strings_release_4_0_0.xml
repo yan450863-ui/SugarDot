@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="release_note_sugar_4_0_0">内置原生对话引擎，配置模型即可聊天。Python、Git 和 Shell 改用可选的 Linux v2 扩展，清理旧环境前请先导出文件。新增用量图表、设置深层搜索、DSH Desk 扩展和示范学习。修复悬浮截图，支持任务岛和应用更新备用线路。</string>
+</resources>

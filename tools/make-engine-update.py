@@ -8,51 +8,90 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = "io.github.jackwener.dsh.linux.standalone"
-ENTRY = "node_modules/@dsh-android/bundle-android/main.mjs"
+ENGINE_RUNTIME = "android-node24-v1"
+ARM64 = "arm64-v8a"
+BUNDLE = "node_modules/@dsh-android/bundle-android"
+ENTRY = f"{BUNDLE}/main.mjs"
+PRELOAD = f"{BUNDLE}/android-env.cjs"
+SHA256 = re.compile(r"[0-9a-fA-F]{64}")
+ENGINE_VERSION = re.compile(r"0\.2\.2-rc\.5-android-arm64-[0-9a-f]{10}")
+MAX_LONG = (1 << 63) - 1
+MAX_ARCHIVE = 128 * 1024 * 1024
+
+
+def check_launch_files(bundle):
+    for path in (ENTRY, PRELOAD):
+        entries = [item for item in bundle.infolist() if item.filename == path]
+        if len(entries) != 1:
+            raise ValueError(f"Expected exactly one {path}")
+        item = entries[0]
+        if (not item.file_size or item.is_dir() or item.external_attr & 0x10 or
+                stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG)):
+            raise ValueError(f"Expected a non-empty regular file at {path}")
 
 
 def make_payload(record, engine_dir, revision, notes):
-    if record["applicationId"] != PACKAGE or record["buildType"] != "release" or record["source"]["dirty"]:
+    source = record.get("source")
+    if (record.get("applicationId") != PACKAGE or record.get("buildType") != "release" or
+            not isinstance(source, dict) or source.get("dirty") is not False):
         raise ValueError("Use a verified clean Release build record for the target APK")
-    abi = record["abi"]
-    if abi != "arm64-v8a":
+    if record.get("engineRuntime") != ENGINE_RUNTIME:
+        raise ValueError(f"Host build must declare engineRuntime={ENGINE_RUNTIME}")
+    abi = record.get("abi")
+    if abi != ARM64:
         raise ValueError("Public Agent updates currently support ARM64 only")
-    if revision <= 0:
+    version_code = record.get("versionCode")
+    if type(version_code) is not int or not 0 < version_code <= MAX_LONG:
+        raise ValueError("Host build must have a positive integer versionCode")
+    base_sha = record.get("engineSha256")
+    if not isinstance(base_sha, str) or not SHA256.fullmatch(base_sha):
+        raise ValueError("Host build must include the built-in engine SHA-256")
+    if type(revision) is not int or not 0 < revision <= MAX_LONG:
         raise ValueError("Revision must be a positive, increasing integer")
     archive = engine_dir / "engine.zip"
+    if not archive.is_file():
+        raise ValueError("Missing engine.zip")
     size = archive.stat().st_size
+    if not 0 < size <= MAX_ARCHIVE:
+        raise ValueError("Engine archive exceeds the phone limit")
     with archive.open("rb") as stream:
         sha = hashlib.file_digest(stream, "sha256").hexdigest()
-    if not 0 < size <= 128 * 1024 * 1024:
-        raise ValueError("Engine archive exceeds the phone limit")
-    version = (engine_dir / "engine-version.txt").read_text().strip()
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+\-]{0,127}", version) or "-linux-arm64-" not in version:
-        raise ValueError("Engine version or architecture is invalid")
+    if sha == base_sha.lower():
+        raise ValueError("The update is identical to the built-in engine")
+    version = (engine_dir / "engine-version.txt").read_text(encoding="utf-8").strip()
+    if not ENGINE_VERSION.fullmatch(version):
+        raise ValueError("Engine version must identify 0.2.2-rc.5, Android Node 24, ARM64 and a 10-character source digest")
     with zipfile.ZipFile(archive) as bundle:
         names = bundle.namelist()
         if len(set(names)) != len(names) or len(names) > 100_000:
             raise ValueError("Duplicate entries or too many entries")
         for name in names:
-            if name.startswith("/") or ".." in name.split("/") or "\\" in name or ":" in name or name == ".installed":
+            parts = name.removesuffix("/").split("/")
+            if (any(p in ("", ".", "..") for p in parts) or "\\" in name or ":" in name or parts[0] == ".installed"):
                 raise ValueError("Invalid engine archive path")
+            if name.endswith((".node", ".so")) or ".so." in parts[-1]:
+                raise ValueError("Native libraries belong in the Android APK")
         if sum(i.file_size for i in bundle.infolist()) > 512 * 1024 * 1024:
             raise ValueError("Unpacked engine exceeds the phone limit")
-        if ENTRY not in names or bundle.read("engine-version.txt").decode().strip() != version:
-            raise ValueError("Missing engine entry or wrong bundled version")
+        check_launch_files(bundle)
+        if ("engine-version.txt" not in names or bundle.getinfo("engine-version.txt").file_size > 128
+                or bundle.read("engine-version.txt").decode().strip() != version):
+            raise ValueError("Missing or wrong bundled version")
         bad = bundle.testzip()
         if bad:
             raise ValueError("Corrupt engine entry: " + bad)
     name = f"SugarDot-Agent-{revision}-{abi}.zip"
     return {
-        "format": 1, "revision": revision, "version": version,
-        "packageName": PACKAGE, "hostVersionCode": record["versionCode"], "abi": abi,
-        "baseEngineSha256": record["engineSha256"].lower(),
+        "format": 2, "revision": revision, "version": version,
+        "packageName": PACKAGE, "hostVersionCode": version_code, "abi": abi,
+        "runtime": ENGINE_RUNTIME, "baseEngineSha256": base_sha.lower(),
         "sha256": sha, "size": size,
         "url": f"https://github.com/yan450863-ui/SugarDot/releases/download/agent-engine-{revision}/{name}",
         "notes": notes,
@@ -74,7 +113,7 @@ def main():
         notes["en"] = args.notes_en.read_text(encoding="utf-8").strip()
     payload, name = make_payload(record, args.engine_out, args.revision, notes)
     certificate = (ROOT / "tools/signing-certificate.sha256").read_text().strip().lower()
-    if record["signingCertificateSha256"] != certificate:
+    if record.get("signingCertificateSha256") != certificate:
         raise ValueError("Host APK does not use the fixed SugarDot signing certificate")
     raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     java = str(Path(os.environ["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java")) if os.environ.get("JAVA_HOME") else "java"
@@ -85,7 +124,7 @@ def main():
         envelope = json.dumps({"payload": base64.b64encode(raw).decode(), "signature": base64.b64encode(signature_path.read_bytes()).decode()}, indent=2) + "\n"
     if len(envelope.encode()) > 256 * 1024:
         raise ValueError("Manifest exceeds the phone limit")
-    manifest = args.out / "sugardot-engine-arm64-v8a.json"
+    manifest = args.out / f"sugardot-engine-{ARM64}.json"
     artifact = args.out / name
     if manifest.exists() or artifact.exists():
         raise FileExistsError("Engine release files already exist; use a new output directory")

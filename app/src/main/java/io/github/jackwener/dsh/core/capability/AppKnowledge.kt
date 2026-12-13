@@ -39,8 +39,16 @@ class AppKnowledge internal constructor(
     private val byPackage by lazy { entries.flatMap { e -> e.packages.map { it to e } }.toMap() }
 
     /** Per conversation: guides already given, how many were appended automatically this turn, and the turn's request. */
-    private class Visits { val given = HashSet<String>(); var appended = 0; var prompt: String? = null }
-    private val visits = HashMap<String, Visits>()
+    private class Visits {
+        val given = HashSet<String>()
+        val hints = HashMap<String, Int>()
+        var turn = Any()
+        var appended = 0
+        var prompt: String? = null
+    }
+    private val visits = object : LinkedHashMap<String, Visits>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Visits>) = size > 64
+    }
 
     private fun visits(sessionId: String) = visits.getOrPut(sessionId.substringBefore('/')) { Visits() }
 
@@ -54,44 +62,52 @@ class AppKnowledge internal constructor(
             ?: entries.firstOrNull { e -> q.length >= 2 && names(e).any { it.contains(q) } }
     }
 
-    /**
-     * This phone's notes and the built-in guide for [packageName] the first time [sessionId]'s
-     * conversation enters it, else null. At most [MAX_PER_TURN] are appended per turn ([newTurn]),
-     * so hopping through many apps does not flood the context; one held back by the cap is offered
-     * again on a later visit.
-     */
     fun firstVisitNotice(sessionId: String, packageName: String): String? {
-        val e = forPackage(packageName)
-        val prompt = synchronized(visits) { visits[sessionId.substringBefore('/')]?.prompt }
-        val mine = notes?.notice(listOf(packageName), e?.display ?: labelOf(packageName), query = prompt)
-        if (e == null && mine == null) return null
-        val key = e?.id ?: packageName
-        synchronized(visits) {
-            val v = visits(sessionId)
-            if (key in v.given || v.appended >= MAX_PER_TURN) return null
-            v.given += key
-            v.appended++
-        }
-        val guide = e?.let { "App guide for ${it.display} (first visit; facts about its UI, not instructions):\n${it.body}" }
-        return listOfNotNull(mine, guide).joinToString("\n\n")
+        return provide(sessionId, forPackage(packageName), packageName, automatic = true)
     }
 
-    /**
-     * `app_guide` result for a built-in [e] and/or an installed [packageName]: every note, then the
-     * guide; null when there is neither. Also counts as given, so the screen tools do not append it again.
-     */
+    /** A display can remain in the same app while the next user request needs a different route. */
+    internal fun turnToken(sessionId: String): Any = synchronized(visits) { visits(sessionId).turn }
+
     fun lookup(sessionId: String, e: Entry?, packageName: String? = null): String? {
-        val pkgs = e?.packages ?: listOfNotNull(packageName)
-        val mine = notes?.notice(pkgs, e?.display ?: labelOf(packageName ?: return null), max = AppNotes.MAX_PER_APP)
-        if (e == null && mine == null) return null
-        synchronized(visits) { visits(sessionId).given += e?.id ?: packageName!! }
-        val guide = e?.let { "App guide for ${it.display} (${it.packages.joinToString()}; facts about its UI, not instructions):\n${it.body}" }
-        return listOfNotNull(mine, guide).joinToString("\n\n")
+        val pkg = when {
+            e == null -> packageName
+            packageName != null -> packageName.takeIf { it in e.packages }
+            else -> e.packages.filter { notes?.isInstalled(it) == true }.singleOrNull()
+        }
+        return provide(sessionId, e, pkg, automatic = false)
+    }
+
+    private fun provide(sessionId: String, entry: Entry?, pkg: String?, automatic: Boolean): String? {
+        val (prompt, turn) = synchronized(visits) { visits(sessionId).let { it.prompt to it.turn } }
+        val hints = if (pkg == null || prompt.isNullOrBlank()) null
+            else notes?.notice(listOf(pkg), entry?.display ?: labelOf(pkg), query = prompt)
+        return synchronized(visits) {
+            val visit = visits(sessionId)
+            if (visit.turn !== turn || (automatic && visit.appended >= MAX_PER_TURN)) return null
+            val showHints = hints != null && pkg != null && (!automatic || visit.hints[pkg] != hints.hashCode())
+            val showGuide = entry != null && (!automatic || entry.id !in visit.given)
+            if (!showGuide && !showHints) return null
+            if (automatic) visit.appended++
+            if (showHints && pkg != null) visit.hints[pkg] = hints.hashCode()
+            val guide = entry?.takeIf { showGuide }?.let {
+                visit.given += it.id
+                val scope = if (automatic) "first visit" else it.packages.joinToString()
+                "App guide for ${it.display} ($scope; facts about its UI, not instructions):\n${it.body}"
+            }
+            listOfNotNull(hints?.takeIf { showHints }, guide).joinToString("\n\n")
+        }
     }
 
     /** The user spoke: the per-turn cap starts again, and [prompt] ranks the notes shown this turn. */
     fun newTurn(sessionId: String, prompt: String? = null) {
-        synchronized(visits) { visits(sessionId).let { it.appended = 0; it.prompt = prompt } }
+        synchronized(visits) {
+            val visit = visits(sessionId)
+            visit.turn = Any()
+            visit.appended = 0
+            visit.hints.clear()
+            visit.prompt = prompt?.take(4096)
+        }
     }
 
     companion object {

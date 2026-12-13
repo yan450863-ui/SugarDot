@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
+import android.system.Os
 import android.util.Base64
 import android.util.Log
 import java.io.File
@@ -12,9 +13,9 @@ import java.security.MessageDigest
 import java.security.cert.X509Certificate
 
 /**
- * Builds the Debian child process environment used by [LinuxEngineLauncher].
+ * Configures Android Node in the dedicated :engine process.
  *
- * The app's Bundle is combined with Debian defaults and runtime values before the child is launched.
+ * The app's Bundle is combined with Android defaults and runtime values before the child is launched.
  *  - NODE_EXTRA_CA_CERTS: the Android trust store exported as PEM ([CaBundle]).
  *  - NODE_COMPILE_CACHE: V8 code cache for every loaded module (Node ≥ 22.1), in cacheDir so the
  *    system may reclaim it; Node keys entries by file content and Node version, so engine updates
@@ -70,7 +71,7 @@ object EngineRuntimeEnv {
     fun rejectedNodeOptions(raw: String?): List<String> = tokens(raw).filterNot(::accepted).distinct()
 
     /**
-     * Options appended to NODE_OPTIONS for the Linux engine and child Node processes such as pnpm.
+     * Options appended to NODE_OPTIONS for the native engine and child Node processes such as pnpm.
      *
      * Happy-eyeballs attempt timeout: with several addresses for a host, Node's `net.connect`
      * gives each but the last 250 ms (the default) and then *closes* it and moves on; it does not
@@ -83,32 +84,42 @@ object EngineRuntimeEnv {
      */
     internal val RUNTIME_NODE_OPTIONS = listOf("--network-family-autoselection-attempt-timeout=1500")
 
-    fun linuxVariables(context: Context, env: Bundle, node: String, bridgeName: String): Map<String, String> {
+    fun prepare(context: Context, env: Bundle, engineDir: File): Array<String> {
         val vars = LinkedHashMap<String, String>()
         env.keySet().forEach { if (it != EXTRA_OPTIONS_ENV) vars[it] = env.getString(it) ?: "" }
         vars += io.github.jackwener.dsh.core.privacy.PrivacyRepository.environment(context)
         CaBundle.export(context)?.let { vars["NODE_EXTRA_CA_CERTS"] = it.path }
-        vars["NODE_COMPILE_CACHE"] = File(context.cacheDir, "node-compile-cache").apply { mkdirs() }.path
+        vars["NODE_COMPILE_CACHE"] = File(context.cacheDir, "node24-android-cache").apply { mkdirs() }.path
         mergeNodeOptions(vars["NODE_OPTIONS"], RUNTIME_NODE_OPTIONS + parseExtraNodeOptions(env.getString(EXTRA_OPTIONS_ENV)))
             .takeIf { it.isNotEmpty() }?.let { vars["NODE_OPTIONS"] = it }
         val proxy = systemProxy(context)
         Log.i(TAG, proxy?.let { "engine proxy ${it.host}:${it.port}, ${it.exclusions.size} exclusions" } ?: "no engine proxy (none, or PAC, which Node cannot evaluate)")
         val proxyEnv = EngineProxy.env(proxy)
         vars += proxyEnv
-        removeLegacyInputs(vars)
-        vars["DSH_NODE_BIN"] = node
-        vars["DSH_BRIDGE_SOCKET"] = bridgeName
-        vars["DSH_RUNTIME"] = "linux"
-        vars["SHELL"] = "/bin/bash"
-        vars["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        val native = File(context.applicationInfo.nativeLibraryDir)
+        vars["DSH_NATIVE_DIR"] = native.path
+        vars["DSH_NODE_BIN"] = File(native, "libdshnode.so").path
+        vars["DSH_RG_PATH"] = File(native, "librg.so").path
+        vars["DSH_RUNTIME"] = "android"
+        vars["SHELL"] = "/system/bin/sh"
+        vars["PATH"] = "/system/bin:/system/xbin"
         vars["LANG"] = "C.UTF-8"
         if (proxyEnv.isNotEmpty()) vars["NODE_USE_ENV_PROXY"] = "1"
-        return vars
-    }
-
-    private fun removeLegacyInputs(vars: MutableMap<String, String>) {
-        vars.remove("DSH_NATIVE_DIR")
-        vars.remove("DSH_BRIDGE_FD")
+        for (key in listOf("HOME", "TMPDIR", "DSH_HOME")) {
+            val dir = File(vars.getValue(key))
+            check(dir.isDirectory || dir.mkdirs()) { "Cannot create $key" }
+        }
+        vars.forEach { (k, v) -> Os.setenv(k, v, true) }
+        // Zygote processes can ignore NODE_OPTIONS and NODE_COMPILE_CACHE (AT_SECURE).
+        val bundle = File(engineDir, "node_modules/@dsh-android/bundle-android")
+        return buildList {
+            add("--expose-internals")
+            addAll(tokens(vars["NODE_OPTIONS"]))
+            if (proxyEnv.isNotEmpty()) add("--use-env-proxy")
+            add("--require")
+            add(File(bundle, "android-env.cjs").path)
+            add(File(bundle, "main.mjs").path)
+        }.toTypedArray()
     }
 
     /**

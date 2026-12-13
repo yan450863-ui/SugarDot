@@ -12,6 +12,8 @@ param(
     [string]$BetaModelName,
     [switch]$SkipEngine,
     [switch]$SkipRuntime,
+    [switch]$PrepareEngineOnly,
+    [switch]$IsolatedTest,
     [switch]$LocalModel,
     [switch]$Publish,
     [switch]$IncludeDependencies
@@ -33,15 +35,18 @@ $python = Join-Path $toolRoot 'python/python.exe'
 $node = (Get-Command node -ErrorAction Stop).Source
 $abi = if ($Architecture -eq 'arm64') { 'arm64-v8a' } else { 'x86_64' }
 $variant = $BuildType.ToLowerInvariant()
-$engineOut = Join-Path $toolRoot "out/engine-$Architecture"
+if ($Architecture -ne 'arm64') { throw 'SugarDot 4.0 requires the Android ARM64 Node runtime.' }
+if ($Publish -and ($IsolatedTest -or $PrepareEngineOnly)) { throw 'Test builds cannot be published.' }
+$engineOut = Join-Path $toolRoot "out/engine-native-$Architecture"
 $nativeOut = Join-Path $toolRoot 'out/jniLibs'
 $runtimeOut = Join-Path $toolRoot 'out/runtime-packages'
-$pythonOut = Join-Path $toolRoot 'out/python-layers'
+$pythonOut = Join-Path $toolRoot 'out/python-v2'
 $dependencyOut = Join-Path $toolRoot 'out/dependencies'
 $wrappers = Join-Path $toolRoot 'wrappers'
 $releasePath = Join-Path $PSScriptRoot 'release.properties'
 $releaseContent = [IO.File]::ReadAllText($releasePath)
 $release = ConvertFrom-StringData $releaseContent
+if ($IsolatedTest) { $release.applicationId += '.enginecheck' }
 foreach ($field in @('applicationId', 'versionName', 'versionCode', 'releaseName', 'dependencyVersion')) {
     if (!$release[$field]) { throw "Missing $field in tools/release.properties." }
 }
@@ -62,14 +67,16 @@ if (!$SkipEngine -and (!$NpmCli -or !(Test-Path -LiteralPath $NpmCli))) {
 if (!$GoExe) { $GoExe = (Get-Command go -ErrorAction SilentlyContinue).Source }
 if (!$GoExe -or !(Test-Path -LiteralPath $GoExe -PathType Leaf)) { throw 'Install Go 1.26.8 or pass -GoExe.' }
 $GoExe = (Resolve-Path -LiteralPath $GoExe).ProviderPath
-$MagpieAssets = Join-Path $toolRoot "out/magpie-assets-$Architecture"
+$MagpieAssets = Join-Path $toolRoot "out/magpie-native-assets-$Architecture"
 function Build-Magpie {
     $module = Join-Path $repo 'third_party/magpie'
     $magpieDir = Join-Path $MagpieAssets 'magpie'
-    $magpieCore = Join-Path $magpieDir 'magpie'
+    $magpieCore = Join-Path $nativeAbiOut 'libmagpie.so'
     New-Item -ItemType Directory -Path $magpieDir -Force | Out-Null
     $goEnvironment = @{
-        GOTOOLCHAIN = 'local'; GOWORK = 'off'; CGO_ENABLED = '0'; GOOS = 'linux'; GOARM64 = 'v8.0'
+        GOTOOLCHAIN = 'local'; GOWORK = 'off'; CGO_ENABLED = '1'; GOOS = 'android'; GOARM64 = 'v8.0'
+        CC = Join-Path (Split-Path $clang) 'aarch64-linux-android29-clang.cmd'
+        CXX = Join-Path (Split-Path $clang) 'aarch64-linux-android29-clang++.cmd'
         GOARCH = $(if ($Architecture -eq 'arm64') { 'arm64' } else { 'amd64' })
     }
     $previousEnvironment = @{}
@@ -79,7 +86,7 @@ function Build-Magpie {
             $previousEnvironment[$key] = [Environment]::GetEnvironmentVariable($key)
             [Environment]::SetEnvironmentVariable($key, $goEnvironment[$key])
         }
-        & $GoExe build -mod=readonly '-buildvcs=false' -trimpath -tags 'nogui grpcnotrace' '-ldflags=-s -w' -o $magpieCore ./cmd/tangdian-magpie | Out-Host
+        & $GoExe build -buildmode=pie -mod=readonly '-buildvcs=false' -trimpath -tags 'nogui grpcnotrace' '-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384' -o $magpieCore ./cmd/tangdian-magpie | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'Embedded Magpie build failed.' }
     } finally {
         foreach ($key in $previousEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key, $previousEnvironment[$key]) }
@@ -165,14 +172,16 @@ try {
     $env:JAVA_TOOL_OPTIONS = "-Djava.io.tmpdir=$($env:TEMP)"
     $env:LINUX_ARCH = $Architecture
     $env:OUT_DIR = $engineOut.Replace('\', '/')
-    $env:WORK_DIR = (Join-Path $toolRoot "out/engine-build-$Architecture").Replace('\', '/')
+    $env:WORK_DIR = (Join-Path $toolRoot "out/engine-native-build-$Architecture").Replace('\', '/')
     $env:TMPDIR_OVERRIDE = $env:TEMP.Replace('\', '/')
     $env:PATH = "$wrappers;$(Split-Path $node);$(Join-Path $toolRoot 'git-for-windows/usr/bin');$env:PATH"
-    $magpieHash = Build-Magpie
     Push-Location $repo
     $locationPushed = $true
     $nativeAbiOut = Join-Path $nativeOut $abi
     New-Item -ItemType Directory -Path $nativeAbiOut -Force | Out-Null
+    & $python (Join-Path $PSScriptRoot 'android-node.py') $toolRoot $nativeAbiOut
+    if ($LASTEXITCODE -ne 0) { throw 'Android Node verification failed.' }
+    $magpieHash = Build-Magpie
     $triple = if ($Architecture -eq 'arm64') { 'aarch64-linux-android29' } else { 'x86_64-linux-android29' }
     & $clang "--target=$triple" -O2 -fPIE -pie '-Wl,-z,max-page-size=16384' '-Wl,-z,common-page-size=16384' (Join-Path $repo 'native/linux-launcher/main.c') -o (Join-Path $nativeAbiOut 'libdshlinux.so')
     if ($LASTEXITCODE -ne 0) { throw 'Linux process launcher build failed.' }
@@ -180,9 +189,7 @@ try {
         & $python (Join-Path $PSScriptRoot 'fetch-linux-runtime.py') --runtime-out $runtimeOut --native-out $nativeOut --source-out (Join-Path $toolRoot 'out/linux-runtime-sources') --abi $abi
         if ($LASTEXITCODE -ne 0) { throw 'Runtime download failed.' }
     }
-    & $python (Join-Path $PSScriptRoot 'package-linux-dependencies.py') --abi $abi --version $release.dependencyVersion --runtime $runtimeOut --python $pythonOut --engine-out $engineOut --out $dependencyOut
-    if ($LASTEXITCODE -ne 0) { throw 'Dependency package preparation failed.' }
-    $engineStamp = Join-Path $toolRoot "out/engine-source-$Architecture.sha256"
+    $engineStamp = Join-Path $toolRoot "out/engine-native-source-$Architecture.sha256"
     if ($SkipEngine) {
         if (!(Test-Path -LiteralPath $engineStamp) -or
             [IO.File]::ReadAllText($engineStamp).Trim() -ne $sourceBefore.engineSourceSha256) {
@@ -196,8 +203,12 @@ try {
         [IO.File]::WriteAllText((Join-Path $wrappers 'python3'), "#!/usr/bin/env bash`nexec `"$pythonPosix`" `"`$@`"`n", [Text.UTF8Encoding]::new($false))
         & $bash (Join-Path $repo 'js/build-engine.sh')
         if ($LASTEXITCODE -ne 0) { throw 'Engine bundle build failed.' }
+        if ((Read-SourceState).engineSourceSha256 -ne $sourceBefore.engineSourceSha256) { throw 'Engine sources changed during packaging.' }
         [IO.File]::WriteAllText($engineStamp, $sourceBefore.engineSourceSha256, [Text.UTF8Encoding]::new($false))
     }
+    if ($PrepareEngineOnly) { return }
+    & $python (Join-Path $PSScriptRoot 'package-linux-dependencies.py') --abi $abi --version $release.dependencyVersion --runtime $runtimeOut --python $pythonOut --engine-out $engineOut --out $dependencyOut
+    if ($LASTEXITCODE -ne 0) { throw 'Dependency package preparation failed.' }
     $gradleArgs = @(
         ":app:assemble$BuildType", '-Pandroid.overridePathCheck=true', '-Pkotlin.compiler.execution.strategy=in-process',
         "-Pdsh.applicationId=$($release.applicationId)", "-Pdsh.versionName=$($release.versionName)", "-Pdsh.versionCode=$($release.versionCode)",
@@ -233,7 +244,7 @@ try {
     if ($magpieHash) {
         $zip = [IO.Compression.ZipFile]::OpenRead($apk)
         try {
-            $entry = $zip.GetEntry('assets/magpie/magpie')
+            $entry = $zip.GetEntry("lib/$abi/libmagpie.so")
             if (!$entry) { throw 'APK does not contain the Magpie core.' }
             $stream = $entry.Open()
             try {
@@ -244,7 +255,15 @@ try {
     $dependency = Join-Path $dependencyOut "DSH-Linux-Dependencies-$($release.dependencyVersion)-$abi.zip"
     New-Item -ItemType Directory -Path $delivery -Force | Out-Null
     $dependencyHash = (Get-FileHash -LiteralPath $dependency -Algorithm SHA256).Hash
+    $linuxIndex = Join-Path $dependencyOut 'linux-v2.json'
+    $linuxIndexHash = (Get-FileHash -LiteralPath $linuxIndex -Algorithm SHA256).Hash
     if ($IncludeDependencies) {
+        $indexTarget = Join-Path $delivery 'linux-v2.json'
+        if (Test-Path -LiteralPath $indexTarget) {
+            if ((Get-FileHash -LiteralPath $indexTarget -Algorithm SHA256).Hash -ne $linuxIndexHash) {
+                throw 'A different Linux update index already exists in the output directory.'
+            }
+        } else { Copy-Item -LiteralPath $linuxIndex -Destination $indexTarget }
         $dependencyTarget = Join-Path $delivery ([IO.Path]::GetFileName($dependency))
         if (Test-Path -LiteralPath $dependencyTarget) {
             if ((Get-FileHash -LiteralPath $dependencyTarget -Algorithm SHA256).Hash -ne $dependencyHash) {
@@ -264,10 +283,11 @@ try {
         buildType = $variant
         published = [bool]$Publish
         source = $sourceAfter
+        engineRuntime = 'android-node24-v1'
         engineSha256 = $canvasProvenance.engineSha256.ToUpperInvariant()
         canvasBundle = $canvasProvenance.canvasBundle
         apk = @{ file = [IO.Path]::GetFileName($target); sha256 = $apkHash; bytes = (Get-Item -LiteralPath $apk).Length }
-        dependencies = @{ version = $release.dependencyVersion; file = [IO.Path]::GetFileName($dependency); sha256 = $dependencyHash }
+        dependencies = @{ version = $release.dependencyVersion; file = [IO.Path]::GetFileName($dependency); sha256 = $dependencyHash; indexSha256 = $linuxIndexHash }
     }
     $temporaryId = [Guid]::NewGuid().ToString('N')
     if ($BuildType -eq 'Release') {

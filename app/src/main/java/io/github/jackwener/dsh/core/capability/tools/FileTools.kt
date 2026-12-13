@@ -18,8 +18,6 @@ import io.github.jackwener.dsh.core.capability.int
 import io.github.jackwener.dsh.core.capability.reqStr
 import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.capability.strs
-import io.github.jackwener.dsh.core.engine.LinuxEngineLauncher
-import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.platform.IShellService
@@ -58,7 +56,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
     private fun resolve(path: String): File {
         val f = (if (path.startsWith("/")) File(path) else File(root, path)).canonicalFile
         val allowed = listOf(root.canonicalPath, "/storage", "/sdcard")
-        if (allowed.none { f.path.startsWith(it) })
+        if (allowed.none { f.path == it || f.path.startsWith("$it/") })
             throw InvalidArgsException("Path outside shared storage is not accessible: ${f.path}")
         return f
     }
@@ -145,9 +143,10 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                         "$total match(es)${if (total > r.rows.size) ", showing ${r.rows.size}" else ""} (via Shizuku):\n" + r.rows.joinToString("\n") { it.describe() }) +
                         (r.note?.let { "\n(note: $it)" } ?: ""))
                 }
-                val rg = "/usr/bin/rg"
-                val filters = mutableListOf("--hidden", "--no-messages", "-g", "!Android/data/**", "-g", "!Android/obb/**")
+                val rg = File(context.applicationInfo.nativeLibraryDir, "librg.so").path
+                val filters = mutableListOf("--hidden", "--no-messages", "--no-config")
                 args.str("name")?.let { filters += listOf("--iglob", it) }
+                filters += listOf("--iglob", "!**/Android/data/**", "--iglob", "!**/Android/obb/**")
                 val content = args.str("content")?.takeIf { it.isNotEmpty() }
                 // Literal by default (a model's "a.b(c" is not meant as a regex); -e keeps a leading '-' from reading as a flag.
                 val cmd = if (content != null) listOf(rg, "-l", "-i") + (if (args.bool("regex") == true) emptyList() else listOf("-F")) + filters + listOf("-e", content, "--", dir.path)
@@ -167,16 +166,40 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
 
             /** Runs rg with a deadline; output is read on its own thread so a hung rg cannot block forever. */
             private suspend fun run(cmd: List<String>, dir: File): Pair<List<File>, String?> {
-                val started = LinuxEngineLauncher.startCommand(context, LinuxRuntimeInstaller.install(context), cmd,
-                    File(context.filesDir, "home").apply { mkdirs() }, listOf(dir))
-                val p = started.process
-                val out = java.util.Collections.synchronizedList(ArrayList<String>())
-                val err = StringBuilder()
-                val reader = kotlin.concurrent.thread(isDaemon = true) { runCatching { p.inputStream.bufferedReader().forEachLine { if (out.size < 20_000) out += it } } }
-                val errReader = kotlin.concurrent.thread(isDaemon = true) { runCatching { err.append(p.errorStream.bufferedReader().readText().take(2000)) } }
-                val done = try { runInterruptible { p.waitFor(60, TimeUnit.SECONDS) } } finally { started.stop() }
-                reader.join(2_000); errReader.join(500)
-                val files = out.filter { it.isNotBlank() }.map { File(it) }
+                // Native rg ships with the Android engine and never needs the optional rootfs.
+                val p = ProcessBuilder(cmd).directory(dir).start()
+                val out = java.util.Collections.synchronizedList(ArrayList<File>())
+                val err = StringBuffer()
+                val done = try {
+                    p.outputStream.close()
+                    val reader = kotlin.concurrent.thread(isDaemon = true) {
+                        runCatching { p.inputStream.bufferedReader().forEachLine { line ->
+                            if (out.size < 20_000 && line.startsWith("${dir.path}/") && !PrivateStorage.isPrivate(line)) out += File(line)
+                        } }
+                    }
+                    val errReader = kotlin.concurrent.thread(isDaemon = true) {
+                        runCatching { p.errorStream.bufferedReader().use { input ->
+                            val buffer = CharArray(2048)
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                err.append(buffer, 0, minOf(n, 2000 - err.length))
+                            }
+                        } }
+                    }
+                    runInterruptible {
+                        val finished = p.waitFor(60, TimeUnit.SECONDS)
+                        if (!finished) p.destroyForcibly()
+                        reader.join(2_000)
+                        errReader.join(500)
+                        finished
+                    }
+                } finally {
+                    if (p.isAlive) p.destroyForcibly()
+                    runCatching { p.inputStream.close() }
+                    runCatching { p.errorStream.close() }
+                }
+                val files = synchronized(out) { out.toList() }
                 val problem = when {
                     !done -> "search stopped after 60s; results are partial — narrow 'dir' or 'name'"
                     p.exitValue() == 2 && files.isEmpty() -> "search failed: ${err.toString().trim().ifEmpty { "invalid pattern" }}"

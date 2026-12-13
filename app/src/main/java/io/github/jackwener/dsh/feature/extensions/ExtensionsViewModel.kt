@@ -48,8 +48,10 @@ class ExtensionsViewModel @Inject constructor(
     val skills = SkillsState(client, viewModelScope)
     private val language: String get() = context.resources.configuration.locales[0].toLanguageTag()
 
-    /** 插件 · 技能 (0, 1). Shared imports select the matching tab. */
-    val tab = MutableStateFlow(1)
+    /** DSH 市场 · 已安装. Keep the active tab while viewing a detail page. */
+    val tab = MutableStateFlow(0)
+    val fileError = MutableStateFlow<String?>(null)
+    val checkingMarket = MutableStateFlow(false)
 
     /** In-place failure of the last plugin action (switch, update, uninstall …), keyed by plugin name. */
     val actionErrors = MutableStateFlow<Map<String, UserError>>(emptyMap())
@@ -63,6 +65,7 @@ class ExtensionsViewModel @Inject constructor(
     fun openOnce() {
         if (opened) return
         opened = true
+        market.open()
         open()
     }
 
@@ -74,6 +77,14 @@ class ExtensionsViewModel @Inject constructor(
     }
 
     fun retry() = open()
+
+    fun checkMarketUpdates() {
+        if (checkingMarket.value) return
+        checkingMarket.value = true
+        tab.value = 1
+        open()
+        market.load(refresh = true)
+    }
 
     fun startSafeMode() = viewModelScope.launch { repo.startInSafeMode() }
 
@@ -122,8 +133,7 @@ class ExtensionsViewModel @Inject constructor(
 
     /** A file picked in the + menu: staged, then the same flow as a typed link. */
     fun installFile(uri: Uri) = viewModelScope.launch {
-        runCatching { repo.stage(uri) }.onSuccess { install.start(it.path) }
-            .onFailure { install.start("") }
+        stageFile(uri) { install.start(it) }
     }
 
     /** 换个下载源重试: swap the primary registry (npm 官方 ⇄ npmmirror), apply it, then try again. */
@@ -144,7 +154,18 @@ class ExtensionsViewModel @Inject constructor(
     // ---- skills ----
 
     fun importSkillFile(uri: Uri) = viewModelScope.launch {
-        runCatching { repo.stage(uri) }.onSuccess { skills.preview(it.path) }
+        stageFile(uri) { skills.preview(it) }
+    }
+
+    private suspend fun stageFile(uri: Uri, preview: (String) -> Unit) {
+        fileError.value = null
+        val file = try { repo.stage(uri) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) {
+            fileError.value = "无法读取所选文件，请检查文件是否可用并重新选择。"
+            return
+        }
+        preview(file.path)
     }
 
 }

@@ -112,11 +112,11 @@ data class UserError(
 
 @Serializable
 data class ExtSource(
-    /** 'npm' | 'tarball' | 'file' | 'github'. */
-    val kind: String = "npm",
+    val kind: String = "unknown",
     val spec: String = "",
     val registry: String? = null,
     val repo: String? = null,
+    val input: String? = null,
 )
 
 /** One Loader row a bundle contributes ("组件"). */
@@ -245,7 +245,7 @@ data class ExtList(
     /** This boot's notices (also sent as `android.ext.notice` once the engine is ready). */
     val notices: List<ExtNotice> = emptyList(),
 ) {
-    val updates: List<ExtPlugin> get() = plugins.filter { it.update?.compatible == true }
+    val updates: List<ExtPlugin> get() = plugins.filter { it.update?.compatible == true && MarketInstall.isNpmUpdate(it, it.update.version) }
 
     /** Plugins safe mode keeps paused; the banner shows only while there is at least one (an empty set is no safe mode). */
     val safeModePaused: Int get() = plugins.count { it.suspended?.reason == "safe-mode" }
@@ -297,6 +297,7 @@ data class InspectResult(
     val repo: String? = null,
     /** A reason the package cannot be installed at all (not-bundle, needs-git …), found before the card. */
     val error: UserError? = null,
+    val marketSpec: String? = null,
 ) {
     val titleText: String? get() = title?.get()?.takeIf { it.isNotBlank() }
     val descriptionText: String? get() = description?.get()?.takeIf { it.isNotBlank() }

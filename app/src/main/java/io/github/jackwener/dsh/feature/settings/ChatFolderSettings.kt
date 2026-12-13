@@ -64,8 +64,8 @@ internal fun SettingsPill(labels: List<Int>, selected: Int, modifier: Modifier, 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AgentFolderSheet(repository: WorkspaceRepository, dismiss: () -> Unit) {
-    var external by rememberSaveable { mutableStateOf(false) }
+internal fun AgentFolderSheet(repository: WorkspaceRepository, initiallyExternal: Boolean = false, dismiss: () -> Unit) {
+    var external by rememberSaveable { mutableStateOf(initiallyExternal) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     val index by repository.state.collectAsStateWithLifecycle()
     val projects = index.projects.filter { repository.isPrivateWorkspace(it.path) }

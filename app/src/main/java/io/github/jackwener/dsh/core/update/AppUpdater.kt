@@ -172,7 +172,7 @@ class AppUpdater @Inject constructor(
         _state.value.manifest?.takeIf(::signerOk)?.versionCode ?: 0L)
 
     private suspend fun latestManifest(): UpdateManifest {
-        val manifest = fetchAppManifest(minimumCode(), indexUrl = BuildConfig.UPDATE_INDEX_URL, verifyIndex = { raw ->
+        val manifest = fetchAppManifest(minimumCode(), indexUrl = BuildConfig.UPDATE_INDEX_URL, acceptWebsite = ::signerOk, verifyIndex = { raw ->
             withContext(Dispatchers.IO) { verifyUpdateIndex(raw, updateSigningKeys(context)) }
         }) { url, accept ->
             val read = io.async { net.text(url, accept) }
@@ -299,7 +299,12 @@ class AppUpdater @Inject constructor(
                 if (withContext(Dispatchers.IO) { freeBytes() } < needed) { _state.value = UpdateState.Failed(m, UpdateFailure.NoSpace(needed)); return@launch }
                 var shown = -1L
                 val file = withContext(Dispatchers.IO) {
-                    downloader.download(m.apk, dir) { done, total ->
+                    val mirror = runCatching {
+                        val probe = HttpUpdateNet(appUserAgent(BuildConfig.VERSION_NAME), 3000, 3000)
+                        UpdateManifest.parseGitHub(probe.text(WEBSITE_INDEX)).matchesOffer(m)
+                    }.getOrDefault(false)
+                    val apk = if (mirror) m.apk.copy(urls = listOf(WEBSITE_APK) + m.apk.urls) else m.apk
+                    downloader.download(apk, dir) { done, total ->
                         // About 200 steps: enough for the bar, few enough for recomposition.
                         if (done == total || done - shown >= total / 200) {
                             shown = done

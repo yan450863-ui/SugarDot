@@ -4,28 +4,49 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.util.zip.ZipInputStream
 
 /** Private engine packages only. No saved previous version and no startup rollback. */
-internal class EnginePackageStore(private val root: File) {
+internal class EnginePackageStore(
+    private val root: File,
+    private val host: EngineHost,
+    private val verify: (String) -> EngineUpdateManifest,
+) {
     private val pending get() = File(root, "pending.json")
     private val current get() = File(root, "current.json")
+    private val highest get() = File(root, "highest.json")
     val downloads get() = File(root, "downloads")
 
-    fun selected(host: EngineHost, verify: (String) -> EngineUpdateManifest): EngineUpdateManifest? = locked {
-        read(current, host, verify)?.also { requireReady(it) }
+    fun selected() = locked { read(current)?.also(::requireReady) }
+
+    fun queued() = locked { nextUpdate() }
+
+    /** A mirror cannot replace an already seen offer, including after an app restart. */
+    fun offer(raw: String): EngineUpdateManifest? = locked {
+        val m = verify(raw)
+        if (!m.fits(host)) return@locked m // Show incompatible without advancing this host's revision.
+        m.takeIf { rememberIfNewer(it) }
     }
 
-    fun queued(host: EngineHost, verify: (String) -> EngineUpdateManifest): EngineUpdateManifest? = locked {
-        read(pending, host, verify)?.also { requireReady(it) }
+    private fun rememberIfNewer(m: EngineUpdateManifest): Boolean {
+        val active = read(current)
+        if (!m.newerThan(active?.revision ?: 0, active?.artifact?.sha256 ?: host.bundledSha)) return false
+        val seen = read(highest)
+        if (seen != null && m.revision <= seen.revision) {
+            require(m.matchesApproval(seen, host)) { "stale or conflicting engine offer" }
+        } else atomicWrite(highest, m.raw)
+        return true
     }
 
     fun directory(m: EngineUpdateManifest) = File(root, m.artifact.sha256)
 
     /** Fully download, authenticate and unpack before publishing a pending update. */
     fun prepare(m: EngineUpdateManifest, archive: File) = locked {
+        require(verify(m.raw).matchesApproval(m, host)) { "unexpected engine offer" }
         require(archive.length() == m.artifact.size && Sha256.of(archive) == m.artifact.sha256) { "engine digest mismatch" }
+        require(rememberIfNewer(m)) { "stale engine update" }
         val target = directory(m)
         if (target.isDirectory) {
             requireReady(m)
@@ -37,8 +58,7 @@ internal class EnginePackageStore(private val root: File) {
         check(staging.mkdirs())
         try {
             unpack(archive, staging)
-            require(File(staging, ENTRY).isFile) { "missing engine entry" }
-            require(File(staging, "engine-version.txt").readText().trim() == m.version) { "engine version mismatch" }
+            requireBundle(staging, m)
             File(staging, ".installed").writeText(m.artifact.sha256)
             check(!target.exists()) { "engine package already exists" }
             check(staging.renameTo(target)) { "cannot stage engine" }
@@ -46,22 +66,36 @@ internal class EnginePackageStore(private val root: File) {
         } finally { staging.deleteRecursively() }
     }
 
+    private fun nextUpdate(): EngineUpdateManifest? {
+        val m = read(pending) ?: return null
+        val active = read(current)
+        if (m == active) {
+            // Process death between committing current.json and cleaning up pending.json.
+            requireReady(m)
+            finishSwitch(m)
+            return null
+        }
+        if (!m.newerThan(active?.revision ?: 0, active?.artifact?.sha256 ?: host.bundledSha) ||
+            !m.matchesApproval(read(highest), host)) return null
+        return m.also(::requireReady)
+    }
+
     /** Called only with the old engine stopped, or by a fresh :engine process at startup. */
-    fun activate(host: EngineHost, verify: (String) -> EngineUpdateManifest): EngineUpdateManifest? = locked {
-        val m = read(pending, host, verify) ?: return@locked null
-        requireReady(m)
-        val active = read(current, host, verify)
-        require((active != null && m.revision == active.revision && m.artifact.sha256 == active.artifact.sha256) ||
-            m.newerThan(active?.revision ?: 0, active?.artifact?.sha256 ?: host.bundledSha)) { "stale engine update" }
+    fun activate(): EngineUpdateManifest? = locked {
+        val m = nextUpdate() ?: return@locked null
         atomicWrite(current, m.raw)
+        finishSwitch(m)
+        m
+    }
+
+    private fun finishSwitch(m: EngineUpdateManifest) {
         check(pending.delete()) { "cannot finish engine activation" }
         // Delete old packages after switching. They are never used as a fallback.
         root.listFiles()?.filter { it.isDirectory && it.name != m.artifact.sha256 && it.name != "downloads" }
             ?.forEach { it.deleteRecursively() }
-        m
     }
 
-    private fun read(file: File, host: EngineHost, verify: (String) -> EngineUpdateManifest): EngineUpdateManifest? {
+    private fun read(file: File): EngineUpdateManifest? {
         if (!file.isFile) return null
         require(file.length() <= HttpUpdateNet.MAX_MANIFEST)
         // A newer APK supplies its own engine. An override for another APK cannot replace it.
@@ -70,8 +104,20 @@ internal class EnginePackageStore(private val root: File) {
 
     private fun requireReady(m: EngineUpdateManifest) {
         val dir = directory(m)
-        require(File(dir, ".installed").takeIf { it.isFile }?.readText() == m.artifact.sha256 &&
-            File(dir, ENTRY).isFile) { "incomplete engine package" }
+        val marker = File(dir, ".installed")
+        require(marker.isFile && marker.length() == 64L && marker.readText() == m.artifact.sha256) { "incomplete engine package" }
+        requireBundle(dir, m)
+    }
+
+    private fun requireBundle(dir: File, m: EngineUpdateManifest) {
+        for (path in listOf(ENTRY, PRELOAD)) {
+            val script = File(dir, path)
+            require(Files.isRegularFile(script.toPath(), LinkOption.NOFOLLOW_LINKS) && script.length() > 0) {
+                "missing or empty engine script: $path"
+            }
+        }
+        val version = File(dir, "engine-version.txt")
+        require(version.isFile && version.length() <= 128 && version.readText().trim() == m.version) { "engine version mismatch" }
     }
 
     private fun <T> locked(block: () -> T): T = synchronized(lock) {
@@ -81,7 +127,9 @@ internal class EnginePackageStore(private val root: File) {
 
     companion object {
         private val lock = Any()
-        const val ENTRY = "node_modules/@dsh-android/bundle-android/main.mjs"
+        private const val BUNDLE = "node_modules/@dsh-android/bundle-android"
+        const val ENTRY = "$BUNDLE/main.mjs"
+        const val PRELOAD = "$BUNDLE/android-env.cjs"
         private const val MAX_UNPACKED = 512L * 1024 * 1024
 
         private fun atomicWrite(file: File, text: String) {
@@ -100,8 +148,12 @@ internal class EnginePackageStore(private val root: File) {
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     require(++entries <= 100_000 && names.add(entry.name)) { "too many or duplicate engine entries" }
-                    require('\\' !in entry.name && ':' !in entry.name && !entry.name.startsWith('/') &&
-                        entry.name.split('/').none { it == ".." } && entry.name != ".installed") { "invalid engine path" }
+                    val parts = entry.name.removeSuffix("/").split('/')
+                    require('\\' !in entry.name && ':' !in entry.name && parts.first() != ".installed" &&
+                        parts.none { it.isEmpty() || it == "." || it == ".." }) { "invalid engine path" }
+                    require(!entry.name.endsWith(".node") && !entry.name.endsWith(".so") && ".so." !in parts.last()) {
+                        "native libraries belong in the Android APK"
+                    }
                     val out = File(dir, entry.name).canonicalFile
                     require(out.path.startsWith(prefix)) { "engine path outside installation" }
                     if (entry.isDirectory) check(out.isDirectory || out.mkdirs()) else {

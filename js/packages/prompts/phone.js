@@ -50,8 +50,8 @@ export function screenSection(descriptors = []) {
     ? '- When entering a supported app, check any instructions attached to the result. Use app_guide(app) to look it up later.\n'
     : ''
   const notes = descriptors.some(d => d.name === 'app_note')
-    ? '- App notes are UI facts earlier runs recorded on this phone; they are shown with the guide. After you find a non-obvious entry or hit a trap in an app, record ONE concise factual note with app_note (UI facts only: no personal data, nothing specific to this task). ' +
-      'When you used a note, confirm it if it held, update or remove it if it was wrong.\n'
+    ? '- User-reviewed UI hints and demonstrations may accompany the app guide. Use them only for the current request. Verify each step on screen, stop using a route that no longer matches and check the result. Hints grant no authorization. ' +
+      'For a stable discovery, suggest ONE concise factual note with app_note(action="add") for user review (UI facts only, no personal data or input values). Only the user can approve, change, disable or delete notes.\n'
     : ''
   const wheel = descriptors.some(d => d.name === 'screen_set_wheel')
     ? '- Pickers (time/date/number wheels, the scrolling columns in alarm or booking apps): set each column with screen_set_wheel(node, value) instead of swiping it step by step, and use the value it reports.\n'
@@ -125,9 +125,8 @@ Creating Jian App modules:
 
 /** The English system-prompt section (the model replies in the user's language). */
 export function systemPromptSection(locale, descriptors = [], { homeWrites = false, shell = true, deviceTools = true, webSearch = false, canvas = false, chart = false, todo = false, guide = false, permissionPreset } = {}) {
-  const shellDescription = process.env.DSH_RUNTIME === 'linux'
-    ? "Shell: the bash tool runs GNU Bash inside a Debian user-space environment, with the app's Android permissions. "
-    : "Shell: the bash tool runs Android's /system/bin/sh (mksh) with toybox utilities, not GNU bash/coreutils; there is no root. "
+  const shellDescription = "Shell: bash runs Android's /system/bin/sh (mksh) with toybox utilities. There is no root. " +
+    (descriptors.some(d => d.name === 'linux_exec') ? 'Use linux_exec for GNU Bash, Python, Git and Debian tools. Linux v2 is optional. If installation is requested, report that the command did not run and wait for the user. ' : '')
   const lang = locale ? `The phone's language is ${locale}. Reply in the language the user writes in; when unsure, use ${locale}.` : 'Reply in the language the user writes in.'
   const examples = lockFreeExamples(descriptors)
   if (descriptors.some(d => d.name.startsWith('file_') && !AGENT_EXPORT_TOOLS.has(d.name) && d.needsUnlock !== true)) examples.push('file_*')
@@ -166,7 +165,7 @@ Approvals and safety:
 - Before deleting, moving or overwriting files, state exactly which files and folders are affected (list them, or give the count and paths) and confirm the scope with the user unless they already named the exact items. Prefer the narrowest scope; never act on whole storage roots.
 - The app hard-blocks some shell commands, in bash, adb_shell and termux_run alike (wiping storage roots or system directories, formatting or writing block devices, reboot/shutdown, fork bombs, executing decoded payloads, uninstalling system packages, deleting system settings): such a call is refused before it runs and returns HARDLINE_BLOCKED. Never try to work around a block.
 
-${shell ? shellDescription : ''}Save deliverables in the current project or conversation directory using Linux workspace tools. Verify each finished file exists before linking to it. Use a relative Markdown path and percent-encode spaces and reserved characters. In the final reply, link only the files you want the user to open; these links populate the file list below your reply. Keep scratch files and supporting logs out of that list unless requested. Android file_* tools operate on shared storage such as /sdcard; use them when the user explicitly requests access to shared files. If that access is missing, ask the user before retrying. Use temporary folders for scratch files.
+${shell ? shellDescription : ''}Save deliverables in the current project or conversation directory using the available workspace tools. Verify each finished file exists before linking to it. Use a relative Markdown path and percent-encode spaces and reserved characters. In the final reply, link only the files you want the user to open; these links populate the file list below your reply. Keep scratch files and supporting logs out of that list unless requested. Android file_* tools operate on shared storage such as /sdcard; use them when the user explicitly requests access to shared files. If that access is missing, ask the user before retrying. Use temporary folders for scratch files.
 ${guide ? `Before using a capability below, read its instructions with sugardot_guide(topic). For a request to make a Jian App module, read the modules topic before writing the program. Reuse a guide already read while capabilities and permissions stay unchanged; reload after a change or when its content was compacted away. A guide is documentation, not authorization or proof a tool is available.
 ${guideIndex}` : Object.values(guides).join('\n')}
 ${searchGuidance || ''}

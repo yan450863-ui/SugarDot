@@ -27,27 +27,91 @@ internal data class SessionCheckpoint(
     val queued: List<String> = emptyList(),
     val steers: List<CheckpointSteer> = emptyList(),
     val partial: CheckpointReply? = null,
+    // Only SDK events have non-negative, generation-adjusted sequence numbers. Null is a pre-4.0
+    // checkpoint: without a boundary a historical message with identical text proves nothing.
+    val throughSeq: Long? = null,
 ) {
-    fun restoredDraft(events: List<LoggedEvent>): String? =
-        (listOfNotNull(draft) + steers.filter { steer ->
-            steer.messageId == null || events.none { it.type == "user/message" && it.data.s("id") == steer.messageId }
-        }.map { it.text } + queued).filter(String::isNotBlank).joinToString("\n\n").ifBlank { null }
+    fun restoredDraft(events: List<LoggedEvent>): String? {
+        if (draft == null && queued.isEmpty() && steers.isEmpty()) return null
+        val accepted = steers.mapNotNullTo(hashSetOf()) { it.messageId }
+        val delivered = hashSetOf<String>()
+        val receipts = mutableMapOf<String, ArrayDeque<Long>>()
+        val earliest = steers.mapNotNull { it.afterSeq }.minOrNull() ?: throughSeq
+        for (e in events) {
+            if (!e.isUserDelivery()) continue
+            val id = e.data.s("id")
+            // An acknowledged steer owns this receipt even if another queued text is identical.
+            if (id != null && (!delivered.add(id) || id in accepted)) continue
+            if (earliest == null || e.seq <= earliest) continue
+            val text = textOf(e.data["content"]).trim()
+            if (text.isBlank() || text.startsWith(APP_PROMPT_PREFIX)) continue
+            receipts.getOrPut(text) { ArrayDeque() }.addLast(e.seq)
+        }
+        fun unsent(text: String, after: Long?): Boolean {
+            val matches = receipts[text.trim()] ?: return true
+            if (after == null) return true
+            val index = matches.indexOfFirst { it > after }
+            if (index < 0) return true
+            matches.removeAt(index)
+            return false
+        }
+        // The composer receives plain text only. Never dispatch inputs or turn a saved approval
+        // or browser selection into a new task. Consume one matching receipt per pending message.
+        return buildList {
+            if (draft != null && unsent(draft, throughSeq)) add(draft)
+            for (steer in steers) {
+                if (steer.messageId != null) {
+                    if (steer.messageId !in delivered) add(steer.text)
+                } else if (unsent(steer.text, steer.afterSeq ?: throughSeq)) add(steer.text)
+            }
+            for (text in queued) if (unsent(text, throughSeq)) add(text)
+        }.filter(String::isNotBlank).joinToString("\n\n").ifBlank { null }
+    }
 
     companion object {
-        fun of(live: SessionLive) = SessionCheckpoint(live.restoredDraft, live.queue.map { it.text },
-            live.steers.map { CheckpointSteer(it.text, it.messageId) },
-            live.assistantPreview?.takeIf { it.text.isNotBlank() }?.let { CheckpointReply(it.turn, it.step, it.text) })
+        fun of(live: SessionLive, steerStarts: Map<String, Long> = emptyMap()): SessionCheckpoint {
+            val partial = live.assistantPreview?.takeIf { it.text.isNotBlank() }?.let {
+                CheckpointReply(it.turn, it.step, it.text, live.events.lastOrNull { e -> e.type == "turn/start" }?.seq,
+                    live.events.lastSdkSeq())
+            }
+            val hasInput = live.restoredDraft != null || live.queue.isNotEmpty() || live.steers.isNotEmpty()
+            return SessionCheckpoint(live.restoredDraft, live.queue.map { it.text },
+                live.steers.map { CheckpointSteer(it.text, it.messageId, steerStarts[it.id]) }, partial,
+                if (hasInput) live.events.lastSdkSeq() else null)
+        }
     }
 }
 
-@Serializable
-internal data class CheckpointSteer(val text: String, val messageId: String?)
+private fun List<LoggedEvent>.lastSdkSeq() = lastOrNull { it.seq >= 0 }?.seq ?: -1L
 
 @Serializable
-internal data class CheckpointReply(val turn: Int, val step: Int, val text: String) {
-    fun settled(events: List<LoggedEvent>) = events.any {
-        (it.type in setOf("assistant/message", "assistant/attempt", "app/stopped", "app/recovered")) &&
-            it.data.i("turn") == turn && it.data.i("step") == step
+internal data class CheckpointSteer(val text: String, val messageId: String?, val afterSeq: Long? = null)
+
+@Serializable
+internal data class CheckpointReply(
+    val turn: Int, val step: Int, val text: String,
+    val turnStartSeq: Long? = null, val throughSeq: Long? = null,
+) {
+    fun settled(events: List<LoggedEvent>): Boolean {
+        if (text.isBlank()) return true
+        val start = events.indexOfLast { it.type == "turn/start" }
+        if (start < 0 || events[start].data.i("turn") != turn) return true
+        if (turnStartSeq != null && events[start].seq != turnStartSeq) return true
+        for (index in start + 1 until events.size) {
+            val e = events[index]
+            if (e.isReplacement() || !e.belongsToTurn(turn)) continue
+            when (e.type) {
+                "turn/end", "app/stopped", TURN_OUTCOME -> return true
+                "assistant/attempt" -> {
+                    // A failed request can be retried at the same step. Its old failure cannot
+                    // settle a preview that first appeared after that failure.
+                    if (throughSeq != null && e.seq <= throughSeq) continue
+                    if ((e.data.i("step") ?: -1) >= step) return true
+                }
+                "assistant/message", "app/recovered" -> if ((e.data.i("step") ?: -1) >= step) return true
+            }
+        }
+        return false
     }
 }
 
@@ -57,6 +121,7 @@ class SessionCheckpoints @Inject constructor(@ApplicationContext context: Contex
     private val directory = File(context.filesDir, "session-checkpoints")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val pending = ConcurrentHashMap<String, SessionCheckpoint>()
+    private val steerStarts = ConcurrentHashMap<String, Map<String, Long>>()
     private val mutex = Mutex()
     private val changes = Channel<Unit>(Channel.CONFLATED)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -80,7 +145,14 @@ class SessionCheckpoints @Inject constructor(@ApplicationContext context: Contex
     }
 
     internal fun capture(live: SessionLive) {
-        pending[live.sessionId] = SessionCheckpoint.of(live)
+        // user/message can arrive before the RPC reply supplies messageId. Preserve the first
+        // boundary while an unacknowledged steer survives subsequent preview/event captures.
+        val starts = steerStarts.compute(live.sessionId) { _, previous ->
+            if (live.steers.isEmpty()) null else live.steers.associate { steer ->
+                steer.id to (previous?.get(steer.id) ?: live.events.lastSdkSeq())
+            }
+        }
+        pending[live.sessionId] = SessionCheckpoint.of(live, starts.orEmpty())
         changes.trySend(Unit)
     }
 
@@ -93,7 +165,7 @@ class SessionCheckpoints @Inject constructor(@ApplicationContext context: Contex
     }
 
     suspend fun remove(id: String) = withContext(Dispatchers.IO) {
-        mutex.withLock { pending.remove(id); file(id).delete() }
+        mutex.withLock { pending.remove(id); steerStarts.remove(id); file(id).delete() }
     }
 
     private fun file(id: String) = AtomicFile(File(directory, WorkspaceFiles.digest(id.toByteArray()) + ".json"))

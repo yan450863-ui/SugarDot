@@ -71,6 +71,10 @@ internal object LocalApkUpdate {
     }
 
     internal fun launcherAbi(apk: File, supported: List<String>): String? = ZipFile(apk).use { zip ->
-        supported.firstOrNull { abi -> zip.getEntry("lib/$abi/libdshlinux.so")?.isDirectory == false }
+        supported.firstOrNull { abi ->
+            listOf("libnode.so", "libdshengine.so", "libdshnode.so").all { name ->
+                zip.getEntry("lib/$abi/$name")?.let { !it.isDirectory && it.size > 0 } == true
+            }
+        }
     }
 }

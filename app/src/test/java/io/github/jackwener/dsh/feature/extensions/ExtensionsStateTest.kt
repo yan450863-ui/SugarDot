@@ -6,6 +6,7 @@ import io.github.jackwener.dsh.core.extensions.ExtensionsClient
 import io.github.jackwener.dsh.core.extensions.FakeExtEngine
 import io.github.jackwener.dsh.core.extensions.FormField
 import io.github.jackwener.dsh.core.extensions.MarketCatalog
+import io.github.jackwener.dsh.core.extensions.MarketIndex
 import io.github.jackwener.dsh.core.extensions.eventually
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +22,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -183,10 +187,11 @@ class ExtensionsStateTest {
         }
         server.start()
         try {
-            val url = "http://127.0.0.1:${server.address.port}/index.json"
-            marketSettings.writeText("""{"marketIndexes":["$url"]}""")
-            catalog(1_000_000).refresh(url)
-            val m = MarketState(catalog(2_000_000), client, scope)
+            val endpoint = "http://127.0.0.1:${server.address.port}/index.json"
+            val url = MarketIndex.DEFAULT_URL
+            marketSettings.writeText("""{"marketIndexes":["https://former.example/index.json"]}""")
+            catalog(1_000_000, endpoint).refresh(url)
+            val m = MarketState(catalog(2_000_000, endpoint), client, scope)
             m.open()
             eventually { m.state.value.loading && m.state.value.entries.size == 2 && requests.get() == 2 }
             assertEquals(listOf(url to "dsh-example", url to "dsh-utilities"), m.state.value.entries.map { it.first to it.second.name })
@@ -205,20 +210,67 @@ class ExtensionsStateTest {
         }
     }
 
-    @Test fun `editing indexes writes the whole list`() = runBlocking {
-        marketSettings.writeText("""{"marketIndexes":[]}""")
-        engine.on(ExtMethods.MARKET_SET_INDEXES, """{"indexes":[]}""")
-        val m = MarketState(catalog(1_000_000), client, scope)
-        assertEquals(null, m.setIndexes(listOf(" https://a/index.json ", "https://a/index.json", "")))
-        assertEquals("""["https://a/index.json"]""", engine.last(ExtMethods.MARKET_SET_INDEXES)["urls"].toString())
-        eventually { m.state.value.initialized && !m.state.value.loading }
-        assertTrue(m.state.value.indexes.isEmpty())
-        assertEquals(1, engine.calls.size)
+    @Test fun `retired source editing cannot change the archived settings or request a different index`() = runBlocking {
+        val archived = """{"marketIndexes":[],"plugins":{"dsh-x":{"enabled":false}}}"""
+        marketSettings.writeText(archived)
+        val market = MarketState(catalog(1_000_000), client, scope)
+        assertEquals("index-invalid", market.setIndexes(listOf("https://a/index.json"))?.code)
+        assertEquals(null, market.setIndexes(listOf(MarketIndex.DEFAULT_URL)))
+        assertEquals(listOf(MarketIndex.DEFAULT_URL), market.state.value.indexes.map { it.url })
+        assertEquals(archived, marketSettings.readText())
+        assertTrue(engine.calls.isEmpty())
+    }
+
+    @Test fun `pagination searches all rows and detail lookup survives filtering and offline refresh`() = runBlocking {
+        val pageSize = MarketDiscovery.PAGE_SIZE
+        val names = List(pageSize * 2 + 5) { "tool-${it.toString().padStart(3, '0')}" }
+        val market = MarketState(catalog(1_000_000, seed = index(*names.toTypedArray())), client, scope)
+        val state = market.state
+        val url = MarketIndex.DEFAULT_URL
+        market.open()
+        eventually { !state.value.loading && state.value.total == names.size }
+        assertEquals(listOf("全部", "推荐"), state.value.categories.take(2))
+        assertEquals(names.size, state.value.catalogSize)
+        assertEquals(pageSize, state.value.entries.size)
+        assertTrue(state.value.hasMore)
+        assertEquals(names.last(), market.entry(url, names.last())?.name)
+        assertEquals(null, market.entry("https://former.example/index.json", names.last()))
+        market.loadMore()
+        assertEquals(pageSize * 2, state.value.entries.size)
+        market.loadMore()
+        market.loadMore()
+        assertFalse(state.value.hasMore)
+        assertEquals(names, state.value.entries.map { it.second.name })
+        market.query(names.first())
+        market.query(names.last())
+        eventually { !state.value.searching && state.value.entries.map { it.second.name } == listOf(names.last()) }
+        market.selectCategory("推荐")
+        eventually { !state.value.searching }
+        assertEquals(0, state.value.total)
+        assertEquals(names.first(), market.entry(url, names.first())?.name)
+        market.resetFilters()
+        eventually { !state.value.searching && state.value.entries.size == pageSize }
+        market.setInstalled(setOf(names.first()))
+        market.setFilters(hideInstalled = true, sortByName = true)
+        eventually { !state.value.searching && state.value.total == names.size - 1 }
+        assertEquals(names[1], state.value.entries.first().second.name)
+        market.setInstalled(setOf(names[1]))
+        eventually { !state.value.searching && state.value.entries.firstOrNull()?.second?.name == names.first() }
+        market.loadMore()
+        market.load(refresh = true)
+        eventually { !state.value.loading && state.value.errors[url]?.code == "index-unreachable" }
+        assertEquals(pageSize * 2, state.value.entries.size)
+        assertTrue(state.value.hideInstalled && state.value.sortByName)
+        assertTrue(engine.calls.isEmpty())
     }
 
     private val marketSettings get() = File(tmp.root, "extensions-state.json")
 
-    private fun catalog(now: Long) = MarketCatalog(marketSettings, File(tmp.root, "market-indexes"), { index().byteInputStream() }, { now })
+    private fun catalog(now: Long, endpoint: String? = null, seed: String = index()) =
+        MarketCatalog(marketSettings, File(tmp.root, "market-indexes"), { seed.byteInputStream() }, { now }) { target ->
+            assertEquals(MarketIndex.DEFAULT_URL, target.toString())
+            URL(endpoint ?: throw IOException("Offline")).openConnection() as HttpURLConnection
+        }
 
     private fun index(vararg names: String): String {
         val entries = names.joinToString(",") { name ->

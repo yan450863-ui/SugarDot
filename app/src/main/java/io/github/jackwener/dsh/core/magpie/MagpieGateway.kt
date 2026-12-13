@@ -7,9 +7,6 @@ import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.data.SecretStore
-import io.github.jackwener.dsh.core.engine.LinuxDependencyMissingException
-import io.github.jackwener.dsh.core.engine.LinuxEngineLauncher
-import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
 import io.github.jackwener.dsh.core.image.ImageProviderRoute
 import io.github.jackwener.dsh.core.image.ImageRoutingSettings
 import io.github.jackwener.dsh.core.provider.ProviderConfig
@@ -28,7 +25,6 @@ import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -53,7 +49,7 @@ class MagpieGateway @Inject constructor(
     private val secrets: SecretStore,
 ) {
     private data class ProcessState(
-        val process: LinuxEngineLauncher.Started,
+        val process: Process,
         val socket: String,
         val managementToken: String,
         val modelToken: String,
@@ -73,7 +69,7 @@ class MagpieGateway @Inject constructor(
         private set
 
     suspend fun bootstrap() {
-        if (BuildConfig.HAS_MAGPIE && withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
+        if (BuildConfig.HAS_MAGPIE) {
             settings()
         }
     }
@@ -121,8 +117,9 @@ class MagpieGateway @Inject constructor(
     suspend fun listModels(body: JSONObject): JSONObject = request("/models", body, 30_000)
     suspend fun balance(body: JSONObject): JSONObject = request("/balance", body, 20_000)
     suspend fun providerIcon(body: JSONObject): JSONObject = request("/icons", body, 30_000)
-    internal suspend fun usage(since: Long?): JSONObject =
-        request(if (since == null) "/usage" else "/usage?since=$since", timeout = 30_000)
+    internal suspend fun usage(since: Long?, until: Long, bucket: String, zone: String): JSONObject =
+        request("/usage?bucket=$bucket&until=$until&zone=${android.net.Uri.encode(zone)}" +
+            (since?.let { "&since=$it" } ?: ""), timeout = 30_000)
     internal suspend fun searchReady(): Boolean =
         request("/android/search", timeout = 1_500, model = true).getBoolean("ready")
 
@@ -306,17 +303,16 @@ class MagpieGateway @Inject constructor(
     }
 
     private fun startLocked(): ProcessState {
-        running?.takeIf { it.process.process.isAlive }?.let { return it }
+        running?.takeIf { it.process.isAlive }?.let { return it }
         catalogLoaded = false
         imageCatalog = null
-        return try { launchLocked(LinuxRuntimeInstaller.install(context)) }
-        catch (error: LinuxDependencyMissingException) { throw error }
+        return try { launchLocked() }
         catch (error: Exception) { throw MagpieStartupException(error) }
     }
 
-    private fun launchLocked(rootfs: File): ProcessState {
+    private fun launchLocked(): ProcessState {
         val home = directory.apply { mkdirs() }
-        val executable = installBinary(home)
+        val executable = File(context.applicationInfo.nativeLibraryDir, "libmagpie.so")
         val admin = randomToken()
         val model = randomToken()
         val socketName = "dsh-magpie-" + java.util.UUID.randomUUID().toString()
@@ -327,49 +323,28 @@ class MagpieGateway @Inject constructor(
             .put("Storage", storageKey())
             .put("Socket", "@$socketName")
             .put("PrivacyConfig", privacyFile.path)
-        val started = LinuxEngineLauncher.startCommand(context, rootfs, listOf(executable.path), home,
-            bindings = listOf(checkNotNull(privacyFile.parentFile)), privateHome = home)
+        // Private data stays in the same HOME as 3.x. Only the signed Android executable changes.
+        val started = ProcessBuilder(executable.path).apply {
+            directory(home)
+            environment().apply {
+                put("MAGPIE_BUN", File(executable.parentFile, "libbun.so").absolutePath)
+                put("HOME", home.path)
+                put("TMPDIR", File(home, "tmp").apply { mkdirs() }.path)
+                put("TZ", java.util.TimeZone.getDefault().id)
+            }
+            redirectError(File("/dev/null"))
+        }.start()
         try {
-            started.process.outputStream.bufferedWriter().use { it.write(credentials.toString()) }
+            started.outputStream.bufferedWriter().use { it.write(credentials.toString()) }
             val line = CompletableFuture.supplyAsync {
-                started.process.inputStream.bufferedReader().use { it.readLine() }
+                started.inputStream.bufferedReader().use { it.readLine() }
             }.get(10, TimeUnit.SECONDS)
             if (line != "tangdian-magpie private") throw IOException("Magpie did not become ready")
             return ProcessState(started, socketName, admin, model).also { running = it }
         } catch (error: Exception) {
-            started.stop()
+            started.destroyForcibly()
             throw error
         }
-    }
-
-    private fun installBinary(home: File): File {
-        val digest = context.assets.open("magpie/sha256.txt").bufferedReader().use { it.readText().trim() }
-        require(digest.matches(Regex("[0-9a-f]{64}")))
-        val binary = File(home, "magpie-$digest")
-        if (!binary.isFile) {
-            val candidate = File.createTempFile("magpie-", ".part", home)
-            try {
-                val sha = MessageDigest.getInstance("SHA-256")
-                context.assets.open("magpie/magpie").use { input ->
-                    candidate.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            sha.update(buffer, 0, count)
-                            output.write(buffer, 0, count)
-                        }
-                    }
-                }
-                val actual = sha.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
-                if (actual != digest || !candidate.setExecutable(true, true) || !candidate.renameTo(binary)) {
-                    throw IOException("Magpie binary could not be installed")
-                }
-            } finally {
-                candidate.delete()
-            }
-        }
-        return binary
     }
 
     private fun storageKey(): String {

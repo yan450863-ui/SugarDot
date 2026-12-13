@@ -2,17 +2,11 @@ package io.github.jackwener.dsh.core.engine
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.net.LinkProperties
-import android.net.Network
-import android.os.Bundle
-import android.os.Environment
 import android.os.Process
 import android.system.Os
 import android.system.OsConstants
-import android.util.Log
-import io.github.jackwener.dsh.core.platform.Workspace
 import java.io.File
-import java.net.InetAddress
+import java.io.IOException
 import java.nio.file.Files
 import java.util.TimeZone
 import java.util.concurrent.FutureTask
@@ -21,9 +15,7 @@ import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
 
 internal object LinuxEngineLauncher {
-    private const val NODE = "/usr/local/bin/node"
     private const val PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     data class Started(val process: java.lang.Process, val pid: Int) {
         fun stop() {
@@ -31,41 +23,38 @@ internal object LinuxEngineLauncher {
         }
     }
 
-    fun start(context: Context, env: Bundle, rootfs: File, engineDir: File, bridgeName: String, stderr: File): Started {
-        val vars = EngineRuntimeEnv.linuxVariables(context, env, NODE, bridgeName)
-        val home = File(vars.getValue("HOME")).apply { mkdirs() }
-        val agent = Workspace.agent(context).apply { mkdirs() }
-        val bindings = listOfNotNull(
-            home,
-            agent.takeIf { it.isDirectory && !Files.isSymbolicLink(it.toPath()) },
-            File(vars.getValue("DSH_HOME")).apply { mkdirs() },
-            File(vars.getValue("TMPDIR")).apply { mkdirs() },
-            engineDir,
-            vars["NODE_COMPILE_CACHE"]?.let(::File),
-            vars["NODE_EXTRA_CA_CERTS"]?.let(::File),
-        )
-        val argv = listOf(NODE, "--expose-internals", File(engineDir,
-            "node_modules/@dsh-android/bundle-android/main.mjs").path)
-        return launch(context, rootfs, argv, home, bindings, vars, stderr)
-    }
-
+    /** Installer/self-test only. The installer owns the maintenance window and waits for exit. */
     fun startCommand(
         context: Context, rootfs: File, argv: List<String>, cwd: File, bindings: List<File> = emptyList(),
         privateHome: File? = null,
     ): Started {
         val home = (privateHome ?: File(context.filesDir, "home")).apply { mkdirs() }
         val temp = (privateHome?.let { File(it, "tmp") } ?: File(context.cacheDir, "tmp")).apply { mkdirs() }
-        val vars = mapOf(
-            "HOME" to home.path,
-            "TMPDIR" to temp.path,
-            "PATH" to PATH,
-            "SHELL" to "/bin/bash",
-            "LANG" to "C.UTF-8",
-            "TZ" to TimeZone.getDefault().id,
-        )
-        return launch(context, rootfs, argv, cwd, listOf(home, temp, cwd) + bindings, vars,
-            if (privateHome == null) null else File("/dev/null"))
+        return launch(context, rootfs, argv, cwd, listOf(home, temp, cwd) + bindings,
+            environment(home.path, temp.path), if (privateHome == null) null else File("/dev/null"))
     }
+
+    /** Only the validated session root is shared with the command. Keep stdout and stderr separate. */
+    fun startToolCommand(context: Context, rootfs: File, workspace: LinuxToolWorkspace, command: String): Started {
+        val cache = File(context.cacheDir, "linux-tools").apply { mkdirs() }
+        check(cache.isDirectory && !Files.isSymbolicLink(cache.toPath())) { "无法创建 Linux 临时目录" }
+        LinuxToolsLifecycle.registerCacheDirectory(cache)
+        val scratch = Files.createTempDirectory(cache.toPath(), "exec-").toFile()
+        val vars = environment(workspace.root.path, "/tmp") + mapOf(
+            "GIT_TERMINAL_PROMPT" to "0", "PYTHONUNBUFFERED" to "1",
+        )
+        return launch(context, rootfs, listOf("/bin/bash", "--noprofile", "--norc", "-c", command),
+            workspace.cwd, listOf(workspace.root), vars, null, scratch)
+    }
+
+    private fun environment(home: String, temp: String) = mapOf(
+        "HOME" to home,
+        "TMPDIR" to temp,
+        "PATH" to PATH,
+        "SHELL" to "/bin/bash",
+        "LANG" to "C.UTF-8",
+        "TZ" to TimeZone.getDefault().id,
+    )
 
     private fun launch(
         context: Context,
@@ -75,6 +64,7 @@ internal object LinuxEngineLauncher {
         bindings: List<File>,
         variables: Map<String, String>,
         stderr: File?,
+        scratch: File? = null,
     ): Started {
         require(command.isNotEmpty() && command.first().startsWith("/")) { "Linux command must use an absolute executable path" }
         require(cwd.isAbsolute && bindings.all { it.isAbsolute }) { "Linux working directory and bindings must be absolute" }
@@ -84,35 +74,14 @@ internal object LinuxEngineLauncher {
         val launcher = File(nativeDir, "libdshlinux.so")
         check(proot.isFile && loader.isFile && launcher.isFile) { "Android PRoot runtime is missing from this APK" }
 
-        val prootTemp = File(context.cacheDir, "linux-proot").apply { mkdirs() }
+        val prootTemp = if (scratch == null) File(context.cacheDir, "linux-proot") else File(scratch, "proot")
+        check(prootTemp.isDirectory || prootTemp.mkdirs()) { "无法创建 PRoot 临时目录" }
         val resolver = File(prootTemp, "resolv.conf")
         refreshResolver(context, resolver)
-        prepareSharedStorage(rootfs)
 
-        val argv = buildList {
-            add(launcher.path)
-            add(Process.myPid().toString())
-            add(proot.path)
-            addAll(listOf("--kill-on-exit", "--link2symlink", "-0", "-r", rootfs.path))
-            fun bind(source: String, destination: String = source) {
-                add("-b")
-                add(if (source == destination) source else "$source:$destination")
-            }
-            bind("/dev")
-            bind("/proc")
-            bind("/sys")
-            bind("/storage")
-            bind("/proc/self/fd", "/dev/fd")
-            bind(File(rootfs, "tmp").apply { mkdirs() }.path, "/dev/shm")
-            listOf("stat", "loadavg", "uptime").forEach { name ->
-                val source = File(rootfs, "opt/dsh-runtime/proc/$name")
-                if (source.isFile) bind(source.path, "/proc/$name")
-            }
-            bind(resolver.path, "/etc/resolv.conf")
-            bindings.filter { it.exists() }.distinctBy { it.path }.forEach { bind(it.path) }
-            addAll(listOf("-w", cwd.path))
-            addAll(command)
-        }
+        val tmp = scratch?.let { File(it, "tmp").apply { check(mkdir()) } }
+        val argv = listOf(launcher.path, Process.myPid().toString(), proot.path) +
+            prootArguments(rootfs, command, cwd, bindings, resolver, tmp)
         val process = ProcessBuilder(argv).apply {
             environment().apply {
                 clear()
@@ -121,8 +90,8 @@ internal object LinuxEngineLauncher {
                 put("PROOT_TMP_DIR", prootTemp.path)
             }
             if (stderr != null) redirectError(stderr)
+            if (Thread.currentThread().isInterrupted) throw InterruptedException("Linux 命令已取消")
         }.start()
-        // Do not let a launcher that fails to emit the PID pin either engine or model-service startup.
         // Read only the header bytes, never buffer the child's first stdout frame.
         val handshake = FutureTask {
             val header = StringBuilder()
@@ -135,48 +104,59 @@ internal object LinuxEngineLauncher {
             }
             checkNotNull(header.toString().toIntOrNull()?.takeIf { it > 1 }) { "Invalid Linux launcher process id" }
         }
-        thread(name = "linux-launcher-pid", isDaemon = true) { handshake.run() }
         try {
+            thread(name = "linux-launcher-pid", isDaemon = true) { handshake.run() }
             return Started(process, handshake.get(10, TimeUnit.SECONDS))
-        } catch (error: Exception) {
-            process.destroyForcibly()
+        } catch (error: Throwable) {
             handshake.cancel(true)
+            // The caller's lease cannot be released until even a failed launcher has exited.
+            terminateLinuxProcess(process, 0) { process.destroyForcibly() }
             when (error) {
-                is TimeoutException -> throw java.io.IOException("Linux launcher did not report its process id", error)
-                is java.util.concurrent.ExecutionException -> throw java.io.IOException(error.cause?.message, error.cause)
+                is TimeoutException -> throw IOException("Linux launcher did not report its process id", error)
+                is java.util.concurrent.ExecutionException -> throw IOException(error.cause?.message, error.cause)
                 is InterruptedException -> { Thread.currentThread().interrupt(); throw error }
                 else -> throw error
             }
         }
     }
 
+    internal fun prootArguments(rootfs: File, command: List<String>, cwd: File, bindings: List<File>,
+                                resolver: File, toolTemp: File?): List<String> = buildList {
+        addAll(listOf("--kill-on-exit", "--link2symlink"))
+        if (toolTemp == null) add("-0") // dpkg needs the installer's emulated root identity.
+        addAll(listOf("-r", rootfs.path))
+        fun bind(source: String, destination: String = source) {
+            require(':' !in source && !source.endsWith('!')) { "无效的 Linux 挂载路径" }
+            add("-b")
+            add(if (source == destination) source else "$source:$destination")
+        }
+        if (toolTemp == null) {
+            bind("/dev")
+            bind("/proc")
+            bind("/sys")
+            bind("/proc/self/fd", "/dev/fd")
+            bind(File(rootfs, "tmp").apply { mkdirs() }.path, "/dev/shm")
+        } else {
+            // Avoid host /proc (including other processes' roots), /sys, /storage and app HOME.
+            listOf("null", "zero", "random", "urandom").forEach { bind("/dev/$it") }
+            bind(toolTemp.path, "/tmp")
+            bind(toolTemp.path, "/dev/shm")
+        }
+        listOf("stat", "loadavg", "uptime").forEach { name ->
+            val source = File(rootfs, "opt/dsh-runtime/proc/$name")
+            if (source.isFile) bind(source.path, "/proc/$name")
+        }
+        bind(resolver.path, "/etc/resolv.conf")
+        bindings.distinctBy { it.path }.forEach { bind(it.path) }
+        addAll(listOf("-w", cwd.path))
+        addAll(command)
+    }
+
+    // Snapshot DNS for this launch. An optional command must not leave a process-wide network listener.
     @Synchronized
     private fun refreshResolver(context: Context, resolver: File) {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        val current = connectivity.activeNetwork?.let { connectivity.getLinkProperties(it)?.dnsServers }.orEmpty()
-        writeResolver(resolver, current)
-        if (networkCallback != null) return
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-                runCatching { writeResolver(resolver, properties.dnsServers) }
-                    .onFailure { Log.w("LinuxEngineLauncher", "Could not refresh Linux DNS", it) }
-            }
-
-            override fun onLost(network: Network) {
-                if (connectivity.activeNetwork == null) {
-                    runCatching { writeResolver(resolver, emptyList()) }
-                        .onFailure { Log.w("LinuxEngineLauncher", "Could not clear Linux DNS", it) }
-                }
-            }
-        }
-        runCatching {
-            connectivity.registerDefaultNetworkCallback(callback)
-            networkCallback = callback
-        }.onFailure { Log.w("LinuxEngineLauncher", "Could not watch Linux DNS changes", it) }
-    }
-
-    @Synchronized
-    private fun writeResolver(resolver: File, servers: List<InetAddress>) {
+        val servers = connectivity.activeNetwork?.let { connectivity.getLinkProperties(it)?.dnsServers }.orEmpty()
         val content = servers.mapNotNull { it.hostAddress }.distinct().take(3)
             .joinToString("") { "nameserver $it\n" }
         val pending = File(resolver.parentFile, "resolv-${Process.myPid()}.tmp")
@@ -184,18 +164,4 @@ internal object LinuxEngineLauncher {
         check(pending.renameTo(resolver)) { "Could not replace Linux DNS configuration" }
     }
 
-    @Synchronized
-    private fun prepareSharedStorage(rootfs: File) {
-        @Suppress("DEPRECATION")
-        val sharedStorage = Environment.getExternalStorageDirectory().path
-        val link = File(rootfs, "sdcard")
-        if (LinuxFsOps.lstat(link) == FileKind.NONE) {
-            runCatching { Os.symlink(sharedStorage, link.path) }.getOrElse { error ->
-                if (LinuxFsOps.lstat(link) != FileKind.SYMLINK) throw error
-            }
-        }
-        check(LinuxFsOps.lstat(link) == FileKind.SYMLINK && Os.readlink(link.path) == sharedStorage) {
-            "Linux shared storage mapping is invalid"
-        }
-    }
 }

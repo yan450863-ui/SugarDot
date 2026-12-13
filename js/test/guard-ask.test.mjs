@@ -169,6 +169,18 @@ test('termux_run (the user\'s Termux, #68) gets the hardline floor, judged from 
   }
 })
 
+test('linux_exec checks commands in the selected workspace and preserves tool approval', async () => {
+  process.env.DSH_HOME = mkdtempSync(join(tmpdir(), 'guard-linux-'))
+  const agent = { id: 'local', session: { id: 'session', header: {} } }
+  const { ctx, listeners } = fakeContext({ agents: { list: () => [agent] }, workingDirectory: { get: () => '/workspace' } })
+  apply(ctx, { ledgerPath: join(process.env.DSH_HOME, 'budget.json') })
+  const pre = listeners.get('tools/pre-execute')[0]
+  const run = args => pre({ name: 'linux_exec', arguments: args, agent, callId: 'linux' }, async () => ({ kind: 'ask' }))
+  assert.equal((await run({ command: 'reboot' })).info?.code, 'HARDLINE_BLOCKED')
+  assert.equal((await run({ command: 'rm -rf *', cwd: '/sdcard' })).info?.code, 'HARDLINE_BLOCKED')
+  assert.notEqual((await run({ command: 'git --version', cwd: '~/project' })).kind, 'deny')
+})
+
 test('GitHub public feedback follows full, ask and read-only without duplicate approval or publication', async () => {
   const requests = []
   const guards = []

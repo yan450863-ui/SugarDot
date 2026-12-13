@@ -17,6 +17,7 @@ import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.data.Settings as DshSettings
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.engine.EngineManager
+import io.github.jackwener.dsh.core.engine.EngineMetrics
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.R
@@ -333,6 +334,7 @@ class SettingsViewModel @Inject constructor(
     /** Bumped on resume so permission rows re-check their status. */
     val permissionTick = MutableStateFlow(0)
     fun setBall(on: Boolean) = viewModelScope.launch { repo.setFloatingBall(on); FloatingBallService.setEnabled(context, on) }
+    fun setTaskIsland(on: Boolean) = viewModelScope.launch { repo.setTaskIsland(on) }
     fun setBallStatus(on: Boolean) = viewModelScope.launch { repo.setBallStatus(on) }
     suspend fun setLimits(daily: Long, session: Long) { repo.setLimits(daily, session) }
     fun setEngineNodeOptions(raw: String) = viewModelScope.launch { repo.setEngineNodeOptions(EngineRuntimeEnv.parseExtraNodeOptions(raw).joinToString(" ")) }
@@ -391,7 +393,7 @@ class SettingsViewModel @Inject constructor(
                 engineErrors = DiagnosticsReport.errorLines(io.github.jackwener.dsh.core.engine.EngineDiagnostics.logTail(context, 20_000)),
                 lastEngineExit = io.github.jackwener.dsh.core.engine.EngineDiagnostics.exitRecords(context).firstOrNull()?.summary,
                 generatedAt = System.currentTimeMillis(),
-            ))
+            )) + "\n== 原生引擎性能 ==\n" + EngineMetrics.shared.summary(context) + "\n"
         }
     }
 

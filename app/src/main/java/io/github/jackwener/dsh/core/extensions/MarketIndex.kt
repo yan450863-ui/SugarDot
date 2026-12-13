@@ -1,14 +1,21 @@
 package io.github.jackwener.dsh.core.extensions
 
 import io.github.jackwener.dsh.core.engine.RpcJson
+import java.io.InputStream
+import java.net.URI
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.longOrNull
-import java.net.URI
 
 /**
  * dsh plugin-market index format 1 (scratch/dsh `.agents/notes/implemented/feature/
@@ -16,7 +23,6 @@ import java.net.URI
  * for discovery independently of the engine and reports invalid fields by their JSON path.
  */
 object MarketIndex {
-    /** The community index included by default and offered by the restore button. */
     const val DEFAULT_URL = "https://plugin.dshdesk.com/data/plugin-index.json"
 
     private val oldDefaultUrls = setOf(
@@ -41,60 +47,99 @@ object MarketIndex {
     private val COMMIT = Regex("^[0-9a-f]{40}$")
     private val PATH_SEGMENT = Regex("^[A-Za-z0-9._@+-]+$")
     private val DATA_ICON = Regex("^data:image/(?:svg\\+xml|png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$")
-    private val WHITESPACE = Regex("\\s+")
+    private val WHITESPACE = Regex("[\\s\\p{Z}]+")
 
-    fun parse(text: String, indexUrl: String): Document {
-        val root = runCatching { RpcJson.parseToJsonElement(text) }.getOrElse { throw InvalidIndex("$", "not JSON") } as? JsonObject
-            ?: throw InvalidIndex("$", "not an object")
-        val format = (root["format"] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+    @Serializable
+    private data class Directory<Plugin>(
+        val format: JsonElement? = null,
+        val title: JsonElement? = null,
+        val description: JsonElement? = null,
+        val metadata: JsonElement? = null,
+        val plugins: List<Plugin>? = null,
+    )
+
+    fun parse(text: String, indexUrl: String): Document = text.byteInputStream().use { parse(it, indexUrl) }
+
+    @OptIn(ExperimentalSerializationApi::class)
+    internal fun parse(input: InputStream, indexUrl: String): Document {
+        val reader = PluginReader(indexUrl)
+        val root = try {
+            RpcJson.decodeFromStream(Directory.serializer(reader), input)
+        } catch (_: IllegalArgumentException) {
+            // Streaming JSON wraps serializer exceptions. Preserve the precise bad field for diagnostics.
+            throw reader.failure ?: InvalidIndex("$", "invalid index JSON")
+        }
+        val format = (root.format as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
         if (format != 1L) throw InvalidIndex("$.format", "must be 1")
-        val title = localized(root["title"], "$.title") ?: throw InvalidIndex("$.title", "required")
-        val description = root["description"]?.let { localized(it, "$.description") }
-        val meta = root["metadata"]?.let {
+        val title = localized(root.title, "$.title") ?: throw InvalidIndex("$.title", "required")
+        val description = localized(root.description, "$.description")
+        val meta = root.metadata?.let {
             if (it !is JsonObject) throw InvalidIndex("$.metadata", "must be an object")
             runCatching { RpcJson.decodeFromJsonElement(MarketIndexMetadata.serializer(), it) }.getOrElse { throw InvalidIndex("$.metadata", "invalid") }
         } ?: MarketIndexMetadata()
-        val plugins = root["plugins"] as? JsonArray ?: throw InvalidIndex("$.plugins", "must be an array")
-        val seen = HashSet<String>()
-        val entries = plugins.mapIndexed { i, el ->
-            val p = "$.plugins[$i]"
-            val o = el as? JsonObject ?: throw InvalidIndex(p, "not an object")
-            val name = (o["name"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: throw InvalidIndex("$p.name", "required")
-            if (!NAME.matches(name) || name.length > 214) throw InvalidIndex("$p.name", "not a valid package name")
-            if (!seen.add(name)) throw InvalidIndex("$p.name", "duplicate")
-            o["title"]?.let { localized(it, "$p.title") }
-            o["description"]?.let { localized(it, "$p.description") }
-            val versions = o["versions"] as? JsonArray ?: throw InvalidIndex("$p.versions", "required")
-            if (versions.isEmpty()) throw InvalidIndex("$p.versions", "must not be empty")
+        val entries = root.plugins ?: throw InvalidIndex("$.plugins", "must be an array")
+        entries.forEachIndexed { position, entry ->
+            val metadata = entry.metadata
+            metadata.category?.let {
+                if (it !in meta.categories) throw InvalidIndex("$.plugins[$position].metadata.category", "undeclared category $it")
+            }
+            metadata.labels.forEach {
+                if (it !in meta.labels) throw InvalidIndex("$.plugins[$position].metadata.labels", "undeclared label $it")
+            }
+            metadata.sortKeys.keys.forEach {
+                if (it !in meta.sortKeys) throw InvalidIndex("$.plugins[$position].metadata.sortKeys", "undeclared sort key $it")
+            }
+        }
+        return Document(title, description, meta, entries)
+    }
+
+    private class PluginReader(private val indexUrl: String) : KSerializer<MarketEntry> by MarketEntry.serializer() {
+        private val seen = HashSet<String>()
+        var failure: InvalidIndex? = null
+            private set
+
+        override fun deserialize(decoder: Decoder): MarketEntry = try {
+            readEntry(decoder)
+        } catch (e: InvalidIndex) {
+            failure = e
+            throw e
+        }
+
+        private fun readEntry(decoder: Decoder): MarketEntry {
+            val path = "$.plugins[${seen.size}]"
+            val plugin = (decoder as JsonDecoder).decodeJsonElement() as? JsonObject ?: throw InvalidIndex(path, "not an object")
+            val name = (plugin["name"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: throw InvalidIndex("$path.name", "required")
+            if (name.length > 214 || !NAME.matches(name)) throw InvalidIndex("$path.name", "not a valid package name")
+            if (!seen.add(name)) throw InvalidIndex("$path.name", "duplicate")
+            plugin["title"]?.let { localized(it, "$path.title") }
+            plugin["description"]?.let { localized(it, "$path.description") }
+            val versions = plugin["versions"] as? JsonArray ?: throw InvalidIndex("$path.versions", "required")
+            if (versions.isEmpty()) throw InvalidIndex("$path.versions", "must not be empty")
             val versionSet = HashSet<String>()
-            versions.forEachIndexed { j, v -> checkVersion(v, "$p.versions[$j]", versionSet) }
-            (o["dist-tags"] as? JsonObject)?.forEach { (tag, target) ->
-                val t = (target as? JsonPrimitive)?.contentOrNull
-                if (t == null || t !in versionSet) throw InvalidIndex("$p.dist-tags.$tag", "target is not a listed version")
+            versions.forEachIndexed { position, version -> checkVersion(version, "$path.versions[$position]", versionSet) }
+            (plugin["dist-tags"] as? JsonObject)?.forEach { (tag, target) ->
+                val version = (target as? JsonPrimitive)?.contentOrNull
+                if (version == null || version !in versionSet) throw InvalidIndex("$path.dist-tags.$tag", "target is not a listed version")
             }
             val entry = try {
-                RpcJson.decodeFromJsonElement(MarketEntry.serializer(), rawPlugin(o, versions))
+                RpcJson.decodeFromJsonElement(MarketEntry.serializer(), rawPlugin(plugin, versions))
             } catch (_: IllegalArgumentException) {
-                throw InvalidIndex(p, "invalid plugin fields")
+                throw InvalidIndex(path, "invalid plugin fields")
             }
-            entry.metadata.category?.let { if (it !in meta.categories) throw InvalidIndex("$p.metadata.category", "undeclared category $it") }
-            entry.metadata.labels.forEach { if (it !in meta.labels) throw InvalidIndex("$p.metadata.labels", "undeclared label $it") }
-            entry.metadata.sortKeys.keys.forEach { if (it !in meta.sortKeys) throw InvalidIndex("$p.metadata.sortKeys", "undeclared sort key $it") }
-            entry.homepage?.let { if (httpUri(it) == null) throw InvalidIndex("$p.homepage", "must be an http(s) URL") }
+            entry.homepage?.let { if (httpUri(it) == null) throw InvalidIndex("$path.homepage", "must be an http(s) URL") }
             entry.repository?.let { repository ->
                 val address = httpUri(repository.url)
-                if (address == null || address.rawQuery != null || address.rawFragment != null) throw InvalidIndex("$p.repository.url", "invalid repository URL")
-                repository.directory?.let { checkPackagePath(it, "$p.repository.directory") }
+                if (address == null || address.rawQuery != null || address.rawFragment != null) throw InvalidIndex("$path.repository.url", "invalid repository URL")
+                repository.directory?.let { checkPackagePath(it, "$path.repository.directory") }
             }
-            val ordered = entry.versions.sortedWith { a, b -> compareVersion(b.version, a.version) }
+            val ordered = entry.versions.sortedWith { left, right -> compareVersion(right.version, left.version) }
             val preferred = ordered.firstOrNull { !isPrerelease(it.version) } ?: ordered.first()
-            entry.copy(
-                icon = entry.icon?.let { icon(it, indexUrl, "$p.icon") },
+            return entry.copy(
+                icon = entry.icon?.let { icon(it, indexUrl, "$path.icon") },
                 versions = ordered,
                 defaultVersion = preferred.version,
             )
         }
-        return Document(title, description, meta, entries)
     }
 
     /** Ignore live engine annotations supplied by a remote index. */
@@ -240,15 +285,16 @@ object MarketIndex {
      * occur in the name, author, keywords or any language of the title/description. CJK text also
      * matches by two-character pieces (dsh's search splits Chinese the same way).
      */
-    fun matches(text: String, haystack: List<String?>): Boolean {
-        val words = text.lowercase().split(WHITESPACE).filter { it.isNotEmpty() }
-        if (words.isEmpty()) return true
-        val hay = haystack.filterNotNull().joinToString("\n").lowercase()
-        return words.all { w ->
-            if (w in hay) return@all true
-            val cjk = w.all { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
-            cjk && w.length > 2 && w.windowed(2).all { it in hay }
-        }
+    fun matches(text: String, haystack: List<String?>): Boolean =
+        matcher(text)(haystack.filterNotNull().joinToString("\n").lowercase())
+
+    internal fun matcher(text: String): (String) -> Boolean {
+        val terms = text.lowercase().split(WHITESPACE).filter(String::isNotEmpty).flatMap { word ->
+            if (word.length > 2 && word.all { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }) {
+                word.windowed(2)
+            } else listOf(word)
+        }.distinct()
+        return { haystack -> terms.all { it in haystack } }
     }
 
     fun haystack(e: MarketEntry): List<String?> =

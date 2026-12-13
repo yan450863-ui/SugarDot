@@ -52,6 +52,7 @@ class DshAccessibilityService : AccessibilityService() {
     @Inject lateinit var agentScreen: AgentScreen
     private var controlOverlay: ScreenControlOverlay? = null
     internal val showsControlOverlay: Boolean get() = controlOverlay != null
+    internal val controlOccupiesTop get() = controlOverlay?.occupiesTop == true
 
     internal suspend fun <T> withoutControlOverlay(block: suspend () -> T): T {
         val overlay = controlOverlay ?: return block()
@@ -77,6 +78,7 @@ class DshAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT >= 30) updateQuickSource()
     }
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        AppTeaching.disconnect(this)
         if (instance === this) instance = null
         closeControlOverlay()
         quickSourceUpdate?.cancel()
@@ -86,6 +88,7 @@ class DshAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        AppTeaching.disconnect(this)
         if (instance === this) instance = null
         closeControlOverlay()
         quickScope.cancel()
@@ -100,9 +103,11 @@ class DshAccessibilityService : AccessibilityService() {
         overlay.close()
         FloatingBallService.onControlOverlayChanged()
     }
-    override fun onInterrupt() {}
+    override fun onInterrupt() = AppTeaching.disconnect(this)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) AppTeaching.onEvent(this, event)
         if (Build.VERSION.SDK_INT >= 30 && (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
                 event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)) updateQuickSource()
         // A click on the user's own screen: what opens there next is the user's doing (AgentScreen.pullBack).

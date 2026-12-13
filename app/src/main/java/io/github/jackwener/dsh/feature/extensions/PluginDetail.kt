@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,7 +60,10 @@ import io.github.jackwener.dsh.core.extensions.ExtPlugin
 import io.github.jackwener.dsh.core.extensions.ExtStatus
 import io.github.jackwener.dsh.core.extensions.ExtText
 import io.github.jackwener.dsh.core.extensions.FormField
+import io.github.jackwener.dsh.core.extensions.GithubPin
+import io.github.jackwener.dsh.core.extensions.MarketEntry
 import io.github.jackwener.dsh.core.extensions.MarketIndex
+import io.github.jackwener.dsh.core.extensions.MarketInstall
 import io.github.jackwener.dsh.core.extensions.SchemaForm
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -69,20 +76,48 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
     val busy by vm.busy.collectAsStateWithLifecycle()
     val errors by vm.actionErrors.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
+    val market by vm.market.state.collectAsStateWithLifecycle()
     val p = list?.plugins?.firstOrNull { it.name == name }
-    LaunchedEffect(name) { vm.loadDetail(name) }
     if (p == null) {
         // Uninstalled from this page (or gone after a restart).
         LaunchedEffect(list) { if (list != null) onBack() }
         return
     }
-    var confirmRemove by remember { mutableStateOf(false) }
+    val entry = remember(name, market.revision) { vm.market.entry(MarketIndex.DEFAULT_URL, name) }
+    val pin = MarketInstall.pin(p)
+    val installedEntry = entry?.copy(defaultVersion = p.version)?.takeIf {
+        pin != null && p.version != null && MarketInstall.pin(it)?.let { known ->
+            pin.sameSource(known) && pin.commit == known.commit
+        } == true
+    }
+    val update = entry?.takeIf { MarketInstall.isUpdate(it, p) }
+    val npmUpdate = p.update?.takeIf { MarketInstall.isNpmUpdate(p, it.version) }
+    val hasSource = !p.malformed && p.source?.kind in setOf("github", "file", "tarball", "npm")
+    LaunchedEffect(name, hasSource) { if (hasSource) vm.loadDetail(name) }
+    var confirmRemove by remember(name) { mutableStateOf(false) }
+    var confirmNpm by remember(name, p.version, p.source, npmUpdate) { mutableStateOf(false) }
 
     Spacer(Modifier.height(8.dp))
     SettingsCard {
         SettingsRow(p.displayTitle, statusLine(p), divider = false, leading = { PluginIcon(p.iconDataUrl, statusDot(p)) },
             trailing = { if (name in busy) Spinner(14.dp) else if (p.status != ExtStatus.SUSPENDED) DSwitch(p.enabled, { vm.setEnabled(name, it) }) })
         p.descriptionText?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = DshType.xs13, color = c.labelSecondary) }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            KeyValue("包名", p.name, mono = true)
+            p.version?.let { KeyValue("已安装版本", it, mono = true) }
+            if (pin != null) {
+                MarketSourceInfo(pin, installedEntry, list?.dshVersion)
+            } else {
+                KeyValue("来源", sourceLabel(p.source?.kind) ?: "来源不明，无法自动更新")
+                KeyValue("验证状态", "未验证")
+            }
+            if (update != null) {
+                KeyValue("可更新至", update.installVersion?.version.orEmpty(), mono = true)
+                update.installVersion?.engines?.get("dsh")?.let { KeyValue("新版要求", "DSH $it") }
+            } else if (entry != null && pin != null && entry.installVersion?.version == p.version && installedEntry == null) {
+                Text("市场中同版本的来源或提交已变化，请核对仓库。", style = DshType.xs13, color = c.warnLabel)
+            }
+        }
         // #80/#88: its pages / panels / settings card belong to the web client, which the phone does not have.
         if (p.webUi) SettingsRow(stringResource(R.string.ext_web_ui_title), listOfNotNull(
             stringResource(R.string.ext_web_ui_desc),
@@ -101,9 +136,11 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
                 leading = { StateDot(if (p.status == ExtStatus.FAILED) DotKind.Error else DotKind.Warn) })
         }
         Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            p.update?.let { u ->
-                if (u.compatible) DButton(stringResource(R.string.ext_update_to, u.version), { vm.update(name, u.version) }, size = BtnSize.Sm, enabled = name !in busy)
-                else Text(updateBlocked(u), Modifier.weight(1f), style = DshType.xxs12, color = c.labelTertiary)
+            when {
+                update != null -> DButton("更新", { vm.install.startMarket(update, p) }, size = BtnSize.Sm, enabled = name !in busy)
+                npmUpdate?.compatible == true -> DButton(stringResource(R.string.ext_update_to, npmUpdate.version),
+                    { confirmNpm = true }, size = BtnSize.Sm, enabled = name !in busy)
+                npmUpdate != null -> Text(updateBlocked(npmUpdate), Modifier.weight(1f), style = DshType.xxs12, color = c.labelTertiary)
             }
             DButton(stringResource(R.string.ext_uninstall), { confirmRemove = true }, variant = BtnVariant.Danger, size = BtnSize.Sm, enabled = name !in busy)
         }
@@ -128,19 +165,32 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
     }
 
     // README (dsh's detail: locale meta.detail → README → repository README).
-    val detail = details[name]
-    SettingsGroupTitle("README")
-    SettingsCard {
-        Box(Modifier.padding(16.dp)) {
-            when {
-                detail == null -> Spinner(14.dp)
-                detail.markdown.isNullOrBlank() -> Text(stringResource(R.string.ext_readme_none), style = DshType.xs13, color = c.labelTertiary)
-                else -> DshMarkdown(detail.markdown.take(60_000))
+    if (hasSource) {
+        val detail = details[name]
+        SettingsGroupTitle("README")
+        SettingsCard {
+            Box(Modifier.padding(16.dp)) {
+                when {
+                    detail == null -> Spinner(14.dp)
+                    detail.markdown.isNullOrBlank() -> Text(stringResource(R.string.ext_readme_none), style = DshType.xs13, color = c.labelTertiary)
+                    else -> DshMarkdown(detail.markdown.take(60_000))
+                }
             }
         }
     }
 
     Advanced(vm, p)
+
+    if (confirmNpm && npmUpdate != null) DDialog({ confirmNpm = false }, "确认更新", buttons = {
+        DButton(stringResource(R.string.cancel), { confirmNpm = false }, variant = BtnVariant.Outline)
+        DButton("确认更新", { confirmNpm = false; vm.update(name, npmUpdate.version) })
+    }) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KeyValue("来源", "npm · ${p.name}")
+            KeyValue("版本", "${p.version} → ${npmUpdate.version}", mono = true)
+            Text(stringResource(R.string.ext_trust_notice), style = DshType.xs13, color = c.labelSecondary)
+        }
+    }
 
     if (confirmRemove) DDialog({ confirmRemove = false }, stringResource(R.string.ext_uninstall), buttons = {
         DButton(stringResource(R.string.cancel), { confirmRemove = false }, variant = BtnVariant.Outline)
@@ -191,7 +241,10 @@ private fun Advanced(vm: ExtensionsViewModel, p: ExtPlugin) {
                     trailing = { r.entryId?.let { e -> DSwitch(r.isEnabled, { vm.setRowEnabled(p.name, e, it) }, enabled = p.enabled) } })
             }
             Column(Modifier.padding(16.dp)) {
-                p.source?.let { KeyValue(stringResource(R.string.ext_source_spec), it.spec.ifBlank { it.kind }, mono = true) }
+                p.source?.let { source ->
+                    val original = source.input ?: source.spec
+                    if (original.isNotBlank()) KeyValue(stringResource(R.string.ext_source_spec), original, mono = true)
+                }
                 p.sizeBytes?.let { KeyValue(stringResource(R.string.ext_size), android.text.format.Formatter.formatShortFileSize(context, it)) }
                 p.license?.let { KeyValue(stringResource(R.string.ext_card_license), it) }
                 p.publisher?.let { KeyValue(stringResource(R.string.ext_card_publisher), it) }
@@ -201,7 +254,7 @@ private fun Advanced(vm: ExtensionsViewModel, p: ExtPlugin) {
             lastError?.let { Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { CodeCard(it, label = stringResource(R.string.ext_last_error), maxHeight = 200.dp) } }
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 DButton(stringResource(R.string.ext_copy_diag), {
-                    copyText(context, listOfNotNull("plugin: ${p.name}@${p.version}", "status: ${p.status}", p.source?.spec, lastError, log?.text?.takeLast(4000)).joinToString("\n"))
+                    copyText(context, listOfNotNull("plugin: ${p.name}@${p.version}", "status: ${p.status}", p.source?.input ?: p.source?.spec, lastError, log?.text?.takeLast(4000)).joinToString("\n"))
                 }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
                 DButton(stringResource(R.string.ext_view_log), { if (log == null) vm.loadLog(p.name) else vm.closeLog() }, variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
@@ -210,50 +263,60 @@ private fun Advanced(vm: ExtensionsViewModel, p: ExtPlugin) {
     }
 }
 
-/** A plugin from an index that is not installed: what the index says, README, and 安装. */
+@Composable
+internal fun MarketSourceInfo(pin: GithubPin, entry: MarketEntry?, runtime: String?) {
+    KeyValue("来源", "GitHub · ${pin.repository.removePrefix("https://github.com/")}")
+    pin.path?.let { KeyValue("插件目录", it, mono = true) }
+    KeyValue("提交", pin.commit, mono = true)
+    KeyValue("验证状态", if (entry != null && MarketDiscovery.isRecommended(entry)) "此版本已验证" else "此版本未验证")
+    val conditions = entry?.installVersion?.engines.orEmpty().map { (engine, range) ->
+        "${if (engine == "dsh") "DSH" else engine} $range"
+    }
+    KeyValue("运行条件", conditions.joinToString(" · ").ifEmpty { if (entry == null) "暂无版本要求信息" else "未声明引擎版本要求" })
+    runtime?.takeIf { it.isNotBlank() }?.let { KeyValue("当前引擎", "DSH $it") }
+}
+
 @Composable
 fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstalled: () -> Unit) {
     val c = Dsh.colors
     val market by vm.market.state.collectAsStateWithLifecycle()
-    val details by vm.details.collectAsStateWithLifecycle()
-    val lang = language()
-    val e = vm.market.entry(url, name) ?: market.entries.firstOrNull { it.first == url && it.second.name == name }?.second
-    var readmeRequested by rememberSaveable(url, name) { mutableStateOf(false) }
-    LaunchedEffect(url, name) { vm.market.open() }
-    LaunchedEffect(readmeRequested, name) { if (readmeRequested) vm.loadDetail(name) }
-    Spacer(Modifier.height(8.dp))
-    SettingsCard {
-        SettingsRow(e?.title(lang) ?: name, listOfNotNull(e?.author, e?.installVersion?.version).joinToString(" · ").ifEmpty { null }, divider = false,
-            leading = { PluginIcon(e?.icon, null) })
-        e?.description?.get(lang)?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = DshType.xs13, color = c.labelSecondary) }
-        Column(Modifier.padding(horizontal = 16.dp)) {
-            KeyValue(stringResource(R.string.ext_card_source), url, mono = true)
-            e?.repository?.let { KeyValue("GitHub", it.url + (it.directory?.let { d -> "/$d" } ?: ""), mono = true) }
-            e?.installVersion?.engines?.get("dsh")?.let { KeyValue("engines.dsh", it, mono = true) }
-        }
-        val webOnly = e?.webOnly
-        if (webOnly != null) Text(stringResource(R.string.ext_market_web_only_detail, webOnly.labels), Modifier.padding(16.dp), style = DshType.xs13, color = c.amber)
-        else e?.installVersion?.let { version ->
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.End) {
-                DButton(stringResource(R.string.ext_install), { vm.install.start(MarketIndex.installSpec(name, version)) }, size = BtnSize.Sm)
-            }
-        }
-    }
-    val detail = details[name]
-    SettingsGroupTitle("README")
-    SettingsCard {
-        Box(Modifier.padding(16.dp)) {
-            when {
-                detail == null && !readmeRequested -> DButton(stringResource(R.string.ext_readme_load), { readmeRequested = true },
-                    variant = BtnVariant.Outline, size = BtnSize.Sm)
-                detail == null -> Spinner(14.dp)
-                detail.markdown.isNullOrBlank() -> Text(stringResource(R.string.ext_readme_none), style = DshType.xs13, color = c.labelTertiary)
-                else -> DshMarkdown(detail.markdown.take(60_000))
-            }
-        }
-    }
     val list by vm.store.list.collectAsStateWithLifecycle()
-    LaunchedEffect(list) { if (list?.plugins?.any { it.name == name } == true) onInstalled() }
+    val entry = remember(url, name, market.revision) { vm.market.entry(url, name) }
+    val opener = LocalUriHandler.current
+    var linkFailed by remember(url, name) { mutableStateOf(false) }
+    LaunchedEffect(url, name) { vm.market.open() }
+    val installed = list?.plugins?.firstOrNull { it.name == name }
+    LaunchedEffect(installed) { if (installed != null) onInstalled() }
+    Spacer(Modifier.height(8.dp))
+    if (entry == null) {
+        SettingsCard {
+            if (market.loading || !market.initialized) Box(Modifier.padding(16.dp)) { Spinner(16.dp) }
+            else SettingsRow("未找到此扩展", "请刷新 DSH 市场后重试。", divider = false,
+                trailing = { DButton("刷新", { vm.market.load(refresh = true) }, size = BtnSize.Sm) })
+        }
+        return
+    }
+    val pin = MarketInstall.pin(entry)
+    val blocked = MarketInstall.blocked(entry)
+    SettingsCard {
+        SettingsRow(MarketDiscovery.title(entry), listOfNotNull(entry.author, entry.installVersion?.version).joinToString(" · ").ifEmpty { null },
+            divider = false, leading = { Image(painterResource(extensionIcon(name, MarketDiscovery.category(entry))), null, Modifier.size(42.dp)) })
+        MarketDiscovery.description(entry).takeIf { it.isNotBlank() }?.let {
+            Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = DshType.xs13, color = c.labelSecondary)
+        }
+        Column(Modifier.padding(horizontal = 16.dp)) {
+            KeyValue("包名", name, mono = true)
+            if (pin != null) MarketSourceInfo(pin, entry, list?.dshVersion)
+            val reason = entry.webOnly?.let { stringResource(R.string.ext_market_web_only_detail, it.labels) } ?: blocked?.message
+            if (reason != null) Text(reason, Modifier.padding(vertical = 10.dp), style = DshType.xs13, color = c.warnLabel)
+            else Text("安装前会检查插件包和引擎兼容性。", Modifier.padding(top = 8.dp), style = DshType.xs13, color = c.labelSecondary)
+            if (linkFailed) Text("无法打开仓库，请检查浏览器。", style = DshType.xs13, color = c.warnLabel)
+        }
+        if (pin != null) Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            DButton("查看仓库", { linkFailed = runCatching { opener.openUri(pin.treeUrl) }.isFailure }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            if (blocked == null && installed == null) DButton(stringResource(R.string.ext_install), { vm.install.startMarket(entry) }, size = BtnSize.Sm)
+        }
+    }
 }
 
 // ---- settings form (§7.2) -------------------------------------------------------------------------

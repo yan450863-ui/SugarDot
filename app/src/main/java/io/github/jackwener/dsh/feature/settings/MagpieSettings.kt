@@ -65,7 +65,6 @@ import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.designsystem.DIcon
@@ -94,10 +93,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import org.json.JSONArray
 import org.json.JSONObject
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.temporal.TemporalAdjusters
 import javax.inject.Inject
 
 private fun JSONObject.strings(name: String): List<String> = optJSONArray(name)?.let { items ->
@@ -116,7 +111,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
 ) : ViewModel() {
     private val mutable = MutableStateFlow(MagpieUiState())
     val state = mutable.asStateFlow()
-    private val usage = MutableStateFlow(MagpieUiState())
+    private val usage = MutableStateFlow(UsageState())
     val usageState = usage.asStateFlow()
     private var usageJob: Job? = null
     private var refreshJob: Job? = null
@@ -135,17 +130,22 @@ internal class MagpieSettingsViewModel @Inject constructor(
         }
     }
 
-    fun refreshUsage(period: UsagePeriod) {
+    fun refreshUsage(range: UsageRange) {
         usageJob?.cancel()
-        usage.value = MagpieUiState(working = true)
+        usage.value = UsageState(range)
         usageJob = viewModelScope.launch {
             try {
-                val snapshot = gateway.usage(period.since())
-                usage.value = MagpieUiState(snapshot = snapshot)
+                val snapshot = gateway.usage(range.since, range.until, range.period.bucket, range.zone.id)
+                val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    UsageReport.parse(snapshot, range)
+                }
+                usage.value = UsageState(range, report)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
-                usage.value = MagpieUiState(error = errorMessage(failure))
+                if (kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true) {
+                    usage.value = UsageState(range, error = errorMessage(failure))
+                }
             }
         }
     }
@@ -211,79 +211,12 @@ internal enum class MagpiePageKind(val title: Int) {
     ImageModel(R.string.magpie_image_default), Preview(R.string.magpie_preview),
 }
 
-internal enum class UsagePeriod(val label: Int) {
-    Day(R.string.usage_period_day), Week(R.string.usage_period_week), Month(R.string.usage_period_month), All(R.string.usage_period_all);
-
-    fun since(zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): Long? = when (this) {
-        Day -> today
-        Week -> today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        Month -> today.withDayOfMonth(1)
-        All -> null
-    }?.atStartOfDay(zone)?.toEpochSecond()
-}
-
-@Composable
-internal fun MagpieUsageSection(vm: MagpieSettingsViewModel = hiltViewModel()) {
-    val state by vm.usageState.collectAsStateWithLifecycle()
-    var selected by rememberSaveable { mutableStateOf(UsagePeriod.Day.ordinal) }
-    val period = UsagePeriod.entries[selected]
-    LaunchedEffect(vm) { vm.refreshUsage(period) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Segmented(UsagePeriod.entries.map { stringResource(it.label) }, selected, { index ->
-            if (index != selected) {
-                selected = index
-                vm.refreshUsage(UsagePeriod.entries[index])
-            }
-        }, Modifier.fillMaxWidth())
-        val models = state.snapshot?.rows("usageModels").orEmpty()
-        when {
-            state.error != null -> SettingsCard { SettingsRow(stringResource(checkNotNull(state.error)), divider = false) }
-            state.working || state.snapshot == null -> SettingsCard { SettingsRow(stringResource(R.string.loading), divider = false) }
-            models.isEmpty() -> SettingsCard { SettingsRow(stringResource(R.string.usage_none), divider = false) }
-            else -> {
-                state.snapshot?.optJSONObject("summary")?.let { MagpieUsageCard(stringResource(R.string.usage_summary), null, it) }
-                SettingsGroupTitle(stringResource(R.string.usage_by_model))
-                models.forEach { model -> MagpieUsageCard(model.optString("model"), model.optString("provider"), model) }
-            }
-        }
-        DButton(stringResource(R.string.magpie_refresh_usage), { vm.refreshUsage(period) },
-            Modifier.align(Alignment.End), enabled = !state.working, variant = BtnVariant.Outline)
-    }
-}
-
-@Composable
-private fun MagpieUsageCard(title: String, provider: String?, usage: JSONObject) {
-    val colors = Dsh.colors
-    val unknown = stringResource(R.string.magpie_usage_unknown)
-    fun count(key: String) = if (usage.isNull(key)) unknown else Fmt.tokens(usage.optLong(key))
-    SettingsCard {
-        SettingsRow(title, provider, divider = false)
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val cacheInput = usage.optLong("cacheInput")
-            val hit = if (cacheInput > 0 && !usage.isNull("cacheRead")) Fmt.percent((usage.optLong("cacheRead").toDouble() / cacheInput).coerceIn(0.0, 1.0)) else unknown
-            for ((label, value) in listOf(R.string.usage_input to count("input"), R.string.usage_output to count("output"),
-                R.string.usage_cached to count("cacheRead"), R.string.magpie_cache_write to count("cacheWrite"), R.string.usage_cache_hit to hit)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(label), Modifier.weight(1f), style = DshType.xs13, color = colors.labelSecondary)
-                    Text(value, style = DshType.xs13m, color = colors.labelPrimary)
-                }
-            }
-            if (usage.optBoolean("partial")) Text(stringResource(R.string.magpie_usage_partial), style = DshType.xxs12, color = colors.labelSecondary)
-        }
-    }
-}
-
 @Composable
 internal fun MagpieSettings(open: (Route) -> Unit, requestChatGptSignIn: Boolean = false,
                              onSignInPrompt: () -> Unit = {}, vm: MagpieSettingsViewModel = hiltViewModel()) {
     ServiceHeading(R.string.model_services_official)
     MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt,
         onDeepSeek = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
-    SettingsCard(Modifier.padding(top = 12.dp)) {
-        PreferenceRow(stringResource(R.string.magpie_plugins), null, R.drawable.dsw_cordis_plugin_outline) {
-            open(io.github.jackwener.dsh.nav.MagpiePluginsRoute)
-        }
-    }
     MagpieContent(vm) { snapshot, working ->
         MagpieProviders(snapshot.rows("providers"), working, vm::setProviderEnabled) { id ->
             open(MagpieRoute(MagpiePageKind.Provider.name, id))
@@ -432,9 +365,6 @@ internal fun MagpiePage(
                     official = {
                         MagpieAccountsCard(onChanged = vm::refresh, compact = true,
                             onDeepSeek = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
-                        SettingsRow(stringResource(R.string.magpie_plugins), divider = true,
-                            leading = { SettingsRowIcon(R.drawable.dsw_cordis_plugin_outline) },
-                            onClick = { open(io.github.jackwener.dsh.nav.MagpiePluginsRoute) })
                     })
             }
         } else {

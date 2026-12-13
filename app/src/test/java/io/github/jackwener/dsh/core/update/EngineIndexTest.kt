@@ -13,17 +13,20 @@ import javax.net.ssl.SSLException
 
 class EngineIndexTest {
     private val abi = "arm64-v8a"
+    private val backup = "https://updates.example.org/sugardot.json"
 
-    @Test fun usesThePublishedRepositoryBranchAndExactFileForEachAbi() {
-        for (arch in listOf(abi, "x86_64")) {
-            val path = "updates/sugardot-engine-$arch.json"
-            assertEquals(listOf(
-                EngineIndexSource("https://raw.githubusercontent.com/yan450863-ui/SugarDot/main/$path"),
-                EngineIndexSource("https://api.github.com/repos/yan450863-ui/SugarDot/contents/$path?ref=main", "application/vnd.github.raw+json"),
-                EngineIndexSource("https://github.com/yan450863-ui/SugarDot/raw/refs/heads/main/$path"),
-            ), EngineUpdateManifest.sources(arch))
+    @Test fun keepsPublishedArm64PathsAndRejectsOtherArchitecturesBeforeNetworkAccess() {
+        val path = "updates/sugardot-engine-$abi.json"
+        assertEquals(listOf(
+            EngineIndexSource("https://raw.githubusercontent.com/yan450863-ui/SugarDot/main/$path"),
+            EngineIndexSource("https://api.github.com/repos/yan450863-ui/SugarDot/contents/$path?ref=main", "application/vnd.github.raw+json"),
+            EngineIndexSource("https://github.com/yan450863-ui/SugarDot/raw/refs/heads/main/$path"),
+        ), EngineUpdateManifest.sources(abi))
+        for (other in listOf("../unknown", "x86_64", "arm64")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { fetchEngineIndex(other, indexUrl = backup) { error("unexpected request") } }
+            }
         }
-        assertThrows(IllegalArgumentException::class.java) { EngineUpdateManifest.sources("../unknown") }
     }
 
     @Test fun validResponseOrDirectNotFoundStopsAfterFirstRequest() = runBlocking {
@@ -43,6 +46,22 @@ class EngineIndexTest {
         }
         assertNull(result)
         assertEquals(listOf("raw.githubusercontent.com", "api.github.com"), attempts)
+    }
+
+    @Test fun invalidAppInsideOptionalIndexStillTriesOfficialApi() = runBlocking {
+        val calls = mutableListOf<String>()
+        val result = fetchEngineIndex(abi, indexUrl = backup, verifyIndex = {
+            throw UpdateManifest.Invalid("$.apk", "unexpected asset")
+        }) { source ->
+            calls += source.url
+            when (source.url) {
+                backup -> "invalid index"
+                EngineUpdateManifest.sources(abi)[1].url -> "signed engine manifest"
+                else -> throw UnknownHostException()
+            }
+        }
+        assertEquals("signed engine manifest", result)
+        assertEquals(listOf(EngineUpdateManifest.sources(abi)[0].url, backup, EngineUpdateManifest.sources(abi)[1].url), calls)
     }
 
     @Test fun hungPrimaryAndRateLimitedApiStillTryGithub() = runBlocking {

@@ -83,13 +83,11 @@ log "adding @img/sharp-freebsd-wasm32 closure (lockfile-pinned, integrity-checke
 node "$JS_DIR/scripts/fetch-locked.mjs" "$STAGE/package-lock.json" "$NM" \
   @img/sharp-freebsd-wasm32 @img/sharp-wasm32 @emnapi/runtime tslib
 
-node "$JS_DIR/scripts/fetch-locked.mjs" "$STAGE/package-lock.json" "$NM" \
-  "@deepseek-ai/node-addon-system-linux-$LINUX_ARCH" "@img/sharp-linux-$LINUX_ARCH" "@img/sharp-libvips-linux-$LINUX_ARCH"
-
 # ── 4. host-native test bindings (only used by test/host-e2e.mjs, never zipped) ─
 rm -rf "${HOST_NATIVE:?}"
 case "$(uname -s)-$(uname -m)" in Linux-aarch64) host_arch=arm64 ;; Linux-x86_64) host_arch=x64 ;; *) host_arch= ;; esac
 if [[ -n "$host_arch" ]]; then
+  node "$JS_DIR/scripts/fetch-locked.mjs" "$STAGE/package-lock.json" "$NM" "@deepseek-ai/node-addon-system-linux-$host_arch"
   mkdir -p "$HOST_NATIVE"
   cp "$NM/@deepseek-ai/node-addon-system-linux-$host_arch/bin/glibc/system.node" "$HOST_NATIVE/libdsh_flock.so"
   log "host test bindings -> $HOST_NATIVE"
@@ -138,19 +136,18 @@ log "pruned ${#pi_only[@]} packages only reachable through @earendil-works/pi-ai
 for d in "$NM"/@deepseek-ai/dsh-client-ui-* "$NM"/@deepseek-ai/dsh-experimental-client-ui-*; do rm -rf "$d"; done
 rm_pkg @deepseek-ai/dsh-web-frontend @deepseek-ai/dsh-experimental-inspector
 for d in "$NM"/sherpa-onnx*; do [[ -e "$d" ]] && rm -rf "$d"; done
-# Retain the glibc addons the Linux guest uses, and prune other native payloads.
+# Android uses APK-native addons and the WASM image backend.
 for d in "$NM"/@img/sharp-*; do
-  case "$(basename "$d")" in sharp-freebsd-wasm32|sharp-wasm32|sharp-linux-"$LINUX_ARCH"|sharp-libvips-linux-"$LINUX_ARCH") ;; *) rm -rf "$d" ;; esac
+  case "$(basename "$d")" in sharp-freebsd-wasm32|sharp-wasm32) ;; *) rm -rf "$d" ;; esac
 done
 for d in "$NM"/@deepseek-ai/node-addon-system-* "$NM"/node-addon-require-builtin-* "$NM"/@koromix/koffi-* \
          "$NM"/@vscode/ripgrep-* "$NM"/@esbuild "$NM"/esbuild; do
-  [[ "$d" == "$NM/@deepseek-ai/node-addon-system-linux-$LINUX_ARCH" ]] && continue
   [[ -e "$d" ]] && rm -rf "$d"
 done
 rm -rf "$NM/@vscode/ripgrep/bin" "$NM/node-pty/prebuilds" "$NM/node-pty/build" "$NM/node-pty/third_party" \
        "$NM/node-pty/src" "$NM/node-pty/deps" "$NM/koffi/build" "$NM/koffi/src"
 find "$NM" -type d -name prebuilds -prune -exec rm -rf {} +
-find "$NM" \( -path "$NM/@img/sharp-wasm32" -o -path "$NM/@img/sharp-linux-$LINUX_ARCH" -o -path "$NM/@deepseek-ai/node-addon-system-linux-$LINUX_ARCH/bin/glibc" \) -prune -o \
+find "$NM" -path "$NM/@img/sharp-wasm32" -prune -o \
   -type f \( -name '*.node' -o -name '*.dylib' -o -name '*.dll' -o -name '*.exe' -o -name '*.pdb' \) -exec rm -f {} +
 # Tooling links, source maps, type declarations, docs, tests.
 find "$NM" -type d -name .bin -prune -exec rm -rf {} +
@@ -191,9 +188,6 @@ grep -q '__dshLinkFallbackCodes' "$NM/@deepseek-ai/dsh-fs-local/lib/index.js" ||
 [[ -f "$NM/@deepseek-ai/dsh-time-context/package.json" && -f "$NM/@deepseek-ai/dsh-tool-ask-user/package.json" ]] || die "time-context / ask-user packages missing"
 [[ ! -e "$NM/@earendil-works/pi-ai" && ! -e "$NM/openai" ]] || die "provider SDK prune failed"
 [[ -f "$NM/@img/sharp-wasm32/package.json" ]] || die "sharp wasm build missing"
-[[ -f "$NM/@deepseek-ai/node-addon-system-linux-$LINUX_ARCH/bin/glibc/system.node" ]] || die "Linux $LINUX_ARCH system addon missing"
-compgen -G "$NM/@img/sharp-linux-$LINUX_ARCH/lib/sharp-linux-$LINUX_ARCH-*.node" >/dev/null || die "Linux $LINUX_ARCH sharp addon missing"
-compgen -G "$NM/@img/sharp-libvips-linux-$LINUX_ARCH/lib/libvips-cpp.so*" >/dev/null || die "Linux $LINUX_ARCH libvips missing"
 [[ -f "$NM/@snnh/dsh-llm-service-lite/lib/index.js" && -f "$NM/eventsource-parser/package.json" ]] || die "llm-service-lite or eventsource-parser missing"
 grep -q 'describeTransportCause' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite transport-cause patch missing"
 grep -q 'patch 16' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite usage-null / parse-error patch missing"
@@ -227,7 +221,7 @@ log "no symlinks; entry point and patches verified"
 # ── 8. version, zip, digest, report ──────────────────────────────────────────
 INPUT_HASH=$( (cd "$JS_DIR" && cat engine/package-lock.json patches/*.patch \
   packages/bundle-android/cordis.patch.yml packages/bundle-android/android-env.cjs packages/bundle-android/main.mjs packages/*/package.json packages/plugin-*/*.js packages/prompts/*.js packages/prompts/data/*.json packages/plugin-extensions/*.cjs packages/plugin-extensions/*.mjs packages/plugin-extensions/*.json packages/llm-service-lite/lib/index.js scripts/*.mjs build-engine.sh) | sha256sum | cut -c1-10)
-ENGINE_VERSION="${DSH_VERSION}-linux-${LINUX_ARCH}-${INPUT_HASH}"
+ENGINE_VERSION="${DSH_VERSION}-android-${LINUX_ARCH}-${INPUT_HASH}"
 printf '%s\n' "$ENGINE_VERSION" > "$STAGE/engine-version.txt"
 printf '%s\n' "$ENGINE_VERSION" > "$OUT_DIR/engine-version.txt"
 log "engine version $ENGINE_VERSION"

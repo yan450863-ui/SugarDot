@@ -74,7 +74,7 @@ class McpConfigTest {
     private val npm = McpServer("everything", kind = McpServer.KIND_NPM, `package` = "@modelcontextprotocol/server-everything",
         bin = "@modelcontextprotocol/server-everything/dist/index.js", args = listOf("stdio"))
 
-    @Test fun `overlay rows render remote and stdio servers, secrets only as env references`() {
+    @Test fun `overlay uses the Android Node launcher for stdio and env references for remote secrets`() {
         val yaml = McpRows.render(listOf(remote, npm, remote.copy(id = "off", enabled = false)), "/data/dsh-home/mcp-servers")
         val expected = """
             - insert:
@@ -93,7 +93,7 @@ class McpConfigTest {
                   config:
                     serverName: "everything"
                     transport: stdio
-                    command: !!js "(process.env.DSH_RUNTIME === 'linux' && process.env.DSH_NODE_BIN) || process.execPath"
+                    command: !!js "(process.env.DSH_RUNTIME === 'android' && process.env.DSH_NODE_BIN) || process.execPath"
                     args:
                       - "--require"
                       - !!js "process.env.DSH_ANDROID_ENV_CJS || process.argv[1].replace(/[^/]*${'$'}/, 'android-env.cjs')"

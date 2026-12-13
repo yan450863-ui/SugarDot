@@ -159,8 +159,8 @@ object McpRows {
     const val MODULE = "@deepseek-ai/dsh-mcp-client"
     /** Set by the engine (bundle-android main.mjs) to its own preload; stdio children need it like pnpm does (§6.1). */
     const val ENV_PRELOAD = "DSH_ANDROID_ENV_CJS"
-    /** Use the same Linux Node executable as this SDK process. */
-    const val NODE_EXPR = "(process.env.DSH_RUNTIME === 'linux' && process.env.DSH_NODE_BIN) || process.execPath"
+    /** Match plugin-extensions/boot.js nodeBinary() for the embedded Android engine and host tests. */
+    const val NODE_EXPR = "(process.env.DSH_RUNTIME === 'android' && process.env.DSH_NODE_BIN) || process.execPath"
     /** bundle-android's preload (restores TMPDIR / CA / TZ under AT_SECURE), next to the engine entry. */
     const val PRELOAD_EXPR = "process.env.$ENV_PRELOAD || process.argv[1].replace(/[^/]*\$/, 'android-env.cjs')"
 

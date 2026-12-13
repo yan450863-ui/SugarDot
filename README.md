@@ -2,7 +2,7 @@
 
 **手机里的 AI Agent，让小点帮你查资料、处理文件、运行工具。**
 
-SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，把网页、文件和命令放进同一个可继续的工作区。免 Root，支持 Android 10 及以上的 ARM64 手机。
+SugarDot 4.0 在 Android 上使用原生 Node.js 引擎，配置模型后就能开始对话。网页、文件和命令可以放进同一个工作区。免 Root，支持 Android 10 及以上的 ARM64 手机。
 
 ![SugarDot 功能概览](docs/screenshots/sugardot-overview.svg)
 
@@ -48,7 +48,7 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 
 - **连续对话工作区**  会话、草稿、附件和任务上下文独立保存，重新打开后可以继续工作。
 - **模型服务自由配置**  支持官方登录、自定义 OpenAI 兼容服务和多种模型选择方式。
-- **手机上的 Linux 工具箱**  通过 Debian + PRoot + Linux Node.js 提供 Bash、Git、Python 与项目文件操作。
+- **可选的 Linux 工具箱**  在「设置 → Linux 扩展」安装 v2，即可使用 Bash、Git 和 Python。
 - **网页与文件协作**  可在授权范围内读取网页、处理文件，并把结果整理成图表、卡片和画布内容。
 - **清晰的结果呈现**  将命令输出、过程状态、代码、图片和结构化结果分开显示，减少互相遮挡。
 - **本地隐私控制**  凭据保存在 Android 安全存储中，发送前脱敏默认关闭，可按需要启用。
@@ -62,10 +62,10 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 
 ## 安装
 
-当前公开发行面向 **ARM64 Android 设备**。已有用户可以在应用内检查更新，或从[最新发行页](https://github.com/yan450863-ui/SugarDot/releases/latest)下载同签名 APK 覆盖安装，保留会话、模型配置和已安装的 v1 环境。
+当前公开发行面向 **ARM64 Android 设备**。已有用户可以在应用内检查更新，或从[最新发行页](https://github.com/yan450863-ui/SugarDot/releases/latest)下载同签名 APK 覆盖安装，保留会话与模型配置。旧版 Linux v1 停用，清理前请先导出需要的文件。
 
 1. 安装 `DSH-Android-Linux-<版本号>-standalone-arm64-v8a-release.apk`。
-2. 首次启动时按提示自动下载 Linux 依赖，也可以从同一发行页下载 `DSH-Linux-Dependencies-v1-arm64-v8a.zip` 并选择「本地导入」。
+2. 直接打开应用。仅在需要 Linux 工具时安装扩展，支持从发行页下载 `DSH-Linux-Dependencies-v2-arm64-v8a.zip` 并选择「本地导入」。
 3. 在“设置 → 模型服务”中登录官方服务，或填写兼容接口地址和密钥。
 4. 获取模型并选择默认模型，然后开始对话。
 
@@ -75,9 +75,11 @@ SugarDot 在 Android 上运行本机 Debian 环境，连接你选择的模型，
 
 ## 系统要求
 
+当前版本已在 Android 16 的 ARM64 手机上测试。HarmonyOS 5 及以上的安卓兼容环境尚未完成验证。已有 HarmonyOS 6 用户反馈，安装 Python 时进程异常退出（`signal 11`），具体原因仍在排查。遇到相同提示时，请保留错误详情、机型、系统版本和所用兼容应用的版本，方便反馈。无需反复下载已校验的依赖包。
+
 - Android 10 或更高版本
 - ARM64-v8a 设备
-- 首次安装 Linux 依赖需要约 100 MB 可用空间，运行任务还需要额外工作空间
+- 安装可选 Linux 扩展时建议预留至少 1.5 GB 空间
 - 网络连接用于下载依赖、登录服务和调用远程模型
 
 ## 从源码构建

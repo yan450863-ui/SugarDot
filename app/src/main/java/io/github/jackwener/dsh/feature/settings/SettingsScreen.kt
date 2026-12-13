@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.feature.settings
 
 import android.content.Intent
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
+import io.github.jackwener.dsh.core.engine.LinuxExtension
 import io.github.jackwener.dsh.core.platform.AppLanguage
 import android.net.Uri
 import android.provider.Settings
@@ -80,7 +81,6 @@ import io.github.jackwener.dsh.core.designsystem.DTopBar
 import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.EmptyNote
 import io.github.jackwener.dsh.core.designsystem.FilterPill
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Hairline
@@ -101,7 +101,9 @@ import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.model.ToolGroup
-import io.github.jackwener.dsh.core.provider.ModelSearch
+import io.github.jackwener.dsh.core.designsystem.LocalSearchPanel
+import io.github.jackwener.dsh.core.designsystem.LocalSearchTarget
+import io.github.jackwener.dsh.core.designsystem.settingSearchTarget
 import io.github.jackwener.dsh.core.provider.PRESETS
 import io.github.jackwener.dsh.core.provider.CUSTOM
 import io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK
@@ -109,7 +111,6 @@ import io.github.jackwener.dsh.feature.account.DeepSeekOfficialMark
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.nav.AppNotesRoute
 import io.github.jackwener.dsh.nav.AutomationRoute
-import io.github.jackwener.dsh.nav.MagpiePluginsRoute
 import io.github.jackwener.dsh.nav.MagpieRoute
 import io.github.jackwener.dsh.nav.NotifAppsRoute
 import io.github.jackwener.dsh.nav.ProviderRoute
@@ -166,7 +167,9 @@ enum class SettingsSection(val label: Int, val icon: Int) {
  */
 @Composable
 fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
-                 footer: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+                 footer: @Composable () -> Unit = {}, header: @Composable () -> Unit = {},
+                 scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true,
+                 content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides SettingsDsh) {
         MaterialTheme(colorScheme = schemeOf(SettingsDsh)) {
             Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().imePadding(),
@@ -182,9 +185,11 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     actions()
                 }
+                Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) { header() }
                 // Apply IME insets before scrolling so visible editor controls stay above the keyboard.
-                Column(Modifier.widthIn(max = 640.dp).weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 28.dp)) {
+                Column(Modifier.widthIn(max = 640.dp).weight(1f).fillMaxWidth()
+                    .then(if (scrollContent) Modifier.verticalScroll(scroll) else Modifier)
+                    .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = if (scrollContent) 28.dp else 0.dp)) {
                     content()
                 }
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().navigationBarsPadding()) { footer() }
@@ -197,75 +202,86 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
 @Composable
 fun SettingsIndexScreen(onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     var query by rememberSaveable { mutableStateOf("") }
-    SettingsPage(stringResource(R.string.settings), onBack) {
-        SettingsSearch(query) { query = it }
-        SettingsIndex(vm, open = open, query = query)
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val homeScroll = rememberScrollState()
+    val searchScroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    SettingsPage(stringResource(R.string.settings), onBack, scroll = if (query.isBlank()) homeScroll else searchScroll, header = {
+        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+            SettingsSearch(query) { query = it.take(160); scope.launch { searchScroll.scrollTo(0) } }
+        }
+    }) {
+        SettingsIndex(vm, open = { focus.clearFocus(); open(it) }, query = query)
     }
 }
 
 /** One settings section page; its sub-pages are opened with [open]. [onTop]: the current page (sheets show on one page only). */
 @Composable
-fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null) {
+fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null,
+                          target: String? = null, panel: String? = null) {
     val modelServices = section in setOf(SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
         SettingsSection.LegacyProviders, SettingsSection.Routing)
-    var providersOpen by rememberSaveable { mutableStateOf(false) }
+    var providersOpen by rememberSaveable { mutableStateOf(panel == "addProvider") }
     var chatGptSignIn by remember { mutableStateOf(false) }
-    SettingsPage(stringResource(when {
-        section == SettingsSection.CapabilityChecks -> R.string.settings_model_test
-        section == SettingsSection.WebSearch -> R.string.set_function_models
-        section == SettingsSection.Magpie && BuildConfig.HAS_MAGPIE -> R.string.set_model
-        else -> section.label
-    }), onBack, actions = {
-        if (modelServices) DButton(stringResource(R.string.magpie_add_provider), { providersOpen = true },
-            variant = BtnVariant.Outline, size = BtnSize.Sm)
-    }) {
-        val addProvider = { open(SectionRoute(SettingsSection.Model)) }
-        when (section) {
-            SettingsSection.General -> GeneralSection(vm)
-            SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
-            SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
-                requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false })
-            SettingsSection.Agent -> {
-                LaunchedEffect(Unit) { open(AppNotesRoute) }
+    CompositionLocalProvider(LocalSearchTarget provides target, LocalSearchPanel provides panel) {
+        SettingsPage(stringResource(when {
+            section == SettingsSection.CapabilityChecks -> R.string.settings_model_test
+            section == SettingsSection.WebSearch -> R.string.set_function_models
+            section == SettingsSection.Magpie && BuildConfig.HAS_MAGPIE -> R.string.set_model
+            else -> section.label
+        }), onBack, actions = {
+            if (section == SettingsSection.Extensions) io.github.jackwener.dsh.feature.extensions.ExtensionActions()
+            if (modelServices) DButton(stringResource(R.string.magpie_add_provider), { providersOpen = true },
+                variant = BtnVariant.Outline, size = BtnSize.Sm)
+        }, scrollContent = section != SettingsSection.Extensions) {
+            val addProvider = { open(SectionRoute(SettingsSection.Model)) }
+            when (section) {
+                SettingsSection.General -> GeneralSection(vm)
+                SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
+                SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
+                    requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false })
+                SettingsSection.Agent -> {
+                    LaunchedEffect(Unit) { open(AppNotesRoute) }
+                }
+                SettingsSection.WebSearch -> FunctionModelsSection(vm, addProvider, open, FunctionModelGroup.Search)
+                SettingsSection.ChatFolders -> ChatFolderSettings(vm.workspaces)
+                SettingsSection.SystemPresets -> SystemPresetSettings()
+                SettingsSection.FunctionModels -> FunctionModelsSection(vm, addProvider, open,
+                    FunctionModelGroup.entries.firstOrNull { it.name == function })
+                SettingsSection.Extensions -> io.github.jackwener.dsh.feature.extensions.ExtensionsSection(open, onTop)
+                SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
+                SettingsSection.Usage -> MagpieUsageSection()
+                SettingsSection.Privacy -> PrivacySettings(vm)
+                SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
+                SettingsSection.About -> AboutSection(
+                    openGuide = { open(SectionRoute(SettingsSection.GettingStarted)) },
+                    openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) },
+                    openEngineUpdate = { open(SectionRoute(SettingsSection.EngineUpdate)) },
+                    openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
+                    openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
+                    openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
+                SettingsSection.GettingStarted -> GettingStartedSection { open(SectionRoute(it)) }
+                SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection(
+                    openGitHubLogin = { open(SectionRoute(SettingsSection.GitHubLogin)) }, onTop = onTop)
+                SettingsSection.GitHubLogin -> GitHubLoginSection()
+                SettingsSection.AppUpdate -> AppUpdateSection(vm,
+                    openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
+                SettingsSection.EngineUpdate -> io.github.jackwener.dsh.feature.update.EngineUpdateSection(vm.engineUpdater)
+                SettingsSection.ReleaseHistory -> ReleaseHistorySection()
+                SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
+                SettingsSection.Maintenance -> MaintenanceSection(vm)
+                SettingsSection.ExportFolders -> SettingsCard { io.github.jackwener.dsh.feature.sessiondetails.AgentExportPermissionRows() }
+                SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
+                SettingsSection.CapabilityChecks -> CapabilityChecks(vm, { open(SectionRoute(it)) }, modelOnly = true)
+                SettingsSection.Backup -> BackupSettings()
             }
-            SettingsSection.WebSearch -> FunctionModelsSection(vm, addProvider, open, FunctionModelGroup.Search)
-            SettingsSection.ChatFolders -> ChatFolderSettings(vm.workspaces)
-            SettingsSection.SystemPresets -> SystemPresetSettings()
-            SettingsSection.FunctionModels -> FunctionModelsSection(vm, addProvider, open,
-                FunctionModelGroup.entries.firstOrNull { it.name == function })
-            SettingsSection.Extensions -> io.github.jackwener.dsh.feature.extensions.ExtensionsSection(open, onTop)
-            SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
-            SettingsSection.Usage -> MagpieUsageSection()
-            SettingsSection.Privacy -> PrivacySettings(vm)
-            SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
-            SettingsSection.About -> AboutSection(
-                openGuide = { open(SectionRoute(SettingsSection.GettingStarted)) },
-                openUpdate = { open(SectionRoute(SettingsSection.AppUpdate)) },
-                openEngineUpdate = { open(SectionRoute(SettingsSection.EngineUpdate)) },
-                openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) },
-                openNetwork = { open(SectionRoute(SettingsSection.NetworkDiagnosis)) },
-                openFeedback = { open(SectionRoute(SettingsSection.OptimizationFeedback)) })
-            SettingsSection.GettingStarted -> GettingStartedSection { open(SectionRoute(it)) }
-            SettingsSection.OptimizationFeedback -> OptimizationFeedbackSection(
-                openGitHubLogin = { open(SectionRoute(SettingsSection.GitHubLogin)) }, onTop = onTop)
-            SettingsSection.GitHubLogin -> GitHubLoginSection()
-            SettingsSection.AppUpdate -> AppUpdateSection(vm,
-                openHistory = { open(SectionRoute(SettingsSection.ReleaseHistory)) })
-            SettingsSection.EngineUpdate -> io.github.jackwener.dsh.feature.update.EngineUpdateSection(vm.engineUpdater)
-            SettingsSection.ReleaseHistory -> ReleaseHistorySection()
-            SettingsSection.NetworkDiagnosis -> NetworkDiagnosisSection()
-            SettingsSection.Maintenance -> MaintenanceSection(vm)
-            SettingsSection.ExportFolders -> SettingsCard { io.github.jackwener.dsh.feature.sessiondetails.AgentExportPermissionRows() }
-            SettingsSection.MultiApp -> MultiAppSettings(vm) { open(SectionRoute(it)) }
-            SettingsSection.CapabilityChecks -> CapabilityChecks(vm, { open(SectionRoute(it)) }, modelOnly = true)
-            SettingsSection.Backup -> BackupSettings()
-        }
-        if (providersOpen) {
-            AddProviderDialog(
-                dismiss = { providersOpen = false },
-                open = open,
-                signIn = { chatGptSignIn = true },
-            )
+            if (providersOpen) {
+                AddProviderDialog(
+                    dismiss = { providersOpen = false },
+                    open = open,
+                    signIn = { chatGptSignIn = true },
+                )
+            }
         }
     }
 }
@@ -310,30 +326,33 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     val settings by vm.settings.collectAsStateWithLifecycle()
     val model = settings.choice
     val modelName = model.provider?.modelNames?.get(model.model) ?: model.model.takeIf { it.isNotBlank() }
-    var foldersOpen by rememberSaveable { mutableStateOf(false) }
-    if (foldersOpen) AgentFolderSheet(vm.workspaces) { foldersOpen = false }
+    var folderTab by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    folderTab?.let { AgentFolderSheet(vm.workspaces, initiallyExternal = it) { folderTab = null } }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
     val groups = listOf(
         R.string.model to listOf(
             settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName?.substringAfterLast('/'), keywords = model.model),
-            settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = stringResource(R.string.search_settings_title)),
-            settingsIndexEntry(SettingsSection.Usage, onOpen),
+            settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = "功能模型"),
+            settingsIndexEntry(SettingsSection.Usage, onOpen, keywords = "余额 花费 费用 消耗 token 用量统计"),
         ),
         R.string.settings_group_capabilities to listOf(
-            settingsIndexEntry(SettingsSection.Extensions, onOpen),
-            SettingsIndexEntry(stringResource(R.string.settings_agent_experience)) {
+            settingsIndexEntry(SettingsSection.Extensions, onOpen, keywords = "插件 技能 扩展市场 DSH 推荐 导入 安装 已安装 可更新 skills"),
+            SettingsIndexEntry("Linux 扩展", keywords = "Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
+                PreferenceRow("Linux 扩展", null, R.drawable.dsw_code_outline) { LinuxExtension.requestManage() }
+            },
+            SettingsIndexEntry(stringResource(R.string.settings_agent_experience), keywords = "应用经验 学习 记忆 示范 教学 待确认 已保存") {
                 PreferenceRow(stringResource(R.string.settings_agent_experience), null, R.drawable.dsw_skill_outline) { open(AppNotesRoute) }
             },
-            SettingsIndexEntry(stringResource(R.string.automation)) {
+            SettingsIndexEntry(stringResource(R.string.automation), keywords = "定时任务 计划任务 定时提醒 规则") {
                 PreferenceRow(stringResource(R.string.automation), null, R.drawable.dsw_clock_outline) { open(AutomationRoute) }
             },
-            settingsIndexEntry(SettingsSection.Phone, onOpen),
+            settingsIndexEntry(SettingsSection.Phone, onOpen, keywords = "权限管理 系统权限 手机权限"),
             settingsIndexEntry(SettingsSection.MultiApp, onOpen),
         ),
         R.string.settings_group_workspace to listOf(
-                settingsIndexEntry(SettingsSection.SystemPresets, onOpen),
-                settingsIndexEntry(SettingsSection.ChatFolders, { foldersOpen = true }, keywords = "内部文件夹 外部文件夹"),
-                SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = stringResource(R.string.busy_queue)) {
+                settingsIndexEntry(SettingsSection.SystemPresets, onOpen, keywords = "系统提示词 人设 角色 prompt"),
+                settingsIndexEntry(SettingsSection.ChatFolders, { folderTab = false }, keywords = "对话文件夹 工作区"),
+                SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = "忙时发送 排队 插话 繁忙 排队发送") {
                     BusySendChoice(settings.busySend, vm::setBusySend)
                 },
         ),
@@ -350,35 +369,17 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                         runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
                     }
                 },
-                settingsIndexEntry(SettingsSection.Remote, onOpen),
+                settingsIndexEntry(SettingsSection.Remote, onOpen, keywords = "SSH 服务器 远程连接"),
                 settingsIndexEntry(SettingsSection.Maintenance, onOpen),
                 settingsIndexEntry(SettingsSection.About, onOpen, summary = BuildConfig.VERSION_NAME,
-                    keywords = "GitHub ${stringResource(R.string.optimization_feedback)} ${stringResource(R.string.upd_app_title)} ${stringResource(R.string.engine_update_title)} ${stringResource(R.string.network_diagnosis_title)}"),
+                    keywords = "版本号 关于糖点"),
         ),
     )
-    val officialTitle = stringResource(R.string.deepseek_official_title)
-    val officialSummary = stringResource(R.string.deepseek_official_settings_summary)
-    val openOfficial = { open(ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) }
-    val official = SettingsIndexEntry(officialTitle, summary = officialSummary, keywords = "DeepSeek API OAuth") {
-        PreferenceRow(officialTitle, officialSummary, R.drawable.deepseek_official_mark, onClick = openOfficial)
+    if (query.isNotBlank()) {
+        SettingsResults(query, groups, settings, open) { folderTab = it }
+        return
     }
-    val modelServices = stringResource(SettingsSection.Model.label)
-    val modelEntries = listOfNotNull(
-        if (BuildConfig.HAS_MAGPIE) SettingsIndexEntry(stringResource(R.string.magpie_groups), keywords = modelServices) {
-            PreferenceRow(stringResource(R.string.magpie_groups), null, R.drawable.dsw_branch_outline) {
-                open(MagpieRoute(MagpiePageKind.Groups.name))
-            }
-        } else null,
-    )
-    val entries = if (query.isBlank()) groups else {
-        val guide = settingsIndexEntry(SettingsSection.GettingStarted, onOpen, keywords = "入门 使用指南 帮助 教程")
-        val matches = (groups.flatMap { it.second } + official + modelEntries + guide).filter {
-            ModelSearch.matches(query, it.title, it.summary, it.keywords)
-        }
-        if (matches.isEmpty()) EmptyNote(stringResource(R.string.settings_search_none))
-        listOf(0 to matches)
-    }
-    entries.forEach { (label, group) ->
+    groups.forEach { (label, group) ->
         if (label != 0) Text(stringResource(label), Modifier.padding(start = 6.dp, top = 20.dp, bottom = 8.dp),
             style = DshType.xs13m, color = Dsh.colors.labelSecondary)
         else Spacer(Modifier.height(12.dp))
@@ -391,7 +392,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
     }
 }
 
-private data class SettingsIndexEntry(
+internal data class SettingsIndexEntry(
     val title: String,
     val summary: String? = null,
     val keywords: String? = null,
@@ -473,8 +474,14 @@ private fun GeneralSection(vm: SettingsViewModel) {
         SettingsRow(stringResource(R.string.floating_ball), stringResource(if (ballBlocked) R.string.overlay_needed else R.string.floating_ball_desc), divider = false,
             onClick = if (ballBlocked) openOverlay else null,
             trailing = { DSwitch(s.floatingBall && canOverlay, { on -> if (on && !canOverlay) openOverlay() else { wantBall = false; vm.setBall(on) } }) })
-        if (s.floatingBall && canOverlay) SettingsRow(stringResource(R.string.ball_status_setting), stringResource(R.string.ball_status_setting_desc),
+        if (s.floatingBall && canOverlay) SettingsRow(stringResource(R.string.ball_status_setting), stringResource(if (s.taskIsland) R.string.island_status_desc else R.string.ball_status_setting_desc),
             trailing = { DSwitch(s.ballStatus, { vm.setBallStatus(it) }) })
+        if (s.floatingBall && canOverlay && s.ballStatus) SettingsRow(stringResource(R.string.task_position),
+            trailing = {
+                SettingsPill(R.string.task_beside, R.string.task_island, s.taskIsland, Modifier.width(146.dp)) {
+                    vm.setTaskIsland(it)
+                }
+            })
         SettingsRow(stringResource(R.string.default_assistant), stringResource(R.string.default_assistant_desc), onClick = { vm.openAssistantSettings(context) },
             trailing = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -630,8 +637,8 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
     }
     Spacer(Modifier.height(8.dp))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShellAccessCard()
-        LocalAdbCard()
+        ShellAccessCard(Modifier.settingSearchTarget("Shizuku"))
+        LocalAdbCard(Modifier.settingSearchTarget(stringResource(R.string.adb_card_title)))
         SettingsCard {
             val degraded = remember { vm.agentScreenDegraded }
             SettingsRow(stringResource(R.string.agent_screen_setting), stringResource(R.string.agent_screen_setting_desc) +
@@ -721,7 +728,7 @@ private fun MaintenanceSection(vm: SettingsViewModel) {
     })
     SettingsCard(Modifier.padding(top = 12.dp)) {
         FunctionSettingsGroup(stringResource(R.string.doctor), checkSummary, R.drawable.dsw_checklist_outline,
-            initiallyExpanded = engine is EngineState.Failed) {
+            initiallyExpanded = engine is EngineState.Failed && LocalSearchPanel.current == null) {
             checks.filterNot { it.fix != null }.forEach { ch ->
                 SettingsRow(ch.title, ch.detail, divider = false,
                     leading = { StateDot(when (ch.ok) { true -> DotKind.Done; false -> DotKind.Error; null -> DotKind.Idle }) },

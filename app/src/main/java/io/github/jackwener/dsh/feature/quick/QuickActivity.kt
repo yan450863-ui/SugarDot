@@ -52,6 +52,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.MainActivity
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.capability.ReceiptStatus
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DMenu
@@ -66,10 +67,13 @@ import io.github.jackwener.dsh.core.designsystem.elevated
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.PanelSession
 import io.github.jackwener.dsh.core.session.RowStatus
+import io.github.jackwener.dsh.core.session.SessionModels
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.feature.conversation.ChatStream
 import io.github.jackwener.dsh.feature.conversation.LocalImageDraft
 import io.github.jackwener.dsh.feature.conversation.ComposerSlot
+import io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal
+import io.github.jackwener.dsh.feature.conversation.PermissionCard
 import io.github.jackwener.dsh.feature.conversation.QuickViewModel
 import io.github.jackwener.dsh.feature.conversation.addBitmap
 import io.github.jackwener.dsh.feature.conversation.addImages
@@ -98,7 +102,9 @@ class QuickActivity : ComponentActivity() {
     private val incoming: QuickDraftState by viewModels()
     private val receipts by lazy { io.github.jackwener.dsh.core.capability.OperationReceipts(applicationContext) }
     private var capturing by mutableStateOf(false)
-    private var captureSource: DshAccessibilityService.QuickSource? = null
+    private var captureSource: DshAccessibilityService.QuickSource?
+        get() = incoming.captureSource
+        set(value) { incoming.captureSource = value }
     private var floatingPanelReopens by mutableIntStateOf(0)
 
     /** Android 10–12: the in-app language (AppLanguage); 13+ does it itself. */
@@ -108,7 +114,7 @@ class QuickActivity : ComponentActivity() {
         val fresh = savedInstanceState == null
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        captureSource = sourceFor(intent)
+        if (fresh || captureSource == null) captureSource = sourceFor(intent)
         if (fresh) {
             if (!intent.hasExtra(EXTRA_SESSION) && intent.action != ACTION_RUN_TASK) reopenRecent()
             handleIntent(intent, freshPanel = true)
@@ -188,12 +194,15 @@ class QuickActivity : ComponentActivity() {
                             if (review == null) IconBtn(R.drawable.dsw_right_up_outline, { open(vm.id) }, size = 40.dp, contentDescription = stringResource(R.string.open_in_app))
                             IconBtn(R.drawable.dsw_close_outline, { if (review == null) finish() else if (!review.busy) cancelDraft(review) }, size = 40.dp, contentDescription = stringResource(R.string.close))
                         }
-                        if (review != null) {
+                        val permission = live.permission
+                        if (review?.busy == true && live.sessionId == currentId && permission != null) {
+                            PermissionCard(permission) { vm.answerPermission(permission.requestKey, it) }
+                        } else if (review != null) {
                             QuickDraftPanel(review, model.choice.model, model.choice.acceptsImages,
                                 sendEnabled = live.sessionId == currentId && !live.running && live.hostId == null,
-                                onSend = { sendDraft(review) }, onCancel = { cancelDraft(review) },
+                                onSend = { sendDraft(review, currentId) }, onCancel = { cancelDraft(review) },
                                 onCapture = { captureDraft(review, null) })
-                        } else if (!live.running) {
+                        } else if (!live.running && live.sessionId == currentId) {
                             ScreenDraftActions { prompt -> captureDraft(null, prompt) }
                         }
                         if (review == null && (!conv.isEmpty || live.running)) {
@@ -306,51 +315,83 @@ class QuickActivity : ComponentActivity() {
     }
 
     private fun cancelDraft(draft: QuickDraft) {
+        if (draft.busy || incoming.active !== draft) return
         incoming.clear()
         if (vm.id != draft.originalTarget) vm.open(draft.originalTarget)
     }
 
-    private fun sendDraft(draft: QuickDraft) {
-        val target = vm.id
-        if (draft.busy || !draft.hasContent) return
+    private fun sendDraft(draft: QuickDraft, target: String) {
+        if (incoming.active !== draft || target != vm.id || !draft.canSend(vm.model.value.choice.acceptsImages)) return
+        val context = applicationContext
+        val drafts = incoming
+        val controller = vm
+        val sessionStore = store
+        val journal = receipts
+        val settings = settingsRepo
         draft.busy = true
         draft.error = null
-        lifecycleScope.launch {
+        draft.sendFailed = false
+        drafts.viewModelScope.launch {
+            var submitting = false
             try {
                 val kind = "quick_draft"
-                val completed = io.github.jackwener.dsh.core.capability.ReceiptStatus.Completed
-                val unknown = io.github.jackwener.dsh.core.capability.ReceiptStatus.Unknown
-                when (receipts.read(kind, target, draft.receiptId)?.status) {
-                    completed -> { incoming.clear(); return@launch }
-                    unknown -> { draft.error = R.string.quick_draft_result_unknown; return@launch }
+                when (journal.read(kind, target, draft.receiptId)?.status) {
+                    ReceiptStatus.Completed -> { drafts.clear(); return@launch }
+                    ReceiptStatus.Unknown -> { draft.error = R.string.quick_draft_result_unknown; return@launch }
                     else -> Unit
                 }
-                val live = store.state(target).value
-                if (target != vm.id || live.running || live.hostId != null) return@launch
-                val root = if (draft.staged.isEmpty()) null else java.io.File(vm.ensureWorkspace(target).rootPath)
-                receipts.write(kind, target, draft.receiptId, unknown, latest = true)
-                val text = prepareQuickSend(applicationContext, root, draft.composer.text, draft.staged.toList())
-                val images = draft.composer.images.map { it.mime to it.base64 }
-                val outgoing = text.ifBlank { getString(R.string.quick_draft_view_attachment) }
-                PanelSession.remember(this@QuickActivity, target)
-                if (store.prompt(target, outgoing, images = images)) {
+                val currentSettings = settings.current()
+                val live = sessionStore.state(target).value
+                if (target != controller.id || live.running || live.hostId != null) {
+                    draft.sendFailed = true
+                    return@launch
+                }
+                val images = draft.outgoingImages()
+                if (images.isNotEmpty() && !SessionModels.resolveConversation(live, currentSettings).choice.acceptsImages) {
+                    draft.error = R.string.quick_draft_vision_required
+                    return@launch
+                }
+                val root = if (draft.staged.isEmpty()) null else java.io.File(controller.ensureWorkspace(target).rootPath)
+                val text = prepareQuickSend(context, root, draft.composer.text, draft.staged.toList())
+                val outgoing = text.ifBlank { context.getString(R.string.quick_draft_view_attachment) }
+                PanelSession.remember(context, target)
+                journal.write(kind, target, draft.receiptId, ReceiptStatus.Unknown, latest = true)
+                submitting = true
+                if (sessionStore.prompt(target, outgoing, images = images)) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                        receipts.write(kind, target, draft.receiptId, completed, latest = true)
+                        journal.write(kind, target, draft.receiptId, ReceiptStatus.Completed, latest = true)
+                        if (draft.isScreen && target == draft.originalTarget) {
+                            val source = draftFor(target)
+                            if (draft.consumeQuestion(source)) ComposerDraftJournal.capture(context, source)
+                        }
+                        drafts.clear()
                     }
-                    incoming.clear()
+                } else if (draft.isScreen) {
+                    journal.write(kind, target, draft.receiptId, ReceiptStatus.Failed, latest = true)
+                    draft.sendFailed = true
                 } else {
                     draft.error = R.string.quick_draft_result_unknown
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                draft.error = R.string.quick_draft_import_failed
+                draft.error = if (submitting) R.string.quick_draft_result_unknown else R.string.quick_draft_import_failed
             } finally { draft.busy = false }
         }
     }
 
     private fun captureDraft(previous: QuickDraft?, prompt: String?) {
-        if (capturing || previous?.busy == true) return
+        if (capturing || previous?.busy == true || incoming.active !== previous) return
+        val target = vm.id
+        val draft = previous ?: incoming.showScreen(draftFor(target), prompt)
+        fun reportFailure(warning: Int) {
+            draft.captureFailed(warning)
+            if (!hasWindowFocus()) {
+                val message = getString(warning)
+                val text = if (draft.composer.images.isNotEmpty()) getString(R.string.quick_capture_previous, message) else message
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            }
+        }
         val a11y = DshAccessibilityService.instance
         val problem = when {
             Build.VERSION.SDK_INT < 30 -> R.string.quick_capture_unsupported
@@ -358,18 +399,11 @@ class QuickActivity : ComponentActivity() {
             else -> null
         }
         if (problem != null || a11y == null) {
-            Toast.makeText(this, problem ?: R.string.quick_capture_failed, Toast.LENGTH_SHORT).show()
+            reportFailure(problem ?: R.string.quick_capture_failed)
             return
         }
         capturing = true
-        val target = vm.id
         lifecycleScope.launch {
-            fun reportFailure(warning: Int) {
-                val message = getString(warning)
-                val text = if (previous?.composer?.images?.isNotEmpty() == true)
-                    getString(R.string.quick_capture_previous, message) else message
-                Toast.makeText(this@QuickActivity, text, Toast.LENGTH_SHORT).show()
-            }
             val source = captureSource
             var moved = false
             var attached = false
@@ -406,28 +440,26 @@ class QuickActivity : ComponentActivity() {
                     reportFailure(R.string.quick_capture_failed)
                     return@launch
                 }
-                if (vm.id != target || incoming.active !== previous || captureSource !== source) {
+                if (vm.id != target || incoming.active !== draft || captureSource !== source) {
                     attachment.thumb.recycle()
+                    reportFailure(R.string.quick_capture_no_source)
                     return@launch
                 }
-                val draft = previous ?: incoming.showScreen(target)
-                draft.composer.images.clear()
-                draft.composer.images += attachment
-                if (previous == null && prompt != null) {
-                    draft.composer.text = prompt
-                    draft.preset = prompt
-                }
-                draft.error = null
+                draft.replaceScreen(attachment)
                 attached = true
             } catch (error: CancellationException) {
+                draft.captureFailed(R.string.quick_capture_failed)
                 throw error
             } catch (_: Exception) {
                 reportFailure(R.string.quick_capture_failed)
             } finally {
                 try {
-                    if (moved && source != null) returnToCaptureDraft(a11y, source, attached)
+                    if (moved && source != null) returnToCaptureDraft(a11y, source)
                 } finally {
                     capturing = false
+                    if (attached && source != null && !hasWindowFocus() && canReturnFromCapture(source)) {
+                        Toast.makeText(this@QuickActivity, R.string.quick_capture_reopen, Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
@@ -440,7 +472,6 @@ class QuickActivity : ComponentActivity() {
     private suspend fun returnToCaptureDraft(
         a11y: DshAccessibilityService,
         source: DshAccessibilityService.QuickSource,
-        attached: Boolean,
     ) {
         if (!canReturnFromCapture(source) || !a11y.isQuickSourceFocused(source) || !canReturnFromCapture(source)) return
         val reopen = Intent(this, QuickActivity::class.java).setAction(ACTION_RETURN_FROM_CAPTURE)
@@ -450,9 +481,6 @@ class QuickActivity : ComponentActivity() {
             !canReturnFromCapture(source)) return
         runCatching { a11y.startActivity(reopen.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         kotlinx.coroutines.delay(450L)
-        if (attached && !hasWindowFocus() && canReturnFromCapture(source) && a11y.isQuickSourceFocused(source)) {
-            Toast.makeText(this, R.string.quick_capture_reopen, Toast.LENGTH_SHORT).show()
-        }
     }
 
     @androidx.annotation.RequiresApi(30)

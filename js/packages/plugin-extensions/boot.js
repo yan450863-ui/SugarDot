@@ -277,9 +277,9 @@ export function migrateAppLayer(p) {
 
 // ── node launcher / package manager ─────────────────────────────────────────
 
-/** The launcher supplies the executable path inside the Linux guest. Host tests use their own Node. */
+/** The launcher supplies the executable path for Android Node subprocesses. Host tests use their own Node. */
 export function nodeBinary(env = process.env) {
-  return (env.DSH_RUNTIME === 'linux' && env.DSH_NODE_BIN) || process.execPath
+  return (env.DSH_RUNTIME === 'android' && env.DSH_NODE_BIN) || process.execPath
 }
 
 /** Node argv every child gets before its script: the AT_SECURE preload, a heap cap. */

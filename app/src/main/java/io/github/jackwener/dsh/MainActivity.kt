@@ -54,7 +54,7 @@ import io.github.jackwener.dsh.core.designsystem.DshTheme
 import io.github.jackwener.dsh.core.engine.EngineManager
 import io.github.jackwener.dsh.core.ecosystem.EcosystemActivityResults
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
-import io.github.jackwener.dsh.feature.runtime.LinuxSetupHost
+import io.github.jackwener.dsh.feature.runtime.LinuxExtensionHost
 import io.github.jackwener.dsh.feature.runtime.LinuxSetupViewModel
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import io.github.jackwener.dsh.core.account.PlatformPage
@@ -125,13 +125,7 @@ class MainActivity : ComponentActivity() {
         ecosystemActivityResults.register(this)
         enableEdgeToEdge()
         val linuxSetup = ViewModelProvider(this)[LinuxSetupViewModel::class.java]
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                linuxSetup.state.map { it.ready }.distinctUntilChanged().collect { ready ->
-                    if (ready) engine.warmUp()
-                }
-            }
-        }
+        engine.warmUp()
         // Only for a fresh launch: after recreation (rotation, theme) the user may have moved on.
         if (savedInstanceState == null) {
             intent.getStringExtra(io.github.jackwener.dsh.core.mainchat.ChatReminder.EXTRA_RECORD)?.let {
@@ -172,7 +166,7 @@ class MainActivity : ComponentActivity() {
                         AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.
                         io.github.jackwener.dsh.feature.update.UpdateHost(updater)
-                        if (!(navReady && io.github.jackwener.dsh.feature.extensions.BetaNotice(beta))) LinuxSetupHost(linuxSetup)
+                        if (!(navReady && io.github.jackwener.dsh.feature.extensions.BetaNotice(beta))) LinuxExtensionHost(linuxSetup)
                     }
                 }
             }

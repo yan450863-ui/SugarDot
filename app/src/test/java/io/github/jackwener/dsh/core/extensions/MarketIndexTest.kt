@@ -55,6 +55,21 @@ class MarketIndexTest {
         }
     }
 
+    @Test fun `streamed rows validate against metadata after the array and report late errors`() {
+        val items = (0..125).joinToString(",") { number ->
+            plugin("item-$number", extra = ""","metadata":{"category":"tools","keywords":["资料"],"labels":["recommended"]}""")
+        }
+        val document = """{"plugins":[$items],"title":"Desk","format":1,
+            "metadata":{"categories":{"tools":{"title":"Tools"}},"labels":{"recommended":{"title":"推荐"}}}}"""
+        val parsed = document.byteInputStream().use { MarketIndex.parse(it, url) }
+        assertEquals(126, parsed.plugins.size)
+        assertEquals("item-125", parsed.plugins.last().name)
+        assertEquals(listOf("资料"), parsed.plugins.last().metadata.keywords)
+        val duplicate = document.replace("item-125", "item-0")
+        val error = assertThrows(MarketIndex.InvalidIndex::class.java) { MarketIndex.parse(duplicate, url) }
+        assertEquals("$.plugins[125].name", error.path)
+    }
+
     @Test fun `engine requirements are optional for an index version`() {
         val omitted = plugin("dsh-omitted", version = """{"version":"1.2.0","publishTimestamp":1,"source":{"type":"npm"}}""")
         val empty = plugin("dsh-empty", version = """{"version":"1.2.0","publishTimestamp":1,"source":{"type":"npm"},"engines":{}}""")

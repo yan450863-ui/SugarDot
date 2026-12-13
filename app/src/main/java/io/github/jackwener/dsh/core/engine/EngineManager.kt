@@ -276,8 +276,7 @@ class EngineManager @Inject constructor(
                     if (peer != null) {
                         syncImageRouting { peer.request("android/image/configure", it) }
                         if (config.gatewayEnabled) cancelIdleShutdown() else scheduleIdleShutdown()
-                    } else if (config.gatewayEnabled && !restarts.open && mayStartAutomatically() &&
-                        withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
+                    } else if (config.gatewayEnabled && !restarts.open && mayStartAutomatically()) {
                         try {
                             startLocked()
                         } catch (cancel: kotlinx.coroutines.CancellationException) {
@@ -386,7 +385,6 @@ class EngineManager @Inject constructor(
             if (delayBeforeMs > 0) delay(delayBeforeMs)
             for (attempt in 0 until RestartPolicy.MAX_FAILURES) {
                 if (!withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground } || restarts.open) return@launch
-                if (!withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) return@launch
                 val retry = mutex.withLock {
                     if (!EngineKeepAlive.mayWarmUp(_state.value, restarts.open,
                             withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground })) return@withLock null
@@ -495,17 +493,24 @@ class EngineManager @Inject constructor(
             // The synchronous Binder transaction may block while the remote process unpacks or
             // launches Node. A coroutine timeout around withContext(IO) alone can't cancel it.
             val handles = awaitEngineLaunch(scope, checkNotNull(death), LAUNCH_MS,
-                dispose = { bundle -> bundle.closeEngineDescriptors() }) { service.start(env) }
-            val sdkIn = ParcelFileDescriptor.AutoCloseOutputStream(handles.pfd("sdk_in"))
-            val sdkOut = ParcelFileDescriptor.AutoCloseInputStream(handles.pfd("sdk_out"))
-            val bridgeFd = handles.pfd("bridge")
+                dispose = { descriptors -> descriptors.closeEngineDescriptors() }) { service.start(env) }
+            val bridgeWriter = try {
+                check(handles.size == 3) { "Invalid engine descriptors" }
+                ParcelFileDescriptor.dup(handles[2].fileDescriptor)
+            } catch (failure: Throwable) {
+                handles.closeEngineDescriptors()
+                throw failure
+            }
+            val sdkIn = ParcelFileDescriptor.AutoCloseOutputStream(handles[0])
+            val sdkOut = ParcelFileDescriptor.AutoCloseInputStream(handles[1])
+            val bridgeFd = handles[2]
             val peer = JsonRpcPeer("sdk", sdkOut, sdkIn, scope,
                 onRequest = { m, p -> sessions.get().onServerRequest(m, p) },
                 onNotification = { m, p -> if (m.startsWith("account.")) account.get().onNotification(m, p) else sessions.get().onNotification(m, p, gen) },
                 onClosed = { onEngineGone(gen) })
             val bridgePeer = JsonRpcPeer("bridge",
                 ParcelFileDescriptor.AutoCloseInputStream(bridgeFd),
-                ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(bridgeFd.fileDescriptor)),
+                ParcelFileDescriptor.AutoCloseOutputStream(bridgeWriter),
                 scope,
                 onRequest = { m, p -> capabilities.get().onBridgeRequest(m, p) },
                 onNotification = { m, p -> if (m == "budget/exceeded") sessions.get().onBudgetExceeded(p) else capabilities.get().onBridgeNotification(m, p) },
@@ -529,6 +534,7 @@ class EngineManager @Inject constructor(
                 check(death?.isCompleted != true && !peer.closed.isCompleted && !bridgePeer.closed.isCompleted) {
                     "engine disconnected during startup"
                 }
+                EngineMetrics.shared.recordStartup(gen, startupMillis)
                 _state.value = EngineState.Ready
             }
             scope.launch(Dispatchers.IO) { EngineRunJournal.record(context, runId, EngineRunJournal.Phase.Ready) }
@@ -604,8 +610,7 @@ class EngineManager @Inject constructor(
         scope.launch {
             val s = _state.value
             if (s != EngineState.Stopped && s !is EngineState.Failed) return@launch
-            if (!mayStartAutomatically() || (!settings.current().engineKeepAlive && !imageRouting.settings.value.gatewayEnabled) || restarts.open ||
-                !withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
+            if (!mayStartAutomatically() || (!settings.current().engineKeepAlive && !imageRouting.settings.value.gatewayEnabled) || restarts.open) {
                 // Under the lock: a start in progress must not lose its service.
                 if (restored) mutex.withLock { if (_state.value == EngineState.Stopped && connection == null) context.stopService(Intent(context, EngineService::class.java)) }
                 return@launch
@@ -623,8 +628,7 @@ class EngineManager @Inject constructor(
                     if (attempt == RestartPolicy.MAX_FAILURES) return@launch
                     delay(retry)
                     if (restarts.open || !mayStartAutomatically() ||
-                        (!settings.current().engineKeepAlive && !imageRouting.settings.value.gatewayEnabled) ||
-                        !withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) return@launch
+                        (!settings.current().engineKeepAlive && !imageRouting.settings.value.gatewayEnabled)) return@launch
                 } catch (failure: Exception) {
                     Log.w(TAG, "keep-alive unavailable", failure)
                     return@launch
@@ -666,7 +670,6 @@ class EngineManager @Inject constructor(
     fun restartInForeground() {
         if (!restarts.open) { warmUp(); return }
         scope.launch {
-            if (!withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) return@launch
             mutex.withLock {
                 if (!EngineKeepAlive.mayWarmUp(_state.value, breakerOpen = false,
                         foreground = withContext(Dispatchers.Main.immediate) { AppVisibility.isForeground })) return@withLock
@@ -692,24 +695,29 @@ class EngineManager @Inject constructor(
         killEngineProcess()
         withTimeoutOrNull(5_000) { dying?.await() }
         withContext(Dispatchers.IO) { io.github.jackwener.dsh.core.update.EngineUpdates(context).activate() }
-        if (withContext(Dispatchers.IO) { LinuxRuntimeInstaller.isPackageAvailable(context) }) {
-            startLocked()
-            scheduleIdleShutdown()
-        }
+        startLocked()
+        scheduleIdleShutdown()
         true
     }
 
-    /** Give the Linux child a chance to exit and close its pipes before falling back to a forced stop. */
+    /** Give the native engine a chance to exit and close its pipes before falling back to a forced stop. */
     private suspend fun shutdownLocked() = withContext(NonCancellable) {
         expectedExit = generation
         val peer = sdk
         withContext(Dispatchers.IO) {
             EngineRunJournal.record(context, activeRunId, EngineRunJournal.Phase.StopRequested, "requested_shutdown")
         }
+        val retiring = death
+        val id = activeRunId
         runCatching { withTimeout(3_000) { peer?.request("shutdown") } }
-        val clean = peer == null || withTimeoutOrNull(3_000) { peer.closed.await(); true } == true
+        val exited = peer != null && retiring != null && withTimeoutOrNull(3_000) { retiring.await(); true } == true
         teardown(generation)
-        if (!clean) killEngineProcess()
+        if (peer != null && !exited) killEngineProcess()
+        if (exited) withContext(Dispatchers.IO) {
+            if (EngineRunJournal.exitCode(context, id) == null) {
+                EngineRunJournal.record(context, id, EngineRunJournal.Phase.ChildExited, "requested_shutdown_completed")
+            }
+        }
     }
 
     /** Last resort for a wedged `:engine` process (Node can start only once per process). */
@@ -874,7 +882,6 @@ class EngineManager @Inject constructor(
         putString("DSH_HOME", File(files, "dsh-home").path)
         putString("HOME", File(files, "home").path)
         putString("TMPDIR", File(context.cacheDir, "tmp").path)
-        // LinuxEngineLauncher supplies Debian's node, shell, PATH and capability socket.
         putString("DSH_MAGPIE_ONLY", "1")
         providerKeys.forEach { (env, key) -> putString(env, key) }
         putString("DSH_ANDROID_PACKAGE", context.packageName)
@@ -891,12 +898,9 @@ class EngineManager @Inject constructor(
         io.github.jackwener.dsh.core.extensions.SafeModeRequest.take(context, restarts.open)?.let { putString(io.github.jackwener.dsh.core.extensions.SafeModeRequest.ENV, it) }
     }
 
-    private fun Bundle.closeEngineDescriptors() {
-        for (key in listOf("sdk_in", "sdk_out", "bridge")) runCatching { pfd(key).close() }
+    private fun Array<out ParcelFileDescriptor>.closeEngineDescriptors() {
+        for (descriptor in this) runCatching { descriptor.close() }
     }
-
-    private fun Bundle.pfd(key: String): ParcelFileDescriptor =
-        @Suppress("DEPRECATION") (getParcelable<ParcelFileDescriptor>(key) ?: error("missing $key"))
 
     private companion object {
         const val TAG = "EngineManager"

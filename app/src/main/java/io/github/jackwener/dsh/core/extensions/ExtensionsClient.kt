@@ -4,6 +4,7 @@ import io.github.jackwener.dsh.core.engine.JsonRpcException
 import io.github.jackwener.dsh.core.engine.RpcJson
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -99,16 +100,57 @@ class ExtensionsClient(private val rpc: ExtRpc) {
 
     suspend fun list(): ExtList = call(ExtMethods.LIST, ExtList.serializer())
     suspend fun resolve(input: String): ResolveResult = call(ExtMethods.RESOLVE, ResolveResult.serializer(), obj { put("input", input) })
-    suspend fun inspect(input: String): InspectResult = call(ExtMethods.INSPECT, InspectResult.serializer(), obj { put("input", input) })
+    suspend fun inspect(input: String): InspectResult {
+        val raw = call(ExtMethods.INSPECT, JsonObject.serializer(), obj { put("input", input) })
+        val info = decoded(ExtMethods.INSPECT, InspectResult.serializer(), raw)
+        if (info.error == null && info.marketSpec != null && (raw["bundle"] != JsonPrimitive(info.bundle) ||
+                raw["compatible"] != JsonPrimitive(info.compatible) || raw["overrides"] !is JsonArray)) {
+            throw ExtException(UserError("inspection-failed", "安装包检查结果不完整，请重新预览。"))
+        }
+        return info
+    }
     suspend fun install(input: String, requestId: String, force: Boolean = false): ChangeView =
         call(ExtMethods.INSTALL, InstallResult.serializer(), obj { put("input", input); put("requestId", requestId); if (force) put("force", true) }).result
+
+    internal suspend fun installMarket(input: InstallInput, info: InspectResult, requestId: String): ChangeView {
+        MarketInstall.checkInspection(input, info)?.let { throw ExtException(it) }
+        val raw = call(ExtMethods.INSTALL, JsonObject.serializer(), obj {
+            put("input", info.spec)
+            put("requestId", requestId)
+            put("marketSpec", input.spec)
+            put("expectedName", info.name)
+            put("expectedVersion", info.version)
+            input.previousVersion?.let { put("previousVersion", it) }
+        })
+        val view = decoded(ExtMethods.INSTALL, InstallResult.serializer(), raw).result
+        if (view.failed || view.cancelled) return view
+
+        // ChangeView defaults a missing application to "applied" for other operations.
+        // A market install needs an explicit success for the exact package we inspected.
+        val result = raw["result"] as? JsonObject
+        val confirmed = result != null && "error" !in raw &&
+            (result["application"] == JsonPrimitive("restart-required") || result["application"] == JsonPrimitive("applied")) &&
+            result["name"] == JsonPrimitive(info.name) && result["version"] == JsonPrimitive(info.version)
+        if (!confirmed) {
+            throw ExtException(UserError(ExtCodes.BAD_RESULT, "引擎没有确认预览的插件版本，请刷新已安装列表。"))
+        }
+        return view
+    }
     suspend fun cancel(requestId: String): Boolean =
         call(ExtMethods.CANCEL, JsonObject.serializer(), obj { put("requestId", requestId) })["cancelled"]?.let { (it as? JsonPrimitive)?.contentOrNull == "true" } ?: false
     suspend fun setEnabled(name: String, enabled: Boolean): ChangeView = call(ExtMethods.SET_ENABLED, ChangeView.serializer(), obj { put("name", name); put("enabled", enabled) })
     suspend fun setRowEnabled(entryId: String, enabled: Boolean): ChangeView = call(ExtMethods.SET_ROW_ENABLED, ChangeView.serializer(), obj { put("entryId", entryId); put("enabled", enabled) })
     suspend fun remove(name: String): ChangeView = call(ExtMethods.REMOVE, ChangeView.serializer(), obj { put("name", name) })
     suspend fun updates(refresh: Boolean = false): UpdatesResult = call(ExtMethods.UPDATES, UpdatesResult.serializer(), obj { if (refresh) put("refresh", true) })
-    suspend fun update(name: String, version: String? = null): ChangeView = call(ExtMethods.UPDATE, ChangeView.serializer(), obj { put("name", name); version?.let { put("version", it) } })
+    suspend fun update(name: String, version: String? = null): ChangeView {
+        val plugin = list().plugins.singleOrNull { it.name == name }
+        val target = version ?: plugin?.update?.version
+        if (plugin == null || target == null || !MarketInstall.isNpmUpdate(plugin, target) ||
+            plugin.update?.let { it.version == target && !it.compatible } == true) {
+            throw ExtException(UserError("source-mismatch", "无法核对原 npm 来源或更新版本，请重新检查更新。"))
+        }
+        return call(ExtMethods.UPDATE, ChangeView.serializer(), obj { put("name", name); put("version", target) })
+    }
     suspend fun detail(name: String, language: String): DetailResult = call(ExtMethods.DETAIL, DetailResult.serializer(), obj { put("name", name); put("language", language) })
     suspend fun configGet(entryId: String): ConfigGetResult = call(ExtMethods.CONFIG_GET, ConfigGetResult.serializer(), obj { put("entryId", entryId) })
     suspend fun configSet(entryId: String, value: JsonElement): ConfigSetResult = call(ExtMethods.CONFIG_SET, ConfigSetResult.serializer(), obj { put("entryId", entryId); put("value", value) })

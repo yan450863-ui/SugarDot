@@ -1,6 +1,14 @@
 package io.github.jackwener.dsh.feature.quick
 
 import androidx.compose.foundation.Image
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import io.github.jackwener.dsh.feature.conversation.loadImage
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,8 +27,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
@@ -53,22 +65,36 @@ internal fun ScreenDraftActions(onClick: (String?) -> Unit) {
 internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Boolean, sendEnabled: Boolean,
                              onSend: () -> Unit, onCancel: () -> Unit, onCapture: () -> Unit) {
     val colors = Dsh.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val album = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null && draft.isScreen && !draft.busy) scope.launch {
+            draft.busy = true
+            try {
+                val image = loadImage(context, uri)
+                if (image == null) draft.captureFailed(R.string.file_import_failed) else draft.replaceScreen(image)
+            } finally { draft.busy = false }
+        }
+    }
     var preview by remember(draft) { mutableStateOf<ImageAttachment?>(null) }
-    val presets = when (draft.kind) {
+    val presets = when (draft.kind.takeUnless { draft.isScreen && draft.composer.images.isEmpty() }) {
         QuickDraftKind.Image -> listOf(R.string.quick_draft_translate to R.string.quick_draft_translate_image, R.string.quick_draft_extract to R.string.quick_draft_extract_text)
         QuickDraftKind.Pdf -> listOf(R.string.quick_draft_summary to R.string.quick_draft_summary_pdf, R.string.quick_draft_translate to R.string.quick_draft_translate_pdf)
         QuickDraftKind.Link -> listOf(R.string.quick_draft_summary to R.string.quick_draft_summary_link)
         null -> emptyList()
     }
     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.heightIn(max = 245.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.weight(1f, fill = false).heightIn(max = 270.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             if (draft.composer.images.isNotEmpty()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 draft.composer.images.forEach { image ->
-                    Image(image.thumb.asImageBitmap(), stringResource(R.string.quick_draft_image_preview),
-                        Modifier.size(44.dp).pressable({ preview = image }, Radius.sm))
-                    IconBtn(R.drawable.dsw_close_outline, { if (!draft.busy) draft.composer.images.remove(image) },
-                        size = 36.dp, contentDescription = stringResource(R.string.remove_attachment))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(image.thumb.asImageBitmap(), stringResource(R.string.quick_draft_image_preview),
+                            Modifier.size(80.dp).clip(Radius.md).background(colors.bgModule)
+                                .pressable({ preview = image }, Radius.md, !draft.busy))
+                        IconBtn(R.drawable.dsw_close_outline, { draft.removeImage(image) },
+                            enabled = !draft.busy, size = 44.dp, contentDescription = stringResource(R.string.remove_attachment))
+                    }
                 }
             }
             draft.staged.forEach { file ->
@@ -82,28 +108,55 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 presets.forEach { (labelId, textId) ->
                     val text = stringResource(textId)
-                    DButton(stringResource(labelId), {
-                        val previous = draft.preset
-                        val existing = draft.composer.text
-                        draft.composer.text = if (previous != null && existing.startsWith(previous)) text + existing.removePrefix(previous)
-                            else if (existing.isNotBlank()) "$text\n\n$existing" else text
-                        draft.preset = text
+                    DButton(stringResource(labelId), { draft.applyPreset(text) },
+                        variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !draft.busy)
+                }
+                if (draft.isScreen) {
+                    if (draft.captureError == R.string.ball_screen_needs_a11y) DButton("去开启", {
+                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            .onFailure { android.widget.Toast.makeText(context, "请在系统设置中打开无障碍服务", android.widget.Toast.LENGTH_LONG).show() }
+                    }, size = BtnSize.Sm, enabled = !draft.busy)
+                    DButton(stringResource(R.string.quick_draft_reshoot), onCapture,
+                        variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !draft.busy)
+                    if (draft.captureError != null || draft.composer.images.isEmpty()) DButton("从相册选择", {
+                        runCatching { album.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            .onFailure { draft.captureFailed(R.string.file_import_failed) }
                     }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !draft.busy)
                 }
-                if (draft.isScreen) DButton(stringResource(R.string.quick_draft_reshoot), onCapture,
-                    variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !draft.busy)
             }
             DInput(draft.composer.text, { if (!draft.busy) draft.composer.text = it }, Modifier.heightIn(max = 115.dp),
-                placeholder = stringResource(R.string.quick_draft_question), singleLine = false)
-            draft.error?.let { Text(stringResource(it), style = DshType.xxs12, color = colors.error) }
-            if (draft.composer.images.isNotEmpty() && !acceptsImages) Text(stringResource(R.string.quick_draft_vision_required), style = DshType.xxs12, color = colors.error)
+                placeholder = stringResource(R.string.quick_draft_question), singleLine = false, enabled = !draft.busy)
+        }
+        val error = draft.error
+        val warning = when {
+            draft.sendFailed -> "发送失败，草稿已保留。请检查目标会话后重试。"
+            error != null -> stringResource(error)
+            !draft.busy && !sendEnabled -> "请切换到空闲的本机会话。"
+            else -> null
+        }
+        val captureError = draft.captureError
+        val visionRequired = draft.composer.images.isNotEmpty() && !acceptsImages && error != R.string.quick_draft_vision_required
+        if (warning != null || captureError != null || visionRequired) {
+            Column(Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState())
+                .semantics { liveRegion = LiveRegionMode.Polite }) {
+                if (warning != null) Text(warning, style = DshType.xxs12, color = colors.error)
+                if (captureError != null) {
+                    val message = when (captureError) {
+                        R.string.ball_screen_needs_a11y -> "当前版本未连接无障碍服务。请开启后回到原页面，重新打开悬浮球截图，或从相册选择图片。"
+                        else -> stringResource(captureError)
+                    }
+                    Text(if (draft.composer.images.isEmpty()) message else stringResource(R.string.quick_capture_previous, message),
+                        style = DshType.xxs12, color = colors.error)
+                }
+                if (visionRequired) Text(stringResource(R.string.quick_draft_vision_required), style = DshType.xxs12, color = colors.error)
+            }
         }
         Text(stringResource(R.string.quick_draft_upload_model, modelLabel(model)), style = DshType.xxs12,
             color = colors.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             DButton(stringResource(R.string.cancel), onCancel, variant = BtnVariant.Ghost, enabled = !draft.busy)
             DButton(stringResource(if (draft.busy) R.string.quick_draft_preparing else R.string.quick_draft_send), onSend,
-                enabled = !draft.busy && sendEnabled && draft.hasContent && (draft.composer.images.isEmpty() || acceptsImages))
+                enabled = sendEnabled && draft.canSend(acceptsImages))
         }
     }
     preview?.let { image ->
