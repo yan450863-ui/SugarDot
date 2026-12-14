@@ -17,6 +17,12 @@ object BackupArchive {
     private const val ITERATIONS = 210_000
     const val MAX_BYTES = 2L * 1024 * 1024 * 1024
 
+    /** Both directions count backup.json as well as all expanded project files. */
+    internal fun expandedSize(previous: Long, bytes: Long): Long {
+        require(previous in 0..MAX_BYTES && bytes in 0..(MAX_BYTES - previous)) { "备份展开后超过 2 GiB" }
+        return previous + bytes
+    }
+
     fun encrypt(input: InputStream, output: OutputStream, phrase: kotlin.CharArray) {
         require(phrase.size >= 8) { "备份密码至少需要 8 个字符" }
         val random = SecureRandom()
