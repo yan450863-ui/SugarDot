@@ -16,11 +16,31 @@ internal data class TaskDrawerMarks(val hidden: Set<String>, val read: Set<Strin
 @Singleton
 class TaskDrawerHistory @Inject constructor(@ApplicationContext context: Context) {
     private val preferences = context.getSharedPreferences("task-drawer-history", Context.MODE_PRIVATE)
+    private val trackingSince = preferences.getLong("trackingSince", 0L).takeIf { it > 0L }
+        ?: System.currentTimeMillis().also { preferences.edit().putLong("trackingSince", it).apply() }
+    private var viewed = preferences.getStringSet("viewed", emptySet()).orEmpty().toSet()
     private val marks = MutableStateFlow(TaskDrawerMarks(
         preferences.getStringSet("hidden", emptySet()).orEmpty().toSet(),
         preferences.getStringSet("read", emptySet()).orEmpty().toSet(),
     ))
     internal val state = marks.asStateFlow()
+
+    // Keep drawer visits separate from opening a conversation or clearing read records.
+    internal fun hasNews(downloads: List<BackgroundDownload>, tasks: List<SessionTask>): Boolean =
+        downloads.any { it.visitKey !in viewed && (it.phase != DownloadPhase.Complete ||
+            (it.completedAt ?: 0L) >= trackingSince || it.drawerKey !in marks.value.read) } ||
+        tasks.any { it.visitKey !in viewed && (it.phase != TaskPhase.Complete ||
+            it.updatedAt >= trackingSince || it.session.unread) }
+
+    internal fun markViewed(downloads: List<BackgroundDownload>, tasks: List<SessionTask>) {
+        val snapshot = buildSet {
+            downloads.forEach { add(it.visitKey) }
+            tasks.forEach { add(it.visitKey) }
+        }
+        if (snapshot == viewed) return
+        viewed = snapshot
+        preferences.edit().putStringSet("viewed", snapshot).apply()
+    }
 
     @Synchronized
     internal fun markRead(id: String) = save(marks.value.copy(read = marks.value.read + id))
@@ -39,3 +59,6 @@ internal val BackgroundDownload.drawerKey get() = "download/$id/$requestId"
 internal val BackgroundDownload.clearable get() = phase == DownloadPhase.Complete || phase == DownloadPhase.Failed
 internal val SessionTask.drawerKey get() = "session/${session.id}/${endSequence ?: updatedAt}/$phase"
 internal val SessionTask.clearable get() = phase == TaskPhase.Complete || phase == TaskPhase.Interrupted || phase == TaskPhase.Failed
+
+private val BackgroundDownload.visitKey get() = "$drawerKey/${if (pending) "active" else phase.name}"
+private val SessionTask.visitKey get() = if (clearable) drawerKey else "session/${session.id}/${endSequence ?: 0L}/$phase"

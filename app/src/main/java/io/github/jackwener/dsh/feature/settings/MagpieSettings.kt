@@ -176,6 +176,12 @@ internal class MagpieSettingsViewModel @Inject constructor(
     suspend fun probe(body: JSONObject) = gateway.probe(body)
     suspend fun listModels(body: JSONObject) = gateway.listModels(body)
     suspend fun balance(body: JSONObject) = gateway.balance(body)
+
+    suspend fun savedBalance(id: String): String? {
+        val vendor = gateway.settings().rows("providers").firstOrNull { it.optString("id") == id } ?: return null
+        val result = gateway.balance(vendor)
+        return result.optString("amount").takeIf { result.optBoolean("ok") && it.isNotBlank() }
+    }
     suspend fun providerIcon(body: JSONObject) = gateway.providerIcon(body)
     suspend fun preview(prompt: String) = gateway.previewImage(prompt)
 

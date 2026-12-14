@@ -230,13 +230,28 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                     drawerContainerColor = c.bgBase, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
                     if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-                        SessionPanel(vm, panelComposer, panelPage, recordId, temporary == null,
+                        val entries = remember(visibleDownloads, visibleTasks) { drawerTasks(visibleDownloads, visibleTasks) }
+                        SessionPanel(vm, panelPage, recordId, temporary == null,
+                            command = { prefix ->
+                                if (vm.view.value != SessionView.Chat) vm.closeDetails()
+                                panelComposer.text = prefix + panelComposer.text.replaceFirst(Regex("^/(?:plan|goal)(?:\\s+|$)"), "")
+                                scope.launch {
+                                    rightDrawer.close()
+                                    if (vm.currentId.value == panelComposer.sessionId) panelComposer.focusRequest++
+                                }
+                            },
+                            taskCount = entries.count { it.group != TaskGroup.Done },
                             onPage = { panelPage = it; recordId = null }, onSettings = onSettings,
                             close = { scope.launch { rightDrawer.close() } }) {
                         val taskProjection by vm.conversationBySession.collectAsStateWithLifecycle()
-                        BackgroundTaskDrawer(visibleDownloads, focusedDownloadId, openDownload, retryDownload,
+                        if (rightDrawer.isOpen && rightDrawer.targetValue == DrawerValue.Open) {
+                            LifecycleResumeEffect(visibleDownloads, visibleTasks) {
+                                vm.taskDrawerHistory.markViewed(visibleDownloads, visibleTasks)
+                                onPauseOrDispose {}
+                            }
+                        }
+                        BackgroundTaskDrawer(entries, focusedDownloadId, openDownload, retryDownload,
                             projection = taskProjection,
-                            tasks = visibleTasks,
                             onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
                             onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
                             onDelete = { vm.taskDrawerHistory.hide(listOf(it)) },
@@ -288,7 +303,13 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             if (!leftActive && !rightActive && kotlin.math.abs(distance) >= threshold) {
                 focusManager.clearFocus()
                 keyboard?.hide()
-                scope.launch { if (distance > 0) drawer.open() else { panelPage = HeaderPage.Tasks; rightDrawer.open() } }
+                if (distance > 0) scope.launch { drawer.open() }
+                else {
+                    panelPage = if (temporary != null || vm.taskDrawerHistory.hasNews(visibleDownloads, visibleTasks)) {
+                        HeaderPage.Tasks
+                    } else HeaderPage.Menu
+                    scope.launch { rightDrawer.open() }
+                }
             }
         }
         val latestSwipe by rememberUpdatedState(handleSwipe)
@@ -302,7 +323,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         })) {
         if (temporary != null) androidx.compose.runtime.key(temporary) {
             temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { drawer.open() } }) }
-        } else ConversationPane(vm, panelComposer, openPanel, leftActive || rightActive, onMenu = {
+        } else ConversationPane(vm, panelComposer, leftActive || rightActive, onMenu = {
             focusManager.clearFocus()
             keyboard?.hide()
             scope.launch { drawer.open() }
@@ -334,7 +355,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPanel: (HeaderPage) -> Unit, drawerOpen: Boolean,
+private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerOpen: Boolean,
                              onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
                              downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     val c = Dsh.colors
@@ -489,8 +510,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, openPan
                 ?: stringResource(R.string.sugar_new_conversation)
         }
         androidx.compose.runtime.key(currentId) {
-            SessionHeaderPanel(vm, title, live, conv, openPanel, onMenu, onSettings,
-                openBrowser.takeIf { browserAvailable }, closeModelPicker)
+            SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable })
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()

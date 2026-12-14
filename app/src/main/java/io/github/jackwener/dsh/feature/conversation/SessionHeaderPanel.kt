@@ -4,9 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.draw.clip
 import io.github.jackwener.dsh.core.mainchat.RecordKind
 import androidx.compose.foundation.layout.*
@@ -28,19 +26,31 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.designsystem.*
+import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
+import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
+import io.github.jackwener.dsh.core.provider.ProviderConfig
+import io.github.jackwener.dsh.core.provider.isNativeDeepSeek
+import io.github.jackwener.dsh.core.provider.nativeDeepSeekProvider
+import io.github.jackwener.dsh.core.provider.BalanceSource
+import io.github.jackwener.dsh.core.provider.BalanceType
 import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.feature.settings.MagpieUsageSection
+import io.github.jackwener.dsh.feature.settings.MagpieSettingsViewModel
+import io.github.jackwener.dsh.feature.settings.ProviderBalanceViewModel
+import io.github.jackwener.dsh.feature.settings.RoutedProviderBalanceViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderBalanceSettings
 import io.github.jackwener.dsh.feature.settings.SettingsSection
+import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
+import io.github.jackwener.dsh.feature.sessiondetails.rememberExternalBrowser
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 internal class ContextMeter(val tokens: Long, window: Long) {
     val fraction = (tokens.toFloat() / window.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -54,31 +64,31 @@ internal fun planDraft(text: String, enabled: Boolean): String = if (enabled) {
 @Composable
 internal fun SessionHeaderPanel(
     vm: HomeViewModel, title: String, live: SessionLive, conversation: Conversation?,
-    openPanel: (HeaderPage) -> Unit, onMenu: () -> Unit, onSettings: (String?) -> Unit,
-    openBrowser: (() -> Unit)?, closeEditor: () -> Unit,
+    onMenu: () -> Unit, onSettings: (String?) -> Unit, openBrowser: (() -> Unit)?,
 ) {
     val model by vm.model.collectAsStateWithLifecycle()
     val remote by vm.remote.collectAsStateWithLifecycle()
     val local = live.hostId == null
     val meter = ContextMeter(conversation?.contextTokens ?: 0L, model.choice.contextWindow)
-    fun show(target: HeaderPage) {
-        closeEditor()
-        openPanel(target)
-    }
-    ChatTopBar(title, onMenu, if (conversation == null) null else ({ show(HeaderPage.Menu) }), trailing = {
+    ChatTopBar(title, onMenu, plainTitle = true) {
         if (conversation != null) {
-            IconButton({ show(HeaderPage.Permission) }, Modifier.width(33.dp).height(38.dp)) {
-                SugarShield(live.preset, stringResource(R.string.sugar_current_permission,
-                    stringResource(sugarPermissionLabel(live.preset))), 22.dp)
-            }
-            if (local) {
-                val description = stringResource(R.string.sugar_context_percent, meter.percent)
-                IconButton({ show(HeaderPage.Context) }, Modifier.width(33.dp).height(38.dp).semantics { contentDescription = description }) {
-                    SugarContextRing(meter.fraction, meter.percent, 19.dp)
+            Row(Modifier.clip(RoundedCornerShape(50)).background(Dsh.colors.floating),
+                verticalAlignment = Alignment.CenterVertically) {
+                ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
+                    HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(live.preset))), open) {
+                        SugarShield(live.preset)
+                    }
+                }
+                if (local) {
+                    Box(Modifier.width(1.dp).height(18.dp).background(Dsh.colors.borderL1))
+                    ControlPopup(vm, live, meter, HeaderPage.Context) { open ->
+                        HeaderStatus(stringResource(R.string.sugar_context_percent, meter.percent), open) {
+                            SugarContextRing(meter.fraction, meter.percent, 21.dp)
+                        }
+                    }
                 }
             }
         }
-    }) {
         if (openBrowser != null) IconBtn(R.drawable.dsw_globe_outline, openBrowser, size = 48.dp,
             iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
@@ -90,9 +100,40 @@ internal fun SessionHeaderPanel(
 }
 
 @Composable
-internal fun SessionPanel(vm: HomeViewModel, composer: ComposerState, current: HeaderPage, recordId: String?,
+private fun HeaderStatus(label: String, open: () -> Unit, icon: @Composable () -> Unit) {
+    IconButton(open, Modifier.size(44.dp).semantics { contentDescription = label }) { icon() }
+}
+
+@Composable
+private fun ControlPopup(vm: HomeViewModel, live: SessionLive, meter: ContextMeter, target: HeaderPage,
+    details: (() -> Unit)? = null, anchor: @Composable (() -> Unit) -> Unit) {
+    var page by remember(live.sessionId, target) { mutableStateOf<HeaderPage?>(null) }
+    Box {
+        anchor { page = target }
+        DMenu(page != null, { page = null }, Modifier.width(296.dp)) {
+            val model by vm.model.collectAsStateWithLifecycle()
+            val choice = model.choice
+            val summary = choice.provider?.let {
+                stringResource(R.string.sugar_model_with_provider, it.name, it.modelNames[choice.model] ?: modelLabel(choice.model))
+            } ?: modelLabel(choice.model)
+            SessionControlCard(page ?: target, live.preset, { vm.setPreset(it) }, live.hostId == null,
+                choice, meter, summary, { page = it }, { page = null })
+            if (target == HeaderPage.Context) {
+                Text(stringResource(R.string.header_remaining, Fmt.tokens((choice.contextWindow - meter.tokens).coerceAtLeast(0L))),
+                    Modifier.padding(horizontal = 10.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                if (details != null) PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.task_details)) {
+                    page = null
+                    details()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: String?,
     allowInfo: Boolean, onPage: (HeaderPage) -> Unit, onSettings: (String?) -> Unit, close: () -> Unit,
-    tasks: @Composable () -> Unit) {
+    taskCount: Int, command: (String) -> Unit, tasks: @Composable () -> Unit) {
     val live by vm.live.collectAsStateWithLifecycle()
     val projection by vm.conversationBySession.collectAsStateWithLifecycle()
     val id by vm.currentId.collectAsStateWithLifecycle()
@@ -141,7 +182,14 @@ internal fun SessionPanel(vm: HomeViewModel, composer: ComposerState, current: H
                         Box(Modifier.weight(1f).heightIn(min = 46.dp).clip(pill)
                             .then(if (selected) Modifier.background(Dsh.colors.selectionAccent) else Modifier)
                             .selectable(selected, enabled = enabled, role = Role.Tab) { onPage(target) }, contentAlignment = Alignment.Center) {
-                            Text(stringResource(label), style = DshType.s14m, color = if (!enabled) Dsh.colors.labelTertiary else if (selected) Dsh.colors.onSelectionAccent else Dsh.colors.labelSecondary)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(stringResource(label), Modifier.weight(1f, fill = false), style = DshType.s14m,
+                                    color = if (!enabled) Dsh.colors.labelTertiary else if (selected) Dsh.colors.onSelectionAccent else Dsh.colors.labelSecondary)
+                                if (target == HeaderPage.Tasks && taskCount > 0) Text(if (taskCount > 99) "99+" else taskCount.toString(),
+                                    Modifier.background(if (selected) Dsh.colors.onSelectionAccent else Dsh.colors.selectionAccent, pill)
+                                        .widthIn(min = 20.dp).padding(horizontal = 5.dp, vertical = 1.dp), textAlign = TextAlign.Center,
+                                    style = DshType.xxs12m, color = if (selected) Dsh.colors.selectionAccent else Dsh.colors.onSelectionAccent)
+                            }
                         }
                     }
                 }
@@ -150,7 +198,7 @@ internal fun SessionPanel(vm: HomeViewModel, composer: ComposerState, current: H
                 Text(when (record) {
                     RecordKind.NOTE -> stringResource(R.string.chat_note)
                     RecordKind.MEMORY -> stringResource(R.string.chat_memory)
-                    RecordKind.PLAN -> stringResource(R.string.chat_plan)
+                    RecordKind.PLAN -> stringResource(R.string.header_schedule)
                     else -> when (current) {
                         HeaderPage.Context -> stringResource(R.string.sd_context)
                         HeaderPage.Usage -> stringResource(R.string.header_usage)
@@ -172,87 +220,225 @@ internal fun SessionPanel(vm: HomeViewModel, composer: ComposerState, current: H
         }
         if (conversation == null) return@Column
         key(current) {
-            Column(Modifier.verticalScroll(if (current == HeaderPage.Menu) scroll else rememberScrollState())
+            Column(Modifier.weight(1f).verticalScroll(if (current == HeaderPage.Menu) scroll else rememberScrollState())
                 .padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (current) {
                     HeaderPage.Menu -> {
+                        Text(title, Modifier.padding(horizontal = 8.dp), style = DshType.base16m, maxLines = 2,
+                            color = Dsh.colors.labelPrimary, overflow = TextOverflow.Ellipsis)
                         PanelGroup {
-                            Text(title, Modifier.padding(start = 14.dp, top = 10.dp, end = 14.dp), style = DshType.base16m, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            if (local) {
+                                Text(summary, Modifier.padding(start = 14.dp, top = 9.dp, end = 14.dp),
+                                    style = DshType.s14m, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                ControlPopup(vm, live, meter, HeaderPage.Context, { details(4) }) { open ->
+                                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                            SugarContextRing(meter.fraction, meter.percent, 20.dp)
+                                            Text(stringResource(R.string.sd_context), Modifier.weight(1f), style = DshType.s14m)
+                                            Text("${Fmt.tokens(meter.tokens)} / ${Fmt.tokens(model.choice.contextWindow)}",
+                                                style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                                            Text("${meter.percent}%", style = DshType.xxs12m, color = Dsh.colors.info)
+                                        }
+                                        LinearProgressIndicator(progress = { meter.fraction }, modifier = Modifier.fillMaxWidth(),
+                                            color = Dsh.colors.info, trackColor = Dsh.colors.selector, drawStopIndicator = {})
+                                    }
+                                }
+                                HDivider(Modifier.padding(horizontal = 14.dp))
+                            }
                             SessionStats(conversation, live.running) { details(0) }
-                            if (local) {
-                                PanelItem(R.drawable.dsw_context_injection_outline, stringResource(R.string.sd_context),
-                                    "${meter.percent}% · ${Fmt.tokens(meter.tokens)} / ${Fmt.tokens(model.choice.contextWindow)}") { onPage(HeaderPage.Context) }
-                                LinearProgressIndicator(progress = { meter.fraction }, modifier = Modifier.fillMaxWidth()
-                                    .padding(start = 14.dp, end = 14.dp, bottom = 12.dp), color = Dsh.colors.info,
-                                    trackColor = Dsh.colors.selector, drawStopIndicator = {})
-                            }
                         }
-                        PanelGroup {
+                        CommandCard(command)
+                        PanelSection(R.string.header_controls) {
                             if (local) {
-                                PanelItem(R.drawable.dsw_folder_open_outline, stringResource(R.string.remote_workspace),
-                                    directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_files)) { details(2) }
-                                PanelItem(R.drawable.dsw_sliders_two_outline, stringResource(R.string.header_reasoning),
-                                    if (levels.isEmpty()) "—" else levels.find { it.first == level }?.second ?: stringResource(R.string.sugar_reasoning_default),
-                                    enabled = levels.isNotEmpty()) { onPage(HeaderPage.Reasoning) }
-                            }
-                            PanelItem(R.drawable.dsw_shield_outline, stringResource(R.string.sugar_permission_menu_title),
-                                stringResource(sugarPermissionLabel(live.preset))) { onPage(HeaderPage.Permission) }
-                            val planned = composer.text.startsWith("/plan ")
-                            val setPlan: (Boolean) -> Unit = { composer.text = planDraft(composer.text, it) }
-                            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                                .toggleable(planned, role = Role.Switch, onValueChange = setPlan).padding(horizontal = 14.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                DIcon(R.drawable.dsw_plan_outline, size = 20.dp, tint = Dsh.colors.labelSecondary)
-                                val label = stringResource(R.string.header_plan)
-                                Text(label, Modifier.weight(1f), style = DshType.s14m)
-                                Box(Modifier.clearAndSetSemantics {}) {
-                                    DSwitch(planned, setPlan)
+                                key(id, selection) {
+                                    StrengthMenu(levels, level) { draft ->
+                                        vm.confirmModelSelection(live.sessionId, selection.provider, selection.model, draft, true)
+                                    }
                                 }
                             }
-                            if (local) PanelItem(R.drawable.dsw_agent_preset_outline, stringResource(R.string.header_agent)) {
-                                settingsPage(SettingsSection.SystemPresets)
+                            ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
+                                PanelItem(R.drawable.dsw_shield_outline, stringResource(R.string.sugar_permission_menu_title),
+                                    stringResource(sugarPermissionLabel(live.preset)), popup = true,
+                                    leading = { SugarShield(live.preset) }, onClick = open)
+                            }
+                            if (local) PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.sd_instructions)) { details(3) }
+                        }
+                        PanelSection(R.string.header_workspace) {
+                            if (local) {
+                                val export = hiltViewModel<AgentExportModel>().export
+                                var folder by remember { mutableStateOf(export.destinationLabel()) }
+                                val browse = rememberExternalBrowser({ folder = export.destinationLabel() }) {
+                                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                PanelItem(R.drawable.dsw_folder_open_outline, stringResource(R.string.header_internal),
+                                    directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root)) { details(2) }
+                                PanelItem(R.drawable.dsw_download_outline, stringResource(R.string.header_external),
+                                    folder ?: stringResource(R.string.header_choose_folder), onClick = browse)
+                                PanelItem(R.drawable.dsw_inspect_outline, stringResource(R.string.sd_changes)) { details(1) }
                             }
                             PanelItem(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_host),
                                 if (local) stringResource(R.string.remote_this_phone) else remote?.label ?: live.hostId) { settingsPage(SettingsSection.Remote) }
-                        }
-                        PanelGroup {
-                            if (local) PanelItem(R.drawable.dsw_gauge_outline, stringResource(R.string.header_usage),
-                                if (conversation.usage.isEmpty) null else "${Fmt.tokens(conversation.usage.total)} 词元") { onPage(HeaderPage.Usage) }
-                            PanelItem(R.drawable.dsw_info_outline, stringResource(R.string.header_version), "SugarDot ${BuildConfig.VERSION_NAME}") {
-                                settingsPage(SettingsSection.About)
+                            if (local) {
+                                val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
+                                    nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
+                                key(provider) {
+                                    SessionBalance(provider, if (conversation.usage.isEmpty) null else Fmt.tokens(conversation.usage.total)) {
+                                        onPage(HeaderPage.Usage)
+                                    }
+                                }
+                                PanelItem(R.drawable.dsw_code_outline, stringResource(R.string.developer_tools_title)) { details(5) }
                             }
-                        }
-                        if (local) PanelGroup {
-                            PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.chat_note)) { onPage(HeaderPage.Notes) }
-                            PanelItem(R.drawable.dsw_context_injection_outline, stringResource(R.string.chat_memory)) { onPage(HeaderPage.Memory) }
-                            PanelItem(R.drawable.dsw_plan_outline, stringResource(R.string.chat_plan)) { onPage(HeaderPage.Plans) }
                         }
                     }
                     HeaderPage.Usage -> {
                         ProviderBalanceSettings(hiltViewModel()) { settingsPage(SettingsSection.Model) }
                         MagpieUsageSection()
                     }
-                    HeaderPage.Reasoning -> PanelGroup {
-                        var draft by remember(selection) { mutableStateOf(level) }
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (levels.isNotEmpty()) {
-                                ReasoningRail(levels, draft, Modifier.fillMaxWidth()) { draft = it }
-                                DButton(stringResource(R.string.sugar_model_confirm), {
-                                    if (draft != level) vm.confirmModelSelection(live.sessionId, selection.provider, selection.model, draft, true)
-                                    back()
-                                }, modifier = Modifier.align(Alignment.End))
-                            }
-                        }
-                    }
-                    else -> PanelGroup {
-                        SessionControlCard(current, live.preset, { vm.setPreset(it) }, local, model.choice,
-                            meter, summary, { onPage(it) }, { close() })
-                        if (current == HeaderPage.Context) PanelItem(R.drawable.dsw_flat_list_outline,
-                            stringResource(R.string.sd_context)) { details(4) }
+                    else -> LaunchedEffect(current) { onPage(HeaderPage.Menu) }
+                }
+            }
+        }
+        if (local && current == HeaderPage.Menu) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(Radius.lg).background(Dsh.colors.floating)) {
+                listOf(Triple(HeaderPage.Notes, R.drawable.dsw_flat_list_outline, R.string.chat_note),
+                    Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
+                    Triple(HeaderPage.Plans, R.drawable.dsw_plan_outline, R.string.header_schedule)).forEach { (page, icon, label) ->
+                    Column(Modifier.weight(1f).clickable(role = Role.Button) { onPage(page) }.padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        DIcon(icon, size = 20.dp, tint = Dsh.colors.link)
+                        Text(stringResource(label), style = DshType.xs13m, color = Dsh.colors.labelPrimary, textAlign = TextAlign.Center)
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun StrengthMenu(levels: List<Pair<String, String>>, level: String?, confirm: (String?) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        PanelItem(R.drawable.dsw_sliders_two_outline, stringResource(R.string.sugar_reasoning_strength),
+            if (levels.isEmpty()) "—" else levels.find { it.first == level }?.second ?: stringResource(R.string.sugar_reasoning_default),
+            enabled = levels.isNotEmpty(), popup = true) { open = true }
+        DMenu(open, { open = false }, Modifier.width(296.dp)) {
+            var draft by remember(level, open) { mutableStateOf(level) }
+            Text(levels.find { it.first == draft }?.second ?: stringResource(R.string.sugar_reasoning_default),
+                Modifier.padding(start = 12.dp), style = DshType.s14m)
+            Row(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                ReasoningRail(levels, draft, Modifier.weight(1f)) { draft = it }
+                IconButton({
+                    if (draft != level) confirm(draft)
+                    open = false
+                }) {
+                    Box(Modifier.size(36.dp).clip(RoundedCornerShape(50)).background(SugarMainBrush),
+                        contentAlignment = Alignment.Center) {
+                        DIcon(R.drawable.dsw_check_outline, size = 18.dp, tint = androidx.compose.ui.graphics.Color.White,
+                            contentDescription = stringResource(R.string.sugar_model_confirm))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandCard(command: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(Radius.lg).background(Dsh.colors.floating).padding(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(Triple("/plan", R.string.header_plan, R.drawable.dsw_plan_outline),
+            Triple("/goal", R.string.header_goal, R.drawable.dsw_goal_outline)).forEach { (prefix, label, icon) ->
+            val color = if (prefix == "/plan") Dsh.colors.link else if (Dsh.colors.isDark)
+                androidx.compose.ui.graphics.Color(0xFFCAB1FF) else androidx.compose.ui.graphics.Color(0xFF7442C7)
+            Row(Modifier.weight(1f).clip(Radius.md).background(color.copy(alpha = .09f))
+                .clickable(role = Role.Button) { command("$prefix ") }.padding(horizontal = 5.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)) {
+                DIcon(icon, size = 21.dp, tint = color)
+                Column {
+                    Text(stringResource(label), style = DshType.s14m, color = color)
+                    Text(prefix, style = DshType.xxs12, color = color)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelSection(label: Int, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(label), Modifier.padding(start = 8.dp), style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+        PanelGroup(content)
+    }
+}
+
+@Composable
+private fun SessionBalance(provider: ProviderConfig?, tokens: String?, onUsage: () -> Unit) {
+    val c = Dsh.colors
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var amount by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val query: (suspend () -> String?)? = when {
+        provider == null || provider.id == MAGPIE_GROUP_PROVIDER -> null
+        provider.preset == MAGPIE_PRESET -> {
+            val vm = hiltViewModel<MagpieSettingsViewModel>()
+            suspend { vm.savedBalance(provider.id.removePrefix("$MAGPIE_PRESET-")) }
+        }
+        provider.isNativeDeepSeek -> {
+            val vm = hiltViewModel<ProviderBalanceViewModel>()
+            suspend { vm.refresh(provider).amounts.joinToString(" · ") { "${it.total} ${it.currency}" } }
+        }
+        else -> {
+            val vm = hiltViewModel<RoutedProviderBalanceViewModel>()
+            suspend {
+                val result = vm.balances.refresh(provider).result
+                val reading = result.readings.firstOrNull { it.type == BalanceType.Wallet } ?: result.readings.firstOrNull()
+                when {
+                    reading != null -> {
+                        val unit = reading.unit.ifBlank {
+                            if (result.source == BalanceSource.NewApi) context.getString(R.string.routed_balance_raw_unit) else ""
+                        }
+                        "${reading.amount} $unit".trim()
+                    }
+                    result.unlimited -> context.getString(R.string.routed_balance_unlimited)
+                    else -> null
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onUsage)
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DIcon(R.drawable.dsw_gauge_outline, size = 20.dp, tint = c.labelSecondary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(stringResource(R.string.header_usage), style = DshType.s14m)
+                if (failed) Text(stringResource(R.string.magpie_balance_unavailable), style = DshType.xxs12, color = c.warnLabel)
+                amount?.let { Text(it, style = DshType.s14m, color = c.link) }
+                tokens?.let { Text(stringResource(R.string.header_tokens, it), style = DshType.xxs12, color = c.labelSecondary) }
+            }
+            DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
+        }
+        if (busy) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Spinner(16.dp) }
+        else if (query != null) IconBtn(R.drawable.dsw_refresh_outline, {
+            if (!busy) scope.launch {
+                busy = true
+                failed = false
+                amount = null
+                try {
+                    amount = query()?.takeIf { it.isNotBlank() }
+                    failed = amount == null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    failed = true
+                } finally {
+                    busy = false
+                }
+            }
+        }, size = 48.dp, iconSize = 18.dp, tint = c.link, contentDescription = stringResource(R.string.magpie_check_balance))
     }
 }
 
@@ -267,9 +453,20 @@ private fun SessionStats(conversation: Conversation, running: Boolean, onClick: 
     val steps = remember(conversation.turns) { conversation.turns.sumOf { turn ->
         turn.blocks.count { it is io.github.jackwener.dsh.core.session.Block.Tool }
     } }
-    PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.sd_trajectory),
-        elapsed?.let { Fmt.duration(LocalContext.current, it) },
-        detail = stringResource(R.string.header_counts, conversation.turns.size, steps), onClick = onClick)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button,
+        onClickLabel = stringResource(R.string.sd_trajectory), onClick = onClick).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        DIcon(R.drawable.dsw_flat_list_outline, size = 18.dp, tint = Dsh.colors.link)
+        Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.sd_trajectory), style = DshType.s14m)
+                elapsed?.let { Text(stringResource(R.string.header_last_turn, Fmt.duration(LocalContext.current, it)),
+                    style = DshType.xxs12, color = Dsh.colors.labelSecondary) }
+            }
+            Text(stringResource(R.string.header_counts, conversation.turns.size, steps), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+        }
+        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
+    }
 }
 
 @Composable
@@ -281,13 +478,14 @@ private fun PanelGroup(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 private fun PanelItem(icon: Int, label: String, value: String? = null, enabled: Boolean = true,
-                      detail: String? = null, onClick: () -> Unit) {
+                      popup: Boolean = false, leading: (@Composable () -> Unit)? = null,
+                      onClick: () -> Unit) {
     val c = Dsh.colors
     val stack = LocalDensity.current.fontScale > 1.15f || (value?.length ?: 0) > 16
     Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DIcon(icon, size = 20.dp, tint = c.labelSecondary)
+        if (leading != null) leading() else DIcon(icon, size = 20.dp, tint = c.labelSecondary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -297,8 +495,8 @@ private fun PanelItem(icon: Int, label: String, value: String? = null, enabled: 
             }
             if (stack && value != null) Text(value, style = DshType.xs13, color = c.labelSecondary,
                 maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-            if (detail != null) Text(detail, style = DshType.xxs12, color = c.labelSecondary)
         }
-        if (enabled) DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
+        if (enabled) DIcon(if (popup) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline,
+            size = 14.dp, tint = c.labelTertiary)
     }
 }

@@ -11,6 +11,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
@@ -54,13 +57,34 @@ import io.github.jackwener.dsh.core.session.TaskPhase
 import java.text.DateFormat
 import java.util.Date
 
+internal enum class TaskGroup(val label: Int) {
+    Pending(R.string.drawer_pending), Active(R.string.drawer_active), Done(R.string.drawer_done)
+}
+
+internal sealed class DrawerTask(val key: String, val group: TaskGroup, val time: Long) {
+    class Download(val item: BackgroundDownload) : DrawerTask(item.drawerKey, when {
+        item.pending -> TaskGroup.Active
+        item.phase == DownloadPhase.Complete -> TaskGroup.Done
+        else -> TaskGroup.Pending
+    }, maxOf(item.completedAt ?: 0L, item.checkedAt ?: 0L))
+
+    class Session(val item: SessionTask) : DrawerTask(item.drawerKey, when (item.phase) {
+        TaskPhase.Running -> TaskGroup.Active
+        TaskPhase.Complete -> TaskGroup.Done
+        else -> TaskGroup.Pending
+    }, item.updatedAt)
+}
+
+internal fun drawerTasks(downloads: List<BackgroundDownload>, sessions: List<SessionTask>): List<DrawerTask> =
+    (downloads.map { DrawerTask.Download(it) } + sessions.map { DrawerTask.Session(it) })
+        .sortedWith(compareBy<DrawerTask> { it.group }.thenByDescending { it.time })
+
 @Composable
 internal fun BackgroundTaskDrawer(
-    downloads: List<BackgroundDownload>,
+    entries: List<DrawerTask>,
     focusedId: String?,
     onOpen: (BackgroundDownload) -> Unit,
     onRetry: (String) -> Unit,
-    tasks: List<SessionTask>,
     projection: Pair<String, Conversation>?,
     onOpenSession: (String) -> Unit,
     onStopSession: (String) -> Unit,
@@ -70,90 +94,129 @@ internal fun BackgroundTaskDrawer(
     onClearRead: (List<String>) -> Unit,
     onInspectDownload: (BackgroundDownload) -> Unit,
 ) {
+    var filter by remember(focusedId) { mutableStateOf<TaskGroup?>(null) }
+    val groups = remember(entries, filter) { entries.filter { filter == null || it.group == filter }.groupBy { it.group } }
+    val visibleRead = readKeys.intersect(groups.values.flatten().map { it.key }.toSet()).toList()
     val listState = rememberLazyListState()
-    val focusedIndex = downloads.indexOfFirst { it.id == focusedId }
-    LaunchedEffect(focusedId, focusedIndex) {
-        if (focusedIndex >= 0) listState.scrollToItem(focusedIndex)
+    var locating by remember(focusedId) { mutableStateOf(focusedId != null) }
+    LaunchedEffect(filter, focusedId, locating && entries.any { it is DrawerTask.Download && it.item.id == focusedId }) {
+        if (locating) {
+            var offset = 0
+            for (rows in groups.values) {
+                val index = rows.indexOfFirst { it is DrawerTask.Download && it.item.id == focusedId }
+                if (index >= 0) {
+                    listState.scrollToItem(offset + 1 + index)
+                    locating = false
+                    break
+                }
+                offset += rows.size + 1
+            }
+        }
     }
     var clearRequest by remember { mutableStateOf<List<String>?>(null) }
     clearRequest?.let { requested ->
-        val eligible = requested.intersect(readKeys.toSet()).toList()
-        DDialog({ clearRequest = null }, "清理已读任务？", buttons = {
+        val eligible = requested.intersect(visibleRead.toSet()).toList()
+        DDialog({ clearRequest = null }, stringResource(R.string.drawer_clear_title), buttons = {
             DButton(stringResource(R.string.cancel), { clearRequest = null }, variant = BtnVariant.Outline)
-            DButton("清理", { clearRequest = null; onClearRead(eligible) }, enabled = eligible.isNotEmpty())
-        }) { Text("从任务列表移除 ${eligible.size} 条已读记录，对话和下载文件会保留。") }
+            DButton(stringResource(R.string.drawer_clear), { clearRequest = null; onClearRead(eligible) }, enabled = eligible.isNotEmpty())
+        }) { Text(stringResource(R.string.drawer_clear_body, eligible.size)) }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            val active = tasks.count { it.phase == TaskPhase.Running } + downloads.count { it.pending }
-            val waiting = tasks.count { it.phase == TaskPhase.Waiting || it.phase == TaskPhase.Offline } +
-                downloads.count { it.phase == DownloadPhase.AuthorizationRequired || it.phase == DownloadPhase.Uncertain }
-            val caption = listOfNotNull(if (active > 0) "进行中 $active" else null, if (waiting > 0) "等待 $waiting" else null)
-                .joinToString(" · ").ifEmpty { "全部任务 ${downloads.size + tasks.size}" }
-            Text(caption,
-                Modifier.weight(1f), style = DshType.s14m, color = Dsh.colors.labelPrimary)
-            if (readKeys.isNotEmpty()) TextButton({ clearRequest = readKeys }) {
-                Text("清理已读", style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+        Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done).forEach { group ->
+                val selected = filter == group
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Radius.lg)
+                    .selectable(selected, role = Role.Tab) {
+                        locating = false
+                        filter = group
+                        listState.requestScrollToItem(0)
+                    }, contentAlignment = Alignment.Center) {
+                    Text(stringResource(group?.label ?: R.string.drawer_all),
+                        Modifier.background(if (selected) Dsh.colors.selectedFill else androidx.compose.ui.graphics.Color.Transparent, Radius.lg)
+                            .padding(horizontal = 7.dp, vertical = 7.dp), textAlign = TextAlign.Center,
+                        style = DshType.xs13m, color = if (selected) Dsh.colors.link else Dsh.colors.labelSecondary)
+                }
             }
         }
-        if (downloads.isEmpty() && tasks.isEmpty()) {
-            Text(stringResource(R.string.task_center_empty), Modifier.padding(vertical = 12.dp), color = Dsh.colors.labelSecondary)
+        if (groups.isEmpty()) {
+            Text(stringResource(if (filter == null) R.string.task_center_empty else R.string.drawer_empty),
+                Modifier.fillMaxWidth().padding(vertical = 32.dp), textAlign = TextAlign.Center, color = Dsh.colors.labelSecondary)
         } else LazyColumn(Modifier.fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(downloads, key = { "download/${it.id}" }) { task ->
-                BackgroundTaskRow(task, task.id == focusedId, { onOpen(task) }, { onRetry(task.id) },
-                    { onInspectDownload(task) }, { onDelete(task.drawerKey) })
-            }
-            items(tasks, key = { "session/${it.session.id}" }) { task ->
-                val c = Dsh.colors
-                val title = task.session.title.ifBlank { stringResource(R.string.task_conversation) }
-                val last = projection?.takeIf { it.first == task.session.id }?.second?.turns?.lastOrNull()
-                    ?.takeIf { it.endTime == task.updatedAt && task.phase == TaskPhase.Complete }
-                val issues = remember(last) { last?.let { executionSummary(it.blocks) }?.takeIf { it.hasIssues } }
-                val status = issues?.issues ?: if (task.phase == TaskPhase.Complete && last == null) "本轮已结束" else stringResource(when (task.phase) {
-                    TaskPhase.Running -> R.string.task_running
-                    TaskPhase.Waiting -> R.string.task_waiting
-                    TaskPhase.Offline -> R.string.task_offline
-                    TaskPhase.Complete -> R.string.task_complete
-                    TaskPhase.Interrupted -> R.string.task_interrupted
-                    TaskPhase.Failed -> R.string.task_failed
-                }).removePrefix("SugarDot · ")
-                val tone = when (task.phase) {
-                    TaskPhase.Running -> c.info
-                    TaskPhase.Complete -> when {
-                        issues == null -> if (last == null) c.labelSecondary else c.success
-                        issues.failed > 0 -> c.error
-                        else -> c.warnLabel
+            groups.forEach { (group, rows) ->
+                item(key = group.name) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 36.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val label = if (filter == null && group == TaskGroup.Done) R.string.drawer_history else group.label
+                        Text("${stringResource(label)} · ${rows.size}", Modifier.weight(1f), style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+                        if (group == groups.keys.first() && visibleRead.isNotEmpty()) TextButton({ clearRequest = visibleRead }) {
+                            Text(stringResource(R.string.drawer_clear_read), style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+                        }
                     }
-                    TaskPhase.Failed -> c.error
-                    else -> c.warnLabel
                 }
-                Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.floating)) {
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.task_open)) {
-                        onOpenSession(task.session.id)
-                    }.padding(start = 14.dp, end = 2.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(title, style = DshType.s14m, color = c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Box(Modifier.size(7.dp).background(tone, CircleShape))
-                                Text(status, Modifier.weight(1f, fill = false), style = DshType.xxs12m, color = tone)
-                                Text(Fmt.stamp(LocalContext.current, task.updatedAt), style = DshType.xxs12, color = c.labelSecondary)
-                            }
+                items(rows, key = { it.key }) { entry ->
+                    when (entry) {
+                        is DrawerTask.Download -> {
+                            val task = entry.item
+                            BackgroundTaskRow(task, task.id == focusedId, { onOpen(task) }, { onRetry(task.id) },
+                                { onInspectDownload(task) }, { onDelete(task.drawerKey) })
                         }
-                        TaskMenu(title, { onDelete(task.drawerKey) })
+                        is DrawerTask.Session -> SessionTaskRow(entry.item, projection, onOpenSession, onStopSession, onContinueSession, onDelete)
                     }
-                    if (task.phase != TaskPhase.Complete) {
-                        val resume = task.phase == TaskPhase.Interrupted || task.phase == TaskPhase.Failed
-                        HorizontalDivider(color = c.borderL1)
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
-                            if (task.phase == TaskPhase.Waiting || resume) TextButton({ onOpenSession(task.session.id) }) {
-                                Text(if (resume) "查看记录" else "去处理", style = DshType.s14m, color = c.link)
-                            }
-                            TextButton(onClick = { if (resume) onContinueSession(task.session.id) else onStopSession(task.session.id) }) {
-                                Text(stringResource(if (resume) R.string.task_continue else R.string.task_stop),
-                                    color = if (resume) c.info else c.error, style = DshType.s14m)
-                            }
-                        }
-                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionTaskRow(task: SessionTask, projection: Pair<String, Conversation>?, onOpenSession: (String) -> Unit,
+    onStopSession: (String) -> Unit, onContinueSession: (String) -> Unit, onDelete: (String) -> Unit) {
+    val c = Dsh.colors
+    val title = task.session.title.ifBlank { stringResource(R.string.task_conversation) }
+    val last = projection?.takeIf { it.first == task.session.id }?.second?.turns?.lastOrNull()
+        ?.takeIf { it.endTime == task.updatedAt && task.phase == TaskPhase.Complete }
+    val issues = remember(last) { last?.let { executionSummary(it.blocks) }?.takeIf { it.hasIssues } }
+    val status = issues?.issues ?: if (task.phase == TaskPhase.Complete && last == null) "本轮已结束" else stringResource(when (task.phase) {
+        TaskPhase.Running -> R.string.task_running
+        TaskPhase.Waiting -> R.string.task_waiting
+        TaskPhase.Offline -> R.string.task_offline
+        TaskPhase.Complete -> R.string.task_complete
+        TaskPhase.Interrupted -> R.string.task_interrupted
+        TaskPhase.Failed -> R.string.task_failed
+    }).removePrefix("SugarDot · ")
+    val tone = when (task.phase) {
+        TaskPhase.Running -> c.info
+        TaskPhase.Complete -> when {
+            issues == null -> if (last == null) c.labelSecondary else c.success
+            issues.failed > 0 -> c.error
+            else -> c.warnLabel
+        }
+        TaskPhase.Failed -> c.error
+        else -> c.warnLabel
+    }
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.floating)) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.task_open)) {
+            onOpenSession(task.session.id)
+        }.padding(start = 14.dp, end = 2.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = DshType.s14m, color = c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(Modifier.size(7.dp).background(tone, CircleShape))
+                    Text(status, Modifier.weight(1f, fill = false), style = DshType.xxs12m, color = tone)
+                    Text(Fmt.stamp(LocalContext.current, task.updatedAt), style = DshType.xxs12, color = c.labelSecondary)
+                }
+            }
+            TaskMenu(title, { onDelete(task.drawerKey) })
+        }
+        if (task.phase != TaskPhase.Complete) {
+            val resume = task.phase == TaskPhase.Interrupted || task.phase == TaskPhase.Failed
+            HorizontalDivider(color = c.borderL1)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
+                if (task.phase == TaskPhase.Waiting || resume) TextButton({ onOpenSession(task.session.id) }) {
+                    Text(if (resume) "查看记录" else "去处理", style = DshType.s14m, color = c.link)
+                }
+                TextButton(onClick = { if (resume) onContinueSession(task.session.id) else onStopSession(task.session.id) }) {
+                    Text(stringResource(if (resume) R.string.task_continue else R.string.task_stop),
+                        color = if (resume) c.info else c.error, style = DshType.s14m)
                 }
             }
         }

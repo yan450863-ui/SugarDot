@@ -171,13 +171,6 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
                 size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !workspaceRunning && !preparing)
             IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = stringResource(R.string.sd_refresh))
         }
-        if (!remote) Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(stringResource(R.string.sugar_internal_folder_explained), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-            Text(stringResource(R.string.sugar_external_folder_explained), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             titles.forEachIndexed { index, title ->
@@ -260,13 +253,34 @@ private enum class NewFileType(val extension: String? = null) {
 }
 
 @Composable
+internal fun rememberExternalBrowser(onChanged: () -> Unit = {}, onError: (String) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val export = hiltViewModel<AgentExportModel>().export
+    val configure = rememberConfigureAgentFolder(onChanged)
+    val browse = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
+    val message = stringResource(R.string.sd_external_folder_unavailable)
+    return launch@{
+        val folder = export.destination() ?: return@launch configure()
+        val uri = DocumentsContract.buildDocumentUriUsingTree(Uri.parse(folder.tree), folder.documentId)
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (_: ActivityNotFoundException) {
+            try {
+                browse.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*").putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri))
+            } catch (_: ActivityNotFoundException) { onError(message) }
+            catch (_: SecurityException) { onError(message) }
+        } catch (_: SecurityException) { onError(message) }
+    }
+}
+
+@Composable
 private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: WorkspaceRepository, running: Boolean, externalRefresh: Int,
     ensureReady: suspend () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val agentExport: AgentExportModel = hiltViewModel()
-    val configureExternal = rememberConfigureAgentFolder()
-    val browseExternal = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     var directory by rememberSaveable(sessionId) { mutableStateOf("") }
     var recent by rememberSaveable(sessionId) { mutableStateOf(false) }
     var searchOpen by rememberSaveable(sessionId) { mutableStateOf(false) }
@@ -283,24 +297,9 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
     var exportPath by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
     var importDirectory by rememberSaveable(sessionId) { mutableStateOf("") }
     val missingFile = stringResource(R.string.sd_file_unavailable)
-    val cannotOpenExternal = stringResource(R.string.sd_external_folder_unavailable)
+    val openExternal = rememberExternalBrowser { error = it }
     fun externalUri(): Uri? = agentExport.export.destination()?.let {
         DocumentsContract.buildDocumentUriUsingTree(Uri.parse(it.tree), it.documentId)
-    }
-    fun openExternal() {
-        val uri = externalUri()
-        if (uri == null) { configureExternal(); return }
-        error = null
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-        } catch (_: ActivityNotFoundException) {
-            try {
-                browseExternal.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("*/*").putExtra(DocumentsContract.EXTRA_INITIAL_URI, uri))
-            } catch (_: ActivityNotFoundException) { error = cannotOpenExternal }
-            catch (_: SecurityException) { error = cannotOpenExternal }
-        } catch (_: SecurityException) { error = cannotOpenExternal }
     }
     fun closeSearch() { searchOpen = false; query = "" }
     BackHandler(searchOpen && previewPath == null && action == null && menuEntry == null) { closeSearch() }
@@ -369,7 +368,9 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
         Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
             .clip(Radius.panel).background(Dsh.colors.bgLayer2).border(Hairline, Dsh.colors.borderL3, Radius.panel)
             .padding(horizontal = 12.dp, vertical = 4.dp)) {
-            FileActionRow(stringResource(R.string.sd_files_internal)) {
+            Text(stringResource(R.string.sugar_internal_folder_explained), Modifier.padding(top = 6.dp),
+                style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+            FileActionRow(R.drawable.dsw_folder_open_outline) {
                 DButton(stringResource(R.string.sd_import), {
                     importDirectory = directory.ifEmpty { "attachments" }
                     importer.launch(arrayOf("*/*"))
@@ -381,13 +382,16 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
                         size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !busy)
                 }
             }
-            FileActionRow(stringResource(R.string.sd_files_external)) {
+            androidx.compose.material3.HorizontalDivider(color = Dsh.colors.borderL1)
+            Text(stringResource(R.string.sugar_external_folder_explained), Modifier.padding(top = 6.dp),
+                style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+            FileActionRow(R.drawable.dsw_download_outline) {
                 DButton(stringResource(R.string.sd_export_folder), {
                     currentRoot?.let {
                         exportFile(directory, (directory.substringAfterLast('/').ifEmpty { File(it).name }) + ".zip", "application/zip")
                     }
                 }, size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = currentRoot != null && !busy && !running)
-                DButton(stringResource(R.string.sd_open_external_folder), ::openExternal,
+                DButton(stringResource(R.string.sd_open_external_folder), { error = null; openExternal() },
                     size = BtnSize.Sm, variant = BtnVariant.Outline, enabled = !busy)
             }
         }
@@ -501,10 +505,10 @@ private fun FileSearchField(open: Boolean, query: String, onChange: (String) -> 
 }
 
 @Composable
-private fun FileActionRow(label: String, content: @Composable () -> Unit) {
+private fun FileActionRow(icon: Int, content: @Composable () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.width(56.dp), style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+        DIcon(icon, size = 20.dp, tint = Dsh.colors.link)
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
     }
 }
