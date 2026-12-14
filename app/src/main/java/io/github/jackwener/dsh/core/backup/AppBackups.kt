@@ -72,7 +72,7 @@ class AppBackups @Inject constructor(
                     require(metadata.size <= 32 * 1024 * 1024) { "对话记录超过单次备份上限 32 MiB" }
                     zip.write(metadata)
                     zip.closeEntry()
-                    var total = 0L
+                    var total = BackupArchive.expandedSize(0, metadata.size.toLong())
                     var entries = 0
                     roots.forEach { name ->
                         val root = File(context.filesDir, name)
@@ -82,8 +82,7 @@ class AppBackups @Inject constructor(
                             require(WorkspaceFiles.inside(root, file)) { "项目文件路径发生变化" }
                             val size = file.length()
                             val modified = file.lastModified()
-                            total += size
-                            require(total <= BackupArchive.MAX_BYTES) { "项目文件超过 2 GiB" }
+                            total = BackupArchive.expandedSize(total, size)
                             zip.putNextEntry(ZipEntry("data/" + file.relativeTo(context.filesDir).invariantSeparatorsPath))
                             file.inputStream().use { BackupArchive.copyLimited(it, zip, size) }
                             zip.closeEntry()
@@ -91,6 +90,7 @@ class AppBackups @Inject constructor(
                         }
                     }
                 }
+                require(staged.length() <= BackupArchive.MAX_BYTES) { "压缩后的备份超过 2 GiB" }
                 require(!sessions.get().hasRunning()) { "备份期间有新任务启动，请稍后重试" }
                 val output = context.contentResolver.openOutputStream(destination, "wt") ?: error("无法写入备份位置")
                 output.use { encrypted -> staged.inputStream().use { BackupArchive.encrypt(it, encrypted, phrase) } }
@@ -121,8 +121,8 @@ class AppBackups @Inject constructor(
                         require(target != staging && !entry.name.contains('\\')) { "备份路径无效" }
                         target.parentFile.mkdirs()
                         val limit = if (entry.name == "backup.json") 32L * 1024 * 1024 else BackupArchive.MAX_BYTES - total
-                        zip.getInputStream(entry).use { content -> target.outputStream().use { total += BackupArchive.copyLimited(content, it, limit) } }
-                        require(total <= BackupArchive.MAX_BYTES) { "备份展开后超过 2 GiB" }
+                        val bytes = zip.getInputStream(entry).use { content -> target.outputStream().use { BackupArchive.copyLimited(content, it, limit) } }
+                        total = BackupArchive.expandedSize(total, bytes)
                     }
                 }
                 val saved = json.decodeFromString<BackupSnapshot>(File(staging, "backup.json").readText())

@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BackupArchiveTest {
+    @Test fun `metadata and files share one expanded size budget in either order`() {
+        val limit = BackupArchive.MAX_BYTES
+        val metadata = 32L * 1024 * 1024
+        assertEquals(limit, BackupArchive.expandedSize(metadata, limit - metadata))
+        assertEquals(limit, BackupArchive.expandedSize(limit - metadata, metadata))
+        assertThrows(IllegalArgumentException::class.java) { BackupArchive.expandedSize(metadata, limit - metadata + 1) }
+        assertThrows(IllegalArgumentException::class.java) { BackupArchive.expandedSize(limit, Long.MAX_VALUE) }
+    }
+
     private val phrase = "synthetic-backup-phrase".toCharArray()
     private fun encrypt(text: String) = ByteArrayOutputStream().also {
         BackupArchive.encrypt(ByteArrayInputStream(text.toByteArray()), it, phrase)
