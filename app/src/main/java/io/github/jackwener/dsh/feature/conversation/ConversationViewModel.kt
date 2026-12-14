@@ -298,6 +298,7 @@ open class ConversationController(
     fun answerPermission(requestKey: String, granted: Boolean) = store.answerPermission(requestKey, granted)
     fun answerTakeover(requestKey: String, answer: TakeoverAnswer) = store.answerTakeover(requestKey, answer)
     fun removeQueued(id: String) = store.removeQueued(sessionId.value, id)
+    fun editQueued(id: String): String? = store.editQueued(sessionId.value, id)
     fun sendQueuedNow(id: String) = viewModelScope.launch { store.sendQueuedNow(sessionId.value, id) }
     fun setPreset(p: PermissionPreset?) = viewModelScope.launch { store.setPreset(sessionId.value, p) }
     /** This conversation's model ([provider] "" = DeepSeek); the default (设置 → 模型服务) stays as it is. */

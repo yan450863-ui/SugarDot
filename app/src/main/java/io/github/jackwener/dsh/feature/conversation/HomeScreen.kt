@@ -706,7 +706,12 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
-        QueueDock(live.queue, onEdit = { q -> vm.removeQueued(q.id); composer.text = q.text }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
+        QueueDock(live.queue, onEdit = { q ->
+            vm.editQueued(q.id)?.let { text ->
+                composer.text = if (composer.text.isEmpty()) text else text + "\n\n" + composer.text
+                composer.focusRequest++
+            }
+        }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
         if (live.running && !live.hasActionCard) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
             RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute, docked = true)
         }

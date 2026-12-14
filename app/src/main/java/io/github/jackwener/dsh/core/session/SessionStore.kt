@@ -396,7 +396,8 @@ class SessionStore @Inject constructor(
     suspend fun send(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false, space: JianSpace? = null) {
         // The session's preset is the store's (row value, or the settings default for a new id;
         // setPreset changes it): a caller's copy can belong to the previously shown session.
-        val live = flowOf(sessionId).value
+        val flow = flowOf(sessionId)
+        val live = flow.value
         if (live.running && space != null) {
             val card = live.question?.takeIf { it.jianSpaceCard }
             if (card != null && images.isEmpty() && spaceCards[card.requestKey]?.complete(space) == true) return
@@ -404,19 +405,28 @@ class SessionStore @Inject constructor(
             if (images.isEmpty() && spaceAnswerOnly(text) && task?.specify(space) == true) return
             if (now || images.isNotEmpty()) task?.specify(space)
         }
-        if (live.running && !now && images.isEmpty()) {
-            mutate(sessionId) { it.copy(queue = it.queue + QueuedMessage(UUID.randomUUID().toString(), text, space)) }
+        if (!now && images.isEmpty() && flow.enqueueWhileRunning(QueuedMessage(UUID.randomUUID().toString(), text, space))) {
+            checkpoints.capture(flow.value)
             return
         }
-        if (live.steerable) steer(sessionId, text, images, space) else prompt(sessionId, text, images = images, space = space)
+        if (flow.value.steerable) steer(sessionId, text, images, space) else prompt(sessionId, text, images = images, space = space)
     }
 
-    fun removeQueued(sessionId: String, id: String) = scope.launch { mutate(sessionId) { s -> s.copy(queue = s.queue.filterNot { it.id == id }) } }
+    // A displayed queue always belongs to a loaded session. Never reload a deleted session on a stale tap.
+    private fun takeQueued(sessionId: String, id: String, sendNow: Boolean): QueuedMessage? {
+        val flow = states[sessionId] ?: return null
+        val message = flow.takeQueued(id, sendNow)
+        checkpoints.capture(flow.value)
+        return message
+    }
+
+    fun removeQueued(sessionId: String, id: String) = scope.launch { takeQueued(sessionId, id, sendNow = false) }
+
+    fun editQueued(sessionId: String, id: String): String? = takeQueued(sessionId, id, sendNow = false)?.text
 
     /** 立即发送 on a queued message: steered into the running turn, or a new prompt when none runs. */
     suspend fun sendQueuedNow(sessionId: String, id: String) {
-        val q = flowOf(sessionId).value.queue.firstOrNull { it.id == id } ?: return
-        mutate(sessionId) { s -> s.copy(queue = s.queue.filterNot { it.id == id }) }
+        val q = takeQueued(sessionId, id, sendNow = true) ?: return
         if (flowOf(sessionId).value.steerable) {
             q.space?.let { browserTasks[sessionId]?.specify(it) }
             steer(sessionId, q.text, space = q.space)
@@ -459,12 +469,12 @@ class SessionStore @Inject constructor(
             throw e
         } catch (e: Exception) {
             android.util.Log.w(TAG, "steer into $sessionId refused: ${e.message}")
-            val live = flowOf(sessionId).value
-            // Already handed back (the run stopped or the engine was lost meanwhile).
-            if (live.steers.none { it.id == id }) return
-            if (images.isEmpty() && live.running) { mutate(sessionId) { it.steersQueued(listOf(id)) }; return }
-            mutate(sessionId) { s -> s.copy(steers = s.steers.filterNot { it.id == id }) }
-            prompt(sessionId, text, images = images, space = space)
+            val flow = flowOf(sessionId)
+            val retry = flow.retryRefusedSteer(id)
+            checkpoints.capture(flow.value)
+            if (retry && !local.cancelling && local.stopEpoch.get() == epoch) {
+                prompt(sessionId, text, images = images, space = space)
+            }
         }
     }
 
@@ -1774,15 +1784,17 @@ class SessionStore @Inject constructor(
 
     private suspend fun onTurnFinished(sessionId: String) {
         if (waitForNetwork(sessionId)) return
-        val live = flowOf(sessionId).value
-        if (live.queue.isNotEmpty()) {
-            val next = live.queue.first()
-            val local = localDispatch[sessionId]
-            val epoch = local?.stopEpoch?.get()
-            mutate(sessionId) { it.copy(queue = it.queue.drop(1)) }
+        val flow = flowOf(sessionId)
+        val local = localDispatch[sessionId]
+        val epoch = local?.stopEpoch?.get()
+        val next = flow.takeNextWhenIdle()
+        if (next != null) {
+            checkpoints.capture(flow.value)
             scope.launch { if (local == null || local.stopEpoch.get() == epoch) prompt(sessionId, next.text, space = next.space) }
             return
         }
+        val live = flow.value
+        if (live.running) return
         if (!hasRunning(live.hostId)) engineOf(live.hostId).scheduleIdleShutdown()
         // Only the user's own conversations (#43): a plugin's background session has no row, a subagent has a parent.
         val row = dao.get(sessionId) ?: return
