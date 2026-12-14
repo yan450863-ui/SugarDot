@@ -1,5 +1,8 @@
 package io.github.jackwener.dsh.core.search
 
+import io.github.jackwener.dsh.core.data.FunctionChoice
+import io.github.jackwener.dsh.core.data.FunctionPlan
+import io.github.jackwener.dsh.core.data.FunctionVendor
 import java.net.URI
 
 enum class SearchSource(val id: String, val secretName: String?) {
@@ -36,7 +39,24 @@ data class SearchSettings(
     val autoFallback: SearchSource = SearchSource.Off,
     val independentSource: SearchSource = if (source == SearchSource.DeepSeek) SearchSource.DeepSeek else SearchSource.Tavily,
     val autoPreferConfigured: Boolean = false,
+    val routePlan: String? = null,
 ) {
+    // Old installations keep the DataStore plan until the first atomic search edit.
+    internal fun resolvePlan(legacy: FunctionPlan?, catalog: List<FunctionVendor>, web: String = "",
+                             built: String = "", configured: String = ""): FunctionPlan {
+        val rows = buildList {
+            add(FunctionVendor("@web", models = listOf(FunctionChoice("@web", name = web)), name = built))
+            if (builtinGateway || prefersBuiltin) add(FunctionVendor("@magpie",
+                models = listOf(FunctionChoice("@magpie", name = web)), name = "Magpie"))
+            addAll(catalog)
+            if (manualSource.secretName != null || mode == SearchMode.Gateway && gatewayProviderId != null && !builtinGateway)
+                add(FunctionVendor("@service", models = listOf(FunctionChoice("@service", name = "API")), name = configured))
+        }.sortedByDescending { (it.id == "@service" || it.id == "@magpie") && (mode != SearchMode.Auto || autoPreferConfigured) }
+        val saved = if (routePlan == null) legacy else FunctionPlan.decode(routePlan)
+        val plan = saved?.merge(rows) ?: FunctionPlan(mode == SearchMode.Auto, rows)
+        return if (enabled) plan else plan.copy(vendors = plan.vendors.map { it.copy(on = false) })
+    }
+
     val usesOfficialSearch: Boolean
         get() = mode == SearchMode.Independent && independentSource == SearchSource.DeepSeek
 

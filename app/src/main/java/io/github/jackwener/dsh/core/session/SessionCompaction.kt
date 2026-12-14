@@ -14,11 +14,13 @@ object SessionCompaction {
         if (!SessionModels.available(selection, settings)) return null
         if (selection.isDeepSeek) return selection.takeUnless { settings.deepSeekProvider?.enabled == false }
         val base = settings.providers.firstOrNull { it.id == provider }?.baseUrl ?: return null
-        val url = runCatching { URI(base.trim()) }.getOrNull() ?: return null
-        return selection.takeIf {
-            (url.scheme.equals("https", true) || url.scheme.equals("http", true)) &&
-                !url.host.isNullOrBlank() && url.rawUserInfo == null && url.rawQuery == null && url.rawFragment == null
-        }
+        return selection.takeIf { supportsEndpoint(base) }
+    }
+
+    internal fun supportsEndpoint(base: String): Boolean {
+        val url = runCatching { URI(base.trim()) }.getOrNull() ?: return false
+        return (url.scheme.equals("https", true) || url.scheme.equals("http", true)) &&
+            !url.host.isNullOrBlank() && url.rawUserInfo == null && url.rawQuery == null && url.rawFragment == null
     }
 
     /** Null leaves the compactor on the conversation route. Keep unavailable selections for recovery. */

@@ -183,7 +183,15 @@ class EngineManager @Inject constructor(
 
     /** The default model's route (`initialize`; conversations send their own, [sessionRoute]). */
     private fun wantedRoute(st: io.github.jackwener.dsh.core.data.Settings): EngineRoute =
-        SessionModels.route(SessionModels.default(st), st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(st))
+        SessionModels.route(runnableDefault(st, SessionModels.default(st)), st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(st))
+
+    internal fun runnableDefault(st: io.github.jackwener.dsh.core.data.Settings, requested: SessionModel): SessionModel {
+        if (st.decodedPlans["chat"]?.auto != true) return requested
+        val route = functionRoutes(st, "chat").firstOrNull() ?: return requested
+        val owner = if (route.provider == DEEPSEEK_API_ROUTE || route.provider == DEEPSEEK_ACCOUNT_ROUTE) "" else route.provider
+        if (requested.provider == owner && requested.model == route.model) return requested
+        return SessionModels.configuredEffort(SessionModel(owner, route.model), st)
+    }
 
     private fun configuredRoutes(st: io.github.jackwener.dsh.core.data.Settings) = st.providers.filter {
         it.enabled && ((it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET && it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API) ||
@@ -209,28 +217,34 @@ class EngineManager @Inject constructor(
 
     // The adapter selects the plan by request purpose. Resolve follow against the current call.
     private fun functionRoutes(st: io.github.jackwener.dsh.core.data.Settings, kind: String): List<EngineRoute> {
-        val saved = FunctionPlan.decode(st.functionPlans[kind]) ?: return emptyList()
+        val saved = st.decodedPlans[kind] ?: return emptyList()
         if (!saved.auto) return emptyList()
-        return st.textPlan(kind, saved.vendors.any { it.id.isEmpty() }).targets().mapNotNull { (owner, model) ->
+        val native = deepSeekRoute(st)
+        val configured = configuredRoutes(st).associate { it.id to it.models.toHashSet() }
+        return st.textPlan(kind, native.isNotEmpty()).targets().mapNotNull { (owner, model) ->
             when (owner) {
-                FunctionPlan.FOLLOW -> if (kind == "chat") SessionModels.lastChoice(st)?.let {
-                    EngineRoute(it.provider.ifEmpty { deepSeekRoute(st) }, it.model, "")
-                } ?: controlRoute(st) else EngineRoute(FunctionPlan.FOLLOW, FunctionPlan.FOLLOW, "")
-                else -> EngineRoute(owner.ifEmpty { deepSeekRoute(st) }, model, "")
-            }.takeIf { it.provider == FunctionPlan.FOLLOW || canRun(st, it) }
+                FunctionPlan.FOLLOW -> if (kind == "chat") {
+                    val recent = SessionModels.lastChoice(st) ?: SessionModels.default(st)
+                    EngineRoute(recent.provider.ifEmpty { native }, recent.model, "")
+                } else EngineRoute(FunctionPlan.FOLLOW, FunctionPlan.FOLLOW, "")
+                else -> EngineRoute(owner.ifEmpty { native }, model, "")
+            }.takeIf { it.provider == FunctionPlan.FOLLOW ||
+                (native.isNotEmpty() && it.provider == native && st.deepSeekProvider?.enabled != false && canRun(st, it)) ||
+                configured[it.provider]?.contains(it.model) == true }
         }.distinctBy { it.provider to it.model }
     }
 
-    private fun functionEnvironment(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
-        if (st.functionPlans.isEmpty()) return emptyMap()
+    private fun functionEnvironment(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): Map<String, String> {
+        if (st.functionPlans.isEmpty() && search.routePlan == null) return emptyMap()
         val wire = buildJsonObject {
             for (kind in listOf("chat", "title", "compress")) {
                 val routes = functionRoutes(st, kind)
-                if (routes.size > 1) putJsonArray(kind) {
+                if (routes.isNotEmpty()) putJsonArray(kind) {
                     routes.forEach { route -> addJsonObject { put("provider", route.provider); put("model", route.model) } }
                 }
             }
-            FunctionPlan.decode(st.functionPlans["search"])?.let { plan ->
+            if (search.routePlan != null || st.decodedPlans["search"] != null) {
+                val plan = search.resolvePlan(st.decodedPlans["search"], magpie.searchPlan?.vendors.orEmpty())
                 putJsonArray("search") { plan.targets().forEach { add(JsonPrimitive(it.second)) } }
             }
         }
@@ -262,16 +276,16 @@ class EngineManager @Inject constructor(
     }
 
     /** Provider keys and secret header values, plus the extensions' environment (plugin registries, MCP header secrets): env var name → value. */
-    private fun providerKeys(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
+    private fun providerKeys(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): Map<String, String> {
         val official = if (deepSeekRoute(st) == DEEPSEEK_API_ROUTE) deepSeekKey(st)?.let { mapOf("DEEPSEEK_API_KEY" to it) }.orEmpty() else emptyMap()
-        return functionEnvironment(st) + magpie.environment() + settings.betaEnvironment() + official +
+        return functionEnvironment(st, search) + magpie.environment() + settings.betaEnvironment() + official +
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
     }
 
     /** What a running process has baked in at start: the patch layer and the provider keys (hashed, never stored). */
     private suspend fun profileFingerprint(st: io.github.jackwener.dsh.core.data.Settings): String {
         val search = searchSettings.engineInputs()
-        val environment = providerKeys(st) + search.environment
+        val environment = providerKeys(st, search.settings) + search.environment
         return profileFingerprint(profilePatch(st, search.settings), environment)
     }
 
@@ -513,7 +527,7 @@ class EngineManager @Inject constructor(
             val tBound = SystemClock.elapsedRealtime()
             stage = "profile"
             val search = searchSettings.engineInputs()
-            val keys = providerKeys(current) + search.environment
+            val keys = providerKeys(current, search.settings) + search.environment
             val patch = profilePatch(current, search.settings)
             val fingerprint = profileFingerprint(patch, keys)
             stage = "launching_child"

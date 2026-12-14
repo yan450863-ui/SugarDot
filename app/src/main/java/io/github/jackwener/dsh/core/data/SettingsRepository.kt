@@ -126,6 +126,7 @@ data class Settings(
     val lastConversationModel: String? = null,
 ) {
     val enabledGroups: Set<ToolGroup> get() = ToolGroup.entries.toSet() - disabledGroups
+    internal val decodedPlans by lazy { functionPlans.mapValues { FunctionPlan.decode(it.value) } }
     /** The effective selection (falls back to DeepSeek when the provider/model is gone or disabled). */
     val choice: ModelChoice get() = if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
         ModelChoice(providers.firstOrNull { it.id == provider && it.enabled && model in it.models }, model)
@@ -285,6 +286,7 @@ class SettingsRepository @Inject constructor(
     internal suspend fun saveFunction(kind: String, plan: FunctionPlan, effort: String?) = context.store.edit { prefs ->
         val old = decodeChoices(prefs[K.functionPlans])
         if (kind == "title") {
+            prefs[K.autoTitle] = plan.enabled
             if (effort == null) prefs.remove(K.titleEffort) else prefs[K.titleEffort] = effort
         }
         prefs[K.functionPlans] = json.encodeToString(choiceMap, old + (kind to plan.encode()))
@@ -300,7 +302,10 @@ class SettingsRepository @Inject constructor(
         }
     }
 
-    suspend fun followLastModel() = context.store.edit { it[K.followLastConversationModel] = true }
+    suspend fun followLastModel() = context.store.edit {
+        it[K.followLastConversationModel] = true
+        it[K.functionPlans] = json.encodeToString(choiceMap, decodeChoices(it[K.functionPlans]) - "chat")
+    }
 
     suspend fun rememberConversationModel(provider: String, model: String) = context.store.edit {
         it[K.lastConversationProvider] = provider
@@ -398,12 +403,14 @@ class SettingsRepository @Inject constructor(
     suspend fun setAutoTitle(on: Boolean) = context.store.edit { it[K.autoTitle] = on }
     /** null [model] = follow the conversation's model. Levels differ per model: 推理等级 starts over at the lowest. */
     suspend fun setTitleModel(provider: String?, model: String?) = context.store.edit {
+        it[K.functionPlans] = json.encodeToString(choiceMap, decodeChoices(it[K.functionPlans]) - "title")
         if (provider == null || model == null) { it.remove(K.titleProvider); it.remove(K.titleModel) } else { it[K.titleProvider] = provider; it[K.titleModel] = model }
         it.remove(K.titleEffort)
     }
     /** null = the lowest level. */
     suspend fun setTitleEffort(effort: String?) = context.store.edit { if (effort == null) it.remove(K.titleEffort) else it[K.titleEffort] = effort }
     suspend fun setCompactionModel(provider: String?, model: String?) = context.store.edit {
+        it[K.functionPlans] = json.encodeToString(choiceMap, decodeChoices(it[K.functionPlans]) - "compress")
         if (provider == null || model.isNullOrBlank()) {
             it.remove(K.compactionProvider)
             it.remove(K.compactionModel)

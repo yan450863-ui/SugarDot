@@ -383,6 +383,7 @@ class AppUpdater @Inject constructor(
         val cur = _localState.value as? LocalUpdateState.Ready ?: return
         if (_state.value is UpdateState.Installing || _state.value is UpdateState.AwaitingUnknownSources) return
         host = WeakReference(activity)
+        if (agentBusy()) return
         if (context.packageManager.canRequestPackageInstalls()) return commitLocal(cur.versionName)
         _localState.value = LocalUpdateState.AwaitingPermission(cur.versionName)
         val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
@@ -425,14 +426,13 @@ class AppUpdater @Inject constructor(
 
     // ── install ──
     /** A conversation or automation run is in progress (installing ends it: the process is replaced). */
-    fun agentBusy(): Boolean = runCatching { sessions.get().hasRunning() }.getOrDefault(false)
+    fun agentBusy(): Boolean = runCatching { sessions.get().hasRunning() }.getOrDefault(true)
 
     /** 安装: asks for 安装未知应用 first when needed. [stopRuns]: the user confirmed ending the running task. */
     fun install(activity: Activity, stopRuns: Boolean) {
         val cur = _state.value as? UpdateState.Ready ?: return
         if (_localState.value is LocalUpdateState.Installing || _localState.value is LocalUpdateState.AwaitingPermission) return
         host = WeakReference(activity)
-        if (stopRuns) scope.launch { runCatching { sessions.get().restartEngine() } }
         if (!context.packageManager.canRequestPackageInstalls()) {
             prefs.edit().putLong(KEY_AWAITING, System.currentTimeMillis()).apply()
             _state.value = UpdateState.AwaitingUnknownSources(cur.m, cur.file)
@@ -443,7 +443,7 @@ class AppUpdater @Inject constructor(
             }
             return
         }
-        startSession(cur.m, cur.file)
+        startSession(cur.m, cur.file, stopRuns)
     }
 
     private fun resumeAfterSettings() {
@@ -458,11 +458,22 @@ class AppUpdater @Inject constructor(
         }
     }
 
-    private fun startSession(m: UpdateManifest, file: File) {
+    private fun startSession(m: UpdateManifest, file: File, stopRuns: Boolean = false) {
         _state.value = UpdateState.Installing(m)
         _prompt.value = true
         scope.launch {
-            runCatching { withContext(Dispatchers.IO) { writeAndCommit(file) } }.exceptionOrNull()?.let {
+            try {
+                // A permission round trip invalidates the previous confirmation. Never end a
+                // newly started run on return from Settings, or commit while a remote run remains.
+                if (stopRuns && sessions.get().hasRunning(null)) sessions.get().restartEngine()
+                if (sessions.get().hasRunning()) {
+                    _state.value = UpdateState.Ready(m, file)
+                    return@launch
+                }
+                withContext(Dispatchers.IO) { writeAndCommit(file) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (it: Exception) {
                 Log.w(TAG, "install session failed", it)
                 _state.value = UpdateState.Failed(m, UpdateFailure.Install(PackageInstaller.STATUS_FAILURE, it.message))
             }
