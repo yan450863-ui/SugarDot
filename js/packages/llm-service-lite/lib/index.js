@@ -4762,6 +4762,39 @@ var OwcProfilesAdapter = class extends LlmAdapter {
 	* a synchronous throw from `stream()`.
 	*/
 	async *generate(options, captured) {
+		let plans;
+		try { plans = JSON.parse(process.env.DSH_FUNCTION_ROUTES || "{}"); } catch { plans = {}; }
+		const provider = captured?.provider ?? options.provider;
+		const kind = options.purpose === "session-title" ? "title" : options.purpose === "compaction" ? "compress" : "chat";
+		const plan = (kind === "chat" && options.purpose ? undefined : plans[kind])?.map(route => route.provider === "@follow" ? { provider, model: options.model } : route);
+		if (!plan?.length || kind === "chat" && (plan[0].provider !== provider || plan[0].model !== options.model)) {
+			return yield* this.generateOne(options, captured);
+		}
+		let last;
+		const tried = new Set();
+		for (const target of plan) {
+			const key = JSON.stringify([target.provider, target.model]);
+			if (tried.has(key)) continue;
+			tried.add(key);
+			options.signal?.throwIfAborted();
+			const profile = this.dependencies.profiles().get(target.provider);
+			if (!profile) continue;
+			let emitted = false;
+			try {
+				for await (const event of this.generateOne({ ...options, ...target }, profile)) {
+					emitted = true;
+					yield event;
+				}
+				return;
+			} catch (error) {
+				// Never restart a stream after output or tool events have reached the caller.
+				if (emitted || options.signal?.aborted || !["AUTH", "QUOTA", "RATE_LIMIT", "SERVER", "TRANSPORT", "TIMEOUT"].includes(error.code) && error.status !== 404) throw error;
+				last = error;
+			}
+		}
+		throw last ?? new Error("No configured function model available");
+	}
+	async *generateOne(options, captured) {
 		const env_1 = {
 			stack: [],
 			error: void 0,

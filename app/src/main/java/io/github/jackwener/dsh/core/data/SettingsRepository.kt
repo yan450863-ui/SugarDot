@@ -101,6 +101,7 @@ data class Settings(
     val autoUpdateCheck: Boolean = true,
     val patchUpdateReminder: Boolean = true,
     /** 自动生成对话标题 (#89): a model names a conversation after its first reply; off = it keeps dsh's title from its first words. */
+    val functionPlans: Map<String, String> = emptyMap(),
     val autoTitle: Boolean = true,
     /** 标题模型 (#89): "" = DeepSeek, else a provider's route id; null = the conversation's own model. */
     val titleProvider: String? = null,
@@ -195,6 +196,7 @@ class SettingsRepository @Inject constructor(
         val extUpdateBadge = intPreferencesKey("ext_update_badge")
         val autoUpdateCheck = booleanPreferencesKey("auto_update_check")
         val patchUpdateReminder = booleanPreferencesKey("patch_update_reminder")
+        val functionPlans = stringPreferencesKey("function_plans")
         val autoTitle = booleanPreferencesKey("auto_title")
         val titleProvider = stringPreferencesKey("title_provider")
         val titleModel = stringPreferencesKey("title_model")
@@ -215,11 +217,11 @@ class SettingsRepository @Inject constructor(
     val settings: Flow<Settings> = if (!io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
         combine(context.store.data, beta.inactive) { prefs, inactive ->
             val saved = prefs.toSettings()
-            saved.copy(providers = saved.providers + listOfNotNull(beta.provider(inactive)))
+            saved.copy(providers = saved.providers + listOfNotNull(beta.provider(inactive))).applyFunctionPlans()
         }
     } else {
         combine(context.store.data, magpie.catalog.onStart { magpieStartup?.join() }, beta.inactive) { prefs, native, inactive ->
-            prefs.toSettings().copy(providers = native + listOfNotNull(beta.provider(inactive)))
+            prefs.toSettings().copy(providers = native + listOfNotNull(beta.provider(inactive))).applyFunctionPlans()
         }
     }
 
@@ -266,6 +268,7 @@ class SettingsRepository @Inject constructor(
         extUpdateBadge = this[K.extUpdateBadge] ?: 0,
         autoUpdateCheck = this[K.autoUpdateCheck] ?: true,
         patchUpdateReminder = this[K.patchUpdateReminder] ?: this[K.autoUpdateCheck] ?: true,
+        functionPlans = decodeChoices(this[K.functionPlans]),
         autoTitle = this[K.autoTitle] ?: true,
         titleProvider = this[K.titleProvider],
         titleModel = this[K.titleModel],
@@ -279,11 +282,22 @@ class SettingsRepository @Inject constructor(
         pluginBackgroundSeen = this[K.pluginBackgroundSeen] ?: false,
     )
 
+    internal suspend fun saveFunction(kind: String, plan: FunctionPlan, effort: String?) = context.store.edit { prefs ->
+        val old = decodeChoices(prefs[K.functionPlans])
+        if (kind == "title") {
+            if (effort == null) prefs.remove(K.titleEffort) else prefs[K.titleEffort] = effort
+        }
+        prefs[K.functionPlans] = json.encodeToString(choiceMap, old + (kind to plan.encode()))
+    }
+
     /** [provider] "" = DeepSeek. */
     suspend fun setModel(provider: String, model: String, selectFixed: Boolean = true) = context.store.edit {
         it[K.provider] = provider
         it[K.model] = model
-        if (selectFixed) it.remove(K.followLastConversationModel)
+        if (selectFixed) {
+            it.remove(K.followLastConversationModel)
+            it[K.functionPlans] = json.encodeToString(choiceMap, decodeChoices(it[K.functionPlans]) - "chat")
+        }
     }
 
     suspend fun followLastModel() = context.store.edit { it[K.followLastConversationModel] = true }

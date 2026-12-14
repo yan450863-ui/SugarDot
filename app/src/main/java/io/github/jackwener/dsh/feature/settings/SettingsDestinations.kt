@@ -49,13 +49,12 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     }
     val functions = SettingsSection.FunctionModels
     page(functions, R.string.search_settings_title, SectionRoute(functions, FunctionModelGroup.Search.name), "网页搜索 搜索引擎 搜索源 联网查询 网络搜索 websearch")
-    page(functions, R.string.routing_image, SectionRoute(functions, FunctionModelGroup.Image.name), "绘画 图片生成 画图 生图模型 文生图")
-    row(functions, R.string.settings_chat_model, "默认模型 聊天模型 对话模型 跟随上次")
-    row(functions, R.string.function_compaction, "压缩模型 上下文压缩模型 摘要")
-    row(functions, R.string.title_group, "自动标题 标题生成 会话标题")
-    val titleFallback = if (settings.autoTitle) null else R.string.title_group
-    row(functions, R.string.title_model, "标题生成模型", target = titleFallback ?: R.string.title_model)
-    row(functions, R.string.title_effort, "标题思考强度 推理强度", target = titleFallback ?: R.string.title_effort)
+    page(functions, R.string.fr_image, SectionRoute(functions, FunctionModelGroup.Image.name), "绘画 生图模型 文生图 生图预览")
+    page(functions, R.string.fr_video, SectionRoute(functions, FunctionModelGroup.Video.name), "视频 生成视频 文生视频")
+    page(functions, R.string.fr_vision, SectionRoute(functions, FunctionModelGroup.Vision.name), "识图 看图 视觉")
+    page(functions, R.string.settings_chat_model, SectionRoute(functions, FunctionModelGroup.Chat.name), "默认模型 聊天模型 对话模型 跟随上次")
+    page(functions, R.string.function_compaction, SectionRoute(functions, FunctionModelGroup.Compress.name), "压缩模型 上下文压缩模型 摘要")
+    page(functions, R.string.title_group, SectionRoute(functions, FunctionModelGroup.Title.name), "自动标题 标题生成 会话标题 标题模型 标题思考强度 推理等级")
     val general = SettingsSection.General
     row(general, R.string.floating_ball, "悬浮按钮 浮窗 悬浮窗 浮球 小窗")
     row(general, R.string.ball_status_setting, "悬浮球状态", target = if (settings.floatingBall && android.provider.Settings.canDrawOverlays(context)) R.string.ball_status_setting else R.string.floating_ball)
@@ -88,11 +87,13 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
         }
         add(SearchDestination(title, text(phone.label), phone.icon, "权限 ${item.titleEn} ${item.titleZh} ${item.why(zh)} $extra", SectionRoute(phone, target = title)))
     }
-    row(phone, R.string.phone_basic, "应用授权 手机能力 工具开关 工具权限 手机工具")
-    row(phone, R.string.phone_advanced, "增强能力")
-    ToolGroup.entries.forEach { group ->
-        val (label, description) = groupLabel(group)
-        row(phone, phoneGroupTitle(group), text(label) + " " + text(description), R.string.phone_basic)
+    phoneCapabilities.forEach { capability ->
+        val aliases = capability.groups.joinToString(" ") { group ->
+            val (label, description) = groupLabel(group)
+            "${text(phoneGroupTitle(group))} ${text(label)} ${text(description)}"
+        }
+        val legacy = if (capability.screenControls) "基础能力 高级能力 增强能力 工具开关" else ""
+        row(phone, capability.title, "${text(capability.description)} $aliases $legacy")
     }
     page(phone, R.string.notification_apps, NotifAppsRoute, "通知读取范围 屏蔽通知 通知黑名单 通知过滤")
     add(SearchDestination("Shizuku", text(phone.label), phone.icon, "shell 授权", SectionRoute(phone, target = "Shizuku")))

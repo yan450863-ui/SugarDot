@@ -86,6 +86,9 @@ const maxDrawings = 4
 // ImageGen while it resolves, else AutoDrawer's. None when it is off or no
 // provider draws.
 func drawer() (string, bool) {
+	if ref, ok := mobileFirst("image"); ok {
+		return ref, ref != ""
+	}
 	switch v := settings.Shared().ImageGen; v {
 	case "off":
 		return "", false
@@ -772,7 +775,15 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			fail(404, fmt.Sprintf("magpie knows no model %q to draw with", d.Model))
 			return
 		}
+		refs, managed := mobileTargets("image")
+		if managed && (len(refs) == 0 || d.Model != refs[0]) {
+			fail(403, "model not selected for image")
+			return
+		}
 		g, ms, isGroup := drawingGroup(d.Model, p, model)
+		if managed {
+			isGroup = false
+		}
 		if isGroup {
 			r = heldByGroup(r, g) // held to the group's accounts, if it is
 		}
@@ -805,6 +816,18 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			}
 			if len(t) > 0 {
 				tries = t
+			}
+		}
+		if managed && !keyHeld {
+			for _, ref := range refs[1:] {
+				alt, id, ok := s.drawingModel(r, ref)
+				if !ok {
+					continue
+				}
+				if _, off := modelOff(alt, id, ref); off {
+					continue
+				}
+				tries = append(tries, provider.Member{Provider: alt, Model: id})
 			}
 		}
 		// masked unless every model it may be drawn on is a provider the

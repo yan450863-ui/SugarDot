@@ -238,14 +238,14 @@ export async function builtinSearchStatus() {
   }
 }
 
-export async function builtinSearch(query, count, signal) {
+export async function builtinSearch(query, count, signal, target) {
   if (typeof query !== 'string' || !query.trim() || query.length > 8000) throw new SearchError('搜索词不能为空且不能超过 8000 个字符。')
   const timeout = AbortSignal.timeout(TIMEOUT_MS)
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
     const response = await request(BUILTIN_SEARCH, {
       method: 'POST', signal: combined, headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ query: query.trim(), count }),
+      body: JSON.stringify({ query: query.trim(), count, target }),
     }, 'magpie')
     if (!response.ok) {
       let code

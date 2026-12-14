@@ -1,3 +1,6 @@
+import { pipeline } from 'node:stream/promises'
+import { createWriteStream } from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
 import { randomUUID } from 'node:crypto'
 import { realpath, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
@@ -67,6 +70,7 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
   let gateway
   let disposal = false
   let pending = Promise.resolve()
+  let unregisterVideo
   let unregisterTool
   let gatewayError
   const status = () => ({ gatewayListening: Boolean(gateway), ...(gatewayError ? { gatewayError } : {}) })
@@ -79,6 +83,8 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
       lifetime?.throwIfAborted()
       const previousKey = config.gatewayKey
       config = next
+      if (params?.videoEnabled === true && !unregisterVideo) unregisterVideo = ctx.tools.register(videoTool(ctx))
+      if (!params?.videoEnabled && unregisterVideo) { unregisterVideo(); unregisterVideo = undefined }
       gatewayError = undefined
       if (next.routes.size && !unregisterTool) unregisterTool = ctx.tools.register(imageTool(ctx, current, generate))
       else if (!next.routes.size && unregisterTool) {
@@ -109,7 +115,61 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
   })
   ctx.effect(() => () => {
     disposal = true
+    unregisterVideo?.()
     if (unregisterTool) unregisterTool()
     pending.then(() => gateway?.close()).catch(() => {})
   }, 'android-image: gateway')
+}
+
+export function videoTool(ctx) {
+  return {
+    name: 'generate_video',
+    description: 'Generate a video only on explicit user request. Link the saved MP4. Never resubmit a failed or timed-out job without user approval.',
+    parameters: { type: 'object', required: ['prompt'], additionalProperties: false,
+      properties: { prompt: { type: 'string', minLength: 1, maxLength: MAX_PROMPT } } },
+    timeoutMs: 610000,
+    isConcurrencySafe: () => false,
+    output: { schema: {}, render: (_, value) => [{ type: 'text', text: `已生成视频：[${value.path}](./${value.path})` }] },
+    async execute({ prompt }, exec) {
+      const root = await artifactRoot(ctx.workingDirectory.get(exec.agent?.session))
+      const transport = globalThis[Symbol.for('dsh.android.privacyFetch')]
+      if (!transport || !prompt?.trim()) throw new Error('视频生成服务不可用或提示词为空')
+      const signal = AbortSignal.any([AbortSignal.timeout(600000), ...(exec.signal ? [exec.signal] : [])])
+      const request = async (path, body) => {
+        signal.throwIfAborted()
+        const reply = await transport('http://dsh-magpie.internal/v1/videos' + path, {
+          method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json' }, body, signal, redirect: 'error',
+        }, { kind: 'video', restoreResponse: false })
+        if (!reply.ok) {
+          await reply.body?.cancel()
+          throw new Error(`视频请求失败 (${reply.status})，请勿重复提交`)
+        }
+        return reply
+      }
+      const { id } = await (await request('', JSON.stringify({ prompt }))).json()
+      if (!/^video_[\w.-]+$/.test(id)) throw new Error('视频任务编号无效')
+      for (;;) {
+        const job = await (await request('/' + id)).json()
+        if (job.status === 'completed') break
+        if (job.status === 'failed' || job.status === 'cancelled') throw new Error('视频生成未完成')
+        await delay(4000, undefined, { signal })
+      }
+      const video = await request('/' + id + '/content')
+      const name = `video-${randomUUID()}.mp4`
+      const temp = join(root, '.' + name + '.tmp')
+      let bytes = 0
+      try {
+        await pipeline(video.body, async function* (chunks) {
+          for await (const chunk of chunks) {
+            bytes += chunk.length
+            if (bytes > 256 * 1024 * 1024) throw new Error('视频超过 256 MB')
+            yield chunk
+          }
+        }, createWriteStream(temp, { flags: 'wx', mode: 0o600 }), { signal })
+        if (!bytes) throw new Error('视频内容为空')
+        await rename(temp, join(root, name))
+        return { path: name }
+      } finally { await unlink(temp).catch(() => {}) }
+    },
+  }
 }

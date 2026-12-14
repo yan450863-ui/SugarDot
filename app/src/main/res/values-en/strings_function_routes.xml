@@ -1,0 +1,24 @@
+<resources>
+    <string name="fr_vision">Image understanding</string>
+    <string name="fr_image">Image generation</string>
+    <string name="fr_video">Video generation</string>
+    <string name="fr_preferred">Preferred</string>
+    <string name="fr_lock">Locked</string>
+    <string name="fr_auto">Automatic</string>
+    <string name="fr_none">Disabled</string>
+    <string name="fr_inactive">Off</string>
+    <string name="fr_current">Current chat</string>
+    <string name="fr_built">Built-in search</string>
+    <string name="fr_web">Web search</string>
+    <string name="fr_config">Configure search service</string>
+    <string name="fr_finish">Done</string>
+    <string name="fr_hint">Hold grip to reorder · Tap model to switch</string>
+    <string name="fr_fallback">Try enabled models in order on failure</string>
+    <string name="fr_only">Use only %1$s</string>
+    <string name="fr_empty">No providers enabled</string>
+    <string name="fr_missing">No compatible models available</string>
+    <string name="fr_up">Move up</string>
+    <string name="fr_down">Move down</string>
+    <string name="fr_failed">Could not save. Try again.</string>
+    <string name="fr_loading">Loading models…</string>
+</resources>

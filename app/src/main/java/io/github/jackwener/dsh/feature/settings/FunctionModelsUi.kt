@@ -1,234 +1,311 @@
 package io.github.jackwener.dsh.feature.settings
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.data.Settings
-import io.github.jackwener.dsh.core.designsystem.BtnVariant
-import io.github.jackwener.dsh.core.designsystem.DButton
-import io.github.jackwener.dsh.core.designsystem.DDialog
-import io.github.jackwener.dsh.core.designsystem.DIcon
-import io.github.jackwener.dsh.core.designsystem.DMenu
-import io.github.jackwener.dsh.core.designsystem.DSwitch
-import io.github.jackwener.dsh.core.designsystem.Dsh
-import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.MenuItem
-import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.SettingsRow
-import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
+import io.github.jackwener.dsh.core.data.*
+import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
-import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
-import io.github.jackwener.dsh.core.provider.ModelSearch
 import io.github.jackwener.dsh.core.provider.ReasoningLevel
 import io.github.jackwener.dsh.core.search.SearchMode
-import io.github.jackwener.dsh.core.search.SearchSettings
-import io.github.jackwener.dsh.core.session.SessionCompaction
-import io.github.jackwener.dsh.core.session.SessionModel
 import io.github.jackwener.dsh.core.session.SessionTitles
+import io.github.jackwener.dsh.nav.MagpieRoute
 import io.github.jackwener.dsh.nav.Route
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 
-internal enum class FunctionModelGroup { Search, Image }
+internal enum class FunctionModelGroup(val title: Int, val icon: Int) {
+    Chat(R.string.settings_chat_model, R.drawable.dsw_data_outline),
+    Vision(R.string.fr_vision, R.drawable.dsw_browse_outline),
+    Image(R.string.fr_image, R.drawable.dsw_apps_add_outline),
+    Video(R.string.fr_video, R.drawable.dsw_play_outline),
+    Search(R.string.search_settings_title, R.drawable.dsw_search_outline),
+    Compress(R.string.function_compaction, R.drawable.dsw_context_injection_outline),
+    Title(R.string.title_group, R.drawable.dsw_edit_outline);
+    val id get() = name.lowercase()
+    val media get() = this == Vision || this == Image || this == Video
+}
+
+private fun JSONObject.catalogPlan(kind: String, group: String): FunctionPlan? {
+    val plan = FunctionPlan.decode(optJSONObject("features")?.optJSONObject(kind)?.toString()) ?: return null
+    val rows = optJSONArray("providers") ?: return null
+    val providers = List(rows.length()) { rows.getJSONObject(it) }.associateBy { it.getString("id") }
+    return plan.copy(vendors = plan.vendors.map { v ->
+        val p = providers[v.id]
+        v.copy(name = if (v.id == "group") group else p?.optString("name").orEmpty().ifBlank { v.id },
+            icon = p?.optString("iconData").orEmpty().ifBlank { "builtin:${p?.optString("icon").orEmpty()}" })
+    })
+}
 
 @Composable
 internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> Unit, open: (Route) -> Unit, initialGroup: FunctionModelGroup? = null) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    val nativeDeepSeekAvailable by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
+    val st by vm.settings.collectAsStateWithLifecycle()
+    val native by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
+    val service: MagpieSettingsViewModel = hiltViewModel()
+    val state by service.state.collectAsStateWithLifecycle()
+    LifecycleResumeEffect(service) { service.refresh(); onPauseOrDispose {} }
     val searchVm: SearchSettingsViewModel = hiltViewModel()
     val search by searchVm.settings.collectAsStateWithLifecycle()
     val searchForm = rememberSearchFormDraft(search, searchVm)
-    val titleModel = SessionTitles.pinned(settings)
-    val compactionModel = SessionCompaction.pinned(settings)
-    val compactionUnavailable = settings.compactionModel != null && compactionModel == null
-    val compactionSummary = when {
-        compactionUnavailable -> stringResource(R.string.function_model_unavailable)
-        compactionModel != null -> stringResource(R.string.function_model_configured, textModelLabel(settings, compactionModel))
-        else -> textModelLabel(settings, null)
+    var config by remember { mutableStateOf(false) }
+    var active by remember(initialGroup) { mutableStateOf(initialGroup) }
+    val scope = rememberCoroutineScope()
+    val current = stringResource(R.string.fr_current)
+    val follow = stringResource(R.string.title_model_follow)
+    val recent = stringResource(R.string.function_model_follow_last)
+    val group = stringResource(R.string.magpie_groups)
+    val built = stringResource(R.string.fr_built)
+    val web = stringResource(R.string.fr_web)
+    val configured = st.providers.firstOrNull { it.id == search.gatewayProviderId }?.name
+        ?: stringResource(sourceLabelId(search.manualSource))
+    val plans = remember(st, native, state.snapshot, search, current, group, built) {
+        FunctionModelGroup.entries.associateWith { kind ->
+            when (kind) {
+                FunctionModelGroup.Chat, FunctionModelGroup.Title, FunctionModelGroup.Compress ->
+                    st.textPlan(kind.id, native, current, if (kind == FunctionModelGroup.Chat) recent else follow)
+                FunctionModelGroup.Search -> {
+                    val rows = buildList {
+                        add(FunctionVendor("@web", models = listOf(FunctionChoice("@web", name = web)), name = built))
+                        if (search.builtinGateway || search.prefersBuiltin) add(FunctionVendor("@magpie",
+                            models = listOf(FunctionChoice("@magpie", name = web)), name = "Magpie"))
+                        addAll(state.snapshot?.catalogPlan("search", group)?.vendors.orEmpty())
+                        if (search.manualSource.secretName != null || search.gatewayProviderId != null && !search.builtinGateway)
+                            add(FunctionVendor("@service", models = listOf(FunctionChoice("@service", name = "API")), name = configured))
+                    }.sortedByDescending { it.id in setOf("@service", "@magpie") && (search.mode != SearchMode.Auto || search.autoPreferConfigured) }
+                    val saved = FunctionPlan.decode(st.functionPlans[kind.id])
+                    val base = saved?.merge(rows) ?: FunctionPlan(search.mode == SearchMode.Auto, rows)
+                    if (search.enabled) base else base.copy(vendors = base.vendors.map { it.copy(on = false) })
+                }
+                else -> state.snapshot?.catalogPlan(kind.id, group)
+            }
+        }
     }
-
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        val defaultModel = settings.choice
-        val defaultSummary = if (settings.followLastConversationModel) stringResource(R.string.function_model_follow_last)
-            else if (defaultModel.isDeepSeek && !nativeDeepSeekAvailable) stringResource(R.string.function_model_unavailable)
-            else textModelLabel(settings, SessionModel(defaultModel.provider?.id.orEmpty(), defaultModel.model))
-        var chatPicker by remember { mutableStateOf(false) }
-        val chatTitle = stringResource(R.string.settings_chat_model)
-        SettingsCard {
-            SettingsRow(chatTitle, defaultSummary, divider = false, onClick = { chatPicker = true },
-                leading = { SettingsRowIcon(R.drawable.dsw_data_outline) },
-                trailing = { ModelPickerIcon() })
-            if (chatPicker) {
-                val dismiss = { chatPicker = false }
-                DDialog(dismiss, chatTitle, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-                    DefaultModelCard(vm, nativeDeepSeekAvailable)
-                    if (!nativeDeepSeekAvailable && settings.providers.none { it.enabled && it.models.isNotEmpty() }) {
-                        DButton(stringResource(R.string.prov_add), { dismiss(); onAddProvider() }, variant = BtnVariant.Outline)
+        MagpieStatus(state, service::refresh)
+        FunctionModelGroup.entries.chunked(5).forEach { section ->
+            SettingsCard {
+                section.forEachIndexed { i, kind ->
+                    val plan = plans[kind]
+                    val top = plan?.first
+                    val summary = when {
+                        plan == null -> stringResource(if (state.loading) R.string.fr_loading else R.string.function_model_unavailable)
+                        top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
+                        top.id == FunctionPlan.FOLLOW && !plan.auto -> top.first!!.name
+                        else -> stringResource(if (plan.auto) R.string.fr_auto else R.string.fr_lock) + " · " +
+                            if (top.id.startsWith("@") && top.id != FunctionPlan.FOLLOW) top.name else top.first!!.name
                     }
+                    SettingsRow(stringResource(kind.title), summary, divider = i > 0, onClick = { active = kind },
+                        leading = { SettingsRowIcon(kind.icon) }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp) })
                 }
             }
-            MagpieImageSettings(open, false, initiallyPicking = initialGroup == FunctionModelGroup.Image)
-            val searchTitle = stringResource(R.string.search_settings_title)
-            var searchOpen by remember { mutableStateOf(initialGroup == FunctionModelGroup.Search) }
-            SettingsRow(searchTitle, searchSummary(search, settings), divider = true,
-                onClick = { searchOpen = true }, leading = { SettingsRowIcon(R.drawable.dsw_search_outline) },
-                trailing = { ModelPickerIcon() })
-            if (searchOpen) {
-                var manageOfficial by remember { mutableStateOf(false) }
-                val dismiss = { if (manageOfficial) manageOfficial = false else searchOpen = false }
-                val title = if (manageOfficial) stringResource(R.string.search_source_deepseek) else searchTitle
-                DDialog(dismiss, title, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-                    if (manageOfficial) OfficialSearchCredentialsCard(searchVm, onSearch = { manageOfficial = false })
-                    else SearchSettingsCard(settings.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) {
-                        manageOfficial = true
+        }
+    }
+    val kind = active
+    if (kind != null && plans[kind] != null) key(kind) {
+        val live = plans.getValue(kind)!!
+        var draft by remember { mutableStateOf(live) }
+        LaunchedEffect(live.vendors.map { it.id to it.models.map(FunctionChoice::id) }) {
+            if (draft.vendors != live.vendors) draft = draft.merge(live.vendors)
+        }
+        val selected = draft.first?.let { it.id to it.first!!.id }
+        var effort by remember(selected) { mutableStateOf(st.titleEffort.takeIf { selected == live.targets().firstOrNull() }) }
+        var busy by remember { mutableStateOf(false) }
+        var failed by remember { mutableStateOf(false) }
+        fun save(then: () -> Unit) {
+            if (busy || state.working) return
+            if (kind.media) service.saveFunction(kind.id, JSONObject(draft.encode()), then)
+            else scope.launch {
+                busy = true
+                try {
+                    vm.saveFunction(kind.id, draft, effort)
+                    if (kind == FunctionModelGroup.Search && search.enabled != (draft.first != null)) searchVm.saveRouteEnabled(draft.first != null)
+                    then()
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { failed = true } finally { busy = false }
+            }
+        }
+        FunctionSheet(kind, draft, { draft = it }, busy || state.working, if (failed) R.string.fr_failed else state.error,
+            { active = null }, { save { active = null } }) {
+            if (draft.vendors.isEmpty()) TextButton(onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
+            if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(onClick = {
+                save { active = null; open(MagpieRoute(MagpiePageKind.Preview.name)) }
+            }) { Text(stringResource(R.string.magpie_preview)) }
+            if (kind == FunctionModelGroup.Search) TextButton(onClick = { config = true }) { Text(stringResource(R.string.fr_config)) }
+            if (kind == FunctionModelGroup.Title) {
+                SettingsRow(stringResource(R.string.title_group), trailing = {
+                    DSwitch(draft.first != null, { enabled ->
+                        draft = draft.copy(vendors = draft.vendors.mapIndexed { i, v -> v.enabled(enabled && i == 0) })
+                    })
+                })
+                if (selected != null) {
+                    val fixed = selected.takeUnless { it.first == FunctionPlan.FOLLOW }
+                    TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort)) { effort = it }
+                }
+            }
+        }
+    }
+    if (config) {
+        var official by remember { mutableStateOf(false) }
+        val dismiss = { if (official) official = false else config = false }
+        DDialog(dismiss, stringResource(if (official) R.string.search_source_deepseek else R.string.search_settings_title),
+            buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
+            if (official) OfficialSearchCredentialsCard(searchVm, onSearch = { official = false })
+            else SearchSettingsCard(st.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) { official = true }
+        }
+    }
+}
+
+@Composable
+private fun TitleEffort(settings: Settings, select: (String?) -> Unit) {
+    val effort = SessionTitles.effort(settings)
+    val levels = listOf(ReasoningLevel(SessionTitles.LOWEST, "")) + SessionTitles.levels(settings)
+    var menu by remember { mutableStateOf(false) }
+    @Composable fun label(id: String, name: String) = when (id) {
+        SessionTitles.LOWEST -> stringResource(R.string.title_effort_lowest)
+        SessionTitles.CONVERSATION -> stringResource(R.string.title_effort_conversation)
+        else -> name
+    }
+    Box {
+        SettingsRow(stringResource(R.string.title_effort), label(effort, levels.firstOrNull { it.id == effort }?.name ?: effort), onClick = { menu = true })
+        DMenu(menu, { menu = false }) {
+            levels.forEach { level -> MenuItem(label(level.id, level.name), {
+                menu = false; select(level.id.takeUnless { it == SessionTitles.LOWEST })
+            }, selected = level.id == effort) }
+        }
+    }
+}
+
+private fun <T> List<T>.move(from: Int, to: Int, item: T = this[from]) = toMutableList().apply {
+    removeAt(from)
+    add(to.coerceIn(0, size), item)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: (FunctionPlan) -> Unit,
+                          busy: Boolean, error: Int?, dismiss: () -> Unit, save: () -> Unit, extra: @Composable () -> Unit) {
+    val c = Dsh.colors
+    val top = plan.first
+    val hint = when {
+        top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_empty)
+        plan.auto -> stringResource(R.string.fr_fallback)
+        else -> stringResource(R.string.fr_only, top.name + " · " + top.first!!.name)
+    }
+    ModalBottomSheet(onDismissRequest = { if (!busy) dismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        modifier = Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 2f / 3f).dp),
+        containerColor = c.bgLayer2, contentColor = c.labelPrimary, scrimColor = c.scrim, tonalElevation = 0.dp,
+        dragHandle = { Box(Modifier.padding(top = 6.dp).size(34.dp, 4.dp).background(c.labelTertiary.copy(alpha = .42f), CircleShape)) }) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(kind.title), Modifier.weight(1f), style = DshType.base16)
+                TextButton(onClick = save, enabled = !busy) { Text(stringResource(R.string.fr_finish), color = c.selectionAccent) }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.fr_auto), style = DshType.s14m)
+                    Text(hint, style = DshType.xs13, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                DSwitch(plan.auto, { change(plan.copy(auto = it)) }, !busy)
+            }
+            if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error, style = DshType.xs13)
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                plan.vendors.forEachIndexed { i, v -> key(v.id) {
+                    fun replace(next: FunctionVendor, dest: Int = i) = change(plan.copy(vendors = plan.vendors.move(i, dest, next)))
+                    val shape = RoundedCornerShape(15.dp)
+                    val highlight = if (v.id == top?.id) Modifier.background(c.selectionAccent.copy(alpha = .07f), shape)
+                        .border(1.dp, c.selectionAccent.copy(alpha = .45f), shape) else Modifier
+                    Row(Modifier.fillMaxWidth().height(56.dp).then(highlight).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Grip(v.name, i, plan.vendors.size, 56.dp) { replace(v, it) }
+                        Row(Modifier.weight(1f).fillMaxHeight().alpha(if (v.on) 1f else .5f).clickable { replace(v.enabled(true), 0) },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 21.dp)
+                            Text(v.name, Modifier.padding(start = 6.dp), style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                            var expanded by remember { mutableStateOf(false) }
+                            Row(Modifier.fillMaxHeight().clickable { expanded = true }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(v.first?.name ?: stringResource(R.string.fr_inactive), Modifier.weight(1f, false), color = c.labelSecondary,
+                                    style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                DIcon(R.drawable.dsw_chevron_down_outline, size = 14.dp, tint = c.labelSecondary)
+                            }
+                            DropdownMenu(expanded, { expanded = false }, Modifier.width(292.dp).heightIn(max = 288.dp),
+                                shape = RoundedCornerShape(18.dp), containerColor = c.bgLayer2) {
+                                v.models.forEachIndexed { j, m -> key(m.id) {
+                                    fun update(next: FunctionChoice, dest: Int = j) = replace(v.copy(models = v.models.move(j, dest, next)))
+                                    Row(Modifier.fillMaxWidth().height(48.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Grip(m.name, j, v.models.size, 48.dp) { update(m, it) }
+                                        Row(Modifier.weight(1f).fillMaxHeight().clickable { update(m.copy(on = true), 0); expanded = false },
+                                            verticalAlignment = Alignment.CenterVertically) {
+                                            Text(m.name, Modifier.weight(1f), style = DshType.s14, color = if (m.on) c.labelPrimary else c.labelTertiary,
+                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            if (m.id == v.first?.id) Text(stringResource(R.string.fr_preferred), Modifier.padding(horizontal = 5.dp),
+                                                style = DshType.xs13m, color = c.selectionAccent)
+                                        }
+                                        Box(Modifier.semantics { contentDescription = m.name }) { DSwitch(m.on, { update(m.copy(on = it)) }, !busy) }
+                                    }
+                                } }
+                            }
+                        }
+                        Box(Modifier.semantics { contentDescription = v.name }) { DSwitch(v.on, { replace(v.enabled(it)) }, !busy) }
                     }
-                }
+                } }
+                extra()
             }
-
-            TextModelPicker(stringResource(R.string.function_compaction), settings, compactionModel, nativeDeepSeekAvailable,
-                summary = compactionSummary, followsConversation = !compactionUnavailable && compactionModel == null,
-                divider = true, icon = R.drawable.dsw_context_injection_outline, filter = { candidate ->
-                    SessionCompaction.pinned(settings.copy(compactionProvider = candidate.provider, compactionModel = candidate.model)) != null
-                }, onSelect = vm::setCompactionModel)
-        }
-        TitleSettings(settings, titleModel, nativeDeepSeekAvailable, vm)
-    }
-}
-
-@Composable
-private fun TitleSettings(settings: Settings, pinned: SessionModel?, nativeDeepSeekAvailable: Boolean, vm: SettingsViewModel) {
-    SettingsCard {
-        SettingsRow(stringResource(R.string.title_group), divider = false,
-            leading = { SettingsRowIcon(R.drawable.dsw_edit_outline) },
-            trailing = { DSwitch(settings.autoTitle, vm::setAutoTitle) })
-        if (settings.autoTitle) {
-            TextModelPicker(stringResource(R.string.title_model), settings, pinned, nativeDeepSeekAvailable, onSelect = vm::setTitleModel)
-            val effort = SessionTitles.effort(settings)
-            val levels = listOf(ReasoningLevel(SessionTitles.LOWEST, "")) + SessionTitles.levels(settings)
-            var effortMenu by remember { mutableStateOf(false) }
-            Box {
-                SettingsRow(stringResource(R.string.title_effort),
-                    titleEffortName(effort, levels.firstOrNull { it.id == effort }?.name ?: effort),
-                    onClick = { effortMenu = true }, trailing = { ModelPickerIcon() })
-                DMenu(effortMenu, { effortMenu = false }) {
-                    levels.forEach { level ->
-                        MenuItem(titleEffortName(level.id, level.name), {
-                            effortMenu = false
-                            vm.setTitleEffort(level.id.takeUnless { it == SessionTitles.LOWEST })
-                        }, selected = level.id == effort)
-                    }
-                }
-            }
+            Text(stringResource(R.string.fr_hint), Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp),
+                color = c.labelTertiary, style = DshType.xs13)
         }
     }
 }
 
 @Composable
-private fun TextModelPicker(
-    title: String,
-    settings: Settings,
-    selected: SessionModel?,
-    nativeDeepSeekAvailable: Boolean,
-    summary: String = textModelLabel(settings, selected),
-    followsConversation: Boolean = selected == null,
-    divider: Boolean = true,
-    icon: Int? = null,
-    filter: (SessionModel) -> Boolean = { true },
-    onSelect: (String?, String?) -> Unit,
-) {
-    var picking by remember { mutableStateOf(false) }
-    SettingsRow(title, summary, divider = divider, onClick = { picking = true },
-        leading = { icon?.let { SettingsRowIcon(it) } }, trailing = { ModelPickerIcon() })
-    if (!picking) return
-    val groupName = stringResource(R.string.magpie_groups)
-    val options = buildList {
-        if (nativeDeepSeekAvailable) DEEPSEEK_MODELS.forEach { (id, label) ->
-            val model = SessionModel("", id)
-            if (filter(model)) add(FunctionModelOption(model, label, "DeepSeek"))
+private fun Grip(name: String, index: Int, count: Int, height: Dp, move: (Int) -> Unit) {
+    val color = Dsh.colors.labelTertiary
+    val up = stringResource(R.string.fr_up)
+    val down = stringResource(R.string.fr_down)
+    val current by rememberUpdatedState(index)
+    val relocate by rememberUpdatedState(move)
+    Canvas(Modifier.width(32.dp).fillMaxHeight().semantics {
+        contentDescription = name
+        customActions = buildList {
+            if (index > 0) add(CustomAccessibilityAction(up) { move(index - 1); true })
+            if (index + 1 < count) add(CustomAccessibilityAction(down) { move(index + 1); true })
         }
-        settings.providers.filter { it.enabled }.forEach { provider ->
-            val providerLabel = if (provider.id == io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER) groupName else provider.name
-            provider.models.forEach { id ->
-                val model = SessionModel(provider.id, id)
-                if (filter(model)) add(FunctionModelOption(model, provider.modelNames[id] ?: id, providerLabel))
-            }
+    }.pointerInput(count) {
+        val step = height.toPx()
+        var distance = 0f
+        var start = 0
+        detectDragGesturesAfterLongPress(onDragStart = { start = current; distance = 0f }) { event, delta ->
+            event.consume()
+            distance += delta.y
+            val target = (start + kotlin.math.round(distance / step).toInt()).coerceIn(0, count - 1)
+            if (target != current) relocate(target)
         }
+    }) {
+        for (x in listOf(-3, 3)) for (y in listOf(-6, 0, 6)) drawCircle(color, 1.5.dp.toPx(), center + Offset(x.dp.toPx(), y.dp.toPx()))
     }
-    var query by remember { mutableStateOf("") }
-    val shown = options.filter { ModelSearch.matches(query, it.model.model, it.label, it.provider) }
-    val close = { picking = false }
-    fun choose(model: SessionModel?) {
-        close()
-        onSelect(model?.provider, model?.model)
-    }
-    DDialog(close, title, buttons = { DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline) }) {
-        if (ModelSearch.shown(options.size)) SettingsField(query, { query = it }, stringResource(R.string.search_models))
-        Column {
-            FunctionModelOptionRow(stringResource(R.string.title_model_follow), null, followsConversation) { choose(null) }
-            shown.groupBy { it.provider }.forEach { (provider, models) ->
-                Text(provider, Modifier.padding(start = 14.dp, top = 10.dp),
-                    style = DshType.xs13m, color = Dsh.colors.labelSecondary)
-                models.forEach { option ->
-                    FunctionModelOptionRow(option.label, null, option.model == selected) { choose(option.model) }
-                }
-            }
-            if (shown.isEmpty()) SettingsRow(stringResource(R.string.search_models_none), divider = false)
-        }
-    }
-}
-
-private data class FunctionModelOption(val model: SessionModel, val label: String, val provider: String)
-
-@Composable
-private fun FunctionModelOptionRow(label: String, detail: String?, selected: Boolean, onClick: () -> Unit) =
-    SettingsRow(label, detail, divider = false, onClick = onClick, trailing = {
-        if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = Dsh.colors.selectionAccent)
-    })
-
-@Composable
-private fun ModelPickerIcon() = DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
-
-@Composable
-private fun textModelLabel(settings: Settings, model: SessionModel?): String = when {
-    model == null -> stringResource(R.string.title_model_follow)
-    model.isDeepSeek -> "${DEEPSEEK_MODELS.firstOrNull { it.first == model.model }?.second ?: model.model} · DeepSeek"
-    else -> {
-        val provider = settings.providers.firstOrNull { it.id == model.provider }
-        val name = if (model.provider == io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups)
-            else provider?.name ?: model.provider
-        "${provider?.modelNames?.get(model.model) ?: model.model} · $name"
-    }
-}
-
-@Composable
-private fun searchSummary(search: SearchSettings, settings: Settings): String = when {
-    !search.enabled -> stringResource(R.string.off)
-    search.mode == SearchMode.Auto -> when {
-        search.autoFallback.secretName == null && !search.prefersBuiltin -> stringResource(R.string.search_mode_auto)
-        search.autoPreferConfigured -> stringResource(sourceLabelId(search.autoFallback))
-        else -> stringResource(R.string.function_search_auto_fallback, stringResource(sourceLabelId(search.autoFallback)))
-    }
-    search.mode == SearchMode.Independent -> stringResource(sourceLabelId(search.manualSource))
-    search.builtinGateway -> stringResource(R.string.search_source_magpie_integrated)
-    search.gatewayProviderId == null -> stringResource(R.string.search_source_magpie)
-    else -> settings.providers.firstOrNull { it.enabled && it.id == search.gatewayProviderId }?.name
-        ?: stringResource(R.string.search_gateway_unavailable)
-}
-
-@Composable
-private fun titleEffortName(id: String, name: String): String = when (id) {
-    SessionTitles.LOWEST -> stringResource(R.string.title_effort_lowest)
-    SessionTitles.CONVERSATION -> stringResource(R.string.title_effort_conversation)
-    else -> name
 }

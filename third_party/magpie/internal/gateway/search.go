@@ -807,6 +807,14 @@ func (s *Server) webSearch(ctx context.Context, query string) (string, []Hit, er
 	if !searchServed() {
 		return "", nil, errSearchOff
 	}
+	if target, _ := ctx.Value(mobileSearchTarget{}).(string); target != "" {
+		p, m, why := namedSearcher(target)
+		if p == nil || why != "" || searcherOf(*p, m) != target {
+			return "", nil, errNoSearcher
+		}
+		ctx = context.WithValue(ctx, searchingKey{}, true)
+		return s.searchBy(ctx, *p, m, query, searchEffort(*p, m))
+	}
 	if settings.Shared().Searcher == "off" {
 		if len(provider.SearchAPIs()) == 0 {
 			return "", nil, errNoSearcher

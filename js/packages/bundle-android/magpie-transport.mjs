@@ -4,7 +4,7 @@ import { Readable } from 'node:stream'
 // The reserved authority identifies the built-in model transport. The address
 // is never resolved or sent through Android's HTTP proxy.
 export function isMagpieModelUrl(url) {
-  return /^http:\/\/dsh-magpie\.internal\/v1\/(chat\/completions|responses|messages|images\/generations|images\/edits)$/.test(url)
+  return /^http:\/\/dsh-magpie\.internal\/v1\/(chat\/completions|responses|messages|images\/generations|images\/edits|videos(?:\/video_[\w.-]+(?:\/content)?)?)$/.test(url)
 }
 
 export function isMagpieSearchUrl(url) {

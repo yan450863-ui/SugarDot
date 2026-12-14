@@ -159,6 +159,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
         gateway.saveSettings(request.put(name, value))
     }
 
+    fun saveFunction(kind: String, plan: JSONObject, done: () -> Unit) = run(done) { gateway.saveFunction(kind, plan) }
     fun saveProvider(body: JSONObject, done: () -> Unit) = run(done) { gateway.saveProvider(body) }
     fun setProviderEnabled(id: String, enabled: Boolean) = run { gateway.setProviderEnabled(id, enabled) }
     fun changeGroup(body: JSONObject, done: () -> Unit = {}) = run(done) { gateway.changeGroup(body) }
@@ -312,7 +313,7 @@ private fun MagpieContent(vm: MagpieSettingsViewModel, content: @Composable (JSO
 }
 
 @Composable
-private fun MagpieStatus(state: MagpieUiState, refresh: () -> Unit) {
+internal fun MagpieStatus(state: MagpieUiState, refresh: () -> Unit) {
     var showLoading by remember { mutableStateOf(false) }
     val cold = state.loading && state.snapshot == null
     LaunchedEffect(cold) {

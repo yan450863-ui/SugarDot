@@ -70,6 +70,7 @@ const (
 
 // Settings is what the user chose. "" and "system" both mean "follow the OS".
 type Settings struct {
+	MobileRoutes map[string]MobileRoute `json:"mobileRoutes,omitempty"`
 	Theme string `json:"theme,omitempty"` // system | light | dark
 	// Colorblind switches chart series (--c1…--c7) to an Okabe–Ito palette
 	// and gives each quota curve window, and its legend key, a dash of its

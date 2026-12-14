@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_0_3">Set provider and model priorities for each capability. Enable automatic fallback or lock your first choice. Image understanding and video generation now have their own settings. Image previews are under Image generation. Phone controls are grouped into three sections with permissions and switches in a bottom sheet.</string>
+</resources>

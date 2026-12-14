@@ -172,6 +172,7 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	}
 	manage := func(pattern string, handler http.HandlerFunc) { locked(pattern, &edits, handler) }
 	manage("GET /android/settings", mobileSettings)
+	manage("POST /android/function", saveFunction)
 	manage("POST /android/settings", updatePreferences)
 	manage("POST /android/provider", saveVendor)
 	manage("POST /android/provider/enabled", setVendorEnabled)
@@ -211,6 +212,7 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	for _, pattern := range []string{
 		"GET /v1/models", "POST /v1/chat/completions", "POST /v1/responses",
 		"POST /v1/messages", "POST /v1/images/generations", "POST /v1/images/edits",
+		"POST /v1/videos", "GET /v1/videos/{id}", "GET /v1/videos/{id}/content",
 	} {
 		mux.Handle(pattern, models)
 	}
@@ -304,7 +306,47 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		}
 		entries = append(entries, record)
 	}
+	_, imageManaged := st.MobileRoutes["image"]
+	features := map[string]settings.MobileRoute{}
+	for kind, selected := range map[string]string{"vision": st.Vision, "image": st.ImageGen, "video": st.VideoGen, "search": st.Searcher} {
+		refs := gateway.MobileModels(kind)
+		plan, exists := st.MobileRoutes[kind]
+		if !exists {
+			plan.Auto = true
+			if selected == "" {
+				switch kind {
+				case "vision":
+					selected = gateway.AutoVision()
+				case "image":
+					selected = gateway.Drawer()
+				case "video":
+					selected = gateway.Videomaker()
+				}
+			} else {
+				plan.Auto = false
+			}
+			if selected != "" && selected != "off" {
+				id, _, _ := strings.Cut(selected, "/")
+				plan.Vendors = []settings.MobileVendor{{ID: id, On: true, Models: []settings.MobileModel{{ID: selected, On: true}}}}
+			}
+			auto := plan.Auto
+			plan.Auto = true
+			plan = gateway.MobilePlan(plan, refs)
+			plan.Auto = auto
+			if selected == "off" {
+				for i := range plan.Vendors {
+					plan.Vendors[i].On = false
+				}
+			}
+		} else {
+			plan = gateway.MobilePlan(plan, refs)
+		}
+		features[kind] = plan
+	}
 	writeJSON(w, struct {
+		Videomaker   string                          `json:"videomaker"`
+		ImageManaged bool                            `json:"imageManaged"`
+		Features     map[string]settings.MobileRoute `json:"features"`
 		preferences
 		Providers            []vendor          `json:"providers"`
 		Models               []string          `json:"models"`
@@ -314,7 +356,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		Groups               []provider.Group  `json:"groups"`
 		AccountModelsPending bool              `json:"accountModelsPending"`
 		AccountModelErrors   map[string]string `json:"accountModelErrors,omitempty"`
-	}{preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
+	}{gateway.Videomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
 }
 
 func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -332,6 +374,48 @@ func decodeInputSize(w http.ResponseWriter, r *http.Request, value any, limit in
 	return true
 }
 
+func saveFunction(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Kind string               `json:"kind"`
+		Plan settings.MobileRoute `json:"plan"`
+	}
+	if !decodeInputSize(w, r, &in, 2<<20) {
+		return
+	}
+	if in.Kind != "vision" && in.Kind != "image" && in.Kind != "video" {
+		http.Error(w, "unknown capability", 400)
+		return
+	}
+	plan := gateway.MobilePlan(in.Plan, gateway.MobileModels(in.Kind))
+	if len(in.Plan.Targets()) > 0 && len(plan.Targets()) == 0 {
+		http.Error(w, "catalog changed", 409)
+		return
+	}
+	selected := "off"
+	if refs := plan.Targets(); len(refs) > 0 {
+		selected = refs[0]
+	}
+	if err := settings.Edit(func(s *settings.Settings) error {
+		if s.MobileRoutes == nil {
+			s.MobileRoutes = map[string]settings.MobileRoute{}
+		}
+		s.MobileRoutes[in.Kind] = plan
+		switch in.Kind {
+		case "image":
+			s.ImageGen = selected
+		case "vision":
+			s.Vision = selected
+		case "video":
+			s.VideoGen = selected
+		}
+		return nil
+	}); err != nil {
+		http.Error(w, "could not save route", 400)
+		return
+	}
+	snapshot(w, r)
+}
+
 func updatePreferences(w http.ResponseWriter, r *http.Request) {
 	var in preferences
 	if !decodeInput(w, r, &in) {
@@ -344,6 +428,9 @@ func updatePreferences(w http.ResponseWriter, r *http.Request) {
 	}
 	err := settings.Edit(func(s *settings.Settings) error {
 		s.Redact, s.RedactPersonal, s.RedactWords = in.Redact, in.RedactPersonal, in.RedactWords
+		if s.ImageGen != in.ImageGen {
+			delete(s.MobileRoutes, "image")
+		}
 		s.ImageGen = in.ImageGen
 		return nil
 	})

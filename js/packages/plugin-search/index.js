@@ -25,6 +25,9 @@ function configured(env) {
 
 export function apply(ctx) {
   const current = () => configured(process.env)
+  const ordered = () => {
+    try { return JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}').search } catch { return undefined }
+  }
   const usableService = config => {
     try { normalizeConfig(config.service); return true } catch { return false }
   }
@@ -33,6 +36,8 @@ export function apply(ctx) {
   const status = async () => {
     const config = current()
     if (!config.mode) return { reason: 'disabled' }
+    const routes = ordered()
+    if (routes) return routes.length ? { source: 'ordered' } : { reason: 'disabled' }
     const service = usableService(config)
     if (config.builtinSelected === true) {
       if (config.mode === 'gateway') {
@@ -85,6 +90,28 @@ export function apply(ctx) {
       const engines = () => searchEngine(plan.wire, signal, process.env, value => rank(value).sources.length > 0)
       let result
       switch (selection.source) {
+        case 'ordered': {
+          let last
+          for (const target of ordered()) {
+            signal?.throwIfAborted()
+            try {
+              if (target === '@web') result = await engines()
+              else if (target === '@magpie') result = await builtinSearch(plan.wire, candidates, signal)
+              else if (target === '@service') {
+                if (!usableService(config) || !serviceKey()) throw new SearchError('搜索服务未配置', 'WEB_PROVIDER_UNAVAILABLE')
+                result = await search({ ...config.service, maxResults: candidates }, serviceKey(), plan.wire, { signal })
+              } else result = await builtinSearch(plan.wire, candidates, signal, target)
+              const ranked = rank(result)
+              if (ranked.sources.length) return ranked
+              last = ranked
+            } catch (error) {
+              if (signal?.aborted || error.code === 'WEB_SEARCH_INVALID_QUERY') throw error
+              last = error
+            }
+          }
+          if (last instanceof Error) throw last
+          return last
+        }
         case 'builtin-magpie':
           try { result = await builtinSearch(plan.wire, candidates, signal) }
           catch (error) {

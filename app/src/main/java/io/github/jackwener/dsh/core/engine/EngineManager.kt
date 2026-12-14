@@ -56,6 +56,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import io.github.jackwener.dsh.core.data.FunctionPlan
+import io.github.jackwener.dsh.core.data.textPlan
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -205,7 +207,39 @@ class EngineManager @Inject constructor(
         return route.takeIf { canRun(st, it) } ?: unavailable
     }
 
+    // The adapter selects the plan by request purpose. Resolve follow against the current call.
+    private fun functionRoutes(st: io.github.jackwener.dsh.core.data.Settings, kind: String): List<EngineRoute> {
+        val saved = FunctionPlan.decode(st.functionPlans[kind]) ?: return emptyList()
+        if (!saved.auto) return emptyList()
+        return st.textPlan(kind, saved.vendors.any { it.id.isEmpty() }).targets().mapNotNull { (owner, model) ->
+            when (owner) {
+                FunctionPlan.FOLLOW -> if (kind == "chat") SessionModels.lastChoice(st)?.let {
+                    EngineRoute(it.provider.ifEmpty { deepSeekRoute(st) }, it.model, "")
+                } ?: controlRoute(st) else EngineRoute(FunctionPlan.FOLLOW, FunctionPlan.FOLLOW, "")
+                else -> EngineRoute(owner.ifEmpty { deepSeekRoute(st) }, model, "")
+            }.takeIf { it.provider == FunctionPlan.FOLLOW || canRun(st, it) }
+        }.distinctBy { it.provider to it.model }
+    }
+
+    private fun functionEnvironment(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
+        if (st.functionPlans.isEmpty()) return emptyMap()
+        val wire = buildJsonObject {
+            for (kind in listOf("chat", "title", "compress")) {
+                val routes = functionRoutes(st, kind)
+                if (routes.size > 1) putJsonArray(kind) {
+                    routes.forEach { route -> addJsonObject { put("provider", route.provider); put("model", route.model) } }
+                }
+            }
+            FunctionPlan.decode(st.functionPlans["search"])?.let { plan ->
+                putJsonArray("search") { plan.targets().forEach { add(JsonPrimitive(it.second)) } }
+            }
+        }
+        return mapOf("DSH_FUNCTION_ROUTES" to wire.toString())
+    }
+
     private fun profilePatch(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): String {
+        val title = st.titleModel?.let { io.github.jackwener.dsh.core.session.SessionTitles.pinned(st)
+            ?.let { SessionModels.route(it, st, st.reasoningCatalog, deepSeekRoute(st)).takeIf { route -> canRun(st, route) } } ?: unavailable }
         val compaction = st.compactionModel?.let {
             SessionCompaction.pinned(st)?.let {
                 val provider = it.provider.ifEmpty { deepSeekRoute(st) }
@@ -224,15 +258,13 @@ class EngineManager @Inject constructor(
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.patchRows(st.mcpServers, File(context.filesDir, "dsh-home").path) +
                 SearchEngineInputs.patchRows(search) +
                 // 自动生成对话标题 / 标题模型 (#89).
-                io.github.jackwener.dsh.core.session.SessionTitles.patchRow(st,
-                    st.titleModel?.let { io.github.jackwener.dsh.core.session.SessionTitles.pinned(st)
-                        ?.let { SessionModels.route(it, st, st.reasoningCatalog, deepSeekRoute(st)).takeIf { route -> canRun(st, route) } } ?: unavailable }))
+                io.github.jackwener.dsh.core.session.SessionTitles.patchRow(st, title))
     }
 
     /** Provider keys and secret header values, plus the extensions' environment (plugin registries, MCP header secrets): env var name → value. */
     private fun providerKeys(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
         val official = if (deepSeekRoute(st) == DEEPSEEK_API_ROUTE) deepSeekKey(st)?.let { mapOf("DEEPSEEK_API_KEY" to it) }.orEmpty() else emptyMap()
-        return magpie.environment() + settings.betaEnvironment() + official +
+        return functionEnvironment(st) + magpie.environment() + settings.betaEnvironment() + official +
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
     }
 
@@ -297,8 +329,9 @@ class EngineManager @Inject constructor(
         val revision = imageRouting.gatewayRevision.value
         try {
             val imageSettings = magpie.imageRouting(config)
-            val payload = imageRoutingPayload(imageSettings, listOf(magpie.imageProvider()), { null }, { null },
+            val imagePayload = imageRoutingPayload(imageSettings, listOf(magpie.imageProvider()), { null }, { null },
                 if (config.gatewayEnabled) imageRouting.gatewayKey() else null)
+            val payload = JsonObject(imagePayload + ("videoEnabled" to JsonPrimitive(magpie.videoEnabled)))
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray())
             if (appliedImageRouting?.let { (previous, previousRevision) -> previous.contentEquals(digest) && previousRevision == revision } == true) return
             val reply = withTimeoutOrNull(5_000) { send(payload) } as? JsonObject

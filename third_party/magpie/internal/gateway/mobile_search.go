@@ -14,6 +14,8 @@ import (
 
 // MobileSearch is used only behind the Android service's authenticated socket.
 // It returns the search core's citations and exposes no general MCP tools.
+type mobileSearchTarget struct{}
+
 func (s *Server) MobileSearch(w http.ResponseWriter, r *http.Request) {
 	_, _, modelReady := searcher()
 	ready := searchServed() && (modelReady || len(provider.SearchAPIs()) > 0)
@@ -26,13 +28,14 @@ func (s *Server) MobileSearch(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
-	if !ready {
+	if !searchServed() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"code": "no_source"})
 		return
 	}
 	var request struct {
-		Query string `json:"query"`
-		Count int    `json:"count"`
+		Query  string `json:"query"`
+		Target string `json:"target"`
+		Count  int    `json:"count"`
 	}
 	body, ok := readMCPBody(w, r, 64<<10)
 	if !ok {
@@ -47,6 +50,12 @@ func (s *Server) MobileSearch(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 32*time.Second)
 	defer cancel()
 	ctx = context.WithValue(withSearchCount(ctx, request.Count), searchForKey{}, &CallFor{Agent: "SugarDot", MCP: true})
+	if request.Target != "" {
+		ctx = context.WithValue(ctx, mobileSearchTarget{}, request.Target)
+	} else if !ready {
+		writeJSON(w, 503, map[string]string{"code": "no_source"})
+		return
+	}
 	_, hits, err := s.webSearch(ctx, query)
 	if err != nil {
 		status, code := mobileSearchError(ctx, err)

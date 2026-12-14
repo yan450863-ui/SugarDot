@@ -104,6 +104,8 @@ class MagpieGateway @Inject constructor(
             io.github.jackwener.dsh.core.provider.VerifyErrors.classify(failure.status, failure.message.orEmpty())
         }
     }
+    internal suspend fun saveFunction(kind: String, plan: JSONObject) =
+        catalogRequest("/function", JSONObject().put("kind", kind).put("plan", plan))
     suspend fun saveSettings(body: JSONObject): JSONObject = catalogRequest("/settings", body)
     suspend fun saveProvider(body: JSONObject): JSONObject = catalogRequest("/provider", body)
     suspend fun setProviderEnabled(id: String, enabled: Boolean): JSONObject =
@@ -154,7 +156,7 @@ class MagpieGateway @Inject constructor(
         // second management round-trip on every chat turn.
         val snapshot = imageCatalog ?: settings()
         val selection = snapshot.optString("imageGen")
-        val drawer = when (selection) {
+        val drawer = if (snapshot.optBoolean("imageManaged")) snapshot.optString("drawer").takeIf(String::isNotBlank) else when (selection) {
             "" -> snapshot.optString("drawer").takeIf(String::isNotBlank)
             "off" -> null
             else -> selection.takeIf { ref -> snapshot.optJSONArray("drawers")?.let { a ->
@@ -163,8 +165,8 @@ class MagpieGateway @Inject constructor(
         }
         val entries = snapshot.getJSONArray("drawers")
         val models = (List(entries.length()) { entries.getString(it) } + listOfNotNull(drawer)).distinct()
-        val routes = if (selection == "off" || models.isEmpty() || selection.isNotEmpty() && drawer == null) emptyMap() else
-            mapOf(IMAGE_DISPATCH_ID to ImageProviderRoute(MAGPIE_API, models))
+        val routes = if (models.isEmpty() || drawer == null && selection.isNotEmpty()) emptyMap() else
+            mapOf(IMAGE_DISPATCH_ID to ImageProviderRoute(MAGPIE_API, if (snapshot.optBoolean("imageManaged")) listOfNotNull(drawer) else models))
         val magpieDefault = drawer?.takeIf { routes.isNotEmpty() }?.let { "$IMAGE_DISPATCH_ID/$it" }
         return previous.copy(
             providers = routes,
@@ -172,12 +174,13 @@ class MagpieGateway @Inject constructor(
         )
     }
 
+    internal val videoEnabled get() = imageCatalog?.optString("videomaker")?.isNotBlank() == true
     internal fun imageProvider() = ProviderConfig(IMAGE_DISPATCH_ID, MAGPIE_PRESET, "Magpie", MAGPIE_API, emptyList())
 
     internal fun updateCatalog(snapshot: JSONObject) {
         imageCatalog = snapshot
         val drawers = snapshot.optJSONArray("drawers")
-        imageSelection.value = listOf(snapshot.optString("imageGen"), snapshot.optString("drawer")) +
+        imageSelection.value = listOf(snapshot.optString("imageGen"), snapshot.optString("drawer"), snapshot.optString("videomaker"), snapshot.optBoolean("imageManaged").toString()) +
             List(drawers?.length() ?: 0) { drawers!!.optString(it) }
         val providers = snapshot.objects("providers")
         hasProviders = providers.any { !it.optBoolean("off") }

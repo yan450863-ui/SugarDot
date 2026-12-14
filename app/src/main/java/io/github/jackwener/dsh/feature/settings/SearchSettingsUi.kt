@@ -158,6 +158,8 @@ internal class SearchSettingsViewModel @Inject constructor(
         }
     }
 
+    suspend fun saveRouteEnabled(enabled: Boolean) = repository.setEnabled(enabled)
+
     fun setEnabled(enabled: Boolean) {
         if (mutableOperation.value.busy) return
         mutableOperation.value = SearchOperation(busy = true)

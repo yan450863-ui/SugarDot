@@ -273,8 +273,11 @@ func markedKey(p provider.Provider, by string) (provider.Provider, bool) {
 // the Settings turned image generation off, which turns video off with
 // it. None when it is off or no provider makes videos.
 func videomaker() (string, bool) {
+	if ref, ok := mobileFirst("video"); ok {
+		return ref, ref != ""
+	}
 	st := settings.Load()
-	if st.ImageGen == "off" {
+	if _, independent := st.MobileRoutes["image"]; !independent && st.ImageGen == "off" {
 		return "", false
 	}
 	if v := st.VideoGen; v != "" && VideomakerMissingOf(v) == "" {
@@ -1155,6 +1158,14 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 			return mediaMembers(ref, provider.KindVideo)
 		})
 	}
+	refs, managed := mobileTargets("video")
+	if managed && (len(refs) == 0 || f.Model != refs[0]) {
+		fail(403, "model not selected for video")
+		return
+	}
+	if managed {
+		isGroup = false
+	}
 	if isGroup {
 		r = heldByGroup(r, g) // held to the group's accounts, if it is
 	}
@@ -1188,6 +1199,18 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(t) > 0 {
 			tries = t
+		}
+	}
+	if managed && !keyHeld {
+		for _, ref := range refs[1:] {
+			alt, id, ok := provider.Resolve(ref)
+			if !ok {
+				continue
+			}
+			if _, off := modelOff(alt, id, ref); off {
+				continue
+			}
+			tries = append(tries, provider.Member{Provider: alt, Model: id})
 		}
 	}
 	call.To = provider.Chat

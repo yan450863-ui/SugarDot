@@ -318,6 +318,9 @@ class SettingsViewModel @Inject constructor(
     fun setAllowExternalApps(on: Boolean) = viewModelScope.launch { repo.setAllowExternalApps(on) }
     fun setAutoUpdateCheck(on: Boolean) = viewModelScope.launch { repo.setAutoUpdateCheck(on) }
     fun setPatchUpdateReminder(on: Boolean) = viewModelScope.launch { repo.setPatchUpdateReminder(on) }
+    internal suspend fun saveFunction(kind: String, plan: io.github.jackwener.dsh.core.data.FunctionPlan, effort: String?) {
+        repo.saveFunction(kind, plan, effort)
+    }
     fun setAutoTitle(on: Boolean) = viewModelScope.launch { repo.setAutoTitle(on) }
     fun setTitleModel(provider: String?, model: String?) = viewModelScope.launch { repo.setTitleModel(provider, model) }
     fun setTitleEffort(effort: String?) = viewModelScope.launch { repo.setTitleEffort(effort) }

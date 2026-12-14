@@ -37,6 +37,9 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -47,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -598,7 +602,43 @@ internal fun PermissionItem.displayGroup(): ToolGroup? = when {
     else -> groups.firstOrNull()
 }
 
+internal data class PhoneCapability(
+    val icon: Int,
+    val title: Int,
+    val description: Int,
+    val groups: Set<ToolGroup>,
+    val permissions: Set<String>,
+    val screenControls: Boolean = false,
+    val runtimePermissions: Boolean = false,
+)
+
+internal val phoneCapabilities = listOf(
+    PhoneCapability(R.drawable.phone_tap, R.string.phone_screen_access, R.string.phone_screen_access_desc,
+        setOf(ToolGroup.Screen), setOf("accessibility"), screenControls = true),
+    PhoneCapability(R.drawable.phone_apps, R.string.phone_apps_browser, R.string.phone_apps_browser_desc,
+        setOf(ToolGroup.Apps, ToolGroup.Browser), setOf("accessibility")),
+    PhoneCapability(R.drawable.phone_sys, R.string.phone_system_settings, R.string.phone_system_settings_desc,
+        setOf(ToolGroup.System), setOf("dnd", "write_settings", "termux")),
+    PhoneCapability(R.drawable.phone_folder, R.string.phone_files_clipboard, R.string.phone_files_clipboard_desc,
+        setOf(ToolGroup.Files, ToolGroup.Clipboard), setOf("files")),
+    PhoneCapability(R.drawable.phone_bell, R.string.phone_notifications_media, R.string.phone_notifications_media_desc,
+        setOf(ToolGroup.Notifications, ToolGroup.Media), setOf("notif_access")),
+    PhoneCapability(R.drawable.phone_person, R.string.phone_contacts_messages, R.string.phone_contacts_messages_desc,
+        setOf(ToolGroup.Comms), setOf("contacts_read", "sms_read", "sms_send", "call_log", "calendar_read", "calendar_write")),
+    PhoneCapability(R.drawable.phone_bolt, R.string.phone_automation, R.string.phone_automation_desc,
+        setOf(ToolGroup.Rules), setOf("exact_alarm", "location", "bg_location", "bluetooth")),
+    PhoneCapability(R.drawable.phone_shield, R.string.phone_app_runtime, R.string.phone_app_runtime_desc,
+        emptySet(), setOf("notifications", "battery", "overlay"), runtimePermissions = true),
+)
+
+private val phoneCapabilitySections = listOf(
+    R.string.phone_mobile_operation to phoneCapabilities.take(3),
+    R.string.phone_data_access to phoneCapabilities.slice(3..5),
+    R.string.phone_tasks_runtime to phoneCapabilities.slice(6..7),
+)
+
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) {
     val c = Dsh.colors
     val s by vm.settings.collectAsStateWithLifecycle()
@@ -621,76 +661,206 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
             Triple(item, item.check(context) && !systemBlocked, systemBlocked)
         }.groupBy { it.first.displayGroup() }
     }
+    val allPermissions = permissions.values.flatten().associateBy { it.first.id }
     val legacyPanel = LocalSearchPanel.current == stringResource(R.string.set_capabilities)
     val target = LocalSearchTarget.current
+    var selectedCapability by remember { mutableStateOf<PhoneCapability?>(null) }
+    val searchCapability = remember(target, zh, context) {
+        when (target) {
+            context.getString(R.string.phone_advanced), "Shizuku", context.getString(R.string.adb_card_title),
+            context.getString(R.string.agent_screen_setting) -> phoneCapabilities.first()
+            context.getString(R.string.phone_notify_tool), context.getString(R.string.grp_notif) ->
+                phoneCapabilities.first { it.title == R.string.phone_notifications_media }
+            else -> {
+                val permission = PermissionCatalog.all.firstOrNull { it.title(zh) == target }
+                phoneCapabilities.firstOrNull { capability ->
+                    permission != null && permission.id in capability.permissions || target == context.getString(capability.title) ||
+                        capability.groups.any { target == context.getString(phoneGroupTitle(it)) ||
+                            target == context.getString(groupLabel(it).first) }
+                }
+            }
+        }
+    }
+    LaunchedEffect(target, searchCapability) {
+        if (target != null && searchCapability != null) selectedCapability = searchCapability
+    }
     val resolved = when {
         legacyPanel && target == stringResource(R.string.grp_notif) -> stringResource(R.string.phone_notify_tool)
-        target == stringResource(R.string.set_capabilities) -> stringResource(R.string.phone_basic)
+        target == stringResource(R.string.set_capabilities) || target == stringResource(R.string.phone_basic) ->
+            stringResource(R.string.phone_mobile_operation)
+        target == stringResource(R.string.phone_advanced) -> stringResource(R.string.phone_screen_access)
         else -> target
     }
     CompositionLocalProvider(LocalSearchTarget provides resolved) {
-        val basic = stringResource(R.string.phone_basic)
-        Text(basic, Modifier.settingSearchTarget(basic), style = DshType.base16m, color = c.labelPrimary)
-        Text(stringResource(R.string.phone_basic_hint), style = DshType.xs13, color = c.labelSecondary)
-        for (group in ToolGroup.entries + listOf<ToolGroup?>(null)) {
-            SettingsCard {
-                if (group != null) {
-                    SettingsRow(stringResource(phoneGroupTitle(group)), stringResource(groupLabel(group).second), divider = false,
-                        trailing = { DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) }) })
-                }
-                val rows = permissions[group].orEmpty()
-                rows.forEachIndexed { index, (item, granted, systemBlocked) ->
-                    val status = when {
-                        systemBlocked -> R.string.permission_system_blocked
-                        granted -> R.string.granted
-                        item.id in blocked -> R.string.open_system_settings
-                        else -> R.string.shizuku_unauthorized
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            phoneCapabilitySections.forEach { (sectionTitle, capabilities) ->
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(stringResource(sectionTitle), Modifier.settingSearchTarget(stringResource(sectionTitle))
+                        .padding(start = 4.dp, top = 8.dp, bottom = 2.dp), style = DshType.xs13m, color = c.labelSecondary)
+                    SettingsCard {
+                        capabilities.forEachIndexed { index, capability ->
+                            val singleGroup = capability.groups.singleOrNull()?.takeUnless { capability.screenControls }
+                            val description = when {
+                                capability.screenControls && ToolGroup.Screen in s.enabledGroups &&
+                                    allPermissions["accessibility"]?.second == false -> stringResource(R.string.phone_access_pending)
+                                capability.screenControls && s.agentScreen &&
+                                    !remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle().value.ready ->
+                                    stringResource(R.string.phone_screen_pending)
+                                ToolGroup.Notifications in capability.groups && capability.groups.any { it in s.enabledGroups } &&
+                                    allPermissions["notif_access"]?.second == false -> stringResource(R.string.phone_notification_pending)
+                                ToolGroup.Files in capability.groups -> stringResource(R.string.phone_files_summary,
+                                    stringResource(when {
+                                        ToolGroup.Files !in s.enabledGroups -> R.string.filter_off
+                                        allPermissions["files"]?.second == false -> R.string.phone_permission_missing
+                                        else -> R.string.phone_permission_granted
+                                    }), stringResource(if (ToolGroup.Clipboard in s.enabledGroups) R.string.filter_on else R.string.filter_off))
+                                ToolGroup.Apps in capability.groups && !s.enabledGroups.containsAll(capability.groups) ->
+                                    stringResource(R.string.phone_apps_summary,
+                                        stringResource(if (ToolGroup.Apps in s.enabledGroups) R.string.filter_on else R.string.filter_off),
+                                        stringResource(if (ToolGroup.Browser in s.enabledGroups) R.string.filter_on else R.string.filter_off))
+                                else -> stringResource(capability.description)
+                            }
+                            SettingsRow(stringResource(capability.title), description,
+                                leading = {
+                                    val tint = when (sectionTitle) {
+                                        R.string.phone_mobile_operation -> Color(0xFF2E63CF)
+                                        R.string.phone_data_access -> Color(0xFF7055C1)
+                                        else -> Color(0xFF128378)
+                                    }
+                                    Box(Modifier.size(32.dp).background(tint.copy(alpha = .09f), Radius.md), Alignment.Center) {
+                                        DIcon(capability.icon, size = 20.dp, tint = tint)
+                                    }
+                                },
+                                onClick = { selectedCapability = capability }, divider = index > 0,
+                                trailing = {
+                                    if (singleGroup != null) DSwitch(singleGroup in s.enabledGroups,
+                                        { vm.setGroup(singleGroup, it) })
+                                    else DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
+                                })
+                        }
                     }
-                    val runtimePermissions = item.runtime
-                    val intent = item.intent(context)
-                    val manageable = runtimePermissions != null || intent != null
-                    SettingsRow(item.title(zh), stringResource(status) + " · " + item.why(zh), divider = group != null || index > 0,
-                        leading = { StateDot(if (granted) DotKind.Done else if (systemBlocked) DotKind.Error else DotKind.Idle) },
-                        trailing = {
-                            DSwitch(granted, { enable ->
-                                if (enable && runtimePermissions != null && item.id !in blocked && !systemBlocked) {
-                                    requested = item.id
-                                    runtime.launch(runtimePermissions.toTypedArray())
-                                } else {
-                                    val destination = if (!enable && item.id == "battery") Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else intent
-                                    runCatching { context.startActivity(destination ?: PermissionCatalog.appDetails(context)) }
-                                        .onFailure { runCatching { context.startActivity(PermissionCatalog.appDetails(context)) } }
-                                }
-                            }, enabled = manageable && requested == null)
-                        })
-                }
-                if (group == ToolGroup.Notifications) {
-                    SettingsLink(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc), onClick = onNotificationApps)
                 }
             }
         }
-        if (permissions.values.flatten().any { (item, granted, _) -> item.restrictedSetting && !granted }) {
-            Text(stringResource(R.string.restricted_hint), Modifier.padding(horizontal = 14.dp), style = DshType.xxs12, color = c.labelSecondary)
-        }
+        Text(stringResource(R.string.phone_global_permissions_hint), Modifier.padding(start = 4.dp, top = 10.dp),
+            style = DshType.xxs12, color = c.labelTertiary)
     }
-    val advanced = stringResource(R.string.phone_advanced)
-    Text(advanced, Modifier.settingSearchTarget(advanced), style = DshType.base16m, color = c.labelPrimary)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShellAccessCard(Modifier.settingSearchTarget("Shizuku"), showSwitch = true)
-        LocalAdbCard(Modifier.settingSearchTarget(stringResource(R.string.adb_card_title)))
-        SettingsCard {
-            val supported = android.os.Build.VERSION.SDK_INT >= 30
-            val shell by remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle()
-            val status = when {
-                !supported -> R.string.phone_screen_old
-                !s.agentScreen -> R.string.filter_off
-                !shell.ready -> R.string.phone_screen_pending
-                vm.agentScreenDegraded -> R.string.agent_screen_setting_desc_degraded
-                else -> R.string.phone_screen_ready
+
+    selectedCapability?.let { capability ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        ModalBottomSheet(
+            onDismissRequest = { selectedCapability = null },
+            modifier = Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 2f / 3f).dp),
+            sheetState = sheetState,
+            containerColor = c.bgLayer2,
+            contentColor = c.labelPrimary,
+            shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp),
+                bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
+            scrimColor = c.scrim,
+            tonalElevation = 0.dp,
+            dragHandle = {
+                Box(Modifier.padding(top = 6.dp, bottom = 8.dp).size(width = 34.dp, height = 4.dp)
+                    .clip(CircleShape).background(c.labelTertiary.copy(alpha = .42f)))
+            },
+        ) {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+                Text(stringResource(capability.title), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+                    style = DshType.s14m, color = c.labelPrimary)
+                Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (capability.groups.isNotEmpty()) {
+                        Text(stringResource(R.string.phone_group_controls), Modifier.padding(start = 4.dp, top = 6.dp),
+                            style = DshType.xs13m, color = c.labelSecondary)
+                        SettingsCard {
+                            capability.groups.forEachIndexed { index, group ->
+                                val isScreen = group == ToolGroup.Screen
+                                val groupDescription = if (isScreen) stringResource(R.string.grp_screen_desc)
+                                    else stringResource(groupLabel(group).second)
+                                SettingsRow(if (isScreen) stringResource(R.string.phone_screen_foreground)
+                                    else stringResource(phoneGroupTitle(group)), groupDescription,
+                                    divider = index > 0, trailing = {
+                                        DSwitch(group in s.enabledGroups, { vm.setGroup(group, it) })
+                                    })
+                            }
+                            if (ToolGroup.Screen in capability.groups) {
+                                val supported = android.os.Build.VERSION.SDK_INT >= 30
+                                val shell by remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle()
+                                val status = when {
+                                    !supported -> R.string.phone_screen_old
+                                    !s.agentScreen -> R.string.filter_off
+                                    !shell.ready -> R.string.phone_screen_pending
+                                    vm.agentScreenDegraded -> R.string.agent_screen_setting_desc_degraded
+                                    else -> R.string.phone_screen_ready
+                                }
+                                SettingsRow(stringResource(R.string.phone_screen_background),
+                                    stringResource(status) + " · " + stringResource(R.string.phone_screen_background_desc),
+                                    trailing = { DSwitch(supported && s.agentScreen, vm::setAgentScreen, enabled = supported) })
+                            }
+                        }
+                    }
+                    val capabilityPermissions = if (capability.runtimePermissions) {
+                        allPermissions.values.filter { (item) -> item.id in capability.permissions }
+                    } else {
+                        capability.permissions.mapNotNull { allPermissions[it] }
+                    }
+                    if (capabilityPermissions.isNotEmpty()) {
+                        Text(stringResource(R.string.phone_system_permissions), Modifier.padding(start = 4.dp, top = 6.dp),
+                            style = DshType.xs13m, color = c.labelSecondary)
+                        SettingsCard {
+                            capabilityPermissions.forEachIndexed { index, (item, granted, systemBlocked) ->
+                                val status = when {
+                                    systemBlocked -> R.string.permission_system_blocked
+                                    granted -> R.string.granted
+                                    item.id in blocked -> R.string.open_system_settings
+                                    else -> R.string.shizuku_unauthorized
+                                }
+                                val runtimePermissions = item.runtime
+                                val canOpen = runtimePermissions != null || item.intent(context) != null || item.id == "battery"
+                                val requestPermission: () -> Unit = {
+                                    if (runtimePermissions != null && !granted && item.id !in blocked && !systemBlocked) {
+                                        requested = item.id
+                                        runtime.launch(runtimePermissions.toTypedArray())
+                                    } else {
+                                        val destination = if (item.id == "battery") Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) else item.intent(context)
+                                        runCatching { context.startActivity(destination ?: PermissionCatalog.appDetails(context)) }
+                                            .onFailure { runCatching { context.startActivity(PermissionCatalog.appDetails(context)) } }
+                                    }
+                                }
+                                SettingsRow(item.title(zh), stringResource(status) + " · " + item.why(zh),
+                                    divider = index > 0,
+                                    leading = { StateDot(if (granted) DotKind.Done else if (systemBlocked) DotKind.Error else DotKind.Idle) },
+                                    trailing = {
+                                        DButton(stringResource(if (granted) R.string.phone_permission_manage else R.string.phone_permission_open),
+                                            requestPermission, variant = BtnVariant.Outline, size = BtnSize.Sm,
+                                            enabled = canOpen && requested == null)
+                                    })
+                            }
+                        }
+                    }
+                    if (capability.title == R.string.phone_notifications_media) {
+                        SettingsCard {
+                            SettingsLink(stringResource(R.string.notification_apps), stringResource(R.string.notification_apps_desc),
+                                divider = false, onClick = { selectedCapability = null; onNotificationApps() })
+                        }
+                    }
+                    if (capability.screenControls) {
+                        Text(stringResource(R.string.phone_screen_connections), Modifier.padding(start = 4.dp, top = 6.dp),
+                            style = DshType.xs13m, color = c.labelSecondary)
+                        ShellAccessCard(showSwitch = true)
+                        LocalAdbCard()
+                    }
+                    if (capability.runtimePermissions) {
+                        Text(stringResource(R.string.phone_global_permissions_hint), Modifier.padding(horizontal = 4.dp),
+                            style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                    if (permissions.values.flatten().any { (item, granted, _) -> item.restrictedSetting && !granted &&
+                            capability.permissions.contains(item.id) }) {
+                        Text(stringResource(R.string.restricted_hint), Modifier.padding(horizontal = 4.dp),
+                            style = DshType.xxs12, color = c.labelTertiary)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
             }
-            SettingsRow(stringResource(R.string.agent_screen_setting), stringResource(status) + "\n" +
-                stringResource(R.string.agent_screen_setting_desc), divider = false,
-                trailing = { DSwitch(supported && s.agentScreen, vm::setAgentScreen, enabled = supported) })
         }
     }
 }
@@ -832,7 +1002,6 @@ private fun EngineOptionRows(vm: SettingsViewModel) {
 /** 引擎常驻, then vendor keep-alive: detected ROM, recents-lock tip and one button per setting worth changing. */
 @Composable
 private fun KeepAliveCard(vm: SettingsViewModel) {
-    val c = Dsh.colors
     val context = LocalContext.current
     val zh = isZh()
     val tick = resumeTick()
@@ -861,31 +1030,15 @@ private fun KeepAliveCard(vm: SettingsViewModel) {
             trailing = { DSwitch(s.engineKeepAlive, vm::setEngineKeepAlive) })
         SettingsRow(stringResource(R.string.keep_alive_device, rom.label(zh)),
             stringResource(R.string.keep_alive_desc) + "\n" + RomKeepAlive.recentsHint(rom.vendor).text(zh))
-        RomKeepAlive.kinds(rom.vendor).forEach { kind ->
-            // Re-read on every resume so coming back from system settings updates the battery row.
-            val status = remember(tick, kind) { KeepAliveLauncher.status(context, kind) }
-            val statusText = stringResource(when (status) {
-                RomKeepAlive.RowStatus.Exempt -> R.string.keep_alive_exempt
-                RomKeepAlive.RowStatus.NotExempt -> R.string.keep_alive_not_exempt
-                RomKeepAlive.RowStatus.Unreadable -> R.string.keep_alive_unreadable
-                RomKeepAlive.RowStatus.ManualCheck -> R.string.keep_alive_manual_check
-            })
-            // Vendor switches can't be read, so those rows get no dot: a grey dot read as "off". State is always spelled out in text.
-            val dot = when (status) {
-                RomKeepAlive.RowStatus.Exempt -> DotKind.Done
-                RomKeepAlive.RowStatus.NotExempt -> DotKind.Error
-                RomKeepAlive.RowStatus.Unreadable -> DotKind.Warn
-                RomKeepAlive.RowStatus.ManualCheck -> null
-            }
-            SettingsRow(stringResource(when (kind) {
+        for (kind in RomKeepAlive.kinds(rom.vendor)) {
+            val title = when (kind) {
                 RomKeepAlive.Kind.AutoStart -> R.string.keep_alive_autostart
                 RomKeepAlive.Kind.Background -> R.string.keep_alive_background
-                RomKeepAlive.Kind.Battery -> R.string.keep_alive_battery
-            }), keepAliveHint(kind, zh) + if (status == RomKeepAlive.RowStatus.Exempt) "" else "\n" + statusText,
-                leading = if (dot == null) null else ({ StateDot(dot) }),
+                RomKeepAlive.Kind.Battery -> continue
+            }
+            SettingsRow(stringResource(title), keepAliveHint(kind, zh) + "\n" + stringResource(R.string.keep_alive_manual_check),
                 trailing = {
-                    if (status == RomKeepAlive.RowStatus.Exempt) Text(statusText, style = DshType.xs13, color = c.labelTertiary)
-                    else DButton(stringResource(R.string.keep_alive_open), { KeepAliveLauncher.open(context, kind) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    DButton(stringResource(R.string.keep_alive_open), { KeepAliveLauncher.open(context, kind) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
                 })
         }
     }
@@ -897,7 +1050,7 @@ private fun keepAliveHint(kind: RomKeepAlive.Kind, zh: Boolean): String {
     val context = LocalContext.current
     val vendor = KeepAliveLauncher.rom.vendor
     val hint = RomKeepAlive.hint(vendor, kind).text(zh)
-    val direct = remember(kind) { kind == RomKeepAlive.Kind.Battery || KeepAliveLauncher.hasVendorScreen(context, kind) }
+    val direct = remember(kind) { KeepAliveLauncher.hasVendorScreen(context, kind) }
     return if (direct || RomKeepAlive.targets(vendor, kind).firstOrNull() == RomKeepAlive.APP_DETAILS) hint
     else stringResource(R.string.keep_alive_via_app_info, hint)
 }

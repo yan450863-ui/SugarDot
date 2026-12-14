@@ -120,6 +120,9 @@ func (s *Server) blindTo(pid, model string, in *bool) bool {
 // names it, the description's row in Routing and Settings › Models say it
 // is missing, and a request turned away for want of a describer says so.
 func seer() (string, bool) {
+	if ref, ok := mobileFirst("vision"); ok {
+		return ref, ref != ""
+	}
 	switch v := provider.HeldSettings().Vision; v {
 	case "off":
 		return "", false
@@ -332,6 +335,9 @@ func autoSpent(model string) error {
 // autoDescribes is whether the model that describes images is
 // AutoVision's: the Settings name none, or one that is missing.
 func autoDescribes() bool {
+	if _, ok := provider.HeldSettings().MobileRoutes["vision"]; ok {
+		return false
+	}
 	v := provider.HeldSettings().Vision
 	return v == "" || pickedMissing(v) != ""
 }
@@ -624,6 +630,7 @@ const visionTries = 3
 // its agent canceled asks no other.
 func (s *Server) describeWith(ctx context.Context, model, src, system, text string) (said, by string, err error) {
 	deadline := time.Now().Add(visionWaitMost)
+	ordered, managed := mobileTargets("vision")
 	tried := []string{model}
 	var fails []visionTry
 	ask, askCtx := model, ctx
@@ -633,6 +640,15 @@ func (s *Server) describeWith(ctx context.Context, model, src, system, text stri
 			return said, ask, nil
 		}
 		fails = append(fails, visionTry{ask, err})
+		if managed {
+			if ctx.Err() != nil || len(tried) >= len(ordered) || !time.Now().Before(deadline) || ordered[0] != model {
+				break
+			}
+			askCtx = describingInstead(ctx, ask, model, err)
+			ask = ordered[len(tried)]
+			tried = append(tried, ask)
+			continue
+		}
 		if ctx.Err() != nil || len(tried) >= visionTries || !time.Now().Before(deadline) {
 			break
 		}
