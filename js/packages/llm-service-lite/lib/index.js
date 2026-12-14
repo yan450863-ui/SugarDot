@@ -15,10 +15,8 @@ const IMAGE_MAX_DIMENSION = 4096;
 * grid, so a profile imported from OWC keeps meaning the same request.
 */
 const LOW_DETAIL_IMAGE_PIXEL_BUDGET = 262144;
-// Android compatibility mode starts Node with --jitless, which removes WebAssembly.
-// sharp's Android route is the bundled WASM build, so fail before attachment projection
-// instead of surfacing a low-level sharp load error or retrying the same request.
-export const androidWasmImagesDisabled = process.env.DSH_ANDROID_DISABLE_WASM_IMAGES === "1";
+// Probe the runtime itself. The compatibility preset also supports WebAssembly.
+export const androidWasmImagesDisabled = process.platform === "android" && typeof WebAssembly === "undefined";
 /**
 * The deterministic request version one model route asks the attachment
 * provider for: the model's pixel budget when it declares one, the source
@@ -80,7 +78,7 @@ async function prepareRequestImages(model, messages, attachments, budget, signal
 		references.push(block);
 	});
 	if (references.length === 0) return versions;
-	if (androidWasmImagesDisabled) throw new LlmError("llm-service-lite: image input is unavailable while Android compatibility mode (--jitless) is enabled; turn it off to send images", "IMAGE_RUNTIME_UNAVAILABLE");
+	if (androidWasmImagesDisabled) throw new LlmError("图片处理需要 WebAssembly，请检查引擎启动参数并重启引擎。", "IMAGE_RUNTIME_UNAVAILABLE");
 	if (attachments === void 0) throw new LlmError("llm-service-lite: this model declares image input, but no attachment provider is mounted", "INVALID_CONFIG");
 	const bytesById = /* @__PURE__ */ new Map();
 	for (const block of references) {

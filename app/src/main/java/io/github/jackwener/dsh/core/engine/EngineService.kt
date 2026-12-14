@@ -65,7 +65,7 @@ class EngineService : Service() {
             try {
                 val engine = EngineInstaller.install(this@EngineService)
                 val log = EngineDiagnostics.rotateLogs(this@EngineService)
-                val args = EngineRuntimeEnv.prepare(this@EngineService, env, engine)
+                val launch = EngineRuntimeEnv.prepare(this@EngineService, env, engine)
                 val input = ParcelFileDescriptor.createPipe().onEach { own(it) }
                 val output = ParcelFileDescriptor.createPipe().onEach { own(it) }
                 val error = own(ParcelFileDescriptor.open(log, ParcelFileDescriptor.MODE_CREATE or
@@ -82,12 +82,12 @@ class EngineService : Service() {
                     Os.close(node)
                     Os.close(app)
                 }
-                Os.setenv("DSH_BRIDGE_FD", nodeSide.fd.toString(), true)
+                val environment = launch.environment + "DSH_BRIDGE_FD=${nodeSide.fd}".toByteArray()
                 val reply = arrayOf(input[1], output[0], appSide)
                 Thread(null, {
                     val code = runCatching {
                         nodeSide.detachFd()
-                        NodeRuntime.nativeStart(args, input[0].detachFd(), output[1].detachFd(), error.detachFd())
+                        NodeRuntime.nativeStart(launch.args, input[0].detachFd(), output[1].detachFd(), error.detachFd(), environment)
                     }.onFailure { Log.e(TAG, "Native Node failed", it) }.getOrDefault(-1)
                     EngineRunJournal.record(this@EngineService, runId, EngineRunJournal.Phase.ChildExited,
                         if (code == 0) "child_completed" else "child_failed", code, log.takeIf { code != 0 })

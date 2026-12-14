@@ -11,5 +11,5 @@ object NodeRuntime {
     }
 
     @JvmStatic
-    external fun nativeStart(args: Array<String>, stdinFd: Int, stdoutFd: Int, stderrFd: Int): Int
+    external fun nativeStart(args: Array<String>, stdinFd: Int, stdoutFd: Int, stderrFd: Int, environment: Array<ByteArray>): Int
 }

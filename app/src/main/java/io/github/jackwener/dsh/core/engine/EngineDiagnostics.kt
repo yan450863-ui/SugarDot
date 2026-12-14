@@ -111,12 +111,26 @@ object EngineDiagnostics {
             val fresh = am.getHistoricalProcessExitReasons(context.packageName, 0, 16)
                 .filter { it.processName == engine && it.timestamp > seen }
                 .sortedBy { it.timestamp }
-            val crashes = fresh.count { save(dir, it) && isNativeCrash(it.reason, it.status) }
+            val crashes = fresh.filter { save(dir, it) && isNativeCrash(it.reason, it.status) }.map { it.timestamp }
+            if (crashes.isNotEmpty()) {
+                val times = mergeCrashTimes(readCrashTimes(dir), crashes)
+                File(dir, ".native-crashes").writeText(times.joinToString("\n"))
+            }
             fresh.maxOfOrNull { it.timestamp }?.let { marker.writeText(it.toString()) }
             prune(dir)
-            crashes
+            crashes.size
         }.onFailure { Log.w(TAG, "exit info unavailable", it) }.getOrDefault(0)
     }
+
+    // A doctor or application startup can import exits before the engine death callback (#66).
+    private fun readCrashTimes(dir: File) = runCatching {
+        File(dir, ".native-crashes").readLines().mapNotNull { it.toLongOrNull() }
+    }.getOrDefault(emptyList())
+
+    internal fun mergeCrashTimes(old: List<Long>, new: List<Long>) = (old + new).distinct().sorted().takeLast(16)
+
+    @Synchronized fun recentNativeCrashes(context: Context, now: Long): Int =
+        readCrashTimes(logsDir(context)).count { it in (now - RestartPolicy.WINDOW_MS)..now }
 
     /** A crash signal of the native code itself (not a kill): SIGILL 4, SIGBUS 7, SIGSEGV 11. */
     internal fun isNativeCrash(reason: Int, status: Int) =

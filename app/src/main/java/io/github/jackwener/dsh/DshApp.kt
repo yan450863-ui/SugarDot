@@ -62,7 +62,7 @@ class DshApp : Application() {
         }
         startup.launch {
             // Import :engine crash records (ApplicationExitInfo / tombstones) from earlier runs.
-            runCatching { io.github.jackwener.dsh.core.engine.EngineDiagnostics.collectExitInfo(this@DshApp) }
+            runCatching { engine.get().collectExits() }
             runCatching { triggers.get().sync() }.onFailure { android.util.Log.e("DshApp", "automation sync failed", it) }
             runCatching { agentScreen.get().restoreLeftoverMutes() }
         }

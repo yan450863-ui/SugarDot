@@ -1,7 +1,7 @@
 // libdshengine.so — JNI entry point that runs Node.js (libnode.so) in-process.
 //
 // Java side (io.github.jackwener.dsh.engine.NodeRuntime):
-//   static native int nativeStart(String[] args, int stdinFd, int stdoutFd, int stderrFd);
+//   static native int nativeStart(String[] args, int stdinFd, int stdoutFd, int stderrFd, byte[][] environment);
 //
 // nativeStart() blocks until the Node event loop exits and returns the exit
 // code. node::Start() may only be called once per process (V8/Node global
@@ -10,7 +10,8 @@
 // the engine again.
 
 #include <jni.h>
-#include <node.h>
+// The pinned Android libnode exports this entry point. Its archive omits the headers.
+namespace node { int Start(int argc, char** argv); }
 
 #include <android/log.h>
 #include <unistd.h>
@@ -36,6 +37,26 @@ void RedirectFd(int from, int to) {
   }
 }
 
+// Under native-bridge translation, ART's libc and the guest libc can have separate
+// environments. Install the app-supplied UTF-8 values in Node's own libc, never argv.
+bool InstallEnvironment(JNIEnv* env, jobjectArray entries) {
+  const jsize n = env->GetArrayLength(entries);
+  for (jsize i = 0; i < n; ++i) {
+    auto entry = static_cast<jbyteArray>(env->GetObjectArrayElement(entries, i));
+    if (!entry) return false;
+    const jsize size = env->GetArrayLength(entry);
+    std::vector<char> bytes(size + 1);
+    env->GetByteArrayRegion(entry, 0, size, reinterpret_cast<jbyte*>(bytes.data()));
+    env->DeleteLocalRef(entry);
+    if (env->ExceptionCheck() || memchr(bytes.data(), '\0', size)) return false;
+    char* split = strchr(bytes.data(), '=');
+    if (!split || split == bytes.data()) return false;
+    *split = '\0';
+    if (setenv(bytes.data(), split + 1, 1) != 0) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
@@ -46,12 +67,17 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
 extern "C" JNIEXPORT jint JNICALL
 Java_io_github_jackwener_dsh_engine_NodeRuntime_nativeStart(JNIEnv* env, jclass /*clazz*/,
                                                            jobjectArray args, jint stdinFd,
-                                                           jint stdoutFd, jint stderrFd) {
+                                                           jint stdoutFd, jint stderrFd,
+                                                           jobjectArray environment) {
   if (g_started.exchange(true)) {
     __android_log_print(ANDROID_LOG_ERROR, kTag, "node::Start already called in this process");
     return -1;
   }
 
+  if (!InstallEnvironment(env, environment)) {
+    __android_log_print(ANDROID_LOG_ERROR, kTag, "Cannot initialize Node environment");
+    return -1;
+  }
   RedirectFd(stdinFd, STDIN_FILENO);
   RedirectFd(stdoutFd, STDOUT_FILENO);
   RedirectFd(stderrFd, STDERR_FILENO);

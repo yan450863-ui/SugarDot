@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
-import android.system.Os
 import android.util.Base64
 import android.util.Log
 import java.io.File
@@ -27,17 +26,11 @@ import java.security.cert.X509Certificate
 object EngineRuntimeEnv {
     private const val TAG = "EngineRuntimeEnv"
 
-    /**
-     * Extra Node options (#66): 兼容模式's `--jitless` and the user's 引擎启动参数 (设置 → 关于),
-     * composed by Settings.engineExtraNodeOptions and merged into NODE_OPTIONS.
-     */
+    /** Engine-only V8 flags must not reach child Node processes through NODE_OPTIONS. */
     const val EXTRA_OPTIONS_ENV = "DSH_ENGINE_NODE_OPTIONS"
 
-    /**
-     * V8 without a JIT (no executable memory at run time): the standard way around JIT crashes such
-     * as Android 16 + PAC's bare SIGSEGV (#66). Slower, and WebAssembly is unavailable.
-     */
-    const val JITLESS = "--jitless"
+    // DSH-Android #66. Keep baseline Wasm for sharp and undici while interpreting JS.
+    val COMPAT_OPTIONS = listOf("--no-sparkplug", "--no-maglev", "--no-turbofan", "--regexp-interpret-all", "--liftoff-only")
 
     /**
      * Node flags a user may not inject: they load or evaluate code before the engine's entry
@@ -45,6 +38,7 @@ object EngineRuntimeEnv {
      * Node do something other than run the engine (print and exit, watch, test).
      */
     internal val REFUSED_EXTRA_OPTIONS = setOf(
+        "--jitless", "--no-expose-wasm", "--noexpose-wasm",
         "--expose-internals", "-r", "--require", "--import", "-e", "--eval", "-p", "--print",
         "--input-type", "--loader", "--experimental-loader", "--experimental-default-type",
         "-c", "--check", "-i", "--interactive", "-v", "--version", "-h", "--help", "--v8-options",
@@ -55,7 +49,7 @@ object EngineRuntimeEnv {
     private fun tokens(raw: String?) = raw.orEmpty().split(' ', '\t', '\n').map { it.trim() }.filter { it.isNotEmpty() }
 
     private fun accepted(token: String): Boolean {
-        val name = token.substringBefore('=')
+        val name = token.substringBefore('=').replace('_', '-')
         return FLAG.matches(token) && name !in REFUSED_EXTRA_OPTIONS && !name.startsWith("--inspect") && !name.startsWith("--debug")
     }
 
@@ -84,22 +78,17 @@ object EngineRuntimeEnv {
      */
     internal val RUNTIME_NODE_OPTIONS = listOf("--network-family-autoselection-attempt-timeout=1500")
 
-    fun prepare(context: Context, env: Bundle, engineDir: File): Array<String> {
+    class Launch(val args: Array<String>, val environment: Array<ByteArray>)
+
+    fun prepare(context: Context, env: Bundle, engineDir: File): Launch {
         val vars = LinkedHashMap<String, String>()
         env.keySet().forEach { if (it != EXTRA_OPTIONS_ENV) vars[it] = env.getString(it) ?: "" }
         vars += io.github.jackwener.dsh.core.privacy.PrivacyRepository.environment(context)
         CaBundle.export(context)?.let { vars["NODE_EXTRA_CA_CERTS"] = it.path }
         vars["NODE_COMPILE_CACHE"] = File(context.cacheDir, "node24-android-cache").apply { mkdirs() }.path
         val extraOptions = parseExtraNodeOptions(env.getString(EXTRA_OPTIONS_ENV))
-        mergeNodeOptions(vars["NODE_OPTIONS"], RUNTIME_NODE_OPTIONS + extraOptions)
+        mergeNodeOptions(vars["NODE_OPTIONS"], RUNTIME_NODE_OPTIONS)
             .takeIf { it.isNotEmpty() }?.let { vars["NODE_OPTIONS"] = it }
-        // V8 --jitless disables WebAssembly. Tell the Android LLM adapter to reject image
-        // projections before dsh-attachment reaches sharp's WASM build.
-        if (extraOptions.any { it.substringBefore('=') == JITLESS }) {
-            vars["DSH_ANDROID_DISABLE_WASM_IMAGES"] = "1"
-        } else {
-            vars.remove("DSH_ANDROID_DISABLE_WASM_IMAGES")
-        }
         val proxy = systemProxy(context)
         Log.i(TAG, proxy?.let { "engine proxy ${it.host}:${it.port}, ${it.exclusions.size} exclusions" } ?: "no engine proxy (none, or PAC, which Node cannot evaluate)")
         val proxyEnv = EngineProxy.env(proxy)
@@ -117,17 +106,17 @@ object EngineRuntimeEnv {
             val dir = File(vars.getValue(key))
             check(dir.isDirectory || dir.mkdirs()) { "Cannot create $key" }
         }
-        vars.forEach { (k, v) -> Os.setenv(k, v, true) }
         // Zygote processes can ignore NODE_OPTIONS and NODE_COMPILE_CACHE (AT_SECURE).
         val bundle = File(engineDir, "node_modules/@dsh-android/bundle-android")
-        return buildList {
+        val args = buildList {
             add("--expose-internals")
-            addAll(tokens(vars["NODE_OPTIONS"]))
+            addAll(tokens(mergeNodeOptions(vars["NODE_OPTIONS"], extraOptions)))
             if (proxyEnv.isNotEmpty()) add("--use-env-proxy")
             add("--require")
             add(File(bundle, "android-env.cjs").path)
             add(File(bundle, "main.mjs").path)
         }.toTypedArray()
+        return Launch(args, vars.map { (key, value) -> "$key=$value".toByteArray() }.toTypedArray())
     }
 
     /**

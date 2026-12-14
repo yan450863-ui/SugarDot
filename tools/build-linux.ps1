@@ -86,7 +86,27 @@ function Build-Magpie {
             $previousEnvironment[$key] = [Environment]::GetEnvironmentVariable($key)
             [Environment]::SetEnvironmentVariable($key, $goEnvironment[$key])
         }
-        & $GoExe build -buildmode=pie -mod=readonly '-buildvcs=false' -trimpath -tags 'nogui grpcnotrace' '-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384' -o $magpieCore ./cmd/tangdian-magpie | Out-Host
+        # Go issue 83279, CL 866343. Android translation can supply an unversioned vDSO.
+        # Use a compile-time overlay only for the affected runtime, leaving GOROOT intact.
+        $goRoot = & $GoExe env GOROOT
+        if ($LASTEXITCODE -ne 0) { throw 'Could not locate the Go runtime.' }
+        $vdso = Join-Path $goRoot 'src/runtime/vdso_linux.go'
+        $source = [IO.File]::ReadAllText($vdso)
+        $guard = [regex]'(func vdsoFindVersion\(info \*vdsoInfo, ver \*vdsoVersionKey\) int32 \{\s+if !info\.valid) \{'
+        $overlayArgs = @()
+        if ($guard.IsMatch($source)) {
+            $overlayDir = Join-Path $toolRoot 'out/magpie-go-overlay'
+            New-Item -ItemType Directory -Force -Path $overlayDir | Out-Null
+            $copy = Join-Path $overlayDir 'vdso_linux.go'
+            $config = Join-Path $overlayDir 'overlay.json'
+            $utf8 = [Text.UTF8Encoding]::new($false)
+            [IO.File]::WriteAllText($copy, $guard.Replace($source, '${1} || info.verdef == nil {', 1), $utf8)
+            $mapping = @{ Replace = @{ $vdso = $copy } } | ConvertTo-Json -Depth 3
+            [IO.File]::WriteAllText($config, $mapping, $utf8)
+            $overlayArgs = @("-overlay=$config")
+            Write-Host 'Magpie: applying Go vDSO guard (CL 866343)'
+        }
+        & $GoExe build @overlayArgs -buildmode=pie -mod=readonly '-buildvcs=false' -trimpath -tags 'nogui grpcnotrace' '-ldflags=-s -w -extldflags=-Wl,-z,max-page-size=16384' -o $magpieCore ./cmd/tangdian-magpie | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'Embedded Magpie build failed.' }
     } finally {
         foreach ($key in $previousEnvironment.Keys) { [Environment]::SetEnvironmentVariable($key, $previousEnvironment[$key]) }
@@ -183,6 +203,12 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Android Node verification failed.' }
     $magpieHash = Build-Magpie
     $triple = if ($Architecture -eq 'arm64') { 'aarch64-linux-android29' } else { 'x86_64-linux-android29' }
+    # The prebuilt Node archive predates the explicit runtime environment handoff.
+    $jni = Join-Path $nativeAbiOut 'libdshengine.so'
+    $clangxx = Join-Path (Split-Path $clang) 'clang++.exe'
+    & $clangxx "--target=$triple" -std=c++17 -O2 -fPIC -shared -fvisibility=hidden '-Wl,-z,max-page-size=16384' '-Wl,-z,defs' '-Wl,-soname,libdshengine.so' `
+        (Join-Path $repo 'native/engine-jni/dshengine.cc') "-L$nativeAbiOut" -lnode -llog -o $jni
+    if ($LASTEXITCODE -ne 0) { throw 'Android Node JNI build failed.' }
     & $clang "--target=$triple" -O2 -fPIE -pie '-Wl,-z,max-page-size=16384' '-Wl,-z,common-page-size=16384' (Join-Path $repo 'native/linux-launcher/main.c') -o (Join-Path $nativeAbiOut 'libdshlinux.so')
     if ($LASTEXITCODE -ne 0) { throw 'Linux process launcher build failed.' }
     if (!$SkipRuntime) {

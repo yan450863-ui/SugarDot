@@ -110,9 +110,9 @@ data class Settings(
     /** Summary target for context compaction: null follows the conversation, "" is DeepSeek. */
     val compactionProvider: String? = null,
     val compactionModel: String? = null,
-    /** 引擎启动参数 (#66): extra Node options merged into NODE_OPTIONS at every engine start (EngineRuntimeEnv). */
+    /** Extra flags passed only to the embedded engine at startup. */
     val engineNodeOptions: String = "",
-    /** 兼容模式 (#66): the engine runs with `--jitless`. null = automatic (on after repeated native crashes, [engineJitlessAutoAt]). */
+    /** Compatibility mode. Keep the existing preference keys across upgrades. Null means automatic. */
     val engineJitless: Boolean? = null,
     /** When the app turned 兼容模式 on by itself (epoch ms; 0 = it has not). */
     val engineJitlessAutoAt: Long = 0,
@@ -138,8 +138,8 @@ data class Settings(
     val reasoningEffort: String? get() = ReasoningLevels.effective(reasoning, reasoningChoice)
     /** 兼容模式 in effect: the user's choice, else whether repeated native crashes turned it on (#66). */
     val engineJitlessOn: Boolean get() = engineJitless ?: (engineJitlessAutoAt > 0)
-    /** The extra Node options the engine starts with: `--jitless` for 兼容模式, then the user's own (EngineRuntimeEnv). */
-    val engineExtraNodeOptions: String get() = listOfNotNull(EngineRuntimeEnv.JITLESS.takeIf { engineJitlessOn }, engineNodeOptions.ifBlank { null }).joinToString(" ")
+    val engineExtraNodeOptions: String get() = (EngineRuntimeEnv.parseExtraNodeOptions(engineNodeOptions) +
+        EngineRuntimeEnv.COMPAT_OPTIONS.takeIf { engineJitlessOn }.orEmpty()).joinToString(" ")
 
     companion object { const val DEFAULT_MODEL = "deepseek-flash" }
 }

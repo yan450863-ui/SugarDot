@@ -157,8 +157,6 @@ class EngineManager @Inject constructor(
     @Volatile private var startedProxy: EngineProxy.Proxy? = null
     /** 兼容模式 / 引擎启动参数 the running engine started with (#66). */
     @Volatile private var startedNodeOptions: String = ""
-    /** Native crashes (SIGSEGV…) of recent engine processes, for 兼容模式's automatic switch (#66). */
-    private val nativeCrashes = ArrayDeque<Long>()
     /** Whether an SDK session was opened in this generation (then a route change needs a restart). */
     @Volatile private var sessionsOpened = false
     @Volatile private var death: CompletableDeferred<Unit>? = null
@@ -770,27 +768,20 @@ class EngineManager @Inject constructor(
                 if (retryInMs != null) scope.launch { delay(retryInMs); warmUp(); keepAlive() }
             }
             delay(2_000) // let the system record the exit reason
-            noteNativeCrashes(EngineDiagnostics.collectExitInfo(context))
+            collectExits()
         }
     }
 
-    /**
-     * 兼容模式, automatic (#66): V8's JIT crashing on a device (Android 16 + PAC: a bare SIGSEGV
-     * right after a start, two or three in a row) leaves no stack to fix; `--jitless` is the known
-     * way around it. After [JIT_CRASHES] native crashes within [RestartPolicy.WINDOW_MS] the next
-     * start runs without the JIT, unless the user has chosen either way (设置 → 关于 shows it).
-     */
-    private suspend fun noteNativeCrashes(count: Int) {
-        if (count <= 0) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        val recent = synchronized(nativeCrashes) {
-            repeat(count) { nativeCrashes.addLast(now) }
-            while (nativeCrashes.isNotEmpty() && nativeCrashes.first() < now - RestartPolicy.WINDOW_MS) nativeCrashes.removeFirst()
-            nativeCrashes.size
+    /** Count actual exit timestamps across restarts, preserving an explicit user choice. */
+    suspend fun collectExits() {
+        val recent = withContext(Dispatchers.IO) {
+            EngineDiagnostics.collectExitInfo(context)
+            EngineDiagnostics.recentNativeCrashes(context, System.currentTimeMillis())
         }
+        if (recent < JIT_CRASHES) return
         val st = settings.current()
-        if (recent < JIT_CRASHES || st.engineJitless != null || st.engineJitlessOn) return
-        Log.w(TAG, "$recent native engine crashes: turning on 兼容模式 (--jitless)")
+        if (st.engineJitless != null || st.engineJitlessOn) return
+        Log.w(TAG, "$recent native engine crashes: enabling compatibility mode")
         settings.setEngineJitlessAuto(System.currentTimeMillis())
     }
 
@@ -891,7 +882,7 @@ class EngineManager @Inject constructor(
         putString("TZ", startedTz)
         putString("DSH_ANDROID_TZ", startedTz)
         putString("NODE_OPTIONS", "--max-old-space-size=768")
-        // 兼容模式 / 引擎启动参数 (#66): merged by EngineRuntimeEnv into NODE_OPTIONS and argv.
+        // Engine-only V8 flags go into argv, outside the environment inherited by child processes.
         if (extraNodeOptions.isNotBlank()) putString(EngineRuntimeEnv.EXTRA_OPTIONS_ENV, extraNodeOptions)
         putString("DSH_TELEMETRY_DISABLED", "1")
         putString("NARB_DISABLE_NATIVE_CACHE", "1")
