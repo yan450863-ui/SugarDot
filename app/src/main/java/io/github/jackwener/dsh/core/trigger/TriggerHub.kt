@@ -216,10 +216,10 @@ class TriggerHub @Inject constructor(
         val now = System.currentTimeMillis()
         // A callback may arrive simultaneously, after process restart, or after a rule was
         // edited/disabled. Only the current, enabled rule can atomically claim a run.
-        if (rules.runsSince(e.id, now - 86_400_000L) >= DAILY_CAP) return
         val time = s.trigger as? Trigger.Time
-        if (rules.claimRun(e.id, e.specJson, now, now - DEBOUNCE_MS, time?.onceAtEpochMs != null) != 1) return
         val sessionId = "$AUTO_SESSION_PREFIX${e.id}_${UUID.randomUUID()}"
+        val run = RuleRunEntity(ruleId = e.id, firedAt = now, sessionId = sessionId.takeIf { s.action is RuleAction.Agent }, outcome = "started")
+        val runId = rules.reserveRun(run, e.specJson, now - DEBOUNCE_MS, time?.onceAtEpochMs != null, DAILY_CAP) ?: return
         // Never put notification contents or rule prompts in logs.
         Log.i(TAG, "rule ${e.id} fired by ${event.javaClass.simpleName}")
         val outcome = try {
@@ -247,7 +247,7 @@ class TriggerHub @Inject constructor(
         } catch (ex: Exception) {
             Log.w(TAG, "rule ${e.id} failed", ex); "error: ${ex.message}"
         }
-        rules.insertRun(RuleRunEntity(ruleId = e.id, firedAt = now, sessionId = sessionId.takeIf { s.action is RuleAction.Agent }, outcome = outcome))
+        if (outcome != run.outcome) rules.finishRun(runId, outcome)
         if (outcome != "started") Notifications.post(context, Notifications.CHANNEL_TASKS, e.id.toInt() + 1000,
             context.getString(R.string.notif_rule_ran, s.name), outcome, null)
     }
