@@ -12,6 +12,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.Transaction
 import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -184,7 +185,18 @@ interface RuleDao {
     suspend fun claimRun(id: Long, expectedSpec: String, now: Long, notAfter: Long, once: Boolean): Int
     @Query("DELETE FROM rules WHERE id = :id")
     suspend fun delete(id: Long)
-    @Insert suspend fun insertRun(r: RuleRunEntity)
+    @Insert suspend fun insertRun(r: RuleRunEntity): Long
+    @Query("UPDATE rule_runs SET outcome = :outcome WHERE id = :id")
+    suspend fun finishRun(id: Long, outcome: String)
+
+    /** Count admitted runs, including steps still executing after the debounce window. */
+    @Transaction
+    suspend fun reserveRun(run: RuleRunEntity, expectedSpec: String, notAfter: Long, once: Boolean, dailyCap: Int): Long? {
+        if (runsSince(run.ruleId, run.firedAt - 86_400_000L) >= dailyCap) return null
+        if (claimRun(run.ruleId, expectedSpec, run.firedAt, notAfter, once) != 1) return null
+        return insertRun(run)
+    }
+
     @Query("SELECT * FROM rule_runs WHERE ruleId = :ruleId ORDER BY firedAt DESC LIMIT 20")
     fun runs(ruleId: Long): Flow<List<RuleRunEntity>>
     @Query("SELECT COUNT(*) FROM rule_runs WHERE ruleId = :ruleId AND firedAt > :since")
