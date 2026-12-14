@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_0_4">Fixed a gap below the default capability and phone control sheets. They now stay at the bottom, occupy at most two thirds of the screen, and scroll long lists below a fixed heading.</string>
+</resources>

@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -17,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
@@ -215,12 +213,8 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: 
         plan.auto -> stringResource(R.string.fr_fallback)
         else -> stringResource(R.string.fr_only, top.name + " · " + top.first!!.name)
     }
-    ModalBottomSheet(onDismissRequest = { if (!busy) dismiss() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        modifier = Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 2f / 3f).dp),
-        containerColor = c.bgLayer2, contentColor = c.labelPrimary, scrimColor = c.scrim, tonalElevation = 0.dp,
-        dragHandle = { Box(Modifier.padding(top = 6.dp).size(34.dp, 4.dp).background(c.labelTertiary.copy(alpha = .42f), CircleShape)) }) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp)) {
+    CapabilitySheet(onDismissRequest = { if (!busy) dismiss() }) { body ->
+        Column(body.padding(horizontal = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(kind.title), Modifier.weight(1f), style = DshType.base16)
                 TextButton(onClick = save, enabled = !busy) { Text(stringResource(R.string.fr_finish), color = c.selectionAccent) }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
@@ -637,8 +640,35 @@ private val phoneCapabilitySections = listOf(
     R.string.phone_tasks_runtime to phoneCapabilities.slice(6..7),
 )
 
-@Composable
 @OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CapabilitySheet(onDismissRequest: () -> Unit, content: @Composable (Modifier) -> Unit) {
+    val c = Dsh.colors
+    val windowHeight = LocalWindowInfo.current.containerSize.height
+    val handleHeight = 16.dp
+    val maxBody = with(LocalDensity.current) { (windowHeight * (2f / 3f)).toDp() - handleHeight }
+    // The sheet measures its drag anchors against the full window. Only cap its inner content.
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = c.bgLayer2,
+        contentColor = c.labelPrimary,
+        shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp),
+            bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
+        scrimColor = c.scrim,
+        tonalElevation = 0.dp,
+        contentWindowInsets = { WindowInsets(0) },
+        dragHandle = {
+            Box(Modifier.height(handleHeight).width(34.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(34.dp, 4.dp).background(c.labelTertiary.copy(alpha = .42f), CircleShape))
+            }
+        },
+    ) {
+        content(Modifier.fillMaxWidth().heightIn(max = maxBody.coerceAtLeast(0.dp)).navigationBarsPadding())
+    }
+}
+
+@Composable
 private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) {
     val c = Dsh.colors
     val s by vm.settings.collectAsStateWithLifecycle()
@@ -747,23 +777,8 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
     }
 
     selectedCapability?.let { capability ->
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-        ModalBottomSheet(
-            onDismissRequest = { selectedCapability = null },
-            modifier = Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * 2f / 3f).dp),
-            sheetState = sheetState,
-            containerColor = c.bgLayer2,
-            contentColor = c.labelPrimary,
-            shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp),
-                bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
-            scrimColor = c.scrim,
-            tonalElevation = 0.dp,
-            dragHandle = {
-                Box(Modifier.padding(top = 6.dp, bottom = 8.dp).size(width = 34.dp, height = 4.dp)
-                    .clip(CircleShape).background(c.labelTertiary.copy(alpha = .42f)))
-            },
-        ) {
-            Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
+        CapabilitySheet(onDismissRequest = { selectedCapability = null }) { body ->
+            Column(body) {
                 Text(stringResource(capability.title), Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                     style = DshType.s14m, color = c.labelPrimary)
                 Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())

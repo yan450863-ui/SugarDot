@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_0_4">修复「默认能力」和「手机能力」抽屉悬空的问题。抽屉贴底显示，最高占屏幕三分之二，长列表可在标题下方滚动。</string>
+</resources>
