@@ -159,10 +159,16 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     val summary = model.choice.provider?.let {
         stringResource(R.string.sugar_model_with_provider, it.name, it.modelNames[model.choice.model] ?: modelLabel(model.choice.model))
     } ?: if (nativeAvailable) modelLabel(model.choice.model) else stringResource(R.string.sugar_select_model)
-    fun details(tab: Int) { close(); vm.openDetails(tab) }
+    fun details(tab: Int) { vm.openDetails(tab) }
     fun settingsPage(section: SettingsSection) { close(); onSettings(section.name) }
     fun back() = onPage(if (current == HeaderPage.ConfirmFull || current == HeaderPage.PermissionHelp) HeaderPage.Permission else HeaderPage.Menu)
     val scroll = rememberScrollState()
+    val view by vm.view.collectAsStateWithLifecycle()
+    var expanded by remember(id) { mutableStateOf(false) }
+    if (view == SessionView.Details) {
+        io.github.jackwener.dsh.feature.sessiondetails.SessionDetailsView(vm, vm.workspaceRepository, vm::closeDetails)
+        return
+    }
     val context = LocalContext.current
     val root = current == HeaderPage.Menu || current == HeaderPage.Tasks
     val record = when (current) {
@@ -246,7 +252,12 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 }
                                 HDivider(Modifier.padding(horizontal = 14.dp))
                             }
-                            SessionStats(conversation, live.running) { details(0) }
+                            SessionStats(conversation, live.running, expanded) { expanded = !expanded }
+                            if (expanded) {
+                                Box(Modifier.fillMaxWidth().height(408.dp)) {
+                                    io.github.jackwener.dsh.feature.trajectory.TrajectoryView(vm, inline = true)
+                                }
+                            }
                         }
                         CommandCard(command)
                         PanelSection(R.string.header_controls) {
@@ -326,7 +337,7 @@ private fun StrengthMenu(levels: List<Pair<String, String>>, level: String?, con
             var draft by remember(level, open) { mutableStateOf(level) }
             Text(levels.find { it.first == draft }?.second ?: stringResource(R.string.sugar_reasoning_default),
                 Modifier.padding(start = 12.dp), style = DshType.s14m)
-            Row(Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.width(288.dp).padding(start = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 ReasoningRail(levels, draft, Modifier.weight(1f)) { draft = it }
                 IconButton({
                     if (draft != level) confirm(draft)
@@ -443,7 +454,7 @@ private fun SessionBalance(provider: ProviderConfig?, tokens: String?, onUsage: 
 }
 
 @Composable
-private fun SessionStats(conversation: Conversation, running: Boolean, onClick: () -> Unit) {
+private fun SessionStats(conversation: Conversation, running: Boolean, expanded: Boolean, onClick: () -> Unit) {
     val last = conversation.turns.lastOrNull()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(running, last?.key) {
@@ -465,7 +476,7 @@ private fun SessionStats(conversation: Conversation, running: Boolean, onClick: 
             }
             Text(stringResource(R.string.header_counts, conversation.turns.size, steps), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         }
-        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
+        Chevron(open = expanded)
     }
 }
 

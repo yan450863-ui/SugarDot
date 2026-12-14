@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.session.LoggedEvent
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
@@ -63,13 +64,22 @@ internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEven
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        DButton("导出诊断事件", { export.launch("session-events-${id.take(8)}.json") })
+        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text("最近耗时", Modifier.weight(1f), style = DshType.s14m, color = Dsh.colors.labelPrimary)
+            DButton("导出诊断事件", { export.launch("session-events-${id.take(8)}.json") },
+                size = BtnSize.Sm, variant = BtnVariant.Ghost, icon = R.drawable.dsw_download_outline)
+        }
         val metrics = report.map { it.jsonObject }.filter { "durationMs" in it }
         for (label in listOf("模型首字", "工具", "授权等待", "网络重试等待")) {
             val last = metrics.lastOrNull { it["metric"]?.jsonPrimitive?.content == label }
-            Text("$label · " + (last?.get("durationMs")?.let { "$it ms" } ?: "暂无记录"))
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                Text(label, Modifier.weight(1f), style = DshType.s14m, color = Dsh.colors.labelPrimary)
+                Text(last?.get("durationMs")?.let { "$it ms" } ?: "暂无记录", style = DshType.xs13,
+                    color = Dsh.colors.labelSecondary)
+            }
         }
         if (local) {
+            HDivider(Modifier.padding(vertical = 6.dp))
             DButton("查看 Git 差异", {
                 busy = true; diff = emptyList(); feedback = ""; selected = 0
                 scope.launch { try {
@@ -77,10 +87,10 @@ internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEven
                     diff = withContext(Dispatchers.Default) { gitFiles(result) }
                     if (diff.isEmpty()) feedback = "工作区无差异"
                 } catch (c: CancellationException) { throw c } catch (e: Exception) { feedback = e.localizedMessage.orEmpty() } finally { busy = false } }
-            }, enabled = !busy)
+            }, enabled = !busy, modifier = Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
             DButton("审查当前改动", {
                 if (vm.id == id) { vm.closeDetails(); vm.send("请只读审查当前项目的 Git 差异。区分已暂存、未暂存和未跟踪文件，优先报告有证据的行为回归，给出文件位置、影响和未验证项。不要修改文件。") }
-            }, enabled = !running && !busy)
+            }, enabled = !running && !busy, modifier = Modifier.fillMaxWidth())
         }
         if (feedback.isNotEmpty()) Text(feedback)
         if (diff.isNotEmpty()) ChangeViewer(diff, selected, { selected = it }, { diff = emptyList() },

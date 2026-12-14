@@ -277,6 +277,7 @@ internal fun ChatGptAccountsScreen(onBack: () -> Unit) {
 
 @Composable
 internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false, onDeepSeek: (() -> Unit)? = null,
+                                filter: String = "", deepSeekStatus: String? = null, onAccounts: (() -> Unit)? = null,
                                 requestSignIn: Boolean = false, onSignInPrompt: () -> Unit = {}, vm: MagpieAccountsViewModel = hiltViewModel()) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -308,11 +309,17 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
                 SettingsRow("DeepSeek", divider = false, leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") }, onClick = onDeepSeek)
             }
         }
-        if (!compact) SettingsRow("ChatGPT", if (state.busy) stringResource(R.string.chatgpt_working) else null,
+        val showChat = !compact && "ChatGPT".contains(filter, true)
+        if (showChat) SettingsRow("ChatGPT", when {
+            state.busy -> stringResource(R.string.chatgpt_working)
+            onAccounts == null -> null
+            state.accounts.isEmpty() -> stringResource(R.string.ms_signed_out)
+            else -> stringResource(R.string.deepseek_official_signed_in)
+        },
             leading = { ProviderMark("builtin:openai", "ChatGPT", 28.dp) },
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = Dsh.colors.labelSecondary) },
-            divider = false, onClick = if (enabled) ({ methods = true }) else null)
-        if (!compact) state.accounts.forEach { account ->
+            divider = false, onClick = if (!enabled) null else onAccounts ?: { methods = true })
+        if (!compact && onAccounts == null) state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
             SettingsRow(account.user,
                 listOfNotNull(label, account.plan.takeIf(String::isNotBlank),
@@ -320,7 +327,7 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
                 onClick = if (enabled) ({ selected = account }) else null,
                 trailing = { if (account.active) DIcon(R.drawable.dsw_check_outline, tint = Dsh.colors.labelSecondary) })
         }
-        if (!compact && onDeepSeek != null) SettingsRow("DeepSeek",
+        if (!compact && onDeepSeek != null && "DeepSeek".contains(filter, true)) SettingsRow("DeepSeek", deepSeekStatus, divider = showChat,
             leading = { ProviderMark("builtin:deepseek-color", "DeepSeek", 28.dp) }, onClick = onDeepSeek,
             trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = Dsh.colors.labelSecondary) })
         if (signIn != null) {

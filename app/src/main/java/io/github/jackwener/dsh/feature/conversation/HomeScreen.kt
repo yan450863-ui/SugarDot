@@ -79,7 +79,6 @@ import io.github.jackwener.dsh.feature.browser.BrowserScreen
 import io.github.jackwener.dsh.feature.browser.ReplyWebLink
 import io.github.jackwener.dsh.core.designsystem.CapsulePreviewHost
 import io.github.jackwener.dsh.feature.sessiondetails.ProjectPicker
-import io.github.jackwener.dsh.feature.trajectory.TrajectoryView
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -194,13 +193,27 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val retryDownload: (String) -> Unit = { id -> scope.launch { vm.downloads.retry(id) } }
     val leftActive = drawer.isOpen || drawer.targetValue == DrawerValue.Open
     val rightActive = rightDrawer.isOpen || rightDrawer.targetValue == DrawerValue.Open
+    val detailView by vm.view.collectAsStateWithLifecycle()
+    LaunchedEffect(detailView) {
+        if (detailView == SessionView.Details) {
+            panelPage = HeaderPage.Menu
+            focusManager.clearFocus()
+            keyboard?.hide()
+            if (!rightDrawer.isOpen) rightDrawer.open()
+        }
+    }
     var hadRightDrawer by remember { mutableStateOf(false) }
     LaunchedEffect(rightActive) {
-        if (hadRightDrawer && !rightActive) { focusedDownloadId = null; recordId = null }
+        if (hadRightDrawer && !rightActive) {
+            focusedDownloadId = null
+            recordId = null
+            if (vm.view.value == SessionView.Details) vm.closeDetails()
+        }
         hadRightDrawer = rightActive
     }
     BackHandler(rightActive) {
-        when (panelPage) {
+        if (detailView == SessionView.Details) vm.closeDetails()
+        else when (panelPage) {
             HeaderPage.Menu, HeaderPage.Tasks -> scope.launch { rightDrawer.close() }
             HeaderPage.PermissionHelp, HeaderPage.ConfirmFull -> panelPage = HeaderPage.Permission
             else -> panelPage = HeaderPage.Menu
@@ -226,7 +239,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             scrimColor = c.scrim,
             gesturesEnabled = rightDrawer.isOpen,
             drawerContent = {
-                ModalDrawerSheet(Modifier.widthIn(max = 326.dp).fillMaxWidth(.91f),
+                ModalDrawerSheet(Modifier.widthIn(max = if (detailView == SessionView.Details) 420.dp else 354.dp).fillMaxWidth(.93f),
                     drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
                     drawerContainerColor = c.bgBase, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
                     if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
@@ -390,11 +403,6 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     BackHandler(!drawerOpen && view != SessionView.Chat, onBack = vm::closeDetails)
-    if (view == SessionView.Details) {
-        io.github.jackwener.dsh.feature.sessiondetails.SessionDetailsView(vm, vm.workspaceRepository,
-            onBack = vm::closeDetails)
-        return
-    }
     // The projection is built asynchronously. Feeding another session's rows to a restored list
     // can clamp its saved scroll position before its own rows arrive.
     val conv = projection?.second?.takeIf { projection?.first == currentId && live.sessionId == currentId }
@@ -516,19 +524,13 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
-            ConversationBody(vm, currentId, live, conv, view, empty, composer, actions,
+            ConversationBody(vm, currentId, live, conv, empty, composer, actions,
                 lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth())
         }
-        if (conv != null && view == SessionView.Chat) {
+        if (conv != null) {
             if (!empty) Spacer(Modifier.height(6.dp))
             BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
                 engineState, screenRoute, downloads, locateDownload)
-        }
-        else if (view == SessionView.Trajectory && live.running) {
-            Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                io.github.jackwener.dsh.core.designsystem.DButton(stringResource(R.string.stop_generating), { vm.stop(live.sessionId) },
-                    variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline, icon = R.drawable.dsw_stop_fill)
-            }
         }
     }
     if (pickerOpen) {
@@ -573,7 +575,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
 
 @Composable
 private fun ConversationBody(
-    vm: HomeViewModel, currentId: String, live: SessionLive, conv: Conversation?, view: SessionView,
+    vm: HomeViewModel, currentId: String, live: SessionLive, conv: Conversation?,
     empty: Boolean, composer: ComposerState, actions: MessageActions,
     lineage: io.github.jackwener.dsh.core.session.Lineage, artifacts: WorkspaceArtifacts?,
     streams: androidx.compose.runtime.saveable.SaveableStateHolder, onSettings: (String?) -> Unit, modifier: Modifier,
@@ -582,7 +584,6 @@ private fun ConversationBody(
     Box(modifier) {
         when {
             conv == null -> Unit
-            view == SessionView.Trajectory -> TrajectoryView(vm)
             empty -> EmptyHero(vm, onQuickStart = { text ->
                 composer.text = text
                 composer.focusRequest++
@@ -765,7 +766,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
     }
     val actions = ComposerActions(
         onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
-        onTrajectory = if (conv.isEmpty) null else ({ vm.view.value = SessionView.Trajectory }),
+        onTrajectory = if (conv.isEmpty) null else ({ vm.openDetails(0) }),
         onAutomation = onAutomation,
         onPlan = { composer.text = planDraft(composer.text, true); composer.focusRequest++ },
         onGoal = { composer.text = "/goal " + composer.text.removePrefix("/plan ").removePrefix("/goal ") ; composer.focusRequest++ },

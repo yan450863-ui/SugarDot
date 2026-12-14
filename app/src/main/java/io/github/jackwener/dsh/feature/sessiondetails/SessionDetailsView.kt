@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -146,46 +147,46 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
     var promoteError by remember(live.sessionId) { mutableStateOf<String?>(null) }
     var snapshotChoice by remember(live.sessionId) { mutableStateOf<String?>(null) }
     var changePreview by remember(live.sessionId, binding?.rootPath) { mutableStateOf<String?>(null) }
-    val titles = listOf(R.string.sd_trajectory, R.string.sd_changes, R.string.sd_files,
-        R.string.sd_instructions, R.string.sd_context, R.string.developer_tools_title)
+    val title = when (tab) {
+        0 -> R.string.sd_trajectory
+        1 -> R.string.sd_changes
+        2 -> R.string.header_internal
+        3 -> R.string.sd_instructions
+        4 -> R.string.sd_context
+        else -> R.string.developer_tools_title
+    }
     val remote = live.hostId != null
-    val preparing = currentId != live.sessionId || currentId in preparingSessions
+    val needsWorkspace = tab != 0 && tab != 4
+    val preparing = currentId != live.sessionId || (needsWorkspace && currentId in preparingSessions)
     val workspaceRunning = live.running || binding?.rootPath?.let { root ->
         workspaceIndex.bindings.values.any { candidate -> candidate.rootPath == root &&
             statuses[candidate.sessionId]?.let { it != RowStatus.Idle } == true }
     } == true
     LaunchedEffect(currentId, live.running, tab, refresh, preparing, snapshotChoice) {
-        if (!preparing) {
+        if (needsWorkspace && !preparing) {
             try { vm.awaitWorkspace(currentId); vm.refreshWorkspaceDetails(snapshotChoice) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { }
         }
     }
-    Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().navigationBarsPadding().imePadding()
+        .padding(horizontal = 10.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBtn(R.drawable.dsw_chevron_left_outline, onBack, contentDescription = stringResource(R.string.sd_back))
-            Text(live.title.ifBlank { stringResource(R.string.sd_title) },
-                Modifier.weight(1f).padding(horizontal = 8.dp),
-                style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!remote && binding?.projectId == null) DButton(stringResource(R.string.sd_make_project), { promote = true },
+            Text(stringResource(title), Modifier.weight(1f).padding(horizontal = 4.dp),
+                style = DshType.base16m, color = Dsh.colors.labelPrimary)
+            if (tab == 2 && !remote && binding?.projectId == null) DButton(stringResource(R.string.sd_make_project), { promote = true },
                 size = BtnSize.Sm, variant = BtnVariant.Ghost, enabled = !workspaceRunning && !preparing)
-            IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = stringResource(R.string.sd_refresh))
+            if (needsWorkspace) IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = stringResource(R.string.sd_refresh))
         }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            titles.forEachIndexed { index, title ->
-                DButton(stringResource(title), { vm.selectDetailsTab(index) }, size = BtnSize.Md,
-                    variant = if (tab == index) BtnVariant.Primary else BtnVariant.Ghost)
-            }
-        }
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).fillMaxWidth().clip(Radius.lg).background(Dsh.colors.floating)) {
             if (preparing) {
                 Column(Modifier.fillMaxWidth().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(stringResource(R.string.sd_preparing_workspace), style = DshType.xs13)
                 }
             } else {
-                workspaceError?.let { ErrorMessage(it) }
+                if (needsWorkspace) workspaceError?.let { ErrorMessage(it) }
                 Box(Modifier.weight(1f)) {
                     val pageKey = "${live.sessionId}/$tab"
                     pages.SaveableStateProvider(focusedTurnKey?.let { "$pageKey/review/$it" } ?: pageKey) {
@@ -526,7 +527,7 @@ private fun InstructionsTab(sessionId: String, instructions: ConversationInstruc
     onRefresh: () -> Unit, onSnapshot: (String?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var loaded by remember(sessionId) { mutableStateOf(false) }
+    var loaded by remember(sessionId) { mutableStateOf(draft.dirty) }
     var busy by remember(sessionId) { mutableStateOf(false) }
     var error by remember(sessionId) { mutableStateOf<String?>(null) }
     var saved by remember(sessionId) { mutableStateOf(false) }
@@ -546,7 +547,7 @@ private fun InstructionsTab(sessionId: String, instructions: ConversationInstruc
         Text(stringResource(R.string.chat_rule_scope), style = DshType.xs13, color = Dsh.colors.labelSecondary)
         if (loaded) DInput(draft.text, { if (!busy) { draft.text = it; draft.dirty = true; saved = false } },
             placeholder = stringResource(R.string.chat_rule_hint), singleLine = false, minHeight = 160.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DButton(stringResource(R.string.sd_save), {
                 if (!busy) {
                     busy = true

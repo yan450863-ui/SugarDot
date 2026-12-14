@@ -239,15 +239,22 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             else -> section.label
         }), onBack, actions = {
             if (section == SettingsSection.Extensions) io.github.jackwener.dsh.feature.extensions.ExtensionActions()
-            if (modelServices) DButton(stringResource(R.string.magpie_add_provider), { providersOpen = true },
-                variant = BtnVariant.Outline, size = BtnSize.Sm)
+            if (modelServices) {
+                val service: MagpieSettingsViewModel = hiltViewModel()
+                val serviceState by service.state.collectAsStateWithLifecycle()
+                IconBtn(R.drawable.dsw_refresh_outline, service::refresh, size = 44.dp, iconSize = 20.dp,
+                    enabled = !serviceState.loading && !serviceState.working, contentDescription = stringResource(R.string.magpie_refresh))
+                IconBtn(R.drawable.dsw_plus_outline, { providersOpen = true }, size = 44.dp, iconSize = 24.dp,
+                    contentDescription = stringResource(R.string.provider_unified_add))
+            }
         }, scrollContent = section != SettingsSection.Extensions) {
-            val addProvider = { open(SectionRoute(SettingsSection.Model)) }
+            val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
                 SettingsSection.General -> GeneralSection(vm)
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
                 SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
-                    requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false })
+                    requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false },
+                    add = { providersOpen = true }, settings = vm)
                 SettingsSection.Agent -> {
                     LaunchedEffect(Unit) { open(AppNotesRoute) }
                 }
@@ -294,19 +301,35 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
 
 @Composable
 private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit, signIn: () -> Unit) {
-    val title = stringResource(R.string.magpie_add_provider)
+    var query by remember { mutableStateOf("") }
+    fun matches(text: String) = text.contains(query.trim(), ignoreCase = true)
     fun provider(preset: String?) = open(MagpieRoute(MagpiePageKind.Provider.name, preset = preset))
-    DDialog(dismiss, title, buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-        Column {
-            SettingsLink(stringResource(R.string.prov_custom), icon = R.drawable.dsw_plus_outline, divider = false,
-                onClick = { dismiss(); provider(null) })
-            SettingsRow("DeepSeek", leading = { ProviderMark("builtin:deepseek-color", "DeepSeek") },
-                onClick = { dismiss(); open(ProviderRoute(id = NATIVE_DEEPSEEK)) })
-            SettingsRow("ChatGPT", leading = { ProviderMark("builtin:openai", "ChatGPT") }, onClick = { dismiss(); signIn() })
-            PRESETS.filterNot { it.id == CUSTOM || it.id == "deepseek" }.forEach { preset ->
-                SettingsRow(preset.name, leading = { ProviderMark("builtin:${preset.id}", preset.name) },
-                    onClick = { dismiss(); provider(preset.id) })
+    ServiceSheet(stringResource(R.string.provider_unified_add), dismiss, header = {
+        SettingsSearch(query) { query = it }
+    }) {
+        val custom = stringResource(R.string.ms_custom)
+        if (matches(custom)) SettingsLink(custom, icon = R.drawable.dsw_plus_outline, divider = false,
+            onClick = { dismiss(); provider(null) })
+        if (matches("ChatGPT") || matches("DeepSeek")) {
+            ServiceHeading(R.string.provider_unified_account)
+            SettingsCard {
+                if (matches("ChatGPT")) SettingsRow("ChatGPT", divider = false, leading = { ProviderMark("builtin:openai", "ChatGPT", 27.dp) }, onClick = { dismiss(); signIn() })
+                if (matches("DeepSeek")) SettingsRow("DeepSeek", divider = matches("ChatGPT"), leading = { ProviderMark("builtin:deepseek-color", "DeepSeek", 27.dp) },
+                    onClick = { dismiss(); open(ProviderRoute(id = NATIVE_DEEPSEEK)) })
             }
+        }
+        val (local, cloud) = PRESETS.filter { it.id != CUSTOM && matches(it.name + " " + it.id) }.partition { it.localHint != null }
+        for ((label, items) in listOf(R.string.ms_common to cloud, R.string.ms_local to local)) {
+            if (items.isEmpty()) continue
+            ServiceHeading(label)
+            SettingsCard { items.forEachIndexed { i, preset ->
+                SettingsRow(if (preset.id == "deepseek") "DeepSeek API" else preset.name, divider = i > 0,
+                    leading = { ProviderMark("builtin:${preset.id}", preset.name, 27.dp) },
+                    onClick = { dismiss(); provider(preset.id) })
+            } }
+        }
+        if (local.isEmpty() && cloud.isEmpty() && !matches(custom) && !matches("ChatGPT") && !matches("DeepSeek")) {
+            Text(stringResource(R.string.ms_empty), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
         }
     }
 }

@@ -61,7 +61,7 @@ import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /** Which representation of the session the top-bar toggle shows. */
-enum class SessionView { Chat, Trajectory, Details }
+enum class SessionView { Chat, Details }
 
 /**
  * One conversation: live state, its projections (conversation + trajectory, both derived from
@@ -150,16 +150,11 @@ open class ConversationController(
         mutableTurnReview.value = review
         mutableDetailsTab.value = tab
         view.value = SessionView.Details
-        refreshWorkspaceDetails()
-    }
-
-    internal fun selectDetailsTab(tab: Int) {
-        mutableTurnReview.value = null
-        mutableDetailsTab.value = tab
     }
 
     internal fun closeDetails() {
         mutableTurnReview.value = null
+        focusRecord.value = null
         view.value = SessionView.Chat
     }
 
@@ -232,14 +227,13 @@ open class ConversationController(
     /** Trajectory record to scroll to and inspect (set by a tool row's 查看 pill). */
     val focusRecord = MutableStateFlow<String?>(null)
 
-    val trajectory: StateFlow<Trajectory?> = combine(view, live.distinctUntilChangedBy { Triple(it.sessionId, it.events.size, it.running) }) { v, l -> v to l }
+    val trajectory: StateFlow<Trajectory?> = live.distinctUntilChangedBy { Triple(it.sessionId, it.events.size, it.running) }
         .conflate()
-        .flatMapLatest { (v, l) ->
-            if (v == SessionView.Chat) flowOf<Trajectory?>(null)
-            else flow<Trajectory?> { emit(Projector.trajectory(l.events, store.childEvents(l.sessionId), l.running)) }
+        .flatMapLatest { l ->
+            flow<Trajectory?> { emit(Projector.trajectory(l.events, store.childEvents(l.sessionId), l.running)) }
         }
         .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), null)
 
     init {
         store.setViewing(this, id)

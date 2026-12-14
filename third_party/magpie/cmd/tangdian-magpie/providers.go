@@ -29,12 +29,13 @@ type modelEntry struct {
 
 type vendorEdit struct {
 	vendor
-	Key               string `json:"key"`
-	Base              string `json:"base"`
-	Model             string `json:"model"`
-	ProbeEach         bool   `json:"probeEach"`
-	BalanceToken      string `json:"balanceToken"`
-	ClearBalanceToken bool   `json:"clearBalanceToken"`
+	KeyDraft          *provider.MobileKeyDraft `json:"keyDraft,omitempty"`
+	Key               string                   `json:"key"`
+	Base              string                   `json:"base"`
+	Model             string                   `json:"model"`
+	ProbeEach         bool                     `json:"probeEach"`
+	BalanceToken      string                   `json:"balanceToken"`
+	ClearBalanceToken bool                     `json:"clearBalanceToken"`
 }
 
 func vendorOf(p provider.Provider) vendor {
@@ -48,6 +49,7 @@ func vendorOf(p provider.Provider) vendor {
 		Gemini: p.Gemini, Decide: p.Decide, ModelsURL: p.ModelsURL, MediaURL: p.MediaURL, MediaAPI: p.MediaAPI,
 		BalanceURL: p.BalanceURL, BalancePath: p.BalancePath, BalanceMethod: p.BalanceMethod,
 		Models: models, EnabledModels: &p.Models, ModelLimits: p.MobileModelLimits, Off: p.Off, HasKey: p.Key != "" || len(p.Keys) > 0,
+		ManualModels: p.MobileManual, MissingModels: p.MobileMissing,
 		ImageModels: p.KindModels(provider.KindImage), Routing: p.Routing, Keys: p.KeyList(),
 		Plugin:  p.IsPlugin(),
 		Account: p.Account != nil && mobileAccountAgent(p.Account.Agent),
@@ -81,6 +83,12 @@ func draftProvider(in vendorEdit) (*provider.Provider, error) {
 			}
 		}
 		p.ModelChoices = &choices
+		if in.ManualModels != nil {
+			p.MobileManual = in.ManualModels
+		}
+		if in.MissingModels != nil {
+			p.MobileMissing = in.MissingModels
+		}
 		p.Models = slices.DeleteFunc(slices.Clone(choices), func(id string) bool { return !slices.Contains(*in.EnabledModels, id) })
 		p.NoModels = len(p.Models) == 0
 	}
@@ -98,7 +106,11 @@ func draftProvider(in vendorEdit) (*provider.Provider, error) {
 	}
 	p.BalanceURL, p.BalancePath, p.BalanceMethod = in.BalanceURL, in.BalancePath, in.BalanceMethod
 	p.Routing = in.Routing
-	if in.Key != "" {
+	if in.KeyDraft != nil {
+		if err := p.ApplyMobileKeys(*in.KeyDraft); err != nil {
+			return nil, err
+		}
+	} else if in.Key != "" {
 		p.Key = in.Key
 	}
 	if in.BalanceToken != "" || in.ClearBalanceToken {
@@ -109,7 +121,7 @@ func draftProvider(in vendorEdit) (*provider.Provider, error) {
 
 func probeVendor(w http.ResponseWriter, r *http.Request) {
 	var in vendorEdit
-	if !decodeInput(w, r, &in) {
+	if !decodeInputSize(w, r, &in, 2<<20) {
 		return
 	}
 	p, err := draftProvider(in)
@@ -153,7 +165,7 @@ func probeVendor(w http.ResponseWriter, r *http.Request) {
 
 func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 	var in vendorEdit
-	if !decodeInput(w, r, &in) {
+	if !decodeInputSize(w, r, &in, 2<<20) {
 		return
 	}
 	p, err := draftProvider(in)
@@ -172,9 +184,26 @@ func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ids := make([]string, 0, len(models))
+	abilities := make(map[string][]string)
 	limits := make(map[string]provider.MobileModelLimit, len(models))
 	for _, m := range models {
 		ids = append(ids, m.ID)
+		switch {
+		case m.Films:
+			abilities[m.ID] = []string{"video"}
+		case m.Draws || catalog.ImagesAPI(m.ID):
+			abilities[m.ID] = []string{"image"}
+		case m.Serves != "":
+			abilities[m.ID] = []string{m.Serves}
+		default:
+			abilities[m.ID] = []string{"chat"}
+		}
+		if m.WebSearch != "" {
+			abilities[m.ID] = append(abilities[m.ID], "search")
+		}
+		if m.DynamicTools {
+			abilities[m.ID] = append(abilities[m.ID], "tools")
+		}
 		image := m.ImageInput
 		if image == nil && (m.Images || catalog.SeesImages(m.ID)) {
 			yes := true
@@ -190,12 +219,12 @@ func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 			DetectedImages:        image,
 		}
 	}
-	writeJSON(w, map[string]any{"models": ids, "modelLimits": limits})
+	writeJSON(w, map[string]any{"models": ids, "modelLimits": limits, "abilities": abilities})
 }
 
 func vendorBalance(w http.ResponseWriter, r *http.Request) {
 	var in vendorEdit
-	if !decodeInput(w, r, &in) {
+	if !decodeInputSize(w, r, &in, 2<<20) {
 		return
 	}
 	p, err := draftProvider(in)

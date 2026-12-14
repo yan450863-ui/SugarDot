@@ -3,7 +3,7 @@ package io.github.jackwener.dsh.feature.conversation
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.zIndex
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.BiasAlignment
 import io.github.jackwener.dsh.feature.settings.ProviderMark
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -341,7 +341,7 @@ internal fun ReasoningRail(
     val visibleValue = steps[index].second
     var dragging by remember { mutableStateOf(false) }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        BoxWithConstraints(Modifier.fillMaxWidth().height(40.dp)) {
+        Box(Modifier.fillMaxWidth().height(40.dp)) {
             Slider(
                 value = index.toFloat(),
                 onValueChange = { dragging = true; onPick(steps[it.roundToInt().coerceIn(steps.indices)].first) },
@@ -370,7 +370,8 @@ internal fun ReasoningRail(
                 },
             )
             if (dragging) {
-                Box(Modifier.align(Alignment.TopStart).offset(y = 38.dp, x = (maxWidth - 64.dp).coerceAtLeast(0.dp) * (index.toFloat() / steps.lastIndex)).width(64.dp).clip(RoundedCornerShape(8.dp))
+                val bias = 2f * index / steps.lastIndex - 1f
+                Box(Modifier.align(BiasAlignment(bias, -1f)).offset(y = 38.dp).width(64.dp).clip(RoundedCornerShape(8.dp))
                     .background(colors.labelPrimary).padding(horizontal = 8.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
                     Text(visibleValue, style = DshType.xxs12m, color = colors.bgBase, maxLines = 1)
                 }

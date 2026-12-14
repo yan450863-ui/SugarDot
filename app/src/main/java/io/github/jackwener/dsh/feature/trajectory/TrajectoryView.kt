@@ -94,7 +94,7 @@ private data class RecRow(val rec: TrajRecord, val turn: TrajTurn) : Row_ { over
  * record opens the inspector sheet.
  */
 @Composable
-fun TrajectoryView(vm: ConversationController) {
+fun TrajectoryView(vm: ConversationController, inline: Boolean = false) {
     val c = Dsh.colors
     val traj by vm.trajectory.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
@@ -155,14 +155,14 @@ fun TrajectoryView(vm: ConversationController) {
         val failed = records.filter { it.issue }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(R.string.header_counts, t.turns.count { it.number != null }, calls),
+                if (!inline) Text(stringResource(R.string.header_counts, t.turns.count { it.number != null }, calls),
                     style = DshType.s14m, color = c.labelPrimary)
                 Text("${Fmt.duration(context, t.end - t.start)} · ${stringResource(R.string.header_tokens, Fmt.tokens(t.usage.total))}",
                     style = DshType.xxs12, color = c.labelSecondary)
                 if (!t.usage.isEmpty) Text(stringResource(R.string.traj_io_tokens, Fmt.tokens(t.usage.input), Fmt.tokens(t.usage.output)),
                     style = DshType.xxs12, color = c.labelSecondary)
             }
-            if (failed.isNotEmpty()) DButton(stringResource(R.string.traj_issues, failed.size), {
+            if (!inline && failed.isNotEmpty()) DButton(stringResource(R.string.traj_issues, failed.size), {
                 filter = RecordFilter.All
                 jump = failed.last().id
             }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
@@ -177,7 +177,7 @@ fun TrajectoryView(vm: ConversationController) {
             follow = true
             shownTurns = PAGE_TURNS
             collapsed.clear()
-        }, Modifier.padding(horizontal = 14.dp))
+        }, Modifier.padding(horizontal = if (inline) 6.dp else 14.dp))
         LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp)) {
             if (hasMore) item(key = "more") {
                 Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {

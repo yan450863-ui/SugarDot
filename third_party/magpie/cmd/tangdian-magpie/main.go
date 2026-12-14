@@ -68,6 +68,8 @@ type vendor struct {
 	Off           bool                                 `json:"off"`
 	HasKey        bool                                 `json:"hasKey"`
 	ImageModels   []string                             `json:"imageModels"`
+	ManualModels  []string                             `json:"manualModels,omitempty"`
+	MissingModels []string                             `json:"missingModels,omitempty"`
 	Routing       string                               `json:"routing"`
 	// Plugin is set for a provider a plugin signs in to: its models come
 	// from the plugin, so the phone doesn't offer its HTTP fields.
