@@ -158,7 +158,7 @@ internal class SearchSettingsViewModel @Inject constructor(
         }
     }
 
-    suspend fun saveRouteEnabled(enabled: Boolean) = repository.setEnabled(enabled)
+    internal suspend fun saveRoute(plan: io.github.jackwener.dsh.core.data.FunctionPlan) = repository.saveRoute(plan)
 
     fun setEnabled(enabled: Boolean) {
         if (mutableOperation.value.busy) return

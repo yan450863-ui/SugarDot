@@ -175,6 +175,8 @@ class MagpieGateway @Inject constructor(
     }
 
     internal val videoEnabled get() = imageCatalog?.optString("videomaker")?.isNotBlank() == true
+    internal val searchPlan get() = io.github.jackwener.dsh.core.data.FunctionPlan.decode(
+        imageCatalog?.optJSONObject("features")?.optJSONObject("search")?.toString())
     internal fun imageProvider() = ProviderConfig(IMAGE_DISPATCH_ID, MAGPIE_PRESET, "Magpie", MAGPIE_API, emptyList())
 
     internal fun updateCatalog(snapshot: JSONObject) {

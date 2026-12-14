@@ -1070,7 +1070,7 @@ private fun keepAliveHint(kind: RomKeepAlive.Kind, zh: Boolean): String {
     else stringResource(R.string.keep_alive_via_app_info, hint)
 }
 
-/** Notification whitelist: which apps' notifications the agent may read (default none). */
+/** Apps excluded from notification access. The exclusion list starts empty. */
 @Composable
 fun NotificationAppsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
     val c = Dsh.colors

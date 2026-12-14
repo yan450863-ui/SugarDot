@@ -20,16 +20,17 @@ internal data class FunctionVendor(
 }
 
 @Serializable
-internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVendor>) {
-    val first get() = vendors.firstOrNull { it.on && it.first != null }
-    fun targets(): List<Pair<String, String>> = vendors.filter { it.on }.flatMap { v ->
+internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVendor>, @Transient val enabled: Boolean = true) {
+    val preferred get() = vendors.firstOrNull { it.on && it.first != null }
+    val first get() = if (enabled) preferred else null
+    fun targets(): List<Pair<String, String>> = if (!enabled) emptyList() else vendors.filter { it.on }.flatMap { v ->
         v.models.filter { it.on }.map { v.id to it.id }
     }.let { if (auto) it else it.take(1) }
     fun encode() = wire.encodeToString(serializer(), this)
 
     // Catalog labels, credentials and icons never enter the saved priority list.
     fun merge(catalog: List<FunctionVendor>): FunctionPlan {
-        val enableNew = auto && first != null
+        val enableNew = auto && preferred != null
         val saved = vendors.associateBy { it.id }
         val order = vendors.mapIndexed { i, v -> v.id to i }.toMap()
         val rows = catalog.sortedBy { order[it.id] ?: Int.MAX_VALUE }.map { v ->
@@ -40,7 +41,7 @@ internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVe
                 .map { it.copy(on = models[it.id]?.on ?: (enableNew && it.on)) })
         }
         // A missing locked target must not silently promote the runner-up.
-        val locked = targets().firstOrNull()
+        val locked = preferred?.let { it.id to it.first!!.id }
         return if (!auto && locked != null && rows.none { it.id == locked.first && it.models.any { m -> m.id == locked.second } })
             copy(vendors = rows.map { it.copy(on = false) }) else copy(vendors = rows)
     }
@@ -59,32 +60,33 @@ internal fun Settings.textPlan(kind: String, native: Boolean, follow: String = "
     }
     val rows = buildList {
         add(FunctionVendor(FunctionPlan.FOLLOW, models = listOf(FunctionChoice(FunctionPlan.FOLLOW, name = label)), name = follow))
-        if (native) add(FunctionVendor("", models = DEEPSEEK_MODELS.map { FunctionChoice(it.first, name = it.second) }, name = "DeepSeek"))
+        if (native && deepSeekProvider?.enabled != false) add(FunctionVendor("", models = DEEPSEEK_MODELS.map { FunctionChoice(it.first, name = it.second) }, name = "DeepSeek"))
         providers.filter { it.enabled }.forEach { p ->
-            val ms = p.models.distinct().filter { id -> kind != "compress" ||
-                SessionCompaction.pinned(copy(compactionProvider = p.id, compactionModel = id)) != null
-            }.map { FunctionChoice(it, name = p.modelNames[it] ?: it.substringAfter('/')) }
+            if (kind == "compress" && !SessionCompaction.supportsEndpoint(p.baseUrl)) return@forEach
+            val ms = p.models.distinct().filter { kind != "compress" || it.isNotBlank() }
+                .map { FunctionChoice(it, name = p.modelNames[it] ?: it.substringAfter('/')) }
             if (ms.isNotEmpty()) add(FunctionVendor(p.id, models = ms, name = p.name, icon = p.displayIcon))
         }
     }
-    FunctionPlan.decode(functionPlans[kind])?.let { return it.merge(rows) }
+    val enabled = kind != "title" || autoTitle
+    decodedPlans[kind]?.let { return it.merge(rows).copy(enabled = enabled) }
     val original = rows.sortedByDescending { it.id == selected?.first }.map { v ->
         if (v.id != selected?.first) v else v.copy(models = v.models.sortedByDescending { it.id == selected.second })
     }
-    return FunctionPlan(false, if (kind == "title" && !autoTitle) original.map { it.copy(on = false) } else original)
+    return FunctionPlan(false, original, enabled)
 }
 
 internal fun Settings.applyFunctionPlans(): Settings {
     var result = this
     for (kind in listOf("chat", "title", "compress")) {
-        if (kind !in functionPlans) continue
-        val pick = textPlan(kind, deepSeekProvider?.enabled != false && FunctionPlan.decode(functionPlans[kind])?.vendors?.any { it.id.isEmpty() } == true).targets().firstOrNull()
+        val saved = decodedPlans[kind] ?: continue
+        val pick = textPlan(kind, saved.vendors.any { it.id.isEmpty() }).preferred?.let { it.id to it.first!!.id }
         val follow = pick?.first == FunctionPlan.FOLLOW
         val owner = if (follow) null else pick?.first ?: "magpie-unavailable"
         val id = if (follow) null else pick?.second ?: "dsh-no-model-configured"
         result = when (kind) {
             "chat" -> result.copy(provider = owner ?: provider, model = id ?: model, followLastConversationModel = follow)
-            "title" -> result.copy(titleProvider = owner, titleModel = id, autoTitle = pick != null)
+            "title" -> result.copy(titleProvider = owner, titleModel = id, autoTitle = autoTitle && pick != null)
             else -> result.copy(compactionProvider = owner, compactionModel = id)
         }
     }

@@ -120,7 +120,8 @@ internal data class CheckpointReply(
 class SessionCheckpoints @Inject constructor(@ApplicationContext context: Context) {
     private val directory = File(context.filesDir, "session-checkpoints")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val pending = ConcurrentHashMap<String, SessionCheckpoint>()
+    private class Pending(val snapshot: SessionCheckpoint, val failures: Int = 0)
+    private val pending = ConcurrentHashMap<String, Pending>()
     private val steerStarts = ConcurrentHashMap<String, Map<String, Long>>()
     private val mutex = Mutex()
     private val changes = Channel<Unit>(Channel.CONFLATED)
@@ -132,10 +133,16 @@ class SessionCheckpoints @Inject constructor(@ApplicationContext context: Contex
                 delay(500)
                 mutex.withLock {
                     pending.keys.toList().forEach { id ->
-                        val snapshot = pending.remove(id) ?: return@forEach
-                        try { write(id, snapshot) }
+                        val entry = pending[id] ?: return@forEach
+                        if (entry.failures > 3) return@forEach
+                        try {
+                            write(id, entry.snapshot)
+                            pending.remove(id, entry)
+                        }
                         catch (error: Exception) {
-                            pending.putIfAbsent(id, snapshot)
+                            // A capture during disk I/O wins. Retry even if no new event arrives.
+                            val retry = Pending(entry.snapshot, entry.failures + 1)
+                            if (pending.replace(id, entry, retry) && retry.failures <= 3) changes.trySend(Unit)
                             android.util.Log.w("SessionCheckpoint", "checkpoint unavailable: ${error.javaClass.simpleName}")
                         }
                     }
@@ -152,13 +159,13 @@ class SessionCheckpoints @Inject constructor(@ApplicationContext context: Contex
                 steer.id to (previous?.get(steer.id) ?: live.events.lastSdkSeq())
             }
         }
-        pending[live.sessionId] = SessionCheckpoint.of(live, starts.orEmpty())
+        pending[live.sessionId] = Pending(SessionCheckpoint.of(live, starts.orEmpty()))
         changes.trySend(Unit)
     }
 
     internal suspend fun read(id: String): SessionCheckpoint? = withContext(Dispatchers.IO) {
         mutex.withLock {
-            pending[id] ?: runCatching {
+            pending[id]?.snapshot ?: runCatching {
                 file(id).openRead().bufferedReader().use { json.decodeFromString<SessionCheckpoint>(it.readText()) }
             }.getOrNull()
         }

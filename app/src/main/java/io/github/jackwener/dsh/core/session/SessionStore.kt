@@ -1047,7 +1047,7 @@ class SessionStore @Inject constructor(
             android.util.Log.i(TAG, "session $sessionId: its model is gone; using the default ${r.selection}")
             setModel(sessionId, r.selection)
         }
-        return r.selection
+        return if (r.followsDefault) engine.runnableDefault(st, r.selection) else r.selection
     }
 
     /**

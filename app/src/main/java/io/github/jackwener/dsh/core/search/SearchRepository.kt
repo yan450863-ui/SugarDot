@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.data.SecretStore
+import io.github.jackwener.dsh.core.data.FunctionPlan
 import io.github.jackwener.dsh.core.provider.ProviderCredentialsRepository
 import io.github.jackwener.dsh.core.provider.ProviderBalanceException
 import io.github.jackwener.dsh.core.provider.ProviderBalanceProblem
@@ -101,6 +102,23 @@ class SearchRepository @Inject constructor(
         }
     }
 
+    internal suspend fun saveRoute(plan: FunctionPlan) = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val previous = current()
+            // Turning search off must not erase the selection restored by the master switch.
+            val updated = previous.copy(enabled = plan.first != null,
+                routePlan = if (plan.first == null) previous.routePlan else plan.encode())
+            if (updated.enabled) updated.validated()
+            fun persist(value: SearchSettings) = preferences.edit().putBoolean("enabled", value.enabled)
+                .putString("route_plan", value.routePlan).commit()
+            if (!persist(updated)) {
+                persist(previous)
+                throw IOException("搜索方案保存失败，请重试")
+            }
+            mutableSettings.value = updated
+        }
+    }
+
     suspend fun setEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
         mutex.withLock {
             val previous = current()
@@ -120,7 +138,7 @@ class SearchRepository @Inject constructor(
         val suppliedKey = newKey?.trim()?.takeIf { it.isNotEmpty() }
         mutex.withLock {
             val previous = current()
-            val validated = settings.copy(enabled = previous.enabled).validated()
+            val validated = settings.copy(enabled = previous.enabled, routePlan = previous.routePlan).validated()
             val source = validated.manualSource
             val secretName = source.secretName
             val changesKey = secretName != null && (clearKey || suppliedKey != null)
@@ -162,7 +180,7 @@ class SearchRepository @Inject constructor(
         autoFallbackId = preferences.getString("auto_fallback", null),
         independentSourceId = preferences.getString("independent_source", null),
         autoPreferConfigured = preferences.getBoolean("auto_prefer_configured", false),
-    )
+    ).copy(routePlan = preferences.getString("route_plan", null))
 
     private fun writeSettings(settings: SearchSettings): SharedPreferences.Editor = preferences.edit()
         .putBoolean("enabled", settings.enabled)

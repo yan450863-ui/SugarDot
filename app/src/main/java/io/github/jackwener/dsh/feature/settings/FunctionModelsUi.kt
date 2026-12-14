@@ -29,7 +29,6 @@ import io.github.jackwener.dsh.core.data.*
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.provider.ReasoningLevel
-import io.github.jackwener.dsh.core.search.SearchMode
 import io.github.jackwener.dsh.core.session.SessionTitles
 import io.github.jackwener.dsh.nav.MagpieRoute
 import io.github.jackwener.dsh.nav.Route
@@ -80,24 +79,13 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     val web = stringResource(R.string.fr_web)
     val configured = st.providers.firstOrNull { it.id == search.gatewayProviderId }?.name
         ?: stringResource(sourceLabelId(search.manualSource))
-    val plans = remember(st, native, state.snapshot, search, current, group, built) {
+    val plans = remember(st, native, state.snapshot, search, current, group, built, web, configured, recent, follow) {
         FunctionModelGroup.entries.associateWith { kind ->
             when (kind) {
                 FunctionModelGroup.Chat, FunctionModelGroup.Title, FunctionModelGroup.Compress ->
                     st.textPlan(kind.id, native, current, if (kind == FunctionModelGroup.Chat) recent else follow)
-                FunctionModelGroup.Search -> {
-                    val rows = buildList {
-                        add(FunctionVendor("@web", models = listOf(FunctionChoice("@web", name = web)), name = built))
-                        if (search.builtinGateway || search.prefersBuiltin) add(FunctionVendor("@magpie",
-                            models = listOf(FunctionChoice("@magpie", name = web)), name = "Magpie"))
-                        addAll(state.snapshot?.catalogPlan("search", group)?.vendors.orEmpty())
-                        if (search.manualSource.secretName != null || search.gatewayProviderId != null && !search.builtinGateway)
-                            add(FunctionVendor("@service", models = listOf(FunctionChoice("@service", name = "API")), name = configured))
-                    }.sortedByDescending { it.id in setOf("@service", "@magpie") && (search.mode != SearchMode.Auto || search.autoPreferConfigured) }
-                    val saved = FunctionPlan.decode(st.functionPlans[kind.id])
-                    val base = saved?.merge(rows) ?: FunctionPlan(search.mode == SearchMode.Auto, rows)
-                    if (search.enabled) base else base.copy(vendors = base.vendors.map { it.copy(on = false) })
-                }
+                FunctionModelGroup.Search -> search.resolvePlan(st.decodedPlans[kind.id],
+                    state.snapshot?.catalogPlan("search", group)?.vendors.orEmpty(), web, built, configured)
                 else -> state.snapshot?.catalogPlan(kind.id, group)
             }
         }
@@ -125,43 +113,53 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     val kind = active
     if (kind != null && plans[kind] != null) key(kind) {
         val live = plans.getValue(kind)!!
-        var draft by remember { mutableStateOf(live) }
-        LaunchedEffect(live.vendors.map { it.id to it.models.map(FunctionChoice::id) }) {
-            if (draft.vendors != live.vendors) draft = draft.merge(live.vendors)
-        }
-        val selected = draft.first?.let { it.id to it.first!!.id }
-        var effort by remember(selected) { mutableStateOf(st.titleEffort.takeIf { selected == live.targets().firstOrNull() }) }
+        var edits by remember { mutableStateOf<FunctionPlan?>(null) }
+        val draft = remember(live, edits) { edits?.merge(live.vendors) ?: live }
+        val selected = draft.preferred?.let { it.id to it.first!!.id }
+        var effort by remember(selected, st.titleEffort) { mutableStateOf(st.titleEffort.takeIf {
+            selected == live.preferred?.let { v -> v.id to v.first!!.id }
+        }) }
         var busy by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
+        val saving = busy || state.working
         fun save(then: () -> Unit) {
             if (busy || state.working) return
+            if (edits == null && (kind != FunctionModelGroup.Title || effort == st.titleEffort)) {
+                then()
+                return
+            }
             if (kind.media) service.saveFunction(kind.id, JSONObject(draft.encode()), then)
-            else scope.launch {
+            else {
                 busy = true
-                try {
-                    vm.saveFunction(kind.id, draft, effort)
-                    if (kind == FunctionModelGroup.Search && search.enabled != (draft.first != null)) searchVm.saveRouteEnabled(draft.first != null)
-                    then()
-                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (e: Exception) { failed = true } finally { busy = false }
+                failed = false
+                scope.launch {
+                    try {
+                        if (kind == FunctionModelGroup.Search) searchVm.saveRoute(draft)
+                        else vm.saveFunction(kind.id, draft, effort)
+                        then()
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { failed = true } finally { busy = false }
+                }
             }
         }
-        FunctionSheet(kind, draft, { draft = it }, busy || state.working, if (failed) R.string.fr_failed else state.error,
+        FunctionSheet(kind, draft, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
             { active = null }, { save { active = null } }) {
-            if (draft.vendors.isEmpty()) TextButton(onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
-            if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(onClick = {
+            if (draft.vendors.isEmpty()) TextButton(enabled = !saving, onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
+            if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(enabled = !saving, onClick = {
                 save { active = null; open(MagpieRoute(MagpiePageKind.Preview.name)) }
             }) { Text(stringResource(R.string.magpie_preview)) }
-            if (kind == FunctionModelGroup.Search) TextButton(onClick = { config = true }) { Text(stringResource(R.string.fr_config)) }
+            if (kind == FunctionModelGroup.Search) TextButton(enabled = !saving, onClick = { config = true }) { Text(stringResource(R.string.fr_config)) }
             if (kind == FunctionModelGroup.Title) {
                 SettingsRow(stringResource(R.string.title_group), trailing = {
                     DSwitch(draft.first != null, { enabled ->
-                        draft = draft.copy(vendors = draft.vendors.mapIndexed { i, v -> v.enabled(enabled && i == 0) })
-                    })
+                        edits = if (enabled && draft.preferred == null) draft.copy(enabled = true,
+                            vendors = draft.vendors.mapIndexed { i, v -> v.enabled(i == 0) })
+                        else draft.copy(enabled = enabled)
+                    }, !saving)
                 })
-                if (selected != null) {
+                if (selected != null && draft.enabled) {
                     val fixed = selected.takeUnless { it.first == FunctionPlan.FOLLOW }
-                    TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort)) { effort = it }
+                    TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort), !saving) { effort = it }
                 }
             }
         }
@@ -178,7 +176,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
 }
 
 @Composable
-private fun TitleEffort(settings: Settings, select: (String?) -> Unit) {
+private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) -> Unit) {
     val effort = SessionTitles.effort(settings)
     val levels = listOf(ReasoningLevel(SessionTitles.LOWEST, "")) + SessionTitles.levels(settings)
     var menu by remember { mutableStateOf(false) }
@@ -188,7 +186,7 @@ private fun TitleEffort(settings: Settings, select: (String?) -> Unit) {
         else -> name
     }
     Box {
-        SettingsRow(stringResource(R.string.title_effort), label(effort, levels.firstOrNull { it.id == effort }?.name ?: effort), onClick = { menu = true })
+        SettingsRow(stringResource(R.string.title_effort), label(effort, levels.firstOrNull { it.id == effort }?.name ?: effort), onClick = if (enabled) ({ menu = true }) else null)
         DMenu(menu, { menu = false }) {
             levels.forEach { level -> MenuItem(label(level.id, level.name), {
                 menu = false; select(level.id.takeUnless { it == SessionTitles.LOWEST })
@@ -224,48 +222,49 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: 
                     Text(stringResource(R.string.fr_auto), style = DshType.s14m)
                     Text(hint, style = DshType.xs13, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                DSwitch(plan.auto, { change(plan.copy(auto = it)) }, !busy)
+                DSwitch(plan.auto, { change(plan.copy(auto = it)) }, !busy && plan.enabled)
             }
             if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error, style = DshType.xs13)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                val editable = !busy && plan.enabled
                 plan.vendors.forEachIndexed { i, v -> key(v.id) {
                     fun replace(next: FunctionVendor, dest: Int = i) = change(plan.copy(vendors = plan.vendors.move(i, dest, next)))
                     val shape = RoundedCornerShape(15.dp)
                     val highlight = if (v.id == top?.id) Modifier.background(c.selectionAccent.copy(alpha = .07f), shape)
                         .border(1.dp, c.selectionAccent.copy(alpha = .45f), shape) else Modifier
                     Row(Modifier.fillMaxWidth().height(56.dp).then(highlight).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Grip(v.name, i, plan.vendors.size, 56.dp) { replace(v, it) }
-                        Row(Modifier.weight(1f).fillMaxHeight().alpha(if (v.on) 1f else .5f).clickable { replace(v.enabled(true), 0) },
+                        Grip(v.name, i, plan.vendors.size, 56.dp, editable) { replace(v, it) }
+                        Row(Modifier.weight(1f).fillMaxHeight().alpha(if (v.on) 1f else .5f).clickable(enabled = editable) { replace(v.enabled(true), 0) },
                             verticalAlignment = Alignment.CenterVertically) {
                             if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 21.dp)
                             Text(v.name, Modifier.padding(start = 6.dp), style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                             var expanded by remember { mutableStateOf(false) }
-                            Row(Modifier.fillMaxHeight().clickable { expanded = true }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(Modifier.fillMaxHeight().clickable(enabled = editable) { expanded = true }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(v.first?.name ?: stringResource(R.string.fr_inactive), Modifier.weight(1f, false), color = c.labelSecondary,
                                     style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 DIcon(R.drawable.dsw_chevron_down_outline, size = 14.dp, tint = c.labelSecondary)
                             }
-                            DropdownMenu(expanded, { expanded = false }, Modifier.width(292.dp).heightIn(max = 288.dp),
+                            DropdownMenu(expanded && editable, { expanded = false }, Modifier.width(292.dp).heightIn(max = 288.dp),
                                 shape = RoundedCornerShape(18.dp), containerColor = c.bgLayer2) {
                                 v.models.forEachIndexed { j, m -> key(m.id) {
                                     fun update(next: FunctionChoice, dest: Int = j) = replace(v.copy(models = v.models.move(j, dest, next)))
                                     Row(Modifier.fillMaxWidth().height(48.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Grip(m.name, j, v.models.size, 48.dp) { update(m, it) }
-                                        Row(Modifier.weight(1f).fillMaxHeight().clickable { update(m.copy(on = true), 0); expanded = false },
+                                        Grip(m.name, j, v.models.size, 48.dp, editable) { update(m, it) }
+                                        Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled = editable) { update(m.copy(on = true), 0); expanded = false },
                                             verticalAlignment = Alignment.CenterVertically) {
                                             Text(m.name, Modifier.weight(1f), style = DshType.s14, color = if (m.on) c.labelPrimary else c.labelTertiary,
                                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                                             if (m.id == v.first?.id) Text(stringResource(R.string.fr_preferred), Modifier.padding(horizontal = 5.dp),
                                                 style = DshType.xs13m, color = c.selectionAccent)
                                         }
-                                        Box(Modifier.semantics { contentDescription = m.name }) { DSwitch(m.on, { update(m.copy(on = it)) }, !busy) }
+                                        Box(Modifier.semantics { contentDescription = m.name }) { DSwitch(m.on, { update(m.copy(on = it)) }, editable) }
                                     }
                                 } }
                             }
                         }
-                        Box(Modifier.semantics { contentDescription = v.name }) { DSwitch(v.on, { replace(v.enabled(it)) }, !busy) }
+                        Box(Modifier.semantics { contentDescription = v.name }) { DSwitch(v.on, { replace(v.enabled(it)) }, editable) }
                     }
                 } }
                 extra()
@@ -277,7 +276,7 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: 
 }
 
 @Composable
-private fun Grip(name: String, index: Int, count: Int, height: Dp, move: (Int) -> Unit) {
+private fun Grip(name: String, index: Int, count: Int, height: Dp, enabled: Boolean, move: (Int) -> Unit) {
     val color = Dsh.colors.labelTertiary
     val up = stringResource(R.string.fr_up)
     val down = stringResource(R.string.fr_down)
@@ -285,11 +284,12 @@ private fun Grip(name: String, index: Int, count: Int, height: Dp, move: (Int) -
     val relocate by rememberUpdatedState(move)
     Canvas(Modifier.width(32.dp).fillMaxHeight().semantics {
         contentDescription = name
-        customActions = buildList {
+        if (enabled) customActions = buildList {
             if (index > 0) add(CustomAccessibilityAction(up) { move(index - 1); true })
             if (index + 1 < count) add(CustomAccessibilityAction(down) { move(index + 1); true })
         }
-    }.pointerInput(count) {
+    }.pointerInput(count, enabled) {
+        if (!enabled) return@pointerInput
         val step = height.toPx()
         var distance = 0f
         var start = 0
