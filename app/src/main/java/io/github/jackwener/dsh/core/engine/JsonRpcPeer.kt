@@ -58,6 +58,8 @@ class JsonRpcPeer(
 ) {
     private val nextId = AtomicLong(1)
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonElement>>()
+    // Guarded by pending. The reader can finish before the notification queue drains.
+    private var readerClosed = false
     private val writeLock = Mutex()
     private val notifications = Channel<Pair<String, JsonObject>>(Channel.UNLIMITED)
     /** Completed once the channel closed and every notification received before that was handled. */
@@ -91,8 +93,11 @@ class JsonRpcPeer(
             } catch (e: Exception) {
                 Log.w(TAG, "$name read loop ended", e)
             } finally {
-                pending.values.forEach { it.completeExceptionally(JsonRpcException(-32000, "$name channel closed")) }
-                pending.clear()
+                val waiting = synchronized(pending) {
+                    readerClosed = true
+                    pending.values.toList().also { pending.clear() }
+                }
+                waiting.forEach { it.completeExceptionally(JsonRpcException(-32000, "$name channel closed")) }
                 // Nobody is left to read a response: stop the handlers (and the device work they drive).
                 cancelRequests(EngineCallCancelled("$name channel closed"))
                 notifications.close()
@@ -103,7 +108,10 @@ class JsonRpcPeer(
     suspend fun request(method: String, params: JsonElement = JsonObject(emptyMap())): JsonElement {
         val id = nextId.getAndIncrement()
         val deferred = CompletableDeferred<JsonElement>()
-        pending[id] = deferred
+        synchronized(pending) {
+            if (readerClosed) throw JsonRpcException(-32000, "$name channel closed")
+            pending[id] = deferred
+        }
         try {
             send(buildJsonObject { put("jsonrpc", "2.0"); put("id", id); put("method", method); put("params", params) })
             return deferred.await()
