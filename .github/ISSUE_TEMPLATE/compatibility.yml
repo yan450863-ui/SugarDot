@@ -1,0 +1,54 @@
+name: 设备与任务实测 / Compatibility report
+description: 分享一次实际使用结果，成功或失败都可以。无需上传诊断报告。
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢分享实测。请只填写你亲自试过的过程，遇到问题也可以记录停在哪一步。
+
+        **这里的内容会公开。** 请使用示例数据，移除密钥、账号、订单、聊天原文、设备标识等信息。如果需要排查崩溃或其他故障，也可以使用 [问题反馈](https://github.com/yan450863-ui/SugarDot/issues/new?template=bug_report.yml)。
+  - type: input
+    id: version
+    attributes:
+      label: SugarDot 版本
+      description: 可在「设置 → 关于」查看。
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: 机型和系统版本
+      description: 如使用兼容环境，请注明兼容应用及版本。
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: 你尝试了什么任务？
+      description: 请写出简短的操作步骤。如涉及其他 App，请注明名称和版本。
+      placeholder: 例如，让小点打开系统设置，搜索字体大小，找到入口后停下。
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: 使用的模型和相关权限（选填）
+      description: 只需名称和与任务相关的设置，例如是否启用了无障碍服务、Shizuku 或 Linux v2。请勿填写接口地址或密钥。
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: 实际结果
+      options:
+        - 完成
+        - 部分完成或需要手动接管
+        - 未完成
+        - 多次结果不一致
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: 你如何核对结果？
+      description: 请说明预期、实际完成的步骤和差异。若尝试过多次，可填写成功次数和总次数。
+    validations:
+      required: true
