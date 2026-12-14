@@ -1,6 +1,8 @@
 # 本地文本脱敏
 
-设置中的“隐私保护”提供“发送前脱敏”和“个人信息”两个开关，默认均关闭。保存成功后从下一次请求生效。已开始的请求继续使用发送时的处理状态。
+在「设置 → 隐私保护」中，新安装默认开启「发送前脱敏」，默认关闭「个人信息」。已有配置会保留用户的选择。保存成功后从下一次请求生效。已开始的请求继续使用发送时的处理状态。
+
+[Android 配置读取逻辑](../app/src/main/java/io/github/jackwener/dsh/core/privacy/PrivacyRepository.kt) · [默认值与已有配置测试](../app/src/test/java/io/github/jackwener/dsh/core/privacy/PrivacyConfigTest.kt)
 
 ## 处理范围
 
