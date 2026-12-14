@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "SugarDot 局域网连接",
-    "description": "让 SugarDot 通过加密 SSH 通道连接当前 DSH NEXT 配置。",
+    "description": "用 SugarDot 扫码连接这台电脑，使用桌面端模型和工具。",
     "detail": "docs/DETAIL.md"
   }
 }

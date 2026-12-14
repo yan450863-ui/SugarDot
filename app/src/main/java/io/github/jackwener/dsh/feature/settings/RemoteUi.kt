@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +57,10 @@ import io.github.jackwener.dsh.core.remote.RemoteErrors
 import io.github.jackwener.dsh.core.remote.RemoteException
 import io.github.jackwener.dsh.core.remote.RemoteHost
 import io.github.jackwener.dsh.core.remote.RemoteHostStore
+import io.github.jackwener.dsh.core.remote.RemotePairing
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.CancellationException
 import io.github.jackwener.dsh.core.remote.RemoteSecrets
 import io.github.jackwener.dsh.core.remote.RemoteState
 import io.github.jackwener.dsh.core.remote.SshTarget
@@ -97,6 +102,13 @@ class RemoteViewModel @Inject constructor(
     val states: StateFlow<Map<String, RemoteState>> = remotes.states
 
     fun newId() = store.newId()
+    internal suspend fun pair(code: RemotePairing): String {
+        val existing = store.all().firstOrNull { it.hostKeyFingerprint == code.fingerprint && it.user.startsWith("sd-") }
+        val (host, secrets) = code.exchange(existing?.id ?: newId())
+        if (existing != null) remotes.reset(existing.id)
+        store.save(host, secrets.copy(env = "", privateKey = "", passphrase = ""))
+        return host.id
+    }
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
 
@@ -192,10 +204,52 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
                 leading = { RemoteStateDot(st) },
                 trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         }
-        SettingsRow(stringResource(R.string.remote_add), null, divider = hosts.isNotEmpty(), onClick = { onHost(null) },
+        PairDesktopRow(vm, hosts.isNotEmpty(), onSwitchWorkspace)
+        SettingsRow(stringResource(R.string.remote_add), null, onClick = { onHost(null) },
             dividerInset = 62.dp, leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) })
     }
     Text(stringResource(R.string.remote_scope_note), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
+}
+
+@Composable
+private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, onSwitch: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val text = result.contents
+        if (text == null) {
+            if (result.originalIntent?.getBooleanExtra("MISSING_CAMERA_PERMISSION", false) == true) error = "请允许相机权限后重新扫码"
+            return@rememberLauncherForActivityResult
+        }
+        val code = runCatching { RemotePairing.parse(text) }.getOrNull()
+        if (code == null) {
+            error = "请扫描 DSH NEXT 的 SugarDot 配对码"
+            return@rememberLauncherForActivityResult
+        }
+        busy = true
+        scope.launch {
+            try {
+                onSwitch(vm.pair(code))
+                android.widget.Toast.makeText(context, "已连接 DSH NEXT，返回聊天页即可使用", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: RemoteException) {
+                error = if (failure.kind == RemoteException.Kind.Auth) "配对码已失效，请在电脑上刷新" else RemoteErrors.message(context, failure)
+            } catch (_: Exception) {
+                error = "配对未完成，请在电脑上刷新二维码后重试"
+            } finally {
+                busy = false
+            }
+        }
+    }
+    SettingsRow(if (busy) "正在连接电脑…" else "扫码连接 DSH NEXT", error, divider = divider, dividerInset = 62.dp,
+        leading = { SettingsRowIcon(R.drawable.sugar_camera) }, onClick = if (busy) null else ({
+            error = null
+            scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false)
+                .setBarcodeImageEnabled(false).setOrientationLocked(false).setPrompt("扫描电脑上的 SugarDot 配对码"))
+        }))
 }
 
 @Composable

@@ -1,4 +1,5 @@
-import { createHash, generateKeyPairSync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
+import { pairingManager } from './pairing.js'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -20,7 +21,6 @@ export const Config = Schema.object({
 })
 
 const secretKey = credentialKey(name, 'ssh-access')
-const pairingPath = path.join(os.tmpdir(), `${name}.pairing.json`)
 
 function isPrivateIpv4(address) {
   if (!isIPv4(address)) return false
@@ -48,16 +48,16 @@ function createAccessRecord() {
   if (parsed instanceof Error || Array.isArray(parsed)) throw new Error('Could not create the SSH host key')
   const publicKey = parsed.getPublicSSH()
   const fingerprint = `SHA256:${createHash('sha256').update(publicKey).digest('base64').replace(/=+$/, '')}`
-  return { kind: 'grant', payload: { password: randomBytes(24).toString('base64url'), privateKey: privateKeyPem, fingerprint } }
+  return { kind: 'grant', payload: { devices: [], privateKey: privateKeyPem, fingerprint } }
 }
 
 async function accessRecord(ctx) {
   const existing = await ctx.credentials.readRecord(secretKey)
-  if (existing?.kind === 'grant' && typeof existing.payload?.password === 'string'
+  if (existing?.kind === 'grant'
       && typeof existing.payload?.privateKey === 'string' && typeof existing.payload?.fingerprint === 'string') return existing.payload
   const created = createAccessRecord()
   const stored = await ctx.credentials.modifyRecord(secretKey, current => current ?? created)
-  if (stored?.kind !== 'grant' || typeof stored.payload?.password !== 'string'
+  if (stored?.kind !== 'grant'
       || typeof stored.payload?.privateKey !== 'string' || typeof stored.payload?.fingerprint !== 'string') {
     throw new Error('The DSH credentials store cannot save the bridge key')
   }
@@ -144,7 +144,7 @@ function installSdkChannel(ctx, channel, variables, bufferedData, servers, allow
     transport.onRequest(async (method, params) => {
       if (method === 'initialize') {
         await ctx.get('loader')?.await()
-        params = { ...params, cwd }
+        params = { ...params, ...ctx.get('agentDefaultModel')?.currentSelection(), cwd, approvalRequests: true }
       }
       if (method.startsWith('session/')) {
         if (typeof params?.sessionId !== 'string' || !/^[\w.-]{1,128}$/.test(params.sessionId)) throw new Error('Invalid session ID')
@@ -179,16 +179,15 @@ function rejectChannel(channel, kind, error) {
   channel.end(`DSH-REMOTE-ERR ${kind} ${detail}\n`)
 }
 
-function connectClient(sshClient, ctx, config, password, allowedRoot, servers) {
+function connectClient(sshClient, ctx, manager, clients, servers) {
+  let identity
   sshClient.on('authentication', auth => {
-    let matches = false
-    if (auth.method === 'password' && auth.username === config.username && typeof auth.password === 'string') {
-      const received = Buffer.from(auth.password)
-      const expected = Buffer.from(password)
-      matches = received.length === expected.length && timingSafeEqual(received, expected)
+    if (auth.method === 'password' && typeof auth.password === 'string') {
+      identity = manager.authenticate(auth.username, auth.password)
     }
-    if (matches) auth.accept()
-    else auth.reject(['password'])
+    if (!identity) return auth.reject(['password'])
+    clients.set(sshClient, identity.username)
+    auth.accept()
   })
   sshClient.on('ready', () => {
     sshClient.on('session', (accept, reject) => {
@@ -197,6 +196,13 @@ function connectClient(sshClient, ctx, config, password, allowedRoot, servers) {
       session.on('subsystem', (_accept, decline) => decline?.())
       session.on('exec', (acceptExec, rejectExec, info) => {
         const command = typeof info.command === 'string' ? info.command : ''
+        if (identity.ticket) {
+          if (command !== 'sugardot-pair-v1') return rejectExec?.()
+          const channel = acceptExec()
+          channel.on('error', () => channel.destroy())
+          void manager.issue(identity.ticket, channel)
+          return
+        }
         if (command.length > 8192 || !command.startsWith("sh -c 'while IFS= read -r l") || !command.includes('--profile sdk')) {
           rejectExec?.()
           return
@@ -204,7 +210,7 @@ function connectClient(sshClient, ctx, config, password, allowedRoot, servers) {
         const channel = acceptExec()
         channel.on('error', () => channel.destroy())
         readPreamble(channel, (variables, extra) => {
-          Promise.resolve().then(() => installSdkChannel(ctx, channel, variables, extra, servers, allowedRoot))
+          Promise.resolve().then(() => installSdkChannel(ctx, channel, variables, extra, servers, manager.root))
             .catch(error => rejectChannel(channel, 'workdir', error))
         }, error => rejectChannel(channel, 'nodsh', error))
       })
@@ -218,29 +224,36 @@ export async function apply(ctx, config) {
   if (!/^[A-Za-z0-9._-]{1,32}$/.test(config.username)) throw new Error('Username contains unsupported characters')
 
   const listenAddress = resolveListenAddress(config)
-  const allowedRoot = path.resolve(config.allowedRoot)
-  if (!config.allowedRoot || !path.isAbsolute(config.allowedRoot)) throw new Error('Set allowedRoot to an absolute workspace directory')
+  if (process.platform !== 'win32') throw new Error('此版本的扫码配对窗口需要 Windows')
   const servers = new Set()
-  const clients = new Set()
+  const clients = new Map()
 
   await ctx.effect(async () => {
     let sshServer
+    let manager
+    const disconnect = username => {
+      for (const [client, owner] of clients) if (!username || owner === username) client.end()
+    }
     const start = async () => {
+      const record = await accessRecord(ctx)
+      const allowedRoot = config.allowedRoot || record.root || path.join(os.homedir(), 'SugarDot')
+      if (!path.isAbsolute(allowedRoot)) throw new Error('Set allowedRoot to an absolute workspace directory')
+      if (!config.allowedRoot && !record.root) await fs.mkdir(allowedRoot, { recursive: true })
       const canonicalRoot = await fs.realpath(allowedRoot)
       const rootStat = await fs.stat(canonicalRoot)
       if (!rootStat.isDirectory()) throw new Error('The allowed workspace path is not a directory')
-      const record = await accessRecord(ctx)
-      const pairing = {
-        host: listenAddress,
-        port: config.port,
-        username: config.username,
-        password: record.password,
-        hostKeyFingerprint: record.fingerprint,
-        allowedRoot: canonicalRoot,
+      const save = async (devices, root) => {
+        await ctx.credentials.modifyRecord(secretKey, async current => {
+          if (current?.payload?.fingerprint !== record.fingerprint) throw new Error('Host key changed')
+          return { kind: 'grant', payload: { privateKey: record.privateKey, fingerprint: record.fingerprint, devices, root } }
+        })
       }
+      const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
+      manager = pairingManager({ record, host: listenAddress, port: config.port, user: config.username,
+        key, root: canonicalRoot, save, disconnect })
       sshServer = new ssh2.Server({ hostKeys: [record.privateKey] }, client => {
-        clients.add(client)
-        connectClient(client, ctx, config, record.password, canonicalRoot, servers)
+        clients.set(client, undefined)
+        connectClient(client, ctx, manager, clients, servers)
         client.once('close', () => clients.delete(client))
       })
       sshServer.on('error', error => console.error(`[${name}] SSH listener failed`, error.message))
@@ -251,11 +264,12 @@ export async function apply(ctx, config) {
           resolveListen()
         })
       })
-      await fs.writeFile(pairingPath, JSON.stringify(pairing, null, 2), { mode: 0o600, flag: 'wx' })
+      manager.show()
       console.info(`[${name}] SSH bridge listening on ${listenAddress}:${config.port}`)
     }
     const stop = async () => {
-      for (const client of clients) client.end()
+      disconnect()
+      await manager?.close()
       for (const server of servers) await server.shutdown().catch(error => console.error(`[${name}] SDK cleanup failed`, error.message))
       if (sshServer) await new Promise(resolveClose => sshServer.close(resolveClose))
     }
@@ -265,9 +279,6 @@ export async function apply(ctx, config) {
       await stop()
       throw error
     }
-    return async () => {
-      await stop()
-      await fs.rm(pairingPath, { force: true }).catch(() => {})
-    }
+    return stop
   }, 'sugardot-remote-bridge.listen')
 }

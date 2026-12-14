@@ -1,0 +1,60 @@
+package io.github.jackwener.dsh.core.remote
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.util.Timer
+import kotlin.concurrent.schedule
+
+@Serializable
+internal class RemotePairing(
+    val host: String, val port: Int, val user: String, val fingerprint: String, val token: String,
+) {
+    companion object {
+        private const val PREFIX = "SugarDot/1 "
+
+        fun parse(text: String): RemotePairing {
+            require(text.length <= 768 && text.startsWith(PREFIX))
+            val code = Json.decodeFromString<RemotePairing>(text.removePrefix(PREFIX))
+            val octets = code.host.split('.').map { part ->
+                part.toInt().also { require(it in 0..255 && it.toString() == part) }
+            }
+            require(octets.size == 4 && (octets[0] == 10 || octets[0] == 172 && octets[1] in 16..31 ||
+                octets[0] == 192 && octets[1] == 168))
+            require(code.port in 1024..65535 && code.user.matches(Regex("[A-Za-z0-9._-]{1,32}")))
+            require(code.fingerprint.matches(Regex("SHA256:[A-Za-z0-9+/]{43}")))
+            require(code.token.matches(Regex("[A-Za-z0-9_-]{32}")))
+            return code
+        }
+    }
+
+    @Serializable
+    private class Reply(val key: String, val password: String, val username: String)
+
+    suspend fun exchange(id: String): Pair<RemoteHost, RemoteSecrets> = withContext(Dispatchers.IO) {
+        val target = SshTarget(host, port, user, password = token, pairingFingerprint = fingerprint)
+        SshConnection.open(target, "sugardot-pair-v1").use { connection ->
+            val timer = Timer("pairing-timeout", true)
+            timer.schedule(15_000L) { connection.close() }
+            try {
+                val bytes = ByteArray(2048)
+                var size = 0
+                while (true) {
+                    val next = connection.stdout.read()
+                    if (next == 10) break
+                    require(next >= 0 && size < bytes.size)
+                    bytes[size++] = next.toByte()
+                }
+                val reply = Json.decodeFromString<Reply>(bytes.decodeToString(0, size))
+                require(reply.username.matches(Regex("sd-[a-f0-9]{16}")))
+                require(reply.password.matches(Regex("[A-Za-z0-9_-]{32}")))
+                require(HostKeys.parse(reply.key)?.let(HostKeys::fingerprint) == fingerprint)
+                RemoteHost(id, "DSH NEXT · $host", host, port, reply.username, shareApiKey = false,
+                    hostKey = reply.key, hostKeyFingerprint = fingerprint) to RemoteSecrets(password = reply.password)
+            } finally {
+                timer.cancel()
+            }
+        }
+    }
+}

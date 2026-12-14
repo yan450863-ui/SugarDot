@@ -41,6 +41,7 @@ data class SshTarget(
     val passphrase: String? = null,
     /** OpenSSH public key line of the trusted host key. */
     val trustedHostKey: String? = null,
+    val pairingFingerprint: String? = null,
 ) {
     override fun toString() = "SshTarget($user@$host:$port)" // never the secrets
 }
@@ -153,7 +154,8 @@ class SshConnection private constructor(
                 keyIdentityProvider = KeyIdentityProvider.EMPTY_KEYS_PROVIDER
                 serverKeyVerifier = ServerKeyVerifier { _, _, key ->
                     presented = key
-                    target.trustedHostKey != null && HostKeys.matches(target.trustedHostKey, key)
+                    target.trustedHostKey?.let { HostKeys.matches(it, key) }
+                        ?: (target.pairingFingerprint != null && target.pairingFingerprint == HostKeys.fingerprint(key))
                 }
                 CoreModuleProperties.HEARTBEAT_INTERVAL.set(this, HEARTBEAT)
                 CoreModuleProperties.HEARTBEAT_REPLY_WAIT.set(this, HEARTBEAT)
@@ -192,6 +194,8 @@ class SshConnection private constructor(
         }
 
         private fun hostKeyProblem(target: SshTarget, key: PublicKey): RemoteException? = when {
+            target.trustedHostKey == null && target.pairingFingerprint != null ->
+                if (target.pairingFingerprint == HostKeys.fingerprint(key)) null else RemoteException(RemoteException.Kind.HostKeyChanged, "Pairing fingerprint mismatch", HostKeys.line(key), HostKeys.fingerprint(key))
             target.trustedHostKey == null ->
                 RemoteException(RemoteException.Kind.HostKeyUnknown, "unknown host key", HostKeys.line(key), HostKeys.fingerprint(key))
             !HostKeys.matches(target.trustedHostKey, key) ->
