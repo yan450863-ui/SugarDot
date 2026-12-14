@@ -1,0 +1,10 @@
+<resources>
+    <string name="subagent_section">Subagents</string>
+    <string name="subagent_model">Subagent model</string>
+    <string name="subagent_hint">New local subagents follow the chat model by default. You can select a Magpie model or routing group. If unavailable, the subagent cannot start.</string>
+    <string name="subagent_activity">This chat</string>
+    <string name="subagent_empty">No subagents</string>
+    <string name="subagent_count">%1$d running / %2$d total</string>
+    <string name="subagent_running">Running</string>
+    <string name="subagent_idle">Idle</string>
+</resources>

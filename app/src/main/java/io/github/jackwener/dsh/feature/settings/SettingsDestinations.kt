@@ -48,6 +48,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
         row(model, R.string.magpie_refresh, "刷新模型 同步供应商")
     }
     val functions = SettingsSection.FunctionModels
+    page(functions, R.string.subagent_model, SectionRoute(functions, FunctionModelGroup.Subagent.name), "子代理 子智能体 Magpie subagent")
     page(functions, R.string.search_settings_title, SectionRoute(functions, FunctionModelGroup.Search.name), "网页搜索 搜索引擎 搜索源 联网查询 网络搜索 websearch")
     page(functions, R.string.fr_image, SectionRoute(functions, FunctionModelGroup.Image.name), "绘画 生图模型 文生图 生图预览")
     page(functions, R.string.fr_video, SectionRoute(functions, FunctionModelGroup.Video.name), "视频 生成视频 文生视频")

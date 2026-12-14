@@ -1,0 +1,10 @@
+<resources>
+    <string name="subagent_section">子代理</string>
+    <string name="subagent_model">子代理模型</string>
+    <string name="subagent_hint">本机新建的子代理默认跟随对话模型。也可指定 Magpie 模型或路由组。指定模型不可用时，子代理将无法启动。</string>
+    <string name="subagent_activity">当前会话</string>
+    <string name="subagent_empty">暂无子代理</string>
+    <string name="subagent_count">运行中 %1$d / 共 %2$d 个</string>
+    <string name="subagent_running">运行中</string>
+    <string name="subagent_idle">未运行</string>
+</resources>

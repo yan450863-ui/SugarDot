@@ -52,6 +52,20 @@ internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVe
     }
 }
 
+internal fun Settings.subagentPlan(follow: String = ""): FunctionPlan {
+    val rows = buildList {
+        add(FunctionVendor(FunctionPlan.FOLLOW, models = listOf(FunctionChoice(FunctionPlan.FOLLOW, name = follow)), name = follow))
+        providers.filter { it.enabled && it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET &&
+            it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API }.forEach { provider ->
+            val choices = provider.models.distinct().filter { it.isNotBlank() }.map { model ->
+                FunctionChoice(model, name = provider.modelNames[model] ?: model.substringAfter('/'))
+            }
+            if (choices.isNotEmpty()) add(FunctionVendor(provider.id, models = choices, name = provider.name, icon = provider.displayIcon))
+        }
+    }
+    return decodedPlans["subagent"]?.merge(rows) ?: FunctionPlan(false, rows)
+}
+
 internal fun Settings.textPlan(kind: String, native: Boolean, follow: String = "", label: String = ""): FunctionPlan {
     val selected = when (kind) {
         "title" -> titleProvider?.let { it to titleModel }

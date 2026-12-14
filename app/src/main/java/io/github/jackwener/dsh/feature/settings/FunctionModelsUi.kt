@@ -41,6 +41,7 @@ internal enum class FunctionModelGroup(val title: Int, val icon: Int) {
     Image(R.string.fr_image, R.drawable.dsw_apps_add_outline),
     Video(R.string.fr_video, R.drawable.dsw_play_outline),
     Search(R.string.search_settings_title, R.drawable.dsw_search_outline),
+    Subagent(R.string.subagent_model, R.drawable.dsw_users_outline),
     Compress(R.string.function_compaction, R.drawable.dsw_context_injection_outline),
     Title(R.string.title_group, R.drawable.dsw_edit_outline);
     val id get() = name.lowercase()
@@ -82,6 +83,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     val plans = remember(st, native, state.snapshot, search, current, group, built, web, configured, recent, follow) {
         FunctionModelGroup.entries.associateWith { kind ->
             when (kind) {
+                FunctionModelGroup.Subagent -> st.subagentPlan(follow)
                 FunctionModelGroup.Chat, FunctionModelGroup.Title, FunctionModelGroup.Compress ->
                     st.textPlan(kind.id, native, current, if (kind == FunctionModelGroup.Chat) recent else follow)
                 FunctionModelGroup.Search -> search.resolvePlan(st.decodedPlans[kind.id],
@@ -99,6 +101,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                     val top = plan?.first
                     val summary = when {
                         plan == null -> stringResource(if (state.loading) R.string.fr_loading else R.string.function_model_unavailable)
+                        kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
                         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
                         top.id == FunctionPlan.FOLLOW && !plan.auto -> top.first!!.name
                         else -> stringResource(if (plan.auto) R.string.fr_auto else R.string.fr_lock) + " · " +
@@ -142,7 +145,11 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 }
             }
         }
-        FunctionSheet(kind, draft, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
+        if (kind == FunctionModelGroup.Subagent) {
+            SubagentPicker(live, selected, saving, failed, { active = null }, { save { active = null } }) { vendor, model ->
+                edits = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
+            }
+        } else FunctionSheet(kind, draft, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
             { active = null }, { save { active = null } }) {
             if (draft.vendors.isEmpty()) TextButton(enabled = !saving, onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
             if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(enabled = !saving, onClick = {
@@ -191,6 +198,45 @@ private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) 
             levels.forEach { level -> MenuItem(label(level.id, level.name), {
                 menu = false; select(level.id.takeUnless { it == SessionTitles.LOWEST })
             }, selected = level.id == effort) }
+        }
+    }
+}
+
+@Composable
+private fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
+                           dismiss: () -> Unit, save: () -> Unit, choose: (FunctionVendor, FunctionChoice) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    val options = remember(plan, query) {
+        plan.vendors.flatMap { vendor -> vendor.models.map { vendor to it } }.filter { (vendor, model) ->
+            "${vendor.name} ${model.name} ${model.id}".contains(query.trim(), ignoreCase = true)
+        }
+    }
+    CapabilitySheet(onDismissRequest = { if (!busy) dismiss() }) { body ->
+        Column(body.padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.subagent_model), Modifier.weight(1f), style = DshType.base16m)
+                TextButton(enabled = !busy && selected != null, onClick = save) { Text(stringResource(R.string.fr_finish)) }
+            }
+            Text(stringResource(R.string.subagent_hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            SettingsSearch(query) { query = it.take(120) }
+            if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else R.string.function_model_unavailable),
+                color = MaterialTheme.colorScheme.error, style = DshType.xs13)
+            if (options.isEmpty()) Text(stringResource(R.string.ms_empty), Modifier.padding(12.dp))
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false)) {
+                items(options.size) { index ->
+                    val (vendor, model) = options[index]
+                    val checked = selected == (vendor.id to model.id)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !busy, role = Role.RadioButton) {
+                        choose(vendor, model)
+                    }.semantics { this.selected = checked }, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(model.name, style = DshType.s14m)
+                            if (vendor.id != FunctionPlan.FOLLOW) Text(vendor.name, style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                        }
+                        RadioButton(checked, onClick = null, enabled = !busy)
+                    }
+                }
+            }
         }
     }
 }

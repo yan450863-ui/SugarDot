@@ -30,6 +30,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Effort
+import io.github.jackwener.dsh.core.data.subagentPlan
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
@@ -256,6 +257,35 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                             if (expanded) {
                                 Box(Modifier.fillMaxWidth().height(408.dp)) {
                                     io.github.jackwener.dsh.feature.trajectory.TrajectoryView(vm, inline = true)
+                                }
+                            }
+                        }
+                        key(id) {
+                            val children by remember(vm, id) { vm.subagents(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+                            var showChildren by remember { mutableStateOf(false) }
+                            val follow = stringResource(R.string.title_model_follow)
+                            val target = remember(settings, follow) { settings.subagentPlan(follow).first }
+                            PanelSection(R.string.subagent_section) {
+                                if (local) {
+                                    PanelItem(R.drawable.dsw_data_outline, stringResource(R.string.subagent_model),
+                                        target?.first?.name ?: stringResource(R.string.function_model_unavailable)) {
+                                        close()
+                                        onSettings("subagent-model")
+                                    }
+                                    HDivider(Modifier.padding(horizontal = 14.dp))
+                                }
+                                PanelItem(R.drawable.dsw_users_outline, stringResource(R.string.subagent_activity),
+                                    if (children.isEmpty()) stringResource(R.string.subagent_empty)
+                                    else stringResource(R.string.subagent_count, children.count { it.running }, children.size),
+                                    enabled = children.isNotEmpty(), popup = !showChildren) { showChildren = !showChildren }
+                                if (showChildren) children.forEach { child ->
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(child.title.ifBlank { child.id.substringAfterLast('/').takeLast(12) },
+                                            Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = DshType.s14)
+                                        Text(stringResource(if (child.running) R.string.subagent_running else R.string.subagent_idle),
+                                            style = DshType.xs13, color = if (child.running) Dsh.colors.selectionAccent else Dsh.colors.labelSecondary)
+                                    }
                                 }
                             }
                         }

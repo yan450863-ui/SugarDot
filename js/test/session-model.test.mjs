@@ -45,6 +45,29 @@ function harness({ efforts = { 'deepseek-official/deepseek-flash': ['off', 'low'
   return { method, created, agent, installs, resolved, live }
 }
 
+test('Magpie override applies only to subagents and fails closed for missing models', async context => {
+  const previous = process.env.DSH_FUNCTION_ROUTES
+  context.after(() => {
+    if (previous === undefined) delete process.env.DSH_FUNCTION_ROUTES
+    else process.env.DSH_FUNCTION_ROUTES = previous
+  })
+  const fixture = harness({ efforts: { 'magpie-core-demo/demo/model': [] } })
+  const child = fixture.agent('child', 'root')
+  child.session.header.origin = 'subagent'
+  process.env.DSH_FUNCTION_ROUTES = '{}'
+  await fixture.created(child)
+  assert.deepEqual(child.selected, [])
+  const route = { provider: 'magpie-core-demo', model: 'demo/model' }
+  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ subagent: route })
+  const root = fixture.agent('root')
+  await fixture.created(root)
+  await fixture.created(child)
+  assert.deepEqual(root.selected, [])
+  assert.deepEqual(child.selected, [route])
+  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ subagent: { ...route, model: 'gone' } })
+  await assert.rejects(fixture.created(child), /no adapter/)
+})
+
 test('payloads are validated', () => {
   assert.deepEqual(normalizeSelection({ sessionId: 's', provider: 'kimi', model: 'kimi-k3', reasoningEffort: 'max' }).selection,
     { provider: 'kimi', model: 'kimi-k3', reasoningEffort: 'max' })

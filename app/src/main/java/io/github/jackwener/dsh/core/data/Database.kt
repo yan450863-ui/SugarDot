@@ -107,6 +107,9 @@ interface SessionDao {
     fun observe(id: String): Flow<SessionEntity?>
     @Query("SELECT * FROM sessions WHERE parentId = :id")
     suspend fun children(id: String): List<SessionEntity>
+
+    @Query("SELECT * FROM sessions WHERE parentId = :id ORDER BY running DESC, createdAt DESC, id")
+    fun observeChildren(id: String): Flow<List<SessionEntity>>
     @Query("UPDATE sessions SET pinned = :pinned WHERE id = :id")
     suspend fun setPinned(id: String, pinned: Boolean)
     @Query("UPDATE sessions SET archived = :archived WHERE id = :id")

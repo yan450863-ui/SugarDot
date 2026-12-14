@@ -238,6 +238,7 @@ class SessionStore @Inject constructor(
         scope.launch { settings.defaultPermissions.collect { refreshPermissionDefaults() } }
     }
     fun observeSession(id: String): Flow<SessionEntity?> = dao.observe(id)
+    fun observeChildren(id: String) = dao.observeChildren(id)
 
     private suspend fun refreshPermissionDefaults() {
         presetLock.withLock {

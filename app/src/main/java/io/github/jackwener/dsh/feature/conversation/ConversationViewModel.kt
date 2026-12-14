@@ -79,6 +79,7 @@ open class ConversationController(
     private val sessionId = MutableStateFlow(store.lastSessionId() ?: store.newSessionId())
     val id: String get() = sessionId.value
     val currentId: StateFlow<String> = sessionId
+    internal fun subagents(parentId: String) = store.observeChildren(parentId)
     val workspaceRepository = store.workspaces
     val conversationInstructions = store.conversationInstructions
     val workspaceChangeRepository = store.workspaceChanges

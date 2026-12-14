@@ -57,6 +57,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import io.github.jackwener.dsh.core.data.FunctionPlan
+import io.github.jackwener.dsh.core.data.subagentPlan
 import io.github.jackwener.dsh.core.data.textPlan
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.JsonElement
@@ -237,6 +238,13 @@ class EngineManager @Inject constructor(
     private fun functionEnvironment(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): Map<String, String> {
         if (st.functionPlans.isEmpty() && search.routePlan == null) return emptyMap()
         val wire = buildJsonObject {
+            if (st.decodedPlans["subagent"] != null) {
+                val target = st.subagentPlan().first
+                if (target?.id != FunctionPlan.FOLLOW) put("subagent", buildJsonObject {
+                    put("provider", target?.id ?: unavailable.provider)
+                    put("model", target?.first?.id ?: unavailable.model)
+                })
+            }
             for (kind in listOf("chat", "title", "compress")) {
                 val routes = functionRoutes(st, kind)
                 if (routes.isNotEmpty()) putJsonArray(kind) {

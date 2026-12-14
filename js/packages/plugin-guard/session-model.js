@@ -7,7 +7,7 @@
 // the Web host's `session/selectModel` does). It routes the Agent's next model request (the next
 // step, also inside a running turn) and names the model in the system prompt; dsh's
 // `installModelSelection` (installed once per Agent) tells the model about a provider/model switch.
-// Subagents inherit the route from their parent's latest request (dsh-subagent).
+// Subagents inherit their parent's route unless Android pins a Magpie model.
 // `{ sessionId, model: null }` forgets it (the Agent goes back to its creation route, `initialize`'s).
 // A resumed conversation starts on `initialize`'s route again (the SDK server selects it) until the
 // app sends its route. Sessions the app never describes (plugins' background sessions) keep their own.
@@ -106,7 +106,16 @@ export function setupSessionModel(ctx, { install } = {}) {
   // A conversation the app described before its Agent existed (new, resumed, cleared): install on creation,
   // before the Agent's first request.
   ctx.on('agent/created', async ({ agent }) => {
-    if (!isRoot(agent)) return
+    if (!isRoot(agent)) {
+      if (agent.session.header.origin !== 'subagent') return
+      const route = JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}').subagent
+      if (!route) return
+      const { provider, model } = route
+      if (!provider?.startsWith('magpie-core-') || !model) throw new Error('Selected Magpie subagent model unavailable')
+      await ctx.get('llm').resolveCallConfig({ provider, model })
+      await applyTo(agent, { provider, model })
+      return
+    }
     const selection = selections.get(String(agent.session?.id))
     if (selection !== undefined) await applyTo(agent, selection)
   })
