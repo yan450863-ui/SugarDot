@@ -203,3 +203,17 @@ test('visual guidance keeps foreground opt-in after a background turn ends', asy
   assert.match(text, /do not silently switch/)
   assert.match(text, /a finished turn releases the background screen/)
 })
+
+test('media guidance follows per-session tool availability', async () => {
+  const imageScope = { tools: { get: name => name === 'generate_image' ? {} : undefined }, get: () => undefined }
+  const caps = scopedCapabilities(imageScope, {}, [])
+  assert.equal(caps.deviceTools, false)
+  const onlyImage = (await guideDefinition(() => caps).execute({ topic: 'media' })).content[0].text
+  assert.match(onlyImage, /generate_image/)
+  assert.doesNotMatch(onlyImage, /generate_video/)
+  const videoPrefix = systemPromptSection('en', [], { deviceTools: false, shell: false, video: true, guide: true })
+  assert.match(videoPrefix, /media: generating images and videos/)
+  assert.doesNotMatch(videoPrefix, /generate_video/)
+  assert.match(capabilityGuides([], { deviceTools: false, video: true }).media, /generate_video/)
+  assert.equal(capabilityGuides([], {}).media, undefined)
+})

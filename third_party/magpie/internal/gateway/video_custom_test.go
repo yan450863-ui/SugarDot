@@ -501,4 +501,13 @@ func TestVideoGenPicksAMarkedModel(t *testing.T) {
 	if m, ok := videomaker(); ok || m != "" {
 		t.Fatalf("image generation off, videomaker %q", m)
 	}
+	if got := MobileVideomaker(); got != "studio/vid-1" {
+		t.Fatalf("Android video route with images off: %q", got)
+	}
+	if err := settings.Edit(func(s *settings.Settings) error { s.VideoGen = "off"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := MobileVideomaker(); got != "" {
+		t.Fatalf("explicit video off resolved to %q", got)
+	}
 }

@@ -208,7 +208,7 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	models := authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The wire request arrived on an authenticated local socket. Go gives
 		// Unix peers a path rather than the TCP address the upstream guard uses.
-		request := r.Clone(r.Context())
+		request := r.Clone(gateway.WithMobileVideoRouting(r.Context()))
 		request.RemoteAddr, request.Host = "127.0.0.1:1", "localhost"
 		request.Header.Del("Authorization")
 		core.ServeHTTP(w, request)
@@ -389,7 +389,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 				case "image":
 					selected = gateway.Drawer()
 				case "video":
-					selected = gateway.Videomaker()
+					selected = gateway.MobileVideomaker()
 				}
 			} else {
 				plan.Auto = false
@@ -425,7 +425,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		Groups               []provider.Group  `json:"groups"`
 		AccountModelsPending bool              `json:"accountModelsPending"`
 		AccountModelErrors   map[string]string `json:"accountModelErrors,omitempty"`
-	}{gateway.Videomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
+	}{gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
 }
 
 func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {

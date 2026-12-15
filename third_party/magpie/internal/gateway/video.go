@@ -272,12 +272,24 @@ func markedKey(p provider.Provider, by string) (provider.Provider, bool) {
 // the Settings' VideoGen while it resolves, else AutoVideomaker's, unless
 // the Settings turned image generation off, which turns video off with
 // it. None when it is off or no provider makes videos.
-func videomaker() (string, bool) {
+type mobileVideoRouteKey struct{}
+
+// WithMobileVideoRouting keeps Android video preferences independent of image generation.
+func WithMobileVideoRouting(ctx context.Context) context.Context {
+	return context.WithValue(ctx, mobileVideoRouteKey{}, true)
+}
+
+func videomaker() (string, bool) { return pickVideomaker(false) }
+
+func pickVideomaker(mobile bool) (string, bool) {
 	if ref, ok := mobileFirst("video"); ok {
 		return ref, ref != ""
 	}
 	st := settings.Load()
-	if _, independent := st.MobileRoutes["image"]; !independent && st.ImageGen == "off" {
+	if _, independent := st.MobileRoutes["image"]; !mobile && !independent && st.ImageGen == "off" {
+		return "", false
+	}
+	if mobile && st.VideoGen == "off" {
 		return "", false
 	}
 	if v := st.VideoGen; v != "" && VideomakerMissingOf(v) == "" {
@@ -291,6 +303,12 @@ func videomaker() (string, bool) {
 // (videomaker), as provider/model: "" when it is off or none can.
 func Videomaker() string {
 	m, _ := videomaker()
+	return m
+}
+
+// MobileVideomaker reports the Android video route used by its tool and settings.
+func MobileVideomaker() string {
+	m, _ := pickVideomaker(true)
 	return m
 }
 
@@ -1130,7 +1148,12 @@ func (s *Server) videosCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	named := f.Model != "" // a gateway key's models hold one the caller names (#882)
 	if f.Model == "" {
-		m, ok := videomaker()
+		mobile, _ := r.Context().Value(mobileVideoRouteKey{}).(bool)
+		m, ok := pickVideomaker(mobile)
+		if !ok && mobile {
+			fail(400, "no video model is enabled in Android default capabilities")
+			return
+		}
 		if !ok {
 			fail(400, "no model to make videos with: sign in to a Grok subscription or set up a provider that makes videos (a MiniMax API key makes them with MiniMax-H3), and leave Settings → Models → Images → Image generation on, or name one")
 			return

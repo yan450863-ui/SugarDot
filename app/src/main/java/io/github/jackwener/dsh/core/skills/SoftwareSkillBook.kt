@@ -8,6 +8,7 @@ import io.github.jackwener.dsh.core.session.s
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonNull
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -21,9 +22,11 @@ private const val EXPORT = "file-export"
 private const val HANDOFF = "user-handoff"
 internal const val TROUBLESHOOTING_SKILL = "operation-troubleshooting"
 private const val MULTI_APP = "multi-app-connectivity"
-private const val BROWSER = "browser-automation"
+internal const val BROWSER = "browser-automation"
 private val skills = setOf(DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
-private val browserActions = setOf("browser_open", "browser_act", "browser_click", "browser_wait", "browser_read", "browser_back")
+private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read")
+private val downloadActions = setOf("browser_download", "jian_download_status")
+private val downloadErrors = setOf("download_not_available", "download_unsupported", "jian_download_unavailable", "result_unknown", "timeout")
 private val exportActions = setOf("file_export_to_agent", "file_move_to_agent")
 private val handoffErrors = setOf("permission_missing", "waiting_for_user", "user_declined", "device_locked_timeout",
     "browser_manual_control", "app_in_use", "agent_display_off", "user_took_over", "not_authorized",
@@ -43,7 +46,9 @@ internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutco
     (tool.startsWith("browser_") && error in setOf("stale_snapshot", "stale_element", "stale_page", "browser_control_changed")) ||
         (tool.startsWith("file_") && error in setOf("path_unavailable", "wrong_file_type", "directory_unreadable", "file_unreadable")) ->
         SoftwareSkill("development", error.orEmpty())
-    tool in browserActions && error == "download_unsupported" -> SoftwareSkill(DOWNLOAD, error)
+    (tool in browserActions && error == "download_unsupported") ||
+        (tool in downloadActions && (error == null || error in downloadErrors)) ->
+        SoftwareSkill(DOWNLOAD, error ?: "first:$tool")
     tool in browserActions && error in networkErrors ->
         SoftwareSkill(NETWORK, checkNotNull(error))
     tool in exportActions && (error == null || error in exportErrors) -> SoftwareSkill(EXPORT, error ?: "first:$tool")
@@ -59,6 +64,11 @@ internal fun softwareSkillInterval(events: List<LoggedEvent>): String = events.l
     it.type == "compaction/end" && (it.data["error"] == null || it.data["error"] == JsonNull) &&
         !it.data.s("compactionId").isNullOrBlank()
 }?.data?.s("compactionId").orEmpty()
+
+internal fun softwareSkillStamp(id: String, label: String, text: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest("$label\u0000$text".toByteArray(Charsets.UTF_8))
+    return "skill:$id:${digest.joinToString("") { "%02x".format(it) }}"
+}
 
 @Singleton
 class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context) {
@@ -92,12 +102,15 @@ class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context
         val marker = "interval:$interval"
         val previous = prefs.getStringSet(key, emptySet()).orEmpty()
         val loaded = if (marker in previous) previous else setOf(marker)
-        if (skill.id in loaded) return null
+        val label = guidanceText.getString("label")
         val text = guidanceText.getString(skill.id)
+        val stamp = softwareSkillStamp(skill.id, label, text)
+        if (stamp in loaded) return null
+        val next = loaded.filterNot { it == skill.id || it.startsWith("skill:${skill.id}:") }.toSet() + stamp
         val load = SoftwareSkillLoad(skill.id, skill.reason, System.currentTimeMillis())
-        if (!prefs.edit().putStringSet(key, loaded + skill.id)
+        if (!prefs.edit().putStringSet(key, next)
                 .putString("reason:$sessionId:${skill.id}", "${load.epochMillis}:${load.reason}").commit()) return null
         _recent.value = (listOf(load) + _recent.value).take(12)
-        return "${guidanceText.getString("label")} $text"
+        return "$label $text"
     }
 }

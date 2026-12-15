@@ -157,6 +157,7 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
             localCategory = it
             moveTop(localPosition)
         }
+        if (localCategory == "全部" || localCategory == "技能") SoftwareSkillBookEntry()
         InstalledRows(vm, open, localQuery, localCategory, enabledOnly, updates, localPosition)
     }
 }

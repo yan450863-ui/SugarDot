@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_0_9">Restored the built-in skill book. Updated skills reload when triggered in existing chats. View or restore the built-in prompt defaults. Added guidance for setup, privacy, and background downloads. Video generation works independently of image generation and reports clearer failures.</string>
+</resources>

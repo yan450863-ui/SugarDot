@@ -32,6 +32,7 @@ import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
+import io.github.jackwener.dsh.core.skills.BROWSER
 import io.github.jackwener.dsh.core.skills.SoftwareSkillBook
 import io.github.jackwener.dsh.core.skills.TROUBLESHOOTING_SKILL
 import javax.inject.Inject
@@ -51,6 +52,7 @@ private val skillCopies = listOf(
     SkillCopy(TROUBLESHOOTING_SKILL, R.string.software_skill_troubleshooting_title, R.string.software_skill_troubleshooting_trigger,
         R.string.software_skill_troubleshooting_body),
     SkillCopy("development", R.string.developer_tools_title, R.string.developer_skills_hint, R.string.developer_skills_body),
+    SkillCopy(BROWSER, R.string.software_skill_browser_guide_title, R.string.software_skill_browser_trigger, R.string.software_skill_browser_guide_body),
     SkillCopy("browser-download", R.string.software_skill_download_title, R.string.software_skill_download_trigger, R.string.software_skill_download_body),
     SkillCopy("browser-network", R.string.software_skill_network_title, R.string.software_skill_network_trigger, R.string.software_skill_network_body),
     SkillCopy("file-export", R.string.software_skill_export_title, R.string.software_skill_export_trigger, R.string.software_skill_export_body),
@@ -58,7 +60,8 @@ private val skillCopies = listOf(
 )
 
 private val featureGuides = listOf(
-    R.string.software_skill_browser_guide_title to R.string.software_skill_browser_guide_body,
+    R.string.software_skill_setup_help_title to R.string.software_skill_setup_help,
+    R.string.software_skill_privacy_help_title to R.string.software_skill_privacy_help,
     R.string.software_skill_download_guide_title to R.string.software_skill_download_guide_body,
     R.string.software_skill_search_guide_title to R.string.software_skill_search_guide_body,
 )
@@ -119,7 +122,7 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
             knownLoads.forEachIndexed { index, (skill, load) ->
                 if (index > 0) HDivider()
                 val reason = when (load.reason) {
-                    "download_unsupported" -> stringResource(R.string.software_skill_reason_download)
+                    "download_unsupported", "first:browser_download", "first:jian_download_status", "download_not_available", "jian_download_unavailable" -> stringResource(R.string.software_skill_reason_download)
                     "browser_navigation_timeout", "browser_wait_timeout" -> stringResource(R.string.software_skill_reason_timeout)
                     "timeout" -> stringResource(if (skill.id == "browser-network") R.string.software_skill_reason_timeout else R.string.software_skill_reason_tool_timeout)
                     "invalid_args" -> stringResource(R.string.software_skill_reason_invalid_args)

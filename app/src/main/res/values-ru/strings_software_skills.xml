@@ -5,9 +5,9 @@
     <string name="software_skill_feature_guides">Как пользоваться функциями</string>
     <string name="software_skill_optional_guides">Навыки по запросу</string>
     <string name="software_skill_browser_guide_title">Чтение в Jian Browser</string>
-    <string name="software_skill_browser_guide_body">Попросите прочитать открытую HTTPS-страницу в Jian Browser и приложите ссылку. Совместимый браузер откроет отдельную фоновую вкладку. Для чтения существующей вкладки или нажатия на странице потребуется подтверждение.</string>
+    <string name="software_skill_browser_guide_body">Загружается при работе с браузером. Используйте тот же браузер, обновляйте устаревшие данные и проверяйте результат действия.</string>
     <string name="software_skill_download_guide_title">Jian Downloader и фоновые задачи</string>
-    <string name="software_skill_download_guide_body">Попросите сохранить общедоступное вложение и подтвердите загрузку. Смахните влево, чтобы в фоновых задачах увидеть ход загрузки, открыть файл или повторить попытку.</string>
+    <string name="software_skill_download_guide_body">Отслеживайте текущую загрузку в фоновых задачах. Дождитесь завершения и проверьте путь к файлу. При неизвестном результате проверьте ту же задачу.</string>
     <string name="software_skill_search_guide_title">Поиск через Magpie</string>
     <string name="software_skill_search_guide_body">Установите поисковый плагин и включите источник в настройках плагинов Magpie. Выберите поиск через Magpie в настройках веб-поиска и напишите запрос в чате.</string>
     <string name="software_skill_switch">Включить: %1$s</string>
@@ -36,4 +36,12 @@
     <string name="software_skill_reason_timeout">Истекло время ожидания навигации</string>
     <string name="software_skill_reason_export">Нет доступа к папке экспорта</string>
     <string name="software_skill_reason_before_export">Первый завершённый экспорт или перенос файла</string>
+    <string name="software_skill_browser_trigger">Действия в браузере</string>
+    <string name="software_skill_setup_help_title">Первоначальная настройка</string>
+    <string name="software_skill_setup_help">Продолжите настройку модели в пустом чате или откройте настройки моделей. Поддерживаются вход в DeepSeek, выбор модели ChatGPT и ключ API, совместимый с OpenAI. Разрешения телефона необязательны.</string>
+    <string name="software_skill_privacy_help_title">Защита данных и маскировка текста на изображениях</string>
+    <string name="software_skill_privacy_help">Выберите уровень защиты текста в настройках. Лёгкий режим ждёт локальную модель до 750 мс, сбалансированный использует текущую политику, строгий останавливает отправку при сбое или недоступности модели. Маскировка изображений выключена по умолчанию и требует двух переключателей. При сбое обработки изображение не прикрепляется. Индикатор длинного сообщения означает, что запрос ещё обрабатывается.</string>
+    <string name="system_preset_view_builtin">Показать встроенный вариант</string>
+    <string name="system_preset_restore_builtin">Восстановить встроенный вариант</string>
+    <string name="system_preset_restore_hint">Сохранённый текст для этого типа чата будет удалён. Скопируйте его заранее, если хотите сохранить.</string>
 </resources>

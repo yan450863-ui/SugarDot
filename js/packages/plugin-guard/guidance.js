@@ -4,7 +4,7 @@ import { capabilityGuides, GUIDE_TOPICS } from '../prompts/phone.js'
 export function guideDefinition(capabilities) {
   return {
     name: 'sugardot_guide',
-    description: 'Read SugarDot task instructions before file export, builds/conversions, screen operations, browser work or companion troubleshooting. Reuse the result until context or capabilities change. This reads documentation only; it does not enable tools or approve actions.',
+    description: 'Read SugarDot task instructions before file export, builds/conversions, screen operations, browser work, media generation or companion troubleshooting. Reuse the result until context or capabilities change. This reads documentation only; it does not enable tools or approve actions.',
     parameters: {
       type: 'object',
       properties: { topic: { type: 'string', enum: Object.keys(GUIDE_TOPICS) } },
@@ -37,6 +37,7 @@ export function scopedCapabilities(ctx, agent, descriptors) {
     todo: available('todo_write'),
     guide: available('sugardot_guide'),
     webSearch: available('web_search'),
+    image: available('generate_image'),
     video: available('generate_video'),
     canvas: available('canvas_read') && available('canvas_update'),
     chart: available('generate_data_chart'),

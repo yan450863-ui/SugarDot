@@ -6,7 +6,7 @@
     <string name="privacy_personal">个人信息</string>
     <string name="privacy_personal_description">同时处理规则识别到的邮箱、手机号、身份证号和银行卡号。</string>
     <string name="privacy_level">保护强度</string>
-    <string name="privacy_level_description">强度越高，本机识别等待越久；严格模式在识别模型出错时会阻止请求发送。</string>
+    <string name="privacy_level_description">轻量最多等待本机模型 750 毫秒。均衡沿用本机模型的现有策略。严格遇到模型不可用、超时或识别出错时停止发送。</string>
     <string name="privacy_level_basic">轻量</string>
     <string name="privacy_level_balanced">均衡</string>
     <string name="privacy_level_strict">严格</string>

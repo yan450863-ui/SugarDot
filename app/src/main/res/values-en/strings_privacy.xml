@@ -6,7 +6,7 @@
     <string name="privacy_personal">Personal information</string>
     <string name="privacy_personal_description">Also mask detected email addresses, phone numbers, identity numbers and bank card numbers.</string>
     <string name="privacy_level">Protection level</string>
-    <string name="privacy_level_description">Higher levels wait longer for on-device analysis. Strict mode blocks requests if the classifier fails.</string>
+    <string name="privacy_level_description">Light waits up to 750 ms for the local model. Balanced uses the existing model policy. Strict stops sending if the local model is unavailable, times out or fails.</string>
     <string name="privacy_level_basic">Light</string>
     <string name="privacy_level_balanced">Balanced</string>
     <string name="privacy_level_strict">Strict</string>

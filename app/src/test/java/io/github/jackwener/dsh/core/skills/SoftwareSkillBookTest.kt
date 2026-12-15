@@ -30,7 +30,7 @@ class SoftwareSkillBookTest {
         assertEquals("user-handoff", softwareSkillFor("linux_exec", "user_declined")?.id)
     }
 
-    private val download = checkNotNull(softwareSkillFor("browser_click", "download_unsupported"))
+    private val download = checkNotNull(softwareSkillFor("browser_act", "download_unsupported"))
     private val downloadOpen = checkNotNull(softwareSkillFor("browser_open", "download_unsupported"))
 
     @Test fun skipsSameSkillAcrossTurnsAndRestartsUntilSuccessfulCompaction() {
@@ -70,7 +70,7 @@ class SoftwareSkillBookTest {
         assertNull(softwareSkillFor("screen_read", null, ActionOutcome.ReadUnchanged))
         assertNull(softwareSkillFor("screen_tap", null, ActionOutcome.Effective))
         val noEffect = checkNotNull(softwareSkillFor("screen_tap", null, ActionOutcome.NoEffect))
-        val uncertain = checkNotNull(softwareSkillFor("browser_download", "result_unknown"))
+        val uncertain = checkNotNull(softwareSkillFor("file_move_to_agent", "result_unknown"))
         assertEquals(TROUBLESHOOTING_SKILL, noEffect.id)
         assertEquals("no_effect", noEffect.reason)
         assertEquals(TROUBLESHOOTING_SKILL, uncertain.id)
@@ -79,6 +79,25 @@ class SoftwareSkillBookTest {
         assertNotNull(book.guidance("retry", "next", uncertain))
         assertEquals("user-handoff", softwareSkillFor("screen_tap", "not_authorized")?.id)
         assertEquals("browser-network", softwareSkillFor("browser_wait", "browser_wait_timeout")?.id)
+    }
+
+    @Test fun downloadToolsLoadReceiptGuidanceWithoutReplacingRefusals() {
+        assertEquals("browser-download", softwareSkillFor("browser_download", null)?.id)
+        assertEquals("browser-download", softwareSkillFor("jian_download_status", "timeout")?.id)
+        assertEquals("browser-download", softwareSkillFor("browser_download", "result_unknown")?.id)
+        assertEquals("user-handoff", softwareSkillFor("browser_download", "user_declined")?.id)
+    }
+
+    @Test fun previousSkillTextReloadsOnceInTheSameInterval() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = context.getSharedPreferences("software_skill_book", 0)
+        prefs.edit().putStringSet("loaded:legacy", setOf("interval:one", "browser-download")).commit()
+        assertNotNull(SoftwareSkillBook(context).guidance("legacy", "one", download))
+        assertNull(SoftwareSkillBook(context).guidance("legacy", "one", download))
+        prefs.edit().putStringSet("loaded:legacy", setOf("interval:one",
+            softwareSkillStamp("browser-download", "SugarDot software guidance:", "Old copy"))).commit()
+        assertNotNull(SoftwareSkillBook(context).guidance("legacy", "one", download))
+        assertNull(SoftwareSkillBook(context).guidance("legacy", "one", download))
     }
 
     private fun event(seq: Long, type: String, id: String? = null, failed: Boolean = false) =
