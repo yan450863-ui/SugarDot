@@ -22,9 +22,9 @@
     <string name="software_skill_reason_unknown">操作结果需要核实</string>
     <string name="software_skill_reason_no_progress">操作未取得进展</string>
     <string name="software_skill_reason_tool_timeout">工具执行超时</string>
-    <string name="software_skill_download_title">浏览器下载交接</string>
-    <string name="software_skill_download_trigger">内置浏览器遇到不支持的下载</string>
-    <string name="software_skill_download_body">停止等待，说明内置浏览器未保存附件。仅在有安全链接时提供系统浏览器入口；需要登录时请用户接手。</string>
+    <string name="software_skill_download_title">浏览器下载与进度</string>
+    <string name="software_skill_download_trigger">浏览器提交下载、查询进度或报告不支持下载</string>
+    <string name="software_skill_download_body">已排队的下载在后台任务中查看。沿用原任务编号，确认已完成并取得保存路径后再报告成功。需要授权时按提示处理，浏览器不支持时提供可用的手动入口。</string>
     <string name="software_skill_network_title">浏览器网络诊断</string>
     <string name="software_skill_network_trigger">浏览器连接失败或导航超时</string>
     <string name="software_skill_network_body">检查一次页面状态，区分仍在加载和连接失败。相同条件再次等待前须有新证据。只有确认连接恢复才重试一次读取。点击或提交结果未知时先核验。</string>
@@ -34,7 +34,7 @@
     <string name="software_skill_handoff_title">需要用户接手</string>
     <string name="software_skill_handoff_trigger">手机工具返回需要登录、验证或权限受限等结果</string>
     <string name="software_skill_handoff_body">需要登录、验证或用户确认时交还控制。根据可信的工具或应用诊断区分系统权限不足、未获用户批准和执行前硬性拦截。原因不明就如实说明。遇到拒绝或硬性拦截时停止。结果不明时先核实，再决定是否重试。</string>
-    <string name="software_skill_reason_download">浏览器返回不支持下载</string>
+    <string name="software_skill_reason_download">浏览器下载或状态查询</string>
     <string name="software_skill_reason_timeout">浏览器导航超时</string>
     <string name="software_skill_reason_export">导出目录未授权</string>
     <string name="software_skill_reason_before_export">首次完成文件导出或移动</string>
@@ -42,7 +42,7 @@
     <string name="software_skill_setup_help_title">首次配置</string>
     <string name="software_skill_setup_help">在空白对话点「继续配置模型」，也可从设置进入模型服务。支持 DeepSeek 登录、ChatGPT 选模和兼容 OpenAI 的 API Key。手机权限可跳过，之后再开。</string>
     <string name="software_skill_privacy_help_title">隐私保护与图片脱敏</string>
-    <string name="software_skill_privacy_help">在设置的「隐私保护」里选择文本强度。轻量最多等待本机模型 750 毫秒，超时后继续使用已完成的规则脱敏。均衡按已有模型策略处理。严格在本机模型缺失、超时或出错时停止发送。图片脱敏默认关闭，需同时开启隐私保护和图片脱敏。本机只遮盖识别到的敏感文字，处理失败时图片不会加入。长文本提示表示请求仍在处理。</string>
+    <string name="software_skill_privacy_help">在设置的「隐私保护」里选择文本强度。轻量最多等待本机模型 750 毫秒，超时后继续使用已完成的规则脱敏。均衡通常等 2 秒，手动开启本机模型时可等 15 秒，扫描不完整时可能按规则继续。严格在本机模型缺失、超时或出错时停止发送。图片脱敏默认关闭，需同时开启隐私保护和图片脱敏。本机只遮盖识别到的敏感文字，处理失败时图片不会加入。长文本提示表示请求仍在处理。</string>
     <string name="system_preset_view_builtin">查看内置默认</string>
     <string name="system_preset_restore_builtin">恢复内置默认</string>
     <string name="system_preset_restore_hint">恢复后会移除该类对话的自定义预设，并使用当前内置内容。请先保留你想继续使用的文字。</string>

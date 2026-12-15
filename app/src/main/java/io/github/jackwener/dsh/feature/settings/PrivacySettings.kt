@@ -243,6 +243,21 @@ private fun PrivacyContent(settingsViewModel: SettingsViewModel, viewModel: Priv
         PrivacySwitchRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
             config?.personal, enabled && canChange, viewModel::setPersonal)
         HDivider(Modifier.padding(start = 18.dp))
+        if (BuildConfig.HAS_MAGPIE) {
+            PrivacySwitchRow(stringResource(R.string.privacy_image_toggle), stringResource(R.string.privacy_image_local_note),
+                config?.imageEnabled, enabled && canChange, viewModel::setImageEnabled)
+            if (enabled && config.imageEnabled) {
+                val models = listOf("astrlink-guard", "privacy-filter")
+                SettingsChoice(R.string.privacy_image_models, stringResource(R.string.privacy_image_models), null,
+                    listOf(stringResource(R.string.privacy_image_model_guard), stringResource(R.string.privacy_image_model_filter)),
+                    models.indexOf(config.imageModel)) { viewModel.setImageModel(models[it]) }
+                val sizes = PrivacyRepository.IMAGE_MASK_CELL_SIZES
+                SettingsChoice(R.string.privacy_image_brush, stringResource(R.string.privacy_image_brush), null,
+                    sizes.map { stringResource(R.string.privacy_image_brush_size, it) },
+                    sizes.indexOf(config.imageMaskCellSize)) { viewModel.setImageMaskCellSize(sizes[it]) }
+            }
+            HDivider(Modifier.padding(start = 18.dp))
+        }
         SettingsDisclosure(R.string.privacy_scope_title, stringResource(R.string.privacy_scope_title)) {
             Text(stringResource(R.string.privacy_scope), Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 style = DshType.s14, color = colors.labelPrimary)

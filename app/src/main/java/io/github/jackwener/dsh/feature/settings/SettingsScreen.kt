@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import android.content.Intent
 import android.widget.Toast
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
@@ -38,9 +39,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -671,15 +670,13 @@ internal fun CapabilitySheet(onDismissRequest: () -> Unit, content: @Composable 
     val handleHeight = 16.dp
     val maxBody = with(LocalDensity.current) { (windowHeight * (2f / 3f)).toDp() - handleHeight }
     // The sheet measures its drag anchors against the full window. Only cap its inner content.
-    ModalBottomSheet(
+    BoundedBottomSheet(
         onDismissRequest = onDismissRequest,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = c.bgLayer2,
         contentColor = c.labelPrimary,
         shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp),
             bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
         scrimColor = c.scrim,
-        tonalElevation = 0.dp,
         contentWindowInsets = { WindowInsets(0) },
         dragHandle = {
             Box(Modifier.height(handleHeight).width(34.dp), contentAlignment = Alignment.Center) {

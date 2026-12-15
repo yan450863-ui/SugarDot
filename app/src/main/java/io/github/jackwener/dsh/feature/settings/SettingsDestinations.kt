@@ -69,6 +69,8 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     row(general, R.string.read_aloud_voice, "声音 语音 播报 朗读声音 语音朗读 朗读音色 系统音色 系统语音设置 语音合成 文字转语音 tts")
     val privacy = SettingsSection.Privacy
     row(privacy, R.string.privacy_enabled, "隐私 脱敏开关 敏感信息")
+    row(privacy, R.string.privacy_level, "保护强度 轻量 均衡 严格")
+    if (BuildConfig.HAS_MAGPIE) row(privacy, R.string.privacy_image_toggle, "图片脱敏 截图 OCR 遮盖")
     row(privacy, R.string.privacy_credentials, "脱敏 密码 凭据")
     row(privacy, R.string.privacy_personal, "脱敏 手机号 身份证 邮箱")
     row(privacy, R.string.privacy_notice_title, "短信验证码 通知保护")

@@ -166,7 +166,7 @@ export function videoTool(ctx) {
         if (job.status === 'completed') break
         if (!['queued', 'in_progress'].includes(job.status)) {
           const status = ['failed', 'cancelled', 'expired'].includes(job.status) ? job.status : 'unknown'
-          throw new Error(`视频任务 ${id} 未完成 (${status})。请勿自动重提。`)
+          throw new Error(`视频任务未完成 (${status})。请勿自动重提。`)
         }
         await delay(4000, undefined, { signal })
       }

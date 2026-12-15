@@ -456,14 +456,14 @@ fun Composer(
 }
 
 @Composable
-private fun PrivacyImageControl() {
+internal fun PrivacyImageControl(refresh: Boolean = true) {
     val viewModel: io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val config = state.config
+    val config = state.config?.takeIf { state.failure == null }
     val colors = Dsh.colors
     var open by remember { mutableStateOf(false) }
     var brushSize by remember(config?.imageMaskCellSize) { mutableStateOf(config?.imageMaskCellSize?.toFloat() ?: 4f) }
-    androidx.compose.runtime.LaunchedEffect(viewModel) { viewModel.refresh() }
+    if (refresh) androidx.compose.runtime.LaunchedEffect(viewModel) { viewModel.refresh() }
     val enabled = config?.enabled == true && config.imageEnabled
     val toggleLabel = stringResource(R.string.privacy_image_toggle)
     Box {

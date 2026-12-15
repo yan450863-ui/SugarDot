@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import android.content.Intent
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,9 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,12 +63,11 @@ fun DiagnosticsSheet(generate: suspend () -> String, onDismiss: () -> Unit) {
     }
     val c = Dsh.colors
     val context = LocalContext.current
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
     var exported by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismiss, sheetState = sheet, containerColor = c.bgLayer2,
+    BoundedBottomSheet(onDismiss, containerColor = c.bgLayer2,
         shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
-        scrimColor = c.scrim, tonalElevation = 0.dp) {
+        scrimColor = c.scrim) {
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp).navigationBarsPadding().padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.diag_title), style = DshType.s14m, color = c.labelPrimary)

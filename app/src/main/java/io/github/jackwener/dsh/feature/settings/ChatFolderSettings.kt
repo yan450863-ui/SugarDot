@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -90,7 +91,7 @@ internal fun AgentFolderSheet(repository: WorkspaceRepository, initiallyExternal
     val externalDescription = externalFolder?.let { stringResource(R.string.chat_folders_external_path, it) }
         ?: stringResource(R.string.agent_export_not_authorized)
 
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    BoundedBottomSheet(onDismissRequest = dismiss,
         containerColor = Dsh.colors.bgBase) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {

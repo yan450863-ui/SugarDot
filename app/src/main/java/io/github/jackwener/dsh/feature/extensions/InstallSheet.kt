@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,9 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -63,10 +62,9 @@ fun InstallSheet(vm: ExtensionsViewModel) {
     val state by vm.install.state.collectAsStateWithLifecycle()
     if (state == InstallFlow.State.Idle) return
     val c = Dsh.colors
-    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    ModalBottomSheet({ if (state is InstallFlow.State.Installing) vm.install.cancel() else vm.install.dismiss() }, sheetState = sheet, containerColor = c.bgLayer2,
+    BoundedBottomSheet({ if (state is InstallFlow.State.Installing) vm.install.cancel() else vm.install.dismiss() }, containerColor = c.bgLayer2,
         shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
-        scrimColor = c.scrim, tonalElevation = 0.dp) {
+        scrimColor = c.scrim) {
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp).verticalScroll(rememberScrollState())
             .navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (val s = state) {

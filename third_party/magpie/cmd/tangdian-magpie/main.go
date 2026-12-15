@@ -475,7 +475,11 @@ func saveFunction(w http.ResponseWriter, r *http.Request) {
 		case "vision":
 			s.Vision = selected
 		case "video":
-			s.VideoGen = selected
+			// MobileRoutes carries the off state. VideoGen accepts only an ID or empty.
+			s.VideoGen = ""
+			if selected != "off" {
+				s.VideoGen = selected
+			}
 		}
 		return nil
 	}); err != nil {

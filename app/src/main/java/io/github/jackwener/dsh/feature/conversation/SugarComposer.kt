@@ -125,6 +125,7 @@ import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.provider.ModelChoice
+import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -459,6 +460,9 @@ internal fun SessionControlCard(
     when (page) {
         HeaderPage.Permission -> {
             SugarPermissionHeader(showPrivacy = local, onHelp = { onPage(HeaderPage.PermissionHelp) })
+            if (local && BuildConfig.HAS_MAGPIE) {
+                Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) { PrivacyImageControl(refresh = false) }
+            }
             Column(Modifier.selectableGroup()) {
                 PermissionPreset.entries.forEach { candidate ->
                     val selected = preset == candidate

@@ -6,7 +6,7 @@
     <string name="privacy_personal">Personal information</string>
     <string name="privacy_personal_description">Also mask detected email addresses, phone numbers, identity numbers and bank card numbers.</string>
     <string name="privacy_level">Protection level</string>
-    <string name="privacy_level_description">Light waits up to 750 ms for the local model. Balanced uses the existing model policy. Strict stops sending if the local model is unavailable, times out or fails.</string>
+    <string name="privacy_level_description">Light waits up to 750 ms, then uses rules and available results. Balanced usually waits 2 seconds, or up to 15 seconds for a manually enabled model. Strict blocks sending if the local scan fails, times out or cannot finish.</string>
     <string name="privacy_level_basic">Light</string>
     <string name="privacy_level_balanced">Balanced</string>
     <string name="privacy_level_strict">Strict</string>
@@ -17,7 +17,7 @@
     <string name="privacy_image_model_filter">Privacy Filter · Backup</string>
     <string name="privacy_image_brush">Mask grid size</string>
     <string name="privacy_image_brush_size">Cell width %1$d px</string>
-    <string name="privacy_image_local_note">Image text is recognized and classified on this device. Sensitive areas are covered with black and white cells; the original image is not sent to the recognition model.</string>
+    <string name="privacy_image_local_note">Enable masking before sending. The device covers detected sensitive text in new images and screenshots with black and white cells. Check for missed text before sending.</string>
     <string name="privacy_image_scan_failed">Local image masking failed. The image was not attached. Check that the selected local model is installed and running.</string>
     <string name="privacy_scope">Covers integrated model and search text requests. Rules can miss or misidentify values. Text in images, visits to webpages, shell commands and direct plugin requests need separate protection. Classifier cache lasts up to 1 day and has a bounded capacity. It stores text hashes and classification spans, never original text. Changes apply to the next request.</string>
     <string name="privacy_loading">Loading settings…</string>

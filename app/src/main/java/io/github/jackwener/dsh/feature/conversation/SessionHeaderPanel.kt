@@ -77,14 +77,14 @@ internal fun SessionHeaderPanel(
     ChatTopBar(title, onMenu, trailing = {
         if (conversation != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(1.dp).height(18.dp).background(Dsh.colors.borderL1))
+                Spacer(Modifier.width(1.dp))
                 ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
                     HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(live.preset))), open) {
                         SugarShield(live.preset)
                     }
                 }
                 if (local) {
-                    Box(Modifier.width(1.dp).height(18.dp).background(Dsh.colors.borderL1))
+                    Spacer(Modifier.width(1.dp))
                     ControlPopup(vm, live, meter, HeaderPage.Context) { open ->
                         HeaderStatus(stringResource(R.string.sugar_context_percent, meter.percent), open) {
                             SugarContextRing(meter.fraction, meter.percent, 21.dp)

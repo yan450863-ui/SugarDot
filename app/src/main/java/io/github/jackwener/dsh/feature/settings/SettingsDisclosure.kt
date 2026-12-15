@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -51,8 +52,7 @@ internal fun SettingsDisclosure(
     PreferenceRow(title, summary, icon) { open = true }
     if (open) {
         val close = { open = false }
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = close,
-            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        BoundedBottomSheet(onDismissRequest = close,
             containerColor = Dsh.colors.bgLayer1) {
             Text(title, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
                 style = DshType.l20, color = Dsh.colors.labelPrimary)

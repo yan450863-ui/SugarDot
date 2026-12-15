@@ -20,9 +20,9 @@
     <string name="software_skill_reason_unknown">Нужно проверить результат</string>
     <string name="software_skill_reason_no_progress">Операция не дала результата</string>
     <string name="software_skill_reason_tool_timeout">Истекло время выполнения</string>
-    <string name="software_skill_download_title">Передача загрузки браузеру</string>
-    <string name="software_skill_download_trigger">Встроенный браузер не поддерживает загрузку</string>
-    <string name="software_skill_download_body">Прекратите ожидание и сообщите, что вложение не сохранено. Предложите открыть его в системном браузере только при наличии безопасной ссылки. Если требуется вход, передайте управление пользователю.</string>
+    <string name="software_skill_download_title">Загрузки браузера и ход выполнения</string>
+    <string name="software_skill_download_trigger">Запуск загрузки, проверка состояния или отсутствие поддержки</string>
+    <string name="software_skill_download_body">Следите за той же загрузкой в фоновых задачах. Убедитесь, что она завершена и путь к файлу получен. При необходимости запросите разрешение или предложите доступную ссылку для ручной загрузки.</string>
     <string name="software_skill_network_title">Диагностика сети браузера</string>
     <string name="software_skill_network_trigger">Браузер не подключился или истекло время ожидания</string>
     <string name="software_skill_network_body">Один раз проверьте страницу, чтобы отличить загрузку от сетевого сбоя. Продолжайте ждать при новых признаках загрузки. Повторите чтение один раз, когда связь восстановится. Сначала проверьте результат нажатия или отправки.</string>
@@ -32,7 +32,7 @@
     <string name="software_skill_handoff_title">Передача управления пользователю</string>
     <string name="software_skill_handoff_trigger">Инструмент требует входа, проверки или разрешения</string>
     <string name="software_skill_handoff_body">Передайте управление для входа, проверки или подтверждения. По надёжным данным диагностики различайте отсутствие системного разрешения, отсутствие подтверждения пользователя и запрет до выполнения. Если причина неизвестна, сообщите об этом. Остановитесь при отказе или запрете. Если результат неизвестен, проверьте его перед повторной попыткой.</string>
-    <string name="software_skill_reason_download">Браузер сообщил о неподдерживаемой загрузке</string>
+    <string name="software_skill_reason_download">Загрузка или проверка состояния</string>
     <string name="software_skill_reason_timeout">Истекло время ожидания навигации</string>
     <string name="software_skill_reason_export">Нет доступа к папке экспорта</string>
     <string name="software_skill_reason_before_export">Первый завершённый экспорт или перенос файла</string>

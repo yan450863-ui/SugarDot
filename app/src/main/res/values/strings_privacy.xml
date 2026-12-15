@@ -6,7 +6,7 @@
     <string name="privacy_personal">个人信息</string>
     <string name="privacy_personal_description">同时处理规则识别到的邮箱、手机号、身份证号和银行卡号。</string>
     <string name="privacy_level">保护强度</string>
-    <string name="privacy_level_description">轻量最多等待本机模型 750 毫秒。均衡沿用本机模型的现有策略。严格遇到模型不可用、超时或识别出错时停止发送。</string>
+    <string name="privacy_level_description">轻量最多等 750 毫秒，超时后用规则和已有结果。均衡通常等 2 秒，手动启用模型时可等 15 秒。严格要求本机模型完成扫描，缺失、超时或出错都会停止发送。</string>
     <string name="privacy_level_basic">轻量</string>
     <string name="privacy_level_balanced">均衡</string>
     <string name="privacy_level_strict">严格</string>
@@ -17,7 +17,7 @@
     <string name="privacy_image_model_filter">Privacy Filter · 备选模型</string>
     <string name="privacy_image_brush">遮盖格子大小</string>
     <string name="privacy_image_brush_size">格子边长 %1$d 像素</string>
-    <string name="privacy_image_local_note">图片文字仅在本机识别和分类。敏感区域用黑白格覆盖，原图不发给识别模型。</string>
+    <string name="privacy_image_local_note">先开启「发送前脱敏」。在本机用黑白格遮盖新添加图片和截图中识别到的敏感文字。可能漏识别，发送前请检查。</string>
     <string name="privacy_image_scan_failed">本机图片脱敏失败，图片未加入。请检查本地模型是否已安装并运行。</string>
     <string name="privacy_scope">覆盖已接入的模型和搜索文本请求，规则可能漏识别或误判。图片内文字、网页访问、Shell 和插件自行发出的网络请求需要单独保护。模型分类缓存最长保留 1 天，并限制缓存容量；只保存文本哈希和分类位置，不保存原文。设置从下一次请求生效。</string>
     <string name="privacy_loading">正在读取设置…</string>

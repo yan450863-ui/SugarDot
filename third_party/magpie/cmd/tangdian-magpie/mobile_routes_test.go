@@ -5,6 +5,7 @@ import (
 	"github.com/yetone/magpie/internal/settings"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -48,5 +49,23 @@ func TestMobileRouteSave(t *testing.T) {
 	saveFunction(w, httptest.NewRequest("POST", "/android/function", strings.NewReader(body)))
 	if w.Code != 200 || gateway.Drawer() != "fixture/picture" || settings.Load().MobileRoutes["image"].Auto {
 		t.Fatalf("save %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestMobileVideoRouteToggle(t *testing.T) {
+	useFixtureStore(t)
+	checkNativeCatalog(t)
+	for _, disabled := range []bool{false, true, false} {
+		body := `{"kind":"video","plan":{"disabled":` + strconv.FormatBool(disabled) + `,"auto":false,"vendors":[{"id":"fixture","on":true,"models":[{"id":"fixture/clip","on":true}]}]}}`
+		w := httptest.NewRecorder()
+		saveFunction(w, httptest.NewRequest("POST", "/android/function", strings.NewReader(body)))
+		want := "fixture/clip"
+		if disabled {
+			want = ""
+		}
+		st := settings.Load()
+		if w.Code != 200 || st.MobileRoutes["video"].Disabled != disabled || st.VideoGen != want || gateway.MobileVideomaker() != want {
+			t.Fatalf("disabled=%t status=%d model=%q route=%q", disabled, w.Code, st.VideoGen, gateway.MobileVideomaker())
+		}
 	}
 }

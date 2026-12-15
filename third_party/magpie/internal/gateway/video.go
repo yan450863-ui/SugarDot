@@ -289,9 +289,6 @@ func pickVideomaker(mobile bool) (string, bool) {
 	if _, independent := st.MobileRoutes["image"]; !mobile && !independent && st.ImageGen == "off" {
 		return "", false
 	}
-	if mobile && st.VideoGen == "off" {
-		return "", false
-	}
 	if v := st.VideoGen; v != "" && VideomakerMissingOf(v) == "" {
 		return v, true
 	}

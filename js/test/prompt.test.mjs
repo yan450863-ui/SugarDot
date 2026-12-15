@@ -156,7 +156,7 @@ test('public Agent file placement requires an explicit user request and describe
   const text = systemPromptSection('zh-CN', [copy, move])
   assert.match(text, /explicitly asks to place a named workspace file outside the app, use the export folder the user authorized/)
   assert.match(text, /Agent is only a suggested folder name/)
-  assert.match(text, /Settings → Models & chat → Chat folders → Default external folder/)
+  assert.match(text, /Settings → Chat folders → External folder/)
   assert.match(text, /pass it as destination to verify it matches the authorized folder; never silently substitute/)
   assert.match(text, /file_export_to_agent\(path\) to export a copy and keep the original/)
   assert.match(text, /file_move_to_agent\(path\) only for an explicit move/)

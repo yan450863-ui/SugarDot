@@ -494,8 +494,8 @@ func TestVideoGenPicksAMarkedModel(t *testing.T) {
 		t.Fatalf("a missing pick made with %s, not Automatic's", m)
 	}
 
-	st.ImageGen = "off"
-	if err := settings.Save(st); err != nil {
+	// Preserve SetModelKind's edit instead of restoring the old model list.
+	if err := settings.Edit(func(s *settings.Settings) error { s.ImageGen = "off"; return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if m, ok := videomaker(); ok || m != "" {
@@ -504,10 +504,27 @@ func TestVideoGenPicksAMarkedModel(t *testing.T) {
 	if got := MobileVideomaker(); got != "studio/vid-1" {
 		t.Fatalf("Android video route with images off: %q", got)
 	}
-	if err := settings.Edit(func(s *settings.Settings) error { s.VideoGen = "off"; return nil }); err != nil {
+	mobilePost := func() *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "/v1/videos", strings.NewReader(`{"prompt":"waves"}`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r.WithContext(WithMobileVideoRouting(r.Context())))
+		return w
+	}
+	n := len(up.bodies)
+	if w := mobilePost(); w.Code != 200 || len(up.bodies) != n+1 || !strings.Contains(up.bodies[n], `"model":"vid-1"`) {
+		t.Fatalf("Android video request with images off: %d %s, bodies %v", w.Code, w.Body.String(), up.bodies)
+	}
+	if err := settings.Edit(func(s *settings.Settings) error {
+		s.MobileRoutes = map[string]settings.MobileRoute{"video": {Disabled: true}}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if got := MobileVideomaker(); got != "" {
 		t.Fatalf("explicit video off resolved to %q", got)
+	}
+	if w := mobilePost(); w.Code != 400 || len(up.bodies) != n+1 {
+		t.Fatalf("disabled Android video request: %d, %d submissions", w.Code, len(up.bodies)-n)
 	}
 }
