@@ -90,7 +90,7 @@ internal fun rememberSugarPhotoCapture(
                 if (!canAttach()) return@attach
                 if (draft.images.size + draft.pending >= MAX_IMAGES) {
                     showImageLimit()
-                } else if (addBitmap(draft, rendered, canAttach)) {
+                } else if (addBitmap(context, draft, rendered, canAttach)) {
                     photo = null
                 } else if (canAttach()) {
                     Toast.makeText(context, R.string.sugar_photo_save_failed, Toast.LENGTH_SHORT).show()

@@ -117,7 +117,7 @@ internal fun StickerSheet(state: ComposerState, dismiss: () -> Unit) {
             try {
                 val count = state.images.size
                 if (file != null) addImages(context, state, listOf(Uri.fromFile(file)))
-                else if (bitmap != null && !addBitmap(state, bitmap)) failed()
+                else if (bitmap != null && !addBitmap(context, state, bitmap)) failed()
                 if (state.images.size > count) {
                     state.focusRequest++
                     dismiss()

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starlight_hello">Привет, я SugarDot</string>
+    <string name="starlight_good_morning">Доброе утро, я SugarDot</string>
+    <string name="starlight_good_afternoon">Добрый день, я SugarDot</string>
+    <string name="starlight_good_evening">Добрый вечер, я SugarDot</string>
+    <string name="starlight_prompt">Чем займёмся сегодня?</string>
+    <string name="starlight_candy">SugarDot</string>
+    <string name="starlight_ripple">Пустить волну</string>
+</resources>

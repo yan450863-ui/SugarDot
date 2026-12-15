@@ -968,9 +968,11 @@ class SessionStore @Inject constructor(
     private suspend fun bindWorkspace(sdk: JsonRpcPeer, sessionId: String) {
         val binding = workspaces.binding(sessionId) ?: return
         val engineRoot = workspaces.pathForLinux(binding.rootPath)
+        val feedback = lastVisualFeedback(flowOf(sessionId).value.events)
         sdk.request("android/workspace/bind", buildJsonObject {
             put("sessionId", sessionId)
             put("rootPath", engineRoot)
+            feedback?.let { put("visualFeedback", it) }
         })
     }
 

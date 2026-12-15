@@ -997,4 +997,18 @@
     <string name="lineage_open_newer">查看新版本</string>
     <string name="engine_stop_unconfirmed">未能确认已停止，其他对话和引擎仍保持运行。</string>
     <string name="err_retired_model_route">此会话原用的模型已下线，请先手动选择一个模型再发送。消息未发送。</string>
+    <string name="setup_service">先连接一个模型服务</string>
+    <string name="setup_hint">选好模型，就可以开始和糖点对话</string>
+    <string name="setup_gpt">使用 ChatGPT</string>
+    <string name="setup_deep">使用 DeepSeek</string>
+    <string name="setup_later">稍后设置</string>
+    <string name="setup_config">配置对话模型</string>
+    <string name="setup_address">服务地址</string>
+    <string name="setup_endpoint">选择服务</string>
+    <string name="setup_save">保存并开始对话</string>
+    <string name="setup_optional">手机权限（可选）</string>
+    <string name="setup_permissions_title">按需开启手机权限</string>
+    <string name="setup_permissions_hint">都可以稍后设置。开启后，糖点才能提醒你、读取通知或代你操作屏幕。</string>
+    <string name="setup_permissions_later">暂不开启，直接对话</string>
+    <string name="setup_resume">继续配置模型</string>
 </resources>

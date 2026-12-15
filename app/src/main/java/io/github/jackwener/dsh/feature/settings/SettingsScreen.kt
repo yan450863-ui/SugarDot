@@ -476,7 +476,7 @@ private fun BusySendChoice(behavior: BusySend, onSelect: (BusySend) -> Unit) {
 
 /** Re-evaluates on every ON_RESUME (coming back from a system settings page). */
 @Composable
-private fun resumeTick(): Int {
+internal fun resumeTick(): Int {
     val owner = LocalLifecycleOwner.current
     var tick by remember { mutableStateOf(0) }
     DisposableEffect(owner) {
@@ -1113,39 +1113,3 @@ fun NotificationAppsScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewM
         }
     }
 }
-
-/**
- * First run without a credential (dsh onboarding's model step): whale + 探索未至之境, then the
- * choice — 登录 DeepSeek 账号 (primary; the sign-in dialog and the in-app sign-in screen take over) or 使用 API
- * Key (the key card). Straight into the conversation once either exists.
- */
-@Composable
-fun Onboarding(showKey: Boolean, onShowKey: (Boolean) -> Unit, onDone: () -> Unit, onThirdParty: () -> Unit = {},
-               onGuide: () -> Unit, vm: SettingsViewModel = hiltViewModel()) {
-    val c = Dsh.colors
-    Column(Modifier.fillMaxSize().background(c.bgBase).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(48.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            io.github.jackwener.dsh.core.designsystem.SugarMark(width = 34.dp)
-            Spacer(Modifier.width(10.dp))
-            Text(stringResource(R.string.hero_title), style = DshType.xl24.copy(fontWeight = androidx.compose.ui.text.font.FontWeight(500)), color = c.labelPrimary)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.onb_tagline), style = DshType.s14, color = c.labelTertiary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        Spacer(Modifier.height(32.dp))
-        SettingsCard {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.provider_unified_add), style = DshType.base16m, color = c.labelPrimary)
-                Text(stringResource(R.string.provider_unified_welcome), style = DshType.xs13, color = c.labelTertiary)
-                DButton(stringResource(R.string.prov_add), onThirdParty, Modifier.fillMaxWidth(), size = BtnSize.Lg)
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        DButton(stringResource(R.string.getting_started), onGuide, variant = BtnVariant.Ghost, icon = SettingsSection.GettingStarted.icon)
-        Text(stringResource(R.string.onb_disclaimer), style = DshType.xxs12, color = c.labelTertiary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-    }
-}
-
-@Composable
-private fun HDividerSpaced() = io.github.jackwener.dsh.core.designsystem.HDivider(Modifier.padding(vertical = 4.dp))

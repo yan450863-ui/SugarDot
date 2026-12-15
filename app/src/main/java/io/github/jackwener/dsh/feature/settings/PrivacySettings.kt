@@ -85,6 +85,7 @@ import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
+import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.schemeOf
 import io.github.jackwener.dsh.core.designsystem.settingSearchTarget
 import io.github.jackwener.dsh.core.privacy.PrivacyDestination
@@ -140,6 +141,22 @@ class PrivacySettingsViewModel @Inject constructor(
 
     fun setPersonal(personal: Boolean) {
         if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setPersonal(personal) }
+    }
+
+    fun setProtectionLevel(level: Int) {
+        if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setProtectionLevel(level) }
+    }
+
+    fun setImageEnabled(enabled: Boolean) {
+        if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setImageEnabled(enabled) }
+    }
+
+    fun setImageModel(model: String) {
+        if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setImageModel(model) }
+    }
+
+    fun setImageMaskCellSize(size: Int) {
+        if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setImageMaskCellSize(size) }
     }
 
     fun refreshStats() = loadStats(clear = false)
@@ -214,6 +231,14 @@ private fun PrivacyContent(settingsViewModel: SettingsViewModel, viewModel: Priv
     SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.privacy_credentials), stringResource(R.string.privacy_credentials_desc), divider = false,
             titleColor = if (enabled && canChange) colors.labelPrimary else colors.labelSecondary)
+        HDivider(Modifier.padding(start = 18.dp))
+        SettingsRow(stringResource(R.string.privacy_level), stringResource(R.string.privacy_level_description), divider = false)
+        Segmented(
+            options = listOf(stringResource(R.string.privacy_level_basic), stringResource(R.string.privacy_level_balanced), stringResource(R.string.privacy_level_strict)),
+            selected = (config?.protectionLevel ?: 2) - 1,
+            onSelect = { viewModel.setProtectionLevel(it + 1) },
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+        )
         HDivider(Modifier.padding(start = 18.dp))
         PrivacySwitchRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
             config?.personal, enabled && canChange, viewModel::setPersonal)

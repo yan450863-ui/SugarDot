@@ -23,7 +23,10 @@ class InlineInsightsTest {
         assertTrue(replyTextForCopy(fenced(matrix)).contains("延迟 (ms)\t18\t12\t12"))
         assertTrue((parse(matrix.replace("18,12,12", "18,12,\"未知\"")) as ReplyPart.Matrix).rows.first().best.isEmpty())
         val bad = matrix.replace("18,12,12", "18,12")
-        assertEquals(ReplyPart.Unrendered(bad, "甲较慢"), parse(bad))
+        val failure = parse(bad) as ReplyPart.Unrendered
+        assertEquals(bad, failure.raw)
+        assertEquals("甲较慢", failure.description)
+        assertTrue(failure.error.contains("values"))
     }
     @Test fun compareZeroAndPercentAndLowerIsBetter() {
         assertEquals(Change("+4 次", null, null), change("0", "4", "次", null))

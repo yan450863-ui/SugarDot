@@ -304,7 +304,7 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
                     if (draft != null) DButton(if (region == null) "带图提问" else "选区提问", { if (image != null) runAction {
                         val marks = state.marks.toList()
                         val output = withContext(Dispatchers.Default) { markedBitmap(image, marks, region) }
-                        if (addBitmap(draft, output)) insert("") else status = "附件已满或无法加入草稿"
+                        if (addBitmap(context, draft, output)) insert("") else status = "附件已满或无法加入草稿"
                     } }, size = BtnSize.Sm, enabled = image != null && !busy)
                 } else Text("拖动分界线对比相邻图片", style = DshType.xs13, color = c.labelSecondary)
             }

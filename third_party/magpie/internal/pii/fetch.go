@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -138,6 +139,12 @@ var serveMu sync.Mutex
 
 // ensureServe fetches serveTag's pf-serve unless it is on disk.
 func ensureServe(ctx context.Context) error {
+	if runtime.GOOS == "android" {
+		if !Supported() {
+			return ErrNotInstalled
+		}
+		return nil
+	}
 	serveMu.Lock()
 	defer serveMu.Unlock()
 	if _, err := os.Stat(exeIn(serveDir(), "pf-serve")); err == nil {

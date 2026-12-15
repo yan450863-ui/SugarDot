@@ -180,6 +180,9 @@ type candidate struct {
 // since the x64 pf-serve-vulkan has no x64 Vulkan driver to load there,
 // pf-serve and then pf-serve-base, for an emulation without AVX2.
 func candidates(cpu bool) []candidate {
+	if runtime.GOOS == "android" {
+		return []candidate{{androidHelper(), true}}
+	}
 	if onArmWindows() {
 		out := []candidate{{exe("pf-serve"), true}}
 		if _, err := os.Stat(exe("pf-serve-base")); err == nil {
@@ -643,7 +646,11 @@ func idleLocked(h *helper) {
 	if srv.idle != nil {
 		srv.idle.Stop()
 	}
-	srv.idle = time.AfterFunc(idleAfter, func() {
+	wait := idleAfter
+	if runtime.GOOS == "android" {
+		wait = 2 * time.Minute
+	}
+	srv.idle = time.AfterFunc(wait, func() {
 		select {
 		case turn <- struct{}{}:
 		default:

@@ -434,7 +434,7 @@ class QuickActivity : ComponentActivity() {
                     }
                 }
                 val converted = io.github.jackwener.dsh.feature.conversation.ComposerState()
-                try { addBitmap(converted, image) }
+                try { addBitmap(applicationContext, converted, image) }
                 finally { if (converted.images.none { it.thumb === image }) image.recycle() }
                 val attachment = converted.images.firstOrNull() ?: run {
                     reportFailure(R.string.quick_capture_failed)

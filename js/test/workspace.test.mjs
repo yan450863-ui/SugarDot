@@ -114,11 +114,12 @@ test('plugin exposes SDK methods and descendants inherit only their root binding
   const listeners = new Map()
   const agents = []
   const services = new Map()
+  const contexts = new Map()
   const ctx = {
     inject() {},
     agents: { list: () => agents },
     tools: { register() {} },
-    systemPrompt: { context() {} },
+    systemPrompt: { context: section => contexts.set(section.name, section) },
     provide: (key, value) => services.set(key, value),
     on: (event, handler) => listeners.set(event, handler),
     emit() {},
@@ -126,9 +127,15 @@ test('plugin exposes SDK methods and descendants inherit only their root binding
   }
   apply(ctx, { directory: join(root, 'plugin-private') })
   const resolve = listeners.get('sdk-extensions/resolve')
-  resolve('android/workspace/bind')({ sessionId: 'parent', rootPath: project })
+  const bind = resolve('android/workspace/bind')
+  bind({ sessionId: 'parent', rootPath: project, visualFeedback: '#7 relationship.items[1].title' })
   agents.push({ session: { id: 'parent', header: {} } })
   const child = { session: { id: 'child', header: { parentSession: 'parent' } } }
+  const receipt = contexts.get('android:visual-feedback')
+  assert.match(receipt.text({ agent: agents[0] }), /#7 relationship\.items\[1\]\.title/)
+  assert.equal(receipt.text({ agent: child }), '')
+  bind({ sessionId: 'parent', rootPath: project })
+  assert.equal(receipt.text({ agent: agents[0] }), '')
   assert.equal(services.get('androidWorkspace').projectRoot(child, project), project)
   assert.equal(resolve('android/workspace/details')({ sessionId: 'parent' }).capturedAt, null)
   assert.equal(resolve('unrelated'), undefined)

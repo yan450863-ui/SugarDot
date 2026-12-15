@@ -108,7 +108,11 @@ int main(int argc, char ** argv) {
         }
     }
     if (!ctx) {
+#ifdef __ANDROID__
+        ctx = pf_load(argv[1], "cpu", 2);
+#else
         ctx = pf_load(argv[1], "cpu", 0);
+#endif
         if (!ctx || pf_last_error(ctx)) {
             hello("{\"error\":" + json_str(ctx && pf_last_error(ctx) ? pf_last_error(ctx) : "the model didn't load") + "}");
             return 1;

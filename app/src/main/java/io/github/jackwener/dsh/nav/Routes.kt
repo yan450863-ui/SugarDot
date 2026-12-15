@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.nav
 
+import io.github.jackwener.dsh.feature.settings.SetupService
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -25,10 +26,8 @@ sealed interface Route
 
 /** First run without a credential (pushed over home, which it replaces as the root). */
 @Serializable data object OnboardingRoute : Route
-/** Onboarding's 使用 API Key step (the key card expanded). */
-@Serializable data object OnboardingKeyRoute : Route
-/** Optional 增强能力 step after onboarding, over home (Back = 跳过). */
-@Serializable data object EnhanceRoute : Route
+@Serializable data class OnboardingModelRoute(val service: SetupService) : Route
+@Serializable data object OnboardingAccessRoute : Route
 
 /** Platform pages (sign-in, 充值, 用量) in the in-app WebView, over the current page while AccountRepository.page is set. */
 @Serializable data object PlatformWebRoute : Route
@@ -122,13 +121,13 @@ internal fun NavController.finishMagpieProviderRemoval(entry: NavBackStackEntry)
 /** First run: onboarding replaces home as the root (Back there leaves the app); home stays the graph's start. */
 fun NavController.startOnboarding() = navigate(OnboardingRoute) { popUpTo(HomeRoute) { inclusive = true } }
 
-/** Leaves onboarding for home, then 增强能力 or 设置 → 模型服务 over it. No-op once onboarding is gone. */
-fun NavController.finishOnboarding(then: Route = HomeRoute) {
+/** Re-entry after skipping keeps the same Home entry, including draft and list position. */
+fun NavController.finishOnboarding() {
     if (!onboardingOnStack()) return
-    navigate(HomeRoute) { popUpTo(OnboardingRoute) { inclusive = true } }
-    when (then) {
-        EnhanceRoute -> navigate(EnhanceRoute)
-        is SectionRoute -> openSettings(then.section)
-        else -> {}
-    }
+    if (homeOnStack()) popBackStack(OnboardingRoute, inclusive = true)
+    else navigate(HomeRoute) { popUpTo(OnboardingRoute) { inclusive = true } }
+}
+
+fun NavController.openSetupModel(service: SetupService) {
+    navigate(OnboardingModelRoute(service)) { popUpTo(OnboardingRoute); launchSingleTop = true }
 }

@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.feature.quick
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.feature.conversation.ComposerState
 import io.github.jackwener.dsh.feature.conversation.ImageAttachment
@@ -24,7 +25,7 @@ class QuickDraftTest {
     @Test fun encodedScreenIsBothThePreviewAndOutgoingAttachment() = runBlocking {
         val converted = ComposerState()
         val bitmap = Bitmap.createBitmap(240, 480, Bitmap.Config.ARGB_8888)
-        assertTrue(addBitmap(converted, bitmap))
+        assertTrue(addBitmap(ApplicationProvider.getApplicationContext(), converted, bitmap))
         val attachment = converted.images.single()
         assertTrue(attachment.base64.isNotBlank())
         val draft = QuickDraftState().showScreen(ComposerState("chat"), null)

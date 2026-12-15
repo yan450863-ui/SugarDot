@@ -1,5 +1,10 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.session.LoggedEvent
+import io.github.jackwener.dsh.core.session.lastVisualFeedback
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,7 +29,7 @@ class ReplyVisualBlocksTest {
         val partial = "先选文件。\n\n```sugardot-visual\n{"
         val conclusion = ReplyPart.Markdown("先选文件。\n\n")
         assertEquals(listOf(conclusion, ReplyPart.Loading), replyParts(partial, streaming = true))
-        assertEquals(listOf(conclusion, ReplyPart.Unrendered("{", null)), replyParts(partial))
+        assertEquals(listOf(conclusion, ReplyPart.Unrendered("{", null, "缺少结束围栏")), replyParts(partial))
     }
 
     @Test fun nestedCodeStaysMarkdown() {
@@ -34,7 +39,7 @@ class ReplyVisualBlocksTest {
 
     @Test fun invalidBlockNeverLeaksMarkupOrHidesFollowingText() {
         val text = "```sugardot-visual\n{invalid}\n```\n后一句。"
-        assertEquals(listOf(ReplyPart.Unrendered("{invalid}", null), ReplyPart.Markdown("后一句。")), replyParts(text))
+        assertEquals(listOf(ReplyPart.Unrendered("{invalid}", null, "需要一个完整的 JSON 对象"), ReplyPart.Markdown("后一句。")), replyParts(text))
         val future = "```sugardot-visual\n{\"version\":2,\"type\":\"svg\",\"fallback\":\"走直连。\"}\n```"
         assertEquals("走直连。", (replyParts(future).single() as ReplyPart.Unrendered).description)
     }
@@ -56,7 +61,7 @@ class ReplyVisualBlocksTest {
     @Test fun oversizedAndBrokenFencesNeverEraseTheSourceOrFollowingProse() {
         val raw = "中文😀".repeat(3000)
         val reply = "```sugardot-visual\n$raw\n```\n最后一段。"
-        assertEquals(ReplyPart.Unrendered(raw, null), replyParts(reply).first())
+        assertEquals(ReplyPart.Unrendered(raw, null, "图解超过 8192 个字符"), replyParts(reply).first())
         assertTrue(replyTextForCopy(reply).contains(raw))
         assertTrue(replyTextForCopy(reply).endsWith("最后一段。"))
         assertTrue(replyTextForCopy("```sugardot-visual\n未完").contains("未完"))
@@ -67,7 +72,10 @@ class ReplyVisualBlocksTest {
         val chart = resolveVisual(payload) as ReplyPart.Trends
         assertTrue(chart.readableText().contains("周二\t3\t2.0"))
         for (bad in listOf(payload.replace("-1,", ""), payload.replace("乙", "甲"), payload.replace("-1", "null"))) {
-            assertEquals(ReplyPart.Unrendered(bad, "两组上升"), resolveVisual(bad))
+            val failure = resolveVisual(bad) as ReplyPart.Unrendered
+            assertEquals(bad, failure.raw)
+            assertEquals("两组上升", failure.description)
+            assertTrue(failure.error.contains("trends.series"))
         }
     }
 
@@ -78,6 +86,29 @@ class ReplyVisualBlocksTest {
         assertEquals(listOf(graph), replyParts(reply))
         assertEquals("糖点 → 简应用（下载）\n糖点 → 简浏览器", replyTextForCopy(reply).trim())
         assertEquals("糖点连接两个配套应用。", (replyParts(reply.replace("\"root\"", "\"unknown\"")).single() as ReplyPart.Unrendered).description)
+    }
+
+    @Test fun oldRelationshipUsesItsStringTitleAndKeepsTheHeadingWhenCollapsed() {
+        val legacy = """{"type":"relationship","title":"SugarDot 引擎结构","root":{"title":"SugarDot 4.0.7"},"items":[{"title":"原生 Node.js"},{"title":"Linux v2"},{"title":"简浏览器"},{"title":"简应用"}]}"""
+        val canonical = legacy.replace("{\"title\":\"SugarDot 4.0.7\"}", "\"SugarDot 4.0.7\"")
+        assertEquals(resolveVisual(canonical), resolveVisual(legacy))
+        assertEquals(4, (resolveVisual(legacy) as ReplyPart.Relationship).targets.size)
+        assertEquals("SugarDot 引擎结构", ReplyPart.Deferred(legacy, 7).heading())
+        assertEquals(null, visualFeedback(visual.replace(payload, legacy)))
+    }
+
+    @Test fun feedbackIncludesDeferredErrorsWithoutEchoingTheReplyOrNestedCode() {
+        val bad = """{"type":"relationship","root":"主题","items":[{"title":"分支"},{"text":"private"}]}"""
+        val reply = List(6) { visual }.joinToString("\n") + "\n说明\n" + visual.replace(payload, bad)
+        val feedback = visualFeedback(reply)!!
+        assertTrue(feedback.startsWith("#7 relationship.items[1].title"))
+        assertFalse(feedback.contains("private"))
+        assertEquals(null, visualFeedback("````markdown\n$reply\n````"))
+        assertTrue(visualFeedback(visual.replace(payload, bad.replace("\"主题\"", "42")))!!.contains("relationship.root"))
+        val assistant = LoggedEvent(1, "assistant/message", 0, buildJsonObject { putJsonObject("message") { put("content", reply) } })
+        val end = LoggedEvent(2, "turn/end", 0, buildJsonObject { putJsonObject("reason") { put("kind", "completed") } })
+        assertEquals(feedback, lastVisualFeedback(listOf(assistant, end)))
+        assertEquals(null, lastVisualFeedback(listOf(assistant, end, end.copy(type = "turn/start", data = buildJsonObject {}))))
     }
 
     @Test fun supportsSixStepsWithoutRequiringBoilerplateDescriptions() {

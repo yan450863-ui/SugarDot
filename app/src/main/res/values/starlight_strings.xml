@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starlight_hello">你好，我是糖点</string>
+    <string name="starlight_good_morning">早上好，我是糖点</string>
+    <string name="starlight_good_afternoon">下午好，我是糖点</string>
+    <string name="starlight_good_evening">晚上好，我是糖点</string>
+    <string name="starlight_prompt">今天想做点什么？</string>
+    <string name="starlight_candy">糖点</string>
+    <string name="starlight_ripple">触发涟漪</string>
+</resources>

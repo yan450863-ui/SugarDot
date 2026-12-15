@@ -10,6 +10,7 @@ import androidx.navigation.testing.TestNavHostController
 import androidx.navigation.toRoute
 import androidx.test.core.app.ApplicationProvider
 import io.github.jackwener.dsh.feature.settings.MagpiePageKind
+import io.github.jackwener.dsh.feature.settings.SetupService
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,7 +42,7 @@ class BackNavigationTest {
         nav.graph = nav.createGraph(startDestination = HomeRoute) { dshGraph(nav) { error("not composed in tests") } }
     }
 
-    private val routeClasses = listOf(HomeRoute::class, OnboardingRoute::class, OnboardingKeyRoute::class, EnhanceRoute::class, PlatformWebRoute::class,
+    private val routeClasses = listOf(HomeRoute::class, OnboardingRoute::class, OnboardingModelRoute::class, OnboardingAccessRoute::class, PlatformWebRoute::class,
         AutomationRoute::class, RuleRoute::class, SettingsRoute::class, SectionRoute::class, ProviderRoute::class, MagpieRoute::class, PluginRoute::class,
         MarketEntryRoute::class, IndexesRoute::class, AppNotesRoute::class, AppNotesGroupRoute::class, NotifAppsRoute::class)
 
@@ -113,16 +114,15 @@ class BackNavigationTest {
     }
 
     @Test fun firstRunGuideCanBeDismissedOrStartModelSetup() {
-        val guide = SettingsSection.GettingStarted
         nav.startOnboarding()
-        nav.navigate(section(guide))
-        nav.openFromSection(nav.currentBackStackEntry!!, guide, section(SettingsSection.About))
-        assertTrue(back())
-        assertTrue(back())
-        assertEquals(listOf(OnboardingRoute), pages())
-        nav.navigate(section(guide))
-        nav.openFromSection(nav.currentBackStackEntry!!, guide, section(SettingsSection.Model))
-        assertEquals(settings + section(SettingsSection.Model), pages())
+        nav.finishOnboarding()
+        assertEquals(home, pages())
+
+        nav.startOnboarding()
+        nav.openSetupModel(SetupService.Api)
+        assertEquals(listOf(OnboardingRoute, OnboardingModelRoute(SetupService.Api)), pages())
+        nav.finishOnboarding()
+        assertEquals(home, pages())
     }
 
     @Test fun startsAtHomeAndHomeIsTheRoot() {
@@ -233,24 +233,28 @@ class BackNavigationTest {
         assertEquals(listOf(OnboardingRoute), pages())
         assertFalse(nav.openSettings("Model"))
         assertEquals(listOf(OnboardingRoute), pages())
-        nav.navigate(OnboardingKeyRoute) { launchSingleTop = true }
-        nav.navigate(OnboardingKeyRoute) { launchSingleTop = true }
-        assertEquals(listOf(OnboardingRoute, OnboardingKeyRoute), pages())
-        assertTrue("Back on the API key step returns to the choice", back())
+        val model = OnboardingModelRoute(SetupService.Api)
+        nav.openSetupModel(SetupService.Api)
+        nav.openSetupModel(SetupService.Api)
+        assertEquals(listOf(OnboardingRoute, model), pages())
+        nav.navigate(OnboardingAccessRoute) { launchSingleTop = true }
+        assertEquals(listOf(OnboardingRoute, model, OnboardingAccessRoute), pages())
+        assertTrue("Back on permissions returns to model setup", back())
+        assertEquals(listOf(OnboardingRoute, model), pages())
+        assertTrue("Back on model setup returns to the service choices", back())
         assertEquals(listOf(OnboardingRoute), pages())
         assertFalse("Back on the first onboarding screen leaves the app", back())
     }
 
     @Test fun finishingOnboardingLeavesHomeUnderTheNextStep() {
-        nav.startOnboarding(); nav.navigate(OnboardingKeyRoute)
-        nav.finishOnboarding(EnhanceRoute)
-        assertEquals(home + EnhanceRoute, pages())
-        nav.finishOnboarding(EnhanceRoute) // a second 完成 (signed-in effect) is a no-op
-        assertEquals(home + EnhanceRoute, pages())
-        assertTrue(back()); assertEquals(home, pages())
+        nav.startOnboarding(); nav.openSetupModel(SetupService.Api)
+        nav.finishOnboarding()
+        assertEquals(home, pages())
+        nav.finishOnboarding()
+        assertEquals(home, pages())
 
-        nav.startOnboarding(); nav.finishOnboarding(SectionRoute(SettingsSection.Model))
-        assertEquals(settings + section(SettingsSection.Model), pages())
+        nav.startOnboarding(); nav.openSetupModel(SetupService.Api); nav.finishOnboarding()
+        assertEquals(home, pages())
 
         nav.toHome(); nav.startOnboarding(); nav.finishOnboarding()
         assertEquals(home, pages())

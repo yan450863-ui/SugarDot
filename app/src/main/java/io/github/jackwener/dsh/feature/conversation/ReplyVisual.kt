@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.feature.conversation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,13 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
@@ -31,8 +32,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.Chevron
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
 import io.github.jackwener.dsh.core.designsystem.DshType
@@ -65,6 +70,26 @@ private fun matchesHeading(previous: ReplyPart?, title: String, kind: String, un
 }
 
 @Composable
+private fun VisualDisclosure(title: String, expanded: Boolean, details: Boolean = false, toggle: () -> Unit) {
+    val colors = Dsh.colors
+    val action = stringResource(if (expanded) R.string.user_msg_collapse else R.string.user_msg_expand)
+    Row(
+        Modifier.fillMaxWidth().clip(Radius.md)
+            .background(colors.bgModule.copy(alpha = if (details) .35f else .7f))
+            .clickable(role = Role.Button, onClickLabel = action, onClick = toggle)
+            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DIcon(if (details) R.drawable.dsw_code_outline else R.drawable.sugar_gallery,
+            size = 17.dp, tint = colors.labelSecondary)
+        Text(title, Modifier.weight(1f), maxLines = if (details) 3 else 1, overflow = TextOverflow.Ellipsis,
+            style = if (details) DshType.xs13 else DshType.s14m,
+            color = if (details) colors.labelSecondary else colors.labelPrimary)
+        Chevron(open = expanded)
+    }
+}
+
+@Composable
 internal fun ReplyMarkdown(
     text: String, streaming: Boolean = false, canvas: Map<String, CanvasRegion> = emptyMap(),
     expandedRegion: String? = null, onCanvasToggle: (String) -> Unit = {},
@@ -75,7 +100,8 @@ internal fun ReplyMarkdown(
         parts.forEachIndexed { index, source ->
             val part = if (source is ReplyPart.Deferred) {
                 var show by rememberSaveable(source.number, source.payload) { mutableStateOf(false) }
-                TextButton({ show = !show }) { Text(if (show) "收起第 ${source.number} 个图示" else "展开第 ${source.number} 个图示") }
+                val heading = remember(source) { source.heading() } ?: "图示 ${source.number}"
+                VisualDisclosure(heading, show) { show = !show }
                 if (!show) return@forEachIndexed
                 remember(source) { resolveVisual(source.payload) }
             } else source
@@ -86,12 +112,11 @@ internal fun ReplyMarkdown(
                 is ReplyPart.Trends -> TrendComparison(part)
                 is ReplyPart.Unrendered -> {
                     var show by rememberSaveable(part.raw) { mutableStateOf(false) }
-                    Text(part.description ?: stringResource(R.string.sd_reply_visual_unavailable),
-                        style = DshType.s14, color = Dsh.colors.labelSecondary)
+                    part.description?.let { Text(it, style = DshType.s14, color = Dsh.colors.labelSecondary) }
                     if (part.raw.isNotBlank()) {
-                        TextButton({ show = !show }) { Text(if (show) "收起原文" else "查看原文") }
+                        VisualDisclosure(part.error, show, details = true) { show = !show }
                         if (show) io.github.jackwener.dsh.core.designsystem.CodeCard(part.raw, label = "原文")
-                    }
+                    } else Text(part.error, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
                 is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text)
                 is ReplyPart.Data -> InlineFigures(part.afterHeading(parts.getOrNull(index - 1)))

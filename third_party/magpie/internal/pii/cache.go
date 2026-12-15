@@ -54,6 +54,9 @@ var disk diskState
 
 // loadCache reads the file into cache, the first time Find is asked.
 func (bk *backend) loadCache() {
+	if bk.disk == nil {
+		return
+	}
 	disk, cache := bk.disk, bk.cache
 	disk.mu.Lock()
 	defer disk.mu.Unlock()
@@ -81,6 +84,9 @@ func (bk *backend) loadCache() {
 
 // saveSoon writes the file saveAfter from now, unless a write is due.
 func (bk *backend) saveSoon() {
+	if bk.disk == nil {
+		return
+	}
 	disk := bk.disk
 	disk.mu.Lock()
 	defer disk.mu.Unlock()

@@ -17,7 +17,7 @@ internal sealed interface ReplyPart {
     data class Graph(val graph: KnowledgeGraph) : ReplyPart
     data class Widget(val widget: ReplyWidget) : ReplyPart
     data class Deferred(val payload: String, val number: Int) : ReplyPart
-    data class Unrendered(val raw: String, val description: String?) : ReplyPart
+    data class Unrendered(val raw: String, val description: String?, val error: String) : ReplyPart
     data class Trends(val title: String, val unit: String, val labels: List<String>, val series: List<TrendLine>) : ReplyPart
     data object Loading : ReplyPart
 }
@@ -129,7 +129,7 @@ internal fun replyParts(text: String, streaming: Boolean = false): List<ReplyPar
         parts += if (streaming) ReplyPart.Loading else {
             val payload = text.substring(payloadStart)
             val description = payload.takeIf { it.length <= maxVisualLength }?.let { parseVisualObject(it).fallback() }
-            ReplyPart.Unrendered(payload, description)
+            ReplyPart.Unrendered(payload, description, "缺少结束围栏")
         }
     }
     return parts
@@ -138,9 +138,32 @@ internal fun replyParts(text: String, streaming: Boolean = false): List<ReplyPar
 internal fun resolveVisual(payload: String): ReplyPart {
     if (payload.length > maxVisualLength) {
         val description = payload.takeIf { it.length <= 65_536 }?.let { parseVisualObject(it).fallback() }
-        return ReplyPart.Unrendered(payload, description)
+        return ReplyPart.Unrendered(payload, description, "图解超过 $maxVisualLength 个字符")
     }
     return parseVisual(payload)
+}
+
+internal fun visualFeedback(text: String): String? {
+    if (visualLanguage !in text) return null
+    return replyParts(text).asSequence().filterNot { it is ReplyPart.Markdown }
+        .mapIndexedNotNull { index, source ->
+            val part = if (source is ReplyPart.Deferred) resolveVisual(source.payload) else source
+            (part as? ReplyPart.Unrendered)?.let { "#${index + 1} ${it.error}" }
+        }.take(5).joinToString("\n").ifEmpty { null }
+}
+
+private fun JsonObject.relationshipRoot(): String? {
+    val legacy = (get("root") as? JsonObject)?.takeIf { it.size == 1 }
+    return (string("root") ?: legacy?.string("title"))?.trim()?.takeIf { it.length in 1..80 }
+}
+
+internal fun ReplyPart.Deferred.heading(): String? {
+    val data = payload.takeIf { it.length <= maxVisualLength }?.let(::parseVisualObject) ?: return null
+    val title = data.string("title")?.trim()?.takeIf { it.isNotBlank() }
+    val root = if (data.string("type") == "relationship") data.relationshipRoot() else null
+    val first = (data["items"] as? JsonArray)?.firstOrNull() as? JsonObject
+    return (title ?: root ?: data.fallback() ?: first?.string("title") ?: first?.string("label"))
+        ?.trim()?.takeIf { it.isNotBlank() }
 }
 
 private fun parseTrends(data: JsonObject): ReplyPart.Trends? {
@@ -162,82 +185,97 @@ private fun parseTrends(data: JsonObject): ReplyPart.Trends? {
 }
 
 private fun parseVisual(payload: String): ReplyPart {
-    val data = parseVisualObject(payload) ?: return ReplyPart.Unrendered(payload, null)
+    val data = parseVisualObject(payload) ?: return ReplyPart.Unrendered(payload, null, "需要一个完整的 JSON 对象")
     val fallback = data.fallback()
+    fun invalid(reason: String) = ReplyPart.Unrendered(payload, fallback, reason)
     val version = data["version"]
-    if (version != null && version != JsonPrimitive(1)) return ReplyPart.Unrendered(payload, fallback)
+    if (version != null && version != JsonPrimitive(1)) return invalid("version 须为数字 1 或省略")
     val type = data.string("type").orEmpty()
     if (type in widgetKinds) return parseWidget(data, type, fallback)?.let { ReplyPart.Widget(it) }
-        ?: ReplyPart.Unrendered(payload, fallback)
+        ?: invalid(when {
+            (data.string("title")?.trim()?.length ?: 0) !in 1..72 -> "$type.title 须为 1–72 字的字符串"
+            type == "calculator" -> "calculator.fields 与 formula 须使用匹配的数值字段 ID 和合法算式"
+            type == "form" -> "form.fields 或 steps 格式有误，每步 1–8 项，字段 ID 不可重复"
+            type == "sources" -> "sources.items 须为 1–10 项，每项需要 title 和 HTTPS url"
+            type == "audio" -> "audio.path 须为工作区相对路径，不能使用 url"
+            else -> "$type.items 需要 label，lat 与 lon 须成对提供且在有效范围内"
+        })
     if (type in knowledgeKinds) return parseKnowledge(type, data, fallback)?.let { ReplyPart.Graph(it) }
-        ?: ReplyPart.Unrendered(payload, fallback)
-    if (type == "trends") return parseTrends(data) ?: ReplyPart.Unrendered(payload, fallback)
-    if (type == "matrix") return parseMatrix(data) ?: ReplyPart.Unrendered(payload, fallback)
+        ?: invalid("$type.nodes 或 edges 无效，需 1–16 个带标签的节点、唯一 ID 和有效引用" + when (type) {
+            "timeline" -> "，每项须有 date"
+            "gantt" -> "，每项须有 start 和 end 日期"
+            else -> ""
+        })
+    if (type == "trends") return parseTrends(data) ?: invalid("trends.series 需 2–5 组不同的 label，values 数字个数须与 labels 一致")
+    if (type == "matrix") return parseMatrix(data) ?: invalid("matrix.columns 需 2–5 个不同的名称，每行 values 须与列数一致")
     dataLimits[type]?.let { limit ->
-        val invalid = ReplyPart.Unrendered(payload, fallback)
-        val rows = data["items"] as? JsonArray ?: return invalid
+        val rows = data["items"] as? JsonArray ?: return invalid("$type.items 须为数组")
         val title = data.string("title").orEmpty().trim()
         val unit = if (type == "progress") "%" else data.string("unit").orEmpty().trim()
-        if (title.length > 100 || unit.length > 16 || rows.size !in 1..limit) return invalid
-        val values = rows.map {
-            val obj = it as? JsonObject ?: return invalid
-            val label = obj.string("label")?.trim()?.takeIf { it.length in 1..80 } ?: return invalid
+        if (title.length > 100) return invalid("$type.title 最多 100 字")
+        if (unit.length > 16) return invalid("$type.unit 最多 16 字")
+        val minimum = if (type == "trend") 2 else 1
+        if (rows.size !in minimum..limit) return invalid("$type.items 需 $minimum–$limit 项")
+        val values = rows.mapIndexed { index, element ->
+            val path = "$type.items[$index]"
+            val obj = element as? JsonObject ?: return invalid("$path 须为对象")
+            val label = obj.string("label")?.trim()?.takeIf { it.length in 1..80 } ?: return invalid("$path.label 须为 1–80 字的字符串")
             val changes = type == "changes"
-            val raw = (obj[if (changes) "after" else "value"] as? JsonPrimitive)?.takeIf { it.validNumber() } ?: return invalid
+            val field = if (changes) "after" else "value"
+            val raw = (obj[field] as? JsonPrimitive)?.takeIf { it.validNumber() } ?: return invalid("$path.$field 须为有效数字")
             val value = raw.content.toDouble()
-            if (!changes && type != "metrics" && type != "trend" && value < 0 || type == "progress" && value > 100) return invalid
+            if (type == "progress" && value !in 0.0..100.0) return invalid("$path.value 须在 0–100 之间")
+            if (!changes && type != "metrics" && type != "trend" && value < 0) return invalid("$path.value 不能为负数")
             if (changes || type == "metrics") {
                 val previousKey = if (changes) "before" else "previous"
                 val previous = (obj[previousKey] as? JsonPrimitive)?.takeIf { it.validNumber() }?.content
-                if ((changes || previousKey in obj) && previous == null) return invalid
+                if ((changes || previousKey in obj) && previous == null) return invalid("$path.$previousKey 须为有效数字")
                 val rowUnit = obj.string("unit")?.trim()
                 val status = obj.string("status")?.trim()
-                if ((rowUnit?.length ?: 0) > 16 || (status?.length ?: 0) > 16) return invalid
+                if ((rowUnit?.length ?: 0) > 16 || (status?.length ?: 0) > 16) return invalid("$path 的 unit 和 status 最多 16 字")
                 val history = if (type == "metrics" && "history" in obj) {
-                    val points = obj["history"] as? JsonArray ?: return invalid
-                    if (points.size !in 2..24) return invalid
-                    val series = points.map { (it as? JsonPrimitive)?.takeIf { n -> n.validNumber() }?.content?.toDouble() ?: return invalid }
-                    if (series.last() != value) return invalid
+                    val points = obj["history"] as? JsonArray ?: return invalid("$path.history 须为数组")
+                    if (points.size !in 2..24) return invalid("$path.history 需 2–24 项")
+                    val series = points.map { (it as? JsonPrimitive)?.takeIf { point -> point.validNumber() }?.content?.toDouble() ?: return invalid("$path.history 只接受数字") }
+                    if (series.last() != value) return invalid("$path.history 最后一项须等于 value")
                     series
                 } else emptyList()
                 Datum(label, value, raw.content, previous, rowUnit, obj.direction(), status, history)
             } else Datum(label, value, raw.content)
         }
-        if (type == "trend" && values.size < 2) return invalid
-        if (type == "donut" && values.none { it.number > 0 }) return invalid
+        if (type == "donut" && values.none { it.number > 0 }) return invalid("donut.items 至少一个 value 须大于 0")
         return ReplyPart.Data(type, title, unit, values)
     }
     if (data.string("type") == "canvas") {
         val region = data.string("region")?.takeIf(canvasIdPattern::matches)
         return if (version == JsonPrimitive(1) && region != null && fallback != null) ReplyPart.Canvas(region, fallback)
-        else ReplyPart.Unrendered(payload, fallback)
-    }
-    if (data.string("type") == "relationship") {
-        val root = data.string("root")?.trim()?.takeIf { it.length in 1..80 } ?: return ReplyPart.Unrendered(payload, fallback)
-        val rows = data["items"] as? JsonArray ?: return ReplyPart.Unrendered(payload, fallback)
-        if (rows.size !in 1..4) return ReplyPart.Unrendered(payload, fallback)
-        val targets = rows.map { element ->
-            val row = element as? JsonObject ?: return ReplyPart.Unrendered(payload, fallback)
-            row.visualItem(textRequired = false, textLimit = 80) ?: return ReplyPart.Unrendered(payload, fallback)
-        }
-        return ReplyPart.Relationship(root, targets)
+        else invalid("canvas 需要 version 1、有效 region 和非空 fallback")
     }
     if (data.string("type") == "svg") {
         val svg = data.string("svg")?.trim()?.takeIf { it.length in 1..6_000 }
-        return if (svg != null && fallback != null) ReplyPart.Drawing(svg, fallback) else ReplyPart.Unrendered(payload, fallback)
+        return if (svg != null && fallback != null) ReplyPart.Drawing(svg, fallback) else invalid("svg 需要 1–6000 字的 svg 和非空 fallback")
     }
-    val kind = when (data.string("type")) {
-        "comparison" -> VisualKind.Comparison
-        "steps" -> VisualKind.Steps
-        else -> return ReplyPart.Unrendered(payload, fallback)
+    val capacity = when (type) {
+        "relationship" -> 1..4
+        "comparison" -> 2..5
+        "steps" -> 2..6
+        else -> return invalid("type 缺失或暂不支持")
     }
-    val rows = data["items"] as? JsonArray ?: return ReplyPart.Unrendered(payload, fallback)
-    val capacity = if (kind == VisualKind.Steps) 2..6 else 2..5
-    if (rows.size !in capacity) return ReplyPart.Unrendered(payload, fallback)
-    val items = rows.map { element ->
-        val row = element as? JsonObject ?: return ReplyPart.Unrendered(payload, fallback)
-        row.visualItem(textRequired = kind == VisualKind.Comparison) ?: return ReplyPart.Unrendered(payload, fallback)
+    val root = if (type == "relationship") data.relationshipRoot() ?: return invalid("relationship.root 须为 1–80 字的纯字符串标题") else null
+    val rows = data["items"] as? JsonArray ?: return invalid("$type.items 须为数组")
+    if (rows.size !in capacity) return invalid("$type.items 需 ${capacity.first}–${capacity.last} 项")
+    val textLimit = if (root != null) 80 else 240
+    val items = rows.mapIndexed { index, element ->
+        val path = "$type.items[$index]"
+        val row = element as? JsonObject ?: return invalid("$path 须为对象")
+        val title = row.string("title")?.trim()?.takeIf { it.length in 1..80 } ?: return invalid("$path.title 须为 1–80 字的字符串")
+        val text = if ("text" !in row && type != "comparison") "" else row.string("text")?.trim()
+            ?: return invalid("$path.text 须为字符串")
+        if (text.length > textLimit || type == "comparison" && text.isBlank()) return invalid("$path.text 须为 1–$textLimit 字")
+        VisualItem(title, text)
     }
+    if (root != null) return ReplyPart.Relationship(root, items)
+    val kind = if (type == "comparison") VisualKind.Comparison else VisualKind.Steps
     return ReplyPart.Visual(kind, items)
 }
 
@@ -252,13 +290,6 @@ private fun parseVisualObject(payload: String): JsonObject? = try {
 private fun JsonObject?.fallback(): String? = this?.string("fallback")?.trim()?.takeIf { it.length in 1..320 }
 
 private fun JsonObject.string(key: String): String? = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
-
-private fun JsonObject.visualItem(textRequired: Boolean, textLimit: Int = 240): VisualItem? {
-    val title = string("title")?.trim()?.takeIf { it.length in 1..80 } ?: return null
-    val text = if (!textRequired && "text" !in this) "" else string("text")?.trim() ?: return null
-    if (text.length > textLimit || textRequired && text.isBlank()) return null
-    return VisualItem(title, text)
-}
 
 internal fun replyTextForCopy(text: String): String = replyParts(text).joinToString("") { it.readableText() }
 

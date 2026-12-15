@@ -108,7 +108,7 @@ import io.github.jackwener.dsh.core.session.RowStatus
  * 对话 / 轨迹 toggle for the same session.
  */
 @Composable
-fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit) {
+fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onSetup: () -> Unit) {
     val c = Dsh.colors
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val rightDrawer = rememberDrawerState(DrawerValue.Closed)
@@ -340,7 +340,8 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             focusManager.clearFocus()
             keyboard?.hide()
             scope.launch { drawer.open() }
-        }, onSettings = onSettings, onAutomation = onAutomation, downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
+        }, onSettings = onSettings, onAutomation = onAutomation, onSetup = onSetup,
+            downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
             locateDownload = locateDownload)
         }
     } }
@@ -369,7 +370,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerOpen: Boolean,
-                             onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit,
+                             onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onSetup: () -> Unit,
                              downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     val c = Dsh.colors
     val currentId by vm.currentId.collectAsStateWithLifecycle()
@@ -477,7 +478,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     boardId?.let { id ->
         if (live.sessionId == currentId && conv != null) androidx.compose.runtime.key(currentId, id) {
             BoardEditor(currentId, id, conv.canvas[id], { boardId = null }) { patch, photo ->
-                if (photo != null && !addBitmap(composer, photo) { vm.id == currentId }) return@BoardEditor false
+                if (photo != null && !addBitmap(boardContext, composer, photo) { vm.id == currentId }) return@BoardEditor false
                 composer.text = composer.text.takeIf { it.isNotBlank() }?.let { "$it\n$patch" } ?: patch
                 boardId = null
                 composer.focusRequest++
@@ -529,7 +530,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         }
         if (conv != null) {
             if (!empty) Spacer(Modifier.height(6.dp))
-            BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, takePicture,
+            BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, onSetup, takePicture,
                 engineState, screenRoute, downloads, locateDownload)
         }
     }
@@ -619,9 +620,15 @@ private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
         sessions.filter { it.id != currentId && !it.archived && it.parentId == null && it.title.isNotBlank() }
             .maxByOrNull { it.updatedAt }
     }
-    val remote by vm.remote.collectAsStateWithLifecycle()
-    HomeHero(remote?.host?.name, recent, recent?.let { status[it.id] } ?: RowStatus.Idle,
-        onOpen = vm::open, onQuickStart = onQuickStart)
+    val remote = vm.remote.collectAsStateWithLifecycle().value
+    val recentStatus = recent?.let { status[it.id] } ?: RowStatus.Idle
+    if (remote == null) {
+        androidx.compose.runtime.key(currentId) {
+            HomeStarlight(recent, recentStatus, onOpen = vm::open, onQuickStart = onQuickStart)
+        }
+    } else {
+        HomeHero(remote.host?.name, recent, recentStatus, onOpen = vm::open, onQuickStart = onQuickStart)
+    }
 }
 
 @Composable
@@ -703,7 +710,7 @@ private fun HomeHero(
 /** Bottom dock: [todo dock | queue dock] above the composer slot (approval ▸ permission ▸ question ▸ composer). */
 @Composable
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
-                       onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onTakePicture: () -> Unit,
+                       onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onSetup: () -> Unit, onTakePicture: () -> Unit,
                        engineState: io.github.jackwener.dsh.core.engine.EngineState, screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute,
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -718,6 +725,10 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
             RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute, docked = true)
         }
         DownloadChips(downloads, locateDownload)
+        if (settings.setupSkipped) {
+            DButton(stringResource(R.string.setup_resume), onSetup, Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline)
+        }
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
                 sugarSettings = onSettings, onTakePicture = onTakePicture)

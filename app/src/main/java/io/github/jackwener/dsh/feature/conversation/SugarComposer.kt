@@ -179,7 +179,14 @@ internal fun SugarComposer(
     var focused by remember(state) { mutableStateOf(false) }
     var editing by remember(state) { mutableStateOf(false) }
     var keyboardWasVisible by remember(state) { mutableStateOf(false) }
+    var largeTextRequestPending by remember(state) { mutableStateOf(false) }
     var handledFocusRequest by remember(state) { mutableIntStateOf(state.focusRequest) }
+    LaunchedEffect(running, largeTextRequestPending) {
+        if (!running && largeTextRequestPending) {
+            delay(1_500)
+            if (!running) largeTextRequestPending = false
+        }
+    }
     val focus = remember(state) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val density = LocalDensity.current
@@ -291,6 +298,8 @@ internal fun SugarComposer(
         border = androidx.compose.foundation.BorderStroke(Hairline, colors.borderL1),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
+                Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.labelSecondary)
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
                 Column {
                     state.editing?.let { target ->
@@ -409,7 +418,13 @@ internal fun SugarComposer(
                         sendEnabled -> Modifier.background(colors.brandPrimary)
                         else -> Modifier.background(colors.buttonPrimaryDimmed)
                     }
-                    IconButton(onClick = { if (stop) onStop() else { closeEditor(); onSend() } }, enabled = sendEnabled, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = {
+                        if (stop) onStop() else {
+                            if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
+                            closeEditor()
+                            onSend()
+                        }
+                    }, enabled = sendEnabled, modifier = Modifier.size(48.dp)) {
                         Box(Modifier.size(38.dp).clip(CircleShape).then(sendFill), contentAlignment = Alignment.Center) {
                             if (state.pending > 0) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
                                 Spinner(20.dp, colors.info)

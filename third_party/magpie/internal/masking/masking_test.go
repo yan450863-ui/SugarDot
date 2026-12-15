@@ -60,6 +60,27 @@ func TestModelThreshold(t *testing.T) {
 	}
 }
 
+func TestMobileProtectionLevels(t *testing.T) {
+	for _, test := range []struct {
+		level            int
+		configuredStrict bool
+		wantStrict       bool
+		wantWait         time.Duration
+		wantFailClosed   bool
+	}{
+		{1, true, false, 750 * time.Millisecond, false},
+		{2, true, true, 0, false},
+		{2, false, false, 0, false},
+		{3, false, true, 0, true},
+	} {
+		ctx := WithMobilePrivacy(context.Background(), true, true, test.level)
+		strict, wait, failClosed := mobileModelPolicy(ctx, test.configuredStrict)
+		if strict != test.wantStrict || wait != test.wantWait || failClosed != test.wantFailClosed {
+			t.Errorf("level %d configured strict %v: got strict %v wait %s failClosed %v", test.level, test.configuredStrict, strict, wait, failClosed)
+		}
+	}
+}
+
 // The local model is on by default: for a user who neither turned it on
 // nor off, and never had one downloaded or picked, which a user did who
 // turned it off before it was on by default.
@@ -193,6 +214,26 @@ func TestDefaultModelFailingIsTheRules(t *testing.T) {
 		}
 	}()
 	model(context.Background(), m, 0.8, true)([]string{"a"})
+}
+
+func TestStrictMobileModelFailureAndTimeoutHoldRequest(t *testing.T) {
+	for name, detector := range map[string]pii.Model{
+		"failed": fake{installed: true, fails: true},
+		"timed out": slow{fake{installed: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			text := "unread"
+			if name == "failed" {
+				text = "read"
+			}
+			defer func() {
+				if recover() == nil {
+					t.Fatal("strict mobile privacy allowed an incomplete scan")
+				}
+			}()
+			model(context.Background(), detector, 0.8, true, 10*time.Millisecond, true)([]string{text})
+		})
+	}
 }
 
 // hangs is a model on disk that never answers: one loading or reading a

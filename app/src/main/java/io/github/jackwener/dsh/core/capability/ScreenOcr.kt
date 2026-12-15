@@ -11,7 +11,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** One recognized line with its centre in screen pixels (tappable as `t<n>`). */
-data class OcrLine(val text: String, val x: Int, val y: Int)
+data class OcrLine(val text: String, val x: Int, val y: Int, val bounds: android.graphics.Rect)
 
 /**
  * On-device text recognition (ML Kit, bundled Chinese model, which also reads Latin script) for
@@ -19,28 +19,38 @@ data class OcrLine(val text: String, val x: Int, val y: Int)
  */
 @Singleton
 class ScreenOcr @Inject constructor() {
-    private val recognizer by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
-
     /** Lines top to bottom, then left to right. [bitmap] is in screen pixels. */
     suspend fun read(bitmap: Bitmap): List<OcrLine> {
         val image = InputImage.fromBitmap(bitmap, 0)
         val result = suspendCancellableCoroutine { cont ->
-            recognizer.process(image)
+            sharedRecognizer.process(image)
                 .addOnSuccessListener { if (cont.isActive) cont.resume(it) }
                 .addOnFailureListener { if (cont.isActive) cont.resumeWithException(it) }
         }
         return result.textBlocks.flatMap { it.lines }.mapNotNull { l ->
             val box = l.boundingBox ?: return@mapNotNull null
-            l.text.trim().takeIf { it.isNotEmpty() }?.let { OcrLine(it, box.centerX(), box.centerY()) }
+            l.text.trim().takeIf { it.isNotEmpty() }?.let { OcrLine(it, box.centerX(), box.centerY(), android.graphics.Rect(box)) }
         }.sortedWith(compareBy({ it.y / ROW_PX }, { it.x }))
     }
 
     companion object {
+        private val sharedRecognizer by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
         /** Lines whose centres are this close vertically count as one row when sorting. */
         private const val ROW_PX = 24
 
         /** Fewer readable elements than this: the tree is not enough, recognize the screenshot too. */
         const val SPARSE = 4
+
+        private val sensitivePatterns = listOf(
+            Regex("(?<!\\d)1[3-9]\\d{9}(?!\\d)"),
+            Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"),
+            Regex("(?<!\\d)\\d{17}[\\dXx](?!\\d)"),
+            Regex("(?<!\\d)(?:\\d[ -]?){16,19}(?!\\d)"),
+        )
+
+        fun sensitive(lines: List<OcrLine>): List<OcrLine> = lines.filter { line ->
+            sensitivePatterns.any { it.containsMatchIn(line.text) }
+        }
 
         fun render(lines: List<OcrLine>): String = lines.withIndex().joinToString("") { (i, l) -> "[t${i + 1}] \"${l.text}\" @${l.x},${l.y}\n" }
     }

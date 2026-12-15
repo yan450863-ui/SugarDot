@@ -125,7 +125,9 @@ data class Settings(
     val followLastConversationModel: Boolean = false,
     val lastConversationProvider: String? = null,
     val lastConversationModel: String? = null,
+    val setupSkipped: Boolean = false,
 ) {
+    val hasChatProviders get() = providers.any { it.enabled && it.models.any(String::isNotBlank) }
     val enabledGroups: Set<ToolGroup> get() = ToolGroup.entries.toSet() - disabledGroups
     internal val decodedPlans by lazy { functionPlans.mapValues { FunctionPlan.decode(it.value) } }
     /** The effective selection (falls back to DeepSeek when the provider/model is gone or disabled). */
@@ -170,6 +172,7 @@ class SettingsRepository @Inject constructor(
         }
     } else null
     private object K {
+        val setupSkipped = booleanPreferencesKey("setup_skipped")
         val provider = stringPreferencesKey("provider")
         val providers = stringPreferencesKey("providers_json")
         val deepSeekProvider = stringPreferencesKey("deepseek_provider_json")
@@ -245,6 +248,7 @@ class SettingsRepository @Inject constructor(
     internal suspend fun defaultPermission(): PermissionPreset = defaultPermissions.first()
 
     private fun Preferences.toSettings() = Settings(
+        setupSkipped = this[K.setupSkipped] ?: false,
         provider = this[K.provider] ?: "",
         providers = this[K.providers]?.let { runCatching { json.decodeFromString(providerList, it) }.getOrNull() } ?: emptyList(),
         deepSeekProvider = this[K.deepSeekProvider]?.let { runCatching { json.decodeFromString(ProviderConfig.serializer(), it) }.getOrNull() },
@@ -303,6 +307,19 @@ class SettingsRepository @Inject constructor(
             if (effort == null) prefs.remove(K.titleEffort) else prefs[K.titleEffort] = effort
         }
         prefs[K.functionPlans] = json.encodeToString(choiceMap, old + (kind to plan.encode()))
+    }
+
+    internal suspend fun skipSetup() = context.store.edit { it[K.setupSkipped] = true }
+
+    internal suspend fun saveSetupModel(provider: String, model: String) = context.store.edit {
+        if (provider.isEmpty()) it[K.deepSeekAuth] = "account"
+        it[K.provider] = provider
+        it[K.model] = model
+        it[K.lastConversationProvider] = provider
+        it[K.lastConversationModel] = model
+        it.remove(K.followLastConversationModel)
+        it[K.functionPlans] = json.encodeToString(choiceMap, decodeChoices(it[K.functionPlans]) - "chat")
+        it.remove(K.setupSkipped)
     }
 
     /** [provider] "" = DeepSeek. */

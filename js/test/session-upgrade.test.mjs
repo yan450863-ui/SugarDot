@@ -25,6 +25,11 @@ test('temporary replies use their own default and immutable restriction without 
   assert.equal(input.system, [defaults.persona.replace('{{model}}', 'local'), defaults.temporary, temporaryVisualGuidance,
     '本对话专属指令：\nreply briefly', 'Use Markdown **bold** sparingly for key conclusions and important values.',
     defaults.restriction].join('\n\n'))
+  await api.reply({ ...request, visualFeedback: '#7 relationship.root', messages: [
+    ...request.messages, { role: 'assistant', text: 'prior reply' }, { role: 'user', text: 'fix it' },
+  ] })
+  assert.match(input.system, /#7 relationship\.root/)
+  assert.equal(input.messages.at(-1).content[0].text, 'fix it')
 })
 
 test('updated defaults leave each saved instruction independent', () => {

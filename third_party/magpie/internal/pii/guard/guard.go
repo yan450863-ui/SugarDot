@@ -165,7 +165,12 @@ func (m *Model) logits(ids []int, procs int) []float32 {
 // the computer, and on all of them a long history unread kept every core
 // busy for as long as requests came (xinvxueyuan and shensmart on Discord,
 // 10-28: a 32-core Linux box spent 45 CPU seconds on each request).
-func Cores() int { return max(1, min(4, runtime.GOMAXPROCS(0)/2)) }
+func Cores() int {
+	if runtime.GOOS == "android" {
+		return max(1, min(2, runtime.GOMAXPROCS(0)/2))
+	}
+	return max(1, min(4, runtime.GOMAXPROCS(0)/2))
+}
 
 // cores are the Cores() the model reads on, shared by every Find at once:
 // a window read on the CPU holds one or more, so requests read side by

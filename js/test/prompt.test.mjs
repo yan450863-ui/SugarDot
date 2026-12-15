@@ -15,6 +15,15 @@ test('visual guidance exposes the built-in canvas only when its tools are availa
   assert.doesNotMatch(temporaryVisualGuidance, /canvas_update|generate_data_chart/)
 })
 
+test('relationship examples use string roots in both chats and the inline skill', () => {
+  for (const guide of [systemPromptSection('zh-CN', []), temporaryVisualGuidance, visualSkill.content]) {
+    assert.match(guide, /root is a plain string title/)
+    const example = JSON.parse(guide.split('\n').find(line => line.startsWith('{"type":"relationship"')))
+    assert.equal(example.root, '主题')
+    assert.deepEqual(example.items, [{ title: '分支', text: '说明' }])
+  }
+})
+
 test('inline analytics are available in regular and temporary conversations with parseable examples', () => {
   const samples = visualSkill.content.split('\n').filter(line => line.startsWith('{"type":')).map(line => JSON.parse(line))
   for (const type of ['metrics', 'matrix', 'changes']) {

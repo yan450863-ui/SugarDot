@@ -46,6 +46,7 @@ import io.github.jackwener.dsh.core.capability.reqStr
 import io.github.jackwener.dsh.core.capability.str
 import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
+import io.github.jackwener.dsh.core.privacy.PrivacyRepository
 import io.github.jackwener.dsh.core.platform.DeviceShell
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.core.session.TakeoverAnswer
@@ -404,7 +405,15 @@ class ScreenTools @Inject constructor(
                     if (Build.VERSION.SDK_INT < 34 && interactive && isBlank(b)) return protectedScreen(call, t, name)
                     b
                 }
-                val img = Images.encode(bmp)
+                val protected = if (PrivacyRepository.screenMaskingEnabled(context)) {
+                    val detected = try { ocr.read(bmp) }
+                    catch (failure: CancellationException) { throw failure }
+                    catch (failure: Exception) {
+                        throw IllegalStateException("Local privacy scan failed; screenshot was not shared", failure)
+                    }
+                    PrivacyRepository.maskScreen(context, bmp, detected)
+                } else bmp
+                val img = Images.encode(protected)
                 val k = bmp.width.toFloat() / img.width
                 val caption = (if (img.width == bmp.width) "image ${img.width}x${img.height} = screen pixels"
                     else "image ${img.width}x${img.height} = screen ${bmp.width}x${bmp.height} scaled ${"%.3f".format(1 / k)}. " +

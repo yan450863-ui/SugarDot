@@ -13,11 +13,16 @@ export function preset(directory, kind) {
   return text
 }
 
+export function visualReceipt(feedback) {
+  if (typeof feedback !== 'string' || !feedback || feedback.length > 800) return ''
+  return `The Android renderer could not display these sugardot-visual blocks in your previous reply. If relevant to the current request, correct the fields or use plain text.\n${feedback}`
+}
+
 export function temporaryRequests(llm, directory) {
   const pending = new Map()
   return {
     cancel({ id }) { pending.get(id)?.abort(); return {} },
-    async reply({ id, provider, model, reasoningEffort, messages, instruction, maxOutputTokens }) {
+    async reply({ id, provider, model, reasoningEffort, messages, instruction, maxOutputTokens, visualFeedback }) {
       if (typeof id !== 'string' || pending.has(id) || !Array.isArray(messages) || !messages.length || messages.length > 100 ||
         messages.some(({ role, text }, i) => role !== (i % 2 ? 'assistant' : 'user') || typeof text !== 'string') ||
         messages.at(-1).role !== 'user' || typeof instruction !== 'string' || Buffer.byteLength(JSON.stringify(messages)) > 512 * 1024) throw new Error('Temporary conversation input limit or invalid history')
@@ -28,7 +33,7 @@ export function temporaryRequests(llm, directory) {
         const maxTokens = Number.isInteger(maxOutputTokens) && maxOutputTokens >= 1 && maxOutputTokens <= 2048 ? maxOutputTokens : undefined
         const call = await llm().prepareCall({ provider, model, ...(reasoningEffort && { reasoningEffort }), ...(maxTokens && { maxTokens }) }, signal)
         const system = [defaults.persona.replace('{{model}}', () => model), preset(directory, 'temporary'),
-          temporaryVisualGuidance,
+          temporaryVisualGuidance, visualReceipt(visualFeedback),
           instruction && defaults.conversationInstructionLabel + '\n' + instruction,
           'Use Markdown **bold** sparingly for key conclusions and important values.', defaults.restriction].filter(Boolean).join('\n\n')
         let text = '', finished = false, usage

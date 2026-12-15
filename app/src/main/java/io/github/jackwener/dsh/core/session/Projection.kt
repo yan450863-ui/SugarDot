@@ -44,6 +44,23 @@ fun textOf(content: JsonElement?): String = (content as? JsonArray)?.mapNotNull 
     if (o.s("type") == "text") o.s("text") else null
 }?.joinToString("\n")?.trim() ?: ((content as? JsonPrimitive)?.contentOrNull ?: "")
 
+internal fun lastVisualFeedback(events: List<LoggedEvent>): String? {
+    val end = events.indexOfLast { it.type == "turn/start" || it.type == "turn/end" }
+    if (end < 0 || events[end].data.o("reason")?.s("kind") != "completed") return null
+    for (index in end - 1 downTo 0) {
+        val event = events[index]
+        when (event.type) {
+            "turn/start", "turn/end", "user/message" -> return null
+            "assistant/message" -> {
+                if (event.data.b("interrupted") == true) return null
+                val text = textOf(event.data.o("message")?.get("content"))
+                return io.github.jackwener.dsh.feature.conversation.visualFeedback(text)
+            }
+        }
+    }
+    return null
+}
+
 private fun reasoningOf(content: JsonElement?): String = (content as? JsonArray)?.mapNotNull {
     val o = it as? JsonObject ?: return@mapNotNull null
     if (o.s("type") == "reasoning") o.s("text") else null

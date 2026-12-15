@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/masking"
+	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/routes"
@@ -174,6 +175,7 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	}
 	manage := func(pattern string, handler http.HandlerFunc) { locked(pattern, &edits, handler) }
 	manage("GET /android/settings", mobileSettings)
+	mux.Handle("POST /android/privacy/scan", authenticated(cfg.Model, withMobileImagePrivacy(cfg.PrivacyConfig, http.HandlerFunc(mobilePrivacyScan))))
 	manage("POST /android/function", saveFunction)
 	manage("POST /android/settings", updatePreferences)
 	manage("POST /android/provider", saveVendor)
@@ -224,6 +226,66 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	return mux
 }
 
+func mobilePrivacyScan(w http.ResponseWriter, r *http.Request) {
+	const maxPrivacyScanBytes = 8 * 1024 * 1024
+	const maxPrivacyScanTexts = 4096
+	var request struct {
+		Model string   `json:"model"`
+		Texts []string `json:"texts"`
+	}
+	if r.ContentLength > maxPrivacyScanBytes || json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPrivacyScanBytes)).Decode(&request) != nil || len(request.Texts) > maxPrivacyScanTexts {
+		http.Error(w, "invalid privacy scan", http.StatusBadRequest)
+		return
+	}
+	if request.Model != pii.AstrLinkGuard && request.Model != pii.PrivacyFilter {
+		http.Error(w, "unknown privacy model", http.StatusBadRequest)
+		return
+	}
+	model := pii.Of(request.Model)
+	if !model.Installed() {
+		http.Error(w, "selected privacy model is not installed", http.StatusServiceUnavailable)
+		return
+	}
+	found, err := pii.MobileFind(r.Context(), request.Model, request.Texts, pii.MobileResultRetentionDays)
+	if err != nil {
+		http.Error(w, "local privacy scan failed", http.StatusServiceUnavailable)
+		return
+	}
+	minimum := pii.Threshold(settings.Shared().RedactModelScore, model)
+	matched := make([]bool, len(request.Texts))
+	for index, spans := range found {
+		for _, span := range spans {
+			if span.Score >= minimum && span.End > span.Start {
+				matched[index] = true
+				break
+			}
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"matches": matched})
+}
+
+func withMobileImagePrivacy(path string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := os.ReadFile(path)
+		var privacy struct {
+			Version      int   `json:"version"`
+			Enabled      *bool `json:"enabled"`
+			ImageEnabled *bool `json:"imageEnabled"`
+		}
+		if err != nil || len(data) > 4096 || json.Unmarshal(data, &privacy) != nil ||
+			privacy.Version < 1 || privacy.Version > 3 || privacy.Enabled == nil {
+			http.Error(w, "privacy settings unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if !*privacy.Enabled || privacy.ImageEnabled == nil || !*privacy.ImageEnabled {
+			http.Error(w, "image privacy protection is disabled", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func withMobilePrivacy(path string, next http.Handler) http.Handler {
 	if path == "" {
 		return next
@@ -232,15 +294,20 @@ func withMobilePrivacy(path string, next http.Handler) http.Handler {
 		// Read one atomic configuration snapshot for the entire outgoing request.
 		data, err := os.ReadFile(path)
 		var p struct {
-			Version  int   `json:"version"`
-			Enabled  *bool `json:"enabled"`
-			Personal *bool `json:"personal"`
+			Version         int   `json:"version"`
+			Enabled         *bool `json:"enabled"`
+			Personal        *bool `json:"personal"`
+			ProtectionLevel int   `json:"protectionLevel"`
 		}
-		if err != nil || len(data) > 4096 || json.Unmarshal(data, &p) != nil || p.Version != 1 || p.Enabled == nil || p.Personal == nil {
+		if err != nil || len(data) > 4096 || json.Unmarshal(data, &p) != nil || p.Version < 1 || p.Version > 3 || p.Enabled == nil || p.Personal == nil || p.ProtectionLevel < 0 || p.ProtectionLevel > 3 {
 			http.Error(w, "privacy settings unavailable", http.StatusServiceUnavailable)
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(masking.WithMobilePrivacy(r.Context(), *p.Enabled, *p.Personal)))
+		level := p.ProtectionLevel
+		if level == 0 {
+			level = 2
+		}
+		next.ServeHTTP(w, r.WithContext(masking.WithMobilePrivacy(r.Context(), *p.Enabled, *p.Personal, level)))
 	})
 }
 

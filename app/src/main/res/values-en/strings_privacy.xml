@@ -5,7 +5,21 @@
     <string name="privacy_enabled_description">Replace detected sensitive information on this device before sending text to models or search services.</string>
     <string name="privacy_personal">Personal information</string>
     <string name="privacy_personal_description">Also mask detected email addresses, phone numbers, identity numbers and bank card numbers.</string>
-    <string name="privacy_scope">Covers integrated model and search text requests. Rules can miss or misidentify values. Text in images, visits to webpages, shell commands and direct plugin requests need separate protection. Changes apply to the next request.</string>
+    <string name="privacy_level">Protection level</string>
+    <string name="privacy_level_description">Higher levels wait longer for on-device analysis. Strict mode blocks requests if the classifier fails.</string>
+    <string name="privacy_level_basic">Light</string>
+    <string name="privacy_level_balanced">Balanced</string>
+    <string name="privacy_level_strict">Strict</string>
+    <string name="privacy_image_toggle">Image masking</string>
+    <string name="privacy_image_settings">Image masking settings</string>
+    <string name="privacy_image_models">On-device recognition model</string>
+    <string name="privacy_image_model_guard">AstrLink Guard · Lightweight</string>
+    <string name="privacy_image_model_filter">Privacy Filter · Backup</string>
+    <string name="privacy_image_brush">Mask grid size</string>
+    <string name="privacy_image_brush_size">Cell width %1$d px</string>
+    <string name="privacy_image_local_note">Image text is recognized and classified on this device. Sensitive areas are covered with black and white cells; the original image is not sent to the recognition model.</string>
+    <string name="privacy_image_scan_failed">Local image masking failed. The image was not attached. Check that the selected local model is installed and running.</string>
+    <string name="privacy_scope">Covers integrated model and search text requests. Rules can miss or misidentify values. Text in images, visits to webpages, shell commands and direct plugin requests need separate protection. Classifier cache lasts up to 1 day and has a bounded capacity. It stores text hashes and classification spans, never original text. Changes apply to the next request.</string>
     <string name="privacy_loading">Loading settings…</string>
     <string name="privacy_saving">Saving settings…</string>
     <string name="privacy_read_error">Privacy settings could not be read. Try again. Your saved configuration is retained.</string>
@@ -13,7 +27,7 @@
     <string name="privacy_reload">Reload settings</string>
     <string name="privacy_permission_on">Redaction on</string>
     <string name="privacy_permission_off">Redaction off</string>
-    <string name="privacy_permission_help">Before sending text requests to models or search services, SugarDot replaces detected keys, tokens, and passwords on this device. Enable Personal information separately to cover emails and phone numbers. Text inside images is not covered. Change this under Settings → Privacy protection.</string>
+    <string name="privacy_permission_help">Before sending text requests to models or search services, SugarDot replaces detected keys, tokens, and passwords on this device. Enable Personal information separately to cover emails and phone numbers. A separate switch controls masking of text in images. Change this under Settings → Privacy protection.</string>
     <string name="privacy_rules_title">Rules</string>
     <string name="privacy_credentials">Credentials</string>
     <string name="privacy_credentials_desc">Checks for recognized keys, tokens and passwords when masking is on.</string>
@@ -27,4 +41,5 @@
     <string name="privacy_flow_local">Local masking</string>
     <string name="privacy_flow_route">Text is masked on this device before it goes to a model or search service.</string>
     <string name="privacy_flow_route_off">Masking is off. Text sent to a model or search service skips local masking.</string>
+    <string name="privacy_large_text_processing">Processing a long text request; masking may take longer if enabled…</string>
 </resources>

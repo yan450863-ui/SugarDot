@@ -32,10 +32,16 @@ func Wanted(st settings.Settings) bool {
 
 type mobilePrivacyKey struct{}
 
-type mobilePrivacy struct{ enabled, personal bool }
+type mobilePrivacy struct {
+	enabled, personal bool
+	level             int
+}
 
-func WithMobilePrivacy(ctx context.Context, enabled, personal bool) context.Context {
-	return context.WithValue(ctx, mobilePrivacyKey{}, mobilePrivacy{enabled, personal})
+func WithMobilePrivacy(ctx context.Context, enabled, personal bool, level int) context.Context {
+	if level < 1 || level > 3 {
+		level = 2
+	}
+	return context.WithValue(ctx, mobilePrivacyKey{}, mobilePrivacy{enabled, personal, level})
 }
 
 func RequestSettings(ctx context.Context, st settings.Settings) settings.Settings {
@@ -81,7 +87,11 @@ func optionsCtx(ctx context.Context) redact.Options {
 		o.Secrets, o.Personal = true, true
 		st.Redact, st.RedactPersonal = true, true
 	}
-	if (st.Redact || st.RedactPersonal) && ModelWanted(st) {
+	strictMobile := false
+	if p, ok := ctx.Value(mobilePrivacyKey{}).(mobilePrivacy); ok {
+		strictMobile = p.enabled && p.level == 3
+	}
+	if (st.Redact || st.RedactPersonal) && (ModelWanted(st) || strictMobile) {
 		// until the model is on disk the rules mask alone, and nothing is
 		// held back for a download (it is started here); a plugin's model
 		// whose plugin is off or whose files are gone is the same, with
@@ -89,14 +99,31 @@ func optionsCtx(ctx context.Context) redact.Options {
 		m := picked(st)
 		if m.Installed() {
 			o.MinScore = pii.Threshold(st.RedactModelScore, m)
-			o.Model = model(ctx, m, o.MinScore, st.RedactModel)
+			strict, wait, failClosed := mobileModelPolicy(ctx, st.RedactModel)
+			o.Model = model(ctx, m, o.MinScore, strict, wait, failClosed)
 			o.ModelGeneration = m.Generation()
 			o.NamesByModel = m.ID() == pii.AstrLinkGuard
 		} else if m.ManagesWeights() {
 			fetch(m, st.RedactModel)
+			if strictMobile {
+				o.Model = func([]string) [][]redact.Found { panic(fmt.Errorf("strict local privacy model is unavailable")) }
+			}
+		} else if strictMobile {
+			o.Model = func([]string) [][]redact.Found { panic(fmt.Errorf("strict local privacy model is unavailable")) }
 		}
 	}
 	return o
+}
+
+func mobileModelPolicy(ctx context.Context, configuredStrict bool) (bool, time.Duration, bool) {
+	p, ok := ctx.Value(mobilePrivacyKey{}).(mobilePrivacy)
+	if !ok || !p.enabled || p.level == 2 {
+		return configuredStrict, 0, false
+	}
+	if p.level == 1 {
+		return false, 750 * time.Millisecond, false
+	}
+	return p.level == 3, 0, true
 }
 
 // ModelWanted says st has masking ask the local model: the user turned it
@@ -245,8 +272,17 @@ func waitFor(strict bool) time.Duration {
 // rather than sent with only the rules' masking: the user asked for the
 // model's, and it is broken, not busy. On by default, it finds nothing
 // then: the rules mask alone.
-func model(ctx context.Context, m pii.Model, min float64, strict bool) redact.Model {
+func model(ctx context.Context, m pii.Model, min float64, strict bool, override ...any) redact.Model {
 	wait := waitFor(strict)
+	failClosed := false
+	if len(override) > 0 {
+		if customWait, ok := override[0].(time.Duration); ok && customWait > 0 {
+			wait = customWait
+		}
+	}
+	if len(override) > 1 {
+		failClosed, _ = override[1].(bool)
+	}
 	by := time.Now().Add(wait)
 	return func(texts []string) [][]redact.Found {
 		if !strict {
@@ -260,6 +296,9 @@ func model(ctx context.Context, m pii.Model, min float64, strict bool) redact.Mo
 		switch {
 		case errors.As(err, &p):
 			notePartial(p, wait)
+			if failClosed && p.Missing > 0 {
+				panic(fmt.Errorf("strict local privacy scan incomplete: %w", p.Err))
+			}
 			if strict && p.Missing > 0 && errors.Is(p.Err, context.DeadlineExceeded) {
 				// its own text wasn't read in time (not only a backlog
 				// sent before, nor a client that went away)

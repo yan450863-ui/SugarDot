@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -224,7 +225,11 @@ func guardClassifyTurn(texts []string) ([][]redact.Found, error) {
 		if gsrv.idle != nil {
 			gsrv.idle.Stop()
 		}
-		gsrv.idle = time.AfterFunc(idleAfter, guardIdle)
+		wait := idleAfter
+		if runtime.GOOS == "android" {
+			wait = 5 * time.Minute
+		}
+		gsrv.idle = time.AfterFunc(wait, guardIdle)
 	}
 	gsrv.mu.Unlock()
 	return out, nil

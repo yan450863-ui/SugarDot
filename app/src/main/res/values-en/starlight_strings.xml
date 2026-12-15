@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="starlight_hello">Hi, I’m SugarDot</string>
+    <string name="starlight_good_morning">Good morning, I’m SugarDot</string>
+    <string name="starlight_good_afternoon">Good afternoon, I’m SugarDot</string>
+    <string name="starlight_good_evening">Good evening, I’m SugarDot</string>
+    <string name="starlight_prompt">What would you like to do today?</string>
+    <string name="starlight_candy">SugarDot</string>
+    <string name="starlight_ripple">Start a ripple</string>
+</resources>

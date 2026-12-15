@@ -5,6 +5,9 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.data.SecretStore
 import io.github.jackwener.dsh.core.image.ImageProviderRoute
@@ -30,6 +33,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import dagger.hilt.components.SingletonComponent
 
 const val MAGPIE_PRESET = "magpie-core"
 const val MAGPIE_API = "http://dsh-magpie.internal/v1"
@@ -38,6 +42,12 @@ private const val IMAGE_DISPATCH_ID = "magpie-core-images"
 
 internal class MagpieStartupException(cause: Exception) : IOException("Model service startup failed", cause)
 internal class MagpieHttpException(val status: Int, detail: String) : IOException("HTTP $status · " + io.github.jackwener.dsh.core.diagnostics.Redactor.redact(detail).take(500))
+
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface PrivacyMagpieEntryPoint {
+    fun magpieGateway(): MagpieGateway
+}
 
 private fun JSONObject.objects(key: String): List<JSONObject> = optJSONArray(key)?.let { values ->
     List(values.length()) { values.getJSONObject(it) }
@@ -124,6 +134,20 @@ class MagpieGateway @Inject constructor(
             (since?.let { "&since=$it" } ?: ""), timeout = 30_000)
     internal suspend fun searchReady(): Boolean =
         request("/android/search", timeout = 1_500, model = true).getBoolean("ready")
+
+    internal suspend fun scanPrivateImageText(model: String, texts: List<String>): List<Boolean> {
+        val result = request("/android/privacy/scan", JSONObject().put("model", model).put("texts", org.json.JSONArray(texts)), timeout = 120_000, model = true)
+        val matches = result.getJSONArray("matches")
+        if (matches.length() != texts.size) throw IOException("Local privacy scan returned an incomplete result")
+        return List(matches.length()) { matches.getBoolean(it) }
+    }
+
+    companion object {
+        internal fun from(context: Context): MagpieGateway = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            PrivacyMagpieEntryPoint::class.java,
+        ).magpieGateway()
+    }
 
     internal suspend fun plugins(): JSONObject = request("/plugins")
     internal suspend fun accounts(): JSONObject = request("/accounts", timeout = 30_000)

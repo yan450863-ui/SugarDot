@@ -59,12 +59,12 @@ import io.github.jackwener.dsh.feature.runtime.LinuxSetupViewModel
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import io.github.jackwener.dsh.core.account.PlatformPage
 import io.github.jackwener.dsh.nav.HomeRoute
-import io.github.jackwener.dsh.nav.OnboardingKeyRoute
+import io.github.jackwener.dsh.feature.settings.SetupService
 import io.github.jackwener.dsh.nav.PlatformWebRoute
 import io.github.jackwener.dsh.nav.dshGraph
 import io.github.jackwener.dsh.nav.onboardingOnStack
 import io.github.jackwener.dsh.nav.startOnboarding
-import io.github.jackwener.dsh.nav.finishOnboarding
+import io.github.jackwener.dsh.nav.openSetupModel
 import io.github.jackwener.dsh.nav.toHome
 import io.github.jackwener.dsh.service.TapTargets
 import io.github.jackwener.dsh.nav.openSettings
@@ -89,15 +89,10 @@ class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: S
             "key" -> secrets.readProviderKey(native) != null
             else -> secrets.readProviderKey(native) != null || account.signedIn
         }
-        deepSeek || state.providers.any { it.enabled }
+        state.setupSkipped || deepSeek || state.hasChatProviders
     }.flowOn(kotlinx.coroutines.Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
 
-/**
- * The app opens straight into the conversation (dsh home). Onboarding is only the credential
- * choice when there is none (dsh: 登录 DeepSeek 账号 / 使用 API Key); everything else (Android
- * permissions) is asked just in time from the composer slot.
- */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @Inject lateinit var account: AccountRepository
@@ -160,7 +155,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalAccount provides account) {
                     Box(Modifier.fillMaxSize().background(c.bgBase)) {
                         // The previous navigation graph could save a now-removed settings route.
-                        key("nav-graph-v2") { AppNav(boot, platformPage) }
+                        key("nav-graph-v3") { AppNav(boot, platformPage) }
                         AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.
                         io.github.jackwener.dsh.feature.update.UpdateHost(updater)
@@ -234,7 +229,7 @@ class MainActivity : ComponentActivity() {
         // First, so the links below already see onboarding.
         LaunchedEffect(hasCredentials) {
             if (hasCredentials == null) return@LaunchedEffect
-            if (!routed && !hasCredentials && nav.previousBackStackEntry == null) nav.startOnboarding()
+            if (!routed && !hasCredentials && nav.currentDestination?.hasRoute(HomeRoute::class) == true) nav.startOnboarding()
             routed = true; navReady = true
         }
         LaunchedEffect(pendingSession, navReady) {
@@ -261,7 +256,7 @@ class MainActivity : ComponentActivity() {
         // The dialog is a window of its own: hidden while the Platform screen is up.
         if (accountState.loginVisible && platformPage == null) SignInDialog(account, onUseApiKey = {
             lifecycleScope.launch {
-                if (nav.onboardingOnStack()) nav.finishOnboarding(io.github.jackwener.dsh.nav.SectionRoute(SettingsSection.Model))
+                if (nav.onboardingOnStack()) nav.openSetupModel(SetupService.Api)
                 else nav.openSettings(SettingsSection.Model.name)
             }
         })

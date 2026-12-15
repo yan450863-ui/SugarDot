@@ -4,7 +4,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { preset, temporaryRequests } from './session-policy.js'
+import { preset, temporaryRequests, visualReceipt } from './session-policy.js'
 import { registerDataCharts } from './data-chart.js'
 import { registerProjectProgress } from './project-progress.js'
 import { registerCanvas } from './canvas.js'
@@ -269,6 +269,11 @@ export function apply(ctx, config = {}) {
   })
   ctx.systemPrompt.context({ name: 'android:system-preset', order: 10, interpolate: false, required: true,
     text: context => context.agent?.session ? preset(presetDirectory, 'project') : '' })
+  const visualReceipts = new Map()
+  ctx.systemPrompt.context({
+    name: 'android:visual-feedback', order: 141, interpolate: false, required: true,
+    text: context => visualReceipts.get(String(context.agent?.session?.id)) ?? '',
+  })
   const details = new WorkspaceDetails(config.directory || join(home, 'android', 'workspace-details'), {
     rootOf,
     notify: sessionId => ctx.emit('sdk-extensions/notify', 'android.workspace.changed', { sessionId }),
@@ -311,7 +316,14 @@ export function apply(ctx, config = {}) {
     }
     if (method === 'android/temporary/reply') return temporary.reply
     if (method === 'android/temporary/cancel') return temporary.cancel
-    if (method === 'android/workspace/bind') return params => details.bind(params?.sessionId, params?.rootPath)
+    if (method === 'android/workspace/bind') return params => {
+      const result = details.bind(params?.sessionId, params?.rootPath)
+      const receipt = visualReceipt(params.visualFeedback)
+      visualReceipts.delete(params.sessionId)
+      if (receipt) visualReceipts.set(params.sessionId, receipt)
+      if (visualReceipts.size > 100) visualReceipts.delete(visualReceipts.keys().next().value)
+      return result
+    }
     if (method === 'android/workspace/details') return params => details.details(sessionIdOf(params?.sessionId), params?.stepId)
     return undefined
   })

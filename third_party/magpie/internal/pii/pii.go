@@ -71,7 +71,21 @@ var (
 )
 
 // Supported says pf-serve is built for this system.
-func Supported() bool { return serveSHA[target()] != "" }
+func Supported() bool {
+	if runtime.GOOS == "android" {
+		info, err := os.Stat(androidHelper())
+		return err == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0
+	}
+	return serveSHA[target()] != ""
+}
+
+func androidHelper() string {
+	path, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(path), "libprivacyfilter.so")
+}
 
 // Size is how much turning the model on downloads.
 func Size() int64 { return modelSize }
@@ -108,6 +122,9 @@ func tagDirs(tag string) []string {
 func exe(name string) string { return exeIn(binDir(), name) }
 
 func exeIn(d, name string) string {
+	if runtime.GOOS == "android" && name == "pf-serve" {
+		return androidHelper()
+	}
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}

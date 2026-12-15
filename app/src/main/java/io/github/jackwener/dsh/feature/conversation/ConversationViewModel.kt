@@ -434,6 +434,8 @@ class HomeViewModel @Inject constructor(
                 put("id", requestId); put("provider", route.provider); put("model", route.model)
                 if (route.effort.isNotEmpty()) put("reasoningEffort", route.effort)
                 put("instruction", instruction)
+                messages.getOrNull(messages.lastIndex - 1)?.takeIf { it.first == "assistant" }
+                    ?.let { visualFeedback(it.second) }?.let { put("visualFeedback", it) }
                 putJsonArray("messages") { messages.forEach { (role, text) -> addJsonObject { put("role", role); put("text", text) } } }
             }).jsonObject.getValue("text").jsonPrimitive.content
         } finally {

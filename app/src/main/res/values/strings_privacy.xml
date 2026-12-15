@@ -5,7 +5,21 @@
     <string name="privacy_enabled_description">向模型或搜索服务发送文本前，在本机替换识别到的敏感信息。</string>
     <string name="privacy_personal">个人信息</string>
     <string name="privacy_personal_description">同时处理规则识别到的邮箱、手机号、身份证号和银行卡号。</string>
-    <string name="privacy_scope">覆盖已接入的模型和搜索文本请求，规则可能漏识别或误判。图片内文字、网页访问、Shell 和插件自行发出的网络请求需要单独保护。设置从下一次请求生效。</string>
+    <string name="privacy_level">保护强度</string>
+    <string name="privacy_level_description">强度越高，本机识别等待越久；严格模式在识别模型出错时会阻止请求发送。</string>
+    <string name="privacy_level_basic">轻量</string>
+    <string name="privacy_level_balanced">均衡</string>
+    <string name="privacy_level_strict">严格</string>
+    <string name="privacy_image_toggle">图片脱敏</string>
+    <string name="privacy_image_settings">图片脱敏设置</string>
+    <string name="privacy_image_models">本机识别模型</string>
+    <string name="privacy_image_model_guard">AstrLink Guard · 轻量模型</string>
+    <string name="privacy_image_model_filter">Privacy Filter · 备选模型</string>
+    <string name="privacy_image_brush">遮盖格子大小</string>
+    <string name="privacy_image_brush_size">格子边长 %1$d 像素</string>
+    <string name="privacy_image_local_note">图片文字仅在本机识别和分类。敏感区域用黑白格覆盖，原图不发给识别模型。</string>
+    <string name="privacy_image_scan_failed">本机图片脱敏失败，图片未加入。请检查本地模型是否已安装并运行。</string>
+    <string name="privacy_scope">覆盖已接入的模型和搜索文本请求，规则可能漏识别或误判。图片内文字、网页访问、Shell 和插件自行发出的网络请求需要单独保护。模型分类缓存最长保留 1 天，并限制缓存容量；只保存文本哈希和分类位置，不保存原文。设置从下一次请求生效。</string>
     <string name="privacy_loading">正在读取设置…</string>
     <string name="privacy_saving">正在保存设置…</string>
     <string name="privacy_read_error">无法读取隐私设置，请重试。已保存的配置将保留。</string>
@@ -13,7 +27,7 @@
     <string name="privacy_reload">重新读取</string>
     <string name="privacy_permission_on">脱敏已开</string>
     <string name="privacy_permission_off">脱敏已关</string>
-    <string name="privacy_permission_help">发送模型或搜索文本请求前，SugarDot会在本机替换识别到的密钥、令牌和密码。邮箱、手机号等需另开「个人信息」；图片里的文字不处理。可在「设置 → 隐私保护」调整。</string>
+    <string name="privacy_permission_help">发送模型或搜索文本请求前，SugarDot会在本机替换识别到的密钥、令牌和密码。邮箱、手机号等需另开「个人信息」；图片文字遮盖由独立开关控制。可在「设置 → 隐私保护」调整。</string>
     <string name="privacy_rules_title">脱敏规则</string>
     <string name="privacy_credentials">密钥与密码</string>
     <string name="privacy_credentials_desc">发送前脱敏开启时，检查可识别的密钥、令牌和密码。</string>
@@ -27,4 +41,5 @@
     <string name="privacy_flow_local">本机脱敏</string>
     <string name="privacy_flow_route">输入文本经本机脱敏后发往模型或搜索服务。</string>
     <string name="privacy_flow_route_off">脱敏已关闭。发往模型或搜索服务的文本会跳过本机脱敏。</string>
+    <string name="privacy_large_text_processing">正在处理长文本请求；若已开启脱敏，处理时间可能会更长…</string>
 </resources>

@@ -29,6 +29,18 @@ type Found struct {
 // back rather than sent unmasked (gwmw.Safely).
 type Model func(texts []string) [][]Found
 
+func MobileMatches(text string, options Options, findings []Found) map[string]string {
+	if options.Model != nil {
+		options.found = map[string][]Found{text: findings}
+	}
+	matches := make(map[string]string)
+	mask(text, options, func(kind, value string) string {
+		matches[value] = kind
+		return ""
+	}, false)
+	return matches
+}
+
 // modelKinds are the placeholders' kinds for the model's labels. Its
 // private_date and private_url are left out: a date in a request is
 // nearly always a log's or a version's, and a URL the agent's own.

@@ -155,7 +155,7 @@ func (b *backend) findWith(ctx context.Context, texts []string, classify func([]
 	// strict wait) stops waiting once only the backlog is left, and the
 	// backlog is read on after it, to that bound (afterSent)
 	until, early := ctx.Deadline()
-	early = early && !lenient
+	early = early && !lenient && b.disk != nil
 	answered := false // early, by find's goroutine
 	// how much of the texts this request has left for the model to read
 	left := func(got map[[32]byte][]redact.Found, miss []int, read int) int {

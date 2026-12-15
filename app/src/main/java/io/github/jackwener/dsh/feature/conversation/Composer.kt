@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,8 +31,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -56,7 +59,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -91,17 +97,20 @@ import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.session.QueuedMessage
 import io.github.jackwener.dsh.core.session.TodoItem
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 
 data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap)
 
 /** A document copied into the agent's home (`home/attachments`); referenced by path when sent. */
 data class FileAttachment(val name: String, val path: String, val size: Long)
 
-const val MAX_IMAGES = 4
+const val MAX_IMAGES = 50
+internal const val LARGE_TEXT_NOTICE_THRESHOLD = 32 * 1024
 internal const val COMPOSER_IMAGE_MAX_EDGE = 1600
 
 /**
@@ -277,7 +286,14 @@ fun Composer(
     var plusOpen by remember { mutableStateOf(false) }
     var modelOpen by remember { mutableStateOf(false) }
     var modelQuery by remember { mutableStateOf("") }
+    var largeTextRequestPending by remember(state) { mutableStateOf(false) }
     androidx.compose.runtime.LaunchedEffect(modelOpen) { if (!modelOpen) modelQuery = "" }
+    androidx.compose.runtime.LaunchedEffect(running, largeTextRequestPending) {
+        if (!running && largeTextRequestPending) {
+            delay(1_500)
+            if (!running) largeTextRequestPending = false
+        }
+    }
     var approvalOpen by remember(state) { mutableStateOf(false) }
     val settled = rememberSettled()
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -345,6 +361,8 @@ fun Composer(
             }
         }
         if (modelNotice != null) Text(modelNotice, Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = DshType.xxs12, color = c.amber)
+        if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
+            Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = DshType.xxs12, color = c.labelSecondary)
         // #39: a text-only model gets "[image omitted …]" instead of the picture; say so before it is sent.
         if ((state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
             stringResource(if (model.isDeepSeek) R.string.images_text_only_deepseek else R.string.images_text_only, modelLabel(model.model)),
@@ -388,6 +406,7 @@ fun Composer(
             if (showChips && remoteLabel != null) Text(remoteLabel, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), style = DshType.xs13m,
                 color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showChips && remoteLabel == null && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource)
+            if (showChips && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) PrivacyImageControl()
             if (showChips && remoteLabel == null) Box(Modifier.weight(1f, fill = false)) {
                 val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
                 val chipModel = if (modelUnavailable) stringResource(R.string.sugar_select_model) else modelLabel(model.model).removePrefix("DeepSeek-")
@@ -426,9 +445,75 @@ fun Composer(
             }
             SendButton(running, state.isEmpty && !canSendEmpty, {
                 if (state.pending > 0) android.widget.Toast.makeText(context, R.string.attachments_loading, android.widget.Toast.LENGTH_SHORT).show()
-                else onSend()
+                else {
+                    if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
+                    onSend()
+                }
             }, onStop, editingMessage = state.editing != null)
         }
+        }
+    }
+}
+
+@Composable
+private fun PrivacyImageControl() {
+    val viewModel: io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel = hiltViewModel()
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val config = state.config
+    val colors = Dsh.colors
+    var open by remember { mutableStateOf(false) }
+    var brushSize by remember(config?.imageMaskCellSize) { mutableStateOf(config?.imageMaskCellSize?.toFloat() ?: 4f) }
+    androidx.compose.runtime.LaunchedEffect(viewModel) { viewModel.refresh() }
+    val enabled = config?.enabled == true && config.imageEnabled
+    val toggleLabel = stringResource(R.string.privacy_image_toggle)
+    Box {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            Modifier.heightIn(min = 28.dp).clip(Radius.sm).background(colors.selector)
+                .toggleable(enabled, enabled = config?.enabled == true && !state.busy, role = Role.Switch) {
+                    viewModel.setImageEnabled(it)
+                }
+                .semantics(mergeDescendants = true) { contentDescription = toggleLabel }
+                .padding(start = 7.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text(stringResource(R.string.privacy_image_toggle), style = DshType.xs13m,
+                color = if (enabled) colors.selectionAccent else colors.labelSecondary, maxLines = 1)
+            Canvas(Modifier.size(width = 28.dp, height = 16.dp)) {
+                val track = if (enabled) colors.selectionAccent else colors.labelTertiary
+                drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
+                drawCircle(Color.White, radius = size.height * .38f,
+                    center = Offset(if (enabled) size.width - size.height / 2 else size.height / 2, size.height / 2))
+            }
+        }
+        DIcon(R.drawable.dsw_settings_outline, Modifier.size(24.dp).clip(CircleShape)
+            .pressable({ open = true }, CircleShape), size = 14.dp, tint = colors.labelSecondary,
+            contentDescription = stringResource(R.string.privacy_image_settings))
+        }
+        DMenu(open, { open = false }) {
+            MenuSectionTitle(stringResource(R.string.privacy_image_models))
+            MenuItem(stringResource(R.string.privacy_image_model_guard),
+                { viewModel.setImageModel("astrlink-guard") }, selected = config?.imageModel == "astrlink-guard",
+                enabled = config?.enabled == true && !state.busy)
+            MenuItem(stringResource(R.string.privacy_image_model_filter),
+                { viewModel.setImageModel("privacy-filter") }, selected = config?.imageModel == "privacy-filter",
+                enabled = config?.enabled == true && !state.busy)
+            MenuDivider()
+            MenuSectionTitle(stringResource(R.string.privacy_image_brush))
+            Slider(
+                value = brushSize,
+                onValueChange = { brushSize = it },
+                onValueChangeFinished = { viewModel.setImageMaskCellSize(brushSize.toInt()) },
+                valueRange = 4f..16f,
+                steps = 2,
+                modifier = Modifier.padding(horizontal = 8.dp).width(220.dp),
+                enabled = config?.enabled == true && !state.busy,
+            )
+            Text(stringResource(R.string.privacy_image_brush_size, brushSize.toInt()),
+                Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.labelSecondary)
+            Text(stringResource(R.string.privacy_image_local_note),
+                Modifier.padding(horizontal = 8.dp, vertical = 6.dp).widthIn(max = 240.dp), style = DshType.xxs12, color = colors.labelCaption)
         }
     }
 }
@@ -602,8 +687,17 @@ suspend fun addImages(context: Context, state: ComposerState, uris: List<Uri>) {
     val take = uris.take(room.coerceAtLeast(0))
     state.pending += take.size
     take.forEach { u ->
-        val img = loadImage(context, u)
-        state.pending -= 1
+        val img = try {
+            loadImage(context, u)
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            val message = if (failure is PrivacyScanException) R.string.privacy_image_scan_failed else R.string.file_import_failed
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+            return@forEach
+        } finally {
+            state.pending -= 1
+        }
         if (img != null) state.images += img
         else android.widget.Toast.makeText(context, R.string.file_import_failed, android.widget.Toast.LENGTH_SHORT).show()
     }
@@ -629,14 +723,27 @@ suspend fun addFile(context: Context, state: ComposerState, uri: Uri) {
 }
 
 internal suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = withContext(Dispatchers.IO) {
-    runCatching {
-        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-        var sample = 1
-        while (maxOf(opts.outWidth, opts.outHeight) / sample > COMPOSER_IMAGE_MAX_EDGE) sample *= 2
-        val bmp = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) } ?: return@runCatching null
-        encodeImage(bmp)
-    }.getOrNull()
+    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+    if (opts.outWidth <= 0 || opts.outHeight <= 0) return@withContext null
+    var sample = 1
+    while (maxOf(opts.outWidth, opts.outHeight) / sample > COMPOSER_IMAGE_MAX_EDGE) sample *= 2
+    val bmp = context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    } ?: return@withContext null
+    encodeImage(protectImage(context, bmp))
+}
+
+private class PrivacyScanException(cause: Throwable) : IOException("Local image privacy scan failed", cause)
+
+private suspend fun protectImage(context: Context, bitmap: Bitmap): Bitmap {
+    if (!io.github.jackwener.dsh.core.privacy.PrivacyRepository.screenMaskingEnabled(context)) return bitmap
+    val lines = try { io.github.jackwener.dsh.core.capability.ScreenOcr().read(bitmap) }
+    catch (failure: CancellationException) { throw failure }
+    catch (failure: Exception) { throw PrivacyScanException(failure) }
+    return try { io.github.jackwener.dsh.core.privacy.PrivacyRepository.maskScreen(context, bitmap, lines) }
+    catch (failure: CancellationException) { throw failure }
+    catch (failure: Exception) { throw PrivacyScanException(failure) }
 }
 
 private fun encodeImage(bmp: Bitmap): ImageAttachment {
@@ -650,19 +757,25 @@ private fun encodeImage(bmp: Bitmap): ImageAttachment {
 }
 
 /** Adds an in-memory image. [canAttach] is checked just before committing to the draft. */
-suspend fun addBitmap(state: ComposerState, bmp: Bitmap, canAttach: () -> Boolean = { true }): Boolean {
+suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, canAttach: () -> Boolean = { true }): Boolean {
     if (state.images.size + state.pending >= MAX_IMAGES) return false
     state.pending += 1
     try {
         val img = withContext(Dispatchers.Default) {
-            runCatching {
-                val scale = COMPOSER_IMAGE_MAX_EDGE.toFloat() / maxOf(bmp.width, bmp.height)
-                encodeImage(if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp)
-            }.getOrNull()
-        } ?: return false
+            val scale = COMPOSER_IMAGE_MAX_EDGE.toFloat() / maxOf(bmp.width, bmp.height)
+            val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
+            encodeImage(protectImage(context, scaled))
+        }
         if (!canAttach()) return false
         state.images += img
         return true
+    } catch (failure: CancellationException) {
+        throw failure
+    } catch (failure: PrivacyScanException) {
+        android.widget.Toast.makeText(context, R.string.privacy_image_scan_failed, android.widget.Toast.LENGTH_LONG).show()
+        return false
+    } catch (_: Exception) {
+        return false
     } finally {
         state.pending -= 1
     }

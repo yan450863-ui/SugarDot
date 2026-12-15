@@ -995,4 +995,18 @@
     <string name="lineage_open_newer">Open the newer version</string>
     <string name="engine_stop_unconfirmed">Could not confirm this reply stopped. The engine and other conversations were left running.</string>
     <string name="err_retired_model_route">This conversation’s model has been retired. Pick a model before sending. Your message was not sent.</string>
+    <string name="setup_service">Connect a model service</string>
+    <string name="setup_hint">Choose a model to start chatting with SugarDot</string>
+    <string name="setup_gpt">Use ChatGPT</string>
+    <string name="setup_deep">Use DeepSeek</string>
+    <string name="setup_later">Set up later</string>
+    <string name="setup_config">Choose a chat model</string>
+    <string name="setup_address">Service address</string>
+    <string name="setup_endpoint">Choose a service</string>
+    <string name="setup_save">Save and start chatting</string>
+    <string name="setup_optional">Phone permissions (optional)</string>
+    <string name="setup_permissions_title">Choose phone permissions</string>
+    <string name="setup_permissions_hint">You can do this later. SugarDot needs permission to notify you, read notifications, or control the screen.</string>
+    <string name="setup_permissions_later">Skip permissions and start chatting</string>
+    <string name="setup_resume">Continue model setup</string>
 </resources>
