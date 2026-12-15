@@ -1,0 +1,31 @@
+<resources>
+    <string name="buddy_library">糖点装扮</string>
+    <string name="buddy_auto">随机搭配</string>
+    <string name="buddy_shuffle">随机换装</string>
+    <string name="buddy_hint">保存后，每轮新任务的第一位搭档优先使用这套装扮，其余搭档随机搭配。</string>
+    <string name="buddy_reset">恢复随机搭配</string>
+    <string name="buddy_role">角色</string>
+    <string name="buddy_hat">头饰</string>
+    <string name="buddy_face">面饰</string>
+    <string name="buddy_none">不佩戴</string>
+    <string name="buddy_violet">小紫</string>
+    <string name="buddy_mint">薄荷</string>
+    <string name="buddy_mango">芒果</string>
+    <string name="buddy_peach">蜜桃</string>
+    <string name="buddy_lime">青柠</string>
+    <string name="buddy_mist">雾凇</string>
+    <string name="buddy_berry">莓莓</string>
+    <string name="buddy_ocean">海蓝</string>
+    <string name="buddy_sprout">嫩芽</string>
+    <string name="buddy_bow">蝴蝶结</string>
+    <string name="buddy_crown">皇冠</string>
+    <string name="buddy_ears">熊耳</string>
+    <string name="buddy_flower">小花</string>
+    <string name="buddy_glasses">圆眼镜</string>
+    <string name="buddy_blush">腮红</string>
+    <string name="buddy_stars">星光</string>
+    <string name="buddy_shades">墨镜</string>
+    <string name="buddy_dress">换装</string>
+    <string name="buddy_left">移到左侧</string>
+    <string name="buddy_right">移到右侧</string>
+</resources>

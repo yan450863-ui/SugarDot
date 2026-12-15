@@ -589,20 +589,22 @@ private fun ConversationBody(
                 composer.focusRequest++
             })
             else -> streams.SaveableStateProvider("chat/$currentId") {
-                ChatStream(conv, live, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
-                    onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
-                    modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
-                        // The 44 dp title sits in a 60 dp bar: lift the fade across its 8 dp bottom gap.
-                        val overlap = 8.dp.roundToPx()
-                        val placeable = measurable.measure(constraints.offset(vertical = overlap))
-                        layout(placeable.width, constraints.constrainHeight(placeable.height - overlap)) {
-                            placeable.placeRelative(0, -overlap)
-                        }
-                    },
-                    actions = actions.takeIf { live.hostId == null },
-                    lineage = lineage, onOpenSession = vm::open,
-                    artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
-                    showRunStatusInStream = false, fadeTopEdge = true)
+                BuddyOverlay(vm, currentId, conv.turns.lastOrNull()?.startTime ?: Long.MAX_VALUE) {
+                    ChatStream(conv, live, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
+                        onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
+                        modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
+                            // The 44 dp title sits in a 60 dp bar: lift the fade across its 8 dp bottom gap.
+                            val overlap = 8.dp.roundToPx()
+                            val placeable = measurable.measure(constraints.offset(vertical = overlap))
+                            layout(placeable.width, constraints.constrainHeight(placeable.height - overlap)) {
+                                placeable.placeRelative(0, -overlap)
+                            }
+                        },
+                        actions = actions.takeIf { live.hostId == null },
+                        lineage = lineage, onOpenSession = vm::open,
+                        artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
+                        showRunStatusInStream = false, fadeTopEdge = true)
+                }
             }
         }
     }

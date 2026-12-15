@@ -80,6 +80,14 @@ open class ConversationController(
     val id: String get() = sessionId.value
     val currentId: StateFlow<String> = sessionId
     internal fun subagents(parentId: String) = store.observeChildren(parentId)
+    internal fun buddyProgress(childId: String) = flow {
+        emitAll(store.state(childId))
+    }.distinctUntilChangedBy { Triple(it.events.size, it.running, it.assistantPreview != null) }
+        .map { child ->
+            val turn = Projector.conversation(child.events, child.running).turns.lastOrNull()
+            BuddyProgress(turn, io.github.jackwener.dsh.core.session.sessionActivity(child, turn),
+                child.events.lastOrNull()?.time ?: 0L)
+        }.flowOn(Dispatchers.Default)
     val workspaceRepository = store.workspaces
     val conversationInstructions = store.conversationInstructions
     val workspaceChangeRepository = store.workspaceChanges

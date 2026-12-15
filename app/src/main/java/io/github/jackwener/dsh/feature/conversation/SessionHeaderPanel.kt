@@ -274,6 +274,8 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                     }
                                     HDivider(Modifier.padding(horizontal = 14.dp))
                                 }
+                                BuddyLibrary()
+                                HDivider(Modifier.padding(horizontal = 14.dp))
                                 PanelItem(R.drawable.dsw_users_outline, stringResource(R.string.subagent_activity),
                                     if (children.isEmpty()) stringResource(R.string.subagent_empty)
                                     else stringResource(R.string.subagent_count, children.count { it.running }, children.size),
@@ -518,7 +520,7 @@ private fun PanelGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun PanelItem(icon: Int, label: String, value: String? = null, enabled: Boolean = true,
+internal fun PanelItem(icon: Int, label: String, value: String? = null, enabled: Boolean = true,
                       popup: Boolean = false, leading: (@Composable () -> Unit)? = null,
                       onClick: () -> Unit) {
     val c = Dsh.colors

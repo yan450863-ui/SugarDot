@@ -2,6 +2,7 @@ package settings
 
 // MobileRoute stores only catalog identifiers. Order and switches are independent.
 type MobileRoute struct {
+	Disabled bool           `json:"disabled,omitempty"`
 	Auto    bool           `json:"auto"`
 	Vendors []MobileVendor `json:"vendors"`
 }
@@ -16,6 +17,9 @@ type MobileModel struct {
 }
 
 func (r MobileRoute) Targets() []string {
+	if r.Disabled {
+		return nil
+	}
 	var out []string
 	for _, v := range r.Vendors {
 		if !v.On {

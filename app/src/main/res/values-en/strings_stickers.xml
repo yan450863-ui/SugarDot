@@ -1,0 +1,11 @@
+<resources>
+    <string name="stickers">Stickers</string>
+    <string name="sticker_import">Add photos</string>
+    <string name="sticker_hint">Tap to add to your draft. Hold to delete a custom sticker. Animations are saved as stills.</string>
+    <string name="sticker_remove">Delete this sticker from your collection?</string>
+    <string name="sticker_item">Custom sticker %1$d</string>
+    <string-array name="sticker_labels">
+        <item>Got it</item><item>Great!</item><item>LOL</item><item>Thanks</item>
+        <item>Hmm…</item><item>Yay!</item><item>Well done</item><item>Good night</item>
+    </string-array>
+</resources>

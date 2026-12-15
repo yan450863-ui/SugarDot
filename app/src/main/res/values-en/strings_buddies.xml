@@ -1,0 +1,31 @@
+<resources>
+    <string name="buddy_library">Buddy wardrobe</string>
+    <string name="buddy_auto">Random</string>
+    <string name="buddy_shuffle">Shuffle</string>
+    <string name="buddy_hint">The first buddy in each new turn will favor this look. Others get random outfits.</string>
+    <string name="buddy_reset">Restore random outfits</string>
+    <string name="buddy_role">Character</string>
+    <string name="buddy_hat">Headwear</string>
+    <string name="buddy_face">Face accessories</string>
+    <string name="buddy_none">None</string>
+    <string name="buddy_violet">Violet</string>
+    <string name="buddy_mint">Mint</string>
+    <string name="buddy_mango">Mango</string>
+    <string name="buddy_peach">Peach</string>
+    <string name="buddy_lime">Lime</string>
+    <string name="buddy_mist">Mist</string>
+    <string name="buddy_berry">Berry</string>
+    <string name="buddy_ocean">Ocean</string>
+    <string name="buddy_sprout">Sprout</string>
+    <string name="buddy_bow">Bow</string>
+    <string name="buddy_crown">Crown</string>
+    <string name="buddy_ears">Bear ears</string>
+    <string name="buddy_flower">Flower</string>
+    <string name="buddy_glasses">Glasses</string>
+    <string name="buddy_blush">Blush</string>
+    <string name="buddy_stars">Stars</string>
+    <string name="buddy_shades">Shades</string>
+    <string name="buddy_dress">Dress up</string>
+    <string name="buddy_left">Move to left edge</string>
+    <string name="buddy_right">Move to right edge</string>
+</resources>

@@ -49,10 +49,13 @@ internal enum class FunctionModelGroup(val title: Int, val icon: Int) {
 }
 
 private fun JSONObject.catalogPlan(kind: String, group: String): FunctionPlan? {
-    val plan = FunctionPlan.decode(optJSONObject("features")?.optJSONObject(kind)?.toString()) ?: return null
+    val route = optJSONObject("features")?.optJSONObject(kind) ?: return null
+    val config = JSONObject(route.toString())
+    config.remove("disabled")
+    val plan = FunctionPlan.decode(config.toString()) ?: return null
     val rows = optJSONArray("providers") ?: return null
     val providers = List(rows.length()) { rows.getJSONObject(it) }.associateBy { it.getString("id") }
-    return plan.copy(vendors = plan.vendors.map { v ->
+    return plan.copy(enabled = !route.optBoolean("disabled") && plan.preferred != null, vendors = plan.vendors.map { v ->
         val p = providers[v.id]
         v.copy(name = if (v.id == "group") group else p?.optString("name").orEmpty().ifBlank { v.id },
             icon = p?.optString("iconData").orEmpty().ifBlank { "builtin:${p?.optString("icon").orEmpty()}" })
@@ -102,6 +105,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                     val summary = when {
                         plan == null -> stringResource(if (state.loading) R.string.fr_loading else R.string.function_model_unavailable)
                         kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
+                        kind.media && !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
                         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
                         top.id == FunctionPlan.FOLLOW && !plan.auto -> top.first!!.name
                         else -> stringResource(if (plan.auto) R.string.fr_auto else R.string.fr_lock) + " · " +
@@ -131,7 +135,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 then()
                 return
             }
-            if (kind.media) service.saveFunction(kind.id, JSONObject(draft.encode()), then)
+            if (kind.media) service.saveFunction(kind.id, JSONObject(draft.encode()).put("disabled", !draft.enabled), then)
             else {
                 busy = true
                 failed = false
@@ -261,6 +265,17 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: 
         Column(body.padding(horizontal = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(kind.title), Modifier.weight(1f), style = DshType.base16)
+                if (kind.media) {
+                    val label = stringResource(kind.title)
+                    Box(Modifier.semantics { contentDescription = label }) {
+                        DSwitch(plan.enabled, { enabled ->
+                            val vendors = if (enabled && plan.preferred == null) plan.vendors.mapIndexed { index, vendor ->
+                                vendor.enabled(index == 0)
+                            } else plan.vendors
+                            change(plan.copy(enabled = enabled, vendors = vendors))
+                        }, !busy && plan.vendors.isNotEmpty())
+                    }
+                }
                 TextButton(onClick = save, enabled = !busy) { Text(stringResource(R.string.fr_finish), color = c.selectionAccent) }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {

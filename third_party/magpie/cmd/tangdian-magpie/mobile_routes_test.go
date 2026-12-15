@@ -15,6 +15,12 @@ func TestMobileRoutePriority(t *testing.T) {
 		{ID: "b", On: true, Models: []settings.MobileModel{{ID: "b/1", On: true}}},
 	}}
 	refs := []string{"b/1", "a/1", "a/2", "a/3"}
+	plan.Disabled = true
+	plan = gateway.MobilePlan(plan, refs)
+	if len(plan.Targets()) != 0 {
+		t.Fatal("disabled route returned targets")
+	}
+	plan.Disabled = false
 	if got := gateway.MobilePlan(plan, refs).Targets(); !slices.Equal(got, []string{"a/2", "a/3", "b/1"}) {
 		t.Fatal(got)
 	}

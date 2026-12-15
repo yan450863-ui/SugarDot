@@ -1,0 +1,11 @@
+<resources>
+    <string name="stickers">表情包</string>
+    <string name="sticker_import">从相册添加</string>
+    <string name="sticker_hint">点选加入草稿，长按删除自定义表情。动图按静态图片保存。</string>
+    <string name="sticker_remove">从表情包中删除这张图片？</string>
+    <string name="sticker_item">自定义表情 %1$d</string>
+    <string-array name="sticker_labels">
+        <item>收到</item><item>太棒了</item><item>笑死</item><item>谢谢</item>
+        <item>再想想</item><item>好耶</item><item>辛苦啦</item><item>晚安</item>
+    </string-array>
+</resources>

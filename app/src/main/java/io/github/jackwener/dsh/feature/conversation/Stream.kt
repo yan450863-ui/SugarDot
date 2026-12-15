@@ -330,7 +330,8 @@ internal fun ChatStream(
                         val latest = turn.key == conv.turns.lastOrNull()?.key
                         val activity = if (latest && live.running && turn.status == TurnStatus.Running)
                             sessionActivity(live, turn) else null
-                        TurnHeader(turn, row.process, row.expanded, onToggle, activity, artifacts?.changes(turn.endTime))
+                        TurnHeader(turn, row.process, row.expanded, onToggle, activity, artifacts?.changes(turn.endTime),
+                            showTail = !showRunStatusInStream)
                     }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
@@ -474,7 +475,7 @@ private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?, activity: SessionActivity?,
-                       changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?) {
+                       changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?, showTail: Boolean) {
     val context = LocalContext.current
     val running = turn.status == TurnStatus.Running
     var now by remember(turn.key) { mutableLongStateOf(System.currentTimeMillis()) }
@@ -542,7 +543,10 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
             duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
             if (onToggle != null) Chevron(open = open, tint = muted)
         }
-        if (!operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
+        if (showTail && !open && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
+            turn.blocks.lastOrNull() !is Block.Text) {
+            BuddyProgressTail(process, muted)
+        } else if (!operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)
@@ -794,7 +798,7 @@ private fun EndCard(turn: Turn, end: EndReason, canContinue: Boolean, onContinue
 
 internal val SessionLive.hasActionCard get() = approval != null || permission != null || question != null || takeover != null
 
-private fun sessionActivityLabel(activity: SessionActivity): Int = when (activity.kind) {
+internal fun sessionActivityLabel(activity: SessionActivity): Int = when (activity.kind) {
     SessionActivityKind.Starting -> R.string.preparing_turn
     SessionActivityKind.Unlock -> R.string.waiting_unlock
     SessionActivityKind.Offline -> R.string.waiting_network

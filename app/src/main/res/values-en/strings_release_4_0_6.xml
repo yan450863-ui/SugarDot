@@ -1,0 +1,4 @@
+<resources>
+    <string name="release_note_sugar_4_0_6">Each subagent has a buddy. Tap to see progress or drag to dock it at an edge. Choose from 240 looks in the side menu and set a subagent model in default capabilities. Chat shows the latest three updates. Added stickers and switches for image understanding, image generation and video generation. Fixed duplicate queued messages and overwritten drafts.</string>
+    <string name="release_note_sugar_4_0_5">Fixed a crash when opening the reasoning slider. Chat details open the selected feature directly. Filter activity by tool or error. Search providers, filter models and manage multiple API keys.</string>
+</resources>

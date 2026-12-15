@@ -58,6 +58,8 @@ func MobileModels(kind string) []string {
 
 // Reconcile against today's catalog. Never mutate slices held in shared Settings.
 func MobilePlan(saved settings.MobileRoute, refs []string) settings.MobileRoute {
+	disabled := saved.Disabled
+	saved.Disabled = false
 	enableNew := saved.Auto && (len(saved.Vendors) == 0 || len(saved.Targets()) > 0)
 	available := map[string]string{}
 	for _, ref := range refs {
@@ -110,6 +112,7 @@ func MobilePlan(saved settings.MobileRoute, refs []string) settings.MobileRoute 
 			}
 		}
 	}
+	out.Disabled = disabled
 	return out
 }
 

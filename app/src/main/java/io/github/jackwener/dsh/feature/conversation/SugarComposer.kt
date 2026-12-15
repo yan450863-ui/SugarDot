@@ -175,6 +175,7 @@ internal fun SugarComposer(
 ) {
     val colors = Dsh.colors
     var attachmentsOpen by remember(state) { mutableStateOf(false) }
+    var stickersOpen by remember(state) { mutableStateOf(false) }
     var focused by remember(state) { mutableStateOf(false) }
     var editing by remember(state) { mutableStateOf(false) }
     var keyboardWasVisible by remember(state) { mutableStateOf(false) }
@@ -240,6 +241,7 @@ internal fun SugarComposer(
         if (uri != null) scope.launch { addFile(context, state, uri) }
     }
     val openImages = { images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+    if (stickersOpen) StickerSheet(state) { stickersOpen = false }
     val openFile = { file.launch(arrayOf("*/*")) }
     val board = LocalBoard.current
     val commands = buildList {
@@ -249,6 +251,10 @@ internal fun SugarComposer(
             onTakePicture()
         })
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.sugar_gallery, run = openImages))
+        add(ComposerCommand("stickers", stringResource(R.string.stickers), R.drawable.sticker_face) {
+            closeEditor()
+            stickersOpen = true
+        })
         if (remoteLabel == null) add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, run = openFile))
         if (board != null) add(ComposerCommand("board", "画布", R.drawable.sugar_board) { closeEditor(); board("") })
         actions.onPlan?.let { add(ComposerCommand("plan", stringResource(R.string.chat_plan), R.drawable.dsw_plan_outline, run = it)) }
