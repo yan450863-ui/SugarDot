@@ -107,6 +107,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                         kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
                         kind.media && !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
                         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
+                        kind == FunctionModelGroup.Vision && plan.preferNative -> stringResource(R.string.prefer_native)
                         plan.preferChat -> stringResource(R.string.prefer_chat_model)
                         top.id == FunctionPlan.FOLLOW && !plan.auto -> top.first!!.name
                         else -> stringResource(if (plan.auto) R.string.fr_auto else R.string.fr_lock) + " · " +
@@ -287,13 +288,26 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: 
                 Box(Modifier.semantics { contentDescription = automatic }) {
                     DSwitch(plan.auto, { change(plan.copy(auto = it)) }, !busy && plan.enabled)
                 }
-                if (kind == FunctionModelGroup.Title || kind == FunctionModelGroup.Compress || kind == FunctionModelGroup.Search) {
+                if (kind == FunctionModelGroup.Vision) {
+                    val label = stringResource(R.string.prefer_native)
+                    Text(label, Modifier.weight(1.8f), style = DshType.s14m)
+                    Box(Modifier.semantics { contentDescription = label }) {
+                        DSwitch(plan.preferNative, { change(plan.copy(preferNative = it)) }, !busy && plan.enabled)
+                    }
+                } else if (kind == FunctionModelGroup.Title || kind == FunctionModelGroup.Compress || kind == FunctionModelGroup.Search) {
                     val label = stringResource(R.string.prefer_chat_model)
                     Text(label, Modifier.weight(1.8f), style = DshType.s14m)
                     Box(Modifier.semantics { contentDescription = label }) {
                         DSwitch(plan.preferChat, { change(plan.copy(preferChat = it)) }, !busy && plan.enabled)
                     }
                 }
+            }
+            if (kind == FunctionModelGroup.Vision && plan.enabled || kind == FunctionModelGroup.Video) {
+                Text(stringResource(when {
+                    kind == FunctionModelGroup.Video -> R.string.video_billing_note
+                    plan.preferNative -> R.string.prefer_native_on
+                    else -> R.string.prefer_native_off
+                }), Modifier.padding(horizontal = 8.dp, vertical = 4.dp), style = DshType.xs13, color = c.labelSecondary)
             }
             Text(if (plan.preferChat && top != null) stringResource(if (plan.auto) R.string.prefer_chat_auto else R.string.prefer_chat_locked, top.first!!.name) else hint,
                 Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp), style = DshType.xs13, color = c.labelSecondary)

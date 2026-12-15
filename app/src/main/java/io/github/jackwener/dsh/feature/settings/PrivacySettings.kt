@@ -123,6 +123,7 @@ class PrivacySettingsViewModel @Inject constructor(
     internal val browserController: BrowserController,
 ) : ViewModel() {
     val state = repository.state
+    val filterInstalled get() = repository.filterInstalled
 
     private val mutableStats = MutableStateFlow(PrivacyStatsUiState())
     val stats = mutableStats.asStateFlow()
@@ -248,9 +249,10 @@ private fun PrivacyContent(settingsViewModel: SettingsViewModel, viewModel: Priv
                 config?.imageEnabled, enabled && canChange, viewModel::setImageEnabled)
             if (enabled && config.imageEnabled) {
                 val models = listOf("astrlink-guard", "privacy-filter")
-                SettingsChoice(R.string.privacy_image_models, stringResource(R.string.privacy_image_models), null,
+                if (viewModel.filterInstalled || config.imageModel == "privacy-filter") SettingsChoice(R.string.privacy_image_models, stringResource(R.string.privacy_image_models), null,
                     listOf(stringResource(R.string.privacy_image_model_guard), stringResource(R.string.privacy_image_model_filter)),
                     models.indexOf(config.imageModel)) { viewModel.setImageModel(models[it]) }
+                else SettingsRow(stringResource(R.string.privacy_image_models), stringResource(R.string.privacy_image_model_guard), divider = false)
                 val sizes = PrivacyRepository.IMAGE_MASK_CELL_SIZES
                 SettingsChoice(R.string.privacy_image_brush, stringResource(R.string.privacy_image_brush), null,
                     sizes.map { stringResource(R.string.privacy_image_brush_size, it) },

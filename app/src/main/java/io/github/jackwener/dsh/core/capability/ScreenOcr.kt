@@ -49,7 +49,8 @@ class ScreenOcr @Inject constructor() {
         )
 
         fun sensitive(lines: List<OcrLine>): List<OcrLine> = lines.filter { line ->
-            sensitivePatterns.any { it.containsMatchIn(line.text) }
+            val compact = line.text.filterNot { it.isWhitespace() || it == '-' }
+            sensitivePatterns.any { it.containsMatchIn(line.text) || it.containsMatchIn(compact) }
         }
 
         fun render(lines: List<OcrLine>): String = lines.withIndex().joinToString("") { (i, l) -> "[t${i + 1}] \"${l.text}\" @${l.x},${l.y}\n" }

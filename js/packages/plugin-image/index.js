@@ -74,7 +74,8 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
   const configureVideo = ({ enabled }) => {
     if (!disposal && enabled === true && !unregisterVideo) unregisterVideo = ctx.tools.register(videoTool(ctx))
     if (enabled !== true && unregisterVideo) { unregisterVideo(); unregisterVideo = undefined }
-    return { enabled: Boolean(unregisterVideo) }
+    const registered = Boolean(unregisterVideo) && (typeof ctx.tools.get !== 'function' || ctx.tools.get('generate_video') !== undefined)
+    return { enabled: registered }
   }
   configureVideo({ enabled: process.env.DSH_VIDEO_ENABLED === '1' })
   let unregisterTool

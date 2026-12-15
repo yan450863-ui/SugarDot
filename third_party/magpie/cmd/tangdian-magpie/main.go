@@ -402,6 +402,11 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 			plan.Auto = true
 			plan = gateway.MobilePlan(plan, refs)
 			plan.Auto = auto
+			// Paid-only catalogs can list models while Automatic deliberately picks none.
+			// Keep them available for explicit selection, without claiming the tool is on.
+			if kind == "video" && selected == "" {
+				plan.Disabled = true
+			}
 			if selected == "off" {
 				for i := range plan.Vendors {
 					plan.Vendors[i].On = false

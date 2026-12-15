@@ -339,8 +339,27 @@ class MagpieGateway @Inject constructor(
         catch (error: Exception) { throw MagpieStartupException(error) }
     }
 
+    private fun installGuard(home: File) {
+        val target = File(home, ".cache/magpie/astrlink-guard/7216b6a3b897")
+        check(target.isDirectory || target.mkdirs())
+        for ((name, size) in mapOf("model_int8.onnx" to 330781L, "model_int8.onnx_data" to 37124608L, "tokenizer.json" to 1502881L)) {
+            val file = File(target, name)
+            if (file.length() == size) continue
+            val pending = File.createTempFile(name, ".part", target)
+            try {
+                context.assets.open("magpie/astrlink-guard/$name").use { input ->
+                    pending.outputStream().use { output -> check(input.copyTo(output) == size) }
+                }
+                android.system.Os.rename(pending.path, file.path)
+            } finally { pending.delete() }
+        }
+    }
+
     private fun launchLocked(): ProcessState {
         val home = directory.apply { mkdirs() }
+        // Same revision and cache layout as pii.guardDir. Do not block ordinary chat
+        // on a disk error. The image scanner rejects requests without the model.
+        runCatching { installGuard(home) }.onFailure { android.util.Log.w("Magpie", "Offline classifier unavailable") }
         val executable = File(context.applicationInfo.nativeLibraryDir, "libmagpie.so")
         val admin = randomToken()
         val model = randomToken()
@@ -358,6 +377,7 @@ class MagpieGateway @Inject constructor(
             environment().apply {
                 put("MAGPIE_BUN", File(executable.parentFile, "libbun.so").absolutePath)
                 put("HOME", home.path)
+                put("XDG_CACHE_HOME", File(home, ".cache").path)
                 put("TMPDIR", File(home, "tmp").apply { mkdirs() }.path)
                 put("TZ", java.util.TimeZone.getDefault().id)
             }

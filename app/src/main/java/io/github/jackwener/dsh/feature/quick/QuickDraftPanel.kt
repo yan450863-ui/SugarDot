@@ -73,7 +73,10 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
             try {
                 val image = loadImage(context, uri)
                 if (image == null) draft.captureFailed(R.string.file_import_failed) else draft.replaceScreen(image)
-            } finally { draft.busy = false }
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (_: io.github.jackwener.dsh.feature.conversation.PrivacyScanException) { draft.captureFailed(R.string.privacy_image_scan_failed) }
+            catch (_: Exception) { draft.captureFailed(R.string.file_import_failed) }
+            finally { draft.busy = false }
         }
     }
     var preview by remember(draft) { mutableStateOf<ImageAttachment?>(null) }
@@ -151,12 +154,13 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
                 if (visionRequired) Text(stringResource(R.string.quick_draft_vision_required), style = DshType.xxs12, color = colors.error)
             }
         }
+        val imagesReady = io.github.jackwener.dsh.feature.conversation.draftImagesReady(draft.composer)
         Text(stringResource(R.string.quick_draft_upload_model, modelLabel(model)), style = DshType.xxs12,
             color = colors.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             DButton(stringResource(R.string.cancel), onCancel, variant = BtnVariant.Ghost, enabled = !draft.busy)
             DButton(stringResource(if (draft.busy) R.string.quick_draft_preparing else R.string.quick_draft_send), onSend,
-                enabled = sendEnabled && draft.canSend(acceptsImages))
+                enabled = imagesReady && sendEnabled && draft.canSend(acceptsImages))
         }
     }
     preview?.let { image ->

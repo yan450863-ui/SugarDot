@@ -357,6 +357,7 @@ internal fun SugarComposer(
                     else if (editing || focused) panel.placeRelative(0, -panel.height)
                 }
             }
+            val imagesReady = draftImagesReady(state)
             var actionsTop by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxWidth().onGloballyPositioned { actionsTop = it.boundsInRoot().top.roundToInt() }) {
                 Row(
@@ -401,9 +402,12 @@ internal fun SugarComposer(
                                     TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
                         }
                     }
+                    if (remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
+                        PrivacyImageControl(compact = true)
+                    }
                     val editingMessage = state.editing != null
                     val stop = running && state.isEmpty && !editingMessage && state.pending == 0
-                    val sendEnabled = stop || (!state.isEmpty && state.pending == 0 && !(running && editingMessage))
+                    val sendEnabled = stop || (imagesReady && !state.isEmpty && state.pending == 0 && !(running && editingMessage))
                     val sendIcon = when {
                         stop -> R.drawable.dsw_stop_fill
                         editingMessage -> R.drawable.sugar_resend

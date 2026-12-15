@@ -2,9 +2,10 @@ package settings
 
 // MobileRoute stores only catalog identifiers. Order and switches are independent.
 type MobileRoute struct {
-	Disabled bool           `json:"disabled,omitempty"`
-	Auto    bool           `json:"auto"`
-	Vendors []MobileVendor `json:"vendors"`
+	PreferNative *bool          `json:"preferNative,omitempty"`
+	Disabled     bool           `json:"disabled,omitempty"`
+	Auto         bool           `json:"auto"`
+	Vendors      []MobileVendor `json:"vendors"`
 }
 type MobileVendor struct {
 	ID     string        `json:"id"`

@@ -46,6 +46,8 @@ class PrivacyRepository @Inject constructor(@ApplicationContext private val cont
     private val mutableState = MutableStateFlow(PrivacyState())
     private val operation = Mutex()
     val state = mutableState.asStateFlow()
+    val filterInstalled get() = File(context.noBackupFilesDir,
+        "magpie/.cache/magpie/privacy-filter/privacy-filter-q8-80efc1803eda.gguf").length() == 1637572192L
 
     suspend fun refresh() = operation.withLock {
         withContext(Dispatchers.IO) {
@@ -115,9 +117,13 @@ class PrivacyRepository @Inject constructor(@ApplicationContext private val cont
             config.enabled && config.imageEnabled
         }
 
-        suspend fun maskScreen(context: Context, bitmap: Bitmap, lines: List<io.github.jackwener.dsh.core.capability.OcrLine>): Bitmap {
-            if (!screenMaskingEnabled(context)) return bitmap
-            val config = locked(context) { readConfig(context) }
+        internal fun imageConfig(context: Context): PrivacyConfig? = locked(context) {
+            readConfig(context).takeIf { it.enabled && it.imageEnabled }
+        }
+
+        suspend fun maskScreen(context: Context, bitmap: Bitmap, lines: List<io.github.jackwener.dsh.core.capability.OcrLine>,
+                               snapshot: PrivacyConfig? = imageConfig(context)): Bitmap {
+            val config = snapshot ?: return bitmap
             val model = config.imageModel
             if (lines.isEmpty()) return bitmap
             val scan = io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).scanPrivateImageText(model, lines.map { it.text })

@@ -66,7 +66,7 @@ func MobilePlan(saved settings.MobileRoute, refs []string) settings.MobileRoute 
 		id, _, _ := strings.Cut(ref, "/")
 		available[ref] = id
 	}
-	out := settings.MobileRoute{Auto: saved.Auto, Vendors: []settings.MobileVendor{}}
+	out := settings.MobileRoute{PreferNative: saved.PreferNative, Auto: saved.Auto, Vendors: []settings.MobileVendor{}}
 	pos := map[string]int{}
 	for _, v := range saved.Vendors {
 		if _, seen := pos[v.ID]; seen || v.ID == "" {

@@ -13,12 +13,12 @@
     <string name="privacy_image_toggle">Image masking</string>
     <string name="privacy_image_settings">Image masking settings</string>
     <string name="privacy_image_models">On-device recognition model</string>
-    <string name="privacy_image_model_guard">AstrLink Guard · Lightweight</string>
-    <string name="privacy_image_model_filter">Privacy Filter · Backup</string>
+    <string name="privacy_image_model_guard">AstrLink Guard · Included</string>
+    <string name="privacy_image_model_filter">Privacy Filter · Requires weights</string>
     <string name="privacy_image_brush">Mask grid size</string>
     <string name="privacy_image_brush_size">Cell width %1$d px</string>
-    <string name="privacy_image_local_note">Enable masking before sending. The device covers detected sensitive text in new images and screenshots with black and white cells. Check for missed text before sending.</string>
-    <string name="privacy_image_scan_failed">Local image masking failed. The image was not attached. Check that the selected local model is installed and running.</string>
+    <string name="privacy_image_local_note">Hide detected sensitive text on device. Enabling scans draft images. Disabling keeps existing masks. Check before sending.</string>
+    <string name="privacy_image_scan_failed">Local image masking failed. Check the classifier or try again.</string>
     <string name="privacy_scope">Covers integrated model and search text requests. Rules can miss or misidentify values. Text in images, visits to webpages, shell commands and direct plugin requests need separate protection. Classifier cache lasts up to 1 day and has a bounded capacity. It stores text hashes and classification spans, never original text. Changes apply to the next request.</string>
     <string name="privacy_loading">Loading settings…</string>
     <string name="privacy_saving">Saving settings…</string>
@@ -42,4 +42,13 @@
     <string name="privacy_flow_route">Text is masked on this device before it goes to a model or search service.</string>
     <string name="privacy_flow_route_off">Masking is off. Text sent to a model or search service skips local masking.</string>
     <string name="privacy_large_text_processing">Processing a long text request; masking may take longer if enabled…</string>
+    <string name="prefer_native">Prefer native vision</string>
+    <string name="prefer_native_on">Send images directly to a compatible chat model. Otherwise use the models below.</string>
+    <string name="prefer_native_off">Use the models below to describe images to the chat model.</string>
+    <string name="video_billing_note">Enable and save a route before use. Video generation may consume provider credits.</string>
+    <string name="privacy_image_short">Mask</string>
+    <string name="privacy_master_required">Turn on masking before sending in Privacy first.</string>
+    <string name="privacy_image_processing">Checking images on device…</string>
+    <string name="privacy_image_blocked">Image scan incomplete. Sending blocked. Retry or remove the image.</string>
+    <string name="privacy_image_checked">Images checked. Review masking before sending.</string>
 </resources>

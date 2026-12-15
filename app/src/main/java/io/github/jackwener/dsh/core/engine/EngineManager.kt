@@ -358,6 +358,7 @@ class EngineManager @Inject constructor(
                 } as? JsonObject
                 appliedVideoEnabled = (reply?.get("enabled") as? JsonPrimitive)?.booleanOrNull
                 if (appliedVideoEnabled != videoEnabled) Log.w(TAG, "video tool registration not confirmed")
+                else Log.i(TAG, "generate_video registered=$videoEnabled")
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {

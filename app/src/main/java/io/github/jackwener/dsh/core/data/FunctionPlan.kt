@@ -24,7 +24,7 @@ internal data class FunctionVendor(
 
 @Serializable
 internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVendor>, @Transient val enabled: Boolean = true,
-                                 val preferChat: Boolean = false) {
+                                 val preferChat: Boolean = false, val preferNative: Boolean = true) {
     val preferred get() = vendors.firstOrNull { it.on && it.first != null }
     val first get() = if (enabled) preferred else null
     fun enabledTargets(): List<Pair<String, String>> = if (!enabled) emptyList() else vendors.filter { it.on }.flatMap { vendor ->
@@ -39,6 +39,7 @@ internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVe
     fun encodeMedia() = buildJsonObject {
         put("auto", auto)
         put("disabled", !enabled)
+        if (!preferNative) put("preferNative", false)
         put("vendors", wire.encodeToJsonElement(vendors))
     }.toString()
 
