@@ -34,11 +34,30 @@ $devices.DropDownStyle = 'DropDownList'
 $devices.AccessibleName = '已配对设备'
 $remove = Add-PairControl Button '解除配对' 330 545 106 36
 $remove.Enabled = $false
+$share = Add-PairControl Button '共享电脑对话' 28 594 408 36
+$share.Visible = $false
+$script:shared = @()
+function Update-DesktopShare {
+    $share.Enabled = $null -ne $devices.SelectedItem
+    $share.Text = if ($script:shared -contains $devices.SelectedItem) { '停止共享电脑对话' } else { '共享电脑对话' }
+}
+$devices.Add_SelectedIndexChanged({ Update-DesktopShare })
+$share.Add_Click({
+    $device = $devices.SelectedItem
+    if (!$device) { return }
+    $directory = $folder.Text
+    $enable = $script:shared -notcontains $device
+    $message = if ($enable) { "允许 $device 查看并续聊此目录及其子目录中的 DSH 对话、切换模型和运行支持的命令？`n`n$directory`n`n对话可能包含敏感信息。请只授权自己的手机。" } else { "停止向 $device 共享电脑对话并断开该手机？" }
+    if ([Windows.Forms.MessageBox]::Show($form, $message, $share.Text, 'YesNo') -eq 'Yes') {
+        $request = @{ username = $device; directory = $directory; enable = $enable } | ConvertTo-Json -Compress
+        [Console]::WriteLine('desktop:' + $request)
+    }
+})
 $refresh.Add_Click({ [Console]::WriteLine('refresh') })
 $choose.Add_Click({
     $picker = [Windows.Forms.FolderBrowserDialog]::new()
     $picker.SelectedPath = $folder.Text
-    $picker.Description = '选择所有已配对手机新会话的工作目录。切换会断开当前连接。'
+    $picker.Description = '选择工作目录。切换将断开所有手机并停止共享电脑对话。'
     if ($picker.ShowDialog($form) -eq 'OK') { [Console]::WriteLine('folder:' + $picker.SelectedPath) }
     $picker.Dispose()
 })
@@ -66,12 +85,30 @@ $timer.Add_Tick({
         if (!$text) { $form.Close(); return }
         $script:line = [PairInput]::Next()
         $data = $text | ConvertFrom-Json
+        if ($data.activate) {
+            $form.WindowState = 'Normal'
+            $form.Activate()
+        }
+        if ($data.fixedRoot) {
+            $form.Text = 'SugarDot · Codex 手机连接'
+            $title.Text = '扫码连接 Codex'
+            $choose.Visible = $false
+            $folder.Width = 408
+            $hint.Text = '远程主机页扫码 · 关闭窗口即停止连接'
+        } else {
+            $form.ClientSize = [Drawing.Size]::new(460, 652)
+            $share.Visible = $true
+        }
         $folder.Text = $data.root
         $network.Text = "$($data.host):$($data.port)    ·    已配对 $($data.devices.Count) 台设备"
+        $previous = $devices.SelectedItem
+        $script:shared = @($data.shared)
         $devices.Items.Clear()
         foreach ($device in $data.devices) { [void]$devices.Items.Add($device) }
         $remove.Enabled = $devices.Items.Count -gt 0
-        if ($remove.Enabled) { $devices.SelectedIndex = $devices.Items.Count - 1 }
+        if ($previous -and $devices.Items.Contains($previous)) { $devices.SelectedItem = $previous }
+        elseif ($remove.Enabled) { $devices.SelectedIndex = $devices.Items.Count - 1 }
+        Update-DesktopShare
         $status.Text = $data.status
         $script:expires = $data.expires
         if ($picture.Image) { $picture.Image.Dispose(); $picture.Image = $null }
@@ -89,6 +126,6 @@ $timer.Add_Tick({
     }
 })
 $timer.Start()
-$form.Add_Shown({ $form.Show(); $form.Activate() })
+$form.Add_Shown({ $form.Show(); $form.Activate(); [Console]::WriteLine('ready') })
 [Windows.Forms.Application]::Run($form)
 $timer.Dispose()
