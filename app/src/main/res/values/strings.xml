@@ -212,7 +212,12 @@
     <string name="waiting_approval_inline">等待你的操作</string>
     <string name="waiting_answer_inline">等待你的回答</string>
     <string name="budget_exceeded">已达到用量上限（%1$s：%2$s / %3$s）</string>
-    <string name="compacting">正在压缩…</string>
+    <string name="compacting">正在压缩上下文</string>
+    <string name="prefer_chat_model">对话模型优先</string>
+    <string name="prefer_chat_auto">优先使用支持此功能的对话模型，不可用时按列表顺序尝试。</string>
+    <string name="prefer_chat_locked">优先使用支持此功能的对话模型，不可用时使用 %1$s。</string>
+    <string name="session_subagent_default">使用默认设置</string>
+    <string name="session_subagent_hint">仅影响当前对话中新启动的子代理。</string>
     <string name="compacted">上下文已压缩</string>
     <string name="compacted_detail">已压缩 %1$d 条历史记录（约 %2$d tokens）</string>
     <string name="tool_rejected">已拒绝</string>
@@ -905,8 +910,8 @@
     <string name="set_engine_options_none">未设置</string>
     <string name="set_engine_options_refused">不支持参数 %1$s。请移除加载代码、开启调试、禁用 WebAssembly 或中断启动的选项。</string>
     <string name="engine_jitless">兼容模式</string>
-    <string name="engine_jitless_desc">引擎反复闪退时可开启。保留联网和图片处理，运行速度可能变慢。引擎空闲重启后生效。</string>
-    <string name="engine_jitless_auto">%1$s 检测到引擎连续崩溃，已自动开启；关闭后不再自动开启。</string>
+    <string name="engine_jitless_desc">引擎反复闪退时可开启。保留联网和图片处理，运行速度可能变慢。引擎空闲重启后生效，更新版本后恢复普通模式。</string>
+    <string name="engine_jitless_auto">%1$s 检测到引擎连续崩溃，已自动开启。本版本内手动关闭后不再自动开启，更新后恢复普通模式。</string>
     <string name="engine_public_version" translatable="false">v2.0</string>
     <string name="diag_generate">生成诊断报告</string>
     <string name="diag_generation_error">未能生成诊断报告</string>

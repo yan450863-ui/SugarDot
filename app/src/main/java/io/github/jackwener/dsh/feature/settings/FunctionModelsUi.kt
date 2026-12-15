@@ -107,6 +107,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                         kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
                         kind.media && !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
                         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
+                        plan.preferChat -> stringResource(R.string.prefer_chat_model)
                         top.id == FunctionPlan.FOLLOW && !plan.auto -> top.first!!.name
                         else -> stringResource(if (plan.auto) R.string.fr_auto else R.string.fr_lock) + " · " +
                             if (top.id.startsWith("@") && top.id != FunctionPlan.FOLLOW) top.name else top.first!!.name
@@ -135,7 +136,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 then()
                 return
             }
-            if (kind.media) service.saveFunction(kind.id, JSONObject(draft.encode()).put("disabled", !draft.enabled), then)
+            if (kind.media) service.saveFunction(kind.id, JSONObject(draft.encodeMedia()), then)
             else {
                 busy = true
                 failed = false
@@ -169,7 +170,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                     }, !saving)
                 })
                 if (selected != null && draft.enabled) {
-                    val fixed = selected.takeUnless { it.first == FunctionPlan.FOLLOW }
+                    val fixed = selected.takeUnless { draft.preferChat || it.first == FunctionPlan.FOLLOW }
                     TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort), !saving) { effort = it }
                 }
             }
@@ -207,8 +208,9 @@ private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) 
 }
 
 @Composable
-private fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
-                           dismiss: () -> Unit, save: () -> Unit, choose: (FunctionVendor, FunctionChoice) -> Unit) {
+internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
+                           dismiss: () -> Unit, save: () -> Unit, hint: Int = R.string.subagent_hint,
+                           choose: (FunctionVendor, FunctionChoice) -> Unit) {
     var query by remember { mutableStateOf("") }
     val options = remember(plan, query) {
         plan.vendors.flatMap { vendor -> vendor.models.map { vendor to it } }.filter { (vendor, model) ->
@@ -221,7 +223,7 @@ private fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, 
                 Text(stringResource(R.string.subagent_model), Modifier.weight(1f), style = DshType.base16m)
                 TextButton(enabled = !busy && selected != null, onClick = save) { Text(stringResource(R.string.fr_finish)) }
             }
-            Text(stringResource(R.string.subagent_hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            Text(stringResource(hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
             SettingsSearch(query) { query = it.take(120) }
             if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else R.string.function_model_unavailable),
                 color = MaterialTheme.colorScheme.error, style = DshType.xs13)
@@ -235,7 +237,7 @@ private fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, 
                     }.semantics { this.selected = checked }, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(model.name, style = DshType.s14m)
-                            if (vendor.id != FunctionPlan.FOLLOW) Text(vendor.name, style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                            if (!vendor.id.startsWith("@")) Text(vendor.name, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                         }
                         RadioButton(checked, onClick = null, enabled = !busy)
                     }
@@ -278,13 +280,23 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: 
                 }
                 TextButton(onClick = save, enabled = !busy) { Text(stringResource(R.string.fr_finish), color = c.selectionAccent) }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.fr_auto), style = DshType.s14m)
-                    Text(hint, style = DshType.xs13, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val automatic = stringResource(R.string.fr_auto)
+                Text(automatic, Modifier.weight(1f), style = DshType.s14m)
+                Box(Modifier.semantics { contentDescription = automatic }) {
+                    DSwitch(plan.auto, { change(plan.copy(auto = it)) }, !busy && plan.enabled)
                 }
-                DSwitch(plan.auto, { change(plan.copy(auto = it)) }, !busy && plan.enabled)
+                if (kind == FunctionModelGroup.Title || kind == FunctionModelGroup.Compress || kind == FunctionModelGroup.Search) {
+                    val label = stringResource(R.string.prefer_chat_model)
+                    Text(label, Modifier.weight(1.8f), style = DshType.s14m)
+                    Box(Modifier.semantics { contentDescription = label }) {
+                        DSwitch(plan.preferChat, { change(plan.copy(preferChat = it)) }, !busy && plan.enabled)
+                    }
+                }
             }
+            Text(if (plan.preferChat && top != null) stringResource(if (plan.auto) R.string.prefer_chat_auto else R.string.prefer_chat_locked, top.first!!.name) else hint,
+                Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp), style = DshType.xs13, color = c.labelSecondary)
             if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error, style = DshType.xs13)
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                 val editable = !busy && plan.enabled

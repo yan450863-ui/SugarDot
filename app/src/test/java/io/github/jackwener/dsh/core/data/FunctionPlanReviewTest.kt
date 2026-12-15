@@ -12,6 +12,29 @@ class FunctionPlanReviewTest {
     private val providers = plan.vendors.map { vendor -> ProviderConfig(vendor.id, "custom", vendor.id,
         "https://example.org/v1", vendor.models.map { it.id }) }
 
+    @Test fun mediaOnlySendsFieldsAcceptedByMagpie() {
+        val media = plan.copy(enabled = false, preferChat = true)
+        val payload = kotlinx.serialization.json.Json.parseToJsonElement(media.encodeMedia()) as kotlinx.serialization.json.JsonObject
+        assertEquals(setOf("auto", "vendors", "disabled"), payload.keys)
+        assertEquals("true", payload["disabled"].toString())
+        val route = kotlinx.serialization.json.JsonObject(payload - "disabled")
+        assertEquals(plan.targets(), FunctionPlan.decode(route.toString())?.targets())
+    }
+
+    @Test fun preferChatPreservesLockedAndAutomaticFallbacks() {
+        val preferred = plan.copy(preferChat = true)
+        val follow = FunctionPlan.FOLLOW to FunctionPlan.FOLLOW
+        assertEquals(listOf(follow) + plan.targets(), preferred.textTargets())
+        val locked = preferred.copy(auto = false)
+        assertEquals(listOf(follow, "a" to "a/two"), locked.textTargets())
+        assertTrue(locked.copy(enabled = false).textTargets().isEmpty())
+        val settings = Settings(providers = providers, functionPlans = mapOf("title" to locked.encode(),
+            "compress" to preferred.encode())).applyFunctionPlans()
+        assertNull(settings.titleProvider)
+        assertNull(settings.compactionProvider)
+        assertEquals(locked.textTargets(), settings.textPlan("title", false).textTargets())
+    }
+
     @Test fun titleMasterSwitchKeepsOrderAndPerModelFlags() {
         val follow = FunctionVendor(FunctionPlan.FOLLOW, on = false, models = listOf(FunctionChoice(FunctionPlan.FOLLOW)))
         val title = plan.copy(vendors = plan.vendors + follow)

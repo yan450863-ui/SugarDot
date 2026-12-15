@@ -12,6 +12,12 @@
     <string name="ms_manage">Manage models</string>
     <string name="ms_settings">Service settings</string>
     <string name="ms_probe">Run test</string>
+    <string name="ms_probe_codex">Test as Codex</string>
+    <string name="ms_codex_hint">Use the Magpie Codex request format for this test only, preferring Responses.</string>
+    <string name="ms_codex_unavailable">Codex testing requires a supported chat model with Responses or Chat Completions.</string>
+    <string name="ms_dsh_agent">DSH request header</string>
+    <string name="ms_dsh_hint">Send a User-Agent identifying DSH-Android and SugarDot to this provider.</string>
+    <string name="ms_agent_conflict">Remove the custom User-Agent field to enable this option.</string>
     <string name="ms_confirm_connect">Sending test requests to the provider may incur charges.</string>
     <string name="ms_confirm_probe">Testing the %1$d selected models may incur charges.</string>
     <string name="ms_chat">Chat</string>

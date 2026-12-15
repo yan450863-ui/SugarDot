@@ -1085,9 +1085,11 @@ class SessionStore @Inject constructor(
      * without the method keeps the default route.
      */
     private suspend fun sendModel(sdk: JsonRpcPeer, sessionId: String, route: io.github.jackwener.dsh.core.engine.EngineRoute) {
+        val subagent = settings.current().sessionSubagents[sessionId]
         try {
             sdk.request("android/session/model", buildJsonObject {
                 put("sessionId", sessionId)
+                subagent?.let { put("subagentModel", it) }
                 put("provider", route.provider)
                 put("model", route.model)
                 if (route.effort.isNotEmpty()) put("reasoningEffort", route.effort)
@@ -1100,6 +1102,15 @@ class SessionStore @Inject constructor(
             val label = settings.current().providers.firstOrNull { it.id == route.provider }?.name?.let { "$it / ${route.model}" } ?: route.model
             throw SessionModelRefused(label, e.message ?: "", e)
         }
+    }
+
+    internal suspend fun setSessionSubagent(sessionId: String, model: String?) {
+        settings.setSessionSubagent(sessionId, model)
+        val peer = engine.sdkIfReady() ?: return
+        if (flowOf(sessionId).value.running) peer.request("android/session/subagent", buildJsonObject {
+            put("sessionId", sessionId)
+            model?.let { put("subagentModel", it) }
+        })
     }
 
     suspend fun delete(sessionId: String) {
@@ -1124,6 +1135,7 @@ class SessionStore @Inject constructor(
         resumedIn.remove(sessionId); logSeqs.forget(sessionId)
         workspaces.removeSession(sessionId)
         clearConversationInstructions(sessionId)
+        settings.setSessionSubagent(sessionId, null)
         PanelSession.forget(context, sessionId)
         _deleted.emit(sessionId)
     }

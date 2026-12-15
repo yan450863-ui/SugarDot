@@ -118,7 +118,7 @@ class MagpieGateway @Inject constructor(
     suspend fun probe(body: JSONObject): JSONObject = request("/probe", body, 125_000)
     suspend fun listModels(body: JSONObject): JSONObject = request("/models", body, 30_000)
     suspend fun balance(body: JSONObject): JSONObject = request("/balance", body, 20_000)
-    suspend fun providerIcon(body: JSONObject): JSONObject = request("/icons", body, 30_000)
+    suspend fun providerIcon(body: JSONObject): JSONObject = request("/icons", body, 35_000)
     internal suspend fun usage(since: Long?, until: Long, bucket: String, zone: String): JSONObject =
         request("/usage?bucket=$bucket&until=$until&zone=${android.net.Uri.encode(zone)}" +
             (since?.let { "&since=$it" } ?: ""), timeout = 30_000)

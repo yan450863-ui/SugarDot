@@ -21,6 +21,54 @@ func TestNativeCatalogKeepsMediaOutOfChatAndTitleChoices(t *testing.T) {
 	checkNativeCatalog(t)
 }
 
+func TestMobileCodexProbe(t *testing.T) {
+	useFixtureStore(t)
+	const agent = "DSH-Android/1 deepseek-harness SugarDot/1"
+	upstream := httptest.NewServer(http.HandlerFunc(func(reply http.ResponseWriter, request *http.Request) {
+		var body map[string]any
+		if json.NewDecoder(request.Body).Decode(&body) != nil || body["model"] != "fixture-chat" || request.Header.Get("X-Fixture") != "kept" {
+			t.Error("lost model or custom header")
+		}
+		switch request.URL.Path {
+		case "/v1/responses":
+			if body["stream"] != true || body["store"] != false || request.UserAgent() == agent || request.UserAgent() == "" {
+				t.Error("expected a Codex Responses test")
+			}
+		case "/v1/chat/completions":
+			if request.UserAgent() != agent {
+				t.Error("ordinary probe lost DSH User-Agent")
+			}
+		default:
+			t.Errorf("unexpected URL %s", request.URL.Path)
+		}
+		http.Error(reply, "private-vendor-message", http.StatusForbidden)
+	}))
+	defer upstream.Close()
+	draft := vendorEdit{vendor: vendor{Name: "Fixture", Chat: upstream.URL + "/v1", Responses: upstream.URL + "/v1",
+		Headers: map[string]string{"user-agent": agent, "X-Fixture": "kept"}, Models: []string{"fixture-chat"}},
+		Key: "fixture-only", ProbeEach: true, TestAs: provider.ClientCodex}
+	probe := func(protocol string) {
+		t.Helper()
+		payload, err := json.Marshal(draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply := httptest.NewRecorder()
+		probeVendor(reply, httptest.NewRequest(http.MethodPost, "/android/probe", strings.NewReader(string(payload))))
+		text := reply.Body.String()
+		if reply.Code != 200 || !strings.Contains(text, `"protocol":"`+protocol+`"`) || !strings.Contains(text, `"status":403`) || strings.Contains(text, "private-vendor-message") {
+			t.Fatalf("unexpected result %d %s", reply.Code, text)
+		}
+	}
+	probe("responses")
+	draft.TestAs, draft.Responses = "", ""
+	probe("chat")
+	rows := mobileCodexTest(t.Context(), provider.Provider{Gemini: upstream.URL}, draft.Models)
+	if rows[0].Results[0].Reason != "codex_unavailable" {
+		t.Fatal("unsupported protocol was offered a Codex test")
+	}
+}
+
 func TestAndroidModelLimitsRoundTripFromListingToCatalog(t *testing.T) {
 	useFixtureStore(t)
 	const id = "fixture-catalog-model"

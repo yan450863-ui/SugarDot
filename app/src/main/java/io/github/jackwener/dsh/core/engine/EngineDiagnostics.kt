@@ -129,8 +129,10 @@ object EngineDiagnostics {
 
     internal fun mergeCrashTimes(old: List<Long>, new: List<Long>) = (old + new).distinct().sorted().takeLast(16)
 
-    @Synchronized fun recentNativeCrashes(context: Context, now: Long): Int =
-        readCrashTimes(logsDir(context)).count { it in (now - RestartPolicy.WINDOW_MS)..now }
+    @Synchronized fun recentNativeCrashes(context: Context, now: Long): Int {
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        return readCrashTimes(logsDir(context)).count { it in maxOf(installed, now - RestartPolicy.WINDOW_MS)..now }
+    }
 
     /** A crash signal of the native code itself (not a kill): SIGILL 4, SIGBUS 7, SIGSEGV 11. */
     internal fun isNativeCrash(reason: Int, status: Int) =

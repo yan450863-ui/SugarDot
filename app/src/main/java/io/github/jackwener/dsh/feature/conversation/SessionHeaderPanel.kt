@@ -31,6 +31,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.subagentPlan
+import io.github.jackwener.dsh.core.data.FunctionChoice
+import io.github.jackwener.dsh.core.data.FunctionVendor
+import io.github.jackwener.dsh.feature.settings.SubagentPicker
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
@@ -71,10 +74,10 @@ internal fun SessionHeaderPanel(
     val remote by vm.remote.collectAsStateWithLifecycle()
     val local = live.hostId == null
     val meter = ContextMeter(conversation?.contextTokens ?: 0L, model.choice.contextWindow)
-    ChatTopBar(title, onMenu, plainTitle = true) {
+    ChatTopBar(title, onMenu, trailing = {
         if (conversation != null) {
-            Row(Modifier.clip(RoundedCornerShape(50)).background(Dsh.colors.floating),
-                verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(1.dp).height(18.dp).background(Dsh.colors.borderL1))
                 ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
                     HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(live.preset))), open) {
                         SugarShield(live.preset)
@@ -90,6 +93,7 @@ internal fun SessionHeaderPanel(
                 }
             }
         }
+    }) {
         if (openBrowser != null) IconBtn(R.drawable.dsw_globe_outline, openBrowser, size = 48.dp,
             iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
@@ -102,7 +106,7 @@ internal fun SessionHeaderPanel(
 
 @Composable
 private fun HeaderStatus(label: String, open: () -> Unit, icon: @Composable () -> Unit) {
-    IconButton(open, Modifier.size(44.dp).semantics { contentDescription = label }) { icon() }
+    IconButton(open, Modifier.size(38.dp).semantics { contentDescription = label }) { icon() }
 }
 
 @Composable
@@ -264,14 +268,35 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                             val children by remember(vm, id) { vm.subagents(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
                             var showChildren by remember { mutableStateOf(false) }
                             val follow = stringResource(R.string.title_model_follow)
-                            val target = remember(settings, follow) { settings.subagentPlan(follow).first }
+                            val plan = remember(settings, follow) { settings.subagentPlan(follow) }
+                            val saved = settings.sessionSubagents[id]
+                            val target = if (saved == null) plan.first?.first else plan.vendors.flatMap { it.models }.find { it.id == saved }
+                            var picking by remember { mutableStateOf(false) }
+                            if (picking && local) {
+                                val fallback = FunctionVendor("@default", models = listOf(FunctionChoice("@default",
+                                    name = stringResource(R.string.session_subagent_default))))
+                                val options = listOf(fallback) + plan.vendors
+                                var choice by remember { mutableStateOf(saved ?: fallback.id) }
+                                val owner = options.firstOrNull { vendor -> vendor.models.any { it.id == choice } }
+                                val scope = rememberCoroutineScope()
+                                var saving by remember { mutableStateOf(false) }
+                                var failed by remember { mutableStateOf(false) }
+                                SubagentPicker(plan.copy(vendors = options), owner?.let { it.id to choice }, saving, failed,
+                                    { picking = false }, {
+                                        saving = true
+                                        scope.launch {
+                                            try {
+                                                vm.setSessionSubagent(id, choice.takeUnless { it == fallback.id })
+                                                picking = false
+                                            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                                            catch (_: Exception) { failed = true } finally { saving = false }
+                                        }
+                                    }, R.string.session_subagent_hint) { _, model -> choice = model.id }
+                            }
                             PanelSection(R.string.subagent_section) {
                                 if (local) {
                                     PanelItem(R.drawable.dsw_data_outline, stringResource(R.string.subagent_model),
-                                        target?.first?.name ?: stringResource(R.string.function_model_unavailable)) {
-                                        close()
-                                        onSettings("subagent-model")
-                                    }
+                                        target?.name ?: stringResource(R.string.function_model_unavailable)) { picking = true }
                                     HDivider(Modifier.padding(horizontal = 14.dp))
                                 }
                                 BuddyLibrary()

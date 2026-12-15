@@ -60,7 +60,6 @@ import io.github.jackwener.dsh.core.data.FunctionPlan
 import io.github.jackwener.dsh.core.data.subagentPlan
 import io.github.jackwener.dsh.core.data.textPlan
 import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -219,10 +218,10 @@ class EngineManager @Inject constructor(
     // The adapter selects the plan by request purpose. Resolve follow against the current call.
     private fun functionRoutes(st: io.github.jackwener.dsh.core.data.Settings, kind: String): List<EngineRoute> {
         val saved = st.decodedPlans[kind] ?: return emptyList()
-        if (!saved.auto) return emptyList()
+        if (!saved.auto && !saved.preferChat) return emptyList()
         val native = deepSeekRoute(st)
         val configured = configuredRoutes(st).associate { it.id to it.models.toHashSet() }
-        return st.textPlan(kind, native.isNotEmpty()).targets().mapNotNull { (owner, model) ->
+        return st.textPlan(kind, native.isNotEmpty()).textTargets().mapNotNull { (owner, model) ->
             when (owner) {
                 FunctionPlan.FOLLOW -> if (kind == "chat") {
                     val recent = SessionModels.lastChoice(st) ?: SessionModels.default(st)
@@ -254,6 +253,9 @@ class EngineManager @Inject constructor(
             if (search.routePlan != null || st.decodedPlans["search"] != null) {
                 val plan = search.resolvePlan(st.decodedPlans["search"], magpie.searchPlan?.vendors.orEmpty())
                 putJsonArray("search") { plan.targets().forEach { add(JsonPrimitive(it.second)) } }
+                if (plan.preferChat) putJsonArray("searchChatModels") {
+                    plan.enabledTargets().filterNot { it.first.startsWith("@") }.forEach { add(JsonPrimitive(it.second)) }
+                }
             }
         }
         return mapOf("DSH_FUNCTION_ROUTES" to wire.toString())
@@ -308,6 +310,7 @@ class EngineManager @Inject constructor(
     @Volatile private var engineReasoning: Map<String, io.github.jackwener.dsh.core.provider.ModelReasoning>? = null
 
     private var appliedImageRouting: Pair<ByteArray, Long>? = null
+    private var appliedVideoEnabled: Boolean? = null
 
     init {
         scope.launch(Dispatchers.Main.immediate) {
@@ -326,7 +329,7 @@ class EngineManager @Inject constructor(
                     val config = imageRouting.settings.value
                     val peer = sdk?.takeIf { _state.value == EngineState.Ready }
                     if (peer != null) {
-                        syncImageRouting { peer.request("android/image/configure", it) }
+                        syncMediaRouting(peer)
                         if (config.gatewayEnabled) cancelIdleShutdown() else scheduleIdleShutdown()
                     } else if (config.gatewayEnabled && !restarts.open && mayStartAutomatically()) {
                         try {
@@ -346,17 +349,31 @@ class EngineManager @Inject constructor(
         }
     }
 
-    private suspend fun syncImageRouting(send: suspend (JsonObject) -> JsonElement) {
+    private suspend fun syncMediaRouting(peer: JsonRpcPeer) {
+        val videoEnabled = magpie.videoEnabled
+        if (appliedVideoEnabled != videoEnabled) {
+            try {
+                val reply = withTimeoutOrNull(5_000) {
+                    peer.request("android/video/configure", buildJsonObject { put("enabled", videoEnabled) })
+                } as? JsonObject
+                appliedVideoEnabled = (reply?.get("enabled") as? JsonPrimitive)?.booleanOrNull
+                if (appliedVideoEnabled != videoEnabled) Log.w(TAG, "video tool registration not confirmed")
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                appliedVideoEnabled = null
+                Log.w(TAG, "video tool configuration could not be sent")
+            }
+        }
         val config = imageRouting.settings.value
         val revision = imageRouting.gatewayRevision.value
         try {
             val imageSettings = magpie.imageRouting(config)
-            val imagePayload = imageRoutingPayload(imageSettings, listOf(magpie.imageProvider()), { null }, { null },
+            val payload = imageRoutingPayload(imageSettings, listOf(magpie.imageProvider()), { null }, { null },
                 if (config.gatewayEnabled) imageRouting.gatewayKey() else null)
-            val payload = JsonObject(imagePayload + ("videoEnabled" to JsonPrimitive(magpie.videoEnabled)))
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray())
             if (appliedImageRouting?.let { (previous, previousRevision) -> previous.contentEquals(digest) && previousRevision == revision } == true) return
-            val reply = withTimeoutOrNull(5_000) { send(payload) } as? JsonObject
+            val reply = withTimeoutOrNull(5_000) { peer.request("android/image/configure", payload) } as? JsonObject
             val listening = (reply?.get("gatewayListening") as? JsonPrimitive)?.booleanOrNull
             val status = when {
                 listening == true && config.gatewayEnabled -> ImageGatewayStatus.Listening
@@ -422,7 +439,7 @@ class EngineManager @Inject constructor(
                 else -> { Log.i(TAG, "route changed: restarting engine"); shutdownLocked(); null }
             }
         } ?: startLocked()
-        syncImageRouting { peer.request("android/image/configure", it) }
+        syncMediaRouting(peer)
         peer
     }
 
@@ -600,7 +617,7 @@ class EngineManager @Inject constructor(
                 }
             }
             scope.launch { refreshReasoning(peer, current) }
-            scope.launch { mutex.withLock { if (sdk === peer) syncImageRouting { peer.request("android/image/configure", it) } } }
+            scope.launch { mutex.withLock { if (sdk === peer) syncMediaRouting(peer) } }
             scope.launch { delay(RestartPolicy.STABLE_MS); if (generation == gen && sdk === peer) restarts.recordHealthy() }
             return peer
         } catch (e: Exception) {
@@ -849,6 +866,7 @@ class EngineManager @Inject constructor(
         sdk = null; bridge = null
         activeRunId = null
         appliedImageRouting = null
+        appliedVideoEnabled = null
         imageRouting.reportGateway(true, ImageGatewayStatus.Unavailable)
         imageRouting.reportGateway(false, ImageGatewayStatus.Off)
         activeRoute = null
@@ -929,6 +947,7 @@ class EngineManager @Inject constructor(
         putString("HOME", File(files, "home").path)
         putString("TMPDIR", File(context.cacheDir, "tmp").path)
         putString("DSH_MAGPIE_ONLY", "1")
+        putString("DSH_VIDEO_ENABLED", if (magpie.videoEnabled) "1" else "0")
         providerKeys.forEach { (env, key) -> putString(env, key) }
         putString("DSH_ANDROID_PACKAGE", context.packageName)
         putString("DSH_ANDROID_LOCALE", startedLocale)

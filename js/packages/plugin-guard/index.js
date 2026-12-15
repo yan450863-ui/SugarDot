@@ -321,7 +321,7 @@ export function apply(ctx, config = {}) {
   ])
   ctx.on('sdk-extensions/resolve', method => methods.get(method))
   // ── 8. per-conversation model (#53) ─────────────────────────────────────────
-  setupSessionModel(ctx)
+  setupSessionModel(ctx, { rootSessionId })
   // ── 9. edit / retry / fork a conversation (#2) ──────────────────────────────
   setupSessionFork(ctx)
 

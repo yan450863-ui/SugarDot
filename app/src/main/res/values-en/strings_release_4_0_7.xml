@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_0_7">Home opens while settings load. The engine returns to normal mode after an upgrade. The title and both icons share one pill again. Context compression now shows a moving highlight. Choose a subagent model per chat and prefer the chat model for titles, compression and search. Fixed missing video tools and improved provider icon fetching. Added Codex model tests and an optional DSH request header per provider.</string>
+</resources>

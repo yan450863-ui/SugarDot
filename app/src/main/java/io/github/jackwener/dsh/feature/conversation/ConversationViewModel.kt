@@ -80,6 +80,7 @@ open class ConversationController(
     val id: String get() = sessionId.value
     val currentId: StateFlow<String> = sessionId
     internal fun subagents(parentId: String) = store.observeChildren(parentId)
+    internal suspend fun setSessionSubagent(parentId: String, model: String?) = store.setSessionSubagent(parentId, model)
     internal fun buddyProgress(childId: String) = flow {
         emitAll(store.state(childId))
     }.distinctUntilChangedBy { Triple(it.events.size, it.running, it.assistantPreview != null) }

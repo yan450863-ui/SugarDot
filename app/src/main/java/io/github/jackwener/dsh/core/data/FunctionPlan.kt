@@ -5,6 +5,9 @@ import io.github.jackwener.dsh.core.session.SessionCompaction
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
 
 @Serializable
 internal data class FunctionChoice(val id: String, val on: Boolean = true, @Transient val name: String = id.substringAfter('/'))
@@ -20,13 +23,24 @@ internal data class FunctionVendor(
 }
 
 @Serializable
-internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVendor>, @Transient val enabled: Boolean = true) {
+internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVendor>, @Transient val enabled: Boolean = true,
+                                 val preferChat: Boolean = false) {
     val preferred get() = vendors.firstOrNull { it.on && it.first != null }
     val first get() = if (enabled) preferred else null
-    fun targets(): List<Pair<String, String>> = if (!enabled) emptyList() else vendors.filter { it.on }.flatMap { v ->
-        v.models.filter { it.on }.map { v.id to it.id }
-    }.let { if (auto) it else it.take(1) }
+    fun enabledTargets(): List<Pair<String, String>> = if (!enabled) emptyList() else vendors.filter { it.on }.flatMap { vendor ->
+        vendor.models.filter { it.on }.map { vendor.id to it.id }
+    }
+    fun targets() = enabledTargets().let { if (auto) it else it.take(1) }
+    fun textTargets(): List<Pair<String, String>> {
+        val fallback = targets()
+        return if (preferChat && fallback.isNotEmpty()) (listOf(FOLLOW to FOLLOW) + fallback).distinct() else fallback
+    }
     fun encode() = wire.encodeToString(serializer(), this)
+    fun encodeMedia() = buildJsonObject {
+        put("auto", auto)
+        put("disabled", !enabled)
+        put("vendors", wire.encodeToJsonElement(vendors))
+    }.toString()
 
     // Catalog labels, credentials and icons never enter the saved priority list.
     fun merge(catalog: List<FunctionVendor>): FunctionPlan {
@@ -95,7 +109,7 @@ internal fun Settings.applyFunctionPlans(): Settings {
     for (kind in listOf("chat", "title", "compress")) {
         val saved = decodedPlans[kind] ?: continue
         val pick = textPlan(kind, saved.vendors.any { it.id.isEmpty() }).preferred?.let { it.id to it.first!!.id }
-        val follow = pick?.first == FunctionPlan.FOLLOW
+        val follow = pick?.first == FunctionPlan.FOLLOW || (kind != "chat" && saved.preferChat && pick != null)
         val owner = if (follow) null else pick?.first ?: "magpie-unavailable"
         val id = if (follow) null else pick?.second ?: "dsh-no-model-configured"
         result = when (kind) {

@@ -33,7 +33,9 @@ internal fun ProviderIconPicker(icon: String, data: String, name: String, base: 
         scope.launch {
             try {
                 val result = fetch(body())
-                select(result.getString("icon"), result.optString("iconData"))
+                val image = result.getString("iconData")
+                require(withContext(Dispatchers.IO) { decodeProviderIcon(context, image) != null })
+                select(result.getString("icon"), image)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -67,7 +69,12 @@ internal fun ProviderIconPicker(icon: String, data: String, name: String, base: 
             ProviderMark(data.ifBlank { "builtin:$icon" }, name)
             DButton(stringResource(R.string.settings_choose_icon), { pick.launch("image/*") },
                 variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = enabled && !busy)
-            DButton(stringResource(R.string.settings_fetch_icon), { request { JSONObject().put("url", base).put("name", name) } },
+            DButton(stringResource(R.string.settings_fetch_icon), { request {
+                val address = base.trim().let { if (it.contains("://")) it else "https://$it" }
+                val site = java.net.URI(address)
+                require(site.scheme.lowercase() in setOf("http", "https") && site.host != null && site.userInfo == null)
+                JSONObject().put("url", "https://${site.rawAuthority}").put("name", name)
+            } },
                 variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = enabled && !busy && base.isNotBlank())
         }
         DButton(stringResource(R.string.settings_builtin_icons), { builtins = true }, variant = BtnVariant.Outline, enabled = enabled && !busy)

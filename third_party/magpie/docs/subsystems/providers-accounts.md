@@ -414,6 +414,8 @@ A signed-in account's model list exists only at its vendor (the ChatGPT backend'
 
 ## Runtime path
 
+The Android editor sends `testAs: "codex"` with `probeEach` to `/android/probe` for up to `provider.DetectMax` selected models. [mobileCodexTest](../../cmd/tangdian-magpie/providers.go) uses `provider.TestAs` and `TestModels` on the draft, omitting its provider User-Agent for this test only. Unsupported rows report `codex_unavailable`. The reply includes only the requested model, protocol, status, success and latency. Omitting `testAs` keeps ordinary API detection. Neither test saves edits.
+
 1. **Add.** The Providers page adds a key provider through `Add` or `Save`, or an account through `StartSignIn`. An agent signed in on its own is found by `Accounts` with no step from the user.
 2. **Resolve.** The gateway calls `provider.Resolve` or `GroupFor` with the model name, then plans candidates over the provider's keys or accounts.
 3. **Sign.** For each try, `Sign` gives the request its auth. A token about to expire is refreshed first, and the rotated tokens go back to their one holder: the agent's store, or `logins.json` for an account standing behind it.

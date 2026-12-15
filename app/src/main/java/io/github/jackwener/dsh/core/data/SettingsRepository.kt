@@ -102,6 +102,7 @@ data class Settings(
     val patchUpdateReminder: Boolean = true,
     /** 自动生成对话标题 (#89): a model names a conversation after its first reply; off = it keeps dsh's title from its first words. */
     val functionPlans: Map<String, String> = emptyMap(),
+    val sessionSubagents: Map<String, String> = emptyMap(),
     val autoTitle: Boolean = true,
     /** 标题模型 (#89): "" = DeepSeek, else a provider's route id; null = the conversation's own model. */
     val titleProvider: String? = null,
@@ -198,6 +199,8 @@ class SettingsRepository @Inject constructor(
         val autoUpdateCheck = booleanPreferencesKey("auto_update_check")
         val patchUpdateReminder = booleanPreferencesKey("patch_update_reminder")
         val functionPlans = stringPreferencesKey("function_plans")
+        val sessionSubagents = stringPreferencesKey("session_subagents")
+        val compatibilityVersion = intPreferencesKey("engine_compatibility_version")
         val autoTitle = booleanPreferencesKey("auto_title")
         val titleProvider = stringPreferencesKey("title_provider")
         val titleModel = stringPreferencesKey("title_model")
@@ -214,6 +217,9 @@ class SettingsRepository @Inject constructor(
     }
 
     internal suspend fun ensureModelService() = magpie.ensureCatalog()
+
+    private fun Preferences.themeMode() = ThemeMode.entries.firstOrNull { it.name == this[K.theme] } ?: ThemeMode.System
+    internal val theme = context.store.data.map { it.themeMode() }.distinctUntilChanged()
 
     val settings: Flow<Settings> = if (!io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
         combine(context.store.data, beta.inactive) { prefs, inactive ->
@@ -257,7 +263,7 @@ class SettingsRepository @Inject constructor(
         taskIsland = this[K.taskIsland] ?: false,
         dailyTokenLimit = this[K.dailyTokens] ?: 0,
         sessionTokenLimit = this[K.sessionTokens] ?: 0,
-        theme = this[K.theme]?.let { v -> ThemeMode.entries.firstOrNull { it.name == v } } ?: ThemeMode.System,
+        theme = themeMode(),
         busySend = this[K.busySend]?.let { v -> BusySend.entries.firstOrNull { it.name == v } } ?: BusySend.Queue,
         defaultPreset = PermissionPreset.of(this[K.preset]),
         allowExternalApps = this[K.externalApps] ?: false,
@@ -270,6 +276,7 @@ class SettingsRepository @Inject constructor(
         autoUpdateCheck = this[K.autoUpdateCheck] ?: true,
         patchUpdateReminder = this[K.patchUpdateReminder] ?: this[K.autoUpdateCheck] ?: true,
         functionPlans = decodeChoices(this[K.functionPlans]),
+        sessionSubagents = decodeChoices(this[K.sessionSubagents]),
         autoTitle = this[K.autoTitle] ?: true,
         titleProvider = this[K.titleProvider],
         titleModel = this[K.titleModel],
@@ -278,10 +285,16 @@ class SettingsRepository @Inject constructor(
         compactionModel = this[K.compactionModel],
         engineKeepAlive = this[K.engineKeepAlive] ?: true,
         engineNodeOptions = this[K.engineNodeOptions] ?: "",
-        engineJitless = this[K.engineJitless],
-        engineJitlessAutoAt = this[K.engineJitlessAutoAt] ?: 0,
+        engineJitless = this[K.engineJitless].takeIf { this[K.compatibilityVersion] == io.github.jackwener.dsh.BuildConfig.VERSION_CODE },
+        engineJitlessAutoAt = this[K.engineJitlessAutoAt].takeIf { this[K.compatibilityVersion] == io.github.jackwener.dsh.BuildConfig.VERSION_CODE } ?: 0,
         pluginBackgroundSeen = this[K.pluginBackgroundSeen] ?: false,
     )
+
+    internal suspend fun setSessionSubagent(sessionId: String, model: String?) = context.store.edit { prefs ->
+        val saved = decodeChoices(prefs[K.sessionSubagents])
+        val next = if (model == null) saved - sessionId else saved + (sessionId to model)
+        if (next != saved) prefs[K.sessionSubagents] = json.encodeToString(choiceMap, next)
+    }
 
     internal suspend fun saveFunction(kind: String, plan: FunctionPlan, effort: String?) = context.store.edit { prefs ->
         val old = decodeChoices(prefs[K.functionPlans])
@@ -422,9 +435,19 @@ class SettingsRepository @Inject constructor(
     suspend fun setEngineKeepAlive(on: Boolean) = context.store.edit { it[K.engineKeepAlive] = on }
     suspend fun setEngineNodeOptions(raw: String) = context.store.edit { it[K.engineNodeOptions] = raw.trim() }
     /** The user's 兼容模式 choice; it also ends an automatic one. */
-    suspend fun setEngineJitless(on: Boolean) = context.store.edit { it[K.engineJitless] = on; it.remove(K.engineJitlessAutoAt) }
+    suspend fun setEngineJitless(on: Boolean) = context.store.edit {
+        it[K.compatibilityVersion] = io.github.jackwener.dsh.BuildConfig.VERSION_CODE
+        it[K.engineJitless] = on
+        it.remove(K.engineJitlessAutoAt)
+    }
     /** Repeated native crashes turned 兼容模式 on (only while the user has not chosen). */
-    suspend fun setEngineJitlessAuto(at: Long) = context.store.edit { if (it[K.engineJitless] == null) it[K.engineJitlessAutoAt] = at }
+    suspend fun setEngineJitlessAuto(at: Long) = context.store.edit {
+        if (it[K.compatibilityVersion] != io.github.jackwener.dsh.BuildConfig.VERSION_CODE) {
+            it.remove(K.engineJitless)
+            it[K.compatibilityVersion] = io.github.jackwener.dsh.BuildConfig.VERSION_CODE
+        }
+        if (it[K.engineJitless] == null) it[K.engineJitlessAutoAt] = at
+    }
     suspend fun setPluginBackgroundSeen() = context.store.edit { it[K.pluginBackgroundSeen] = true }
 
     // ── 扩展 ──

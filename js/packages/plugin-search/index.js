@@ -25,8 +25,15 @@ function configured(env) {
 
 export function apply(ctx) {
   const current = () => configured(process.env)
-  const ordered = () => {
-    try { return JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}').search } catch { return undefined }
+  const ordered = (request) => {
+    let routes
+    try { routes = JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}') } catch { return undefined }
+    const targets = routes.search
+    if (!targets?.length || !routes.searchChatModels?.length || !request) return targets
+    const chat = ctx.get?.('agents')?.currentInitiator?.()?.session?.requestContext?.()
+    if (!chat?.model || chat.provider !== request.llmProvider || !chat.provider?.startsWith('magpie-core-') ||
+        !routes.searchChatModels.includes(chat.model)) return targets
+    return [chat.model, ...targets.filter(target => target !== chat.model)]
   }
   const usableService = config => {
     try { normalizeConfig(config.service); return true } catch { return false }
@@ -92,7 +99,7 @@ export function apply(ctx) {
       switch (selection.source) {
         case 'ordered': {
           let last
-          for (const target of ordered()) {
+          for (const target of ordered(request)) {
             signal?.throwIfAborted()
             try {
               if (target === '@web') result = await engines()

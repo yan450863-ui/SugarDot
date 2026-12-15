@@ -45,6 +45,31 @@ function harness({ efforts = { 'deepseek-official/deepseek-flash': ['off', 'low'
   return { method, created, agent, installs, resolved, live }
 }
 
+test('per-chat subagent override, live follow and reset are isolated', async context => {
+  const previous = process.env.DSH_FUNCTION_ROUTES
+  context.after(() => {
+    if (previous === undefined) delete process.env.DSH_FUNCTION_ROUTES
+    else process.env.DSH_FUNCTION_ROUTES = previous
+  })
+  const fixture = harness({ efforts: { 'magpie-core-demo/demo/model': [], 'magpie-core-group/group/team': [] } })
+  const route = { provider: 'magpie-core-demo', model: 'demo/model' }
+  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ subagent: route })
+  const createChild = async parent => {
+    const child = fixture.agent(parent + '/child', parent)
+    child.session.header.origin = 'subagent'
+    await fixture.created(child)
+    return child.selected
+  }
+  await fixture.method(METHOD)({ sessionId: 'first', ...route, subagentModel: 'group/team' })
+  assert.deepEqual(await createChild('first'), [{ provider: 'magpie-core-group', model: 'group/team' }])
+  assert.deepEqual(await createChild('second'), [route])
+  const change = fixture.method('android/session/subagent')
+  await change({ sessionId: 'first', subagentModel: '@follow' })
+  assert.deepEqual(await createChild('first'), [])
+  await change({ sessionId: 'first' })
+  assert.deepEqual(await createChild('first'), [route])
+})
+
 test('Magpie override applies only to subagents and fails closed for missing models', async context => {
   const previous = process.env.DSH_FUNCTION_ROUTES
   context.after(() => {

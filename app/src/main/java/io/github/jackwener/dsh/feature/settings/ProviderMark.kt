@@ -34,36 +34,35 @@ internal fun ProviderMark(icon: String, name: String, size: Dp = 36.dp) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, icon) {
         value = null
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = when {
-                    icon.startsWith("builtin:") -> context.assets.open("provider-icons/${icon.substringAfter(':')}.svg").use { it.readBytes() }
-                    icon.startsWith("data:image/") && icon.length < 3_000_000 -> Base64.decode(icon.substringAfter(','), Base64.DEFAULT)
-                    else -> return@runCatching null
-                }
-                if (bytes.take(256).toByteArray().toString(Charsets.UTF_8).contains("<svg")) {
-                    val svg = SVG.getFromInputStream(bytes.inputStream()).apply {
-                        setDocumentWidth(96f)
-                        setDocumentHeight(96f)
-                    }
-                    Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { target ->
-                        Canvas(target).drawPicture(svg.renderToPicture(96, 96))
-                    }
-                } else {
-                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
-                    val options = BitmapFactory.Options()
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize.coerceAtLeast(1) > 192) {
-                        options.inSampleSize = options.inSampleSize.coerceAtLeast(1) * 2
-                    }
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-                }
-            }.getOrNull()
-        }
+        value = withContext(Dispatchers.IO) { decodeProviderIcon(context, icon) }
     }
     Box(Modifier.size(size).background(Dsh.colors.bgLayer2, Radius.md), contentAlignment = Alignment.Center) {
         bitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(size * .73f)) }
             ?: Text(name.take(1).uppercase(), style = DshType.base16m, color = Dsh.colors.business)
     }
 }
+
+internal fun decodeProviderIcon(context: android.content.Context, icon: String): Bitmap? = runCatching {
+    val bytes = when {
+        icon.startsWith("builtin:") -> context.assets.open("provider-icons/${icon.substringAfter(':')}.svg").use { it.readBytes() }
+        icon.startsWith("data:") && icon.length < 3_000_000 && icon.substringBefore(',').endsWith(";base64") ->
+            Base64.decode(icon.substringAfter(','), Base64.DEFAULT)
+        else -> return@runCatching null
+    }
+    if (String(bytes, 0, minOf(bytes.size, 1024), Charsets.UTF_8).contains("<svg", ignoreCase = true)) {
+        val svg = SVG.getFromInputStream(bytes.inputStream()).apply {
+            setDocumentWidth(96f)
+            setDocumentHeight(96f)
+        }
+        Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also { target ->
+            Canvas(target).drawPicture(svg.renderToPicture(96, 96))
+        }
+    } else {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
+        while (maxOf(bounds.outWidth, bounds.outHeight) / options.inSampleSize > 192) options.inSampleSize *= 2
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+}.getOrNull()

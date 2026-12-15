@@ -583,6 +583,7 @@ private fun MagpieProviderForm(
     var icon by remember { mutableStateOf(initial.optString("icon")) }
     var iconData by remember { mutableStateOf(initial.optString("iconData")) }
     var headers by remember { mutableStateOf(initial.optJSONObject("headers")?.toString().orEmpty()) }
+    fun dshAgent(version: String) = "${io.github.jackwener.dsh.core.provider.appUserAgent(version)} SugarDot/$version"
     val original = remember { initial.rows("keys").map { k -> ServiceKey(k.getString("id"), k.optString("name"),
         k.optString("masked"), k.optString("protocol"), k.optBoolean("on")) } }
     var keys by remember { mutableStateOf(original) }
@@ -600,7 +601,16 @@ private fun MagpieProviderForm(
     var missing by remember { mutableStateOf(initial.strings("missingModels").toSet()) }
     var added by remember { mutableStateOf(emptySet<String>()) }
     var abilities by remember { mutableStateOf(serviceAbilities(initial, snapshot)) }
-    val validHeaders = headers.isBlank() || runCatching { JSONObject(headers).let { obj -> obj.keys().asSequence().all { obj.get(it) is String } } }.getOrDefault(false)
+    val parsedHeaders = remember(headers) {
+        runCatching { JSONObject(headers.ifBlank { "{}" }).takeIf { obj -> obj.keys().asSequence().all { obj.get(it) is String } } }.getOrNull()
+    }
+    val validHeaders = parsedHeaders != null
+    val agentKeys = parsedHeaders?.keys()?.asSequence()?.filter { it.trim().equals("User-Agent", true) }?.toList().orEmpty()
+    val dshEnabled = agentKeys.singleOrNull()?.let { key ->
+        val value = parsedHeaders?.optString(key).orEmpty()
+        val version = value.substringAfterLast(" SugarDot/", "")
+        version.isNotEmpty() && value == dshAgent(version)
+    } == true
     var media by remember { mutableStateOf(initial.optString("mediaURL")) }
     var mediaApi by remember { mutableStateOf(initial.optString("mediaAPI")) }
     var modelsUrl by remember { mutableStateOf(initial.optString("modelsURL")) }
@@ -720,7 +730,7 @@ private fun MagpieProviderForm(
         eachModel = emptyList()
         choosingModels = true
     }
-    fun detect(ids: List<String>) = query(R.string.magpie_probe_running) {
+    fun detect(ids: List<String>, codex: Boolean) = query(R.string.magpie_probe_running) {
         results = emptyList()
         val body = request().apply { if (protocol.isNotEmpty()) put("base", "") }
         if (ids.isEmpty()) {
@@ -731,12 +741,14 @@ private fun MagpieProviderForm(
             }
             probeFailed = results.isEmpty()
         } else {
+            if (codex) body.put("testAs", "codex")
             val selected = ids.toSet()
             eachModel = eachModel.filterNot { it.optString("model") in selected }
             for (chunk in ids.chunked(30)) {
                 val reply = probe(body.put("probeEach", true).put("models", JSONArray(chunk)).put("enabledModels", JSONArray(chunk)))
                 val rows = reply.rows("models")
                 if (rows.isEmpty()) { probeFailed = true; break }
+                if (codex) rows.forEach { model -> model.rows("results").forEach { it.put("testAs", "codex") } }
                 eachModel = eachModel + rows
             }
         }
@@ -815,6 +827,18 @@ private fun MagpieProviderForm(
             if (balanceFailed && !balanceExpanded) Text(stringResource(R.string.magpie_balance_unavailable), Modifier.padding(horizontal = 16.dp), color = Dsh.colors.error, style = DshType.xs13)
           SettingsDisclosure(R.string.magpie_advanced, stringResource(R.string.magpie_advanced)) {
            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val agentConflict = agentKeys.isNotEmpty() && !dshEnabled
+            val agentLabel = stringResource(R.string.ms_dsh_agent)
+            SettingsRow(agentLabel, stringResource(if (agentConflict) R.string.ms_agent_conflict else R.string.ms_dsh_hint), divider = false, trailing = {
+                Box(Modifier.semantics { contentDescription = agentLabel }) {
+                    DSwitch(dshEnabled, { on ->
+                        val next = JSONObject(headers.ifBlank { "{}" })
+                        if (on) next.put("User-Agent", dshAgent(io.github.jackwener.dsh.BuildConfig.VERSION_NAME))
+                        else agentKeys.forEach { next.remove(it) }
+                        headers = next.toString()
+                    }, canEdit && validHeaders && !agentConflict)
+                }
+            })
             SettingsField(headers, { headers = it }, stringResource(R.string.settings_custom_headers),
                 minLines = 2, maxLines = 5, enabled = canEdit, isError = !validHeaders)
             if (!validHeaders) Text(stringResource(R.string.settings_headers_invalid), style = DshType.xs13, color = Dsh.colors.error)
@@ -871,7 +895,8 @@ private fun MagpieProviderForm(
     if (keysExpanded) ServiceKeys(keys, routing, { keys = it; results = emptyList(); eachModel = emptyList(); balanceDisplay = null },
         { routing = it }, { keysExpanded = false })
     if (showIcon) ServiceSheet(stringResource(R.string.settings_icon), { showIcon = false }) {
-        ProviderIconPicker(icon, iconData, name, base, canEdit, fetchIcon) { value, image -> icon = value; iconData = image; showIcon = false }
+        val iconBase = base.ifBlank { configured.values.firstOrNull() ?: media.ifBlank { modelsUrl } }
+        ProviderIconPicker(icon, iconData, name, iconBase, canEdit, fetchIcon) { value, image -> icon = value; iconData = image; showIcon = false }
     }
     if (showProtocol) ServiceSheet(stringResource(R.string.magpie_model_protocol), { showProtocol = false }) {
         MagpieOptions(choices, protocol, canEdit.not()) { id ->
@@ -880,10 +905,21 @@ private fun MagpieProviderForm(
         }
     }
     confirmProbe?.let { ids ->
+        var codex by remember(ids) { mutableStateOf(false) }
+        val supportsCodex = listOf("chat", "responses").any { !activeAddresses[it].isNullOrBlank() } &&
+            !initial.optBoolean("account") && !initial.optBoolean("plugin")
         DDialog({ confirmProbe = null }, stringResource(if (ids.isEmpty()) R.string.ms_connect else R.string.settings_model_test), buttons = {
             DButton(stringResource(R.string.cancel), { confirmProbe = null }, variant = BtnVariant.Ghost)
-            DButton(stringResource(R.string.ms_probe), { confirmProbe = null; detect(ids) }, enabled = canQuery)
-        }) { Text(stringResource(if (ids.isEmpty()) R.string.ms_confirm_connect else R.string.ms_confirm_probe, ids.size)) }
+            DButton(stringResource(R.string.ms_probe), { confirmProbe = null; detect(ids, codex) }, enabled = canQuery)
+        }) {
+            Text(stringResource(if (ids.isEmpty()) R.string.ms_confirm_connect else R.string.ms_confirm_probe, ids.size))
+            if (ids.isNotEmpty()) {
+                val label = stringResource(R.string.ms_probe_codex)
+                SettingsRow(label, stringResource(if (supportsCodex) R.string.ms_codex_hint else R.string.ms_codex_unavailable), divider = false, trailing = {
+                    Box(Modifier.semantics { contentDescription = label }) { DSwitch(codex, { codex = it }, supportsCodex) }
+                })
+            }
+        }
     }
     pendingExit?.takeIf { onTop }?.let { destination ->
         DDialog(onDismiss = { pendingExit = null }, title = stringResource(R.string.system_preset_unsaved), buttons = {
@@ -918,6 +954,7 @@ internal fun MagpieProbeResult(row: JSONObject, divider: Boolean) {
             "key_model_mismatch" -> R.string.magpie_probe_key_model
             "unsupported_model" -> R.string.magpie_probe_wrong_model
             "not_started" -> R.string.magpie_probe_not_started
+            "codex_unavailable" -> R.string.ms_codex_unavailable
             else -> R.string.magpie_probe_no_response
         })
     }
@@ -930,7 +967,8 @@ internal fun MagpieProbeResult(row: JSONObject, divider: Boolean) {
         else -> name
     }
     val testedModel = row.optString("model").takeIf { it.isNotBlank() }
-    SettingsRow(protocol, listOfNotNull(result, testedModel).joinToString(" · "), divider = divider, leading = {
+    val title = if (row.optString("testAs") == "codex") listOf("Codex", protocol).filter(String::isNotBlank).joinToString(" · ") else protocol
+    SettingsRow(title, listOfNotNull(result, testedModel).joinToString(" · "), divider = divider, leading = {
         DIcon(if (ok) R.drawable.dsw_check_circle_outline else R.drawable.dsw_warning_triangle_outline, size = 17.dp,
             tint = if (ok) Dsh.colors.success else Dsh.colors.warn)
     })

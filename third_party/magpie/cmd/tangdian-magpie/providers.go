@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -34,6 +35,7 @@ type vendorEdit struct {
 	Base              string                   `json:"base"`
 	Model             string                   `json:"model"`
 	ProbeEach         bool                     `json:"probeEach"`
+	TestAs            string                   `json:"testAs,omitempty"`
 	BalanceToken      string                   `json:"balanceToken"`
 	ClearBalanceToken bool                     `json:"clearBalanceToken"`
 }
@@ -138,6 +140,12 @@ func probeVendor(w http.ResponseWriter, r *http.Request) {
 	var results []provider.Detection
 	var models []provider.ModelDetection
 	switch {
+	case in.TestAs != "":
+		if in.TestAs != provider.ClientCodex || !in.ProbeEach || len(in.Models) == 0 || len(in.Models) > provider.DetectMax {
+			http.Error(w, "invalid model test", http.StatusBadRequest)
+			return
+		}
+		models = mobileCodexTest(ctx, *p, in.Models)
 	case strings.TrimSpace(p.Decide) != "":
 		results = []provider.Detection{p.DetectDecide(ctx, in.Model)}
 	case in.ProbeEach:
@@ -161,6 +169,35 @@ func probeVendor(w http.ResponseWriter, r *http.Request) {
 		trim(model.Results)
 	}
 	writeJSON(w, map[string]any{"results": results, "models": models})
+}
+
+func mobileCodexTest(ctx context.Context, draft provider.Provider, ids []string) []provider.ModelDetection {
+	rows := make([]provider.ModelDetection, len(ids))
+	available := draft.TestsAs(provider.ClientCodex) == "" && !draft.IsPlugin()
+	var models []string
+	var positions []int
+	for index, model := range ids {
+		rows[index] = provider.ModelDetection{Model: model, Results: []provider.Detection{{Reason: "codex_unavailable"}}}
+		if available && strings.TrimSpace(model) != "" && !draft.DecidesModel(model) && !catalog.ImagesAPI(model) {
+			models = append(models, model)
+			positions = append(positions, index)
+		}
+	}
+	if len(models) == 0 {
+		return rows
+	}
+	draft.Headers = maps.Clone(draft.Headers)
+	for name := range draft.Headers {
+		if strings.EqualFold(strings.TrimSpace(name), "User-Agent") {
+			delete(draft.Headers, name)
+		}
+	}
+	for index, result := range draft.TestModels(provider.TestAs(ctx, provider.ClientCodex), models) {
+		rows[positions[index]].Results[0] = provider.Detection{Result: provider.Result{
+			Protocol: result.Protocol, Model: models[index], OK: result.OK, Status: result.Status, Millis: result.Millis,
+		}}
+	}
+	return rows
 }
 
 func fetchVendorModels(w http.ResponseWriter, r *http.Request) {

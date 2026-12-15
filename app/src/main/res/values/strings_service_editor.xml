@@ -12,6 +12,12 @@
     <string name="ms_manage">管理模型</string>
     <string name="ms_settings">服务设置</string>
     <string name="ms_probe">开始检测</string>
+    <string name="ms_probe_codex">用 Codex 测试</string>
+    <string name="ms_codex_hint">仅本次使用 Magpie 的 Codex 请求格式，优先使用 Responses。</string>
+    <string name="ms_codex_unavailable">此项不支持 Codex 测试，请选择支持 Responses 或 Chat Completions 的对话模型。</string>
+    <string name="ms_dsh_agent">DSH 请求头</string>
+    <string name="ms_dsh_hint">向此供应商发送带有 DSH-Android 和 SugarDot 标识的 User-Agent。</string>
+    <string name="ms_agent_conflict">已设置自定义 User-Agent。删除该字段后可启用。</string>
     <string name="ms_confirm_connect">将向供应商发送测试请求，可能产生费用。</string>
     <string name="ms_confirm_probe">将检测选中的 %1$d 个模型，可能产生费用。</string>
     <string name="ms_chat">对话</string>

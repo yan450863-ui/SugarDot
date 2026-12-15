@@ -1,5 +1,10 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -24,6 +29,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -301,11 +311,28 @@ internal fun StepBlock(b: Block, live: Boolean, sessionId: String, onInspect: (S
 /** Compaction row (dsh CompactionItem). */
 @Composable
 fun CompactionRow(b: Block.Compaction, onDisclosure: () -> Unit = {}) {
+    if (b.live) {
+        val sweep = rememberInfiniteTransition(label = "compaction").animateFloat(
+            -0.25f, 1.25f, infiniteRepeatable(tween(1450), RepeatMode.Reverse), label = "highlight")
+        val ink = Dsh.colors.labelSecondary
+        Row(Modifier.padding(vertical = 6.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val center = size.width * sweep.value
+                val radius = size.width * .28f
+                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = .64f), Color.Transparent),
+                    center - radius, center + radius), blendMode = BlendMode.SrcAtop)
+            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            DIcon(R.drawable.sugar_compacting, size = 17.dp, tint = ink)
+            Text(stringResource(R.string.compacting), style = DshType.s14, color = ink)
+        }
+        return
+    }
     var open by rememberSaveable(b.key) { mutableStateOf(false) }
-    val summary = if (b.live) null else stringResource(R.string.compacted_detail, b.count, b.tokens)
+    val summary = stringResource(R.string.compacted_detail, b.count, b.tokens)
     Column {
         SugarActivityRow(SugarActivity.Context, stringResource(R.string.sugar_activity_context),
-            summary ?: stringResource(R.string.compacting), open,
+            summary, open,
             if (b.summary.isNotBlank()) ({ onDisclosure(); open = !open }) else null, live = b.live)
         ExpandBody(open, animate = false) { Box(Modifier.padding(start = 22.dp)) { DshMarkdown(b.summary, compact = true) } }
     }

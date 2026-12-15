@@ -73,6 +73,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import androidx.lifecycle.lifecycleScope
@@ -80,8 +81,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: SecretStore, account: AccountRepository) : ViewModel() {
-    /** null = still loading (keeps the splash up). Second: a model credential exists — an API key, a
-     *  DeepSeek account login (cached from the engine), or an enabled third-party provider. */
+    val theme = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.System)
     val boot = settings.settings.map { state ->
         val native = nativeDeepSeekProvider(state.deepSeekProvider, secrets.read() != null)
         val deepSeek = when (state.deepSeekAuth) {
@@ -89,8 +89,8 @@ class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: S
             "key" -> secrets.readProviderKey(native) != null
             else -> secrets.readProviderKey(native) != null || account.signedIn
         }
-        state.theme to (deepSeek || state.providers.any { it.enabled })
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+        deepSeek || state.providers.any { it.enabled }
+    }.flowOn(kotlinx.coroutines.Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 }
 
 /**
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(io.github.jackwener.dsh.core.platform.AppLanguage.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        val splash = installSplashScreen()
+        installSplashScreen()
         super.onCreate(savedInstanceState)
         ecosystemActivityResults.register(this)
         enableEdgeToEdge()
@@ -140,10 +140,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MainViewModel = hiltViewModel()
             val boot by vm.boot.collectAsStateWithLifecycle()
-            val theme = boot?.first
-            // Until the theme is known and the first page chosen (home / onboarding).
-            splash.setKeepOnScreenCondition { theme == null || !navReady }
-            DshTheme(theme ?: ThemeMode.System) {
+            val theme by vm.theme.collectAsStateWithLifecycle()
+            DshTheme(theme) {
                 val c = Dsh.colors
                 LaunchedEffect(c.isDark) { account.darkTheme = c.isDark }
                 // 用浏览器登录 (#49): the authorization page in a Custom Tab on top of this task.
@@ -162,7 +160,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalAccount provides account) {
                     Box(Modifier.fillMaxSize().background(c.bgBase)) {
                         // The previous navigation graph could save a now-removed settings route.
-                        boot?.let { key("nav-graph-v2") { AppNav(it.second, platformPage) } }
+                        key("nav-graph-v2") { AppNav(boot, platformPage) }
                         AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.
                         io.github.jackwener.dsh.feature.update.UpdateHost(updater)
@@ -227,18 +225,20 @@ class MainActivity : ComponentActivity() {
      * (EXTRA_SECTION, share, the sign-in dialog) use nav.openSettings: home → 设置 → section.
      */
     @Composable
-    private fun AppNav(hasCredentials: Boolean, platformPage: PlatformPage?) {
+    private fun AppNav(hasCredentials: Boolean?, platformPage: PlatformPage?) {
         val nav = rememberNavController()
         val home: HomeViewModel = hiltViewModel()
         val accountState by account.state.collectAsStateWithLifecycle()
         // Home is the fixed start; without a credential the first launch goes to onboarding (once, not after recreation).
         var routed by rememberSaveable { mutableStateOf(false) }
         // First, so the links below already see onboarding.
-        LaunchedEffect(Unit) {
-            if (!routed && !hasCredentials) nav.startOnboarding()
+        LaunchedEffect(hasCredentials) {
+            if (hasCredentials == null) return@LaunchedEffect
+            if (!routed && !hasCredentials && nav.previousBackStackEntry == null) nav.startOnboarding()
             routed = true; navReady = true
         }
-        LaunchedEffect(pendingSession) {
+        LaunchedEffect(pendingSession, navReady) {
+            if (!navReady) return@LaunchedEffect
             // Never a plugin's background session (#43; e.g. an old notification of one): home stays as it is.
             pendingSession?.let { id ->
                 if (!sessions.isForeign(id)) {
@@ -248,10 +248,12 @@ class MainActivity : ComponentActivity() {
                 pendingSession = null
             }
         }
-        LaunchedEffect(pendingNew) {
+        LaunchedEffect(pendingNew, navReady) {
+            if (!navReady) return@LaunchedEffect
             if (pendingNew) { home.newSession(null); nav.toHome(); pendingNew = false }
         }
-        LaunchedEffect(pendingSection) {
+        LaunchedEffect(pendingSection, navReady) {
+            if (!navReady) return@LaunchedEffect
             // Ignored during onboarding (home is not on the stack yet), as before.
             pendingSection?.let { sec -> pendingSection = null; nav.openSettings(sec) }
         }

@@ -49,7 +49,18 @@ const isRoot = agent => agent?.session?.header?.parentSession === undefined
  * @param options.install - dsh's `installModelSelection` (tests inject a fake); loaded from
  *   `@deepseek-ai/dsh-agent` on first use otherwise.
  */
-export function setupSessionModel(ctx, { install } = {}) {
+export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => String(agent.session.header.parentSession) } = {}) {
+  const subagents = new Map()
+  const setSubagent = ({ sessionId, subagentModel }) => {
+    if (!sessionId || typeof sessionId !== 'string') throw new TypeError('Session ID required')
+    if (subagentModel === undefined) subagents.delete(sessionId)
+    else if (subagentModel === '@follow') remember(subagents, sessionId, null)
+    else {
+      if (typeof subagentModel !== 'string' || !/^[^/]+\/.+/.test(subagentModel)) throw new TypeError('Magpie model required')
+      remember(subagents, sessionId, { provider: `magpie-core-${subagentModel.split('/')[0]}`, model: subagentModel })
+    }
+    return {}
+  }
   /** root session id → selection the app sent. */
   const selections = new Map()
   /** live root Agents the switch notice is installed on. */
@@ -81,6 +92,7 @@ export function setupSessionModel(ctx, { install } = {}) {
   }
 
   const methods = new Map([
+    ['android/session/subagent', setSubagent],
     [METHOD, async params => {
       const { sessionId, selection } = normalizeSelection(params)
       if (selection === undefined) {
@@ -96,6 +108,7 @@ export function setupSessionModel(ctx, { install } = {}) {
         })
         remember(selections, sessionId, selection)
       }
+      setSubagent(params)
       const agent = rootAgent(sessionId)
       if (agent !== undefined && isRoot(agent)) await applyTo(agent, selection)
       return selection === undefined ? {} : { selected: { ...selection } }
@@ -108,7 +121,8 @@ export function setupSessionModel(ctx, { install } = {}) {
   ctx.on('agent/created', async ({ agent }) => {
     if (!isRoot(agent)) {
       if (agent.session.header.origin !== 'subagent') return
-      const route = JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}').subagent
+      const root = rootSessionId(ctx, agent)
+      const route = subagents.has(root) ? subagents.get(root) : JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}').subagent
       if (!route) return
       const { provider, model } = route
       if (!provider?.startsWith('magpie-core-') || !model) throw new Error('Selected Magpie subagent model unavailable')

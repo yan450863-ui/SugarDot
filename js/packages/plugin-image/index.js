@@ -71,6 +71,12 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
   let disposal = false
   let pending = Promise.resolve()
   let unregisterVideo
+  const configureVideo = ({ enabled }) => {
+    if (!disposal && enabled === true && !unregisterVideo) unregisterVideo = ctx.tools.register(videoTool(ctx))
+    if (enabled !== true && unregisterVideo) { unregisterVideo(); unregisterVideo = undefined }
+    return { enabled: Boolean(unregisterVideo) }
+  }
+  configureVideo({ enabled: process.env.DSH_VIDEO_ENABLED === '1' })
   let unregisterTool
   let gatewayError
   const status = () => ({ gatewayListening: Boolean(gateway), ...(gatewayError ? { gatewayError } : {}) })
@@ -83,8 +89,7 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
       lifetime?.throwIfAborted()
       const previousKey = config.gatewayKey
       config = next
-      if (params?.videoEnabled === true && !unregisterVideo) unregisterVideo = ctx.tools.register(videoTool(ctx))
-      if (!params?.videoEnabled && unregisterVideo) { unregisterVideo(); unregisterVideo = undefined }
+      if (typeof params?.videoEnabled === 'boolean') configureVideo({ enabled: params.videoEnabled })
       gatewayError = undefined
       if (next.routes.size && !unregisterTool) unregisterTool = ctx.tools.register(imageTool(ctx, current, generate))
       else if (!next.routes.size && unregisterTool) {
@@ -109,6 +114,7 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
     return result
   }
   ctx.on('sdk-extensions/resolve', method => {
+    if (method === 'android/video/configure') return configureVideo
     if (method === 'android/image/configure') return configure
     if (method === 'android/image/status') return status
     return undefined

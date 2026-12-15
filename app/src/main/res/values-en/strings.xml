@@ -212,7 +212,12 @@
     <string name="waiting_approval_inline">Waiting for your action</string>
     <string name="waiting_answer_inline">Waiting for your answer</string>
     <string name="budget_exceeded">Budget limit reached (%1$s: %2$s / %3$s)</string>
-    <string name="compacting">Compacting context…</string>
+    <string name="compacting">Compacting context</string>
+    <string name="prefer_chat_model">Prefer chat model</string>
+    <string name="prefer_chat_auto">Try the chat model if supported, then follow the list in order.</string>
+    <string name="prefer_chat_locked">Try the chat model if supported, then fall back to %1$s.</string>
+    <string name="session_subagent_default">Use default settings</string>
+    <string name="session_subagent_hint">Applies only to new subagents in this chat.</string>
     <string name="compacted">Context compacted</string>
     <string name="compacted_detail">Compacted %1$d records (~%2$d tokens)</string>
     <string name="tool_rejected">Rejected</string>
@@ -907,8 +912,8 @@
     <string name="set_engine_options_none">None</string>
     <string name="set_engine_options_refused">Unsupported flags %1$s. Remove options that load code, enable debugging, disable WebAssembly or interrupt startup.</string>
     <string name="engine_jitless">Compatibility mode</string>
-    <string name="engine_jitless_desc">Enable after repeated crashes. Networking and image processing stay available. The engine may run more slowly after it restarts when idle.</string>
-    <string name="engine_jitless_auto">Turned on automatically %1$s after repeated engine crashes; once you turn it off it stays off.</string>
+    <string name="engine_jitless_desc">Enable after repeated crashes. Networking and image processing stay available. The engine may run more slowly after it restarts when idle. App updates restore normal mode.</string>
+    <string name="engine_jitless_auto">Enabled automatically %1$s after repeated crashes. Turning it off disables automatic activation for this version. App updates restore normal mode.</string>
     <string name="engine_version">Engine version</string>
     <string name="title_group">Conversation titles</string>
     <string name="title_auto">Auto-generate titles</string>

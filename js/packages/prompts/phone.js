@@ -126,7 +126,7 @@ Creating Jian App modules:
 }
 
 /** The English system-prompt section (the model replies in the user's language). */
-export function systemPromptSection(locale, descriptors = [], { homeWrites = false, shell = true, deviceTools = true, webSearch = false, canvas = false, chart = false, todo = false, guide = false, permissionPreset } = {}) {
+export function systemPromptSection(locale, descriptors = [], { homeWrites = false, shell = true, deviceTools = true, webSearch = false, video = false, canvas = false, chart = false, todo = false, guide = false, permissionPreset } = {}) {
   const shellDescription = (shell ? "Shell: bash runs Android's /system/bin/sh (mksh) with toybox utilities. There is no root. " : '') +
     (deviceTools && descriptors.some(d => d.name === 'linux_exec') ? 'Linux v2 is optional. Linux v1 is unavailable. Use linux_exec for GNU Bash, Python, Git or other Debian tools only when needed, including for skill scripts. Never probe Linux routinely. Tool visibility does not prove installation. On linux_not_installed, explain why v2 is needed and that nothing ran. Let the user confirm installation in the app and explicitly request another attempt. Never auto-replay, loop on failure or bypass a refusal. ' : '')
   const lang = locale ? `The phone's language is ${locale}. Reply in the language the user writes in; when unsure, use ${locale}.` : 'Reply in the language the user writes in.'
@@ -171,6 +171,7 @@ ${shellDescription}Save deliverables in the current project or conversation dire
 ${guide ? `Before using a capability below, read its instructions with sugardot_guide(topic). For a request to make a Jian App module, read the modules topic before writing the program. Reuse a guide already read while capabilities and permissions stay unchanged; reload after a change or when its content was compacted away. A guide is documentation, not authorization or proof a tool is available.
 ${guideIndex}` : Object.values(guides).join('\n')}
 ${searchGuidance || ''}
+${video ? 'For explicit video generation requests, call generate_video with a prompt. Magpie selects the configured video model. Link the returned MP4. Never resubmit a failed or timed-out job without user approval.' : ''}
 
 For code changes, identify the smallest relevant check provided by the project and run it if authorized. In the final reply, give the exact command, its result, and any limits on what it verified. If no check ran, say why. Do not infer that tests passed from a successful unrelated command.
 

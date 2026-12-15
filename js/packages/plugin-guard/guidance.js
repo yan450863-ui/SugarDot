@@ -37,6 +37,7 @@ export function scopedCapabilities(ctx, agent, descriptors) {
     todo: available('todo_write'),
     guide: available('sugardot_guide'),
     webSearch: available('web_search'),
+    video: available('generate_video'),
     canvas: available('canvas_read') && available('canvas_update'),
     chart: available('generate_data_chart'),
   }
