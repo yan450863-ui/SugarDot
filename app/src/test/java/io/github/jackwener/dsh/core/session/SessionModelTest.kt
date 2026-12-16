@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.core.session
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.SessionEntity
+import io.github.jackwener.dsh.core.data.followsRecentModel
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.engine.EngineRoute
 import io.github.jackwener.dsh.core.provider.ModelReasoning
@@ -24,6 +25,24 @@ class SessionModelTest {
     /** Default: DeepSeek flash on Low; Kimi K3 remembers Max (#46). */
     private val st = Settings(provider = "", model = "deepseek-flash", effort = Effort.Low, providers = listOf(kimi),
         reasoningChoices = mapOf("kimi/kimi-k3" to "max"), reasoningCatalog = catalog)
+
+    @Test fun newInstallFollowsRecentOnlyForNewLocalChats() {
+        val recent = st.copy(lastConversationProvider = kimi.id, lastConversationModel = "kimi-k3")
+        assertTrue(recent.followLastConversationModel)
+        val chat = SessionLive("new")
+        assertEquals("kimi-k3", SessionModels.resolveConversation(chat, recent).selection.model)
+        assertEquals("deepseek-flash", SessionModels.resolveConversation(chat.copy(exists = true), recent).selection.model)
+        assertEquals("deepseek-flash", SessionModels.resolveConversation(chat, recent.copy(followLastConversationModel = false)).selection.model)
+        assertEquals("deepseek-flash", SessionModels.resolveConversation(chat, recent.copy(providers = emptyList())).selection.model)
+    }
+
+    @Test fun legacyFixedAndExplicitChoicesSurviveUpgrade() {
+        assertTrue(followsRecentModel(null, null, null))
+        assertFalse(followsRecentModel(null, "", "deepseek-flash"))
+        assertFalse(followsRecentModel(null, "kimi", "kimi-k3"))
+        assertTrue(followsRecentModel(true, "kimi", "kimi-k3"))
+        assertFalse(followsRecentModel(false, null, null))
+    }
 
     @Test fun defaultIsTheSettingsSelection() {
         assertEquals(SessionModel("", "deepseek-flash", "low"), SessionModels.default(st))

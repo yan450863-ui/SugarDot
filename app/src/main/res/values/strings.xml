@@ -169,6 +169,7 @@
     <string name="err_engine_lost">智能体引擎意外退出，本轮已中断。</string>
     <string name="err_no_key_title">尚未登录或设置 API Key</string>
     <string name="err_no_key">登录 DeepSeek 账号，或在 设置 › 模型 中添加 API Key 后再试。</string>
+    <string name="err_provider_auth">模型服务认证失败。请重试，若持续失败，请检查供应商的登录状态或 API Key。</string>
     <string name="err_invalid_key">API Key 无效</string>
     <string name="err_quota">当前请求的额度已用尽</string>
     <string name="set_api_key">设置 API Key</string>

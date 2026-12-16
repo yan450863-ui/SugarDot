@@ -166,6 +166,7 @@
     <string name="err_engine_lost">Движок агента неожиданно завершился, раунд прерван.</string>
     <string name="err_no_key_title">Вход не выполнен и API Key не задан</string>
     <string name="err_no_key">Войди в аккаунт DeepSeek или добавь API Key в разделе «Настройки › Модель» и попробуй снова.</string>
+    <string name="err_provider_auth">Ошибка авторизации у поставщика модели. Повторите попытку. Если ошибка повторится, проверьте вход в аккаунт или ключ API.</string>
     <string name="err_invalid_key">API Key недействителен</string>
     <string name="err_quota">Квота для текущего запроса исчерпана</string>
     <string name="set_api_key">Задать API Key</string>
