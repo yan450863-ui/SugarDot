@@ -52,17 +52,19 @@ internal data class MagpiePluginEntry(
     val sources: List<JSONObject>,
     val providers: List<JSONObject>,
     val enabled: Boolean,
+    val update: String? = null,
 ) {
     fun matches(query: String, enabledOnly: Boolean): Boolean {
         if (enabledOnly && !enabled) return false
         val filter = query.trim()
-        if (filter.isEmpty() || name.contains(filter, true) || id.contains(filter, true) || "旧版插件".contains(filter)) return true
+        if (filter.isEmpty() || name.contains(filter, true) || id.contains(filter, true) || "插件".contains(filter) || "Magpie".contains(filter, true)) return true
         return (sources + providers).any { it.optString("name").contains(filter, true) || it.optString("id").contains(filter, true) }
     }
 }
 
 internal fun legacyPluginInventory(result: JSONObject): List<MagpiePluginEntry>? {
     if (result.optString("error").isNotBlank() || result.optJSONArray("plugins") == null) return null
+    val supported = result.pluginRows("supported").associate { it.optString("package") to it.optString("version") }
     return result.pluginRows("plugins").mapNotNull { plugin ->
         if (!plugin.optBoolean("installed")) return@mapNotNull null
         val id = (plugin.opt("package") as? String)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
@@ -75,7 +77,14 @@ internal fun legacyPluginInventory(result: JSONObject): List<MagpiePluginEntry>?
         val providers = plugin.pluginRows("providers")
         val enabled = plugin.optBoolean("enabled", sources.any { it.optBoolean("enabled") } ||
             providers.any { it.optBoolean("signedIn") && !it.optBoolean("off") })
-        MagpiePluginEntry(id, name, plugin.optString("version"), sources, providers, enabled)
+        val version = plugin.optString("version")
+        val update = supported[id]?.takeIf { target ->
+            val current = version.split('.').map { it.toIntOrNull() }
+            val next = target.split('.').map { it.toIntOrNull() }
+            current.size == 3 && next.size == 3 && null !in current && null !in next &&
+                current.indices.firstOrNull { current[it] != next[it] }?.let { next[it]!! > current[it]!! } == true
+        }
+        MagpiePluginEntry(id, name, version, sources, providers, enabled, update)
     }.distinctBy { it.id }
 }
 
@@ -101,6 +110,12 @@ internal class MagpiePluginsViewModel @Inject constructor(private val gateway: M
     private var loginJob: Job? = null
 
     fun refresh() = change(R.string.magpie_plugin_failed) { gateway.plugins() }
+
+    fun updatePlugin(entry: MagpiePluginEntry) {
+        if (entry.update != null) change(R.string.magpie_plugin_install_failed, syncModels = true) {
+            gateway.installPlugin(entry.id)
+        }
+    }
 
     fun remove(packageName: String) = change(R.string.magpie_plugin_remove_failed, syncModels = true) {
         gateway.removePlugin(packageName)
@@ -206,66 +221,36 @@ private fun JSONObject.pluginRows(key: String): List<JSONObject> = optJSONArray(
 }.orEmpty()
 
 @Composable
-internal fun MagpiePluginsPage(onBack: () -> Unit, embedded: Boolean = false) {
-    if (embedded) {
-        LegacyInstalledPlugins("")
-        return
-    }
-    SettingsPage(stringResource(R.string.ext_installed_tag), onBack) {
-        var query by rememberSaveable { mutableStateOf("") }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            SettingsField(query, { query = it }, stringResource(R.string.magpie_plugin_filter))
-            LegacyPluginList(query, enabledOnly = false, standalone = true)
-        }
-    }
-}
-
-@Composable
-internal fun LegacyInstalledPlugins(query: String, enabledOnly: Boolean = false) {
-    if (BuildConfig.HAS_MAGPIE) LegacyPluginList(query, enabledOnly, standalone = false)
-}
-
-@Composable
-private fun LegacyPluginList(query: String, enabledOnly: Boolean, standalone: Boolean) {
+internal fun MagpiePluginsPage(onBack: () -> Unit) {
     val vm: MagpiePluginsViewModel = hiltViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
-    val uri = LocalUriHandler.current
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(vm) { vm.refresh() }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    SettingsPage(stringResource(R.string.ext_installed_tag), onBack) {
+        var query by rememberSaveable { mutableStateOf("") }
+        SettingsField(query, { query = it }, stringResource(R.string.magpie_plugin_filter))
+        SettingsCard {
+            state.entries.orEmpty().filter { it.matches(query, false) }.forEachIndexed { index, entry ->
+                SettingsRow(entry.name, entry.version, divider = index > 0, onClick = { selected = entry.id })
+            }
+        }
+    }
+    PluginDialogs(vm, state, selected) { selected = null }
+}
+
+@Composable
+internal fun PluginDialogs(vm: MagpiePluginsViewModel, state: LegacyPluginState, selected: String?, close: () -> Unit) {
+    val uri = LocalUriHandler.current
     LaunchedEffect(state.openUrl) {
         state.openUrl?.let { url ->
             vm.clearUrl()
             runCatching { uri.openUri(url) }.onFailure { vm.browserFailed() }
         }
     }
-    val entries = state.entries
-    val matches = entries.orEmpty().filter { it.matches(query, enabledOnly) }
-    val detail = entries?.firstOrNull { it.id == selected }
-    LaunchedEffect(entries, selected) {
-        if (entries != null && detail == null) selected = null
-    }
-    if (matches.isNotEmpty()) {
-        SettingsCard {
-            matches.forEachIndexed { index, entry ->
-                val manage = { selected = entry.id }
-                val summary = listOf("旧版插件", "原设置已保留", entry.version).filter(String::isNotBlank).joinToString(" · ")
-                SettingsRow(entry.name, summary, divider = index > 0, onClick = manage,
-                    leading = { SettingsRowIcon(R.drawable.dsw_cordis_plugin_outline) },
-                    trailing = { DButton(stringResource(R.string.sugar_manage), manage, variant = BtnVariant.Outline, size = BtnSize.Sm) })
-            }
-        }
-    } else if (standalone && state.error == null) {
-        Text(when {
-            entries == null -> stringResource(R.string.loading)
-            entries.isEmpty() -> "没有已安装的旧版插件"
-            else -> stringResource(R.string.magpie_plugin_no_results)
-        }, style = DshType.s14, color = Dsh.colors.labelSecondary)
-    }
-    if (detail != null) {
-        key(detail.id) { MagpiePluginDetails(detail, state, vm) { selected = null } }
-    } else {
-        state.error?.let { LegacyPluginError(it, vm::refresh) }
-    }
+    val detail = state.entries?.firstOrNull { it.id == selected }
+    LaunchedEffect(state.entries, selected) { if (state.entries != null && detail == null) close() }
+    if (detail != null) key(detail.id) { MagpiePluginDetails(detail, state, vm, close) }
+    else state.error?.let { LegacyPluginError(it, vm::refresh) }
     state.signIn?.let { signIn ->
         DDialog(vm::cancelSignIn, stringResource(R.string.magpie_plugin_sign_in_waiting), buttons = {
             DButton(stringResource(R.string.magpie_plugin_sign_in_cancel), vm::cancelSignIn, variant = BtnVariant.Outline)
@@ -300,6 +285,9 @@ private fun MagpiePluginDetails(
         DButton(stringResource(R.string.close), close)
     }) {
         Text(listOf(entry.id, entry.version).filter(String::isNotBlank).joinToString(" · "), style = DshType.xs13)
+        entry.update?.let { version ->
+            DButton("更新至 $version", { vm.updatePlugin(entry) }, enabled = !state.busy)
+        }
         if (state.busy) Text(stringResource(R.string.magpie_plugin_working), style = DshType.s14)
         state.error?.let { LegacyPluginError(it, vm::refresh) }
         if (sources.isEmpty() && providers.isEmpty() && state.error == null) {

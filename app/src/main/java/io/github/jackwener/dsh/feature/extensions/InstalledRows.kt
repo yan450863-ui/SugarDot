@@ -67,7 +67,7 @@ import io.github.jackwener.dsh.core.extensions.MarketEntry
 import io.github.jackwener.dsh.core.extensions.MarketIndex
 import io.github.jackwener.dsh.core.extensions.SkillInfo
 import io.github.jackwener.dsh.core.extensions.SkillOrigin
-import io.github.jackwener.dsh.feature.settings.LegacyInstalledPlugins
+import io.github.jackwener.dsh.feature.settings.MagpiePluginEntry
 import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.launch
@@ -81,6 +81,8 @@ internal fun InstalledRows(
     enabledOnly: Boolean,
     updates: Map<String, MarketEntry>,
     listState: LazyListState,
+    gateway: List<MagpiePluginEntry>, gatewayBusy: Boolean,
+    manage: (String) -> Unit, upgrade: (MagpiePluginEntry) -> Unit,
 ) {
     val installed by vm.store.list.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
@@ -112,7 +114,10 @@ internal fun InstalledRows(
             ).joinToString(" ").lowercase()))
         }.distinctBy { it.rowKey }.sortedByDescending { it.editable }
     }
-    val total = plugins.size + visibleSkills.size
+    val managed = gateway.filter {
+        (showPlugins || category == "可更新" && it.update != null) && it.matches(query, enabledOnly)
+    }
+    val total = plugins.size + managed.size + visibleSkills.size
     LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
         itemsIndexed(plugins, key = { _, plugin -> "plugin:${plugin.name}" }) { index, plugin ->
             val entry = updates[plugin.name]
@@ -133,8 +138,25 @@ internal fun InstalledRows(
                 }
             }
         }
+        itemsIndexed(managed, key = { _, entry -> "gateway:${entry.id}" }) { index, entry ->
+            val status = when {
+                entry.update != null -> "可更新至 ${entry.update}"
+                entry.enabled -> stringResource(R.string.enabled)
+                else -> stringResource(R.string.ext_status_disabled)
+            }
+            InstalledRow(plugins.size + index, total, entry.name,
+                if (entry.sources.isNotEmpty()) R.drawable.ext_glass else R.drawable.ext_network,
+                summary = listOf("插件", status, entry.version).filter(String::isNotBlank).joinToString(" · "),
+                onDetails = { manage(entry.id) }) {
+                when {
+                    entry.update != null && gatewayBusy -> Spinner()
+                    entry.update != null -> UpdateButton(entry.name) { upgrade(entry) }
+                    else -> Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = MarketBlue)
+                }
+            }
+        }
         itemsIndexed(visibleSkills, key = { _, skill -> skill.rowKey }) { index, skill ->
-            InstalledSkill(vm, skill, plugins.size + index, total)
+            InstalledSkill(vm, skill, plugins.size + managed.size + index, total)
         }
         if (showSkills && loadingSkills && skills == null) item("skills-loading") {
             Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Spinner() }
@@ -146,21 +168,18 @@ internal fun InstalledRows(
                 }
             }
         }
-        if (total == 0 && (category == "技能" || installed != null) && (!showSkills || skills != null && skillError == null)) {
+        if (total == 0 && !gatewayBusy && (category == "技能" || installed != null) && (!showSkills || skills != null && skillError == null)) {
             item("empty") {
                 val filtered = query.isNotBlank() || enabledOnly
                 val text = when (category) {
                     "可更新" -> if (filtered) "没有匹配的可更新插件" else "暂无可用更新"
                     "技能" -> if (filtered) "没有匹配的技能" else "暂无技能"
-                    "插件" -> if (filtered) "没有匹配的 DSH 插件" else "还没有安装 DSH 插件"
-                    else -> if (filtered) "没有匹配的 DSH 插件或技能" else "暂无 DSH 插件或技能"
+                    "插件" -> if (filtered) "没有匹配的插件" else "还没有安装插件"
+                    else -> if (filtered) "没有匹配的插件或技能" else "暂无插件或技能"
                 }
                 Box(Modifier.fillMaxWidth().background(Dsh.colors.bgLayer1, RoundedCornerShape(22.dp)),
                     contentAlignment = Alignment.Center) { EmptyNote(text) }
             }
-        }
-        if (showPlugins) item("legacy") {
-            Column(Modifier.padding(top = 12.dp)) { LegacyInstalledPlugins(query, enabledOnly) }
         }
     }
 }

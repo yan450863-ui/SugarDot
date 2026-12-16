@@ -17,6 +17,15 @@ import org.robolectric.annotation.SQLiteMode
 class LegacyInstalledPluginsTest {
     private fun inventory(json: String) = requireNotNull(legacyPluginInventory(JSONObject(json)))
 
+    @Test fun offersOnlyNewerSupportedVersions() {
+        fun update(v: String) = inventory("""{"supported":[{"package":"a","version":"0.2.75"}],
+            "plugins":[{"package":"a","installed":true,"version":"$v"}]}""").single().update
+        assertEquals("0.2.75", update("0.1.22"))
+        assertNull(update("0.2.75"))
+        assertNull(update("0.2.100"))
+        assertNull(update("unknown"))
+    }
+
     @Test fun onlyExplicitlyInstalledPackagesAppear() {
         val entries = inventory("""{
             "supported":[{"package":"@guotree/magpie-websearch"}],
@@ -61,7 +70,8 @@ class LegacyInstalledPluginsTest {
         assertTrue(active.matches("必应", enabledOnly = true))
         assertTrue(active.matches("BING", enabledOnly = true))
         assertFalse(active.matches("private.example", enabledOnly = false))
-        assertEquals(4, entries.count { it.matches("旧版插件", enabledOnly = false) })
+        assertEquals(4, entries.count { it.matches("插件", enabledOnly = false) })
+        assertFalse(active.matches("旧版插件", false))
         assertTrue(entries.none { it.matches("unrelated", enabledOnly = false) })
     }
 

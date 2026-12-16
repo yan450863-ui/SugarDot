@@ -31,6 +31,10 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.extensions.*
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import io.github.jackwener.dsh.BuildConfig
+import io.github.jackwener.dsh.feature.settings.MagpiePluginsViewModel
+import io.github.jackwener.dsh.feature.settings.PluginDialogs
 import io.github.jackwener.dsh.nav.MarketEntryRoute
 import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
@@ -112,7 +116,15 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
             moveTop(localPosition)
         }
     }
-    ExtensionTabs(tab, updates.size) { focus.clearFocus(); vm.tab.value = it }
+    val gateway: MagpiePluginsViewModel = hiltViewModel()
+    val gatewayState by gateway.state.collectAsStateWithLifecycle()
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(tab, checking, engine) {
+        if (BuildConfig.HAS_MAGPIE && tab == 1 && engine == EngineState.Ready) gateway.refresh()
+    }
+    val extra = gatewayState.entries.orEmpty().filterNot { it.id in installed }
+    val updateCount = updates.size + extra.count { it.update != null }
+    ExtensionTabs(tab, updateCount) { focus.clearFocus(); vm.tab.value = it }
     ExtensionSearch(tab, if (tab == 0) market.query else localQuery,
         if (tab == 0) market.hideInstalled || market.sortByName else enabledOnly,
         filter = { focus.clearFocus(); showFilters = true }) { value ->
@@ -140,13 +152,13 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
         }
     } else {
         if (checking) {
-            val busy = market.loading || readingInstalled
-            val failed = market.errors.isNotEmpty() || installedError != null || list == null
+            val busy = market.loading || readingInstalled || gatewayState.busy
+            val failed = gatewayState.error != null || market.errors.isNotEmpty() || installedError != null || list == null
             Notice(when {
-                busy -> "正在核对 DSH Desk 目录和已安装版本…"
+                busy -> "正在核对已安装插件版本…"
                 failed -> "检查未完成，请检查网络和引擎状态后重试。"
-                updates.isEmpty() -> "已核对 DSH Desk 同源插件，暂无更新。"
-                else -> "有 ${updates.size} 个 DSH Desk 插件可以更新。"
+                updateCount == 0 -> "已核对插件版本，暂无更新。"
+                else -> "有 $updateCount 个插件可以更新。"
             }, if (!busy && failed) Tone.Warn else Tone.Info, busy = busy) {
                 if (!busy) IconBtn(R.drawable.dsw_close_outline, { vm.checkingMarket.value = false }, contentDescription = "关闭提示")
             }
@@ -158,7 +170,9 @@ internal fun ExtensionBrowser(vm: ExtensionsViewModel, open: (Route) -> Unit) {
             moveTop(localPosition)
         }
         if (localCategory == "全部" || localCategory == "技能") SoftwareSkillBookEntry()
-        InstalledRows(vm, open, localQuery, localCategory, enabledOnly, updates, localPosition)
+        PluginDialogs(gateway, gatewayState, selected) { selected = null }
+        InstalledRows(vm, open, localQuery, localCategory, enabledOnly, updates, localPosition,
+            extra, gatewayState.busy, { selected = it }, gateway::updatePlugin)
     }
 }
 
