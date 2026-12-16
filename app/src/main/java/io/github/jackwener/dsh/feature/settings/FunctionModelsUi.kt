@@ -307,7 +307,7 @@ private fun policyLabel(policy: String) = when (policy) {
 @Composable
 private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: Map<String, RouteStat>,
                           change: (FunctionPlan) -> Unit, busy: Boolean, error: Int?, dismiss: () -> Unit,
-                          save: () -> Unit, extra: @Composable () -> Unit) {
+                          extra: @Composable () -> Unit) {
     val c = Dsh.colors
     val rows = remember(plan) { plan.rows() }
     val chosen = remember(plan) {
