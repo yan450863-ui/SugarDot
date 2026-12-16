@@ -3,6 +3,11 @@
 # Vosk binds its API via JNA. Native entry points and structures use their original names.
 -keep class org.vosk.** { *; }
 -keep class com.sun.jna.** { *; }
+# JNA includes optional desktop AWT helpers. Android does not provide these classes.
+-dontwarn java.awt.Component
+-dontwarn java.awt.GraphicsEnvironment
+-dontwarn java.awt.HeadlessException
+-dontwarn java.awt.Window
 # kotlinx.serialization
 -keepattributes *Annotation*, InnerClasses
 -keepclassmembers @kotlinx.serialization.Serializable class ** { *** Companion; kotlinx.serialization.KSerializer serializer(...); }
