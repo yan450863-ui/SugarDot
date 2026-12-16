@@ -99,6 +99,11 @@ internal fun Settings.textPlan(kind: String, native: Boolean, follow: String = "
     }
     val enabled = kind != "title" || autoTitle
     decodedPlans[kind]?.let { return it.merge(rows).copy(enabled = enabled) }
+    // Older fixed defaults were saved outside functionPlans. A missing route must not
+    // make the first visible row (follow last selection) look active.
+    if (kind == "chat" && selected != null && rows.none { v ->
+            v.id == selected.first && v.models.any { it.id == selected.second }
+        }) return FunctionPlan(false, rows.map { it.enabled(false) })
     val original = rows.sortedByDescending { it.id == selected?.first }.map { v ->
         if (v.id != selected?.first) v else v.copy(models = v.models.sortedByDescending { it.id == selected.second })
     }

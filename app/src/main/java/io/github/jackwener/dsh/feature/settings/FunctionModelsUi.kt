@@ -77,18 +77,19 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     val scope = rememberCoroutineScope()
     val current = stringResource(R.string.fr_current)
     val follow = stringResource(R.string.title_model_follow)
+    val newChat = stringResource(R.string.sugar_new_conversation)
     val recent = stringResource(R.string.function_model_follow_last)
     val group = stringResource(R.string.magpie_groups)
     val built = stringResource(R.string.fr_built)
     val web = stringResource(R.string.fr_web)
     val configured = st.providers.firstOrNull { it.id == search.gatewayProviderId }?.name
         ?: stringResource(sourceLabelId(search.manualSource))
-    val plans = remember(st, native, state.snapshot, search, current, group, built, web, configured, recent, follow) {
+    val plans = remember(st, native, state.snapshot, search, current, group, built, web, configured, recent, follow, newChat) {
         FunctionModelGroup.entries.associateWith { kind ->
             when (kind) {
                 FunctionModelGroup.Subagent -> st.subagentPlan(follow)
-                FunctionModelGroup.Chat, FunctionModelGroup.Title, FunctionModelGroup.Compress ->
-                    st.textPlan(kind.id, native, current, if (kind == FunctionModelGroup.Chat) recent else follow)
+                FunctionModelGroup.Chat -> st.textPlan(kind.id, native, newChat, recent)
+                FunctionModelGroup.Title, FunctionModelGroup.Compress -> st.textPlan(kind.id, native, current, follow)
                 FunctionModelGroup.Search -> search.resolvePlan(st.decodedPlans[kind.id],
                     state.snapshot?.catalogPlan("search", group)?.vendors.orEmpty(), web, built, configured)
                 else -> state.snapshot?.catalogPlan(kind.id, group)
@@ -106,6 +107,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                         plan == null -> stringResource(if (state.loading) R.string.fr_loading else R.string.function_model_unavailable)
                         kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
                         kind.media && !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
+                        kind == FunctionModelGroup.Chat && top == null -> stringResource(R.string.sugar_select_model)
                         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
                         kind == FunctionModelGroup.Vision && plan.preferNative -> stringResource(R.string.prefer_native)
                         plan.preferChat -> stringResource(R.string.prefer_chat_model)
@@ -260,6 +262,7 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: 
     val c = Dsh.colors
     val top = plan.first
     val hint = when {
+        kind == FunctionModelGroup.Chat && top == null -> stringResource(R.string.sugar_select_model)
         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_empty)
         plan.auto -> stringResource(R.string.fr_fallback)
         else -> stringResource(R.string.fr_only, top.name + " · " + top.first!!.name)

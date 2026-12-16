@@ -350,7 +350,7 @@ open class ConversationController(
             else -> picked
         }
         if (next != saved) store.setModel(id, next)
-        if (!sameModel && SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
+        if (SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
     }
 
     /** The screen is in front again: its session counts as seen (unread dot, notification). */

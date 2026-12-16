@@ -2,6 +2,8 @@ package io.github.jackwener.dsh.core.data
 
 import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.search.SearchSettings
+import io.github.jackwener.dsh.core.session.SessionLive
+import io.github.jackwener.dsh.core.session.SessionModels
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,6 +13,29 @@ class FunctionPlanReviewTest {
     private val plan = FunctionPlan(true, listOf(a, b))
     private val providers = plan.vendors.map { vendor -> ProviderConfig(vendor.id, "custom", vendor.id,
         "https://example.org/v1", vendor.models.map { it.id }) }
+
+    @Test fun missingLegacyChatRouteDoesNotShowFollowOrAnotherModelAsSelected() {
+        val fixed = Settings(providers = providers, followLastConversationModel = false)
+        assertNull(fixed.textPlan("chat", native = false).first)
+        assertEquals("", fixed.textPlan("chat", native = true).first?.id)
+        assertNull(fixed.copy(provider = "deleted").textPlan("chat", false).first)
+        assertNull(fixed.copy(provider = "a", model = "removed").textPlan("chat", false).first)
+        val valid = fixed.copy(provider = "a", model = "a/two")
+        assertEquals(listOf("a" to "a/two"), valid.textPlan("chat", false).targets())
+    }
+
+    @Test fun selectingFollowFromAnUnavailableDefaultSurvivesSavingAndReopening() {
+        val old = Settings(providers = providers, followLastConversationModel = false,
+            lastConversationProvider = "b", lastConversationModel = "b/three")
+        val missing = old.textPlan("chat", false)
+        val follow = missing.copy(vendors = missing.vendors.map { it.enabled(it.id == FunctionPlan.FOLLOW) })
+        val restored = old.copy(functionPlans = mapOf("chat" to follow.encode())).applyFunctionPlans()
+        assertTrue(restored.followLastConversationModel)
+        assertEquals(FunctionPlan.FOLLOW, restored.textPlan("chat", false).first?.id)
+        val resolved = SessionModels.resolveConversation(SessionLive("new"), restored)
+        assertEquals("b", resolved.choice.provider?.id)
+        assertEquals("b/three", resolved.selection.model)
+    }
 
     @Test fun mediaOnlySendsFieldsAcceptedByMagpie() {
         val media = plan.copy(enabled = false, preferChat = true)
