@@ -29,7 +29,9 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.HDivider
-import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.skills.BROWSER
@@ -71,7 +73,7 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
     var open by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     val title = stringResource(R.string.software_skill_book_title)
-    SettingsCard(Modifier.padding(top = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp).clip(Radius.md).background(Dsh.colors.bgLayer1)) {
         SettingsRow(title, stringResource(R.string.software_skill_book_count, skillCopies.size + featureGuides.size),
             divider = false, onClick = { open = true }, trailing = {
                 DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)

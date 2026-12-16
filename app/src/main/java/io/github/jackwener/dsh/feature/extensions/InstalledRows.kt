@@ -19,11 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,7 +56,6 @@ import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.EmptyNote
-import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.extensions.ExtPlugin
@@ -118,15 +116,15 @@ internal fun InstalledRows(
         (showPlugins || category == "可更新" && it.update != null) && it.matches(query, enabledOnly)
     }
     val total = plugins.size + managed.size + visibleSkills.size
-    LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
-        itemsIndexed(plugins, key = { _, plugin -> "plugin:${plugin.name}" }) { index, plugin ->
+    LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        items(plugins, key = { plugin -> "plugin:${plugin.name}" }) { plugin ->
             val entry = updates[plugin.name]
             val suspended = plugin.suspended != null || plugin.status == ExtStatus.SUSPENDED
             val warning = plugin.malformed || suspended || plugin.status == ExtStatus.FAILED ||
                 plugin.status == ExtStatus.INCOMPATIBLE || plugin.status == ExtStatus.WAITING
             val error = errors[plugin.name]?.let { ExtText.error(LocalContext.current, it) }
             InstalledRow(
-                index, total, plugin.displayTitle, extensionIcon(plugin.name, entry?.let(MarketDiscovery::category).orEmpty()),
+                plugin.displayTitle, extensionIcon(plugin.name, entry?.let(MarketDiscovery::category).orEmpty()),
                 summary = pluginSummary(plugin, suspended, entry != null), warning = warning, error = error,
                 onDetails = { open(PluginRoute(plugin.name)) },
             ) {
@@ -138,13 +136,13 @@ internal fun InstalledRows(
                 }
             }
         }
-        itemsIndexed(managed, key = { _, entry -> "gateway:${entry.id}" }) { index, entry ->
+        items(managed, key = { entry -> "gateway:${entry.id}" }) { entry ->
             val status = when {
                 entry.update != null -> "可更新至 ${entry.update}"
                 entry.enabled -> stringResource(R.string.enabled)
                 else -> stringResource(R.string.ext_status_disabled)
             }
-            InstalledRow(plugins.size + index, total, entry.name,
+            InstalledRow(entry.name,
                 if (entry.sources.isNotEmpty()) R.drawable.ext_glass else R.drawable.ext_network,
                 summary = listOf("插件", status, entry.version).filter(String::isNotBlank).joinToString(" · "),
                 onDetails = { manage(entry.id) }) {
@@ -155,8 +153,8 @@ internal fun InstalledRows(
                 }
             }
         }
-        itemsIndexed(visibleSkills, key = { _, skill -> skill.rowKey }) { index, skill ->
-            InstalledSkill(vm, skill, plugins.size + managed.size + index, total)
+        items(visibleSkills, key = { skill -> skill.rowKey }) { skill ->
+            InstalledSkill(vm, skill)
         }
         if (showSkills && loadingSkills && skills == null) item("skills-loading") {
             Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { Spinner() }
@@ -206,7 +204,7 @@ private val SkillInfo.rowKey get() = "skill:$origin:$plugin:$path:$name"
 private val SkillInfo.canDelete get() = editable || origin == SkillOrigin.AGENTS && removable
 
 @Composable
-private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo, index: Int, total: Int) {
+private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo) {
     var dialog by rememberSaveable { mutableStateOf<SkillDialog?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -222,7 +220,7 @@ private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo, index: Int
         else -> stringResource(R.string.ext_status_disabled)
     }
     val requestToggle: (Boolean) -> Unit = { dialog = if (it) SkillDialog.Enable else SkillDialog.Disable }
-    InstalledRow(index, total, skill.name, extensionIcon(skill.name, "技能包"), "技能 · $status", onDetails = { dialog = SkillDialog.Details }) {
+    InstalledRow(skill.name, extensionIcon(skill.name, "技能包"), "技能 · $status", onDetails = { dialog = SkillDialog.Details }) {
         when {
             working -> Spinner()
             skill.editable -> InstalledSwitch(skill.name, skill.enabled, requestToggle)
@@ -282,8 +280,6 @@ private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo, index: Int
 
 @Composable
 private fun InstalledRow(
-    index: Int,
-    total: Int,
     title: String,
     @DrawableRes icon: Int,
     summary: String,
@@ -294,10 +290,7 @@ private fun InstalledRow(
 ) {
     val colors = Dsh.colors
     val compact = LocalConfiguration.current.screenWidthDp <= 365
-    val top = if (index == 0) 22.dp else 0.dp
-    val bottom = if (index == total - 1) 22.dp else 0.dp
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(colors.bgLayer1)) {
-        if (index > 0) HorizontalDivider(Modifier.padding(start = if (compact) 59.dp else 73.dp, end = 15.dp), Hairline, colors.borderL2)
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.bgLayer1)) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "查看详情", onClick = onDetails)
             .heightIn(min = 83.dp).padding(start = if (compact) 10.dp else 15.dp, end = if (compact) 10.dp else 13.dp,
                 top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {

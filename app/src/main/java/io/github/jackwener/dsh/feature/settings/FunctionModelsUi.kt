@@ -17,7 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -28,7 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -113,8 +112,8 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         groups.forEach { (label, section) ->
             if (label != 0) Text(stringResource(label), Modifier.padding(start = 14.dp, top = 8.dp),
                 style = DshType.xs13m, color = Dsh.colors.labelSecondary)
-            SettingsCard {
-                section.forEachIndexed { i, kind ->
+            section.forEach { kind ->
+                Column(Modifier.fillMaxWidth().clip(Radius.md).background(Dsh.colors.bgLayer1)) {
                     val plan = plans[kind]
                     val top = plan?.first
                     val summary = when {
@@ -130,7 +129,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                         else -> stringResource(policyLabel(if (kind.generated) "fixed" else plan.policy)) + " · " +
                             if (top.id.startsWith("@") && top.id != FunctionPlan.FOLLOW) top.name else top.first!!.name
                     }
-                    SettingsRow(stringResource(kind.title), summary, divider = i > 0, onClick = { active = kind },
+                    SettingsRow(stringResource(kind.title), summary, divider = false, onClick = { active = kind },
                         leading = { SettingsRowIcon(kind.icon) }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp) })
                 }
             }
@@ -264,13 +263,18 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
             if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else if (title == R.string.fr_chat) R.string.sugar_select_model else R.string.function_model_unavailable),
                 color = MaterialTheme.colorScheme.error, style = DshType.xs13)
             if (options.isEmpty()) Text(stringResource(R.string.ms_empty), Modifier.padding(12.dp))
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false)) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(options.size) { index ->
                     val (vendor, model) = options[index]
                     val checked = selected == (vendor.id to model.id)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !busy, role = Role.RadioButton) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(Radius.md)
+                        .background(if (checked) Dsh.colors.selectionAccent.copy(alpha = .10f) else Dsh.colors.bgLayer3).clickable(enabled = !busy, role = Role.RadioButton) {
                         choose(vendor, model)
-                    }.semantics { this.selected = checked }, verticalAlignment = Alignment.CenterVertically) {
+                    }.semantics { this.selected = checked }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!vendor.id.startsWith("@")) {
+                            ProviderMark(vendor.icon, vendor.name, 30.dp)
+                            Spacer(Modifier.width(10.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(model.name, style = DshType.s14m)
                             if (!vendor.id.startsWith("@")) Text(vendor.name, style = DshType.xs13, color = Dsh.colors.labelSecondary)
@@ -315,7 +319,7 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
     }
     val listState = rememberLazyListState()
     val feedback = LocalHapticFeedback.current
-    val height = 60.dp
+    val height = 68.dp
     val step = with(LocalDensity.current) { height.roundToPx() }
     var source by remember(visible) { mutableIntStateOf(-1) }
     var travel by remember { mutableFloatStateOf(0f) }
@@ -452,13 +456,13 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                     val available = editable && (!plan.freeOnly || stat?.free == true)
                     val lifted = source == i
                     val currentMove by rememberUpdatedState<(Int) -> Unit> { move(i, it) }
-                    Row(Modifier.fillMaxWidth().height(height).zIndex(if (lifted) 2f else 0f)
+                    Row(Modifier.fillMaxWidth().height(height).padding(vertical = 4.dp).zIndex(if (lifted) 2f else 0f)
                         .graphicsLayer {
                             translationY = if (lifted) travel else 0f
                             shadowElevation = if (lifted) 7.dp.toPx() else 0f
-                            shape = RoundedCornerShape(14.dp)
+                            shape = Radius.md
                         }.background(if (lifted) c.bgLayer2 else if (checked) c.selectionAccent.copy(alpha = .07f)
-                            else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(14.dp)),
+                            else c.bgLayer3, Radius.md),
                         verticalAlignment = Alignment.CenterVertically) {
                         Canvas(Modifier.width(44.dp).fillMaxHeight().alpha(if (sortable) 1f else .3f).semantics {
                             contentDescription = m.name
@@ -474,7 +478,7 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                             .clickable(enabled = available, role = if (plan.auto) Role.Checkbox else Role.RadioButton) {
                                 apply(selection = if (!plan.auto) setOf(item.key) else if (checked) chosen - item.key else chosen + item.key)
                             }.semantics { selected = checked }, verticalAlignment = Alignment.CenterVertically) {
-                            if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 21.dp)
+                            if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 30.dp)
                             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                                 Text(m.name, style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(v.name + if (stat?.free == true) " · " + stringResource(R.string.fr_zero) else "",
