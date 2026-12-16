@@ -23,3 +23,6 @@
 -dontwarn org.apache.sshd.**
 -dontwarn org.slf4j.**
 -dontwarn net.i2p.crypto.eddsa.**
+
+# Navigation resolves serialized enum arguments using their original class names.
+-keep @kotlinx.serialization.Serializable enum io.github.jackwener.dsh.** { *; }
