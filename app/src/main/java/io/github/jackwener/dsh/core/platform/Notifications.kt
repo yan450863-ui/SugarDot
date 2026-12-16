@@ -20,12 +20,14 @@ object Notifications {
     const val CHANNEL_ATTENTION = "attention"
     const val CHANNEL_MONITOR = "monitor"
     const val CHANNEL_UPDATES = "updates"
+    const val CHANNEL_DYNAMIC_STATUS = "dynamic_status"
     const val ID_ENGINE = 1
     const val ID_MONITOR = 2
     const val ID_BALL = 3
     const val ID_UPDATE = 4
     /** Remote mode (#51): a computer is connected (core/remote/RemoteService). */
     const val ID_REMOTE = 6
+    const val ID_DYNAMIC_STATUS = 7
     /** The group summary over several conversations' notifications. */
     const val ID_SESSIONS_SUMMARY = 5
 
@@ -48,7 +50,34 @@ object Notifications {
             NotificationChannel(CHANNEL_ATTENTION, context.getString(R.string.channel_attention), NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CHANNEL_MONITOR, context.getString(R.string.channel_monitor), NotificationManager.IMPORTANCE_MIN),
             NotificationChannel(CHANNEL_UPDATES, context.getString(R.string.channel_updates), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_DYNAMIC_STATUS, context.getString(R.string.channel_dynamic_status), NotificationManager.IMPORTANCE_LOW).apply {
+                description = context.getString(R.string.channel_dynamic_status_desc)
+                setShowBadge(false)
+            },
         ))
+    }
+
+    /** Android ongoing notification used by OEM launchers as their compact status surface. */
+    fun updateDynamicStatus(context: Context, label: String?, active: Boolean) {
+        val manager = NotificationManagerCompat.from(context)
+        if (!active || label.isNullOrBlank()) {
+            manager.cancel(ID_DYNAMIC_STATUS)
+            return
+        }
+        if (!manager.areNotificationsEnabled()) return
+        val notification = NotificationCompat.Builder(context, CHANNEL_DYNAMIC_STATUS)
+            .setSmallIcon(R.drawable.ic_stat_dsh)
+            .setContentTitle(context.getString(R.string.dynamic_status_title))
+            .setContentText(label)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(label))
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setContentIntent(openRunning(context))
+            .build()
+        @Suppress("MissingPermission")
+        manager.notify(ID_DYNAMIC_STATUS, notification)
     }
 
     /**

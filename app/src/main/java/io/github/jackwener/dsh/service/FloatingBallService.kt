@@ -437,6 +437,12 @@ class FloatingBallService : Service() {
         displayedStatus = status
         displayedApp = app
         capsuleSession = sessionId.takeIf { status != null }
+        Notifications.updateDynamicStatus(
+            this,
+            status?.takeIf { it is CapsuleStatus.Working || it is CapsuleStatus.NeedsYou }
+                ?.islandLabel { getString(it) },
+            active = island,
+        )
         if (status != null) {
             c.text = if (island) status.islandLabel { getString(it) } else capsuleText(status, app)
             c.contentDescription = c.text
