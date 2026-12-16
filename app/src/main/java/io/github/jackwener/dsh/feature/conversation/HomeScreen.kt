@@ -56,6 +56,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.jackwener.dsh.core.remote.RemoteKind
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
@@ -153,6 +154,12 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val host by vm.workspace.collectAsStateWithLifecycle()
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
+    var desktopHost by rememberSaveable { mutableStateOf<String?>(null) }
+    val desktop = hosts.firstOrNull { it.id == host && it.displayKind == RemoteKind.DshNext }
+    if (desktop != null && desktopHost == desktop.id) {
+        val connection = remoteStates[desktop.id]
+        DesktopChatDialog(vm, desktop, connection) { desktopHost = null }
+    }
     val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
     val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
@@ -251,11 +258,23 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                             scope.launch { menus.show(HomeMenu.Closed) }
                         },
                         onCreateProject = createProject.takeIf { local },
-                        projectFeedback = { if (local) projectFeedback() },
+                        projectFeedback = {
+                            if (local) projectFeedback()
+                            else if (desktop != null) DesktopEntry {
+                                desktopHost = desktop.id
+                                vm.connectRemote(desktop.id)
+                                scope.launch { menus.show(HomeMenu.Closed) }
+                            }
+                        },
                         workspaceId = host,
                         hosts = hosts,
                         remoteStates = remoteStates,
-                        onSwitchWorkspace = { vm.setWorkspace(it) },
+                        onSwitchWorkspace = { target ->
+                            desktopHost = hosts.firstOrNull { it.id == target && it.displayKind == RemoteKind.DshNext }?.id
+                            vm.setWorkspace(target)
+                            if (desktopHost != null) scope.launch { menus.show(HomeMenu.Closed) }
+                        },
+                        onDisconnectHost = vm::disconnectRemote,
                         drawerOpen = menus.settledValue == HomeMenu.Left,
                     )
                 }

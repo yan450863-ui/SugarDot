@@ -98,7 +98,7 @@ internal fun SessionHeaderPanel(
             iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
             Box(Modifier.widthIn(max = 96.dp)) {
-                RemoteBadge(it, { vm.disconnectRemote() }, { onSettings(SettingsSection.Remote.name) })
+                RemoteBadge(it, vm::disconnectRemote, vm::connectRemote) { onSettings(SettingsSection.Remote.name) }
             }
         }
     }

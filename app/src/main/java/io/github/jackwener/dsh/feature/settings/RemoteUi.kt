@@ -57,6 +57,7 @@ import io.github.jackwener.dsh.core.remote.RemoteErrors
 import io.github.jackwener.dsh.core.remote.RemoteException
 import io.github.jackwener.dsh.core.remote.RemoteHost
 import io.github.jackwener.dsh.core.remote.RemoteHostStore
+import io.github.jackwener.dsh.core.remote.RemoteKind
 import io.github.jackwener.dsh.core.remote.RemotePairing
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
@@ -103,12 +104,13 @@ class RemoteViewModel @Inject constructor(
 
     fun newId() = store.newId()
     internal suspend fun pair(code: RemotePairing): String {
-        val existing = store.all().firstOrNull { it.hostKeyFingerprint == code.fingerprint && it.user.startsWith("sd-") }
-        val (host, secrets) = code.exchange(existing?.id ?: newId())
-        if (existing != null) remotes.reset(existing.id)
+        val existing = store.all().firstOrNull { it.hostKeyFingerprint == code.fingerprint && it.displayKind == RemoteKind.DshNext }
+        val (host, secrets) = code.exchange(existing?.id ?: newId(), existing)
+        if (existing != null) sessions.stopRemote(existing.id)
         store.save(host, secrets.copy(env = "", privateKey = "", passphrase = ""))
         return host.id
     }
+    fun disconnect(id: String) { remotes.disconnect(id) }
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
 
@@ -153,7 +155,10 @@ class RemoteViewModel @Inject constructor(
     }
 
     fun save(id: String, d: RemoteDraft, existing: RemoteHost?, onDone: () -> Unit) = viewModelScope.launch {
-        val h = host(id, d)
+        val draftHost = host(id, d)
+        val sameTarget = existing != null && existing.host == draftHost.host && existing.port == draftHost.port && existing.user == draftHost.user
+        val h = if (sameTarget && existing != null) draftHost.copy(kind = existing.displayKind,
+            lastProject = existing.lastProject.takeIf { existing.workdir == draftHost.workdir }.orEmpty()) else draftHost
         store.save(h, RemoteSecrets(
             password = if (d.auth == RemoteAuth.Password) d.password.ifEmpty { null } else "",
             privateKey = if (d.auth == RemoteAuth.Key) d.privateKey.ifBlank { null } else "",
@@ -161,13 +166,14 @@ class RemoteViewModel @Inject constructor(
             env = d.env.trim(),
         ))
         // A live link runs on the old values: the next message connects with the new ones.
-        if (existing != null && existing != h) remotes.reset(id)
+        if (existing != null && (existing.copy(name = h.name, kind = h.kind) != h || d.password.isNotEmpty() ||
+            d.privateKey.isNotBlank() || d.passphrase.isNotEmpty())) sessions.stopRemote(id)
         onDone()
     }
 
     /** Removes the entry, its secrets and its conversations on this phone (the computer keeps its dsh sessions). */
     fun delete(id: String, onDone: () -> Unit) = viewModelScope.launch {
-        remotes.reset(id)
+        sessions.stopRemote(id)
         sessions.deleteHostConversations(id)
         store.delete(id)
         onDone()
@@ -190,18 +196,29 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
     SettingsGroupTitle(stringResource(R.string.remote_workspace))
     SettingsCard {
         SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = false, onClick = { onSwitchWorkspace(null) },
+            leading = { SettingsRowIcon(R.drawable.sugar_tetrahedron) },
             trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
         hosts.forEach { h ->
-            SettingsRow(h.name, h.address, onClick = { onSwitchWorkspace(h.id) },
-                trailing = { if (workspace == h.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
+            val state = states[h.id] ?: RemoteState.Idle
+            SettingsRow(h.displayName, h.remoteSummary(state), onClick = { onSwitchWorkspace(h.id) },
+                leading = { SettingsRowIcon(h.remoteIcon) }, trailing = {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RemoteStateDot(state)
+                        if (workspace == h.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
+                    }
+                })
+            if (state is RemoteState.Connected || state is RemoteState.Connecting) {
+                SettingsRow(stringResource(if (state is RemoteState.Connecting) R.string.remote_cancel_connect else R.string.remote_disconnect),
+                    if (state is RemoteState.Connected) stringResource(R.string.remote_disconnect_desc) else null,
+                    onClick = { vm.disconnect(h.id) }, leading = { SettingsRowIcon(R.drawable.dsw_logout_outline) })
+            }
         }
     }
     SettingsGroupTitle(stringResource(R.string.remote_hosts))
     SettingsCard {
         hosts.forEachIndexed { i, h ->
-            val st = states[h.id] ?: RemoteState.Idle
-            SettingsRow(h.name, listOf(h.address, remoteStateText(st)).filter { it.isNotEmpty() }.joinToString(" · "), divider = i > 0, onClick = { onHost(h.id) },
-                leading = { RemoteStateDot(st) },
+            SettingsRow(h.displayName, h.endpoint, divider = i > 0, onClick = { onHost(h.id) },
+                leading = { SettingsRowIcon(h.remoteIcon) },
                 trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
         }
         PairDesktopRow(vm, hosts.isNotEmpty(), onSwitchWorkspace)
@@ -216,39 +233,40 @@ private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, onSwitch: (Str
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    var pairing by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
         val text = result.contents
         if (text == null) {
-            if (result.originalIntent?.getBooleanExtra("MISSING_CAMERA_PERMISSION", false) == true) error = "请允许相机权限后重新扫码"
+            if (result.originalIntent?.getBooleanExtra("MISSING_CAMERA_PERMISSION", false) == true) error = context.getString(R.string.remote_scan_camera)
             return@rememberLauncherForActivityResult
         }
         val code = runCatching { RemotePairing.parse(text) }.getOrNull()
         if (code == null) {
-            error = "请扫描 DSH NEXT 的 SugarDot 配对码"
+            error = context.getString(R.string.remote_scan_prompt)
             return@rememberLauncherForActivityResult
         }
-        busy = true
-        scope.launch {
+        pairing = scope.launch {
             try {
                 onSwitch(vm.pair(code))
-                android.widget.Toast.makeText(context, "已连接 DSH NEXT，返回聊天页即可使用", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, context.getString(R.string.remote_paired, code.label), android.widget.Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: RemoteException) {
-                error = if (failure.kind == RemoteException.Kind.Auth) "配对码已失效，请在电脑上刷新" else RemoteErrors.message(context, failure)
+                error = if (failure.kind == RemoteException.Kind.Auth) context.getString(R.string.remote_scan_expired) else RemoteErrors.message(context, failure)
             } catch (_: Exception) {
-                error = "配对未完成，请在电脑上刷新二维码后重试"
+                error = context.getString(R.string.remote_scan_failed)
             } finally {
-                busy = false
+                pairing = null
             }
         }
     }
-    SettingsRow(if (busy) "正在连接电脑…" else "扫码连接 DSH NEXT", error, divider = divider, dividerInset = 62.dp,
-        leading = { SettingsRowIcon(R.drawable.sugar_camera) }, onClick = if (busy) null else ({
+    SettingsRow(stringResource(if (pairing != null) R.string.remote_state_connecting else R.string.remote_scan), error, divider = divider, dividerInset = 62.dp,
+        leading = { SettingsRowIcon(R.drawable.sugar_camera) }, trailing = {
+            if (pairing != null) DButton(stringResource(R.string.remote_cancel_connect), { pairing?.cancel() }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+        }, onClick = if (pairing != null) null else ({
             error = null
             scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false)
-                .setBarcodeImageEnabled(false).setOrientationLocked(false).setPrompt("扫描电脑上的 SugarDot 配对码"))
+                .setBarcodeImageEnabled(false).setOrientationLocked(false).setPrompt(context.getString(R.string.remote_scan_prompt)))
         }))
 }
 
@@ -262,8 +280,32 @@ fun RemoteStateDot(st: RemoteState) = when (st) {
 fun remoteStateText(st: RemoteState): String = when (st) {
     is RemoteState.Connected -> stringResource(R.string.remote_state_connected)
     is RemoteState.Connecting -> stringResource(R.string.remote_state_connecting)
-    is RemoteState.Failed -> stringResource(if (st.error.kind == RemoteException.Kind.Disconnected) R.string.remote_state_lost else R.string.remote_state_failed)
-    RemoteState.Idle -> ""
+    is RemoteState.Failed -> stringResource(when (st.error.kind) {
+        RemoteException.Kind.Offline, RemoteException.Kind.Unreachable, RemoteException.Kind.Refused,
+        RemoteException.Kind.Timeout, RemoteException.Kind.Dns, RemoteException.Kind.Disconnected -> R.string.remote_state_offline
+        else -> R.string.remote_state_failed
+    })
+    RemoteState.Idle -> stringResource(R.string.remote_state_idle)
+}
+
+internal val RemoteHost.remoteIcon: Int get() = when (displayKind) {
+    RemoteKind.DshNext -> R.drawable.deepseek_official_mark
+    RemoteKind.Ssh, RemoteKind.Codex -> R.drawable.dsw_workspace_tree_outline
+}
+
+@Composable
+internal fun RemoteHost.remoteSummary(state: RemoteState): String {
+    val project = if (state is RemoteState.Connected) state.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') else lastProject
+    val hint = when (state) {
+        RemoteState.Idle -> stringResource(R.string.remote_tap_connect)
+        is RemoteState.Failed -> when (state.error.kind) {
+            RemoteException.Kind.Auth, RemoteException.Kind.HostKeyChanged, RemoteException.Kind.HostKeyUnknown -> RemoteErrors.message(LocalContext.current, state.error)
+            else -> stringResource(R.string.remote_tap_retry)
+        }
+        else -> ""
+    }
+    return listOf(remoteStateText(state), project, hint, endpoint.takeUnless { displayName.contains(host) }.orEmpty())
+        .filter(String::isNotBlank).joinToString(" · ")
 }
 
 /** Add ([hostId] null) or edit one host; 测试连接 confirms the host key (TOFU) before anything runs there. */
@@ -280,7 +322,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         return
     }
     val id = rememberSaveable { hostId ?: vm.newId() }
-    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(existing?.displayName.orEmpty()) }
     var host by rememberSaveable { mutableStateOf(existing?.host.orEmpty()) }
     var port by rememberSaveable { mutableStateOf((existing?.port ?: 22).toString()) }
     var user by rememberSaveable { mutableStateOf(existing?.user.orEmpty()) }

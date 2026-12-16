@@ -1,0 +1,27 @@
+<resources>
+    <string name="desktop_chats">电脑对话</string>
+    <string name="desktop_refresh">刷新</string>
+    <string name="desktop_untitled">未命名对话</string>
+    <string name="desktop_locked">请在电脑插件中点「连接手机」，选择这台手机，确认工作目录后点「共享电脑对话」。完成后点右侧刷新。</string>
+    <string name="desktop_upgrade">电脑对话需要 DSH NEXT 连接插件 1.3.0 或更高版本。关闭此页仍可使用手机发起的聊天。</string>
+    <string name="desktop_hidden">对话已归档、移出共享目录或不可用。请返回刷新列表。</string>
+    <string name="desktop_busy">对话正在运行或有待处理的消息，请稍后刷新。</string>
+    <string name="desktop_command_error">命令不可用或执行失败。请从命令菜单选择，并检查参数。</string>
+    <string name="desktop_model_error">模型或思考强度暂不可用，请检查电脑端的模型配置。</string>
+    <string name="desktop_uncertain">未收到确认。请先刷新并核对电脑上的记录，避免重复发送。</string>
+    <string name="desktop_failed">操作未完成。请检查电脑端连接和对话状态，再点刷新。</string>
+    <string name="desktop_search">搜索已加载的项目或对话</string>
+    <string name="desktop_empty">暂无匹配的电脑对话。请核对电脑插件的工作目录，或在当前目录新建会话。</string>
+    <string name="desktop_running">正在执行 · 如需审批请在电脑上处理</string>
+    <string name="desktop_approval">消息会发到电脑原对话，审批在电脑上处理</string>
+    <string name="desktop_more">加载更多对话</string>
+    <string name="desktop_older">查看更早的消息</string>
+    <string name="desktop_model">选择模型</string>
+    <string name="desktop_effort">思考强度</string>
+    <string name="desktop_no_effort">当前模型不支持调节强度</string>
+    <string name="desktop_default">模型默认</string>
+    <string name="desktop_command">/ 命令</string>
+    <string name="desktop_placeholder">给电脑上的 DSH 发消息</string>
+    <string name="desktop_send">发送</string>
+    <string name="desktop_you">你</string>
+</resources>

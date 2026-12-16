@@ -8,6 +8,42 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class RemoteLaunchTest {
+    @Test fun `saved DSH pairing keeps its custom name and last project across address changes`() {
+        val code = RemotePairing("192.168.1.2", 2223, "sugardot", "fingerprint", "temporary")
+        val saved = code.pairedHost("id", "sd-0123456789abcdef", "key", null)
+        assertEquals(RemoteKind.DshNext, saved.kind)
+        assertEquals("DSH NEXT · 192.168.1.2", saved.displayName)
+        assertFalse(saved.shareApiKey)
+        val renamed = saved.copy(name = "Studio", lastProject = "SugarDot")
+        val refreshed = RemotePairing("192.168.1.3", 2223, "sugardot", "fingerprint", "other")
+            .pairedHost("id", "sd-0123456789abcdef", "key", renamed)
+        assertEquals("Studio", refreshed.displayName)
+        assertEquals("SugarDot", refreshed.lastProject)
+        assertEquals("192.168.1.3:2223", refreshed.endpoint)
+        assertEquals(refreshed, kotlinx.serialization.json.Json.decodeFromString(RemoteHost.serializer(),
+            kotlinx.serialization.json.Json.encodeToString(RemoteHost.serializer(), refreshed)))
+    }
+
+    @Test fun `retired pairing codes are rejected and DSH codes still parse`() {
+        val code = """SugarDot/1 {"host":"192.168.1.2","port":2222,"user":"sugardot","fingerprint":"SHA256:${"A".repeat(43)}","token":"${"T".repeat(32)}"}"""
+        assertEquals("DSH NEXT", RemotePairing.parse(code).label)
+        assertTrue(runCatching { RemotePairing.parse(code.replace("sugardot", "codex")) }.isFailure)
+    }
+
+    @Test fun `old paired hosts and manual SSH entries keep distinct labels`() {
+        val old = RemoteHost("id", "DSH NEXT · pc", "pc", 2223, "sd-0123456789abcdef", shareApiKey = false, hostKeyFingerprint = "fingerprint")
+        assertFalse(old.available)
+        val retired = old.copy(name = "Studio", kind = RemoteKind.Codex, port = 2222)
+        assertFalse(retired.available)
+        assertTrue(old.copy(user = "user").available)
+        val json = kotlinx.serialization.json.Json
+        assertEquals(retired, json.decodeFromString(RemoteHost.serializer(), json.encodeToString(RemoteHost.serializer(), retired)))
+        assertEquals(RemoteKind.Ssh, old.copy(user = "user").displayKind)
+        assertEquals(RemoteKind.DshNext, old.copy(port = 2222).displayKind)
+        assertEquals(RemoteKind.DshNext, old.copy(kind = RemoteKind.DshNext).displayKind)
+        assertEquals("Studio", old.copy(name = "Studio").displayName)
+    }
+
     @Test fun `the exec command carries no value and no quote a login shell could read differently`() {
         val cmd = RemoteLaunch.command
         assertTrue(cmd.startsWith("sh -c '") && cmd.endsWith("'"))

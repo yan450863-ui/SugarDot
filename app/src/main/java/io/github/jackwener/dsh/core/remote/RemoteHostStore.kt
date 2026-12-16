@@ -38,12 +38,21 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         val workspace = stringPreferencesKey("workspace")
     }
 
-    val hosts: Flow<List<RemoteHost>> = context.remoteStore.data.map { decode(it[K.hosts]) }
+    val hosts: Flow<List<RemoteHost>> = context.remoteStore.data.map { decode(it[K.hosts]).filter { host -> host.available } }
     /** The active workspace's host id (null = this phone); a deleted host reads as the phone. */
-    val workspace: Flow<String?> = context.remoteStore.data.map { p -> p[K.workspace]?.takeIf { id -> decode(p[K.hosts]).any { it.id == id } } }
+    val workspace: Flow<String?> = context.remoteStore.data.map { p -> p[K.workspace]?.takeIf { id -> decode(p[K.hosts]).any { it.id == id && it.available } } }
 
     suspend fun all(): List<RemoteHost> = hosts.first()
     suspend fun get(id: String): RemoteHost? = all().firstOrNull { it.id == id }
+
+    suspend fun rememberProject(host: RemoteHost, cwd: String) {
+        val project = cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').take(80)
+        if (project.isBlank() || project == host.lastProject) return
+        context.remoteStore.edit { prefs ->
+            val updated = decode(prefs[K.hosts]).map { if (it == host) it.copy(lastProject = project) else it }
+            prefs[K.hosts] = json.encodeToString(hostList, updated)
+        }
+    }
 
     fun newId(): String = UUID.randomUUID().toString().take(8)
 

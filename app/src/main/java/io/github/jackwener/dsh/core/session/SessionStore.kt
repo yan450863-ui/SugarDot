@@ -808,6 +808,8 @@ class SessionStore @Inject constructor(
      */
     suspend fun restartEngine() { stopEngine(); engine.restartInForeground() }
 
+    suspend fun stopRemote(hostId: String) = stopRuntime(remotes.engine(hostId))
+
     private suspend fun stopEngine() = stopRuntime(engine)
 
     private suspend fun stopRuntime(target: SdkEngine) {

@@ -16,6 +16,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,13 +34,14 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed interface RemoteState {
     data object Idle : RemoteState
     data object Connecting : RemoteState
-    data class Connected(val cwd: String) : RemoteState
+    data class Connected(val cwd: String, val desktop: Boolean = false, val generation: Int = 0) : RemoteState
     /** The last connection attempt failed, or the link dropped ([RemoteException.Kind.Disconnected]). */
     data class Failed(val error: RemoteException) : RemoteState
 }
@@ -68,6 +75,8 @@ class RemoteEngine internal constructor(
     @Volatile private var expectedExit = -1
     private val restarts = RestartPolicy()
     private var idleJob: Job? = null
+    private val stopEpoch = AtomicLong()
+    @Volatile private var connecting: Job? = null
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     @Volatile private var network: Network? = null
     @Volatile private var networkChanged = false
@@ -77,7 +86,34 @@ class RemoteEngine internal constructor(
     override fun sdkIfReady(): JsonRpcPeer? = runtime?.takeIf { it.isOpen }?.peer
 
     /** A ready channel, connecting first when needed. Throws [RemoteException]. */
-    suspend fun sdk(): JsonRpcPeer = mutex.withLock { sdkIfReady() ?: connectLocked() }
+    suspend fun sdk(): JsonRpcPeer {
+        val epoch = stopEpoch.get()
+        return mutex.withLock {
+            if (epoch != stopEpoch.get()) throw CancellationException("Remote connection cancelled")
+            sdkIfReady() ?: supervisorScope {
+                val attempt = async(start = kotlinx.coroutines.CoroutineStart.LAZY) { connectLocked() }
+                connecting = attempt
+                try {
+                    if (epoch != stopEpoch.get()) attempt.cancel()
+                    attempt.await()
+                } finally {
+                    connecting = null
+                }
+            }
+        }
+    }
+
+    fun connect() {
+        if (state.value is RemoteState.Connecting || sdkIfReady() != null) return
+        scope.launch {
+            try {
+                sdk()
+                if (!sessions.get().hasRunning(hostId)) scheduleIdleShutdown()
+            } catch (_: RemoteException) {
+                return@launch
+            }
+        }
+    }
 
     override fun markSessionOpened() {}
 
@@ -95,12 +131,14 @@ class RemoteEngine internal constructor(
             runtime = rt
             generation = gen
             Log.i(TAG, "host $hostId gen $gen connected in ${System.currentTimeMillis() - t0} ms (cwd ${rt.cwd})")
-            setState(RemoteState.Connected(rt.cwd))
+            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen))
+            scope.launch { hosts.rememberProject(host, rt.cwd) }
             watchNetwork()
             RemoteService.start(context)
             scope.launch { delay(RestartPolicy.STABLE_MS); if (generation == gen && runtime === rt) restarts.recordHealthy() }
             return rt.peer
         } catch (e: RemoteException) {
+            if (!currentCoroutineContext().isActive) { setState(RemoteState.Idle); currentCoroutineContext().ensureActive() }
             Log.w(TAG, "host $hostId: connect failed (${e.kind}): ${e.message}")
             setState(RemoteState.Failed(e))
             throw e
@@ -158,11 +196,13 @@ class RemoteEngine internal constructor(
             networkChanged = false
         }
         // Nothing ran: the next message simply connects again. Otherwise the resumed runs reconnect (RemoteService stays).
-        setState(if (sessions.get().hasRunning(hostId)) RemoteState.Failed(RemoteException(RemoteException.Kind.Disconnected, "connection lost")) else RemoteState.Idle)
+        val lost = RemoteState.Failed(RemoteException(RemoteException.Kind.Disconnected, "connection lost"))
+        setState(lost)
         scope.launch {
             sessions.get().onEngineLost(gen, retryInMs, this@RemoteEngine)
-            // No run continues (breaker open, already continued once): nothing will reconnect by itself.
-            if (!sessions.get().hasRunning(hostId) && (_state.value as? RemoteState.Failed)?.error?.kind == RemoteException.Kind.Disconnected) setState(RemoteState.Idle)
+            if (!sessions.get().hasRunning(hostId) && _state.value === lost) {
+                setState(RemoteState.Failed(RemoteException(RemoteException.Kind.Unreachable, "connection lost")))
+            }
         }
     }
 
@@ -189,12 +229,19 @@ class RemoteEngine internal constructor(
     }
 
     /** Ends the remote dsh (`shutdown`, then the link). Its running turns end; SessionStore marks them stopped. */
-    override suspend fun stop() = mutex.withLock {
-        val rt = runtime ?: run { if (_state.value !is RemoteState.Failed) setState(RemoteState.Idle); return@withLock }
-        expectedExit = generation
-        runCatching { withTimeout(3_000) { rt.peer.request("shutdown") } }
-        teardown(generation)
-        setState(RemoteState.Idle)
+    override suspend fun stop() {
+        if (idleJob != currentCoroutineContext()[Job]) cancelIdleShutdown()
+        stopEpoch.incrementAndGet()
+        connecting?.cancel()
+        mutex.withLock {
+            val rt = runtime
+            if (rt != null) {
+                expectedExit = generation
+                runCatching { withTimeout(3_000) { rt.peer.request("shutdown") } }
+                teardown(generation)
+            }
+            setState(RemoteState.Idle)
+        }
     }
 
     /** Disconnects and forgets the last error (the host entry changed, or it was deleted). */
@@ -235,6 +282,8 @@ class RemoteEngines @Inject constructor(
     }
 
     fun existing(hostId: String): RemoteEngine? = engines[hostId]
+
+    fun disconnect(hostId: String) = scope.launch { sessions.get().stopRemote(hostId) }
 
 
     /** The entry changed (address, credential, directory, model) or was deleted: the next prompt connects anew. */

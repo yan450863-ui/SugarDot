@@ -1,0 +1,27 @@
+<resources>
+    <string name="desktop_chats">Desktop chats</string>
+    <string name="desktop_refresh">Refresh</string>
+    <string name="desktop_untitled">Untitled chat</string>
+    <string name="desktop_locked">On the computer, open 连接手机 in the plugin, select this phone, check the folder and click 共享电脑对话. Refresh here when ready.</string>
+    <string name="desktop_upgrade">Desktop chats require the DSH NEXT bridge 1.3.0 or later. Close this page to use chats started on the phone.</string>
+    <string name="desktop_hidden">This chat is archived, outside the shared folder, or unavailable. Go back and refresh.</string>
+    <string name="desktop_busy">The chat is running or has pending messages. Refresh in a moment.</string>
+    <string name="desktop_command_error">Command unavailable or failed. Choose a supported command and check its arguments.</string>
+    <string name="desktop_model_error">Check the model and reasoning settings on your computer.</string>
+    <string name="desktop_uncertain">No confirmation received. Refresh and check the desktop before sending again.</string>
+    <string name="desktop_failed">Check the computer connection and chat status, then refresh.</string>
+    <string name="desktop_search">Search loaded projects and chats</string>
+    <string name="desktop_empty">No matching desktop chats. Check the shared folder or start a new chat here.</string>
+    <string name="desktop_running">Running · Handle approvals on the computer</string>
+    <string name="desktop_approval">Sending to the original chat. Handle approvals on the computer.</string>
+    <string name="desktop_more">Load more chats</string>
+    <string name="desktop_older">Load earlier messages</string>
+    <string name="desktop_model">Model</string>
+    <string name="desktop_effort">Effort</string>
+    <string name="desktop_no_effort">This model has no effort settings</string>
+    <string name="desktop_default">Model default</string>
+    <string name="desktop_command">/ Commands</string>
+    <string name="desktop_placeholder">Message DSH on your computer</string>
+    <string name="desktop_send">Send</string>
+    <string name="desktop_you">You</string>
+</resources>

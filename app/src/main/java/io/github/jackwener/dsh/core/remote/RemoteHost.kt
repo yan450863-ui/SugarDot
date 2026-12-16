@@ -5,6 +5,8 @@ import kotlinx.serialization.Serializable
 
 enum class RemoteAuth { Password, Key }
 
+enum class RemoteKind { Ssh, DshNext, Codex }
+
 /**
  * A computer the app drives over SSH (remote mode, #51): `ssh user@host -p port`, then the dsh installed
  * there in its SDK profile (RemoteLaunch). Secrets (password, private key, passphrase, extra environment)
@@ -31,7 +33,22 @@ data class RemoteHost(
     /** The trusted host key (OpenSSH public key line) and its SHA-256 fingerprint; null until the user confirmed one. */
     val hostKey: String? = null,
     val hostKeyFingerprint: String? = null,
+    val kind: RemoteKind = RemoteKind.Ssh,
+    val lastProject: String = "",
 ) {
+    val displayKind: RemoteKind get() = when {
+        kind != RemoteKind.Ssh -> kind
+        !shareApiKey && hostKeyFingerprint != null && user.matches(pairedUser) ->
+            if (port == 2223 || name == "Codex · $host") RemoteKind.Codex else RemoteKind.DshNext
+        else -> RemoteKind.Ssh
+    }
+
+    // Keep retired pairings in storage for compatibility, never offer them as a workspace.
+    val available: Boolean get() = displayKind != RemoteKind.Codex
+    val displayName: String get() = name
+
+    val endpoint: String get() = if (displayKind == RemoteKind.Ssh) address else "${RemoteAddress.display(host)}:$port"
+
     /** `user@host:port` for display (IPv6 in brackets). */
     val address: String get() = "$user@${RemoteAddress.display(host)}" + if (port != 22) ":$port" else ""
 
@@ -40,6 +57,7 @@ data class RemoteHost(
     enum class Secret(val slot: String) { Password("password"), Key("key"), Passphrase("passphrase"), Env("env") }
 
     companion object {
+        private val pairedUser = Regex("sd-[a-f0-9]{16}")
         const val DEFAULT_COMMAND = "dsh"
         const val DEFAULT_PROVIDER = "deepseek-official"
     }

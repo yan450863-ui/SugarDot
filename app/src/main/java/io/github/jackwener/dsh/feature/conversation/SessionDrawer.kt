@@ -90,6 +90,10 @@ import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import io.github.jackwener.dsh.feature.sessiondetails.ProjectFilesDialog
 import io.github.jackwener.dsh.feature.sessiondetails.ProjectSettingsDialog
 import io.github.jackwener.dsh.feature.settings.remoteStateText
+import io.github.jackwener.dsh.feature.settings.remoteIcon
+import io.github.jackwener.dsh.feature.settings.remoteSummary
+import io.github.jackwener.dsh.feature.settings.RemoteStateDot
+import io.github.jackwener.dsh.feature.settings.SettingsSection
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -122,6 +126,7 @@ fun SessionDrawer(
     hosts: List<RemoteHost> = emptyList(),
     remoteStates: Map<String, RemoteState> = emptyMap(),
     onSwitchWorkspace: (String?) -> Unit = {},
+    onDisconnectHost: (String) -> Unit = {},
     drawerOpen: Boolean = true,
 ) {
     val c = Dsh.colors
@@ -271,12 +276,18 @@ fun SessionDrawer(
             }
         }
         if (!searching) Box {
+            val selectedHost = hosts.find { it.id == workspaceId }
+            val selectedState = remoteStates[workspaceId] ?: RemoteState.Idle
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
                 .clickable(role = Role.Button) { overflow = true }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DIcon(R.drawable.dsw_workspace_tree_outline, size = 18.dp, tint = c.labelSecondary)
-                Text(hosts.find { it.id == workspaceId }?.name ?: workspaceId ?: stringResource(R.string.remote_this_phone),
+                DIcon(selectedHost?.remoteIcon ?: R.drawable.sugar_tetrahedron, size = 18.dp, tint = c.labelSecondary)
+                Text(selectedHost?.displayName ?: workspaceId ?: stringResource(R.string.remote_this_phone),
                     Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (selectedHost != null) {
+                    RemoteStateDot(selectedState)
+                    Text(remoteStateText(selectedState), style = DshType.xxs12, color = c.labelSecondary, maxLines = 1)
+                }
                 DIcon(R.drawable.dsw_chevron_down_outline, size = 14.dp, tint = c.labelSecondary,
                     contentDescription = stringResource(R.string.remote_workspace))
             }
@@ -285,10 +296,14 @@ fun SessionDrawer(
                 MenuItem(stringResource(R.string.remote_this_phone), { overflow = false; onSwitchWorkspace(null) }, R.drawable.sugar_tetrahedron,
                     stringResource(R.string.remote_this_phone_desc), selected = workspaceId == null)
                 hosts.forEach { host ->
-                    val state = remoteStateText(remoteStates[host.id] ?: RemoteState.Idle)
-                    MenuItem(host.name, { overflow = false; onSwitchWorkspace(host.id) }, R.drawable.dsw_workspace_tree_outline,
-                        listOf(host.address, state).filter { it.isNotEmpty() }.joinToString(" · "), selected = workspaceId == host.id)
+                    val state = remoteStates[host.id] ?: RemoteState.Idle
+                    MenuItem(host.displayName, { overflow = false; onSwitchWorkspace(host.id) }, host.remoteIcon,
+                        host.remoteSummary(state), selected = workspaceId == host.id, trailing = { RemoteStateDot(state) })
                 }
+                if (selectedHost != null) RemoteConnectionAction(selectedState,
+                    { overflow = false; onSwitchWorkspace(selectedHost.id) }, { overflow = false; onDisconnectHost(selectedHost.id) })
+                MenuItem(stringResource(if (hosts.isEmpty()) R.string.remote_connect_computer else R.string.remote_manage),
+                    { overflow = false; onSettings(SettingsSection.Remote.name) }, R.drawable.dsw_settings_outline)
             }
         }
     }
