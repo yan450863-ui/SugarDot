@@ -19,6 +19,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationRowsTest {
+    @Test fun streamingHistoryMatchesFreshProjectionAcrossChanges() {
+        val seed = conversation(false).turns.single()
+        val history = List(500) { seed.copy(key = "turn$it") }
+        val cache = ConversationRowCache()
+        fun checkRows(list: List<Turn>, expanded: Map<String, Boolean> = emptyMap()): List<ConversationRow> {
+            val value = Conversation(turns = list)
+            val actual = cache.project(value, expanded)
+            assertEquals(conversationRows(value, expanded), actual)
+            return actual
+        }
+        val original = checkRows(history)
+        val live = seed.copy(key = "live", status = TurnStatus.Running)
+        val next = checkRows(history + live)
+        assertTrue(original.first() === next.first())
+        checkRows(history + live.copy(blocks = emptyList()))
+        checkRows(history, mapOf(processExpansionKey(history[10]) to true))
+        checkRows(history.drop(15))
+        checkRows(emptyList())
+    }
+
     @Test fun restrictedActionsCanForkWithoutReplacingItsSourceAndBusyActionsStayInactive() {
         val turn = conversation(false).turns.single()
         var forks = 0

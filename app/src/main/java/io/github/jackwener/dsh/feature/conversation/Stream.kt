@@ -183,7 +183,8 @@ internal fun ChatStream(
         }
     }
     val savedExpansion = expanded.toMap()
-    val rows = remember(conv.turns, savedExpansion) { conversationRows(conv, savedExpansion) }
+    val rowCache = remember(live.sessionId) { ConversationRowCache() }
+    val rows = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
     val artifactDirectories = if (artifacts != null) remember(conv.turns) { artifactDirectoriesByTurn(conv.turns) } else emptyMap()
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
