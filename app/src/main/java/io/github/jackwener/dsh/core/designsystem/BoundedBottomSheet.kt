@@ -4,6 +4,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.*
@@ -37,6 +41,7 @@ internal fun BoundedBottomSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     CompositionLocalProvider(LocalOverscrollFactory provides null) {
+        val dismissSheet by rememberUpdatedState(onDismissRequest)
         var height by remember { mutableIntStateOf(0) }
         var pull by remember { mutableFloatStateOf(0f) }
         var dragging by remember { mutableStateOf(false) }
@@ -51,6 +56,23 @@ internal fun BoundedBottomSheet(
             sheetGesturesEnabled = false,
             modifier = Modifier.onSizeChanged { height = it.height }
                 .graphicsLayer { translationY = if (dragging) pull else offset.coerceAtLeast(0f) }
+                // Observe after child controls. Never turn a scroll or a long press into a tap.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        while (true) {
+                            val point = awaitPointerEvent().changes.singleOrNull() ?: break
+                            if (point.id != down.id || point.isConsumed ||
+                                (point.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                                point.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
+                            if (point.changedToUp()) {
+                                point.consume()
+                                dismissSheet()
+                                break
+                            }
+                        }
+                    }
+                }
                 .draggable(drag, Orientation.Vertical,
                     onDragStarted = { pull = offset.coerceAtLeast(0f); dragging = true },
                     onDragStopped = { velocity ->
