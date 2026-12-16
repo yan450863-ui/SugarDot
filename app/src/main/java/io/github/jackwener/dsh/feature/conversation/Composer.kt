@@ -407,7 +407,7 @@ fun Composer(
             if (showChips && remoteLabel != null) Text(remoteLabel, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), style = DshType.xs13m,
                 color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showChips && remoteLabel == null && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource)
-            if (showChips && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) PrivacyImageControl()
+            if (showChips && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) PrivacyImageControl(compact = true)
             if (showChips && remoteLabel == null) Box(Modifier.weight(1f, fill = false)) {
                 val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
                 val chipModel = if (modelUnavailable) stringResource(R.string.sugar_select_model) else modelLabel(model.model).removePrefix("DeepSeek-")
@@ -462,37 +462,50 @@ internal fun PrivacyImageControl(refresh: Boolean = true, compact: Boolean = fal
     val state by viewModel.state.collectAsStateWithLifecycle()
     val config = state.config?.takeIf { state.failure == null }
     val colors = Dsh.colors
-    var open by remember { mutableStateOf(false) }
-    var brushSize by remember(config?.imageMaskCellSize) { mutableStateOf(config?.imageMaskCellSize?.toFloat() ?: 4f) }
-    if (refresh) androidx.compose.runtime.LaunchedEffect(viewModel) { viewModel.refresh() }
+    if (refresh) androidx.compose.runtime.LaunchedEffect(viewModel) {
+        if (viewModel.state.value.config == null || viewModel.state.value.failure != null) viewModel.refresh()
+    }
     val enabled = config?.enabled == true && config.imageEnabled
     val toggleLabel = stringResource(R.string.privacy_image_toggle)
-    val context = LocalContext.current
+    val context = LocalContext.current.applicationContext
+    val toggle = Modifier.toggleable(enabled, enabled = config != null && !state.busy, role = Role.Switch) { requested ->
+        if (config?.enabled != true) {
+            android.widget.Toast.makeText(context, R.string.privacy_master_required, android.widget.Toast.LENGTH_SHORT).show()
+        } else viewModel.setImageEnabled(requested) { saved ->
+            val message = when {
+                !saved -> R.string.privacy_write_error
+                requested -> R.string.privacy_image_turned_on
+                else -> R.string.privacy_image_turned_off
+            }
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }.semantics(mergeDescendants = true) { contentDescription = toggleLabel }
+    if (compact) {
+        Box(Modifier.size(48.dp).clip(CircleShape).then(toggle), contentAlignment = Alignment.Center) {
+            DIcon(R.drawable.dsw_shield_outline, Modifier.clip(CircleShape)
+                .background(if (enabled) colors.selectionAccent.copy(alpha = .12f) else Color.Transparent).padding(6.dp),
+                size = 20.dp, tint = if (enabled) colors.selectionAccent else colors.labelSecondary)
+        }
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    var brushSize by remember(config?.imageMaskCellSize) { mutableStateOf(config?.imageMaskCellSize?.toFloat() ?: 4f) }
     Box {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            Modifier.heightIn(min = if (compact) 44.dp else 28.dp).clip(Radius.sm)
-                .toggleable(enabled, enabled = config != null && !state.busy, role = Role.Switch) {
-                    if (config?.enabled == true) viewModel.setImageEnabled(it)
-                    else android.widget.Toast.makeText(context, R.string.privacy_master_required, android.widget.Toast.LENGTH_SHORT).show()
+            Row(Modifier.heightIn(min = 28.dp).clip(Radius.sm).then(toggle).padding(start = 7.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(toggleLabel, style = DshType.xs13m,
+                    color = if (enabled) colors.selectionAccent else colors.labelSecondary, maxLines = 1)
+                Canvas(Modifier.size(width = 28.dp, height = 16.dp)) {
+                    val track = if (enabled) colors.selectionAccent else colors.labelTertiary
+                    drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
+                    drawCircle(Color.White, radius = size.height * .38f,
+                        center = Offset(if (enabled) size.width - size.height / 2 else size.height / 2, size.height / 2))
                 }
-                .semantics(mergeDescendants = true) { contentDescription = toggleLabel }
-                .padding(start = 7.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(if (compact) stringResource(R.string.privacy_image_short) else toggleLabel, style = DshType.xs13m,
-                color = if (enabled) colors.selectionAccent else colors.labelSecondary, maxLines = 1)
-            Canvas(Modifier.size(width = 28.dp, height = 16.dp)) {
-                val track = if (enabled) colors.selectionAccent else colors.labelTertiary
-                drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
-                drawCircle(Color.White, radius = size.height * .38f,
-                    center = Offset(if (enabled) size.width - size.height / 2 else size.height / 2, size.height / 2))
             }
-        }
-        if (!compact) DIcon(R.drawable.dsw_settings_outline, Modifier.size(24.dp).clip(CircleShape)
-            .pressable({ open = true }, CircleShape), size = 14.dp, tint = colors.labelSecondary,
-            contentDescription = stringResource(R.string.privacy_image_settings))
+            DIcon(R.drawable.dsw_settings_outline, Modifier.size(24.dp).clip(CircleShape)
+                .pressable({ open = true }, CircleShape), size = 14.dp, tint = colors.labelSecondary,
+                contentDescription = stringResource(R.string.privacy_image_settings))
         }
         DMenu(open, { open = false }) {
             MenuSectionTitle(stringResource(R.string.privacy_image_models))
@@ -760,7 +773,7 @@ private suspend fun protectImage(context: Context, bitmap: Bitmap): ImageAttachm
 
 /** Recheck restored or already attached photos before allowing a send. Never recover an original on toggle-off. */
 @Composable
-internal fun draftImagesReady(draft: ComposerState): Boolean {
+internal fun draftImagesReady(draft: ComposerState, showProgress: Boolean = true): Boolean {
     if (!io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE || draft.images.isEmpty()) return true
     val vm: io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel = hiltViewModel()
     val privacy by vm.state.collectAsStateWithLifecycle()
@@ -769,42 +782,39 @@ internal fun draftImagesReady(draft: ComposerState): Boolean {
     androidx.compose.runtime.LaunchedEffect(vm) { if (vm.state.value.config == null) vm.refresh() }
     if (config == null || privacy.failure != null || privacy.busy) return false
     if (!config.enabled || !config.imageEnabled) return true
-    val unchecked = draft.images.filterNot { it.privacyChecked }
-    var failed by remember(draft, unchecked) { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(draft, unchecked, config) {
-        // Prepare all replacements first so changing the list cannot cancel the next scan.
+    // Advance one attachment per effect. Removing or replacing it invalidates only this scan.
+    val old = draft.images.firstOrNull { !it.privacyChecked } ?: return true
+    var failed by remember(draft, old, config) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(draft, old, config) {
         try {
-            val replacements = withContext(Dispatchers.Default) {
-                unchecked.map { old ->
-                    val bytes = Base64.decode(old.base64, Base64.NO_WRAP)
-                    val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-                    old to protectImage(context, bitmap).also { check(it.privacyChecked) }
-                }
+            val next = withContext(Dispatchers.Default) {
+                val bytes = Base64.decode(old.base64, Base64.NO_WRAP)
+                val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                protectImage(context, bitmap).also { check(it.privacyChecked) }
             }
-            for ((old, next) in replacements) {
-                val index = draft.images.indexOfFirst { it === old }
-                if (index >= 0) draft.images[index] = next
-            }
+            val index = draft.images.indexOfFirst { it === old }
+            if (index >= 0) draft.images[index] = next
         } catch (cancel: CancellationException) { throw cancel }
         catch (_: Exception) { failed = true }
     }
-    Text(stringResource(when {
-        failed -> R.string.privacy_image_blocked
-        unchecked.isNotEmpty() -> R.string.privacy_image_processing
-        else -> R.string.privacy_image_checked
-    }), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12,
+    if (failed || showProgress) Text(stringResource(if (failed) R.string.privacy_image_blocked else R.string.privacy_image_processing),
+        Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12,
         color = if (failed) Dsh.colors.error else Dsh.colors.labelSecondary)
-    return unchecked.isEmpty()
+    return false
 }
 
-private fun encodeImage(bmp: Bitmap): ImageAttachment {
-    val out = ByteArrayOutputStream()
+private class JpegBuffer : ByteArrayOutputStream() {
+    fun base64(): String = Base64.encodeToString(buf, 0, count, Base64.NO_WRAP)
+}
+
+internal fun encodeImage(bmp: Bitmap): ImageAttachment {
+    val out = JpegBuffer()
     check(bmp.compress(Bitmap.CompressFormat.JPEG, 85, out))
-    val thumbScale = 360f / maxOf(bmp.width, bmp.height)
+    val thumbScale = 256f / maxOf(bmp.width, bmp.height)
     val thumb = if (thumbScale < 1f) Bitmap.createScaledBitmap(
         bmp, (bmp.width * thumbScale).toInt().coerceAtLeast(1), (bmp.height * thumbScale).toInt().coerceAtLeast(1), true,
     ) else bmp
-    return ImageAttachment("image/jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), thumb)
+    return ImageAttachment("image/jpeg", out.base64(), thumb)
 }
 
 /** Adds an in-memory image. [canAttach] is checked just before committing to the draft. */

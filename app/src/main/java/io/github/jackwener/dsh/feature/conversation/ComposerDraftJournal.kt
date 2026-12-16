@@ -14,8 +14,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import org.json.JSONArray
-import org.json.JSONObject
+import android.util.JsonReader
+import android.util.JsonWriter
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -67,20 +67,7 @@ internal object ComposerDraftJournal {
         lock.withLock {
             if (id in forgotten) return@withLock null
             pending[id]?.draft ?: runCatching {
-                val source = JSONObject(file(context, id).openRead().bufferedReader().use { it.readText() })
-                val images = source.optJSONArray("images") ?: JSONArray()
-                val files = source.optJSONArray("files") ?: JSONArray()
-                Draft(source.optString("text"), (0 until images.length()).mapNotNull { index ->
-                    val image = images.getJSONObject(index)
-                    val base64 = image.getString("base64")
-                    val bytes = Base64.decode(base64, Base64.NO_WRAP)
-                    val thumb = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 8 })
-                    thumb?.let { ImageAttachment(image.getString("mime"), base64, it) }
-                }, (0 until files.length()).mapNotNull { index ->
-                    val attachment = files.getJSONObject(index)
-                    val path = attachment.getString("path")
-                    if (File(path).isFile) FileAttachment(attachment.getString("name"), path, attachment.getLong("size")) else null
-                })
+                JsonReader(file(context, id).openRead().bufferedReader()).use { readDraft(it) }
             }.getOrNull()
         }
     }
@@ -95,13 +82,76 @@ internal object ComposerDraftJournal {
         if (save.id in forgotten) { target.delete(); return }
         val draft = save.draft
         if (draft.text.isEmpty() && draft.images.isEmpty() && draft.files.isEmpty()) { target.delete(); return }
-        val source = JSONObject().put("text", draft.text).put("images", JSONArray().apply {
-            draft.images.forEach { put(JSONObject().put("mime", it.mime).put("base64", it.base64)) }
-        }).put("files", JSONArray().apply {
-            draft.files.forEach { put(JSONObject().put("name", it.name).put("path", it.path).put("size", it.size)) }
-        })
         val output = target.startWrite()
-        try { output.write(source.toString().toByteArray()); target.finishWrite(output) }
-        catch (error: Throwable) { target.failWrite(output); throw error }
+        try {
+            // AtomicFile owns the stream and must sync it after the JSON buffer is flushed.
+            writeDraft(JsonWriter(output.bufferedWriter()), draft)
+            target.finishWrite(output)
+        } catch (error: Throwable) { target.failWrite(output); throw error }
+    }
+
+    internal fun writeDraft(out: JsonWriter, draft: Draft) = with(out) {
+        beginObject().name("text").value(draft.text).name("images").beginArray()
+        for (image in draft.images) {
+            beginObject().name("mime").value(image.mime).name("base64").value(image.base64).endObject()
+        }
+        endArray().name("files").beginArray()
+        for (file in draft.files) {
+            beginObject().name("name").value(file.name).name("path").value(file.path).name("size").value(file.size).endObject()
+        }
+        endArray().endObject()
+        flush()
+    }
+
+    internal fun readDraft(input: JsonReader): Draft = with(input) {
+        var text = ""
+        val images = mutableListOf<ImageAttachment>()
+        val files = mutableListOf<FileAttachment>()
+        beginObject()
+        while (hasNext()) when (nextName()) {
+            "text" -> text = nextString()
+            "images" -> {
+                beginArray()
+                while (hasNext()) {
+                    var mime: String? = null
+                    var base64: String? = null
+                    beginObject()
+                    while (hasNext()) when (nextName()) {
+                        "mime" -> mime = nextString()
+                        "base64" -> base64 = nextString()
+                        else -> skipValue()
+                    }
+                    endObject()
+                    val encoded = requireNotNull(base64)
+                    val bytes = Base64.decode(encoded, Base64.NO_WRAP)
+                    val thumb = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 8 })
+                    // Restored images must pass the current privacy policy again.
+                    if (thumb != null) images.add(ImageAttachment(requireNotNull(mime), encoded, thumb))
+                }
+                endArray()
+            }
+            "files" -> {
+                beginArray()
+                while (hasNext()) {
+                    var name: String? = null
+                    var path: String? = null
+                    var size: Long? = null
+                    beginObject()
+                    while (hasNext()) when (nextName()) {
+                        "name" -> name = nextString()
+                        "path" -> path = nextString()
+                        "size" -> size = nextLong()
+                        else -> skipValue()
+                    }
+                    endObject()
+                    val storedPath = requireNotNull(path)
+                    if (File(storedPath).isFile) files.add(FileAttachment(requireNotNull(name), storedPath, requireNotNull(size)))
+                }
+                endArray()
+            }
+            else -> skipValue()
+        }
+        endObject()
+        Draft(text, images, files)
     }
 }

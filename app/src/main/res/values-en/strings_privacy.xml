@@ -11,6 +11,8 @@
     <string name="privacy_level_balanced">Balanced</string>
     <string name="privacy_level_strict">Strict</string>
     <string name="privacy_image_toggle">Image masking</string>
+    <string name="privacy_image_turned_on">Image masking on</string>
+    <string name="privacy_image_turned_off">Image masking off</string>
     <string name="privacy_image_settings">Image masking settings</string>
     <string name="privacy_image_models">On-device recognition model</string>
     <string name="privacy_image_model_guard">AstrLink Guard · Included</string>
@@ -46,9 +48,7 @@
     <string name="prefer_native_on">Send images directly to a compatible chat model. Otherwise use the models below.</string>
     <string name="prefer_native_off">Use the models below to describe images to the chat model.</string>
     <string name="video_billing_note">Enable and save a route before use. Video generation may consume provider credits.</string>
-    <string name="privacy_image_short">Mask</string>
     <string name="privacy_master_required">Turn on masking before sending in Privacy first.</string>
     <string name="privacy_image_processing">Checking images on device…</string>
     <string name="privacy_image_blocked">Image scan incomplete. Sending blocked. Retry or remove the image.</string>
-    <string name="privacy_image_checked">Images checked. Review masking before sending.</string>
 </resources>

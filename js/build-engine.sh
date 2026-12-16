@@ -127,6 +127,13 @@ before_kb=$(du -sk "$NM" | cut -f1)
 rm_pkg() { for d in "$@"; do [[ -e "$NM/$d" ]] && rm -rf "${NM:?}/$d"; done; return 0; }
 # Big optional payloads the android profile never loads.
 rm_pkg @deepseek-ai/libreoffice-kit-wasm
+# Desktop office payloads can leak in from the build host. Only ship the JS loader.
+for d in "$NM"/@deepseek-ai/libreoffice-kit-{win32,darwin}-*; do
+  [[ -e "$d" ]] && rm -rf "$d"
+done
+# Yarn maintenance plugin and Zod's TypeScript development tree. Android loads
+# the published JS/CJS entry points, never the @zod/source condition.
+rm_pkg @mixmark-io/domino/.yarn zod/src
 # The profile disables `llm-pi-ai` (DeepSeek-only product): pi-ai and the provider SDKs only it
 # reaches (openai, @anthropic-ai, @google/genai, @aws-sdk, @smithy, …; computed from the lockfile).
 mapfile -t pi_only < <(node "$JS_DIR/scripts/unreachable.mjs" "$STAGE/package-lock.json" @earendil-works/pi-ai)
@@ -187,6 +194,8 @@ grep -q 'promptTimeZone' "$NM/@deepseek-ai/dsh-sdk-jsonrpc-server/lib/index.js" 
 grep -q '__dshLinkFallbackCodes' "$NM/@deepseek-ai/dsh-fs-local/lib/index.js" || die "fs-local hard-link fallback (patch 05) missing"
 [[ -f "$NM/@deepseek-ai/dsh-time-context/package.json" && -f "$NM/@deepseek-ai/dsh-tool-ask-user/package.json" ]] || die "time-context / ask-user packages missing"
 [[ ! -e "$NM/@earendil-works/pi-ai" && ! -e "$NM/openai" ]] || die "provider SDK prune failed"
+[[ ! -e "$NM/@deepseek-ai/libreoffice-kit-win32-x64" ]] || die "Windows-only LibreOffice bundle was not pruned"
+(cd "$STAGE" && node --input-type=module -e 'import { z } from "zod"; z.string().parse("ok")' && node -e 'require("zod/v4").string().parse("ok")') || die "Zod runtime missing"
 [[ -f "$NM/@img/sharp-wasm32/package.json" ]] || die "sharp wasm build missing"
 [[ -f "$NM/@snnh/dsh-llm-service-lite/lib/index.js" && -f "$NM/eventsource-parser/package.json" ]] || die "llm-service-lite or eventsource-parser missing"
 grep -q 'describeTransportCause' "$NM/@snnh/dsh-llm-service-lite/lib/index.js" || die "llm-service-lite transport-cause patch missing"

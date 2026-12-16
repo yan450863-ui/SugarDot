@@ -26,4 +26,26 @@ class ComposerDraftJournalTest {
         assertNull(ComposerDraftJournal.read(context, id))
         assertFalse(File(context.filesDir, "composer-drafts/${WorkspaceFiles.digest(id.toByteArray())}.json").exists())
     }
+
+    @Test fun `streamed draft keeps ordered attachments but never trusts a restored scan`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = File.createTempFile("attachment", ".txt", context.cacheDir)
+        try {
+            val image = encodeImage(android.graphics.Bitmap.createBitmap(800, 400, android.graphics.Bitmap.Config.ARGB_8888))
+            assertEquals(256, image.thumb.width)
+            assertEquals(128, image.thumb.height)
+            val text = "草稿\n\"/\\🙂".repeat(500)
+            val attachment = FileAttachment("中文.txt", file.path, 0L)
+            val draft = ComposerDraftJournal.Draft(text, List(50) { image.copy(privacyChecked = true) }, listOf(attachment))
+            val output = java.io.StringWriter()
+            ComposerDraftJournal.writeDraft(android.util.JsonWriter(output), draft)
+            val json = org.json.JSONObject(output.toString())
+            assertEquals(text, json.getString("text"))
+            val restored = ComposerDraftJournal.readDraft(android.util.JsonReader(json.put("extra", true).toString().reader()))
+            assertEquals(text, restored.text)
+            assertEquals(listOf(attachment), restored.files)
+            assertEquals(50, restored.images.size)
+            assertTrue(restored.images.all { !it.privacyChecked && it.base64 == image.base64 })
+        } finally { file.delete() }
+    }
 }

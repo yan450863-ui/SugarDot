@@ -1,5 +1,8 @@
 # Instantiated by Shizuku by class name in the shell process
 -keep class io.github.jackwener.dsh.core.platform.ShellUserService { *; }
+# Vosk binds its API via JNA. Native entry points and structures use their original names.
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
 # kotlinx.serialization
 -keepattributes *Annotation*, InnerClasses
 -keepclassmembers @kotlinx.serialization.Serializable class ** { *** Companion; kotlinx.serialization.KSerializer serializer(...); }

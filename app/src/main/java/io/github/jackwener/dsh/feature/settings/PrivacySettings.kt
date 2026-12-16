@@ -148,8 +148,13 @@ class PrivacySettingsViewModel @Inject constructor(
         if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setProtectionLevel(level) }
     }
 
-    fun setImageEnabled(enabled: Boolean) {
-        if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setImageEnabled(enabled) }
+    fun setImageEnabled(enabled: Boolean, onSaved: ((Boolean) -> Unit)? = null) {
+        if (state.value.busy || state.value.config?.enabled != true) return
+        viewModelScope.launch {
+            repository.setImageEnabled(enabled)
+            val result = state.value
+            onSaved?.invoke(result.failure == null && result.config?.enabled == true && result.config.imageEnabled == enabled)
+        }
     }
 
     fun setImageModel(model: String) {
@@ -246,7 +251,7 @@ private fun PrivacyContent(settingsViewModel: SettingsViewModel, viewModel: Priv
         HDivider(Modifier.padding(start = 18.dp))
         if (BuildConfig.HAS_MAGPIE) {
             PrivacySwitchRow(stringResource(R.string.privacy_image_toggle), stringResource(R.string.privacy_image_local_note),
-                config?.imageEnabled, enabled && canChange, viewModel::setImageEnabled)
+                config?.imageEnabled, enabled && canChange, { viewModel.setImageEnabled(it) })
             if (enabled && config.imageEnabled) {
                 val models = listOf("astrlink-guard", "privacy-filter")
                 if (viewModel.filterInstalled || config.imageModel == "privacy-filter") SettingsChoice(R.string.privacy_image_models, stringResource(R.string.privacy_image_models), null,
