@@ -26,3 +26,7 @@
 
 # Navigation resolves serialized enum arguments using their original class names.
 -keep @kotlinx.serialization.Serializable enum io.github.jackwener.dsh.** { *; }
+
+# ML Kit discovers registrars by manifest name and invokes their constructors reflectively.
+-keep class ** implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.mlkit.**Registrar { *; }
