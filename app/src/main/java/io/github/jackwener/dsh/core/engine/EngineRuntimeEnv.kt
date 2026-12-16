@@ -110,6 +110,9 @@ object EngineRuntimeEnv {
         val bundle = File(engineDir, "node_modules/@dsh-android/bundle-android")
         val args = buildList {
             add("--expose-internals")
+            // Prefer a smaller live heap for the resident engine. Leave the heap ceiling and
+            // child processes alone, and let explicit user flags take precedence.
+            add("--optimize-for-size")
             addAll(tokens(mergeNodeOptions(vars["NODE_OPTIONS"], extraOptions)))
             if (proxyEnv.isNotEmpty()) add("--use-env-proxy")
             add("--require")
