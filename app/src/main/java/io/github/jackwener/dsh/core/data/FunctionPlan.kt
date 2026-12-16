@@ -24,11 +24,43 @@ internal data class FunctionVendor(
 
 @Serializable
 internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVendor>, @Transient val enabled: Boolean = true,
-                                 val preferChat: Boolean = false, val preferNative: Boolean = true) {
+                                 val preferChat: Boolean = false, val preferNative: Boolean = true,
+                                 val strategy: String = "", val freeOnly: Boolean = false,
+                                 val order: List<String> = emptyList(), val priority: List<String> = emptyList()) {
+    val policy get() = if (!auto) "fixed" else strategy.ifBlank { "order" }
+    fun rows(): List<FunctionRow> {
+        val rank = order.withIndex().associate { it.value to it.index }
+        return vendors.flatMap { v -> v.models.map { FunctionRow(v, it) } }
+            .sortedBy { rank[it.key] ?: Int.MAX_VALUE }
+    }
+    fun arranged(rows: List<FunctionRow>, selected: Set<String>, stats: Map<String, RouteStat>): FunctionPlan {
+        val chosen = rows.filter { it.key in selected && (!freeOnly || stats[it.model.id]?.free == true) }
+        val ranked = when (policy) {
+            "free" -> chosen.sortedBy { stats[it.model.id]?.free != true }
+            "cheap" -> chosen.sortedBy { stats[it.model.id]?.cost ?: Double.MAX_VALUE }
+            "fast" -> chosen.sortedBy { stats[it.model.id]?.latency ?: Double.MAX_VALUE }
+            else -> chosen
+        }.let { if (auto) it else it.take(1) }
+        val sequence = ranked.map { it.key }.toSet()
+        val grouped = (ranked + rows.filterNot { it.key in sequence }).groupBy { it.vendor.id }
+        val next = grouped.values.map { group ->
+            val models = group.map { it.model.copy(on = it.key in sequence) }
+            group.first().vendor.copy(on = models.any { it.on }, models = models)
+        }
+        return copy(vendors = next, strategy = policy, order = rows.map { it.key },
+            priority = ranked.map { it.key }, preferChat = preferChat && !freeOnly)
+    }
+
     val preferred get() = vendors.firstOrNull { it.on && it.first != null }
     val first get() = if (enabled) preferred else null
     fun enabledTargets(): List<Pair<String, String>> = if (!enabled) emptyList() else vendors.filter { it.on }.flatMap { vendor ->
         vendor.models.filter { it.on }.map { vendor.id to it.id }
+    }
+    .let { pairs ->
+        if (priority.isEmpty()) pairs else {
+            val rank = priority.withIndex().associate { it.value to it.index }
+            pairs.sortedBy { (owner, id) -> rank[rowKey(owner, id)] ?: Int.MAX_VALUE }
+        }
     }
     fun targets() = enabledTargets().let { if (auto) it else it.take(1) }
     fun textTargets(): List<Pair<String, String>> {
@@ -40,12 +72,18 @@ internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVe
         put("auto", auto)
         put("disabled", !enabled)
         if (!preferNative) put("preferNative", false)
+        if (strategy.isNotBlank()) {
+            put("strategy", strategy)
+            put("freeOnly", freeOnly)
+            put("priority", wire.encodeToJsonElement(priority))
+            put("order", wire.encodeToJsonElement(order))
+        }
         put("vendors", wire.encodeToJsonElement(vendors))
     }.toString()
 
     // Catalog labels, credentials and icons never enter the saved priority list.
     fun merge(catalog: List<FunctionVendor>): FunctionPlan {
-        val enableNew = auto && preferred != null
+        val enableNew = strategy.isEmpty() && auto && preferred != null
         val saved = vendors.associateBy { it.id }
         val order = vendors.mapIndexed { i, v -> v.id to i }.toMap()
         val rows = catalog.sortedBy { order[it.id] ?: Int.MAX_VALUE }.map { v ->
@@ -66,6 +104,15 @@ internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVe
         fun decode(raw: String?) = raw?.let { runCatching { Json.decodeFromString(serializer(), it) }.getOrNull() }
     }
 }
+
+private fun rowKey(owner: String, model: String) =
+    if (model.startsWith("$owner/") || model == owner) model else "$owner/$model"
+
+internal data class FunctionRow(val vendor: FunctionVendor, val model: FunctionChoice) {
+    val key = rowKey(vendor.id, model.id)
+    val checked = vendor.on && model.on
+}
+internal data class RouteStat(val free: Boolean, val cost: Double?, val latency: Double?)
 
 internal fun Settings.subagentPlan(follow: String = ""): FunctionPlan {
     val rows = buildList {
@@ -98,7 +145,10 @@ internal fun Settings.textPlan(kind: String, native: Boolean, follow: String = "
         }
     }
     val enabled = kind != "title" || autoTitle
-    decodedPlans[kind]?.let { return it.merge(rows).copy(enabled = enabled) }
+    decodedPlans[kind]?.let {
+        val plan = (if (kind == "chat") it.copy(auto = false) else it).merge(rows).copy(enabled = enabled)
+        return if (kind == "chat") plan.copy(auto = false, preferChat = false) else plan
+    }
     // Older fixed defaults were saved outside functionPlans. A missing route must not
     // make the first visible row (follow last selection) look active.
     if (kind == "chat" && selected != null && rows.none { v ->

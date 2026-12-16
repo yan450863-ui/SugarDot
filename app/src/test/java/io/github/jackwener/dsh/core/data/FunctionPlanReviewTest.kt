@@ -95,4 +95,30 @@ class FunctionPlanReviewTest {
         val rows = settings.textPlan("compress", false).vendors.drop(1)
         assertEquals(listOf("b/three"), rows.single().models.map { it.id })
     }
+
+    @Test fun crossVendorOrderAndFixedChoiceSurviveReopening() {
+        val rows = plan.rows().let { listOf(it[1], it[2], it[0]) }
+        val keys = rows.map { it.key }
+        val saved = plan.arranged(rows, keys.toSet(), emptyMap())
+        val restored = FunctionPlan.decode(saved.encode())!!.merge(listOf(b, a))
+        assertEquals(keys, restored.rows().map { it.key })
+        assertEquals(keys, restored.targets().map { it.second })
+        val fixed = restored.copy(auto = false).arranged(rows.reversed(), setOf("a/two"), emptyMap())
+        assertEquals(listOf("a" to "a/two"), fixed.targets())
+    }
+
+    @Test fun unknownPricesStayOutOfFreeOnlyAndNewModelsStayOff() {
+        val stats = mapOf("b/three" to RouteStat(true, 0.0, 100.0), "a/two" to RouteStat(false, 1.0, 20.0))
+        val keys = plan.rows().map { it.key }.toSet()
+        val free = plan.copy(strategy = "free", freeOnly = true).arranged(plan.rows(), keys, stats)
+        assertEquals(listOf("b" to "b/three"), free.merge(listOf(a, b, a.copy(id = "new"))).targets())
+        assertEquals("a/two", plan.copy(strategy = "fast").arranged(plan.rows(), keys, stats).targets().first().second)
+        assertEquals("b/three", plan.copy(strategy = "cheap").arranged(plan.rows(), keys, stats).targets().first().second)
+    }
+
+    @Test fun legacyChatNeverUsesFallbackList() {
+        val st = Settings(providers = providers, functionPlans = mapOf("chat" to plan.encode()))
+        assertEquals(listOf("a" to "a/two"), st.textPlan("chat", false).targets())
+        assertNull(st.copy(providers = providers.drop(1)).textPlan("chat", false).first)
+    }
 }

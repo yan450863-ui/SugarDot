@@ -29,6 +29,7 @@ const (
 const speedMost = 4096
 
 type speedRec struct {
+	ref         string
 	ttft, ttftW float64   // the average ms to the first token, and its samples' weight
 	tps, tpsW   float64   // the average output tokens a second, and its samples' weight
 	at, tpsAt   time.Time // the last sample of each
@@ -64,6 +65,7 @@ func noteSpeed(c candidate, ttft int64, tokens int, w int64, now time.Time) {
 	speeds.Lock()
 	defer speeds.Unlock()
 	r := speeds.m[id]
+	r.ref = c.p.ID + "/" + c.model
 	r.ttft, r.ttftW = fold(r.ttft, r.ttftW, now.Sub(r.at), float64(ttft))
 	r.at = now
 	if tokens > 0 && w > 0 {
@@ -113,4 +115,18 @@ func forgetSpeeds() {
 	speeds.Lock()
 	speeds.m = map[string]speedRec{}
 	speeds.Unlock()
+}
+
+// MobileLatencies exposes only recent model-level first-token times, never seat IDs.
+func MobileLatencies() map[string]float64 {
+	speeds.Lock()
+	defer speeds.Unlock()
+	out := map[string]float64{}
+	now := time.Now()
+	for _, r := range speeds.m {
+		if r.ref != "" && now.Sub(r.at) < speedStale && (out[r.ref] == 0 || r.ttft < out[r.ref]) {
+			out[r.ref] = r.ttft
+		}
+	}
+	return out
 }

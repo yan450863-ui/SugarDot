@@ -185,13 +185,9 @@ class EngineManager @Inject constructor(
     private fun wantedRoute(st: io.github.jackwener.dsh.core.data.Settings): EngineRoute =
         SessionModels.route(runnableDefault(st, SessionModels.default(st)), st, engineReasoning ?: st.reasoningCatalog, deepSeekRoute(st))
 
-    internal fun runnableDefault(st: io.github.jackwener.dsh.core.data.Settings, requested: SessionModel): SessionModel {
-        if (st.decodedPlans["chat"]?.auto != true) return requested
-        val route = functionRoutes(st, "chat").firstOrNull() ?: return requested
-        val owner = if (route.provider == DEEPSEEK_API_ROUTE || route.provider == DEEPSEEK_ACCOUNT_ROUTE) "" else route.provider
-        if (requested.provider == owner && requested.model == route.model) return requested
-        return SessionModels.configuredEffort(SessionModel(owner, route.model), st)
-    }
+    // A conversation has one default, never a list of fallback models.
+    internal fun runnableDefault(@Suppress("UNUSED_PARAMETER") st: io.github.jackwener.dsh.core.data.Settings,
+                                 requested: SessionModel): SessionModel = requested
 
     private fun configuredRoutes(st: io.github.jackwener.dsh.core.data.Settings) = st.providers.filter {
         it.enabled && ((it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET && it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API) ||
@@ -223,10 +219,7 @@ class EngineManager @Inject constructor(
         val configured = configuredRoutes(st).associate { it.id to it.models.toHashSet() }
         return st.textPlan(kind, native.isNotEmpty()).textTargets().mapNotNull { (owner, model) ->
             when (owner) {
-                FunctionPlan.FOLLOW -> if (kind == "chat") {
-                    val recent = SessionModels.lastChoice(st) ?: SessionModels.default(st)
-                    EngineRoute(recent.provider.ifEmpty { native }, recent.model, "")
-                } else EngineRoute(FunctionPlan.FOLLOW, FunctionPlan.FOLLOW, "")
+                FunctionPlan.FOLLOW -> EngineRoute(FunctionPlan.FOLLOW, FunctionPlan.FOLLOW, "")
                 else -> EngineRoute(owner.ifEmpty { native }, model, "")
             }.takeIf { it.provider == FunctionPlan.FOLLOW ||
                 (native.isNotEmpty() && it.provider == native && st.deepSeekProvider?.enabled != false && canRun(st, it)) ||
@@ -244,7 +237,7 @@ class EngineManager @Inject constructor(
                     put("model", target?.first?.id ?: unavailable.model)
                 })
             }
-            for (kind in listOf("chat", "title", "compress")) {
+            for (kind in listOf("title", "compress")) {
                 val routes = functionRoutes(st, kind)
                 if (routes.isNotEmpty()) putJsonArray(kind) {
                     routes.forEach { route -> addJsonObject { put("provider", route.provider); put("model", route.model) } }

@@ -17,6 +17,9 @@ import (
 )
 
 type modelEntry struct {
+	Free    bool                       `json:"free,omitempty"`
+	Cost    *float64                   `json:"cost,omitempty"`
+	Latency float64                    `json:"latency,omitempty"`
 	ID      string                     `json:"id"`
 	Model   string                     `json:"model"`
 	Name    string                     `json:"name"`

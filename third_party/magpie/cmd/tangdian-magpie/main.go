@@ -354,6 +354,8 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 	}
 	text := []string{}
 	entries := []modelEntry{}
+	priceOf := provider.EntryPricer(st, provider.GroupFinder())
+	latency := gateway.MobileLatencies()
 	for _, entry := range provider.Catalog() {
 		owner := "group"
 		if entry.Group == "" {
@@ -369,6 +371,12 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		text = append(text, entry.ID)
 		record := modelEntry{ID: entry.ID, Model: entry.Model, Name: entry.Name, Owner: owner, Context: entry.Context, Output: entry.Output, Efforts: entry.Efforts, Images: entry.Images}
 		if entry.Group == "" {
+			record.Free = entry.Provider.PricedFree(st, entry.Model)
+			record.Latency = latency[entry.ID]
+			if price, known := priceOf(entry); known {
+				cost := price.Input + price.Output
+				record.Cost = &cost
+			}
 			if limit, ok := entry.Provider.MobileModelLimits[entry.Model]; ok {
 				record.Limits = &limit
 			}
