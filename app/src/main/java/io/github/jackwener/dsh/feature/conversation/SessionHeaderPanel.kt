@@ -282,16 +282,17 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 var saving by remember { mutableStateOf(false) }
                                 var failed by remember { mutableStateOf(false) }
                                 SubagentPicker(plan.copy(vendors = options), owner?.let { it.id to choice }, saving, failed,
-                                    { picking = false }, {
+                                    { picking = false }, R.string.session_subagent_hint) { _, model ->
+                                        choice = model.id
                                         saving = true
                                         scope.launch {
                                             try {
-                                                vm.setSessionSubagent(id, choice.takeUnless { it == fallback.id })
+                                                vm.setSessionSubagent(id, model.id.takeUnless { it == fallback.id })
                                                 picking = false
                                             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                                             catch (_: Exception) { failed = true } finally { saving = false }
                                         }
-                                    }, R.string.session_subagent_hint) { _, model -> choice = model.id }
+                                    }
                             }
                             PanelSection(R.string.subagent_section) {
                                 if (local) {

@@ -7,6 +7,8 @@ import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,6 +52,10 @@ internal fun HomeMenus(
     val colors = Dsh.colors
     val close = stringResource(R.string.close)
     val dismissMenu: () -> Unit = { scope.launch { state.show(HomeMenu.Closed) } }
+    // Inside Surface, child controls consume taps first. Scrolling cancels the tap.
+    val blankTap = Modifier.fillMaxSize().pointerInput(state) {
+        detectTapGestures(onTap = { dismissMenu() })
+    }
     val latestBegin by rememberUpdatedState(onBeginSwipe)
     LaunchedEffect(dragging, leftActive, rightActive) {
         if (dragging && (leftActive || rightActive)) latestBegin(state.settledValue == HomeMenu.Closed, rightActive)
@@ -84,13 +90,13 @@ internal fun HomeMenus(
                 .graphicsLayer { translationX = -leftPx + displacement().coerceIn(0f, leftPx) }
                 .then(if (leftActive) Modifier.semantics { paneTitle = sessions; dismiss { dismissMenu(); true } }
                     else Modifier.clearAndSetSemantics {}),
-                shape = AbsoluteRoundedCornerShape(topRight = 20.dp, bottomRight = 20.dp), color = colors.sidebar) { left() }
+                shape = AbsoluteRoundedCornerShape(topRight = 20.dp, bottomRight = 20.dp), color = colors.sidebar) { Box(blankTap) { left() } }
             if (rightActive) {
                 val info = stringResource(R.string.header_info)
                 Surface(Modifier.align(AbsoluteAlignment.CenterRight).width(rightWidth).fillMaxHeight()
                     .graphicsLayer { translationX = rightPx + displacement().coerceIn(-rightPx, 0f) }
                     .semantics { paneTitle = info; dismiss { dismissMenu(); true } },
-                    shape = AbsoluteRoundedCornerShape(topLeft = 20.dp, bottomLeft = 20.dp), color = colors.bgBase) { right() }
+                    shape = AbsoluteRoundedCornerShape(topLeft = 20.dp, bottomLeft = 20.dp), color = colors.bgBase) { Box(blankTap) { right() } }
             }
         }
     }

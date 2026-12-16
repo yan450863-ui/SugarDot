@@ -165,7 +165,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         val saving = busy || state.working
         fun save(then: () -> Unit) {
             if (busy || state.working) return
-            if (!kind.generated && edits == null && (kind != FunctionModelGroup.Title || effort == st.titleEffort)) {
+            if (edits == null && (kind != FunctionModelGroup.Title || effort == st.titleEffort)) {
                 then()
                 return
             }
@@ -193,11 +193,20 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         }
         if (kind == FunctionModelGroup.Chat) {
             SubagentPicker(live.copy(vendors = live.vendors.sortedByDescending { it.id == FunctionPlan.FOLLOW }),
-                selected, saving, failed, { active = null }, { save { active = null } }, R.string.fr_default_hint, R.string.fr_chat) { vendor, model ->
-                edits = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
+                selected, saving, failed, { active = null }, R.string.fr_default_hint, R.string.fr_chat) { vendor, model ->
+                val choice = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
+                busy = true
+                failed = false
+                scope.launch {
+                    try {
+                        vm.saveFunction(kind.id, choice, null)
+                        active = null
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { failed = true } finally { busy = false }
+                }
             }
         } else FunctionSheet(kind, draft, stats, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
-            { active = null }, { save { active = null } }) {
+            { if (draft.enabled && draft.first == null) active = null else save { active = null } }) {
             if (draft.vendors.isEmpty()) TextButton(enabled = !saving, onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
             if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(enabled = !saving, onClick = {
                 save { active = null; open(MagpieRoute(MagpiePageKind.Preview.name)) }
@@ -244,7 +253,7 @@ private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) 
 
 @Composable
 internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
-                           dismiss: () -> Unit, save: () -> Unit, hint: Int = R.string.subagent_hint, title: Int = R.string.subagent_model,
+                           dismiss: () -> Unit, hint: Int = R.string.subagent_hint, title: Int = R.string.subagent_model,
                            choose: (FunctionVendor, FunctionChoice) -> Unit) {
     var query by remember { mutableStateOf("") }
     val options = remember(plan, query) {
@@ -255,8 +264,7 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
     CapabilitySheet(onDismissRequest = { if (!busy) dismiss() }) { body ->
         Column(body.padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(title), Modifier.weight(1f), style = DshType.base16m)
-                TextButton(enabled = !busy && selected != null, onClick = save) { Text(stringResource(R.string.fr_finish)) }
+                Text(stringResource(title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
             }
             Text(stringResource(hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
             SettingsSearch(query) { query = it.take(120) }
@@ -348,15 +356,12 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
     CapabilitySheet(onDismissRequest = { if (!busy && source < 0) dismiss() }) { body ->
         Column(body.padding(horizontal = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(kind.title), Modifier.weight(1f), style = DshType.base16m)
+                Text(stringResource(kind.title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
                 if (canDisable) {
                     val title = stringResource(kind.title)
                     Box(Modifier.semantics { contentDescription = title }) {
                         DSwitch(plan.enabled, { change(plan.copy(enabled = it)) }, !busy)
                     }
-                }
-                TextButton(onClick = save, enabled = !busy && source < 0 && (!plan.enabled || chosen.isNotEmpty())) {
-                    Text(stringResource(R.string.fr_finish))
                 }
             }
             if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
