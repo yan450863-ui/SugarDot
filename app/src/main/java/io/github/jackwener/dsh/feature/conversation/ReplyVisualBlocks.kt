@@ -316,12 +316,9 @@ private fun parseVisual(payload: String): ReplyPart {
  * rejected before a renderer receives them.
  */
 private fun protocolOptionsError(data: JsonObject): String? {
-    fun objectOrNull(key: String): JsonObject? = when (val value = data[key]) {
-        null -> null
-        is JsonObject -> value
-        else -> return "visualization.$key 须为对象"
-    }
-    objectOrNull("encoding")?.let { encoding ->
+    val encodingValue = data["encoding"]
+    if (encodingValue != null && encodingValue !is JsonObject) return "visualization.encoding 须为对象"
+    (encodingValue as? JsonObject)?.let { encoding ->
         encoding["x"]?.let { if (it !is JsonPrimitive || !it.isString) return "visualization.encoding.x 须为字符串" }
         encoding["y"]?.let { if (it !is JsonPrimitive || !it.isString) return "visualization.encoding.y 须为字符串" }
     }
