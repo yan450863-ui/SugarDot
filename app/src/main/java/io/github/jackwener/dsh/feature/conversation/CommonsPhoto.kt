@@ -65,47 +65,79 @@ private fun fetch(url: okhttp3.HttpUrl, limit: Long): ByteArray {
 private suspend fun thumbnail(query: String, pageId: Long?): Thumbnail = withContext(Dispatchers.IO) {
     val cacheKey = "$pageId:$query"
     thumbs.get(cacheKey)?.let { return@withContext it }
-    val api = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=500".toHttpUrl()
-        .newBuilder().addQueryParameter("gsrsearch", "$query filetype:bitmap").build()
-    fun findPage(endpoint: okhttp3.HttpUrl): JSONObject? {
-        val pages = JSONObject(fetch(endpoint, 128000).decodeToString()).optJSONObject("query")?.optJSONArray("pages") ?: return null
-        return (0 until pages.length()).map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
-            .firstOrNull { page ->
+    val base = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url&iiurlwidth=500"
+    fun search(term: String) = "$base&generator=search&gsrnamespace=6&gsrlimit=4".toHttpUrl()
+        .newBuilder().addQueryParameter("gsrsearch", "$term filetype:bitmap").build()
+    val terms = query.split(' ').filter { it.isNotBlank() }
+    val lookups = buildList {
+        if (pageId != null) add("$base&pageids=$pageId".toHttpUrl())
+        add(search(query))
+        if (terms.size >= 4) add(search(terms.takeLast(2).joinToString(" ")))
+        add("$base&generator=images&redirects=1&gimlimit=8".toHttpUrl().newBuilder().addQueryParameter("titles", query).build())
+        if (query.all { it in 'A'..'Z' || it in 'a'..'z' || it == ' ' || it == '-' }) {
+            val plural = if (query.endsWith("s")) query else query + "s"
+            add("$base&generator=categorymembers&gcmtype=file&gcmlimit=8".toHttpUrl().newBuilder()
+                .addQueryParameter("gcmtitle", "Category:${plural.replaceFirstChar { it.uppercase() }}").build())
+        }
+    }
+    var failed = false
+    for (endpoint in lookups) {
+        ensureActive()
+        val pages = try {
+            val data = JSONObject(fetch(endpoint, 128000).decodeToString())
+            if (data.has("error")) failed = true
+            data.optJSONObject("query")?.optJSONArray("pages") ?: continue
+        } catch (e: java.io.IOException) {
+            android.util.Log.w("CommonsPhoto", "lookup ${e.javaClass.simpleName}")
+            failed = true
+            continue
+        }
+        val candidates = (0 until pages.length()).map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
+            .filter { page ->
                 page.optString("title").substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp") &&
                     page.optJSONArray("imageinfo")?.optJSONObject(0)?.has("thumburl") == true
             }
+        for (page in candidates.take(2)) {
+            ensureActive()
+            try {
+                val item = decodeThumbnail(page)
+                thumbs.put(cacheKey, item)
+                return@withContext item
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                failed = true
+                android.util.Log.w("CommonsPhoto", "thumbnail ${e.javaClass.simpleName}")
+            }
+        }
     }
-    // Commons may return HTTP 200 with a busy search error. Gallery pages use a separate index.
-    val page = if (pageId != null) {
-        requireNotNull(findPage("https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url&iiurlwidth=500&pageids=$pageId".toHttpUrl()))
-    } else findPage(api) ?: run {
-        ensureActive()
-        val gallery = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=images&redirects=1&gimlimit=8&prop=imageinfo&iiprop=url&iiurlwidth=500".toHttpUrl()
-            .newBuilder().addQueryParameter("titles", query).build()
-        requireNotNull(findPage(gallery))
-    }
+    if (!failed) throw NoPhoto()
+    error("Commons unavailable")
+}
+
+private class NoPhoto : Exception()
+
+private fun decodeThumbnail(page: JSONObject): Thumbnail {
     val url = page.getJSONArray("imageinfo").getJSONObject(0).getString("thumburl").toHttpUrl()
     require(url.isHttps && url.host == "upload.wikimedia.org" && url.port == 443 && url.encodedPath.startsWith("/wikipedia/commons/"))
-    ensureActive()
     val bytes = fetch(url, 2_000_000)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
     val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-    Thumbnail(bitmap, "https://commons.wikimedia.org/?curid=${page.getLong("pageid")}", page.getString("title").removePrefix("File:"))
-        .also { thumbs.put(cacheKey, it) }
+    return Thumbnail(bitmap, "https://commons.wikimedia.org/?curid=${page.getLong("pageid")}", page.getString("title").removePrefix("File:"))
 }
 
 @Composable
 internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query, photo.pageId) {
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Thumbnail?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var failure by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
-        failed = false
+        failure = 0
         try { result = thumbnail(photo.query, photo.pageId) }
         catch (e: CancellationException) { throw e }
-        catch (_: Exception) { failed = true }
+        catch (_: NoPhoto) { failure = R.string.vr_missing }
+        catch (_: Exception) { failure = R.string.vr_retry }
     }
     val item = result
     val colors = Dsh.colors
@@ -114,8 +146,8 @@ internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query, photo.pageI
         if (item != null) {
             Image(item.bitmap.asImageBitmap(), item.title, Modifier.fillMaxWidth().heightIn(max = 280.dp)
                 .aspectRatio(item.bitmap.width.toFloat() / item.bitmap.height))
-        } else if (failed) {
-            Text(stringResource(R.string.vr_retry) + " · " + photo.query,
+        } else if (failure != 0) {
+            Text(stringResource(failure) + " · " + photo.query,
                 Modifier.fillMaxWidth().clickable { attempt++ }.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
         } else LinearProgressIndicator(Modifier.fillMaxWidth())
         Text(photo.caption, Modifier.padding(horizontal = 14.dp), style = DshType.s14, color = colors.labelPrimary)

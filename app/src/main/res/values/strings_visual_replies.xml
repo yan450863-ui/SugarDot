@@ -16,4 +16,5 @@
     <string name="vr_source">来源 · Wikimedia Commons ↗</string>
     <string name="vr_generate">允许生图</string>
     <string name="vr_generate_hint">网络配图无结果时，糖点可调用已配置的图片生成模型绘制示意图，可能消耗额度。</string>
+    <string name="vr_missing">未找到匹配图片，点按重试</string>
 </resources>

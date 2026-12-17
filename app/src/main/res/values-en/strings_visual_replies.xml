@@ -16,4 +16,5 @@
     <string name="vr_source">Source · Wikimedia Commons ↗</string>
     <string name="vr_generate">Allow image generation</string>
     <string name="vr_generate_hint">If Commons finds no image, SugarDot may use your configured image model. Charges may apply.</string>
+    <string name="vr_missing">No matching image. Tap to retry</string>
 </resources>
