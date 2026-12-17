@@ -94,7 +94,11 @@ internal fun ReplyMarkdown(
     text: String, streaming: Boolean = false, canvas: Map<String, CanvasRegion> = emptyMap(),
     expandedRegion: String? = null, onCanvasToggle: (String) -> Unit = {},
 ) {
-    val parts = remember(text, streaming) { replyParts(text, streaming) }
+    val prefs = currentVisuals()
+    val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
+    val parts = remember(text, streaming, prefs.mode) {
+        replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3)
+    }
     if (parts.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEachIndexed { index, source ->
@@ -105,7 +109,15 @@ internal fun ReplyMarkdown(
                 if (!show) return@forEachIndexed
                 remember(source) { resolveVisual(source.payload) }
             } else source
+            if ((simple && part !is ReplyPart.Markdown && part !is ReplyPart.Unrendered) ||
+                (!prefs.widgets && part is ReplyPart.Widget)) {
+                val summary = part.readableText().trim()
+                if (summary.isNotEmpty()) Text(summary, style = DshType.s14, color = Dsh.colors.labelPrimary)
+                return@forEachIndexed
+            }
             when (part) {
+                is ReplyPart.Photo -> if (prefs.images && !streaming) CommonsPhoto(part, prefs.preload && index < 12)
+                    else Text(part.caption, style = DshType.s14, color = Dsh.colors.labelPrimary)
                 is ReplyPart.Deferred -> Unit
                 is ReplyPart.Graph -> KnowledgeCard(part.graph)
                 is ReplyPart.Widget -> ReplyWidgetCard(part.widget)

@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import io.github.jackwener.dsh.core.session.canvasIdPattern
 
 internal sealed interface ReplyPart {
+    data class Photo(val query: String, val caption: String) : ReplyPart
     data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>) : ReplyPart
     data class Matrix(val title: String, val columns: List<String>, val rows: List<ComparisonRow>) : ReplyPart
     data class Markdown(val text: String) : ReplyPart
@@ -86,7 +87,7 @@ private const val visualLanguage = "sugardot-visual"
 private const val maxVisualLength = 8_192
 private const val eagerVisuals = 3
 
-internal fun replyParts(text: String, streaming: Boolean = false): List<ReplyPart> {
+internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit: Int = eagerVisuals): List<ReplyPart> {
     if (visualLanguage !in text) return listOf(ReplyPart.Markdown(text))
     val parts = mutableListOf<ReplyPart>()
     var markdownStart = 0
@@ -114,7 +115,7 @@ internal fun replyParts(text: String, streaming: Boolean = false): List<ReplyPar
                 if (visualStart >= 0) {
                     if (markdownStart < visualStart) parts += ReplyPart.Markdown(text.substring(markdownStart, visualStart))
                     val payload = text.substring(payloadStart, lineStart).removeSuffix("\n").removeSuffix("\r")
-                    parts += if (++visualCount <= eagerVisuals) resolveVisual(payload) else ReplyPart.Deferred(payload, visualCount)
+                    parts += if (++visualCount <= expandedLimit) resolveVisual(payload) else ReplyPart.Deferred(payload, visualCount)
                     markdownStart = nextLine
                 }
                 openFence = null
@@ -191,6 +192,12 @@ private fun parseVisual(payload: String): ReplyPart {
     val version = data["version"]
     if (version != null && version != JsonPrimitive(1)) return invalid("version 须为数字 1 或省略")
     val type = data.string("type").orEmpty()
+    if (type == "photo") {
+        val term = data.string("query")?.trim().orEmpty()
+        if (fallback == null || term.length !in 2..56 || !term.matches(Regex("""[\p{L}][\p{L}\p{M} -]*""")))
+            return invalid("配图需要简短的公开主题和文字说明")
+        return ReplyPart.Photo(term, fallback)
+    }
     if (type in widgetKinds) return parseWidget(data, type, fallback)?.let { ReplyPart.Widget(it) }
         ?: invalid(when {
             (data.string("title")?.trim()?.length ?: 0) !in 1..72 -> "$type.title 须为 1–72 字的字符串"
@@ -295,6 +302,7 @@ internal fun replyTextForCopy(text: String): String = replyParts(text).joinToStr
 
 internal fun ReplyPart.readableText(): String {
     return when (val part = this) {
+        is ReplyPart.Photo -> "\n${part.caption}\n\n"
         is ReplyPart.Deferred -> resolveVisual(part.payload).readableText()
         is ReplyPart.Graph -> "\n${part.graph.plainText()}\n"
         is ReplyPart.Widget -> "\n${part.widget.plainText()}\n"

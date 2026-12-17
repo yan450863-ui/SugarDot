@@ -281,7 +281,9 @@ class EngineManager @Inject constructor(
     /** Provider keys and secret header values, plus the extensions' environment (plugin registries, MCP header secrets): env var name → value. */
     private fun providerKeys(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): Map<String, String> {
         val official = if (deepSeekRoute(st) == DEEPSEEK_API_ROUTE) deepSeekKey(st)?.let { mapOf("DEEPSEEK_API_KEY" to it) }.orEmpty() else emptyMap()
-        return functionEnvironment(st, search) + magpie.environment() + settings.betaEnvironment() + official +
+        return mapOf("DSH_VISUAL_MODE" to st.visuals.mode.name,
+            "DSH_VISUAL_IMAGES" to if (st.visuals.images && search.enabled && st.visuals.mode != io.github.jackwener.dsh.core.data.VisualMode.Simple) "1" else "0",
+            "DSH_VISUAL_WIDGETS" to if (st.visuals.widgets) "1" else "0") + functionEnvironment(st, search) + magpie.environment() + settings.betaEnvironment() + official +
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
     }
 

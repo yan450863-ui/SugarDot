@@ -61,6 +61,15 @@ enum class Effort(val id: String, val label: String) {
 internal fun followsRecentModel(flag: Boolean?, provider: String?, model: String?): Boolean =
     flag ?: (provider == null && model == null)
 
+enum class VisualMode { Simple, Smart, Rich }
+
+data class VisualPreferences(
+    val mode: VisualMode = VisualMode.Smart,
+    val images: Boolean = false,
+    val preload: Boolean = false,
+    val widgets: Boolean = true,
+)
+
 data class Settings(
     /** Selected route: "" = DeepSeek (key or account), else a third-party provider's route id ([providers]). */
     val provider: String = "",
@@ -73,6 +82,7 @@ data class Settings(
     val floatingBall: Boolean = false,
     /** 操作时显示状态: the ball's status capsule, and the border while the agent operates the user's screen. */
     val ballStatus: Boolean = true,
+    val visuals: VisualPreferences = VisualPreferences(),
     val taskIsland: Boolean = false,
     val dailyTokenLimit: Long = 0,
     val sessionTokenLimit: Long = 0,
@@ -190,6 +200,10 @@ class SettingsRepository @Inject constructor(
         val notifBlocked = stringSetPreferencesKey("notif_blocked")
         val ball = booleanPreferencesKey("floating_ball")
         val ballStatus = booleanPreferencesKey("ball_status")
+        val visualMode = stringPreferencesKey("visual_mode")
+        val visualImages = booleanPreferencesKey("visual_images")
+        val visualPreload = booleanPreferencesKey("visual_preload")
+        val visualWidgets = booleanPreferencesKey("visual_widgets")
         val taskIsland = booleanPreferencesKey("task_island")
         val dailyTokens = longPreferencesKey("daily_tokens")
         val sessionTokens = longPreferencesKey("session_tokens")
@@ -268,6 +282,8 @@ class SettingsRepository @Inject constructor(
         notificationBlocked = this[K.notifBlocked] ?: emptySet(),
         floatingBall = this[K.ball] ?: false,
         ballStatus = this[K.ballStatus] ?: true,
+        visuals = VisualPreferences(VisualMode.entries.find { it.name == this[K.visualMode] } ?: VisualMode.Smart,
+            this[K.visualImages] ?: false, this[K.visualPreload] ?: false, this[K.visualWidgets] ?: true),
         taskIsland = this[K.taskIsland] ?: false,
         dailyTokenLimit = this[K.dailyTokens] ?: 0,
         sessionTokenLimit = this[K.sessionTokens] ?: 0,
@@ -420,6 +436,12 @@ class SettingsRepository @Inject constructor(
     }
     suspend fun setNotificationBlocked(apps: Set<String>) = context.store.edit { it[K.notifBlocked] = apps }
     suspend fun setFloatingBall(on: Boolean) = context.store.edit { it[K.ball] = on }
+    suspend fun setVisuals(mode: VisualMode?, images: Boolean?, preload: Boolean?, widgets: Boolean?) = context.store.edit { prefs ->
+        mode?.let { prefs[K.visualMode] = it.name }
+        images?.let { prefs[K.visualImages] = it }
+        preload?.let { prefs[K.visualPreload] = it }
+        widgets?.let { prefs[K.visualWidgets] = it }
+    }
     suspend fun setTaskIsland(on: Boolean) = context.store.edit { it[K.taskIsland] = on }
     suspend fun setBallStatus(on: Boolean) = context.store.edit { it[K.ballStatus] = on }
     suspend fun setLimits(daily: Long, session: Long) = context.store.edit {

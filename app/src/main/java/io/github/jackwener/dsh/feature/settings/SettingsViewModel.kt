@@ -342,6 +342,10 @@ class SettingsViewModel @Inject constructor(
     /** Bumped on resume so permission rows re-check their status. */
     val permissionTick = MutableStateFlow(0)
     fun setBall(on: Boolean) = viewModelScope.launch { repo.setFloatingBall(on); FloatingBallService.setEnabled(context, on) }
+    fun setVisuals(mode: io.github.jackwener.dsh.core.data.VisualMode? = null, images: Boolean? = null,
+                   preload: Boolean? = null, widgets: Boolean? = null) = viewModelScope.launch {
+        repo.setVisuals(mode, images, preload, widgets)
+    }
     fun setTaskIsland(on: Boolean) = viewModelScope.launch { repo.setTaskIsland(on) }
     fun setBallStatus(on: Boolean) = viewModelScope.launch { repo.setBallStatus(on) }
     suspend fun setLimits(daily: Long, session: Long) { repo.setLimits(daily, session) }

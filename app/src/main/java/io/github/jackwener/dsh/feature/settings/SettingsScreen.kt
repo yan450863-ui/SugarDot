@@ -134,6 +134,7 @@ fun isZh(): Boolean = LocalConfiguration.current.locales[0].language == "zh"
 
 enum class SettingsSection(val label: Int, val icon: Int) {
     Account(R.string.acct_nav, R.drawable.dsw_user_outline), General(R.string.set_entry_points, R.drawable.dsw_panel_left_outline),
+    VisualReplies(R.string.vr_title, R.drawable.sugar_gallery),
     Model(R.string.set_model, R.drawable.dsw_database_outline), Agent(R.string.settings_agent_experience, R.drawable.dsw_skill_outline),
     Magpie(R.string.magpie_gateway, R.drawable.dsw_api_outline),
     LegacyProviders(R.string.magpie_legacy_providers, R.drawable.dsw_archive_off_outline),
@@ -249,6 +250,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
         }, scrollContent = section != SettingsSection.Extensions) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
+                SettingsSection.VisualReplies -> VisualReplySettings(vm)
                 SettingsSection.General -> GeneralSection(vm)
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
                 SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
@@ -386,6 +388,8 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
         ),
         R.string.settings_group_preferences to listOf(
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
+                settingsIndexEntry(SettingsSection.VisualReplies, onOpen, summary = stringResource(visualModes[settings.visuals.mode.ordinal]),
+                    keywords = "图文 配图 画廊 交互 图表 visual images"),
                 settingsIndexEntry(SettingsSection.General, onOpen),
                 settingsIndexEntry(SettingsSection.Privacy, onOpen),
         ),
@@ -483,6 +487,41 @@ internal fun resumeTick(): Int {
         owner.lifecycle.addObserver(obs); onDispose { owner.lifecycle.removeObserver(obs) }
     }
     return tick
+}
+
+private val visualModes = listOf(R.string.vr_simple, R.string.vr_smart, R.string.vr_rich)
+
+@Composable
+private fun VisualReplySettings(vm: SettingsViewModel) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val searchVm: SearchSettingsViewModel = hiltViewModel()
+    val search by searchVm.settings.collectAsStateWithLifecycle()
+    val v = settings.visuals
+    val modes = io.github.jackwener.dsh.core.data.VisualMode.entries
+    val active = v.mode != modes.first()
+    SettingsCard {
+        SettingsRow(stringResource(R.string.vr_style), stringResource(when (v.mode.ordinal) {
+            0 -> R.string.vr_simple_hint
+            1 -> R.string.vr_smart_hint
+            else -> R.string.vr_rich_hint
+        }), divider = false, stacked = true) {
+            SettingsPill(visualModes, v.mode.ordinal, Modifier.fillMaxWidth()) { vm.setVisuals(mode = modes[it]) }
+        }
+    }
+    SettingsCard {
+        SettingsRow(stringResource(R.string.vr_images), stringResource(if (search.enabled) R.string.vr_images_hint else R.string.vr_search_off), divider = false) {
+            DSwitch(v.images && search.enabled && active, { vm.setVisuals(images = it) }, enabled = search.enabled && active)
+        }
+        val canLoad = active && search.enabled && v.images
+        SettingsRow(stringResource(R.string.vr_preload), stringResource(R.string.vr_preload_hint)) {
+            DSwitch(canLoad && v.preload, { vm.setVisuals(preload = it) }, enabled = canLoad)
+        }
+    }
+    SettingsCard {
+        SettingsRow(stringResource(R.string.vr_widgets), stringResource(R.string.vr_widgets_hint), divider = false) {
+            DSwitch(active && v.widgets, { vm.setVisuals(widgets = it) }, enabled = active)
+        }
+    }
 }
 
 @Composable
