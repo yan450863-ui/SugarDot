@@ -133,7 +133,8 @@ private class NoPhoto : Exception()
 
 private fun decodeThumbnail(context: Context, page: JSONObject): Thumbnail {
     val url = page.getJSONArray("imageinfo").getJSONObject(0).getString("thumburl").toHttpUrl()
-    require(url.isHttps && url.host == "upload.wikimedia.org" && url.port == 443 && url.encodedPath.startsWith("/wikipedia/commons/"))
+    require(url.isHttps && url.host in setOf("thumb.wikimedia.org", "upload.wikimedia.org") &&
+        url.port == 443 && url.encodedPath.startsWith("/wikipedia/commons/"))
     val bytes = fetch(context, url, 2_000_000)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
