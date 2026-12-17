@@ -83,6 +83,8 @@ class SettingsViewModel @Inject constructor(
 ) : ViewModel() {
     val settings: StateFlow<DshSettings> = repo.settings.stateIn(viewModelScope, SharingStarted.Eagerly, DshSettings())
     val engineState: StateFlow<EngineState> = engine.state
+    internal val imageTool = engine.imageTool
+    internal val videoTool = engine.videoTool
     internal val nativeDeepSeekAvailable = engine.nativeDeepSeekAvailable
     val doctor = MutableStateFlow<List<DoctorCheck>>(emptyList())
     val keyStatus = MutableStateFlow<String?>(null)

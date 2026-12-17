@@ -152,7 +152,7 @@ test('private configure RPC adds the chat tool and saves a clickable file in the
   })
   assert.equal(tool, undefined)
   const configure = resolveMethod('android/image/configure')
-  assert.deepEqual(await configure({ defaultModel: 'relay/image', routes: [{ id: 'relay/image', model: 'image', baseUrl }] }), { gatewayListening: false })
+  assert.deepEqual(await configure({ defaultModel: 'relay/image', routes: [{ id: 'relay/image', model: 'image', baseUrl }] }), { imageRegistered: true, gatewayListening: false })
   assert.equal(tool.name, 'generate_image')
   await assert.rejects(tool.execute({ prompt: 'A tree' }, { agent: { session: 'unknown' } }), { code: 'image_workspace_unavailable' })
   assert.equal(requests.length, 0)
@@ -177,15 +177,35 @@ test('private configure RPC switches the loopback gateway on, rotates its key, a
   } })
   context.after(() => dispose?.())
   const configure = resolveMethod('android/image/configure')
-  assert.deepEqual(await configure({ gatewayEnabled: true }), { gatewayListening: false, gatewayError: 'missing_gateway_key' })
-  assert.deepEqual(await configure({ gatewayEnabled: true, gatewayKey: 'image-fixture-first' }), { gatewayListening: true })
+  assert.deepEqual(await configure({ gatewayEnabled: true }), { imageRegistered: false, gatewayListening: false, gatewayError: 'missing_gateway_key' })
+  assert.deepEqual(await configure({ gatewayEnabled: true, gatewayKey: 'image-fixture-first' }), { imageRegistered: false, gatewayListening: true })
   const firstPort = gateway.port
   const list = (port, key) => fetch(`http://127.0.0.1:${port}/v1/models`, { headers: { Authorization: `Bearer ${key}` } })
   assert.equal((await list(firstPort, 'image-fixture-first')).status, 200)
-  assert.deepEqual(await configure({ gatewayEnabled: true, gatewayKey: 'image-fixture-next' }), { gatewayListening: true })
+  assert.deepEqual(await configure({ gatewayEnabled: true, gatewayKey: 'image-fixture-next' }), { imageRegistered: false, gatewayListening: true })
   assert.equal((await list(gateway.port, 'image-fixture-first')).status, 401)
   assert.equal((await list(gateway.port, 'image-fixture-next')).status, 200)
   const secondPort = gateway.port
-  assert.deepEqual(await configure({ gatewayEnabled: false }), { gatewayListening: false })
+  assert.deepEqual(await configure({ gatewayEnabled: false }), { imageRegistered: false, gatewayListening: false })
   await assert.rejects(list(secondPort, 'image-fixture-next'))
+})
+
+test('image tool registration is independent of HTTP and recovers on reconfiguration', async t => {
+  let rpc, tool
+  apply({
+    tools: { get: () => tool, register(def) { tool = def; return () => { tool = undefined } } },
+    on(event, handler) { if (event === 'sdk-extensions/resolve') rpc = handler },
+    effect(factory) { t.after(factory()) },
+  })
+  const configure = rpc('android/image/configure')
+  const status = rpc('android/image/status')
+  const config = { routes: [{ id: 'relay/image', model: 'image', baseUrl: 'https://example.org' }] }
+  assert.equal((await configure(config)).imageRegistered, true)
+  const original = tool
+  await configure(config)
+  assert.equal(tool, original)
+  tool = undefined
+  assert.equal(status().imageRegistered, false)
+  assert.equal((await configure(config)).imageRegistered, true)
+  assert.equal((await configure({ routes: [] })).imageRegistered, false)
 })

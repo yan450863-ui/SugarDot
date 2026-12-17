@@ -122,7 +122,14 @@ internal class MagpieSettingsViewModel @Inject constructor(
         mutable.value = mutable.value.copy(loading = true)
         refreshJob = viewModelScope.launch {
             try {
-                mutable.value = MagpieUiState(snapshot = gateway.settings())
+                var snapshot = gateway.settings()
+                for (wait in listOf(750L, 2000L, 5000L)) {
+                    if (!snapshot.optBoolean("accountModelsPending")) break
+                    mutable.value = MagpieUiState(snapshot = snapshot, loading = true)
+                    delay(wait)
+                    snapshot = gateway.settings()
+                }
+                mutable.value = MagpieUiState(snapshot = snapshot)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {

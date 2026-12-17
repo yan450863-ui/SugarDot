@@ -80,7 +80,9 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
   configureVideo({ enabled: process.env.DSH_VIDEO_ENABLED === '1' })
   let unregisterTool
   let gatewayError
-  const status = () => ({ gatewayListening: Boolean(gateway), ...(gatewayError ? { gatewayError } : {}) })
+  const registered = () => Boolean(unregisterTool) && !disposal &&
+    (typeof ctx.tools.get !== 'function' || ctx.tools.get('generate_image') !== undefined)
+  const status = () => ({ imageRegistered: registered(), gatewayListening: Boolean(gateway), ...(gatewayError ? { gatewayError } : {}) })
   const generate = createImageService()
   const current = () => config
   const configure = (params, lifetime) => {
@@ -92,6 +94,10 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
       config = next
       if (typeof params?.videoEnabled === 'boolean') configureVideo({ enabled: params.videoEnabled })
       gatewayError = undefined
+      if (unregisterTool && !registered()) {
+        unregisterTool()
+        unregisterTool = undefined
+      }
       if (next.routes.size && !unregisterTool) unregisterTool = ctx.tools.register(imageTool(ctx, current, generate))
       else if (!next.routes.size && unregisterTool) {
         unregisterTool()
@@ -108,6 +114,8 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
           catch (error) { gatewayError = error?.code === 'EADDRINUSE' ? 'gateway_port_in_use' : 'gateway_start_failed' }
         }
       }
+      // Let the tools/change listener update existing agents before acknowledging.
+      await new Promise(resolve => setImmediate(resolve))
       return status()
     }
     const result = pending.then(update)

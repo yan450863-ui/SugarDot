@@ -21,6 +21,15 @@
     <string name="fr_down">Move down</string>
     <string name="fr_failed">Could not save. Try again.</string>
     <string name="fr_loading">Loading models…</string>
+    <string name="fr_state_ready">Ready</string>
+    <string name="fr_state_configured">Configured</string>
+    <string name="fr_state_stopped">Stopped</string>
+    <string name="fr_state_starting">Starting</string>
+    <string name="fr_state_syncing">Syncing</string>
+    <string name="fr_state_disabled">Off</string>
+    <string name="fr_state_missing">Not configured</string>
+    <string name="fr_state_unavailable">Unavailable</string>
+    <string name="fr_state_loading">Loading</string>
     <string name="fr_chat">Chat model</string>
     <string name="fr_recent">Use last conversation model</string>
     <string name="fr_default_hint">Only sets the starting model for new chats.</string>

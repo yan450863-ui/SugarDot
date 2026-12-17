@@ -17,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -35,6 +36,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.*
 import io.github.jackwener.dsh.core.designsystem.*
+import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.provider.ReasoningLevel
 import io.github.jackwener.dsh.core.session.SessionTitles
@@ -70,10 +72,58 @@ private fun JSONObject.catalogPlan(kind: String, group: String): FunctionPlan? {
     })
 }
 
+private enum class RouteStatus(val label: Int) {
+    Ready(R.string.fr_state_ready), Configured(R.string.fr_state_configured),
+    Stopped(R.string.fr_state_stopped), Starting(R.string.fr_state_starting),
+    Syncing(R.string.fr_state_syncing), Disabled(R.string.fr_state_disabled),
+    Missing(R.string.fr_state_missing), Unavailable(R.string.fr_state_unavailable), Loading(R.string.fr_state_loading)
+}
+
+private fun routeStatus(kind: FunctionModelGroup, plan: FunctionPlan?, state: MagpieUiState,
+                        engine: EngineState, registered: Boolean?): RouteStatus {
+    if (kind.media && state.error != null) return RouteStatus.Unavailable
+    if (plan == null) return if (state.loading || state.snapshot == null) RouteStatus.Loading else RouteStatus.Unavailable
+    if (kind.media && state.snapshot?.optJSONObject("features")?.optJSONObject(kind.id)?.optBoolean("disabled") == true)
+        return RouteStatus.Disabled
+    if (plan.vendors.isEmpty()) return if (state.loading) RouteStatus.Loading else RouteStatus.Missing
+    if (!plan.enabled) return RouteStatus.Disabled
+    if (plan.first == null) return RouteStatus.Missing
+    if (!kind.generated) return RouteStatus.Configured
+    return when (engine) {
+        EngineState.Stopped -> RouteStatus.Stopped
+        EngineState.Starting -> RouteStatus.Starting
+        is EngineState.Failed -> RouteStatus.Unavailable
+        EngineState.Ready -> when (registered) {
+            true -> RouteStatus.Ready
+            false -> RouteStatus.Unavailable
+            null -> RouteStatus.Syncing
+        }
+    }
+}
+
+@Composable
+private fun FunctionRouteStatusPill(status: RouteStatus) {
+    val colors = Dsh.colors
+    val tint = when (status) {
+        RouteStatus.Ready -> colors.success
+        RouteStatus.Unavailable -> colors.error
+        RouteStatus.Missing, RouteStatus.Starting, RouteStatus.Syncing -> colors.warnLabel
+        else -> colors.labelSecondary
+    }
+    Row(Modifier.background(tint.copy(alpha = .09f), CircleShape).padding(horizontal = 9.dp, vertical = 3.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(6.dp)) { drawCircle(tint) }
+        Text(stringResource(status.label), style = DshType.xxs12m, color = colors.labelSecondary, maxLines = 1)
+    }
+}
+
 @Composable
 internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> Unit, open: (Route) -> Unit, initialGroup: FunctionModelGroup? = null) {
     val st by vm.settings.collectAsStateWithLifecycle()
     val native by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
+    val engineState by vm.engineState.collectAsStateWithLifecycle()
+    val imageTool by vm.imageTool.collectAsStateWithLifecycle()
+    val videoTool by vm.videoTool.collectAsStateWithLifecycle()
     val service: MagpieSettingsViewModel = hiltViewModel()
     val state by service.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(service) { service.refresh(); onPauseOrDispose {} }
@@ -116,7 +166,11 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 Column(Modifier.fillMaxWidth().clip(Radius.md).background(Dsh.colors.bgLayer1)) {
                     val plan = plans[kind]
                     val top = plan?.first
+                    val status = routeStatus(kind, plan, state, engineState,
+                        if (kind == FunctionModelGroup.Image) imageTool else videoTool)
                     val summary = when {
+                        status == RouteStatus.Disabled -> plan?.preferred?.first?.name
+                        status == RouteStatus.Loading -> null
                         plan == null -> stringResource(if (state.loading) R.string.fr_loading else R.string.function_model_unavailable)
                         kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
                         !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
@@ -130,7 +184,12 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                             if (top.id.startsWith("@") && top.id != FunctionPlan.FOLLOW) top.name else top.first!!.name
                     }
                     SettingsRow(stringResource(kind.title), summary, divider = false, onClick = { active = kind },
-                        leading = { SettingsRowIcon(kind.icon) }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp) })
+                        leading = { SettingsRowIcon(kind.icon) }, trailing = {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                FunctionRouteStatusPill(status)
+                                DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp)
+                            }
+                        })
                 }
             }
         }

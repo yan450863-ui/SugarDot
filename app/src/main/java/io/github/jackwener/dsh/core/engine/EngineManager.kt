@@ -304,6 +304,10 @@ class EngineManager @Inject constructor(
 
     private var appliedImageRouting: Pair<ByteArray, Long>? = null
     private var appliedVideoEnabled: Boolean? = null
+    private val _imageTool = MutableStateFlow<Boolean?>(null)
+    internal val imageTool = _imageTool.asStateFlow()
+    private val _videoTool = MutableStateFlow<Boolean?>(null)
+    internal val videoTool = _videoTool.asStateFlow()
 
     init {
         scope.launch(Dispatchers.Main.immediate) {
@@ -362,24 +366,40 @@ class EngineManager @Inject constructor(
         val config = imageRouting.settings.value
         val revision = imageRouting.gatewayRevision.value
         try {
+            _videoTool.value = appliedVideoEnabled == true && videoEnabled
             val imageSettings = magpie.imageRouting(config)
             val payload = imageRoutingPayload(imageSettings, listOf(magpie.imageProvider()), { null }, { null },
                 if (config.gatewayEnabled) imageRouting.gatewayKey() else null)
+            val expected = (payload["routes"] as kotlinx.serialization.json.JsonArray).isNotEmpty()
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(payload.toString().toByteArray())
-            if (appliedImageRouting?.let { (previous, previousRevision) -> previous.contentEquals(digest) && previousRevision == revision } == true) return
+            if (appliedImageRouting?.let { (previous, previousRevision) -> previous.contentEquals(digest) && previousRevision == revision } == true) {
+                val status = withTimeoutOrNull(2_000) {
+                    peer.request("android/image/status", buildJsonObject {}) as? JsonObject
+                }
+                val registered = (status?.get("imageRegistered") as? JsonPrimitive)?.booleanOrNull
+                if (registered == expected) {
+                    _imageTool.value = registered == true
+                    return
+                }
+            }
+            appliedImageRouting = null
+            _imageTool.value = null
             val reply = withTimeoutOrNull(5_000) { peer.request("android/image/configure", payload) } as? JsonObject
+            val registered = (reply?.get("imageRegistered") as? JsonPrimitive)?.booleanOrNull
+            _imageTool.value = registered == true && expected
             val listening = (reply?.get("gatewayListening") as? JsonPrimitive)?.booleanOrNull
             val status = when {
                 listening == true && config.gatewayEnabled -> ImageGatewayStatus.Listening
                 listening == false && !config.gatewayEnabled -> ImageGatewayStatus.Off
                 else -> ImageGatewayStatus.Unavailable
             }
-            appliedImageRouting = if (status == ImageGatewayStatus.Unavailable) null else digest to revision
+            appliedImageRouting = if (status == ImageGatewayStatus.Unavailable || registered != expected) null else digest to revision
             imageRouting.reportGateway(config.gatewayEnabled, status)
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (_: Exception) {
             appliedImageRouting = null
+            _imageTool.value = false
             imageRouting.reportGateway(config.gatewayEnabled, ImageGatewayStatus.Unavailable)
             Log.w(TAG, "image routing configuration could not be sent")
         }
@@ -593,6 +613,8 @@ class EngineManager @Inject constructor(
                 if (current.sessionTokenLimit > 0) put("sessionTokenLimit", current.sessionTokenLimit)
                 if (current.dailyTokenLimit > 0) put("dailyTokenLimit", current.dailyTokenLimit)
             })
+            // Register tools before the first session can observe Ready.
+            syncMediaRouting(peer)
             startupMillis = SystemClock.elapsedRealtime() - t0
             synchronized(this) {
                 check(death?.isCompleted != true && !peer.closed.isCompleted && !bridgePeer.closed.isCompleted) {
@@ -611,7 +633,23 @@ class EngineManager @Inject constructor(
                 }
             }
             scope.launch { refreshReasoning(peer, current) }
-            scope.launch { mutex.withLock { if (sdk === peer) syncMediaRouting(peer) } }
+            // Account-backed models may arrive after the initial local catalog.
+            scope.launch {
+                for (wait in listOf(750L, 2000L, 5000L)) {
+                    delay(wait)
+                    if (sdk !== peer) break
+                    if (magpie.catalogPending) {
+                        try { magpie.ensureCatalog() }
+                        catch (cancel: CancellationException) { throw cancel }
+                        catch (_: Exception) { continue }
+                    }
+                    mutex.withLock {
+                        if (sdk !== peer) return@launch
+                        syncMediaRouting(peer)
+                    }
+                    if (!magpie.catalogPending && appliedImageRouting != null && appliedVideoEnabled == magpie.videoEnabled) break
+                }
+            }
             scope.launch { delay(RestartPolicy.STABLE_MS); if (generation == gen && sdk === peer) restarts.recordHealthy() }
             return peer
         } catch (e: Exception) {
@@ -861,6 +899,8 @@ class EngineManager @Inject constructor(
         activeRunId = null
         appliedImageRouting = null
         appliedVideoEnabled = null
+        _imageTool.value = null
+        _videoTool.value = null
         imageRouting.reportGateway(true, ImageGatewayStatus.Unavailable)
         imageRouting.reportGateway(false, ImageGatewayStatus.Off)
         activeRoute = null

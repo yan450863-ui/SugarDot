@@ -198,6 +198,7 @@ class MagpieGateway @Inject constructor(
         )
     }
 
+    internal val catalogPending get() = imageCatalog?.optBoolean("accountModelsPending") == true
     internal val videoEnabled get() = imageCatalog?.optString("videomaker")?.isNotBlank() == true
     internal val searchPlan get() = io.github.jackwener.dsh.core.data.FunctionPlan.decode(
         imageCatalog?.optJSONObject("features")?.optJSONObject("search")?.toString())
