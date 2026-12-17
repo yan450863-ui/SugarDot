@@ -63,6 +63,14 @@ class ReplyVisualBlocksTest {
         assertEquals(listOf(ReplyPart.Markdown(text)), replyParts(text))
     }
 
+    @Test fun rendererHintsAreValidatedAndRemainOptional() {
+        val valid = resolveVisual("""{"type":"bars","items":[{"label":"甲","value":2}],"encoding":{"x":"label","y":"value"},"interactions":{"fullscreen":true},"theme":{"accent":"blue"},"fallback":"甲为 2。"}""")
+        assertTrue(valid is ReplyPart.Data)
+        val invalid = resolveVisual("""{"type":"bars","items":[{"label":"甲","value":2}],"interactions":{"fullscreen":"yes"},"fallback":"甲为 2。"}""")
+        assertTrue(invalid is ReplyPart.Unrendered)
+        assertTrue((invalid as ReplyPart.Unrendered).error.contains("布尔值"))
+    }
+
     @Test fun invalidBlockNeverLeaksMarkupOrHidesFollowingText() {
         val text = "```sugardot-visual\n{invalid}\n```\n后一句。"
         assertEquals(listOf(ReplyPart.Unrendered("{invalid}", null, "需要一个完整的 JSON 对象"), ReplyPart.Markdown("后一句。")), replyParts(text))

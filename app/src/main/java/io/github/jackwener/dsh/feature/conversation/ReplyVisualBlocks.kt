@@ -195,6 +195,7 @@ private fun parseTrends(data: JsonObject): ReplyPart.Trends? {
 
 private fun parseVisual(payload: String): ReplyPart {
     val data = parseVisualObject(payload) ?: return ReplyPart.Unrendered(payload, null, "需要一个完整的 JSON 对象")
+    protocolOptionsError(data)?.let { return ReplyPart.Unrendered(payload, data.fallback(), it) }
     val fallback = data.fallback()
     fun invalid(reason: String) = ReplyPart.Unrendered(payload, fallback, reason)
     val version = data["version"]
@@ -308,6 +309,34 @@ private fun parseVisual(payload: String): ReplyPart {
     if (root != null) return ReplyPart.Relationship(root, items)
     val kind = if (type == "comparison") VisualKind.Comparison else VisualKind.Steps
     return ReplyPart.Visual(kind, items)
+}
+
+/** Optional renderer hints shared by future visualization containers.
+ * Unknown keys remain forward-compatible, while malformed known options are
+ * rejected before a renderer receives them.
+ */
+private fun protocolOptionsError(data: JsonObject): String? {
+    fun objectOrNull(key: String): JsonObject? = when (val value = data[key]) {
+        null -> null
+        is JsonObject -> value
+        else -> return "visualization.$key 须为对象"
+    }
+    objectOrNull("encoding")?.let { encoding ->
+        encoding["x"]?.let { if (it !is JsonPrimitive || !it.isString) return "visualization.encoding.x 须为字符串" }
+        encoding["y"]?.let { if (it !is JsonPrimitive || !it.isString) return "visualization.encoding.y 须为字符串" }
+    }
+    data["interactions"]?.let { value ->
+        if (value !is JsonObject) return "visualization.interactions 须为对象"
+        value.forEach { (key, option) ->
+            if (option !is JsonPrimitive || !option.content.equals("true", true) && !option.content.equals("false", true))
+                return "visualization.interactions.$key 须为布尔值"
+        }
+    }
+    data["theme"]?.let { value ->
+        if (value !is JsonObject) return "visualization.theme 须为对象"
+        value["accent"]?.let { if (it !is JsonPrimitive || !it.isString || it.content.length > 24) return "visualization.theme.accent 无效" }
+    }
+    return null
 }
 
 private fun parseVisualObject(payload: String): JsonObject? = try {
