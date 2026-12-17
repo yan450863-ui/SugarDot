@@ -115,7 +115,7 @@ private suspend fun thumbnail(context: Context, query: String, pageId: Long?): T
         for (page in candidates.take(2)) {
             ensureActive()
             try {
-                val item = decodeThumbnail(page)
+                val item = decodeThumbnail(context, page)
                 thumbs.put(cacheKey, item)
                 return@withContext item
             } catch (e: CancellationException) { throw e }
@@ -131,7 +131,7 @@ private suspend fun thumbnail(context: Context, query: String, pageId: Long?): T
 
 private class NoPhoto : Exception()
 
-private fun decodeThumbnail(page: JSONObject): Thumbnail {
+private fun decodeThumbnail(context: Context, page: JSONObject): Thumbnail {
     val url = page.getJSONArray("imageinfo").getJSONObject(0).getString("thumburl").toHttpUrl()
     require(url.isHttps && url.host == "upload.wikimedia.org" && url.port == 443 && url.encodedPath.startsWith("/wikipedia/commons/"))
     val bytes = fetch(context, url, 2_000_000)
