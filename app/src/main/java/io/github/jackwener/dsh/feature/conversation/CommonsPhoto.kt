@@ -55,7 +55,7 @@ private val client by lazy {
 private fun fetch(url: okhttp3.HttpUrl, limit: Long): ByteArray {
     val request = Request.Builder().url(url).header("User-Agent", "SugarDot/4.0 (https://github.com/yan450863-ui/SugarDot)").build()
     return client.newCall(request).execute().use { response ->
-        check(response.isSuccessful)
+        if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
         val source = requireNotNull(response.body).source()
         check(!source.request(limit + 1))
         source.readByteArray()
@@ -87,6 +87,9 @@ private suspend fun thumbnail(query: String, pageId: Long?): Thumbnail = withCon
             val data = JSONObject(fetch(endpoint, 128000).decodeToString())
             if (data.has("error")) failed = true
             data.optJSONObject("query")?.optJSONArray("pages") ?: continue
+        } catch (e: java.io.InterruptedIOException) {
+            // Other search variants use the same host. Avoid serial timeouts.
+            throw e
         } catch (e: java.io.IOException) {
             android.util.Log.w("CommonsPhoto", "lookup ${e.javaClass.simpleName}")
             failed = true
@@ -136,6 +139,7 @@ internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query, photo.pageI
         failure = 0
         try { result = thumbnail(photo.query, photo.pageId) }
         catch (e: CancellationException) { throw e }
+        catch (_: java.io.InterruptedIOException) { failure = R.string.vr_timeout }
         catch (_: NoPhoto) { failure = R.string.vr_missing }
         catch (_: Exception) { failure = R.string.vr_retry }
     }
