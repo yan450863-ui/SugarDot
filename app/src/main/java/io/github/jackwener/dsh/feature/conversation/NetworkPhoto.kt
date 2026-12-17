@@ -9,13 +9,15 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -37,7 +39,6 @@ import org.json.JSONObject
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.util.concurrent.TimeUnit
 
 @HiltViewModel
@@ -50,7 +51,7 @@ internal class VisualReplyViewModel @Inject constructor(settings: SettingsReposi
 @Composable
 internal fun currentVisuals() = hiltViewModel<VisualReplyViewModel>().prefs.collectAsStateWithLifecycle().value
 
-private data class Thumbnail(val bitmap: Bitmap, val source: String, val title: String)
+private data class Thumbnail(val bitmap: Bitmap, val title: String)
 private val thumbs = object : LruCache<String, Thumbnail>(8 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Thumbnail) = value.bitmap.byteCount
 }
@@ -106,11 +107,7 @@ private suspend fun thumbnail(context: Context, query: String): Thumbnail = with
             require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
             val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
             val title = result.optString("title").replace(Regex("<[^>]*>"), "").take(140).ifBlank { query }
-            val source = result.optString("link").toHttpUrlOrNull()?.takeIf {
-                it.isHttps && it.port == 443 && it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty() &&
-                    it.host.contains('.') && it.host.last().isLetter() && !it.host.endsWith(".local")
-            }?.toString() ?: "https://image.so.com/i".toHttpUrl().newBuilder().addQueryParameter("q", query).build().toString()
-            val item = Thumbnail(bitmap, source, title)
+            val item = Thumbnail(bitmap, title)
             thumbs.put(query, item)
             return@withContext item
         } catch (e: CancellationException) { throw e }
@@ -126,7 +123,32 @@ private suspend fun thumbnail(context: Context, query: String): Thumbnail = with
 private class NoPhoto : Exception()
 
 @Composable
-internal fun NetworkPhoto(photo: ReplyPart.Photo) = key(photo.query) {
+internal fun NetworkPhoto(photo: ReplyPart.Photo) = PhotoTile(photo, Modifier.fillMaxWidth(), compact = false)
+
+@Composable
+internal fun NetworkPhotoGallery(gallery: ReplyPart.PhotoGallery) {
+    if (gallery.carousel) BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val tileWidth = (maxWidth * .58f).coerceAtMost(220.dp)
+        LazyRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(horizontal = 2.dp),
+        ) {
+            items(gallery.photos) { photo ->
+                PhotoTile(photo, Modifier.width(tileWidth), compact = true)
+            }
+        }
+    } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            gallery.photos.forEach { photo ->
+                PhotoTile(photo, Modifier.weight(1f), compact = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoTile(photo: ReplyPart.Photo, modifier: Modifier, compact: Boolean) = key(photo.query) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Thumbnail?>(null) }
@@ -141,18 +163,23 @@ internal fun NetworkPhoto(photo: ReplyPart.Photo) = key(photo.query) {
     }
     val item = result
     val colors = Dsh.colors
-    val uri = LocalUriHandler.current
-    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(colors.bgModule).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier.clip(Radius.md).background(colors.bgModule)) {
         if (item != null) {
-            Image(item.bitmap.asImageBitmap(), item.title, Modifier.fillMaxWidth().heightIn(max = 280.dp)
-                .aspectRatio(item.bitmap.width.toFloat() / item.bitmap.height))
+            var open by remember { mutableStateOf(false) }
+            if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(item.bitmap.asImageBitmap()) { open = false }
+            val ratio = item.bitmap.width.toFloat() / item.bitmap.height
+            BoxWithConstraints(Modifier.fillMaxWidth().then(if (compact) Modifier.height(112.dp) else Modifier)) {
+                val imageHeight = if (compact) 112.dp else (maxWidth / ratio).coerceAtMost(160.dp)
+                Image(item.bitmap.asImageBitmap(), item.title,
+                    Modifier.width(maxWidth).height(imageHeight).clickable { open = true },
+                    contentScale = if (compact) ContentScale.Crop else ContentScale.Fit)
+            }
         } else if (failure != 0) {
             Text(stringResource(failure) + " · " + photo.query,
                 Modifier.fillMaxWidth().clickable { attempt++ }.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
-        } else LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(photo.caption.removeSuffix("（来自 Wikimedia Commons）"), Modifier.padding(horizontal = 14.dp), style = DshType.s14, color = colors.labelPrimary)
-        if (item != null) Text(stringResource(R.string.vr_source) + " · " + item.title,
-            Modifier.fillMaxWidth().clickable { runCatching { uri.openUri(item.source) } }.padding(horizontal = 14.dp),
-            style = DshType.xs13, color = colors.info, maxLines = 2)
+        } else Box(Modifier.fillMaxWidth().height(if (compact) 112.dp else 144.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { LinearProgressIndicator(Modifier.fillMaxWidth(.55f)) }
+        Text(cleanPhotoCaption(photo.caption), Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            style = if (compact) DshType.xs13 else DshType.s14, color = colors.labelPrimary,
+            maxLines = if (compact) 2 else Int.MAX_VALUE, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

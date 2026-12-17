@@ -8,6 +8,7 @@ import io.github.jackwener.dsh.core.session.canvasIdPattern
 
 internal sealed interface ReplyPart {
     data class Photo(val query: String, val caption: String, val pageId: Long? = null) : ReplyPart
+    data class PhotoGallery(val photos: List<Photo>, val carousel: Boolean, val fallback: String) : ReplyPart
     data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>) : ReplyPart
     data class Matrix(val title: String, val columns: List<String>, val rows: List<ComparisonRow>) : ReplyPart
     data class Markdown(val text: String) : ReplyPart
@@ -22,6 +23,13 @@ internal sealed interface ReplyPart {
     data class Trends(val title: String, val unit: String, val labels: List<String>, val series: List<TrendLine>) : ReplyPart
     data object Loading : ReplyPart
 }
+
+private val photoAttributionSuffix = Regex(
+    """\s*[（(]\s*来自\s*(?:Wikimedia Commons|360(?: 图片搜索)?)[^）)]*[）)]\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun cleanPhotoCaption(caption: String): String = photoAttributionSuffix.replace(caption, "").trim()
 
 internal data class TrendLine(val label: String, val values: List<String>)
 
@@ -198,6 +206,22 @@ private fun parseVisual(payload: String): ReplyPart {
             return invalid("配图需要简短的公开主题和文字说明")
         return ReplyPart.Photo(term, fallback, (data["pageId"] as? JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it > 0 })
     }
+    if (type == "photo_gallery") {
+        val items = data["items"] as? JsonArray ?: return invalid("photo_gallery.items 须为 2–6 张公开配图")
+        if (items.size !in 2..6 || fallback == null) return invalid("photo_gallery 需要 2–6 张公开配图和文字说明")
+        val photos = items.map { value ->
+            val item = value as? JsonObject ?: return invalid("photo_gallery 每项须包含 query 和 caption")
+            val query = item.string("query")?.trim().orEmpty()
+            val caption = item.string("caption")?.trim().orEmpty()
+            if (query.length !in 2..56 || !query.matches(Regex("""[\p{L}][\p{L}\p{M} -]*""")) || caption.length !in 1..160)
+                return invalid("photo_gallery 每项需要简短公开主题和 1–160 字说明")
+            ReplyPart.Photo(query, caption)
+        }
+        val layout = data.string("layout") ?: "grid"
+        if (layout !in setOf("grid", "carousel")) return invalid("photo_gallery.layout 须为 grid 或 carousel")
+        if (layout == "grid" && photos.size > 3) return invalid("网格配图最多为 3 张，更多图片请使用横向滑动")
+        return ReplyPart.PhotoGallery(photos, layout == "carousel", fallback)
+    }
     if (type in widgetKinds) return parseWidget(data, type, fallback)?.let { ReplyPart.Widget(it) }
         ?: invalid(when {
             (data.string("title")?.trim()?.length ?: 0) !in 1..72 -> "$type.title 须为 1–72 字的字符串"
@@ -302,7 +326,8 @@ internal fun replyTextForCopy(text: String): String = replyParts(text).joinToStr
 
 internal fun ReplyPart.readableText(): String {
     return when (val part = this) {
-        is ReplyPart.Photo -> "\n${part.caption}\n\n"
+        is ReplyPart.Photo -> "\n${cleanPhotoCaption(part.caption)}\n\n"
+        is ReplyPart.PhotoGallery -> part.photos.joinToString("\n", prefix = "\n", postfix = "\n\n") { cleanPhotoCaption(it.caption) }
         is ReplyPart.Deferred -> resolveVisual(part.payload).readableText()
         is ReplyPart.Graph -> "\n${part.graph.plainText()}\n"
         is ReplyPart.Widget -> "\n${part.widget.plainText()}\n"
@@ -337,4 +362,33 @@ internal fun ReplyPart.readableText(): String {
         is ReplyPart.Canvas -> "\n${part.fallback}\n\n"
         ReplyPart.Loading -> ""
     }
+}
+
+internal fun groupReplyPhotos(parts: List<ReplyPart>): List<ReplyPart> = buildList {
+    val group = mutableListOf<ReplyPart.Photo>()
+    var remaining = 6
+    fun flush() {
+        if (group.size == 1) add(group.single())
+        else if (group.isNotEmpty()) add(ReplyPart.PhotoGallery(group.toList(), group.size > 3,
+            group.joinToString(" · ") { cleanPhotoCaption(it.caption) }))
+        group.clear()
+    }
+    for (part in parts) {
+        if (part is ReplyPart.Markdown && part.text.isBlank() && group.isNotEmpty()) continue
+        if (part is ReplyPart.Photo && remaining > 0) {
+            group.add(part)
+            remaining--
+            continue
+        }
+        flush()
+        val resolved = if (part is ReplyPart.Deferred && part.payload.contains("photo")) resolveVisual(part.payload) else part
+        val count = when (resolved) {
+            is ReplyPart.Photo -> 1
+            is ReplyPart.PhotoGallery -> resolved.photos.size
+            else -> 0
+        }
+        if (count > remaining) add(ReplyPart.Markdown(resolved.readableText()))
+        else { remaining -= count; add(part) }
+    }
+    flush()
 }

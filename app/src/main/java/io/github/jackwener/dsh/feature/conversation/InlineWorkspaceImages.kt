@@ -59,7 +59,7 @@ internal fun InlineWorkspaceImages(turn: Turn, artifacts: WorkspaceArtifacts?, w
             items(paths.size) { index ->
                 val path = paths[index]
                 val painter = workspaceImagePainter(artifacts, path)
-                val tile = Modifier.width(tileWidth).then(if (paths.size > 1) Modifier.aspectRatio(1f) else Modifier.heightIn(max = 380.dp))
+                val tile = Modifier.width(tileWidth).then(if (paths.size > 1) Modifier.height(112.dp) else Modifier.heightIn(max = 180.dp))
                     .clip(Radius.lg).clickable { selected = index }
                 if (painter != null) Image(painter, path.substringAfterLast('/'), tile,
                     contentScale = if (paths.size > 1) ContentScale.Crop else ContentScale.Fit)

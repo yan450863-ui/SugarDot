@@ -54,7 +54,7 @@ import org.json.JSONObject
 private const val CHART_TOOL = "generate_data_chart"
 private const val ORIGIN = "https://charts.sugardot.invalid"
 private const val CHART_PAGE = "$ORIGIN/index.html"
-private const val MAX_CHART_HEIGHT = 540
+private const val MAX_CHART_HEIGHT = 440
 private val chartName = Regex("sugardot-chart-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\\.json")
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -154,11 +154,11 @@ private fun DataChartCard(report: DataChart) {
 private fun Color.cssRgb(): String = "#" + (toArgb() and 0xFFFFFF).toString(16).padStart(6, '0')
 
 private fun DataChart.initialHeight() = when {
-    template == "table" -> 45 + rows.size.coerceAtMost(5) * 40 + if (rows.size > 5) 44 else 0
+    template == "table" -> 42 + rows.size.coerceAtMost(5) * 34 + if (rows.size > 5) 40 else 0
     template == "bar" && series.size == 1 && rows.all { (it[1]?.content?.toDoubleOrNull() ?: -1.0) >= 0 } ->
-        63 + rows.size.coerceAtMost(5) * 48 + if (rows.size > 5) 44 else 0
-    template == "pie" -> 221 + ((rows.size + 1) / 2) * 44
-    else -> if (series.size > 1) 320 else 277
+        58 + rows.size.coerceAtMost(5) * 40 + if (rows.size > 5) 40 else 0
+    template == "pie" -> 194 + ((rows.size + 1) / 2) * 38
+    else -> if (series.size > 1) 260 else 220
 }
 
 @SuppressLint("SetJavaScriptEnabled")

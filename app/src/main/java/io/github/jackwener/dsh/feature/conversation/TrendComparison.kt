@@ -66,7 +66,7 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
     @Composable fun plot(full: Boolean) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(data.labels[index], Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary)
+                Text(data.labels[index], Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
                 if (!full) TextButton({ details = !details }) { Text(if (details) "收起数据" else "查看数据") }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -75,7 +75,7 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
                     val color = if (enabled) colors[i] else c.labelTertiary
                     Row(Modifier.clip(Radius.md).background(color.copy(alpha = if (enabled) .11f else .04f))
                         .semantics { selected = enabled }.clickable(enabled = !enabled || visible.size > 1) { mask = mask xor (1 shl i) }
-                        .heightIn(min = 36.dp).padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                        .heightIn(min = 32.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
                         Text(line.label + if (enabled) "  ${line.values[index]}${data.unit}" else "", style = DshType.xs13m,
@@ -83,7 +83,7 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().height(if (full) 276.dp else 168.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth().height(if (full) 200.dp else 112.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.fillMaxHeight().widthIn(max = 85.dp), verticalArrangement = if (ticks.size == 1) Arrangement.Center else Arrangement.SpaceBetween) {
                     ticks.forEach { Text(it, style = DshType.xxs12, color = c.labelSecondary, maxLines = 1) }
                 }

@@ -97,7 +97,7 @@ internal fun ReplyMarkdown(
     val prefs = currentVisuals()
     val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
     val parts = remember(text, streaming, prefs.mode) {
-        replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3)
+        groupReplyPhotos(replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3))
     }
     if (parts.isEmpty()) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -116,11 +116,13 @@ internal fun ReplyMarkdown(
                 return@forEachIndexed
             }
             when (part) {
-                is ReplyPart.Photo -> if (prefs.images && !streaming && parts.take(index).count { it is ReplyPart.Photo } < 2) NetworkPhoto(part)
-                    else Text(part.caption, style = DshType.s14, color = Dsh.colors.labelPrimary)
+                is ReplyPart.Photo -> if (prefs.images && !streaming) NetworkPhoto(part)
+                    else Text(cleanPhotoCaption(part.caption), style = DshType.s14, color = Dsh.colors.labelPrimary)
+                is ReplyPart.PhotoGallery -> if (prefs.images && !streaming) NetworkPhotoGallery(part)
+                    else Text(cleanPhotoCaption(part.fallback), style = DshType.s14, color = Dsh.colors.labelPrimary)
                 is ReplyPart.Deferred -> Unit
                 is ReplyPart.Graph -> KnowledgeCard(part.graph)
-                is ReplyPart.Widget -> ReplyWidgetCard(part.widget)
+                is ReplyPart.Widget -> ReplyWidgetCard(part.widget, source !is ReplyPart.Deferred || source.heading() != part.widget.title)
                 is ReplyPart.Trends -> TrendComparison(part)
                 is ReplyPart.Unrendered -> {
                     var show by rememberSaveable(part.raw) { mutableStateOf(false) }
@@ -135,7 +137,7 @@ internal fun ReplyMarkdown(
                 is ReplyPart.Matrix -> InlineMatrix(part, !matchesHeading(parts.getOrNull(index - 1), part.title, "matrix"))
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
-                is ReplyPart.Drawing -> SvgPreview(part.svg, drawingFallback = part.fallback)
+                is ReplyPart.Drawing -> SvgPreview(part.svg, Modifier.heightIn(max = 180.dp), drawingFallback = part.fallback)
                 is ReplyPart.Canvas -> {
                     val region = canvas[part.region]
                     if (region == null) Text(part.fallback, style = DshType.xs13, color = Dsh.colors.labelSecondary)
@@ -152,13 +154,14 @@ internal fun ReplyMarkdown(
     }
 }
 
+
 @Composable
 private fun ReplyRelationship(relationship: ReplyPart.Relationship) {
     val colors = Dsh.colors
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(colors.bgModule)
-        .border(Hairline, colors.borderL2, Radius.lg).padding(12.dp)) {
+        .border(Hairline, colors.borderL2, Radius.lg).padding(10.dp)) {
         Text(relationship.root, Modifier.fillMaxWidth().clip(Radius.md).background(colors.info.copy(alpha = .12f))
-            .padding(12.dp), style = DshType.s14m, color = colors.labelPrimary)
+            .padding(10.dp), style = DshType.s14m, color = colors.labelPrimary)
         relationship.targets.forEachIndexed { index, target ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,8 +176,8 @@ private fun ReplyRelationship(relationship: ReplyPart.Relationship) {
                     drawLine(colors.info, Offset(size.width - arrow, middle - arrow), Offset(size.width, middle), stroke)
                     drawLine(colors.info, Offset(size.width - arrow, middle + arrow), Offset(size.width, middle), stroke)
                 }
-                VisualItemContent(target, Modifier.weight(1f).padding(top = 8.dp)
-                    .clip(Radius.md).background(colors.bgBase).padding(12.dp))
+                VisualItemContent(target, Modifier.weight(1f).padding(top = 6.dp)
+                    .clip(Radius.md).background(colors.bgBase).padding(10.dp))
             }
         }
     }
@@ -188,17 +191,17 @@ private fun ReplyVisualCard(visual: ReplyPart.Visual) {
         val comparison = visual.kind == VisualKind.Comparison
         val sideBySide = comparison && visual.items.size == 2 && maxWidth >= 320.dp && LocalDensity.current.fontScale <= 1.25f
         if (sideBySide) {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.padding(7.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 visual.items.forEach { item ->
-                    VisualItemContent(item, Modifier.weight(1f).clip(Radius.md).background(colors.bgBase).padding(12.dp))
+                    VisualItemContent(item, Modifier.weight(1f).clip(Radius.md).background(colors.bgBase).padding(9.dp))
                 }
             }
         } else {
             Column {
                 visual.items.forEachIndexed { index, item ->
                     if (index > 0) HDivider()
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (!comparison) Box(Modifier.size(24.dp).clip(CircleShape)
+                    Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!comparison) Box(Modifier.size(20.dp).clip(CircleShape)
                             .background(colors.info.copy(alpha = if (colors.isDark) .21f else .13f)), contentAlignment = Alignment.Center) {
                             Text((index + 1).toString(), style = DshType.xxs12m, color = colors.labelPrimary)
                         }

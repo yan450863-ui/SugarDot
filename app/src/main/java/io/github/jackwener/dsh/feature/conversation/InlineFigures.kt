@@ -62,22 +62,22 @@ internal fun InlineFigures(data: ReplyPart.Data) {
     var selected by rememberSaveable(data) { mutableIntStateOf(-1) }
     var quantity by rememberSaveable(data) { mutableIntStateOf(1) }
     val total = data.rows.sumOf { it.number }
-    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(13.dp)) {
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (data.title.isNotEmpty()) Text(data.title, style = DshType.body.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
         if (data.kind == "donut") {
-            Box(Modifier.align(Alignment.CenterHorizontally).size(166.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterHorizontally).size(128.dp), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.fillMaxSize().padding(14.dp)) {
                     var start = -90f
                     data.rows.forEachIndexed { i, item ->
                         val angle = (360 * item.number / total).toFloat()
                         drawArc(accents[i].copy(alpha = if (selected < 0 || selected == i) 1f else .35f), start,
-                            angle - minOf(2f, angle * .08f), false, style = Stroke(if (selected == i) 24.dp.toPx() else 18.dp.toPx()))
+                            angle - minOf(2f, angle * .08f), false, style = Stroke(if (selected == i) 19.dp.toPx() else 14.dp.toPx()))
                         start += angle
                     }
                 }
                 Text(if (selected < 0) "100%" else "%.1f%%".format(data.rows[selected].number / total * 100),
-                    style = DshType.xl24, color = c.labelPrimary)
+                    style = DshType.l20, color = c.labelPrimary)
             }
         }
         if (data.kind == "estimate") {

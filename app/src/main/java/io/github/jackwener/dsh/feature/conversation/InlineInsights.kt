@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.core.designsystem.*
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -82,8 +83,8 @@ internal fun InlineInsights(data: ReplyPart.Data) {
     } }
     var relative by rememberSaveable(data) { mutableStateOf(true) }
     var detail by rememberSaveable(data) { mutableIntStateOf(-1) }
-    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
         val switchable = changes && deltas.any { it?.relative != null }
         if (data.title.isNotBlank() || switchable) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +110,7 @@ internal fun InlineInsights(data: ReplyPart.Data) {
         } else {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val count = if (maxWidth >= 244.dp * LocalDensity.current.fontScale && data.rows.size > 1) 2 else 1
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     data.rows.indices.chunked(count).forEachIndexed { line, group ->
                         if (line > 0) HDivider()
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -123,7 +124,7 @@ internal fun InlineInsights(data: ReplyPart.Data) {
                                         detail = if (open) -1 else i
                                     }.padding(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(item.label, style = DshType.xs13, color = c.labelSecondary)
-                                    Text(item.display + suffix, style = DshType.l20.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
+                                    Text(item.display + suffix, style = DshType.l20.copy(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
                                     if (item.previous != null || item.history.isNotEmpty()) {
                                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -192,7 +193,7 @@ internal fun InlineMatrix(matrix: ReplyPart.Matrix, showTitle: Boolean) {
             Box(Modifier.fillMaxSize().background(shade).clickable {
                 if (r == 0) selectedColumn = if (active || col == 0) -1 else col
                 else selectedRow = if (focused) -1 else r
-            }.padding(horizontal = 7.dp, vertical = 10.dp), contentAlignment = if (col == 0) Alignment.CenterStart else Alignment.CenterEnd) {
+            }.padding(horizontal = 7.dp, vertical = 6.dp), contentAlignment = if (col == 0) Alignment.CenterStart else Alignment.CenterEnd) {
                 Text(value, style = DshType.s14.copy(fontWeight = if (best || r == 0) FontWeight.SemiBold else FontWeight.Normal),
                     color = ink, textAlign = if (col == 0) TextAlign.Start else TextAlign.End,
                     modifier = if (best) Modifier.clip(Radius.sm).background(c.selectedFill).padding(horizontal = 5.dp)

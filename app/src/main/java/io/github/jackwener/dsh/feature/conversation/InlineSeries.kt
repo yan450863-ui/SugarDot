@@ -63,14 +63,14 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(point.label, style = DshType.xs13m, color = c.labelSecondary)
-                    Text(point.display + unit, style = DshType.xl24, color = c.labelPrimary)
+                    Text(point.display + unit, style = DshType.xl24.copy(fontSize = 20.sp, lineHeight = 27.sp), color = c.labelPrimary)
                 }
                 TextButton({ expanded = !expanded }) { Text(if (expanded) "收起数据" else "查看数据") }
                 if (!full) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
             }
             val ticks = remember(rows) { trendTicks(rows) }
-            val inset = with(LocalDensity.current) { 10.sp.toDp() }
-            Row(Modifier.fillMaxWidth().height((if (full) 265.dp else 134.dp) + inset * 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val inset = with(LocalDensity.current) { 7.sp.toDp() }
+            Row(Modifier.fillMaxWidth().height((if (full) 200.dp else 96.dp) + inset * 2), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.fillMaxHeight().widthIn(max = 88.dp), horizontalAlignment = Alignment.End,
                     verticalArrangement = if (ticks.size == 1) Arrangement.Center else Arrangement.SpaceBetween) {
                     ticks.forEach { Text(it, style = DshType.xxs12, lineHeight = 20.sp, maxLines = 1, color = c.labelSecondary) }

@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
@@ -139,7 +140,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
     val config = markdownAnnotatorConfig(eolAsNewLine = breaks)
     val defaultAnnotator = markdownAnnotator(config)
     val annotator = if (!compact) {
-        val strongStyle = SpanStyle(fontWeight = FontWeight.SemiBold)
+        val strongStyle = SpanStyle(fontWeight = if (chat && !breaks) FontWeight.Bold else FontWeight.SemiBold)
         val settings = annotatorSettings(
             linkTextSpanStyle = links,
             codeSpanStyle = inlineCode.copy(background = c.inlineCode, fontWeight = FontWeight.SemiBold).toSpanStyle(),
@@ -175,10 +176,12 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
         imageTransformer = LocalDshMarkdownImages.current,
         colors = colors,
         typography = markdownTypography(
-            h1 = if (compact) body.copy(fontWeight = FontWeight(600)) else if (chat) h(24, 34, 700) else h(21, 30, 700),
-            h2 = if (compact) body.copy(fontWeight = FontWeight(600)) else if (chat) h(20, 30, 650) else h(19, 28, 700),
-            h3 = if (compact) body.copy(fontWeight = FontWeight(600)) else h(18, 26, 700),
-            h4 = body.copy(fontWeight = FontWeight(600)), h5 = body.copy(fontWeight = FontWeight(600)), h6 = body.copy(fontWeight = FontWeight(600)),
+            h1 = if (compact) body.copy(fontWeight = FontWeight.Bold) else if (chat) h(23, 31, 800) else h(21, 29, 800),
+            h2 = if (compact) body.copy(fontWeight = FontWeight.Bold) else if (chat) h(19, 27, 750).copy(color = c.selectionAccent) else h(18, 26, 750),
+            h3 = if (compact) body.copy(fontWeight = FontWeight.Bold) else h(18, 26, 700),
+            h4 = body.copy(fontSize = if (chat) 16.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
+            h5 = body.copy(fontSize = if (chat) 15.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
+            h6 = body.copy(fontSize = if (chat) 14.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
             text = body, code = code, inlineCode = inlineCode,
             quote = body.copy(color = c.labelSecondary), paragraph = body, ordered = body, bullet = body, list = body,
             textLink = links,
@@ -217,6 +220,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             // Chat containers handle outer spacing. Add padding only between Markdown blocks.
             if (chat) Column(measured) {
                 state.node.children.forEachIndexed { index, node ->
+                    if (!breaks && index > 0 && node.type in setOf(MarkdownElementTypes.ATX_1, MarkdownElementTypes.ATX_2, MarkdownElementTypes.ATX_3)) androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
                     MarkdownElement(node, components, state.content, includeSpacer = index > 0)
                 }
             } else MarkdownSuccess(state, components, measured)

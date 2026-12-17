@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -114,8 +113,7 @@ internal fun LocalAudioCard(audio: ReplyWidget.Audio) {
                 if (playing) p.pause() else p.start()
                 playing = !playing
             },size = BtnSize.Sm)
-            Slider(position.toFloat(), { position = it.toInt() }, Modifier.weight(1f),
-                valueRange = 0f..duration.toFloat(), onValueChangeFinished = { player?.seekTo(position) })
+            ReplySlider(position.toFloat(), duration, { position = it.toInt() }, Modifier.weight(1f)) { player?.seekTo(position) }
             Text("${clock(position)} / ${clock(duration)}",style = DshType.xxs12,color = c.labelSecondary)
         }
     }

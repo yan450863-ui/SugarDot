@@ -11,6 +11,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplyVisualBlocksTest {
+    @Test fun galleryGroupingAndCyclicGraph() {
+        val p = ReplyPart.Photo("小熊猫", "正面")
+        val group = groupReplyPhotos(listOf(p, ReplyPart.Markdown("\n"), p, p)).single() as ReplyPart.PhotoGallery
+        assertEquals(3, group.photos.size)
+        assertFalse(group.carousel)
+        assertTrue((groupReplyPhotos(List(4) { p }).single() as ReplyPart.PhotoGallery).carousel)
+        val g = resolveVisual("""{"type":"flowchart","nodes":[{"id":"a","label":"甲"},{"id":"b","label":"乙"}],"edges":[{"from":"a","to":"b"},{"from":"b","to":"a"}]}""") as ReplyPart.Graph
+        assertEquals(g.graph.nodes, g.graph.layers().flatten())
+    }
     private val payload = """{"type":"steps","items":[{"title":"选文件","text":"在对话里打开。"},{"title":"导出","text":"保存副本到手机。"}]}"""
     private val visual = "```sugardot-visual\n$payload\n```"
 
@@ -30,6 +39,23 @@ class ReplyVisualBlocksTest {
         val conclusion = ReplyPart.Markdown("先选文件。\n\n")
         assertEquals(listOf(conclusion, ReplyPart.Loading), replyParts(partial, streaming = true))
         assertEquals(listOf(conclusion, ReplyPart.Unrendered("{", null, "缺少结束围栏")), replyParts(partial))
+    }
+
+    @Test fun photoGalleriesSupportGridCarouselAndCleanAttributionFromCaptions() {
+        val gallery = """{"type":"photo_gallery","layout":"carousel","items":[{"query":"red panda face","caption":"正面"},{"query":"red panda side view","caption":"侧面"}],"fallback":"小熊猫不同角度"}"""
+        val parsed = resolveVisual(gallery) as ReplyPart.PhotoGallery
+        assertTrue(parsed.carousel)
+        assertEquals(2, parsed.photos.size)
+        assertEquals("正面\n侧面", parsed.readableText().trim())
+        assertEquals("电热毯示意图", cleanPhotoCaption("电热毯示意图（来自 Wikimedia Commons）  "))
+        assertEquals("商品正面", cleanPhotoCaption("商品正面（来自 360 图片搜索）"))
+        val invalid = resolveVisual(gallery.replace("carousel", "stack")) as ReplyPart.Unrendered
+        assertTrue(invalid.error.contains("layout"))
+        val tooManyGrid = resolveVisual(gallery.replace("carousel", "grid").replace(
+            "{\"query\":\"red panda side view\",\"caption\":\"侧面\"}",
+            "{\"query\":\"red panda side view\",\"caption\":\"侧面\"},{\"query\":\"red panda back\",\"caption\":\"背面\"},{\"query\":\"red panda tail\",\"caption\":\"尾部\"}",
+        )) as ReplyPart.Unrendered
+        assertTrue(tooManyGrid.error.contains("最多为 3 张"))
     }
 
     @Test fun nestedCodeStaysMarkdown() {

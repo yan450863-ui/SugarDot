@@ -7,12 +7,13 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -35,13 +36,14 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ReplyWidgetCard(widget: ReplyWidget) {
+internal fun ReplyWidgetCard(widget: ReplyWidget, showTitle: Boolean = true) {
     val c = Dsh.colors
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(widget.title, Modifier.weight(1f), color = c.labelPrimary, style = DshType.base16)
+        verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        if (showTitle || widget !is ReplyWidget.Form) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (showTitle) Text(widget.title, Modifier.weight(1f), color = c.labelPrimary, style = DshType.base16)
+            else Spacer(Modifier.weight(1f))
             if (widget !is ReplyWidget.Form) IconBtn(R.drawable.dsw_copy_outline,
                 { copyText(context, widget.plainText()) }, contentDescription = "复制卡片内容")
         }
@@ -85,10 +87,10 @@ private fun InteractiveForm(form: ReplyWidget.Form) {
     val result = form.compute(values)
     val complete = allReady && (form.formula == null || result != null)
     if (form.formula != null) {
-        Column(Modifier.fillMaxWidth().background(c.selectedFill,Radius.md).padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().background(c.selectedFill,Radius.md).padding(10.dp)) {
             Text(form.resultLabel, color = c.labelSecondary, style = DshType.xs13)
             Text(result ?: if (ready) "请检查除数或计算范围" else "请填写有效数值", color = c.selectionAccent,
-                style = DshType.base16, fontSize = if (result != null) 25.sp else 15.sp)
+                style = DshType.base16, fontSize = if (result != null) 22.sp else 15.sp)
         }
     } else if (form.steps.size > 1) {
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -117,7 +119,7 @@ private fun InteractiveForm(form: ReplyWidget.Form) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 private fun WidgetInput(field: WidgetField, value: String, update: (String) -> Unit) {
     val c = Dsh.colors
@@ -142,11 +144,8 @@ private fun WidgetInput(field: WidgetField, value: String, update: (String) -> U
         }
     }
     when (field.kind) {
-        "slider" -> Slider(field.index(value).toFloat(), { update(field.at(it.roundToInt())) },
-            Modifier.fillMaxWidth().semantics { contentDescription = label; stateDescription = value + field.unit },
-            valueRange = 0f..field.count.toFloat(), steps = if (field.count <= 20) field.count-1 else 0,
-            colors = SliderDefaults.colors(thumbColor = c.selectionAccent, activeTrackColor = c.selectionAccent,
-                inactiveTrackColor = c.selectedFill))
+        "slider" -> ReplySlider(field.index(value).toFloat(), field.count, { update(field.at(it.roundToInt())) },
+            Modifier.fillMaxWidth().semantics { contentDescription = label; stateDescription = value + field.unit })
         "text", "number" -> DInput(value,{ update(it.take(if (field.kind == "number") 20 else 240)) },
             Modifier.fillMaxWidth().semantics { contentDescription = label },placeholder = "填写${field.label}",
             keyboardType = if (field.kind == "number") KeyboardType.Decimal else KeyboardType.Text,
@@ -197,8 +196,8 @@ private fun PlaceList(places: List<WidgetPlace>) {
             val span = maxOf((coords.maxOf { it.first }-cx) * 2, (coords.maxOf { it.second }-cy) * 4, .000001)
             coords.map { Offset(((it.first-cx)/span).toFloat(), ((it.second-cy)/span).toFloat()) }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1.9f).background(c.bgLayer2,Radius.md)) {
-            val scale = (maxWidth - 48.dp).coerceAtLeast(1.dp)
+        BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(2.3f).background(c.bgLayer2,Radius.md)) {
+            val scale = minOf(maxWidth - 48.dp, (maxHeight - 44.dp) * 2).coerceAtLeast(1.dp)
             Canvas(Modifier.matchParentSize()) {
                 points.zipWithNext().forEach { (a,b) ->
                     drawLine(c.selectionAccent.copy(alpha = .62f),center+a*scale.toPx(),center+b*scale.toPx(),3.dp.toPx(), StrokeCap.Round)
@@ -229,4 +228,26 @@ private fun PlaceList(places: List<WidgetPlace>) {
             },variant = BtnVariant.Ghost,size = BtnSize.Sm)
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ReplySlider(value: Float, count: Int, change: (Float) -> Unit, modifier: Modifier, finished: (() -> Unit)? = null) {
+    val c = Dsh.colors
+    Slider(value, change, modifier.height(40.dp), onValueChangeFinished = finished,
+        valueRange = 0f..count.toFloat(), steps = if (count <= 20) count - 1 else 0,
+        thumb = { Box(Modifier.size(26.dp).background(androidx.compose.ui.graphics.Color.White, CircleShape)
+            .border(1.dp, c.borderL2, CircleShape)) },
+        track = { state ->
+            Canvas(Modifier.fillMaxWidth().height(18.dp)) {
+                fun point(f: Float) = Offset(size.width * (if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f-f else f), center.y)
+                val fraction = (state.value / count).coerceIn(0f, 1f)
+                drawLine(c.labelPrimary.copy(alpha = .10f), point(0f), point(1f), size.height, StrokeCap.Round)
+                if (fraction > 0) drawLine(if (c.isDark) c.selectionAccent else c.labelPrimary, point(0f), point(fraction), size.height, StrokeCap.Round)
+                if (count <= 10) for (i in 0..count) {
+                    val f = i.toFloat() / count
+                    drawCircle(if (f <= fraction) androidx.compose.ui.graphics.Color.White.copy(alpha=.65f) else c.labelTertiary, 2.dp.toPx(), point(f))
+                }
+            }
+        })
 }
