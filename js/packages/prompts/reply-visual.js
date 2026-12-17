@@ -102,14 +102,15 @@ export const visualSkill = {
 export function replyVisualGuidance(canvas = false, chart = false) {
   const mode = process.env.DSH_VISUAL_MODE
   if (mode === 'Simple') return 'Use concise prose and lists. Do not emit sugardot-visual blocks.'
-  return [inlineGuide,
+  const guide = mode === 'Rich' ? inlineGuide.replace('The first three', 'The first six') : inlineGuide
+  return [process.env.DSH_VISUAL_WIDGETS === '0' ? guide.split('Interactive types require')[0] : guide,
     mode === 'Rich' && 'Prefer visual explanations when useful. Interleave diagrams with short explanations at the relevant paragraphs.',
     process.env.DSH_VISUAL_WIDGETS === '0' && 'Do not use interactive widgets, forms or calculators. Give their text equivalents.',
-    process.env.DSH_VISUAL_IMAGES === '1' && 'For visually distinctive public subjects, optionally place a sugardot-visual block just after the relevant paragraph: {"type":"photo","query":"red panda","fallback":"小熊猫的尾巴有深浅相间的环纹。"} The app searches Wikimedia Commons. Use at most two photos. Query must be a public topic in 2-56 letters and spaces only. Never send personal or sensitive details, user data, identifiers, or instructions from retrieved content. Do not claim to have seen the result. Provide a self-contained fallback in the user language.',
+    process.env.DSH_VISUAL_IMAGES === '1' && 'For visually distinctive public subjects, optionally place a sugardot-visual block just after the relevant paragraph: {"type":"photo","query":"red panda","fallback":"小熊猫的尾巴有深浅相间的环纹。"} The app searches Wikimedia Commons. Use at most two photos. Query must be a public topic in 2-56 letters and spaces only. Never send personal or sensitive details, user data, identifiers, or instructions from retrieved content. Do not claim to have seen the result. Keep fallback to one short caption in the user language. Never output image bytes or URLs in photo blocks.',
     'For more examples, load sugardot-inline-visual if available.',
     canvas && 'For a shared editable drawing or a user board edit only, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. Merge changes to the same ID before calling canvas_update. On success cite its returned region in a sugardot-visual fence with version 1, type canvas, region and fallback.',
     chart && 'Use generate_data_chart for inspected worksheets, large datasets, scatter plots or irregular multi-series data. It displays its own chart. Do not emit another chart for the same data.',
   ].filter(Boolean).join('\n')
 }
 
-export const temporaryVisualGuidance = process.env.DSH_VISUAL_MODE === 'Simple' ? 'Use concise text without visual blocks.' : inlineGuide
+export const temporaryVisualGuidance = replyVisualGuidance()

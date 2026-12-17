@@ -94,32 +94,30 @@ private suspend fun thumbnail(query: String): Thumbnail = withContext(Dispatcher
 }
 
 @Composable
-internal fun CommonsPhoto(photo: ReplyPart.Photo, preload: Boolean) = key(photo.query, preload) {
-    var attempt by remember { mutableIntStateOf(if (preload) 1 else 0) }
+internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query) {
+    var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Thumbnail?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) {
-        if (attempt > 0) {
-            failed = false
-            try { result = thumbnail(photo.query) }
-            catch (e: CancellationException) { throw e }
-            catch (_: Exception) { failed = true }
-        }
+        failed = false
+        try { result = thumbnail(photo.query) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { failed = true }
     }
     val item = result
     val colors = Dsh.colors
     val uri = LocalUriHandler.current
-    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(colors.bgModule), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(colors.bgModule).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (item != null) {
             Image(item.bitmap.asImageBitmap(), item.title, Modifier.fillMaxWidth().heightIn(max = 280.dp)
                 .aspectRatio(item.bitmap.width.toFloat() / item.bitmap.height))
-        } else if (failed || attempt == 0) {
-            Text(stringResource(if (failed) R.string.vr_retry else R.string.vr_load) + " · " + photo.query,
-                Modifier.fillMaxWidth().clickable { attempt++ }.padding(14.dp), style = DshType.s14m, color = colors.info)
+        } else if (failed) {
+            Text(stringResource(R.string.vr_retry) + " · " + photo.query,
+                Modifier.fillMaxWidth().clickable { attempt++ }.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
         } else LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(photo.caption, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14, color = colors.labelPrimary)
+        Text(photo.caption, Modifier.padding(horizontal = 14.dp), style = DshType.s14, color = colors.labelPrimary)
         if (item != null) Text(stringResource(R.string.vr_source) + " · " + item.title,
-            Modifier.fillMaxWidth().clickable { runCatching { uri.openUri(item.source) } }.padding(14.dp),
+            Modifier.fillMaxWidth().clickable { runCatching { uri.openUri(item.source) } }.padding(horizontal = 14.dp),
             style = DshType.xs13, color = colors.info, maxLines = 2)
     }
 }

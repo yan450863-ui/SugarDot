@@ -8,13 +8,10 @@
     <string name="vr_smart_hint">按问题选择图表、步骤或对比。简单问题直接用文字回答。</string>
     <string name="vr_rich_hint">优先图文讲解，直接展开更多图表和示意图。</string>
     <string name="vr_images">网络配图</string>
-    <string name="vr_images_hint">允许糖点向 Wikimedia Commons 发送公开关键词查找图片。可点图片下方的来源查看作者和许可。</string>
+    <string name="vr_images_hint">用公开关键词从 Wikimedia Commons 自动加载配图。图片仅在本机显示，不回传给模型。</string>
     <string name="vr_search_off">请先在功能模型中开启联网搜索。</string>
-    <string name="vr_preload">自动加载缩略图</string>
-    <string name="vr_preload_hint">关闭后点按加载，节省移动数据。</string>
     <string name="vr_widgets">交互组件</string>
     <string name="vr_widgets_hint">允许在回答中操作表单和计算器。关闭后显示文字摘要。</string>
-    <string name="vr_load">点按加载图片</string>
     <string name="vr_retry">加载失败，点按重试</string>
     <string name="vr_source">来源 · Wikimedia Commons ↗</string>
 </resources>

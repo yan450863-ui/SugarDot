@@ -499,7 +499,7 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
     val v = settings.visuals
     val modes = io.github.jackwener.dsh.core.data.VisualMode.entries
     val active = v.mode != modes.first()
-    SettingsCard {
+    SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.vr_style), stringResource(when (v.mode.ordinal) {
             0 -> R.string.vr_simple_hint
             1 -> R.string.vr_smart_hint
@@ -508,16 +508,12 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
             SettingsPill(visualModes, v.mode.ordinal, Modifier.fillMaxWidth()) { vm.setVisuals(mode = modes[it]) }
         }
     }
-    SettingsCard {
+    SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.vr_images), stringResource(if (search.enabled) R.string.vr_images_hint else R.string.vr_search_off), divider = false) {
             DSwitch(v.images && search.enabled && active, { vm.setVisuals(images = it) }, enabled = search.enabled && active)
         }
-        val canLoad = active && search.enabled && v.images
-        SettingsRow(stringResource(R.string.vr_preload), stringResource(R.string.vr_preload_hint)) {
-            DSwitch(canLoad && v.preload, { vm.setVisuals(preload = it) }, enabled = canLoad)
-        }
     }
-    SettingsCard {
+    SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.vr_widgets), stringResource(R.string.vr_widgets_hint), divider = false) {
             DSwitch(active && v.widgets, { vm.setVisuals(widgets = it) }, enabled = active)
         }

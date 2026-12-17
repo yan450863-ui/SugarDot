@@ -8,13 +8,10 @@
     <string name="vr_smart_hint">Use charts or comparisons when helpful and keep simple answers brief.</string>
     <string name="vr_rich_hint">Favor illustrated answers and expand more visual blocks.</string>
     <string name="vr_images">Web images</string>
-    <string name="vr_images_hint">Allow public search terms to be sent to Wikimedia Commons. See credits and licenses via the source link.</string>
+    <string name="vr_images_hint">Automatically load images from Wikimedia Commons using public keywords. The images stay on your device.</string>
     <string name="vr_search_off">Enable web search in Function models first.</string>
-    <string name="vr_preload">Load thumbnails automatically</string>
-    <string name="vr_preload_hint">Turn off to load on tap and save data.</string>
     <string name="vr_widgets">Interactive widgets</string>
     <string name="vr_widgets_hint">Use forms and calculators in replies. Turn off for text summaries.</string>
-    <string name="vr_load">Load image</string>
     <string name="vr_retry">Tap to retry</string>
     <string name="vr_source">Source · Wikimedia Commons ↗</string>
 </resources>
