@@ -10,6 +10,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.ceil
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -114,16 +118,30 @@ private fun Diagram(graph: KnowledgeGraph, full: Boolean, select: (String) -> Un
     val layers = remember(graph) { graph.layers() }
     val rows = layers.maxOf { it.size }
     val font = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val h = (if (full) 68.dp else 50.dp) * font
-    val gap = 22.dp
+    val short = nodes.all { it.label.length <= 6 && !it.label.contains('\n') }
+    val h = (if (full) 68.dp else if (short) 30.dp else 46.dp) * font
+    val gap = if (full) 22.dp else 32.dp
     val pitch = h + 10.dp
     val scroll = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val w = ((maxWidth - gap * (layers.size - 1)) / layers.size).coerceIn((if (full) 140.dp else 80.dp) * font, 180.dp * font)
+        val w = if (full) 148.dp * font else (if (short) 96.dp else 114.dp) * font
+        // Measure the complete diagram, then scale its layer and its layout footprint together.
+        val viewport = if (full) Modifier.horizontalScroll(scroll) else Modifier.layout { measurable, limits ->
+            val scene = measurable.measure(Constraints())
+            val scale = minOf(.86f, limits.maxWidth.toFloat() / scene.width,
+                minOf(188.dp.toPx(), limits.maxWidth * .64f) / scene.height)
+            layout(limits.maxWidth, ceil(scene.height * scale).toInt()) {
+                scene.placeWithLayer(((limits.maxWidth - scene.width * scale) / 2).toInt(), 0) {
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = scale
+                    scaleY = scale
+                }
+            }
+        }
         val positions = remember(layers) { buildMap {
             layers.forEachIndexed { x, layer -> layer.forEachIndexed { y, node -> put(node.id, x to (y + (rows - layer.size) / 2f)) } }
         } }
-        Box(Modifier.fillMaxWidth().horizontalScroll(scroll).then(if (full) Modifier else Modifier.heightIn(max = 216.dp).verticalScroll(rememberScrollState()))) {
+        Box(Modifier.fillMaxWidth().then(viewport)) {
             Box(Modifier.width((w + gap) * layers.size - gap).height(pitch * rows)) {
                 Canvas(Modifier.matchParentSize()) {
                     for (edge in graph.edges) {
@@ -161,5 +179,5 @@ private fun Diagram(graph: KnowledgeGraph, full: Boolean, select: (String) -> Un
             }
         }
     }
-    if (scroll.canScrollForward || scroll.canScrollBackward) Text("左右滑动查看更多", style = DshType.xxs12, color = c.labelSecondary)
+    if (full && (scroll.canScrollForward || scroll.canScrollBackward)) Text("左右滑动查看更多", style = DshType.xxs12, color = c.labelSecondary)
 }
