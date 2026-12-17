@@ -116,7 +116,7 @@ internal fun ReplyMarkdown(
                 return@forEachIndexed
             }
             when (part) {
-                is ReplyPart.Photo -> if (prefs.images && !streaming) CommonsPhoto(part, prefs.preload && index < 12)
+                is ReplyPart.Photo -> if (prefs.images && !streaming) CommonsPhoto(part, prefs.preload && parts.take(index).count { it is ReplyPart.Photo } < 2 && source !is ReplyPart.Deferred)
                     else Text(part.caption, style = DshType.s14, color = Dsh.colors.labelPrimary)
                 is ReplyPart.Deferred -> Unit
                 is ReplyPart.Graph -> KnowledgeCard(part.graph)

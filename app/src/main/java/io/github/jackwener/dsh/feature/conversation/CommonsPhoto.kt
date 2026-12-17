@@ -66,9 +66,21 @@ private suspend fun thumbnail(query: String): Thumbnail = withContext(Dispatcher
     thumbs.get(query)?.let { return@withContext it }
     val api = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=500".toHttpUrl()
         .newBuilder().addQueryParameter("gsrsearch", "$query filetype:bitmap").build()
-    val pages = JSONObject(fetch(api, 128000).decodeToString()).getJSONObject("query").getJSONArray("pages")
-    val page = (0 until pages.length()).map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
-        .first { it.optJSONArray("imageinfo")?.optJSONObject(0)?.has("thumburl") == true }
+    fun findPage(endpoint: okhttp3.HttpUrl): JSONObject? {
+        val pages = JSONObject(fetch(endpoint, 128000).decodeToString()).optJSONObject("query")?.optJSONArray("pages") ?: return null
+        return (0 until pages.length()).map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
+            .firstOrNull { page ->
+                page.optString("title").substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp") &&
+                    page.optJSONArray("imageinfo")?.optJSONObject(0)?.has("thumburl") == true
+            }
+    }
+    // Commons may return HTTP 200 with a busy search error. Gallery pages use a separate index.
+    val page = findPage(api) ?: run {
+        ensureActive()
+        val gallery = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=images&redirects=1&gimlimit=8&prop=imageinfo&iiprop=url&iiurlwidth=500".toHttpUrl()
+            .newBuilder().addQueryParameter("titles", query).build()
+        requireNotNull(findPage(gallery))
+    }
     val url = page.getJSONArray("imageinfo").getJSONObject(0).getString("thumburl").toHttpUrl()
     require(url.isHttps && url.host == "upload.wikimedia.org" && url.port == 443 && url.encodedPath.startsWith("/wikipedia/commons/"))
     ensureActive()
