@@ -37,13 +37,37 @@ async function saveImage(root, image, signal) {
   }
 }
 
+function allowIllustration() {
+  return process.env.DSH_VISUAL_IMAGES === '1' && process.env.DSH_VISUAL_GENERATE === '1' && process.env.DSH_VISUAL_MODE !== 'Simple'
+}
+
+async function lookupIllustration(query, signal) {
+  if (!allowIllustration() || typeof query !== 'string' || !/^\p{L}[\p{L}\p{M} -]{1,55}$/u.test(query)) {
+    throw new ImageError('未允许自动生图或配图关键词无效。', 'illustration_disabled')
+  }
+  const url = new URL('https://commons.wikimedia.org/w/api.php')
+  url.search = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', list: 'search',
+    srnamespace: '6', srlimit: '5', srsearch: `${query} filetype:bitmap` })
+  const timeout = AbortSignal.timeout(12000)
+  const response = await fetch(url, { redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: { 'User-Agent': 'SugarDot/4.0 (https://github.com/yan450863-ui/SugarDot)' } })
+  const data = response.ok && await response.json()
+  const hits = data?.query?.search
+  if (data?.error || !Array.isArray(hits)) throw new ImageError('图库暂不可用，未生图。', 'illustration_unavailable')
+  if (!hits.length) return null
+  const pageId = hits.find(hit => Number.isSafeInteger(hit.pageid) && hit.pageid > 0)?.pageid
+  if (!pageId) throw new ImageError('图库结果无效，未生图。', 'illustration_unavailable')
+  return { query, pageId }
+}
+
 export function imageTool(ctx, current, generate) {
   return {
     name: 'generate_image',
-    description: 'Generate an image from text when the user asks for an image. Omit model to use the configured default or give an exact configured provider/model ID. Returns a saved workspace file. Link the returned file in the final answer. Do not resubmit failed or timed-out generation without user instruction, since an upstream may already have charged for it.',
+    description: (allowIllustration() ? 'Use illustration_query for optional illustrations to search before generating. ' : '') + 'Generate an image from text when the user asks for an image. Omit model to use the configured default or give an exact configured provider/model ID. Returns a saved workspace file. Link the returned file in the final answer. Do not resubmit failed or timed-out generation without user instruction, since an upstream may already have charged for it.',
     parameters: {
       type: 'object', required: ['prompt'], additionalProperties: false,
       properties: {
+        ...(allowIllustration() ? { illustration_query: { type: 'string', description: 'Public topic for optional illustration. Search first, generate only if empty. Omit for explicit image creation.' } } : {}),
         prompt: { type: 'string', maxLength: MAX_PROMPT, description: 'What the user wants the picture to show.' },
         model: { type: 'string', description: 'Optional provider/model route explicitly selected by the user.' },
         size: { type: 'string', description: 'Optional size supported by the selected upstream.' },
@@ -54,11 +78,17 @@ export function imageTool(ctx, current, generate) {
     },
     timeoutMs: IMAGE_TIMEOUT + 10_000,
     isConcurrencySafe: () => false,
-    output: { schema: {}, render: (_args, value) => [{ type: 'text', text: `已生成图片：[${value.path}](./${value.path})` }] },
+    output: { schema: {}, render: (_args, value) => [{ type: 'text', text: value.pageId ? `图库已找到图片，请在 photo 块中使用 ${JSON.stringify(value)}` : `已生成图片：[${value.path}](./${value.path})` }] },
     async execute(args, exec) {
       const session = exec.agent?.session
       const directory = session === undefined ? undefined : ctx.workingDirectory.get(session)
       const root = await artifactRoot(directory)
+      if (Object.hasOwn(args, 'illustration_query')) {
+        const match = await lookupIllustration(args.illustration_query, exec.signal)
+        if (match) return match
+        exec.signal?.throwIfAborted()
+        args = { prompt: args.prompt }
+      }
       const image = await generate(current(), args, exec.signal)
       return { path: await saveImage(root, image, exec.signal) }
     },

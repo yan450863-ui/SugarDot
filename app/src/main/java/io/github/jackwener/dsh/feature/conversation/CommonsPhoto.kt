@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit
 internal class VisualReplyViewModel @Inject constructor(settings: SettingsRepository, search: SearchRepository) : ViewModel() {
     val prefs = combine(settings.settings, search.settings) { s, web ->
         s.visuals.copy(images = web.enabled && s.visuals.images && s.visuals.mode != VisualMode.Simple)
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, VisualPreferences())
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, VisualPreferences(images = false))
 }
 
 @Composable
@@ -62,8 +62,9 @@ private fun fetch(url: okhttp3.HttpUrl, limit: Long): ByteArray {
     }
 }
 
-private suspend fun thumbnail(query: String): Thumbnail = withContext(Dispatchers.IO) {
-    thumbs.get(query)?.let { return@withContext it }
+private suspend fun thumbnail(query: String, pageId: Long?): Thumbnail = withContext(Dispatchers.IO) {
+    val cacheKey = "$pageId:$query"
+    thumbs.get(cacheKey)?.let { return@withContext it }
     val api = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=4&prop=imageinfo&iiprop=url&iiurlwidth=500".toHttpUrl()
         .newBuilder().addQueryParameter("gsrsearch", "$query filetype:bitmap").build()
     fun findPage(endpoint: okhttp3.HttpUrl): JSONObject? {
@@ -75,7 +76,9 @@ private suspend fun thumbnail(query: String): Thumbnail = withContext(Dispatcher
             }
     }
     // Commons may return HTTP 200 with a busy search error. Gallery pages use a separate index.
-    val page = findPage(api) ?: run {
+    val page = if (pageId != null) {
+        requireNotNull(findPage("https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url&iiurlwidth=500&pageids=$pageId".toHttpUrl()))
+    } else findPage(api) ?: run {
         ensureActive()
         val gallery = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=images&redirects=1&gimlimit=8&prop=imageinfo&iiprop=url&iiurlwidth=500".toHttpUrl()
             .newBuilder().addQueryParameter("titles", query).build()
@@ -90,17 +93,17 @@ private suspend fun thumbnail(query: String): Thumbnail = withContext(Dispatcher
     require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
     val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
     Thumbnail(bitmap, "https://commons.wikimedia.org/?curid=${page.getLong("pageid")}", page.getString("title").removePrefix("File:"))
-        .also { thumbs.put(query, it) }
+        .also { thumbs.put(cacheKey, it) }
 }
 
 @Composable
-internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query) {
+internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query, photo.pageId) {
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Thumbnail?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) {
         failed = false
-        try { result = thumbnail(photo.query) }
+        try { result = thumbnail(photo.query, photo.pageId) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { failed = true }
     }

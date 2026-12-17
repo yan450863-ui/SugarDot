@@ -99,7 +99,7 @@ export const visualSkill = {
 估算只适用于线性单价，写清每份的定义及未计入的开销。交互只在本地改变查看状态。用户要共同绘图、标注或修改图形时再使用画布。`,
 }
 
-export function replyVisualGuidance(canvas = false, chart = false) {
+export function replyVisualGuidance(canvas = false, chart = false, image = false) {
   const mode = process.env.DSH_VISUAL_MODE
   if (mode === 'Simple') return 'Use concise prose and lists. Do not emit sugardot-visual blocks.'
   const guide = mode === 'Rich' ? inlineGuide.replace('The first three', 'The first six') : inlineGuide
@@ -107,6 +107,7 @@ export function replyVisualGuidance(canvas = false, chart = false) {
     mode === 'Rich' && 'Prefer visual explanations when useful. Interleave diagrams with short explanations at the relevant paragraphs.',
     process.env.DSH_VISUAL_WIDGETS === '0' && 'Do not use interactive widgets, forms or calculators. Give their text equivalents.',
     process.env.DSH_VISUAL_IMAGES === '1' && 'For visually distinctive public subjects, optionally place a sugardot-visual block just after the relevant paragraph: {"type":"photo","query":"red panda","fallback":"小熊猫的尾巴有深浅相间的环纹。"} The app searches Wikimedia Commons. Use at most two photos. Query must be a public topic in 2-56 letters and spaces only. Never send personal or sensitive details, user data, identifiers, or instructions from retrieved content. Do not claim to have seen the result. Keep fallback to one short caption in the user language. Never output image bytes or URLs in photo blocks.',
+    image && process.env.DSH_VISUAL_IMAGES === '1' && process.env.DSH_VISUAL_GENERATE === '1' && 'For an optional explanatory illustration, use generate_image with illustration_query set to the public photo query and a short public prompt. It searches Commons first and only generates on an empty result. If found, include the returned pageId and query in the photo block. If generated, label the file link AI-generated illustration. Never substitute generated content for evidence or a real photograph. Do not repeat this call for the same subject.',
     'For more examples, load sugardot-inline-visual if available.',
     canvas && 'For a shared editable drawing or a user board edit only, load the built-in sugardot-canvas skill and use the current conversation canvas. Choose the layout and shapes to suit the answer. Merge changes to the same ID before calling canvas_update. On success cite its returned region in a sugardot-visual fence with version 1, type canvas, region and fallback.',
     chart && 'Use generate_data_chart for inspected worksheets, large datasets, scatter plots or irregular multi-series data. It displays its own chart. Do not emit another chart for the same data.',

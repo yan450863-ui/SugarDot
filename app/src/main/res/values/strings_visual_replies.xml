@@ -14,4 +14,6 @@
     <string name="vr_widgets_hint">允许在回答中操作表单和计算器。关闭后显示文字摘要。</string>
     <string name="vr_retry">加载失败，点按重试</string>
     <string name="vr_source">来源 · Wikimedia Commons ↗</string>
+    <string name="vr_generate">允许生图</string>
+    <string name="vr_generate_hint">网络配图无结果时，糖点可调用已配置的图片生成模型绘制示意图，可能消耗额度。</string>
 </resources>

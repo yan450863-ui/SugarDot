@@ -14,4 +14,6 @@
     <string name="vr_widgets_hint">Use forms and calculators in replies. Turn off for text summaries.</string>
     <string name="vr_retry">Tap to retry</string>
     <string name="vr_source">Source · Wikimedia Commons ↗</string>
+    <string name="vr_generate">Allow image generation</string>
+    <string name="vr_generate_hint">If Commons finds no image, SugarDot may use your configured image model. Charges may apply.</string>
 </resources>

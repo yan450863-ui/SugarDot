@@ -143,7 +143,7 @@ export function systemPromptSection(locale, descriptors = [], { homeWrites = fal
   const mediaTopic = image && video ? GUIDE_TOPICS.media : `generating ${image ? 'images' : 'videos'} and confirming the saved result`
   const guideIndex = Object.keys(guides).map(topic => `- ${topic}: ${topic === 'media' ? mediaTopic : GUIDE_TOPICS[topic]}`).join('\n')
   const searchGuidance = webSearch && 'Use web_search for keyword queries. It follows the search route selected in Settings, including Magpie integrated search. Search when the user asks you to find sources or when the answer needs current or verifiable external facts. For a chart or diagram based on external facts, verify the source page before using a claim or number when an available reader can open it. A search result excerpt is a lead, not verified data. Cite actual sources and dates, and report any verification gap. Use only the necessary public keywords. If the selected route reports no ready source, describe that result and keep the user’s explicit choice of route.'
-  const visualGuidance = replyVisualGuidance(canvas, chart)
+  const visualGuidance = replyVisualGuidance(canvas, chart, image)
   const permission = permissionPreset === 'danger-full-access'
     ? 'Current permission mode: Full (自动执行). Execute enabled tools within the user-approved task without asking for the same permission in prose. Ordinary webpage clicks and exports to an already authorized folder run directly. SMS, notification replies, first-time tab selection and missing system or companion grants still use the app confirmation.'
     : permissionPreset === 'read-only'

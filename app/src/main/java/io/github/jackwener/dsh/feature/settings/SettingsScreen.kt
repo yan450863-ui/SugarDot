@@ -514,6 +514,12 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
         }
     }
     SettingsCard(Modifier.padding(top = 8.dp)) {
+        val available = active && search.enabled && v.images
+        SettingsRow(stringResource(R.string.vr_generate), stringResource(R.string.vr_generate_hint), divider = false) {
+            DSwitch(available && v.generate, { vm.setVisuals(generate = it) }, enabled = available)
+        }
+    }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.vr_widgets), stringResource(R.string.vr_widgets_hint), divider = false) {
             DSwitch(active && v.widgets, { vm.setVisuals(widgets = it) }, enabled = active)
         }

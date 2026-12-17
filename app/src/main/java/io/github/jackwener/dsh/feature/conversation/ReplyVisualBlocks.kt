@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import io.github.jackwener.dsh.core.session.canvasIdPattern
 
 internal sealed interface ReplyPart {
-    data class Photo(val query: String, val caption: String) : ReplyPart
+    data class Photo(val query: String, val caption: String, val pageId: Long? = null) : ReplyPart
     data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>) : ReplyPart
     data class Matrix(val title: String, val columns: List<String>, val rows: List<ComparisonRow>) : ReplyPart
     data class Markdown(val text: String) : ReplyPart
@@ -196,7 +196,7 @@ private fun parseVisual(payload: String): ReplyPart {
         val term = data.string("query")?.trim().orEmpty()
         if (fallback == null || term.length !in 2..56 || !term.matches(Regex("""[\p{L}][\p{L}\p{M} -]*""")))
             return invalid("配图需要简短的公开主题和文字说明")
-        return ReplyPart.Photo(term, fallback)
+        return ReplyPart.Photo(term, fallback, (data["pageId"] as? JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it > 0 })
     }
     if (type in widgetKinds) return parseWidget(data, type, fallback)?.let { ReplyPart.Widget(it) }
         ?: invalid(when {

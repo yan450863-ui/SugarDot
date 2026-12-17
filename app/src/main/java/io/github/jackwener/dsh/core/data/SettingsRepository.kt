@@ -65,7 +65,8 @@ enum class VisualMode { Simple, Smart, Rich }
 
 data class VisualPreferences(
     val mode: VisualMode = VisualMode.Smart,
-    val images: Boolean = false,
+    val images: Boolean = true,
+    val generate: Boolean = false,
     val widgets: Boolean = true,
 )
 
@@ -201,6 +202,7 @@ class SettingsRepository @Inject constructor(
         val ballStatus = booleanPreferencesKey("ball_status")
         val visualMode = stringPreferencesKey("visual_mode")
         val visualImages = booleanPreferencesKey("visual_images")
+        val visualGenerate = booleanPreferencesKey("visual_generate")
         val visualWidgets = booleanPreferencesKey("visual_widgets")
         val taskIsland = booleanPreferencesKey("task_island")
         val dailyTokens = longPreferencesKey("daily_tokens")
@@ -281,7 +283,7 @@ class SettingsRepository @Inject constructor(
         floatingBall = this[K.ball] ?: false,
         ballStatus = this[K.ballStatus] ?: true,
         visuals = VisualPreferences(VisualMode.entries.find { it.name == this[K.visualMode] } ?: VisualMode.Smart,
-            this[K.visualImages] ?: false, this[K.visualWidgets] ?: true),
+            this[K.visualImages] ?: true, this[K.visualGenerate] ?: false, this[K.visualWidgets] ?: true),
         taskIsland = this[K.taskIsland] ?: false,
         dailyTokenLimit = this[K.dailyTokens] ?: 0,
         sessionTokenLimit = this[K.sessionTokens] ?: 0,
@@ -434,9 +436,10 @@ class SettingsRepository @Inject constructor(
     }
     suspend fun setNotificationBlocked(apps: Set<String>) = context.store.edit { it[K.notifBlocked] = apps }
     suspend fun setFloatingBall(on: Boolean) = context.store.edit { it[K.ball] = on }
-    suspend fun setVisuals(mode: VisualMode?, images: Boolean?, widgets: Boolean?) = context.store.edit { prefs ->
+    suspend fun setVisuals(mode: VisualMode?, images: Boolean?, widgets: Boolean?, generate: Boolean?) = context.store.edit { prefs ->
         mode?.let { prefs[K.visualMode] = it.name }
         images?.let { prefs[K.visualImages] = it }
+        generate?.let { prefs[K.visualGenerate] = it }
         widgets?.let { prefs[K.visualWidgets] = it }
     }
     suspend fun setTaskIsland(on: Boolean) = context.store.edit { it[K.taskIsland] = on }
