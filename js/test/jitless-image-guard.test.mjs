@@ -6,11 +6,13 @@ import test from 'node:test'
 
 const patchPath = new URL('../patches/39-android-jitless-image-guard.patch', import.meta.url)
 
-test('Android checks for missing WebAssembly before loading sharp', async () => {
+test('Android probes WebAssembly before loading sharp and maps runtime failures', async () => {
   const patch = await readFile(patchPath, 'utf8')
-  assert.match(patch, /process\.platform === "android" && typeof WebAssembly === "undefined"/)
-  assert.match(patch, /ATTACHMENT_PROJECTION_UNSUPPORTED/)
-  assert.match(patch, /图片处理需要 WebAssembly/)
+  assert.match(patch, /new WebAssembly\.Module\(Uint8Array\.from\(/)
+  assert.match(patch, /new WebAssembly\.Instance\(module\)/)
+  assert.match(patch, /instance\.exports\.probe\(\)/)
+  assert.match(patch, /IMAGE_RUNTIME_UNAVAILABLE/)
+  assert.match(patch, /图片处理运行时不可用/)
   assert.equal((patch.match(/^\+\s*const sharp = requireSharpForAndroid\(\);$/gm) ?? []).length, 3)
 })
 

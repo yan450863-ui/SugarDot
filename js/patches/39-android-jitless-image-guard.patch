@@ -1,46 +1,60 @@
---- a/@deepseek-ai/dsh-attachment-local/lib/index.js
-+++ b/@deepseek-ai/dsh-attachment-local/lib/index.js
-@@ -146,6 +146,16 @@
+diff --git "a/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\a.js" "b/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\b.js"
+index d5f7fbf..5f3935e 100644
+--- "a/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\a.js"
++++ "b/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\b.js"
+@@ -146,6 +146,19 @@ function isExhaustedEncoding(result) {
  /** Process-realm lazy access to Sharp's CommonJS-compatible entry. */
  /** Load Sharp on the first raster operation and retain its callable export. */
  const requireSharp = createLazyRequire("sharp", import.meta.url);
-+/** Guard only runtimes missing WebAssembly. */
++const androidWasmRuntimeAvailable = process.platform !== "android" ? true : (() => {
++	try {
++		if (typeof WebAssembly === "undefined") return false;
++		const module = new WebAssembly.Module(Uint8Array.from([0,97,115,109,1,0,0,0,1,4,1,96,0,0,3,2,1,0,7,9,1,5,112,114,111,98,101,0,0,10,4,1,2,0,11]));
++		const instance = new WebAssembly.Instance(module); instance.exports.probe(); return true;
++	} catch { return false; }
++})();
++function imageRuntimeUnavailable(cause) { return new AttachmentError("图片处理运行时不可用，请检查引擎启动参数并重启引擎。", "IMAGE_RUNTIME_UNAVAILABLE", { cause }); }
++function isAndroidImageRuntimeFailure(error) { return process.platform === "android" && typeof WebAssembly !== "undefined" && (error instanceof WebAssembly.CompileError || error instanceof WebAssembly.LinkError || error instanceof WebAssembly.RuntimeError || /WebAssembly|wasm|libvips|sharp/i.test(String(error?.message ?? error))); }
 +function requireSharpForAndroid() {
-+	if (process.platform === "android" && typeof WebAssembly === "undefined") {
-+		throw new AttachmentError(
-+			"图片处理需要 WebAssembly，请检查引擎启动参数并重启引擎。",
-+			"ATTACHMENT_PROJECTION_UNSUPPORTED"
-+		);
-+	}
-+	return requireSharp();
++	if (process.platform === "android" && !androidWasmRuntimeAvailable) throw imageRuntimeUnavailable();
++	try { return requireSharp(); } catch (error) { if (process.platform === "android") throw imageRuntimeUnavailable(error); throw error; }
 +}
  //#endregion
  //#region lib/types/image.js
  /** Raster inspection: full decode at admission, header-only probe on verified reads. */
-@@ -195,7 +205,7 @@
+@@ -195,13 +208,14 @@ async function imageMetadata(image) {
  * @returns verified format and dimensions.
  */
  async function probeImage(data) {
 -	const sharp = requireSharp();
-+	const sharp = requireSharpForAndroid();
  	try {
++		const sharp = requireSharpForAndroid();
  		return await imageMetadata(sharp(data, {
  			failOn: "error",
-@@ -213,7 +223,7 @@
+ 			limitInputPixels: false
+ 		}));
+ 	} catch (error) {
++		if (isAndroidImageRuntimeFailure(error)) throw imageRuntimeUnavailable(error);
+ 		if (error instanceof AttachmentError) throw error;
+ 		throw new AttachmentError("Unsupported or malformed image data.", "INVALID_IMAGE", { cause: error });
+ 	}
+@@ -213,8 +227,8 @@ async function probeImage(data) {
  * @returns verified format and dimensions.
  */
  async function detectImage(data, limits) {
 -	const sharp = requireSharp();
-+	const sharp = requireSharpForAndroid();
  	try {
++		const sharp = requireSharpForAndroid();
  		const image = sharp(data, {
  			failOn: "error",
-@@ -289,7 +299,7 @@
+ 			limitInputPixels: false
+@@ -289,8 +303,8 @@ async function normalizeImage(data, detected, policy) {
  		width: detected.width,
  		height: detected.height
  	};
 -	const sharp = requireSharp();
-+	const sharp = requireSharpForAndroid();
  	try {
++		const sharp = requireSharpForAndroid();
  		const { width, height } = initialDimensions(detected, policy);
  		const encoded = await encodeFirstWithinLimit(encodingLadder(preparedPipeline(sharp, data, width, height), detected.hasAlpha), policy.maxBytes);
+ 		return await verifyNormalizedImage(isExhaustedEncoding(encoded) ? encoded.smallest : encoded, detected.mediaType === "image/gif" ? void 0 : detected.hasAlpha);
