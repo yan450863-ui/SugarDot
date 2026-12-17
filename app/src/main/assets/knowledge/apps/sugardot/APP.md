@@ -1,9 +1,9 @@
 ---
 name: sugardot
 display: SugarDot
-description: 小点对话、联网搜索、技能书和后台任务
+description: 糖点对话、联网搜索、技能书和后台任务
 packages: ["io.github.jackwener.dsh.linux.standalone", "io.github.jackwener.dsh.linux"]
-aliases: ["糖点", "小点", "Sugar Dot"]
+aliases: ["糖点", "SugarDot"]
 ---
 
 ## SugarDot 能力
