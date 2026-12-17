@@ -1,7 +1,7 @@
-diff --git "a/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\a.js" "b/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\b.js"
-index d5f7fbf..5f3935e 100644
---- "a/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\a.js"
-+++ "b/C:\\Users\\WINDOW~1\\AppData\\Local\\Temp\\dsh-YpcXRe\\b.js"
+diff --git a/@deepseek-ai/dsh-attachment-local/lib/index.js b/@deepseek-ai/dsh-attachment-local/lib/index.js
+index d5f7fbf..bfcaac2 100644
+--- a/@deepseek-ai/dsh-attachment-local/lib/index.js
++++ b/@deepseek-ai/dsh-attachment-local/lib/index.js
 @@ -146,6 +146,19 @@ function isExhaustedEncoding(result) {
  /** Process-realm lazy access to Sharp's CommonJS-compatible entry. */
  /** Load Sharp on the first raster operation and retain its callable export. */
@@ -48,7 +48,15 @@ index d5f7fbf..5f3935e 100644
  		const image = sharp(data, {
  			failOn: "error",
  			limitInputPixels: false
-@@ -289,8 +303,8 @@ async function normalizeImage(data, detected, policy) {
+@@ -225,6 +239,7 @@ async function detectImage(data, limits) {
+ 		await image.raw().toBuffer();
+ 		return detected;
+ 	} catch (error) {
++		if (isAndroidImageRuntimeFailure(error)) throw imageRuntimeUnavailable(error);
+ 		if (error instanceof AttachmentError) throw error;
+ 		throw new AttachmentError("Unsupported or malformed image data.", "INVALID_IMAGE", { cause: error });
+ 	}
+@@ -289,12 +304,13 @@ async function normalizeImage(data, detected, policy) {
  		width: detected.width,
  		height: detected.height
  	};
@@ -58,3 +66,8 @@ index d5f7fbf..5f3935e 100644
  		const { width, height } = initialDimensions(detected, policy);
  		const encoded = await encodeFirstWithinLimit(encodingLadder(preparedPipeline(sharp, data, width, height), detected.hasAlpha), policy.maxBytes);
  		return await verifyNormalizedImage(isExhaustedEncoding(encoded) ? encoded.smallest : encoded, detected.mediaType === "image/gif" ? void 0 : detected.hasAlpha);
+ 	} catch (error) {
++		if (isAndroidImageRuntimeFailure(error)) throw imageRuntimeUnavailable(error);
+ 		if (error instanceof AttachmentError) throw error;
+ 		throw new AttachmentError(`The ${detected.mediaType === "image/png" && detected.depth !== "uchar" ? `${detected.depth === "ushort" ? "16-bit" : detected.depth} PNG` : `${detected.depth} ${detected.mediaType.slice(6).toUpperCase()}`} could not be converted to the normalized 8-bit sRGB form.`, "ATTACHMENT_WRITE_FAILED", { cause: error });
+ 	}
