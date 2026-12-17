@@ -1,6 +1,25 @@
 param([string]$ToolRoot, [string]$NdkHome, [string]$Output, [string]$Notices, [string]$BuildDirectory)
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $ToolRoot 'out/sugar-privacy'
+# Ship the pinned CPU classifier and its license for offline Android use.
+$revision = '7216b6a3b897ef903d4b1ba367ae6fb95b0fa5e4'
+$cache = Join-Path $folder "guard-$($revision.Substring(0,12))"
+$assets = Join-Path $Notices 'astrlink-guard'
+New-Item -ItemType Directory -Force -Path $cache,$assets | Out-Null
+$guardFiles = @{
+    'int8/model_int8.onnx' = '0a070d3113615e33ba3b84d6bd486f663a377c04c4b056e7381732179f51832a'
+    'int8/model_int8.onnx_data' = '0ba34216ceead01e0ae2dfd8e46d52b67e7aee80b04f722d9b758613a91c0067'
+    'int8/tokenizer.json' = '0cf3b235ef125658015a6c8026a5fe6f28088bf825101a990ec18a10200feef4'
+    'LICENSE' = 'c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4'
+}
+foreach ($item in $guardFiles.GetEnumerator()) {
+    $file = Join-Path $cache ([IO.Path]::GetFileName($item.Key))
+    if (!(Test-Path -LiteralPath $file) -or (Get-FileHash -LiteralPath $file).Hash -ne $item.Value) {
+        Invoke-WebRequest -Uri "https://huggingface.co/QuantumNous/astrlink-guard/resolve/$revision/$($item.Key)" -OutFile $file
+        if ((Get-FileHash -LiteralPath $file).Hash -ne $item.Value) { throw "Invalid AstrLink file $file" }
+    }
+    Copy-Item -LiteralPath $file -Destination $assets -Force
+}
 $native = Join-Path $PSScriptRoot '../third_party/magpie/native/privacy-filter'
 $cmake = Join-Path $ToolRoot 'local-model-native/cmake/cmake/data/bin/cmake.exe'
 $ninja = Join-Path $ToolRoot 'local-model-native/ninja/ninja-1.13.2.data/scripts/ninja.exe'

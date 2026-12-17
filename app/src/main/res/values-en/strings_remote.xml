@@ -2,8 +2,20 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">Remote hosts</string>
-    <string name="remote_intro">Connect to your computer or server over SSH and use the dsh installed there (0.2.2 or later): conversations, trajectories and approvals stay on the phone, while commands and file work happen on the computer. The computer needs a running sshd and must be able to run dsh (Linux / macOS).</string>
-    <string name="remote_scope_note">Remote conversations have no phone capabilities (screen, notifications, SMS, file attachments…); the model comes from the computer\'s dsh, and images are sent along with messages. After a network drop or switch the app reconnects and continues the task.</string>
+    <string name="remote_intro">Open the DSH NEXT connection plugin on your computer and scan its code on the same local network. Tap a saved workspace to reconnect.</string>
+    <string name="remote_scope_note">Remote tasks run on the computer and cannot operate your phone. Manual Linux or macOS connections need SSH and dsh 0.2.2 or later.</string>
+    <string name="remote_scan">Scan to connect DSH NEXT</string>
+    <string name="remote_scan_prompt">Scan the SugarDot pairing code on your computer</string>
+    <string name="remote_scan_camera">Allow camera access and scan again</string>
+    <string name="remote_scan_expired">Pairing code expired. Refresh it on your computer.</string>
+    <string name="remote_scan_failed">Pairing failed. Refresh the code and try again.</string>
+    <string name="remote_paired">Saved pairing for %1$s</string>
+    <string name="remote_state_idle">Not connected</string>
+    <string name="remote_state_offline">Offline</string>
+    <string name="remote_tap_connect">Tap to connect</string>
+    <string name="remote_tap_retry">Tap to retry</string>
+    <string name="remote_reconnect">Reconnect</string>
+    <string name="remote_cancel_connect">Cancel connection</string>
     <string name="remote_workspace">Workspace</string>
     <string name="remote_this_phone">This phone</string>
     <string name="remote_this_phone_desc">Runs on the phone and can operate it</string>
@@ -19,7 +31,7 @@
     <string name="remote_connected_notif">Connected to %1$s</string>
     <string name="remote_badge">Remote · %1$s</string>
     <string name="remote_disconnect">Disconnect</string>
-    <string name="remote_disconnect_desc">Ends dsh on the computer; the next message reconnects</string>
+    <string name="remote_disconnect_desc">Stop current tasks on this host and keep pairing and chat history</string>
     <string name="remote_host_settings">Remote host settings</string>
     <string name="remote_hero">Running on %1$s</string>
 

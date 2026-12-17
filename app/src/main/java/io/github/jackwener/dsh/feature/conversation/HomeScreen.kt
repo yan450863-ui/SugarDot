@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,11 +26,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,21 +44,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.offset
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.jackwener.dsh.core.remote.RemoteKind
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
@@ -109,9 +103,7 @@ import io.github.jackwener.dsh.core.session.RowStatus
  */
 @Composable
 fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onSetup: () -> Unit) {
-    val c = Dsh.colors
-    val drawer = rememberDrawerState(DrawerValue.Closed)
-    val rightDrawer = rememberDrawerState(DrawerValue.Closed)
+    val menus = rememberHomeMenus()
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -126,7 +118,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         focusManager.clearFocus()
         keyboard?.hide()
         panelPage = target
-        scope.launch { rightDrawer.open() }
+        scope.launch { menus.show(HomeMenu.Right) }
     }
     val pendingRecord by io.github.jackwener.dsh.core.mainchat.ChatReminder.pendingRecord.collectAsStateWithLifecycle()
     LaunchedEffect(pendingRecord) {
@@ -162,6 +154,12 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     val host by vm.workspace.collectAsStateWithLifecycle()
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
+    var desktopHost by rememberSaveable { mutableStateOf<String?>(null) }
+    val desktop = hosts.firstOrNull { it.id == host && it.displayKind == RemoteKind.DshNext }
+    if (desktop != null && desktopHost == desktop.id) {
+        val connection = remoteStates[desktop.id]
+        DesktopChatDialog(vm, desktop, connection) { desktopHost = null }
+    }
     val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
     val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
     val tasks by vm.tasks.collectAsStateWithLifecycle()
@@ -186,20 +184,20 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
         keyboard?.hide()
         scope.launch {
             panelPage = HeaderPage.Tasks
-            rightDrawer.open()
+            menus.show(HomeMenu.Right)
             focusedDownloadId = id
         }
     }
     val retryDownload: (String) -> Unit = { id -> scope.launch { vm.downloads.retry(id) } }
-    val leftActive = drawer.isOpen || drawer.targetValue == DrawerValue.Open
-    val rightActive = rightDrawer.isOpen || rightDrawer.targetValue == DrawerValue.Open
+    val leftActive by remember(menus) { derivedStateOf { menus.offset > 0f || menus.settledValue == HomeMenu.Left } }
+    val rightActive by remember(menus) { derivedStateOf { menus.offset < 0f || menus.settledValue == HomeMenu.Right } }
     val detailView by vm.view.collectAsStateWithLifecycle()
     LaunchedEffect(detailView) {
         if (detailView == SessionView.Details) {
             panelPage = HeaderPage.Menu
             focusManager.clearFocus()
             keyboard?.hide()
-            if (!rightDrawer.isOpen) rightDrawer.open()
+            if (menus.settledValue != HomeMenu.Right) menus.show(HomeMenu.Right)
         }
     }
     var hadRightDrawer by remember { mutableStateOf(false) }
@@ -214,7 +212,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     BackHandler(rightActive) {
         if (detailView == SessionView.Details) vm.closeDetails()
         else when (panelPage) {
-            HeaderPage.Menu, HeaderPage.Tasks -> scope.launch { rightDrawer.close() }
+            HeaderPage.Menu, HeaderPage.Tasks -> scope.launch { menus.show(HomeMenu.Closed) }
             HeaderPage.PermissionHelp, HeaderPage.ConfirmFull -> panelPage = HeaderPage.Permission
             else -> panelPage = HeaderPage.Menu
         }
@@ -222,7 +220,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     BackHandler(leftActive) {
         focusManager.clearFocus()
         keyboard?.hide()
-        scope.launch { drawer.close() }
+        scope.launch { menus.show(HomeMenu.Closed) }
     }
     // Back in front with a conversation open (e.g. from the launcher after a background run): it is seen now.
     LifecycleResumeEffect(currentId) { vm.markSeen(); onPauseOrDispose {} }
@@ -231,122 +229,97 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         io.github.jackwener.dsh.core.session.PanelSession.leftApp(context, vm.id.takeIf { !vm.conversation.value.isEmpty })
     }
-    val physicalDirection = LocalLayoutDirection.current
     CapsulePreviewHost {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        ModalNavigationDrawer(
-            drawerState = rightDrawer,
-            scrimColor = c.scrim,
-            gesturesEnabled = rightDrawer.isOpen,
-            drawerContent = {
-                ModalDrawerSheet(Modifier.widthIn(max = if (detailView == SessionView.Details) 420.dp else 354.dp).fillMaxWidth(.93f),
-                    drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
-                    drawerContainerColor = c.bgBase, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0)) {
-                    if (rightActive) CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-                        val entries = remember(visibleDownloads, visibleTasks) { drawerTasks(visibleDownloads, visibleTasks) }
-                        SessionPanel(vm, panelPage, recordId, temporary == null,
-                            command = { prefix ->
-                                if (vm.view.value != SessionView.Chat) vm.closeDetails()
-                                panelComposer.text = prefix + panelComposer.text.replaceFirst(Regex("^/(?:plan|goal)(?:\\s+|$)"), "")
-                                scope.launch {
-                                    rightDrawer.close()
-                                    if (vm.currentId.value == panelComposer.sessionId) panelComposer.focusRequest++
-                                }
-                            },
-                            taskCount = entries.count { it.group != TaskGroup.Done },
-                            onPage = { panelPage = it; recordId = null }, onSettings = onSettings,
-                            close = { scope.launch { rightDrawer.close() } }) {
-                        val taskProjection by vm.conversationBySession.collectAsStateWithLifecycle()
-                        if (rightDrawer.isOpen && rightDrawer.targetValue == DrawerValue.Open) {
-                            LifecycleResumeEffect(visibleDownloads, visibleTasks) {
-                                vm.taskDrawerHistory.markViewed(visibleDownloads, visibleTasks)
-                                onPauseOrDispose {}
-                            }
-                        }
-                        BackgroundTaskDrawer(entries, focusedDownloadId, openDownload, retryDownload,
-                            projection = taskProjection,
-                            onOpenSession = { vm.open(it); scope.launch { rightDrawer.close() } },
-                            onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
-                            onDelete = { vm.taskDrawerHistory.hide(listOf(it)) },
-                            onClearRead = { vm.taskDrawerHistory.hide(it) }, readKeys = readTaskKeys,
-                            onInspectDownload = inspectDownload)
-                        }
-                    }
+        HomeMenus(menus, leftActive, rightActive, detailView == SessionView.Details,
+            onBeginSwipe = { fromChat, toRightMenu ->
+                focusManager.clearFocus()
+                keyboard?.hide()
+                if (fromChat && toRightMenu) {
+                    panelPage = if (temporary != null || vm.taskDrawerHistory.hasNews(visibleDownloads, visibleTasks)) {
+                        HeaderPage.Tasks
+                    } else HeaderPage.Menu
                 }
             },
-        ) {
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        gesturesEnabled = drawer.isOpen && !rightActive,
-        scrimColor = c.scrim,
-        drawerContent = {
-            ModalDrawerSheet(Modifier.widthIn(max = 326.dp).fillMaxWidth(.91f), drawerShape = RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp),
-                drawerContainerColor = c.sidebar, drawerTonalElevation = 0.dp, windowInsets = androidx.compose.foundation.layout.WindowInsets(0)) {
+            left = {
                 ProjectPicker(vm) { createProject, _, projectFeedback ->
                     val local = host == null
                     SessionDrawer(
                         sessions, status, currentId,
-                        onNew = { vm.newSession(null); scope.launch { drawer.close() } },
-                        onTemporary = if (local) ({ vm.openTemporary(); scope.launch { drawer.close() } }) else null,
-                        onOpen = { vm.open(it); scope.launch { drawer.close() } },
-                        onSettings = { section -> scope.launch { drawer.close() }; onSettings(section) },
-                        onClose = { scope.launch { drawer.close() } },
+                        onNew = { vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) } },
+                        onTemporary = if (local) ({ vm.openTemporary(); scope.launch { menus.show(HomeMenu.Closed) } }) else null,
+                        onOpen = { vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
+                        onSettings = { section -> scope.launch { menus.show(HomeMenu.Closed) }; onSettings(section) },
+                        onClose = { scope.launch { menus.show(HomeMenu.Closed) } },
                         onRename = vm::rename, onPin = vm::pin, onMute = vm::mute, onArchive = vm::archive, onDelete = vm::delete,
                         projectIndex = projectIndex.takeIf { local },
                         projectRepository = vm.workspaceRepository.takeIf { local },
                         onNewInProject = { projectId ->
                             if (projectId != null) vm.newSessionInProject(projectId) else vm.selectProject(null)
-                            scope.launch { drawer.close() }
+                            scope.launch { menus.show(HomeMenu.Closed) }
                         },
                         onCreateProject = createProject.takeIf { local },
-                        projectFeedback = { if (local) projectFeedback() },
+                        projectFeedback = {
+                            if (local) projectFeedback()
+                            else if (desktop != null) DesktopEntry {
+                                desktopHost = desktop.id
+                                vm.connectRemote(desktop.id)
+                                scope.launch { menus.show(HomeMenu.Closed) }
+                            }
+                        },
                         workspaceId = host,
                         hosts = hosts,
                         remoteStates = remoteStates,
-                        onSwitchWorkspace = { vm.setWorkspace(it) },
-                        drawerOpen = drawer.isOpen,
+                        onSwitchWorkspace = { target ->
+                            desktopHost = hosts.firstOrNull { it.id == target && it.displayKind == RemoteKind.DshNext }?.id
+                            vm.setWorkspace(target)
+                            if (desktopHost != null) scope.launch { menus.show(HomeMenu.Closed) }
+                        },
+                        onDisconnectHost = vm::disconnectRemote,
+                        drawerOpen = menus.settledValue == HomeMenu.Left,
                     )
                 }
-            }
-        },
-    ) { CompositionLocalProvider(LocalLayoutDirection provides physicalDirection) {
-        val threshold = with(LocalDensity.current) { 52.dp.toPx() }
-        val handleSwipe: (Float) -> Unit = { distance ->
-            if (!leftActive && !rightActive && kotlin.math.abs(distance) >= threshold) {
+            },
+            right = {
+                val entries = remember(visibleDownloads, visibleTasks) { drawerTasks(visibleDownloads, visibleTasks) }
+                SessionPanel(vm, panelPage, recordId, temporary == null,
+                    command = { prefix ->
+                        if (vm.view.value != SessionView.Chat) vm.closeDetails()
+                        panelComposer.text = prefix + panelComposer.text.replaceFirst(Regex("^/(?:plan|goal)(?:\\s+|$)"), "")
+                        scope.launch {
+                            menus.show(HomeMenu.Closed)
+                            if (vm.currentId.value == panelComposer.sessionId) panelComposer.focusRequest++
+                        }
+                    },
+                    taskCount = entries.count { it.group != TaskGroup.Done },
+                    onPage = { panelPage = it; recordId = null }, onSettings = onSettings,
+                    close = { scope.launch { menus.show(HomeMenu.Closed) } }) {
+                    val taskProjection by vm.conversationBySession.collectAsStateWithLifecycle()
+                    if (menus.settledValue == HomeMenu.Right && menus.targetValue == HomeMenu.Right) {
+                        LifecycleResumeEffect(visibleDownloads, visibleTasks) {
+                            vm.taskDrawerHistory.markViewed(visibleDownloads, visibleTasks)
+                            onPauseOrDispose {}
+                        }
+                    }
+                    BackgroundTaskDrawer(entries, focusedDownloadId, openDownload, retryDownload,
+                        projection = taskProjection,
+                        onOpenSession = { vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
+                        onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
+                        onDelete = { vm.taskDrawerHistory.hide(listOf(it)) },
+                        onClearRead = { vm.taskDrawerHistory.hide(it) }, readKeys = readTaskKeys,
+                        onInspectDownload = inspectDownload)
+                }
+            },
+        ) {
+            if (temporary != null) androidx.compose.runtime.key(temporary) {
+                temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { menus.show(HomeMenu.Left) } }) }
+            } else ConversationPane(vm, panelComposer, leftActive || rightActive, onMenu = {
                 focusManager.clearFocus()
                 keyboard?.hide()
-                if (distance > 0) scope.launch { drawer.open() }
-                else {
-                    panelPage = if (temporary != null || vm.taskDrawerHistory.hasNews(visibleDownloads, visibleTasks)) {
-                        HeaderPage.Tasks
-                    } else HeaderPage.Menu
-                    scope.launch { rightDrawer.open() }
-                }
-            }
+                scope.launch { menus.show(HomeMenu.Left) }
+            }, onSettings = onSettings, onAutomation = onAutomation, onSetup = onSetup,
+                downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
+                locateDownload = locateDownload)
         }
-        val latestSwipe by rememberUpdatedState(handleSwipe)
-        Box(Modifier.fillMaxSize().then(if (leftActive || rightActive) Modifier else Modifier.pointerInput(threshold) {
-            var distance = 0f
-            detectHorizontalDragGestures(
-                onDragStart = { distance = 0f },
-                onDragEnd = { latestSwipe(distance) },
-                onHorizontalDrag = { change, amount -> change.consume(); distance += amount },
-            )
-        })) {
-        if (temporary != null) androidx.compose.runtime.key(temporary) {
-            temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { drawer.open() } }) }
-        } else ConversationPane(vm, panelComposer, leftActive || rightActive, onMenu = {
-            focusManager.clearFocus()
-            keyboard?.hide()
-            scope.launch { drawer.open() }
-        }, onSettings = onSettings, onAutomation = onAutomation, onSetup = onSetup,
-            downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
-            locateDownload = locateDownload)
-        }
-    } }
-    }
-    }
     }
     downloads.firstOrNull { it.id == inspectDownloadId }?.let { task ->
         DDialog({ inspectDownloadId = null }, task.name, buttons = {
@@ -363,7 +336,6 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                 ensureReady = { vm.ensureWorkspace(task.binding.sessionId) }, onDismiss = { openDownloadId = null },
             )
         }
-    }
     }
 }
 

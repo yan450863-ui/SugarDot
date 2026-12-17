@@ -1,4 +1,9 @@
 <resources>
+    <string name="agent_external_tab">External folder</string>
+    <string name="agent_internal_tab">Internal folder</string>
+    <string name="agent_external_desc">Choose a phone folder and grant access to export files.</string>
+    <string name="agent_internal_desc">Choose a workspace for new local chats. Existing files stay where they are.</string>
+    <string name="agent_default_dir">Default folder</string>
     <string name="chat_folders_title">Chat folders</string>
     <string name="chat_folders_internal">Default internal folder</string>
     <string name="chat_folders_external">Default external folder</string>

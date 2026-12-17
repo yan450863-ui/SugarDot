@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -14,9 +15,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -126,7 +125,7 @@ private fun Category(text: String, active: Boolean, arrow: Boolean = false, clic
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExtensionSheet(title: String, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    BoundedBottomSheet(onDismissRequest = dismiss,
         containerColor = Dsh.colors.bgBase) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {

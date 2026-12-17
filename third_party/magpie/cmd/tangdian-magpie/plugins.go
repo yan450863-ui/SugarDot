@@ -23,7 +23,7 @@ const (
 	webSearchPluginSpec = webSearchPackage + "@" + webSearchVersion
 
 	workBuddyPackage    = "@magpie-community/opencode-workbuddy-auth"
-	workBuddyVersion    = "0.1.22"
+	workBuddyVersion    = "0.2.75"
 	workBuddyPluginSpec = workBuddyPackage + "@" + workBuddyVersion
 )
 
@@ -146,7 +146,7 @@ func mobileSearchSources() []mobileSearchSource {
 	sources := []mobileSearchSource{}
 	stored := provider.StoredSearchAPIs()
 	for _, v := range provider.AllSearchVendors() {
-		if v.Plugin != webSearchPluginSpec {
+		if plugin.Name(v.Plugin) != webSearchPackage {
 			continue
 		}
 		source := mobileSearchSource{ID: v.ID, Name: v.Name, KeyOptional: v.KeyOptional, NeedURL: v.NeedURL}
@@ -294,7 +294,7 @@ func removeMobilePlugin(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if err := plugin.Remove(ctx, mp.Package+"@"+mp.Version); err != nil {
+	if err := plugin.Remove(ctx, mp.Package); err != nil {
 		writeMobilePluginState(r.Context(), w, "remove_failed")
 		return
 	}
@@ -313,7 +313,7 @@ func saveMobileSearchSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, ok := provider.SearchVendorOf(in.ID)
-	if !ok || v.Plugin != webSearchPluginSpec {
+	if !ok || plugin.Name(v.Plugin) != webSearchPackage {
 		writeMobilePluginState(r.Context(), w, "source_invalid")
 		return
 	}

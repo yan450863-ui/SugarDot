@@ -51,8 +51,6 @@ import io.github.jackwener.dsh.core.designsystem.RiskConfirmDialog
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.StateDot
-import io.github.jackwener.dsh.core.engine.LegacyLinux
-import io.github.jackwener.dsh.core.engine.LegacyLinuxInfo
 import io.github.jackwener.dsh.core.engine.LinuxDependencyDownload
 import io.github.jackwener.dsh.core.engine.LinuxExtension
 import io.github.jackwener.dsh.core.engine.LinuxV2Manifest
@@ -79,8 +77,6 @@ internal data class LinuxSetupState(
     val cached: Boolean = false,
     val repair: Boolean = false,
     val bytes: Long = 0,
-    val legacy: LegacyLinuxInfo? = null,
-    val legacyError: String? = null,
     val error: String? = null,
     val updateAvailable: LinuxV2Manifest? = null,
     val release: String? = null,
@@ -101,18 +97,12 @@ internal class LinuxSetupViewModel @Inject constructor(@ApplicationContext priva
 
     private suspend fun inspect() = withContext(Dispatchers.IO) {
         val installed = LinuxRuntimeInstaller.isRuntimeInstalled(context)
-        val legacy = if (LinuxExtension.request.value == LinuxExtension.Request.Manage) {
-            runCatching { LegacyLinux.inspect(context) }
-        } else null
         LinuxSetupState(checked = true, ready = installed,
             release = if (installed) LinuxV2Manifest.active(context).release else null,
             cached = !installed && LinuxRuntimeInstaller.isPackageAvailable(context),
             canDownload = LinuxDependencyDownload.isAvailable(context),
             repair = runCatching { LinuxExtension.needsRepair(context) }.getOrDefault(false),
-            bytes = runCatching { LinuxExtension.storage(context) }.getOrDefault(0L),
-            legacy = legacy?.getOrNull(), legacyError = legacy?.exceptionOrNull()?.let { error ->
-                listOfNotNull(error.message, error.cause?.message).joinToString(": ")
-            })
+            bytes = runCatching { LinuxExtension.storage(context) }.getOrDefault(0L))
     }
 
     private fun maintain(label: String, done: String, action: suspend () -> Unit) {
@@ -126,11 +116,6 @@ internal class LinuxSetupViewModel @Inject constructor(@ApplicationContext priva
         }
     }
 
-    fun exportLegacy(uri: Uri?) {
-        if (uri != null) maintain("正在导出旧环境…", "已导出 Linux v1") { LegacyLinux.export(context, uri) }
-    }
-
-    fun clearLegacy() = maintain("正在清理旧环境…", "已清理 Linux v1") { LegacyLinux.clear(context, confirmed = true) }
     fun remove() = maintain("正在移除扩展…", "已移除 Linux v2") { LinuxExtension.remove(context, confirmed = true) }
 
     fun importPackage(uri: Uri?) {
@@ -232,12 +217,10 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     val active by LinuxToolsLifecycle.active.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::importPackage)
-    val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip"), viewModel::exportLegacy)
     var confirm by remember(mode) { mutableStateOf<String?>(null) }
     val dismiss = { LinuxExtension.dismiss() }
     confirm?.let { action ->
         val warning = when (action) {
-            "清理旧环境" -> "将永久删除 Linux v1 系统内的个人文件和软件。建议先导出。"
             "移除扩展" -> "将移除 Linux v2 及其中安装的软件和文件。会话、工作区和原生引擎将保留。"
             else -> "这会替换 Linux 系统内的软件和文件。请先将需要的文件保存到工作区。会话和工作区将保留。"
         }
@@ -245,7 +228,6 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
             "我已保存需要的文件", "确认操作", "取消", {
                 confirm = null
                 when (action) {
-                    "清理旧环境" -> viewModel.clearLegacy()
                     "移除扩展" -> viewModel.remove()
                     "更新扩展" -> viewModel.update()
                     "重新安装", "修复环境" -> viewModel.downloadPackage()
@@ -285,7 +267,7 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                         SettingsRow(summary, details,
                             divider = false,
                             leading = { StateDot(if (state.ready) DotKind.Done else if (state.repair) DotKind.Error else DotKind.Idle) })
-                        if (!state.ready) Text("Python、Shell 和 Git 需要此扩展。普通对话可直接使用。Linux v1 无法导入 v2。",
+                        if (!state.ready) Text("Python、Shell 和 Git 需要此扩展。普通对话可直接使用。",
                             Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
                         if (active > 0) SettingsRow("正在运行", "$active 个工具任务", divider = false)
                         if (state.status.isNotEmpty()) Text(state.status, Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -306,53 +288,13 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                     state.error?.let { detail ->
                         var expanded by remember(detail) { mutableStateOf(false) }
                         SettingsCard(Modifier.padding(top = 10.dp)) {
-                            Text(if ("v1" in detail || "导出" in detail || "正在运行" in detail || "v2" in detail)
+                            Text(if ("正在运行" in detail || "v2" in detail)
                                 detail else setupFailure(detail, state.cached),
                                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = DshType.s14, color = Dsh.colors.labelPrimary)
                             DButton(if (expanded) "收起详情" else "查看错误详情", { expanded = !expanded },
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), variant = BtnVariant.Ghost)
                             if (expanded) SelectionContainer {
                                 Text(detail.takeLast(8192), Modifier.padding(16.dp), style = DshType.xs13, color = Dsh.colors.error)
-                            }
-                        }
-                    }
-                    if (mode == LinuxExtension.Request.Manage) {
-                        Text("旧版环境", Modifier.padding(start = 5.dp, top = 18.dp, bottom = 8.dp),
-                            style = DshType.xs13m, color = Dsh.colors.labelSecondary)
-                        when {
-                            state.legacy?.present == true -> {
-                                val legacy = requireNotNull(state.legacy)
-                                SettingsCard {
-                                    SettingsRow("Linux v1 · 已停用", Formatter.formatFileSize(context, legacy.bytes), divider = false,
-                                        leading = { StateDot(DotKind.Idle) })
-                                    Text("旧文件独立于 Linux v2。可先导出个人文件，再清理旧环境。", Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                        style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        DButton("导出文件", { exporter.launch("SugarDot-Linux-v1.zip") },
-                                            Modifier.weight(1f), variant = BtnVariant.Outline)
-                                        DButton("清理旧环境", { confirm = "清理旧环境" }, Modifier.weight(1f), variant = BtnVariant.Ghost)
-                                    }
-                                }
-                            }
-                            state.legacyError != null -> {
-                                var expanded by remember(state.legacyError) { mutableStateOf(false) }
-                                SettingsCard {
-                                    SettingsRow("Linux v1", "状态无法检查", divider = false,
-                                        leading = { StateDot(DotKind.Error) })
-                                    Text("这不表示 4.0 覆盖安装失败。Linux v2 与原生引擎状态独立。为保护旧文件，检查完成前暂不提供导出或清理。",
-                                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                                    DButton(if (expanded) "收起详情" else "查看详情", { expanded = !expanded },
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp), variant = BtnVariant.Ghost)
-                                    if (expanded) SelectionContainer {
-                                        Text(state.legacyError.orEmpty().takeLast(4096), Modifier.padding(16.dp),
-                                            style = DshType.xs13, color = Dsh.colors.error)
-                                    }
-                                }
-                            }
-                            state.legacy?.present == false -> SettingsCard {
-                                SettingsRow("Linux v1", "未发现旧环境文件", divider = false,
-                                    leading = { StateDot(DotKind.Idle) })
                             }
                         }
                     }

@@ -54,7 +54,7 @@ data class SearchSettings(
         }.sortedByDescending { (it.id == "@service" || it.id == "@magpie") && (mode != SearchMode.Auto || autoPreferConfigured) }
         val saved = if (routePlan == null) legacy else FunctionPlan.decode(routePlan)
         val plan = saved?.merge(rows) ?: FunctionPlan(mode == SearchMode.Auto, rows)
-        return if (enabled) plan else plan.copy(vendors = plan.vendors.map { it.copy(on = false) })
+        return plan.copy(enabled = enabled)
     }
 
     val usesOfficialSearch: Boolean

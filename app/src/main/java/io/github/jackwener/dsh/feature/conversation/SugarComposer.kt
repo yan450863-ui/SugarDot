@@ -125,6 +125,7 @@ import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.provider.ModelChoice
+import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -356,6 +357,7 @@ internal fun SugarComposer(
                     else if (editing || focused) panel.placeRelative(0, -panel.height)
                 }
             }
+            val imagesReady = draftImagesReady(state, showProgress = !compact)
             var actionsTop by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxWidth().onGloballyPositioned { actionsTop = it.boundsInRoot().top.roundToInt() }) {
                 Row(
@@ -400,9 +402,12 @@ internal fun SugarComposer(
                                     TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
                         }
                     }
+                    if (!compact && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
+                        PrivacyImageControl(compact = true)
+                    }
                     val editingMessage = state.editing != null
                     val stop = running && state.isEmpty && !editingMessage && state.pending == 0
-                    val sendEnabled = stop || (!state.isEmpty && state.pending == 0 && !(running && editingMessage))
+                    val sendEnabled = stop || (imagesReady && !state.isEmpty && state.pending == 0 && !(running && editingMessage))
                     val sendIcon = when {
                         stop -> R.drawable.dsw_stop_fill
                         editingMessage -> R.drawable.sugar_resend
@@ -459,6 +464,9 @@ internal fun SessionControlCard(
     when (page) {
         HeaderPage.Permission -> {
             SugarPermissionHeader(showPrivacy = local, onHelp = { onPage(HeaderPage.PermissionHelp) })
+            if (local && BuildConfig.HAS_MAGPIE) {
+                Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) { PrivacyImageControl(refresh = false) }
+            }
             Column(Modifier.selectableGroup()) {
                 PermissionPreset.entries.forEach { candidate ->
                     val selected = preset == candidate

@@ -208,7 +208,7 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	models := authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The wire request arrived on an authenticated local socket. Go gives
 		// Unix peers a path rather than the TCP address the upstream guard uses.
-		request := r.Clone(r.Context())
+		request := r.Clone(gateway.WithMobileVideoRouting(r.Context()))
 		request.RemoteAddr, request.Host = "127.0.0.1:1", "localhost"
 		request.Header.Del("Authorization")
 		core.ServeHTTP(w, request)
@@ -354,6 +354,8 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 	}
 	text := []string{}
 	entries := []modelEntry{}
+	priceOf := provider.EntryPricer(st, provider.GroupFinder())
+	latency := gateway.MobileLatencies()
 	for _, entry := range provider.Catalog() {
 		owner := "group"
 		if entry.Group == "" {
@@ -369,6 +371,12 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		text = append(text, entry.ID)
 		record := modelEntry{ID: entry.ID, Model: entry.Model, Name: entry.Name, Owner: owner, Context: entry.Context, Output: entry.Output, Efforts: entry.Efforts, Images: entry.Images}
 		if entry.Group == "" {
+			record.Free = entry.Provider.PricedFree(st, entry.Model)
+			record.Latency = latency[entry.ID]
+			if price, known := priceOf(entry); known {
+				cost := price.Input + price.Output
+				record.Cost = &cost
+			}
 			if limit, ok := entry.Provider.MobileModelLimits[entry.Model]; ok {
 				record.Limits = &limit
 			}
@@ -389,7 +397,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 				case "image":
 					selected = gateway.Drawer()
 				case "video":
-					selected = gateway.Videomaker()
+					selected = gateway.MobileVideomaker()
 				}
 			} else {
 				plan.Auto = false
@@ -402,6 +410,11 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 			plan.Auto = true
 			plan = gateway.MobilePlan(plan, refs)
 			plan.Auto = auto
+			// Paid-only catalogs can list models while Automatic deliberately picks none.
+			// Keep them available for explicit selection, without claiming the tool is on.
+			if kind == "video" && selected == "" {
+				plan.Disabled = true
+			}
 			if selected == "off" {
 				for i := range plan.Vendors {
 					plan.Vendors[i].On = false
@@ -425,7 +438,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		Groups               []provider.Group  `json:"groups"`
 		AccountModelsPending bool              `json:"accountModelsPending"`
 		AccountModelErrors   map[string]string `json:"accountModelErrors,omitempty"`
-	}{gateway.Videomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
+	}{gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
 }
 
 func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -475,7 +488,11 @@ func saveFunction(w http.ResponseWriter, r *http.Request) {
 		case "vision":
 			s.Vision = selected
 		case "video":
-			s.VideoGen = selected
+			// MobileRoutes carries the off state. VideoGen accepts only an ID or empty.
+			s.VideoGen = ""
+			if selected != "off" {
+				s.VideoGen = selected
+			}
 		}
 		return nil
 	}); err != nil {

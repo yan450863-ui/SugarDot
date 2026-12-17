@@ -35,7 +35,7 @@ class RemoteService : Service() {
             .onFailure { Log.w(TAG, "startForeground refused", it) }
         scope.launch {
             combine(remotes.states, hosts.hosts) { states, all ->
-                all.filter { states[it.id]?.let(::keepsService) == true }.map { it.name }
+                all.filter { states[it.id]?.let(::keepsService) == true }.map { it.displayName }
             }.collect { names ->
                 if (names.isEmpty()) { stopSelf(); return@collect }
                 runCatching { getSystemService(android.app.NotificationManager::class.java).notify(Notifications.ID_REMOTE, notification(names.joinToString("、"))) }

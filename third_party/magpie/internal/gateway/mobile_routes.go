@@ -60,13 +60,13 @@ func MobileModels(kind string) []string {
 func MobilePlan(saved settings.MobileRoute, refs []string) settings.MobileRoute {
 	disabled := saved.Disabled
 	saved.Disabled = false
-	enableNew := saved.Auto && (len(saved.Vendors) == 0 || len(saved.Targets()) > 0)
+	enableNew := saved.Strategy == "" && saved.Auto && (len(saved.Vendors) == 0 || len(saved.Targets()) > 0)
 	available := map[string]string{}
 	for _, ref := range refs {
 		id, _, _ := strings.Cut(ref, "/")
 		available[ref] = id
 	}
-	out := settings.MobileRoute{Auto: saved.Auto, Vendors: []settings.MobileVendor{}}
+	out := settings.MobileRoute{Strategy: saved.Strategy, FreeOnly: saved.FreeOnly, Order: saved.Order, Priority: saved.Priority, PreferNative: saved.PreferNative, Auto: saved.Auto, Vendors: []settings.MobileVendor{}}
 	pos := map[string]int{}
 	for _, v := range saved.Vendors {
 		if _, seen := pos[v.ID]; seen || v.ID == "" {
@@ -121,7 +121,24 @@ func mobileTargets(kind string) ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	return MobilePlan(plan, MobileModels(kind)).Targets(), true
+	refs := MobilePlan(plan, MobileModels(kind)).Targets()
+	if kind == "vision" && plan.FreeOnly {
+		allowed := map[string]bool{}
+		st := settings.Shared()
+		for _, e := range provider.Served() {
+			if e.Group == "" && e.Provider != nil && e.Images {
+				allowed[e.ID] = e.Provider.PricedFree(st, e.Model)
+			}
+		}
+		filtered := refs[:0]
+		for _, id := range refs {
+			if allowed[id] {
+				filtered = append(filtered, id)
+			}
+		}
+		refs = filtered
+	}
+	return refs, true
 }
 func mobileFirst(kind string) (string, bool) {
 	refs, ok := mobileTargets(kind)

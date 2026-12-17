@@ -57,6 +57,10 @@ enum class Effort(val id: String, val label: String) {
     companion object { fun of(id: String?) = entries.firstOrNull { it.id == id } ?: High }
 }
 
+// Older versions removed the flag for fixed choices but persisted their route.
+internal fun followsRecentModel(flag: Boolean?, provider: String?, model: String?): Boolean =
+    flag ?: (provider == null && model == null)
+
 data class Settings(
     /** Selected route: "" = DeepSeek (key or account), else a third-party provider's route id ([providers]). */
     val provider: String = "",
@@ -122,7 +126,7 @@ data class Settings(
     val engineKeepAlive: Boolean = true,
     /** A plugin ran a background session (heartbeat, bot) at some point: 设置 → 扩展 may suggest [engineKeepAlive]. */
     val pluginBackgroundSeen: Boolean = false,
-    val followLastConversationModel: Boolean = false,
+    val followLastConversationModel: Boolean = true,
     val lastConversationProvider: String? = null,
     val lastConversationModel: String? = null,
     val setupSkipped: Boolean = false,
@@ -254,7 +258,7 @@ class SettingsRepository @Inject constructor(
         deepSeekProvider = this[K.deepSeekProvider]?.let { runCatching { json.decodeFromString(ProviderConfig.serializer(), it) }.getOrNull() },
         deepSeekAuth = this[K.deepSeekAuth]?.takeIf { it in setOf("auto", "key", "account") } ?: "auto",
         model = this[K.model] ?: Settings.DEFAULT_MODEL,
-        followLastConversationModel = this[K.followLastConversationModel] ?: false,
+        followLastConversationModel = followsRecentModel(this[K.followLastConversationModel], this[K.provider], this[K.model]),
         lastConversationProvider = this[K.lastConversationProvider],
         lastConversationModel = this[K.lastConversationModel],
         effort = Effort.of(this[K.effort]),
@@ -317,17 +321,20 @@ class SettingsRepository @Inject constructor(
         it[K.model] = model
         it[K.lastConversationProvider] = provider
         it[K.lastConversationModel] = model
-        it.remove(K.followLastConversationModel)
+        it[K.followLastConversationModel] = true
         it[K.functionPlans] = json.encodeToString(choiceMap, decodeChoices(it[K.functionPlans]) - "chat")
         it.remove(K.setupSkipped)
     }
 
     /** [provider] "" = DeepSeek. */
     suspend fun setModel(provider: String, model: String, selectFixed: Boolean = true) = context.store.edit {
+        if (!selectFixed) {
+            it[K.followLastConversationModel] = followsRecentModel(it[K.followLastConversationModel], it[K.provider], it[K.model])
+        }
         it[K.provider] = provider
         it[K.model] = model
         if (selectFixed) {
-            it.remove(K.followLastConversationModel)
+            it[K.followLastConversationModel] = false
             it[K.functionPlans] = json.encodeToString(choiceMap, decodeChoices(it[K.functionPlans]) - "chat")
         }
     }

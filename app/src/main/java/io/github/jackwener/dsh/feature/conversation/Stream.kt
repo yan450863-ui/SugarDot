@@ -183,7 +183,8 @@ internal fun ChatStream(
         }
     }
     val savedExpansion = expanded.toMap()
-    val rows = remember(conv.turns, savedExpansion) { conversationRows(conv, savedExpansion) }
+    val rowCache = remember(live.sessionId) { ConversationRowCache() }
+    val rows = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
     val artifactDirectories = if (artifacts != null) remember(conv.turns) { artifactDirectoriesByTurn(conv.turns) } else emptyMap()
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
@@ -714,7 +715,8 @@ private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings:
         net != null -> stringResource(net.cause.message) + (net.cause.hint?.let { " " + stringResource(it) } ?: "")
         format != null -> stringResource(R.string.err_provider_format, format)
         unavailable != null -> stringResource(R.string.err_model_unavailable, unavailable.model ?: "?", unavailable.serverText)
-        e.code?.contains("auth", true) == true || e.message.contains("401") -> stringResource(R.string.err_invalid_key)
+        e.code.equals("invalid_api_key", true) -> stringResource(R.string.err_invalid_key)
+        e.code?.contains("auth", true) == true || e.code == "401" || Regex("""\b401\b""").containsMatchIn(e.message) -> stringResource(R.string.err_provider_auth)
         e.message.contains("402") || e.message.contains("insufficient", true) -> stringResource(R.string.err_quota)
         else -> e.message
     }

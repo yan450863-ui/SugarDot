@@ -104,7 +104,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 
-data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap)
+data class ImageAttachment(val mime: String, val base64: String, val thumb: Bitmap, val privacyChecked: Boolean = false)
 
 /** A document copied into the agent's home (`home/attachments`); referenced by path when sent. */
 data class FileAttachment(val name: String, val path: String, val size: Long)
@@ -382,6 +382,7 @@ fun Composer(
             },
         )
         Spacer(Modifier.height(10.dp))
+        val imagesReady = draftImagesReady(state)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
         // dsh control-row layout: below ~460 px the permission chip drops its label.
         val narrow = maxWidth < 400.dp
@@ -406,7 +407,7 @@ fun Composer(
             if (showChips && remoteLabel != null) Text(remoteLabel, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), style = DshType.xs13m,
                 color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showChips && remoteLabel == null && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource)
-            if (showChips && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) PrivacyImageControl()
+            if (showChips && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) PrivacyImageControl(compact = true)
             if (showChips && remoteLabel == null) Box(Modifier.weight(1f, fill = false)) {
                 val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
                 val chipModel = if (modelUnavailable) stringResource(R.string.sugar_select_model) else modelLabel(model.model).removePrefix("DeepSeek-")
@@ -444,7 +445,7 @@ fun Composer(
             }
             }
             SendButton(running, state.isEmpty && !canSendEmpty, {
-                if (state.pending > 0) android.widget.Toast.makeText(context, R.string.attachments_loading, android.widget.Toast.LENGTH_SHORT).show()
+                if (!imagesReady || state.pending > 0) android.widget.Toast.makeText(context, R.string.attachments_loading, android.widget.Toast.LENGTH_SHORT).show()
                 else {
                     if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
                     onSend()
@@ -456,47 +457,62 @@ fun Composer(
 }
 
 @Composable
-private fun PrivacyImageControl() {
+internal fun PrivacyImageControl(refresh: Boolean = true, compact: Boolean = false) {
     val viewModel: io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel = hiltViewModel()
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val config = state.config
+    val config = state.config?.takeIf { state.failure == null }
     val colors = Dsh.colors
-    var open by remember { mutableStateOf(false) }
-    var brushSize by remember(config?.imageMaskCellSize) { mutableStateOf(config?.imageMaskCellSize?.toFloat() ?: 4f) }
-    androidx.compose.runtime.LaunchedEffect(viewModel) { viewModel.refresh() }
+    if (refresh) androidx.compose.runtime.LaunchedEffect(viewModel) {
+        if (viewModel.state.value.config == null || viewModel.state.value.failure != null) viewModel.refresh()
+    }
     val enabled = config?.enabled == true && config.imageEnabled
     val toggleLabel = stringResource(R.string.privacy_image_toggle)
+    val context = LocalContext.current.applicationContext
+    val toggle = Modifier.toggleable(enabled, enabled = config != null && !state.busy, role = Role.Switch) { requested ->
+        if (config?.enabled != true) {
+            android.widget.Toast.makeText(context, R.string.privacy_master_required, android.widget.Toast.LENGTH_SHORT).show()
+        } else viewModel.setImageEnabled(requested) { saved ->
+            val message = when {
+                !saved -> R.string.privacy_write_error
+                requested -> R.string.privacy_image_turned_on
+                else -> R.string.privacy_image_turned_off
+            }
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }.semantics(mergeDescendants = true) { contentDescription = toggleLabel }
+    if (compact) {
+        Box(Modifier.size(48.dp).clip(CircleShape).then(toggle), contentAlignment = Alignment.Center) {
+            DIcon(R.drawable.dsw_shield_outline, Modifier.clip(CircleShape)
+                .background(if (enabled) colors.selectionAccent.copy(alpha = .12f) else Color.Transparent).padding(6.dp),
+                size = 20.dp, tint = if (enabled) colors.selectionAccent else colors.labelSecondary)
+        }
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    var brushSize by remember(config?.imageMaskCellSize) { mutableStateOf(config?.imageMaskCellSize?.toFloat() ?: 4f) }
     Box {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(
-            Modifier.heightIn(min = 28.dp).clip(Radius.sm).background(colors.selector)
-                .toggleable(enabled, enabled = config?.enabled == true && !state.busy, role = Role.Switch) {
-                    viewModel.setImageEnabled(it)
+            Row(Modifier.heightIn(min = 28.dp).clip(Radius.sm).then(toggle).padding(start = 7.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(toggleLabel, style = DshType.xs13m,
+                    color = if (enabled) colors.selectionAccent else colors.labelSecondary, maxLines = 1)
+                Canvas(Modifier.size(width = 28.dp, height = 16.dp)) {
+                    val track = if (enabled) colors.selectionAccent else colors.labelTertiary
+                    drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
+                    drawCircle(Color.White, radius = size.height * .38f,
+                        center = Offset(if (enabled) size.width - size.height / 2 else size.height / 2, size.height / 2))
                 }
-                .semantics(mergeDescendants = true) { contentDescription = toggleLabel }
-                .padding(start = 7.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Text(stringResource(R.string.privacy_image_toggle), style = DshType.xs13m,
-                color = if (enabled) colors.selectionAccent else colors.labelSecondary, maxLines = 1)
-            Canvas(Modifier.size(width = 28.dp, height = 16.dp)) {
-                val track = if (enabled) colors.selectionAccent else colors.labelTertiary
-                drawRoundRect(track, cornerRadius = CornerRadius(size.height / 2))
-                drawCircle(Color.White, radius = size.height * .38f,
-                    center = Offset(if (enabled) size.width - size.height / 2 else size.height / 2, size.height / 2))
             }
-        }
-        DIcon(R.drawable.dsw_settings_outline, Modifier.size(24.dp).clip(CircleShape)
-            .pressable({ open = true }, CircleShape), size = 14.dp, tint = colors.labelSecondary,
-            contentDescription = stringResource(R.string.privacy_image_settings))
+            DIcon(R.drawable.dsw_settings_outline, Modifier.size(24.dp).clip(CircleShape)
+                .pressable({ open = true }, CircleShape), size = 14.dp, tint = colors.labelSecondary,
+                contentDescription = stringResource(R.string.privacy_image_settings))
         }
         DMenu(open, { open = false }) {
             MenuSectionTitle(stringResource(R.string.privacy_image_models))
             MenuItem(stringResource(R.string.privacy_image_model_guard),
                 { viewModel.setImageModel("astrlink-guard") }, selected = config?.imageModel == "astrlink-guard",
                 enabled = config?.enabled == true && !state.busy)
-            MenuItem(stringResource(R.string.privacy_image_model_filter),
+            if (viewModel.filterInstalled) MenuItem(stringResource(R.string.privacy_image_model_filter),
                 { viewModel.setImageModel("privacy-filter") }, selected = config?.imageModel == "privacy-filter",
                 enabled = config?.enabled == true && !state.busy)
             MenuDivider()
@@ -705,6 +721,11 @@ suspend fun addImages(context: Context, state: ComposerState, uris: List<Uri>) {
 
 /** Copies a picked/shared document into the agent's home and adds it as a file chip. */
 suspend fun addFile(context: Context, state: ComposerState, uri: Uri) {
+    if (context.contentResolver.getType(uri)?.startsWith("image/") == true &&
+        withContext(Dispatchers.IO) { io.github.jackwener.dsh.core.privacy.PrivacyRepository.screenMaskingEnabled(context) }) {
+        addImages(context, state, listOf(uri))
+        return
+    }
     state.pending += 1
     val f = try {
         withContext(Dispatchers.IO) {
@@ -731,29 +752,69 @@ internal suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = w
     val bmp = context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
     } ?: return@withContext null
-    encodeImage(protectImage(context, bmp))
+    protectImage(context, bmp)
 }
 
-private class PrivacyScanException(cause: Throwable) : IOException("Local image privacy scan failed", cause)
+internal class PrivacyScanException(cause: Throwable) : IOException("Local image privacy scan failed", cause)
 
-private suspend fun protectImage(context: Context, bitmap: Bitmap): Bitmap {
-    if (!io.github.jackwener.dsh.core.privacy.PrivacyRepository.screenMaskingEnabled(context)) return bitmap
+private suspend fun protectImage(context: Context, bitmap: Bitmap): ImageAttachment {
+    val config = io.github.jackwener.dsh.core.privacy.PrivacyRepository.imageConfig(context)
+        ?: return encodeImage(bitmap)
     val lines = try { io.github.jackwener.dsh.core.capability.ScreenOcr().read(bitmap) }
     catch (failure: CancellationException) { throw failure }
     catch (failure: Exception) { throw PrivacyScanException(failure) }
-    return try { io.github.jackwener.dsh.core.privacy.PrivacyRepository.maskScreen(context, bitmap, lines) }
+    return try {
+        val protected = io.github.jackwener.dsh.core.privacy.PrivacyRepository.maskScreen(context, bitmap, lines, config)
+        encodeImage(protected).copy(privacyChecked = true)
+    }
     catch (failure: CancellationException) { throw failure }
     catch (failure: Exception) { throw PrivacyScanException(failure) }
 }
 
-private fun encodeImage(bmp: Bitmap): ImageAttachment {
-    val out = ByteArrayOutputStream()
+/** Recheck restored or already attached photos before allowing a send. Never recover an original on toggle-off. */
+@Composable
+internal fun draftImagesReady(draft: ComposerState, showProgress: Boolean = true): Boolean {
+    if (!io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE || draft.images.isEmpty()) return true
+    val vm: io.github.jackwener.dsh.feature.settings.PrivacySettingsViewModel = hiltViewModel()
+    val privacy by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val config = privacy.config
+    androidx.compose.runtime.LaunchedEffect(vm) { if (vm.state.value.config == null) vm.refresh() }
+    if (config == null || privacy.failure != null || privacy.busy) return false
+    if (!config.enabled || !config.imageEnabled) return true
+    // Advance one attachment per effect. Removing or replacing it invalidates only this scan.
+    val old = draft.images.firstOrNull { !it.privacyChecked } ?: return true
+    var failed by remember(draft, old, config) { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(draft, old, config) {
+        try {
+            val next = withContext(Dispatchers.Default) {
+                val bytes = Base64.decode(old.base64, Base64.NO_WRAP)
+                val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+                protectImage(context, bitmap).also { check(it.privacyChecked) }
+            }
+            val index = draft.images.indexOfFirst { it === old }
+            if (index >= 0) draft.images[index] = next
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { failed = true }
+    }
+    if (failed || showProgress) Text(stringResource(if (failed) R.string.privacy_image_blocked else R.string.privacy_image_processing),
+        Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12,
+        color = if (failed) Dsh.colors.error else Dsh.colors.labelSecondary)
+    return false
+}
+
+private class JpegBuffer : ByteArrayOutputStream() {
+    fun base64(): String = Base64.encodeToString(buf, 0, count, Base64.NO_WRAP)
+}
+
+internal fun encodeImage(bmp: Bitmap): ImageAttachment {
+    val out = JpegBuffer()
     check(bmp.compress(Bitmap.CompressFormat.JPEG, 85, out))
-    val thumbScale = 360f / maxOf(bmp.width, bmp.height)
+    val thumbScale = 256f / maxOf(bmp.width, bmp.height)
     val thumb = if (thumbScale < 1f) Bitmap.createScaledBitmap(
         bmp, (bmp.width * thumbScale).toInt().coerceAtLeast(1), (bmp.height * thumbScale).toInt().coerceAtLeast(1), true,
     ) else bmp
-    return ImageAttachment("image/jpeg", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP), thumb)
+    return ImageAttachment("image/jpeg", out.base64(), thumb)
 }
 
 /** Adds an in-memory image. [canAttach] is checked just before committing to the draft. */
@@ -764,7 +825,7 @@ suspend fun addBitmap(context: Context, state: ComposerState, bmp: Bitmap, canAt
         val img = withContext(Dispatchers.Default) {
             val scale = COMPOSER_IMAGE_MAX_EDGE.toFloat() / maxOf(bmp.width, bmp.height)
             val scaled = if (scale < 1f) Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt().coerceAtLeast(1), (bmp.height * scale).toInt().coerceAtLeast(1), true) else bmp
-            encodeImage(protectImage(context, scaled))
+            protectImage(context, scaled)
         }
         if (!canAttach()) return false
         state.images += img

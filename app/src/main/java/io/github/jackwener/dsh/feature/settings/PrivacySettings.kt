@@ -123,6 +123,7 @@ class PrivacySettingsViewModel @Inject constructor(
     internal val browserController: BrowserController,
 ) : ViewModel() {
     val state = repository.state
+    val filterInstalled get() = repository.filterInstalled
 
     private val mutableStats = MutableStateFlow(PrivacyStatsUiState())
     val stats = mutableStats.asStateFlow()
@@ -147,8 +148,13 @@ class PrivacySettingsViewModel @Inject constructor(
         if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setProtectionLevel(level) }
     }
 
-    fun setImageEnabled(enabled: Boolean) {
-        if (!state.value.busy && state.value.config?.enabled == true) viewModelScope.launch { repository.setImageEnabled(enabled) }
+    fun setImageEnabled(enabled: Boolean, onSaved: ((Boolean) -> Unit)? = null) {
+        if (state.value.busy || state.value.config?.enabled != true) return
+        viewModelScope.launch {
+            repository.setImageEnabled(enabled)
+            val result = state.value
+            onSaved?.invoke(result.failure == null && result.config?.enabled == true && result.config.imageEnabled == enabled)
+        }
     }
 
     fun setImageModel(model: String) {
@@ -243,6 +249,22 @@ private fun PrivacyContent(settingsViewModel: SettingsViewModel, viewModel: Priv
         PrivacySwitchRow(stringResource(R.string.privacy_personal), stringResource(R.string.privacy_personal_description),
             config?.personal, enabled && canChange, viewModel::setPersonal)
         HDivider(Modifier.padding(start = 18.dp))
+        if (BuildConfig.HAS_MAGPIE) {
+            PrivacySwitchRow(stringResource(R.string.privacy_image_toggle), stringResource(R.string.privacy_image_local_note),
+                config?.imageEnabled, enabled && canChange, { viewModel.setImageEnabled(it) })
+            if (enabled && config.imageEnabled) {
+                val models = listOf("astrlink-guard", "privacy-filter")
+                if (viewModel.filterInstalled || config.imageModel == "privacy-filter") SettingsChoice(R.string.privacy_image_models, stringResource(R.string.privacy_image_models), null,
+                    listOf(stringResource(R.string.privacy_image_model_guard), stringResource(R.string.privacy_image_model_filter)),
+                    models.indexOf(config.imageModel)) { viewModel.setImageModel(models[it]) }
+                else SettingsRow(stringResource(R.string.privacy_image_models), stringResource(R.string.privacy_image_model_guard), divider = false)
+                val sizes = PrivacyRepository.IMAGE_MASK_CELL_SIZES
+                SettingsChoice(R.string.privacy_image_brush, stringResource(R.string.privacy_image_brush), null,
+                    sizes.map { stringResource(R.string.privacy_image_brush_size, it) },
+                    sizes.indexOf(config.imageMaskCellSize)) { viewModel.setImageMaskCellSize(sizes[it]) }
+            }
+            HDivider(Modifier.padding(start = 18.dp))
+        }
         SettingsDisclosure(R.string.privacy_scope_title, stringResource(R.string.privacy_scope_title)) {
             Text(stringResource(R.string.privacy_scope), Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                 style = DshType.s14, color = colors.labelPrimary)

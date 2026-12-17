@@ -3497,6 +3497,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// whatever its list or models.dev says, with a model to describe the
 	// image: the model picked is given the description, not left to fail
 	// over to the same model at another provider that sees (xyenon)
+	// A dedicated vision route can also be used with a sighted chat model.
+	// The nested request that describes the image must always see its pixels.
+	if route, ok := provider.HeldSettings().MobileRoutes["vision"]; ok && route.PreferNative != nil && !*route.PreferNative && !route.Disabled && !describing(r.Context()) && hasImage(from, body) {
+		if see, available := seeing(); available && see != call.Model && see != p.ID+"/"+model {
+			no := false
+			imageInput = &no
+		}
+	}
 	unknownSight := false
 	if !isGroup && (imageInput == nil || *imageInput) && hasImage(from, body) && s.blindTo(p.ID, model, imageInput) {
 		if _, ok := seeing(); ok {

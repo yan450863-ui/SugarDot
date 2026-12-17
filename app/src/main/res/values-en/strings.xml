@@ -169,6 +169,7 @@
     <string name="err_engine_lost">The agent engine exited unexpectedly; this turn was interrupted.</string>
     <string name="err_no_key_title">Not signed in and no API key</string>
     <string name="err_no_key">Sign in to your DeepSeek account, or add an API Key in Settings › Models, then try again.</string>
+    <string name="err_provider_auth">Model service authentication failed. Retry, then check your provider sign-in or API key if the problem persists.</string>
     <string name="err_invalid_key">Invalid API Key</string>
     <string name="err_quota">The quota for this request is used up</string>
     <string name="set_api_key">Set API Key</string>

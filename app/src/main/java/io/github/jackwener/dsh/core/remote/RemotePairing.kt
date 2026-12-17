@@ -1,7 +1,7 @@
 package io.github.jackwener.dsh.core.remote
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.Timer
@@ -11,6 +11,16 @@ import kotlin.concurrent.schedule
 internal class RemotePairing(
     val host: String, val port: Int, val user: String, val fingerprint: String, val token: String,
 ) {
+    init { require(!user.equals("codex", ignoreCase = true)) }
+    val label: String get() = "DSH NEXT"
+
+    fun pairedHost(id: String, username: String, key: String, previous: RemoteHost?): RemoteHost {
+        val saved = previous?.takeIf { it.displayKind == RemoteKind.DshNext && it.id == id && it.hostKeyFingerprint == fingerprint }
+        val customName = saved?.name?.takeUnless { it == "DSH NEXT · ${saved.host}" }
+        return RemoteHost(id, customName ?: "$label · $host", host, port, username, shareApiKey = false,
+            hostKey = key, hostKeyFingerprint = fingerprint, kind = RemoteKind.DshNext, lastProject = saved?.lastProject.orEmpty())
+    }
+
     companion object {
         private const val PREFIX = "SugarDot/1 "
 
@@ -32,7 +42,7 @@ internal class RemotePairing(
     @Serializable
     private class Reply(val key: String, val password: String, val username: String)
 
-    suspend fun exchange(id: String): Pair<RemoteHost, RemoteSecrets> = withContext(Dispatchers.IO) {
+    suspend fun exchange(id: String, previous: RemoteHost? = null): Pair<RemoteHost, RemoteSecrets> = runInterruptible(Dispatchers.IO) {
         val target = SshTarget(host, port, user, password = token, pairingFingerprint = fingerprint)
         SshConnection.open(target, "sugardot-pair-v1").use { connection ->
             val timer = Timer("pairing-timeout", true)
@@ -50,8 +60,7 @@ internal class RemotePairing(
                 require(reply.username.matches(Regex("sd-[a-f0-9]{16}")))
                 require(reply.password.matches(Regex("[A-Za-z0-9_-]{32}")))
                 require(HostKeys.parse(reply.key)?.let(HostKeys::fingerprint) == fingerprint)
-                RemoteHost(id, "DSH NEXT · $host", host, port, reply.username, shareApiKey = false,
-                    hostKey = reply.key, hostKeyFingerprint = fingerprint) to RemoteSecrets(password = reply.password)
+                pairedHost(id, reply.username, reply.key, previous) to RemoteSecrets(password = reply.password)
             } finally {
                 timer.cancel()
             }

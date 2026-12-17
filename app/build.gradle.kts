@@ -101,9 +101,10 @@ android {
     }
     buildTypes {
         release {
-            // R8 stays off until a minified build has been verified on a device.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // Opt in for candidate measurements until device verification is complete.
+            val shrink = providers.gradleProperty("dsh.shrinkCandidate").orNull == "true"
+            isMinifyEnabled = shrink
+            isShrinkResources = shrink
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }

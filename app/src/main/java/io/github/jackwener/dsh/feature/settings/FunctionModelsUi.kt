@@ -2,13 +2,21 @@ package io.github.jackwener.dsh.feature.settings
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,7 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -36,7 +44,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal enum class FunctionModelGroup(val title: Int, val icon: Int) {
-    Chat(R.string.settings_chat_model, R.drawable.dsw_data_outline),
+    Chat(R.string.fr_chat, R.drawable.dsw_data_outline),
     Vision(R.string.fr_vision, R.drawable.dsw_browse_outline),
     Image(R.string.fr_image, R.drawable.dsw_apps_add_outline),
     Video(R.string.fr_video, R.drawable.dsw_play_outline),
@@ -77,18 +85,19 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     val scope = rememberCoroutineScope()
     val current = stringResource(R.string.fr_current)
     val follow = stringResource(R.string.title_model_follow)
-    val recent = stringResource(R.string.function_model_follow_last)
+    val newChat = stringResource(R.string.sugar_new_conversation)
+    val recent = stringResource(R.string.fr_recent)
     val group = stringResource(R.string.magpie_groups)
     val built = stringResource(R.string.fr_built)
     val web = stringResource(R.string.fr_web)
     val configured = st.providers.firstOrNull { it.id == search.gatewayProviderId }?.name
         ?: stringResource(sourceLabelId(search.manualSource))
-    val plans = remember(st, native, state.snapshot, search, current, group, built, web, configured, recent, follow) {
+    val plans = remember(st, native, state.snapshot, search, current, group, built, web, configured, recent, follow, newChat) {
         FunctionModelGroup.entries.associateWith { kind ->
             when (kind) {
                 FunctionModelGroup.Subagent -> st.subagentPlan(follow)
-                FunctionModelGroup.Chat, FunctionModelGroup.Title, FunctionModelGroup.Compress ->
-                    st.textPlan(kind.id, native, current, if (kind == FunctionModelGroup.Chat) recent else follow)
+                FunctionModelGroup.Chat -> st.textPlan(kind.id, native, newChat, recent)
+                FunctionModelGroup.Title, FunctionModelGroup.Compress -> st.textPlan(kind.id, native, current, follow)
                 FunctionModelGroup.Search -> search.resolvePlan(st.decodedPlans[kind.id],
                     state.snapshot?.catalogPlan("search", group)?.vendors.orEmpty(), web, built, configured)
                 else -> state.snapshot?.catalogPlan(kind.id, group)
@@ -96,31 +105,55 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         }
     }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        MagpieStatus(state, service::refresh)
-        FunctionModelGroup.entries.chunked(5).forEach { section ->
-            SettingsCard {
-                section.forEachIndexed { i, kind ->
+        val groups = listOf(
+            0 to listOf(FunctionModelGroup.Chat), R.string.fr_assist to listOf(FunctionModelGroup.Title, FunctionModelGroup.Compress, FunctionModelGroup.Subagent),
+                R.string.fr_extend to listOf(FunctionModelGroup.Vision, FunctionModelGroup.Search), R.string.fr_generate to listOf(FunctionModelGroup.Image, FunctionModelGroup.Video)
+        )
+        groups.forEach { (label, section) ->
+            if (label != 0) Text(stringResource(label), Modifier.padding(start = 14.dp, top = 8.dp),
+                style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+            section.forEach { kind ->
+                Column(Modifier.fillMaxWidth().clip(Radius.md).background(Dsh.colors.bgLayer1)) {
                     val plan = plans[kind]
                     val top = plan?.first
                     val summary = when {
                         plan == null -> stringResource(if (state.loading) R.string.fr_loading else R.string.function_model_unavailable)
                         kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
-                        kind.media && !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
+                        !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
+                        kind == FunctionModelGroup.Chat && top == null -> stringResource(R.string.sugar_select_model)
                         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
+                        kind == FunctionModelGroup.Vision && plan.preferNative -> stringResource(R.string.prefer_native)
                         plan.preferChat -> stringResource(R.string.prefer_chat_model)
                         top.id == FunctionPlan.FOLLOW && !plan.auto -> top.first!!.name
-                        else -> stringResource(if (plan.auto) R.string.fr_auto else R.string.fr_lock) + " · " +
+                        kind == FunctionModelGroup.Chat -> top.name + " · " + top.first!!.name
+                        else -> stringResource(policyLabel(if (kind.generated) "fixed" else plan.policy)) + " · " +
                             if (top.id.startsWith("@") && top.id != FunctionPlan.FOLLOW) top.name else top.first!!.name
                     }
-                    SettingsRow(stringResource(kind.title), summary, divider = i > 0, onClick = { active = kind },
+                    SettingsRow(stringResource(kind.title), summary, divider = false, onClick = { active = kind },
                         leading = { SettingsRowIcon(kind.icon) }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp) })
                 }
+            }
+        }
+        MagpieStatus(state, service::refresh)
+    }
+    val stats = remember(state.snapshot) {
+        val entries = state.snapshot?.optJSONArray("entries")
+        buildMap {
+            for (i in 0 until (entries?.length() ?: 0)) {
+                val item = entries!!.getJSONObject(i)
+                put(item.getString("id"), RouteStat(item.optBoolean("free"),
+                    item.optDouble("cost").takeIf { it.isFinite() }, item.optDouble("latency").takeIf { it > 0 }))
             }
         }
     }
     val kind = active
     if (kind != null && plans[kind] != null) key(kind) {
-        val live = plans.getValue(kind)!!
+        val original = plans.getValue(kind)!!
+        val live = when {
+            kind.generated -> original.copy(auto = false, strategy = "fixed")
+            kind == FunctionModelGroup.Title || kind == FunctionModelGroup.Compress -> original.copy(preferChat = false)
+            else -> original
+        }
         var edits by remember { mutableStateOf<FunctionPlan?>(null) }
         val draft = remember(live, edits) { edits?.merge(live.vendors) ?: live }
         val selected = draft.preferred?.let { it.id to it.first!!.id }
@@ -136,7 +169,15 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 then()
                 return
             }
-            if (kind.media) service.saveFunction(kind.id, JSONObject(draft.encodeMedia()), then)
+            if (kind.media) {
+                val target = if (kind.generated) {
+                    val chosen = draft.preferred
+                    val rows = draft.rows()
+                    draft.arranged(rows, rows.filter { it.vendor.id == chosen?.id && it.model.id == chosen?.first?.id }
+                        .map { it.key }.toSet(), stats)
+                } else draft
+                service.saveFunction(kind.id, JSONObject(target.encodeMedia()), then)
+            }
             else {
                 busy = true
                 failed = false
@@ -150,25 +191,28 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 }
             }
         }
-        if (kind == FunctionModelGroup.Subagent) {
-            SubagentPicker(live, selected, saving, failed, { active = null }, { save { active = null } }) { vendor, model ->
-                edits = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
+        if (kind == FunctionModelGroup.Chat) {
+            SubagentPicker(live.copy(vendors = live.vendors.sortedByDescending { it.id == FunctionPlan.FOLLOW }),
+                selected, saving, failed, { active = null }, R.string.fr_default_hint, R.string.fr_chat) { vendor, model ->
+                val choice = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
+                busy = true
+                failed = false
+                scope.launch {
+                    try {
+                        vm.saveFunction(kind.id, choice, null)
+                        active = null
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    catch (e: Exception) { failed = true } finally { busy = false }
+                }
             }
-        } else FunctionSheet(kind, draft, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
-            { active = null }, { save { active = null } }) {
+        } else FunctionSheet(kind, draft, stats, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
+            { if (draft.enabled && draft.first == null) active = null else save { active = null } }) {
             if (draft.vendors.isEmpty()) TextButton(enabled = !saving, onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
             if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(enabled = !saving, onClick = {
                 save { active = null; open(MagpieRoute(MagpiePageKind.Preview.name)) }
             }) { Text(stringResource(R.string.magpie_preview)) }
             if (kind == FunctionModelGroup.Search) TextButton(enabled = !saving, onClick = { config = true }) { Text(stringResource(R.string.fr_config)) }
             if (kind == FunctionModelGroup.Title) {
-                SettingsRow(stringResource(R.string.title_group), trailing = {
-                    DSwitch(draft.first != null, { enabled ->
-                        edits = if (enabled && draft.preferred == null) draft.copy(enabled = true,
-                            vendors = draft.vendors.mapIndexed { i, v -> v.enabled(i == 0) })
-                        else draft.copy(enabled = enabled)
-                    }, !saving)
-                })
                 if (selected != null && draft.enabled) {
                     val fixed = selected.takeUnless { draft.preferChat || it.first == FunctionPlan.FOLLOW }
                     TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort), !saving) { effort = it }
@@ -209,7 +253,7 @@ private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) 
 
 @Composable
 internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
-                           dismiss: () -> Unit, save: () -> Unit, hint: Int = R.string.subagent_hint,
+                           dismiss: () -> Unit, hint: Int = R.string.subagent_hint, title: Int = R.string.subagent_model,
                            choose: (FunctionVendor, FunctionChoice) -> Unit) {
     var query by remember { mutableStateOf("") }
     val options = remember(plan, query) {
@@ -220,21 +264,25 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
     CapabilitySheet(onDismissRequest = { if (!busy) dismiss() }) { body ->
         Column(body.padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.subagent_model), Modifier.weight(1f), style = DshType.base16m)
-                TextButton(enabled = !busy && selected != null, onClick = save) { Text(stringResource(R.string.fr_finish)) }
+                Text(stringResource(title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
             }
             Text(stringResource(hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
             SettingsSearch(query) { query = it.take(120) }
-            if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else R.string.function_model_unavailable),
+            if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else if (title == R.string.fr_chat) R.string.sugar_select_model else R.string.function_model_unavailable),
                 color = MaterialTheme.colorScheme.error, style = DshType.xs13)
             if (options.isEmpty()) Text(stringResource(R.string.ms_empty), Modifier.padding(12.dp))
-            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false)) {
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(options.size) { index ->
                     val (vendor, model) = options[index]
                     val checked = selected == (vendor.id to model.id)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(enabled = !busy, role = Role.RadioButton) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(Radius.md)
+                        .background(if (checked) Dsh.colors.selectionAccent.copy(alpha = .10f) else Dsh.colors.bgLayer3).clickable(enabled = !busy, role = Role.RadioButton) {
                         choose(vendor, model)
-                    }.semantics { this.selected = checked }, verticalAlignment = Alignment.CenterVertically) {
+                    }.semantics { this.selected = checked }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (!vendor.id.startsWith("@")) {
+                            ProviderMark(vendor.icon, vendor.name, 30.dp)
+                            Spacer(Modifier.width(10.dp))
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(model.name, style = DshType.s14m)
                             if (!vendor.id.startsWith("@")) Text(vendor.name, style = DshType.xs13, color = Dsh.colors.labelSecondary)
@@ -247,132 +295,208 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
     }
 }
 
-private fun <T> List<T>.move(from: Int, to: Int, item: T = this[from]) = toMutableList().apply {
-    removeAt(from)
-    add(to.coerceIn(0, size), item)
+private val FunctionModelGroup.generated get() = this == FunctionModelGroup.Video || this == FunctionModelGroup.Image
+private fun policyLabel(policy: String) = when (policy) {
+    "free" -> R.string.fr_free
+    "cheap" -> R.string.fr_cheap
+    "fast" -> R.string.fr_fast
+    "fixed" -> R.string.fr_fixed
+    else -> R.string.fr_order
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, change: (FunctionPlan) -> Unit,
-                          busy: Boolean, error: Int?, dismiss: () -> Unit, save: () -> Unit, extra: @Composable () -> Unit) {
+private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: Map<String, RouteStat>,
+                          change: (FunctionPlan) -> Unit, busy: Boolean, error: Int?, dismiss: () -> Unit,
+                          extra: @Composable () -> Unit) {
     val c = Dsh.colors
-    val top = plan.first
-    val hint = when {
-        top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_empty)
-        plan.auto -> stringResource(R.string.fr_fallback)
-        else -> stringResource(R.string.fr_only, top.name + " · " + top.first!!.name)
+    val rows = remember(plan) { plan.rows() }
+    val chosen = remember(plan) {
+        val top = plan.preferred
+        rows.filter { if (plan.auto) it.checked else it.vendor.id == top?.id && it.model.id == top?.first?.id }
+            .map { it.key }.toSet()
     }
-    CapabilitySheet(onDismissRequest = { if (!busy) dismiss() }) { body ->
-        Column(body.padding(horizontal = 12.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(kind.title), Modifier.weight(1f), style = DshType.base16)
-                if (kind.media) {
-                    val label = stringResource(kind.title)
-                    Box(Modifier.semantics { contentDescription = label }) {
-                        DSwitch(plan.enabled, { enabled ->
-                            val vendors = if (enabled && plan.preferred == null) plan.vendors.mapIndexed { index, vendor ->
-                                vendor.enabled(index == 0)
-                            } else plan.vendors
-                            change(plan.copy(enabled = enabled, vendors = vendors))
-                        }, !busy && plan.vendors.isNotEmpty())
-                    }
-                }
-                TextButton(onClick = save, enabled = !busy) { Text(stringResource(R.string.fr_finish), color = c.selectionAccent) }
+    val canDisable = kind.media || kind == FunctionModelGroup.Search || kind == FunctionModelGroup.Title
+    val editable = !busy && plan.enabled
+    val vision = kind == FunctionModelGroup.Vision
+    var query by remember { mutableStateOf("") }
+    val visible = remember(rows, query) { if (query.isBlank()) rows else rows.filter {
+        "${it.vendor.name} ${it.model.name} ${it.model.id}".contains(query.trim(), true)
+    } }
+    fun apply(next: FunctionPlan = plan, list: List<FunctionRow> = rows, selection: Set<String> = chosen) {
+        change(next.arranged(list, selection, stats))
+    }
+    val listState = rememberLazyListState()
+    val feedback = LocalHapticFeedback.current
+    val height = 68.dp
+    val step = with(LocalDensity.current) { height.roundToPx() }
+    var source by remember(visible) { mutableIntStateOf(-1) }
+    var travel by remember { mutableFloatStateOf(0f) }
+    var finger by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(source) {
+        if (source < 0) return@LaunchedEffect
+        while (source >= 0) {
+            withFrameNanos { }
+            val bottom = listState.layoutInfo.viewportEndOffset
+            val amount = when {
+                finger < step * .45f -> -step * .085f
+                finger > bottom - step * .45f -> step * .085f
+                else -> 0f
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val automatic = stringResource(R.string.fr_auto)
-                Text(automatic, Modifier.weight(1f), style = DshType.s14m)
-                Box(Modifier.semantics { contentDescription = automatic }) {
-                    DSwitch(plan.auto, { change(plan.copy(auto = it)) }, !busy && plan.enabled)
-                }
-                if (kind == FunctionModelGroup.Title || kind == FunctionModelGroup.Compress || kind == FunctionModelGroup.Search) {
-                    val label = stringResource(R.string.prefer_chat_model)
-                    Text(label, Modifier.weight(1.8f), style = DshType.s14m)
-                    Box(Modifier.semantics { contentDescription = label }) {
-                        DSwitch(plan.preferChat, { change(plan.copy(preferChat = it)) }, !busy && plan.enabled)
-                    }
-                }
-            }
-            Text(if (plan.preferChat && top != null) stringResource(if (plan.auto) R.string.prefer_chat_auto else R.string.prefer_chat_locked, top.first!!.name) else hint,
-                Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp), style = DshType.xs13, color = c.labelSecondary)
-            if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error, style = DshType.xs13)
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                val editable = !busy && plan.enabled
-                plan.vendors.forEachIndexed { i, v -> key(v.id) {
-                    fun replace(next: FunctionVendor, dest: Int = i) = change(plan.copy(vendors = plan.vendors.move(i, dest, next)))
-                    val shape = RoundedCornerShape(15.dp)
-                    val highlight = if (v.id == top?.id) Modifier.background(c.selectionAccent.copy(alpha = .07f), shape)
-                        .border(1.dp, c.selectionAccent.copy(alpha = .45f), shape) else Modifier
-                    Row(Modifier.fillMaxWidth().height(56.dp).then(highlight).padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Grip(v.name, i, plan.vendors.size, 56.dp, editable) { replace(v, it) }
-                        Row(Modifier.weight(1f).fillMaxHeight().alpha(if (v.on) 1f else .5f).clickable(enabled = editable) { replace(v.enabled(true), 0) },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 21.dp)
-                            Text(v.name, Modifier.padding(start = 6.dp), style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                            var expanded by remember { mutableStateOf(false) }
-                            Row(Modifier.fillMaxHeight().clickable(enabled = editable) { expanded = true }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(v.first?.name ?: stringResource(R.string.fr_inactive), Modifier.weight(1f, false), color = c.labelSecondary,
-                                    style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                DIcon(R.drawable.dsw_chevron_down_outline, size = 14.dp, tint = c.labelSecondary)
-                            }
-                            DropdownMenu(expanded && editable, { expanded = false }, Modifier.width(292.dp).heightIn(max = 288.dp),
-                                shape = RoundedCornerShape(18.dp), containerColor = c.bgLayer2) {
-                                v.models.forEachIndexed { j, m -> key(m.id) {
-                                    fun update(next: FunctionChoice, dest: Int = j) = replace(v.copy(models = v.models.move(j, dest, next)))
-                                    Row(Modifier.fillMaxWidth().height(48.dp).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Grip(m.name, j, v.models.size, 48.dp, editable) { update(m, it) }
-                                        Row(Modifier.weight(1f).fillMaxHeight().clickable(enabled = editable) { update(m.copy(on = true), 0); expanded = false },
-                                            verticalAlignment = Alignment.CenterVertically) {
-                                            Text(m.name, Modifier.weight(1f), style = DshType.s14, color = if (m.on) c.labelPrimary else c.labelTertiary,
-                                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                            if (m.id == v.first?.id) Text(stringResource(R.string.fr_preferred), Modifier.padding(horizontal = 5.dp),
-                                                style = DshType.xs13m, color = c.selectionAccent)
-                                        }
-                                        Box(Modifier.semantics { contentDescription = m.name }) { DSwitch(m.on, { update(m.copy(on = it)) }, editable) }
-                                    }
-                                } }
-                            }
-                        }
-                        Box(Modifier.semantics { contentDescription = v.name }) { DSwitch(v.on, { replace(v.enabled(it)) }, editable) }
-                    }
-                } }
-                extra()
-            }
-            Text(stringResource(R.string.fr_hint), Modifier.align(Alignment.CenterHorizontally).padding(vertical = 10.dp),
-                color = c.labelTertiary, style = DshType.xs13)
+            if (amount != 0f) travel += listState.scrollBy(amount)
         }
     }
-}
-
-@Composable
-private fun Grip(name: String, index: Int, count: Int, height: Dp, enabled: Boolean, move: (Int) -> Unit) {
-    val color = Dsh.colors.labelTertiary
+    val slot = if (source < 0) -1 else (source + .5f + travel / step).roundToInt().coerceIn(0, visible.size)
+    val dest = if (slot > source) slot - 1 else slot
     val up = stringResource(R.string.fr_up)
     val down = stringResource(R.string.fr_down)
-    val current by rememberUpdatedState(index)
-    val relocate by rememberUpdatedState(move)
-    Canvas(Modifier.width(32.dp).fillMaxHeight().semantics {
-        contentDescription = name
-        if (enabled) customActions = buildList {
-            if (index > 0) add(CustomAccessibilityAction(up) { move(index - 1); true })
-            if (index + 1 < count) add(CustomAccessibilityAction(down) { move(index + 1); true })
+    fun move(from: Int, to: Int) {
+        if (from !in rows.indices || to !in rows.indices || from == to) return
+        apply(list = rows.toMutableList().apply { add(to, removeAt(from)) })
+    }
+    CapabilitySheet(onDismissRequest = { if (!busy && source < 0) dismiss() }) { body ->
+        Column(body.padding(horizontal = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(kind.title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
+                if (canDisable) {
+                    val title = stringResource(kind.title)
+                    Box(Modifier.semantics { contentDescription = title }) {
+                        DSwitch(plan.enabled, { change(plan.copy(enabled = it)) }, !busy)
+                    }
+                }
+            }
+            if (error != null) Text(stringResource(error), color = MaterialTheme.colorScheme.error)
+            if (plan.enabled) {
+                if (!kind.generated) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("fixed", "order", "free", "cheap", "fast").forEach { policy ->
+                            FilterChip(selected = plan.policy == policy, enabled = editable, onClick = {
+                                val current = plan.preferred
+                                val selection = if (policy == "fixed") rows.filter {
+                                    it.vendor.id == current?.id && it.model.id == current?.first?.id
+                                }.map { it.key }.toSet() else chosen
+                                apply(plan.copy(strategy = policy, auto = policy != "fixed"), selection = selection)
+                            }, label = { Text(stringResource(policyLabel(policy))) })
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (vision || kind == FunctionModelGroup.Search) {
+                            val label = stringResource(if (vision) R.string.prefer_native else R.string.prefer_chat_model)
+                            Text(label, Modifier.weight(1f), style = DshType.xs13m)
+                            Box(Modifier.semantics { contentDescription = label }) {
+                                DSwitch(if (vision) plan.preferNative else plan.preferChat, {
+                                    change(if (vision) plan.copy(preferNative = it) else plan.copy(preferChat = it))
+                                }, editable && (vision || !plan.freeOnly))
+                            }
+                        }
+                        val paid = stringResource(R.string.fr_paid)
+                        Text(paid, Modifier.padding(start = 6.dp).weight(1f), style = DshType.xs13m)
+                        Box(Modifier.semantics { contentDescription = paid }) {
+                            DSwitch(!plan.freeOnly, { apply(plan.copy(freeOnly = !it)) }, editable)
+                        }
+                    }
+                }
+                val note = when {
+                    kind == FunctionModelGroup.Video -> R.string.video_billing_note
+                    kind.generated -> R.string.fr_fixed
+                    plan.freeOnly -> R.string.fr_free_only
+                    plan.policy == "cheap" -> R.string.fr_price_note
+                    plan.policy == "fast" -> R.string.fr_speed_note
+                    plan.policy == "free" -> R.string.fr_free_note
+                    kind == FunctionModelGroup.Subagent -> R.string.fr_delegate
+                    else -> R.string.fr_hint
+                }
+                Text(stringResource(note), color = c.labelSecondary, style = DshType.xs13)
+                if (rows.size > 8) SettingsSearch(query) { query = it.take(120) }
+                if (visible.isEmpty()) Text(stringResource(R.string.fr_missing), style = DshType.xs13)
+            }
+            val count = if (plan.enabled) visible.size else 0
+            val sortable = editable && query.isBlank() && count > 1
+            val latestMove by rememberUpdatedState<(Int, Int) -> Unit> { from, to -> move(from, to) }
+            LazyColumn(Modifier.weight(1f, fill = false).pointerInput(sortable, visible, step) {
+                if (sortable) detectDragGesturesAfterLongPress(
+                    onDragStart = { point ->
+                        val index = listState.layoutInfo.visibleItemsInfo.firstOrNull {
+                            point.y >= it.offset && point.y < it.offset + it.size
+                        }?.index
+                        if (point.x <= 44.dp.toPx() && index != null && index < count) {
+                            travel = 0f
+                            finger = point.y
+                            source = index
+                            feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                    }, onDragCancel = { source = -1 }, onDragEnd = {
+                        val from = source
+                        source = -1
+                        if (from >= 0) {
+                            val gap = (from + .5f + travel / step).roundToInt().coerceIn(0, count)
+                            latestMove(from, if (gap > from) gap - 1 else gap)
+                        }
+                    }) { event, delta ->
+                        if (source >= 0) {
+                            event.consume()
+                            finger = event.position.y
+                            travel += delta.y
+                        }
+                    }
+            }.drawWithContent {
+                drawContent()
+                if (source >= 0 && source != dest) {
+                    val y = ((slot - listState.firstVisibleItemIndex) * step - listState.firstVisibleItemScrollOffset)
+                        .toFloat().coerceIn(0f, size.height)
+                    val left = Offset(7.dp.toPx(), y)
+                    val right = Offset(size.width - left.x, y)
+                    val accent = c.selectionAccent
+                    for (width in 10 downTo 4 step 3) drawLine(accent.copy(alpha = .13f), left, right, width.dp.toPx())
+                    drawLine(accent, left, right, 3.dp.toPx())
+                    drawCircle(accent, 4.dp.toPx(), left)
+                    drawCircle(accent, 4.dp.toPx(), right)
+                }
+            }, state = listState, userScrollEnabled = source < 0) {
+                items(count, key = { visible[it].key }) { i ->
+                    val item = visible[i]
+                    val v = item.vendor
+                    val m = item.model
+                    val checked = item.key in chosen
+                    val stat = stats[m.id]
+                    val available = editable && (!plan.freeOnly || stat?.free == true)
+                    val lifted = source == i
+                    val currentMove by rememberUpdatedState<(Int) -> Unit> { move(i, it) }
+                    Row(Modifier.fillMaxWidth().height(height).padding(vertical = 4.dp).zIndex(if (lifted) 2f else 0f)
+                        .graphicsLayer {
+                            translationY = if (lifted) travel else 0f
+                            shadowElevation = if (lifted) 7.dp.toPx() else 0f
+                            shape = Radius.md
+                        }.background(if (lifted) c.bgLayer2 else if (checked) c.selectionAccent.copy(alpha = .07f)
+                            else c.bgLayer3, Radius.md),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Canvas(Modifier.width(44.dp).fillMaxHeight().alpha(if (sortable) 1f else .3f).semantics {
+                            contentDescription = m.name
+                            if (sortable) customActions = buildList {
+                                if (i > 0) add(CustomAccessibilityAction(up) { currentMove(i - 1); true })
+                                if (i < count - 1) add(CustomAccessibilityAction(down) { currentMove(i + 1); true })
+                            }
+                        }) {
+                            for (x in listOf(-3, 3)) for (y in listOf(-6, 0, 6))
+                                drawCircle(if (lifted) c.selectionAccent else c.labelTertiary, 1.7.dp.toPx(), center + Offset(x.dp.toPx(), y.dp.toPx()))
+                        }
+                        Row(Modifier.weight(1f).fillMaxHeight().alpha(if (available) 1f else .46f)
+                            .clickable(enabled = available, role = if (plan.auto) Role.Checkbox else Role.RadioButton) {
+                                apply(selection = if (!plan.auto) setOf(item.key) else if (checked) chosen - item.key else chosen + item.key)
+                            }.semantics { selected = checked }, verticalAlignment = Alignment.CenterVertically) {
+                            if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 30.dp)
+                            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                                Text(m.name, style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(v.name + if (stat?.free == true) " · " + stringResource(R.string.fr_zero) else "",
+                                    color = c.labelSecondary, style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Box(Modifier.width(40.dp), contentAlignment = Alignment.Center) {
+                                if (plan.auto) Checkbox(checked, null, enabled = available) else RadioButton(checked, null, enabled = available)
+                            }
+                        }
+                    }
+                }
+                item { extra() }
+            }
         }
-    }.pointerInput(count, enabled) {
-        if (!enabled) return@pointerInput
-        val step = height.toPx()
-        var distance = 0f
-        var start = 0
-        detectDragGesturesAfterLongPress(onDragStart = { start = current; distance = 0f }) { event, delta ->
-            event.consume()
-            distance += delta.y
-            val target = (start + kotlin.math.round(distance / step).toInt()).coerceIn(0, count - 1)
-            if (target != current) relocate(target)
-        }
-    }) {
-        for (x in listOf(-3, 3)) for (y in listOf(-6, 0, 6)) drawCircle(color, 1.5.dp.toPx(), center + Offset(x.dp.toPx(), y.dp.toPx()))
     }
 }

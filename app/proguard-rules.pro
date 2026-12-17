@@ -1,5 +1,13 @@
 # Instantiated by Shizuku by class name in the shell process
 -keep class io.github.jackwener.dsh.core.platform.ShellUserService { *; }
+# Vosk binds its API via JNA. Native entry points and structures use their original names.
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+# JNA includes optional desktop AWT helpers. Android does not provide these classes.
+-dontwarn java.awt.Component
+-dontwarn java.awt.GraphicsEnvironment
+-dontwarn java.awt.HeadlessException
+-dontwarn java.awt.Window
 # kotlinx.serialization
 -keepattributes *Annotation*, InnerClasses
 -keepclassmembers @kotlinx.serialization.Serializable class ** { *** Companion; kotlinx.serialization.KSerializer serializer(...); }
@@ -15,3 +23,10 @@
 -dontwarn org.apache.sshd.**
 -dontwarn org.slf4j.**
 -dontwarn net.i2p.crypto.eddsa.**
+
+# Navigation resolves serialized enum arguments using their original class names.
+-keep @kotlinx.serialization.Serializable enum io.github.jackwener.dsh.** { *; }
+
+# ML Kit discovers registrars by manifest name and invokes their constructors reflectively.
+-keep class ** implements com.google.firebase.components.ComponentRegistrar { *; }
+-keep class com.google.mlkit.**Registrar { *; }

@@ -273,14 +273,15 @@ private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnab
                             openProvider: (String) -> Unit) {
     val providers = vendors.filterNot { it.optBoolean("plugin") || it.optBoolean("account") }
     if (providers.isNotEmpty()) ServiceHeading(R.string.provider_unified_list)
-    if (providers.isNotEmpty()) SettingsCard {
-        providers.forEachIndexed { index, item ->
+    providers.forEachIndexed { index, item ->
+        Column(Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 8.dp)
+            .clip(Radius.md).background(Dsh.colors.bgLayer1)) {
             val id = item.getString("id")
             val name = item.getString("name")
             val enabled = !item.optBoolean("off")
             SettingsRow(name,
                 if (enabled) stringResource(R.string.magpie_models_selected, item.strings("enabledModels").size, item.strings("models").size)
-                else stringResource(R.string.magpie_provider_stopped), divider = index > 0,
+                else stringResource(R.string.magpie_provider_stopped), divider = false,
                 onClick = if (working) null else ({ openProvider(id) }),
                 leading = { ProviderMark(item.optString("iconData").ifBlank { "builtin:${item.optString("icon")}" }, name, 27.dp) },
                 trailing = {
@@ -380,10 +381,23 @@ internal fun MagpiePage(
                 }
             }
             var draftVersion by remember { mutableStateOf(0) }
+            var deleting by remember(route.providerId) { mutableStateOf(false) }
+            if (deleting && vendor != null) {
+                val cancel = { if (!state.working) deleting = false }
+                DDialog(cancel, stringResource(R.string.magpie_remove), buttons = {
+                    DButton(stringResource(R.string.cancel), cancel, variant = BtnVariant.Ghost, enabled = !state.working)
+                    DButton(stringResource(R.string.magpie_remove), {
+                        vm.removeProvider(vendor.getString("id")) { deleting = false; back() }
+                    }, variant = BtnVariant.Danger, enabled = !state.working)
+                }) {
+                    Text(vendor.optString("name").ifBlank { vendor.getString("id") }, style = DshType.base16m)
+                    state.error?.let { Text(stringResource(it), color = Dsh.colors.error) }
+                }
+            }
             key(draftVersion) {
                 MagpieProviderForm(initial, stringResource(title), back, onTop,
                     { vm.saveProvider(it, back) }, vm::probe, vm::listModels, vm::balance, state.working,
-                    route.providerId?.let { id -> { next(MagpiePageKind.RemoveProvider, id) } },
+                    route.providerId?.let { { deleting = true } },
                     resetDraft = { draftVersion++ }, status = { MagpieStatus(state, vm::refresh) },
                     fetchIcon = vm::providerIcon,
                     snapshot = snapshot)
@@ -888,7 +902,7 @@ private fun MagpieProviderForm(
             }
         }
         if (remove != null) SettingsCard { SettingsRow(stringResource(R.string.magpie_remove), divider = false, titleColor = Dsh.colors.error,
-              onClick = if (canEdit) ({ leave(remove) }) else null)
+              onClick = if (canEdit) remove else null)
         }
       }
     }

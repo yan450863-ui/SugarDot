@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DMenu
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.MenuItem
@@ -28,23 +29,36 @@ import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.remote.RemoteState
 import io.github.jackwener.dsh.feature.settings.RemoteStateDot
 import io.github.jackwener.dsh.feature.settings.remoteStateText
+import io.github.jackwener.dsh.feature.settings.remoteIcon
+import io.github.jackwener.dsh.feature.settings.remoteSummary
 
 /** Top bar of a remote conversation (#51): 远程 · host and its link; tap for disconnect / host settings. */
 @Composable
-fun RemoteBadge(remote: RemoteView, onDisconnect: () -> Unit, onHostSettings: () -> Unit) {
+fun RemoteBadge(remote: RemoteView, onDisconnect: (String) -> Unit, onConnect: (String) -> Unit, onHostSettings: () -> Unit) {
     val c = Dsh.colors
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.widthIn(max = 150.dp).heightIn(min = 32.dp).pressable({ open = true }, Radius.sm).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             RemoteStateDot(remote.state)
-            Text(stringResource(R.string.remote_badge, remote.host?.name ?: "?"), style = DshType.xxs12m, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            remote.host?.let { DIcon(it.remoteIcon, size = 15.dp, tint = c.labelSecondary) }
+            Text(remote.host?.displayName ?: "?", style = DshType.xxs12m, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DMenu(open, { open = false }) {
-            MenuSectionTitle(listOfNotNull(remote.host?.address, remoteStateText(remote.state).ifEmpty { null }).joinToString(" · "))
-            if (remote.state is RemoteState.Connected) MenuItem(stringResource(R.string.remote_disconnect), { open = false; onDisconnect() }, R.drawable.dsw_logout_outline,
-                stringResource(R.string.remote_disconnect_desc))
+            MenuSectionTitle(remote.host?.remoteSummary(remote.state) ?: remoteStateText(remote.state))
+            if (remote.host != null) RemoteConnectionAction(remote.state, { open = false; onConnect(remote.hostId) },
+                { open = false; onDisconnect(remote.hostId) })
             MenuItem(stringResource(R.string.remote_host_settings), { open = false; onHostSettings() }, R.drawable.dsw_settings_outline)
         }
+    }
+}
+
+@Composable
+internal fun RemoteConnectionAction(state: RemoteState, connect: () -> Unit, disconnect: () -> Unit) {
+    when (state) {
+        RemoteState.Connecting -> MenuItem(stringResource(R.string.remote_cancel_connect), disconnect, R.drawable.dsw_close_outline)
+        is RemoteState.Connected -> MenuItem(stringResource(R.string.remote_disconnect), disconnect, R.drawable.dsw_logout_outline,
+            stringResource(R.string.remote_disconnect_desc))
+        else -> MenuItem(stringResource(R.string.remote_reconnect), connect, R.drawable.dsw_refresh_outline)
     }
 }

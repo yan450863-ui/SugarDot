@@ -5,9 +5,9 @@
     <string name="software_skill_feature_guides">Feature guides</string>
     <string name="software_skill_optional_guides">On-demand skills</string>
     <string name="software_skill_browser_guide_title">Read in Jian Browser</string>
-    <string name="software_skill_browser_guide_body">Ask to read a public HTTPS URL in Jian Browser and include the link. A compatible Jian Browser opens a separate background tab. Reading an existing tab or clicking the page prompts for permission.</string>
+    <string name="software_skill_browser_guide_body">Loads for browsing or finding controls. Keep the same browser for the task, refresh stale targets and verify action results.</string>
     <string name="software_skill_download_guide_title">Jian Downloader and background tasks</string>
-    <string name="software_skill_download_guide_body">Ask to save a public attachment and confirm. Swipe left to find Background tasks, where you can check progress, open a file, or retry.</string>
+    <string name="software_skill_download_guide_body">Use Background tasks to follow the existing download, grant access or open the saved file. A completed receipt with a path confirms delivery. Check the existing task when its result is uncertain.</string>
     <string name="software_skill_search_guide_title">Magpie integrated search</string>
     <string name="software_skill_search_guide_body">Install a search plugin and enable a source under Settings → Magpie plugins. Select Magpie integrated search under Web search, then ask what to search for in chat.</string>
     <string name="software_skill_switch">Enable %1$s</string>
@@ -20,9 +20,9 @@
     <string name="software_skill_reason_unknown">Action outcome needs verification</string>
     <string name="software_skill_reason_no_progress">The action made no progress</string>
     <string name="software_skill_reason_tool_timeout">The tool timed out</string>
-    <string name="software_skill_download_title">Browser download handoff</string>
-    <string name="software_skill_download_trigger">The built-in browser encounters an unsupported download</string>
-    <string name="software_skill_download_body">Stop waiting and explain that the attachment was not saved. Offer to open it in the system browser only if a safe link is available. When sign-in is required, ask the user to take over.</string>
+    <string name="software_skill_download_title">Browser downloads and progress</string>
+    <string name="software_skill_download_trigger">Submitting a download, checking its progress or encountering an unsupported download</string>
+    <string name="software_skill_download_body">Follow the same download in Background tasks. Verify completion and a saved path before reporting success. Request permission when prompted or offer an available handoff if the download is unsupported.</string>
     <string name="software_skill_network_title">Browser network diagnostics</string>
     <string name="software_skill_network_trigger">A browser connection fails or navigation times out</string>
     <string name="software_skill_network_body">Check the page once to distinguish pending navigation from a connection failure. Wait again only when there is new evidence. Retry a read once after confirming recovery. Verify uncertain clicks and submissions first.</string>
@@ -32,8 +32,16 @@
     <string name="software_skill_handoff_title">User handoff</string>
     <string name="software_skill_handoff_trigger">A phone tool reports sign-in, verification or a permission issue</string>
     <string name="software_skill_handoff_body">Hand control back for sign-in, verification or approval. Use trusted diagnostics to distinguish missing system permission, missing user approval and a hardline block before execution. Say when the cause is unknown. Stop after a refusal or hardline block. If the outcome is unclear, check it before deciding whether to retry.</string>
-    <string name="software_skill_reason_download">The browser reported an unsupported download</string>
+    <string name="software_skill_reason_download">Browser download or status check</string>
     <string name="software_skill_reason_timeout">Browser navigation timed out</string>
     <string name="software_skill_reason_export">Export folder access is missing</string>
     <string name="software_skill_reason_before_export">First completed file export or move</string>
+    <string name="software_skill_browser_trigger">Browser actions and page targets</string>
+    <string name="software_skill_setup_help_title">First-time setup</string>
+    <string name="software_skill_setup_help">Tap Continue model setup in an empty chat, or open Model service in Settings. Set up DeepSeek sign-in, choose a ChatGPT model or enter an OpenAI-compatible API key. Phone permissions are optional.</string>
+    <string name="software_skill_privacy_help_title">Privacy and text masking in images</string>
+    <string name="software_skill_privacy_help">Choose text protection under Privacy protection. Light waits up to 750 ms for the local model, then continues with rule-based masking if it times out. Balanced usually waits 2 seconds or up to 15 seconds for a manually enabled model. It may fall back to rules for unscanned text. Strict stops the request if the local model is unavailable, times out or fails. Image masking is off by default and requires both privacy protection and the image switch. It covers detected sensitive text on the device. An image that fails processing is not attached. The long message indicator means the request is still processing.</string>
+    <string name="system_preset_view_builtin">View built-in default</string>
+    <string name="system_preset_restore_builtin">Restore built-in default</string>
+    <string name="system_preset_restore_hint">Restoring removes the saved override for this type of chat and uses the current default. Copy any text you want to keep first.</string>
 </resources>

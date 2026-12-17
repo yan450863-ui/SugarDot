@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.first
 import io.github.jackwener.dsh.core.remote.RemoteEngines
 import io.github.jackwener.dsh.core.remote.RemoteHost
 import io.github.jackwener.dsh.core.remote.RemoteHostStore
+import io.github.jackwener.dsh.core.remote.RemoteKind
 import io.github.jackwener.dsh.core.remote.RemoteState
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
@@ -287,7 +288,8 @@ open class ConversationController(
 
     fun stop(id: String) = viewModelScope.launch { store.stop(id) }
     /** Ends the link to this conversation's computer (its runs stop); the next message connects again. */
-    fun disconnectRemote() = viewModelScope.launch { remote.value?.let { store.stop(sessionId.value); remotes.reset(it.hostId) } }
+    fun disconnectRemote(hostId: String) { remotes.disconnect(hostId) }
+    fun connectRemote(hostId: String) { remotes.engine(hostId).connect() }
     /**
      * 编辑 / 重试 (#2): a new version of the conversation from before message [messageId], which sends [text]
      * ([kept]: the original's attachments, [images]: new ones). It is shown at once; the source again if the fork fails.
@@ -348,7 +350,7 @@ open class ConversationController(
             else -> picked
         }
         if (next != saved) store.setModel(id, next)
-        if (!sameModel && SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
+        if (SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
     }
 
     /** The screen is in front again: its session counts as seen (unread dot, notification). */
@@ -383,6 +385,9 @@ class HomeViewModel @Inject constructor(
     val workspace: StateFlow<String?> = remoteHosts.workspace.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val hosts: StateFlow<List<RemoteHost>> = remoteHosts.hosts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val remoteStates: StateFlow<Map<String, RemoteState>> = remotes.states
+
+    internal fun desktopChat(hostId: String, connection: RemoteState.Connected) =
+        io.github.jackwener.dsh.core.remote.DesktopChat(remotes.engine(hostId), connection)
 
     private val activeTemporary = MutableStateFlow<TemporaryChat?>(null)
     internal val temporary: StateFlow<TemporaryChat?> = activeTemporary
@@ -509,9 +514,11 @@ class HomeViewModel @Inject constructor(
 
     /** Switches the workspace; the screen moves to a new conversation there. */
     fun setWorkspace(hostId: String?) = viewModelScope.launch {
-        if (hostId == workspace.value) return@launch
-        remoteHosts.setWorkspace(hostId)
-        newSession()
+        if (hostId != remoteHosts.workspace.first()) {
+            remoteHosts.setWorkspace(hostId)
+            newSession()
+        }
+        if (hostId != null) connectRemote(hostId)
     }
 
     /** The open conversation's agent display (live preview), or null. */
@@ -579,5 +586,8 @@ class QuickViewModel @Inject constructor(
 /** The computer a remote conversation runs on (#51): [host] null once its entry was deleted. */
 data class RemoteView(val hostId: String, val host: RemoteHost?, val state: RemoteState) {
     /** The composer's model label: host · model. */
-    val label: String get() = listOfNotNull(host?.name, host?.model).joinToString(" · ")
+    val label: String get() = host?.let {
+        val detail = if (it.displayKind == RemoteKind.Ssh) it.model else it.lastProject
+        listOf(it.displayName, detail).filter(String::isNotBlank).joinToString(" · ")
+    }.orEmpty()
 }

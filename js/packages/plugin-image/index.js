@@ -74,7 +74,8 @@ export function apply(ctx, { startGateway = startImageGateway } = {}) {
   const configureVideo = ({ enabled }) => {
     if (!disposal && enabled === true && !unregisterVideo) unregisterVideo = ctx.tools.register(videoTool(ctx))
     if (enabled !== true && unregisterVideo) { unregisterVideo(); unregisterVideo = undefined }
-    return { enabled: Boolean(unregisterVideo) }
+    const registered = Boolean(unregisterVideo) && (typeof ctx.tools.get !== 'function' || ctx.tools.get('generate_video') !== undefined)
+    return { enabled: registered }
   }
   configureVideo({ enabled: process.env.DSH_VIDEO_ENABLED === '1' })
   let unregisterTool
@@ -139,7 +140,8 @@ export function videoTool(ctx) {
     async execute({ prompt }, exec) {
       const root = await artifactRoot(ctx.workingDirectory.get(exec.agent?.session))
       const transport = globalThis[Symbol.for('dsh.android.privacyFetch')]
-      if (!transport || !prompt?.trim()) throw new Error('视频生成服务不可用或提示词为空')
+      if (!transport) throw new Error('本机视频服务暂不可用。请检查设置中的默认能力和模型服务。')
+      if (!prompt?.trim()) throw new Error('视频提示词为空，尚未提交。')
       const signal = AbortSignal.any([AbortSignal.timeout(600000), ...(exec.signal ? [exec.signal] : [])])
       const request = async (path, body) => {
         signal.throwIfAborted()
@@ -148,16 +150,25 @@ export function videoTool(ctx) {
         }, { kind: 'video', restoreResponse: false })
         if (!reply.ok) {
           await reply.body?.cancel()
-          throw new Error(`视频请求失败 (${reply.status})，请勿重复提交`)
+          if (body && (reply.status === 401 || reply.status === 403)) {
+            throw new Error(`视频服务拒绝授权 (${reply.status})。请检查所选供应商的登录、API Key 和视频权限。`)
+          }
+          if (body && (reply.status === 400 || reply.status === 404)) {
+            throw new Error(`视频请求被拒绝 (${reply.status})。请检查「设置 → 默认能力 → 视频生成」中启用的模型是否支持视频。`)
+          }
+          throw new Error(`视频请求失败 (${reply.status})。如已提交，任务可能仍在供应商处运行。请勿自动重提。`)
         }
         return reply
       }
       const { id } = await (await request('', JSON.stringify({ prompt }))).json()
-      if (!/^video_[\w.-]+$/.test(id)) throw new Error('视频任务编号无效')
+      if (typeof id !== 'string' || !/^video_[\w.-]+$/.test(id)) throw new Error('视频服务返回了无效任务编号，提交结果待确认。请勿自动重提。')
       for (;;) {
         const job = await (await request('/' + id)).json()
         if (job.status === 'completed') break
-        if (job.status === 'failed' || job.status === 'cancelled') throw new Error('视频生成未完成')
+        if (!['queued', 'in_progress'].includes(job.status)) {
+          const status = ['failed', 'cancelled', 'expired'].includes(job.status) ? job.status : 'unknown'
+          throw new Error(`视频任务未完成 (${status})。请勿自动重提。`)
+        }
         await delay(4000, undefined, { signal })
       }
       const video = await request('/' + id + '/content')

@@ -1,6 +1,6 @@
 # Gateway routing and fallback
 
-On Android, a mobile vision, image or video route with `disabled: true` returns no targets. Catalog refresh still preserves the saved provider and model choices. Omitted `disabled` keeps legacy routes active.
+On Android, a mobile vision, image or video route with `disabled: true` returns no targets. Catalog refresh still preserves the saved provider and model choices. Omitted `disabled` keeps legacy routes active. Android keeps native image input by default. With `preferNative` set to false, an enabled vision route describes images even for a sighted chat model, except when it is the same model. Description calls retain the original image. A paid-only video catalog without a default shows the tool as off until a user enables it.
 
 The gateway is magpie's local LLM endpoint (`127.0.0.1:3425` by default). It
 serves Chat Completions, Responses, Anthropic Messages and Gemini. It finds

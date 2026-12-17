@@ -82,3 +82,17 @@ test('video submits once and retrieves the same job through the local transport'
   try { assert.equal(await readFile(file,'utf8'), 'fixture') } finally { await unlink(file) }
   assert.deepEqual(calls, ['POST','GET','GET'])
 })
+
+test('video reports a terminal state without resubmitting the job', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'route-video-failure-'))
+  const prev = globalThis[hook]
+  t.after(async () => { globalThis[hook] = prev; await rmdir(root) })
+  const { videoTool } = await import('../packages/plugin-image/index.js')
+  const calls = []
+  globalThis[hook] = async (_url, init) => {
+    calls.push(init.method)
+    return init.method === 'POST' ? Response.json({ id: 'video_fixture.123' }) : Response.json({ status: 'expired' })
+  }
+  await assert.rejects(videoTool({ workingDirectory: { get: () => root } }).execute({ prompt: 'fixture' }, {}), /expired/)
+  assert.deepEqual(calls, ['POST', 'GET'])
+})

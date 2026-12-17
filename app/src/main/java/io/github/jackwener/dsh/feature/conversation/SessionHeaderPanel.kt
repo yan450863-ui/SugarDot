@@ -77,14 +77,14 @@ internal fun SessionHeaderPanel(
     ChatTopBar(title, onMenu, trailing = {
         if (conversation != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(1.dp).height(18.dp).background(Dsh.colors.borderL1))
+                Spacer(Modifier.width(1.dp))
                 ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
                     HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(live.preset))), open) {
                         SugarShield(live.preset)
                     }
                 }
                 if (local) {
-                    Box(Modifier.width(1.dp).height(18.dp).background(Dsh.colors.borderL1))
+                    Spacer(Modifier.width(1.dp))
                     ControlPopup(vm, live, meter, HeaderPage.Context) { open ->
                         HeaderStatus(stringResource(R.string.sugar_context_percent, meter.percent), open) {
                             SugarContextRing(meter.fraction, meter.percent, 21.dp)
@@ -98,7 +98,7 @@ internal fun SessionHeaderPanel(
             iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
             Box(Modifier.widthIn(max = 96.dp)) {
-                RemoteBadge(it, { vm.disconnectRemote() }, { onSettings(SettingsSection.Remote.name) })
+                RemoteBadge(it, vm::disconnectRemote, vm::connectRemote) { onSettings(SettingsSection.Remote.name) }
             }
         }
     }
@@ -282,16 +282,17 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 var saving by remember { mutableStateOf(false) }
                                 var failed by remember { mutableStateOf(false) }
                                 SubagentPicker(plan.copy(vendors = options), owner?.let { it.id to choice }, saving, failed,
-                                    { picking = false }, {
+                                    { picking = false }, R.string.session_subagent_hint) { _, model ->
+                                        choice = model.id
                                         saving = true
                                         scope.launch {
                                             try {
-                                                vm.setSessionSubagent(id, choice.takeUnless { it == fallback.id })
+                                                vm.setSessionSubagent(id, model.id.takeUnless { it == fallback.id })
                                                 picking = false
                                             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                                             catch (_: Exception) { failed = true } finally { saving = false }
                                         }
-                                    }, R.string.session_subagent_hint) { _, model -> choice = model.id }
+                                    }
                             }
                             PanelSection(R.string.subagent_section) {
                                 if (local) {

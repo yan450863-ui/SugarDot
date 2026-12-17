@@ -1,0 +1,352 @@
+package io.github.jackwener.dsh.feature.conversation
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.BtnSize
+import io.github.jackwener.dsh.core.designsystem.BtnVariant
+import io.github.jackwener.dsh.core.designsystem.DButton
+import io.github.jackwener.dsh.core.designsystem.DInput
+import io.github.jackwener.dsh.core.designsystem.DMenu
+import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.MenuItem
+import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.pressable
+import io.github.jackwener.dsh.core.remote.DesktopChat
+import io.github.jackwener.dsh.core.remote.DesktopFailure
+import io.github.jackwener.dsh.core.remote.DesktopMessage
+import io.github.jackwener.dsh.core.remote.DesktopModel
+import io.github.jackwener.dsh.core.remote.DesktopReply
+import io.github.jackwener.dsh.core.remote.DesktopRow
+import io.github.jackwener.dsh.core.remote.RemoteHost
+import io.github.jackwener.dsh.core.remote.RemoteState
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.put
+import java.text.DateFormat
+import java.util.Date
+import java.util.UUID
+
+@Composable
+internal fun DesktopEntry(open: () -> Unit) {
+    DButton(stringResource(R.string.desktop_chats), open, Modifier.fillMaxWidth(), BtnVariant.Outline)
+}
+
+@Composable
+internal fun DesktopChatDialog(vm: HomeViewModel, host: RemoteHost, state: RemoteState?, close: () -> Unit) {
+    var row by remember(host.id, state) { mutableStateOf<DesktopRow?>(null) }
+    val drafts = remember(host.id) { mutableStateMapOf<String, String>() }
+    val back = { if (row == null) close() else row = null }
+    val colors = Dsh.colors
+    Dialog(onDismissRequest = back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(colors.bgBase).safeDrawingPadding().imePadding().padding(horizontal = 14.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                DButton(stringResource(if (row == null) R.string.close else R.string.back), back, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Text(row?.title?.takeIf(String::isNotBlank) ?: stringResource(R.string.desktop_chats), style = DshType.s14m,
+                        color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(row?.project ?: host.displayName, style = DshType.xxs12, color = colors.labelSecondary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            when {
+                state is RemoteState.Connecting -> Text(stringResource(R.string.loading), color = colors.labelSecondary)
+                state !is RemoteState.Connected -> DButton(stringResource(R.string.remote_reconnect), { vm.connectRemote(host.id) })
+                !state.desktop -> DesktopWarning("unsupported")
+                else -> key(host.id, state.generation) {
+                    val chat = remember { vm.desktopChat(host.id, state) }
+                    val selected = row
+                    if (selected == null) DesktopList(chat, state.cwd) { row = it }
+                    else key(selected.id) {
+                        DesktopConversation(chat, selected.id, drafts[selected.id].orEmpty()) { drafts[selected.id] = it }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private suspend fun desktopError(error: Exception, writing: Boolean = false): String {
+    currentCoroutineContext().ensureActive()
+    return (error as? DesktopFailure)?.reason ?: if (writing) "uncertain" else "unavailable"
+}
+
+@Composable
+private fun DesktopWarning(reason: String) {
+    Text(stringResource(when (reason) {
+        "locked" -> R.string.desktop_locked
+        "unsupported" -> R.string.desktop_upgrade
+        "hidden" -> R.string.desktop_hidden
+        "busy" -> R.string.desktop_busy
+        "command" -> R.string.desktop_command_error
+        "model" -> R.string.desktop_model_error
+        "uncertain" -> R.string.desktop_uncertain
+        else -> R.string.desktop_failed
+    }), Modifier.padding(vertical = 8.dp), style = DshType.xs13m, color = Dsh.colors.info)
+}
+
+@Composable
+private fun DesktopList(chat: DesktopChat, cwd: String, open: (DesktopRow) -> Unit) {
+    val colors = Dsh.colors
+    val scope = rememberCoroutineScope()
+    var sessions by remember { mutableStateOf(emptyList<DesktopRow>()) }
+    var next by remember { mutableStateOf<Int?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    fun load(offset: Int = 0, create: Boolean = false) {
+        if (loading) return
+        loading = true
+        error = null
+        scope.launch {
+            try {
+                if (create) {
+                    val id = checkNotNull(chat.request("create").id)
+                    open(DesktopRow(id, "", cwd, false, System.currentTimeMillis()))
+                } else {
+                    val page = chat.request("list") { put("offset", offset) }
+                    sessions = if (offset == 0) page.sessions else (sessions + page.sessions).distinctBy { it.id }
+                    next = page.next
+                }
+            } catch (failure: Exception) {
+                error = desktopError(failure, create)
+                if (error == "locked") sessions = emptyList()
+            } finally { loading = false }
+        }
+    }
+    LaunchedEffect(chat) { load() }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(cwd, Modifier.weight(1f), style = DshType.xxs12, color = colors.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        IconBtn(R.drawable.dsw_refresh_outline, { load() }, contentDescription = stringResource(R.string.desktop_refresh), enabled = !loading)
+        DButton(stringResource(R.string.new_session), { load(create = true) }, variant = BtnVariant.Outline, size = BtnSize.Sm,
+            enabled = !loading && error == null)
+    }
+    error?.let { DesktopWarning(it) }
+    if (sessions.isNotEmpty()) DInput(search, { search = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        placeholder = stringResource(R.string.desktop_search))
+    val groups = sessions.filter { it.title.contains(search, true) || it.project.contains(search, true) }.groupBy { it.project }
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (groups.isEmpty() && error == null && !loading) item {
+            Text(stringResource(R.string.desktop_empty), Modifier.padding(vertical = 20.dp), color = colors.labelSecondary)
+        }
+        groups.forEach { (project, entries) ->
+            item { Text(project, Modifier.padding(top = 14.dp, bottom = 6.dp), style = DshType.xs13m, color = colors.info) }
+            items(entries, key = { it.id }) { entry ->
+                Column(Modifier.fillMaxWidth().pressable({ if (!loading) open(entry) }, Radius.md).padding(10.dp)) {
+                    Text(entry.title.ifBlank { stringResource(R.string.desktop_untitled) }, style = DshType.s14m,
+                        color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(date.format(Date(entry.updated)) + if (entry.running) " · " + stringResource(R.string.desktop_running) else "",
+                        color = colors.labelSecondary, style = DshType.xxs12)
+                }
+            }
+        }
+        if (loading) item { Text(stringResource(R.string.loading), color = colors.labelSecondary) }
+        else next?.let { offset -> item { DButton(stringResource(R.string.desktop_more), { load(offset) }, variant = BtnVariant.Ghost) } }
+    }
+}
+
+@Composable
+private fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, draft: String, edit: (String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    val colors = Dsh.colors
+    val scroll = rememberLazyListState()
+    var history by remember { mutableStateOf<DesktopReply?>(null) }
+    var models by remember { mutableStateOf(emptyList<DesktopModel>()) }
+    var commands by remember { mutableStateOf(emptyList<String>()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var refresh by remember { mutableStateOf(0) }
+    var menu by remember { mutableStateOf("") }
+    val lifecycle = LocalLifecycleOwner.current
+
+    suspend fun read(older: Boolean = false) {
+        val current = history
+        val page = chat.request("read", id) {
+            if (older) put("before", current?.messages?.firstOrNull()?.seq ?: 0L)
+        }
+        history = when {
+            current == null -> page
+            older -> page.copy(messages = page.messages + current.messages, cursor = current.cursor)
+            else -> {
+                val prefix = current.messages.takeWhile { it.seq < (page.messages.firstOrNull()?.seq ?: 0L) }
+                page.copy(messages = prefix + page.messages, more = if (prefix.isEmpty()) page.more else current.more)
+            }
+        }
+    }
+
+    fun action(write: Boolean = false, operation: suspend () -> Unit) {
+        if (busy) return
+        menu = ""
+        busy = true
+        error = null
+        scope.launch {
+            try { operation() }
+            catch (failure: Exception) {
+                error = desktopError(failure, write)
+                if (error == "hidden" || error == "locked") history = null
+            } finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(chat, refresh) {
+        lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                if (!busy) read()
+                while (true) {
+                    delay(if (history?.running == true) 1500L else 4500L)
+                    if (busy) continue
+                    val status = chat.request("status", id)
+                    if (!busy && (status.running != history?.running || status.cursor != null && status.cursor != history?.cursor)) read()
+                }
+            } catch (failure: Exception) {
+                error = desktopError(failure)
+                if (error == "hidden" || error == "locked") history = null
+            }
+        }
+    }
+    val page = history
+    val route = page?.selected
+    val enabled = page != null && !page.running && !busy
+    fun select(model: DesktopModel, effort: String) = action(true) {
+        chat.request("select", id) {
+            put("provider", model.provider)
+            put("model", model.model)
+            put("effort", effort)
+        }
+        read()
+    }
+    fun choose(kind: String) = action {
+        if (kind == "commands") {
+            commands = chat.request("commands", id).commands
+            if (commands.isEmpty()) throw DesktopFailure("command")
+        } else {
+            models = chat.request("models").models
+            if (models.isEmpty()) throw DesktopFailure("model")
+        }
+        menu = kind
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(when {
+            busy || page == null && error == null -> R.string.loading
+            page?.running == true -> R.string.desktop_running
+            else -> R.string.desktop_approval
+        }), Modifier.weight(1f), style = DshType.xxs12, color = colors.labelSecondary)
+        IconBtn(R.drawable.dsw_refresh_outline, { error = null; refresh++ }, enabled = !busy,
+            contentDescription = stringResource(R.string.desktop_refresh))
+    }
+    error?.let { DesktopWarning(it) }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, reverseLayout = true) {
+        items(page?.messages.orEmpty().asReversed(), key = { it.seq }) { DesktopBubble(it) }
+        if (page?.more == true) item {
+            DButton(stringResource(R.string.desktop_older), { action { read(true) } }, variant = BtnVariant.Ghost, enabled = !busy)
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.weight(1f)) {
+            DesktopChoice(route?.model ?: stringResource(R.string.desktop_model), enabled) { choose("model") }
+            DMenu(menu == "model", { menu = "" }) {
+                models.forEach { model ->
+                    MenuItem(model.name, { select(model, "") }, description = model.provider,
+                        selected = model.model == route?.model && model.provider == route.provider)
+                }
+            }
+        }
+        Box(Modifier.weight(.72f)) {
+            DesktopChoice(route?.effort?.ifBlank { null } ?: stringResource(R.string.desktop_effort), enabled && route != null) { choose("effort") }
+            DMenu(menu == "effort", { menu = "" }) {
+                if (route != null) {
+                    val model = models.find { it.model == route.model && it.provider == route.provider }
+                    if (model == null || model.efforts.isEmpty()) MenuItem(stringResource(R.string.desktop_no_effort), {}, enabled = false)
+                    else {
+                        MenuItem(stringResource(R.string.desktop_default), { select(model, "") }, selected = route.effort.isEmpty())
+                        model.efforts.forEach { effort -> MenuItem(effort.name, { select(model, effort.id) }, selected = route.effort == effort.id) }
+                    }
+                }
+            }
+        }
+        Box {
+            DButton(stringResource(R.string.desktop_command), { choose("commands") }, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = enabled)
+            DMenu(menu == "commands", { menu = "" }) {
+                commands.forEach { command -> MenuItem("/$command", { edit("/$command $draft"); menu = "" }) }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DInput(draft, { if (it.length <= 32_000) edit(it) }, Modifier.weight(1f), placeholder = stringResource(R.string.desktop_placeholder),
+            singleLine = false, maxLines = 5, enabled = !busy)
+        DButton(stringResource(R.string.desktop_send), {
+            val text = draft.trim()
+            action(true) {
+                val result = chat.request(if (text.startsWith('/')) "execute" else "send", id) {
+                    put("text", text)
+                    put("requestId", UUID.randomUUID().toString())
+                }
+                check(result.accepted)
+                edit("")
+                read()
+                scroll.scrollToItem(0)
+            }
+        }, enabled = enabled && draft.isNotBlank())
+    }
+}
+
+@Composable
+private fun DesktopChoice(label: String, enabled: Boolean, open: () -> Unit) {
+    val colors = Dsh.colors
+    Text("$label ▾", Modifier.fillMaxWidth().background(colors.bgLayer2, Radius.md).pressable({ if (enabled) open() }, Radius.md)
+        .padding(horizontal = 10.dp, vertical = 12.dp), style = DshType.xs13m, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        color = if (enabled) colors.labelPrimary else colors.labelSecondary)
+}
+
+@Composable
+private fun DesktopBubble(item: DesktopMessage) {
+    val colors = Dsh.colors
+    val user = item.role == "user" || item.role == "command"
+    Column(Modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalAlignment = if (user) Alignment.End else Alignment.Start) {
+        Text(if (user) stringResource(R.string.desktop_you) else "DSH", style = DshType.xxs12, color = colors.labelSecondary)
+        SelectionContainer {
+            Text(item.text, Modifier.background(if (user) colors.info.copy(alpha = .1f) else colors.bgLayer1, Radius.lg).padding(12.dp),
+                style = DshType.s14, color = colors.labelPrimary)
+        }
+    }
+}

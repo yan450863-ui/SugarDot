@@ -4,10 +4,11 @@ import io.github.jackwener.dsh.core.engine.JsonRpcException
 import io.github.jackwener.dsh.core.engine.JsonRpcPeer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
@@ -26,6 +27,7 @@ class RemoteRuntime private constructor(
     val peer: JsonRpcPeer,
     /** The remote working directory new sessions start in (absolute). */
     val cwd: String,
+    val desktop: Boolean,
 ) : Closeable {
     val isOpen: Boolean get() = connection.isOpen
 
@@ -64,9 +66,12 @@ class RemoteRuntime private constructor(
             onNotification: suspend (String, JsonObject) -> Unit,
             onClosed: () -> Unit,
         ): RemoteRuntime {
-            val connection = withContext(Dispatchers.IO) { SshConnection.open(target, RemoteLaunch.command) }
+            var opened: SshConnection? = null
             try {
-                val handshake = withContext(Dispatchers.IO) {
+                val connection = runInterruptible(Dispatchers.IO) {
+                    SshConnection.open(target, RemoteLaunch.command).also { opened = it }
+                }
+                val handshake = runInterruptible(Dispatchers.IO) {
                     connection.stdin.write(RemoteLaunch.preamble(launch.instance, launch.workdir, launch.command, launch.env).toByteArray())
                     connection.stdin.flush()
                     // A blocking read: a watchdog closes the channel if the script never answers.
@@ -83,7 +88,7 @@ class RemoteRuntime private constructor(
                 }
                 val peer = JsonRpcPeer("remote", connection.stdout, connection.stdin, scope, onRequest, onNotification, onClosed)
                 peer.start()
-                try {
+                val initialization = try {
                     withTimeout(INITIALIZE_TIMEOUT_MS) {
                         peer.request("initialize", buildJsonObject {
                             put("cwd", cwd)
@@ -98,9 +103,9 @@ class RemoteRuntime private constructor(
                     if (!connection.isOpen || e.code == -32000) throw exited(connection, e.message ?: "dsh exited")
                     throw RemoteException(RemoteException.Kind.Initialize, e.message ?: "initialize failed", cause = e)
                 }
-                return RemoteRuntime(connection, peer, cwd)
+                return RemoteRuntime(connection, peer, cwd, (initialization as? JsonObject)?.get("sugarDotDesktop") == JsonPrimitive(1))
             } catch (e: Throwable) {
-                connection.close()
+                opened?.close()
                 if (e is RemoteException || e is kotlinx.coroutines.CancellationException) throw e
                 throw RemoteException(RemoteException.Kind.Other, e.message ?: e.javaClass.simpleName, cause = e)
             }

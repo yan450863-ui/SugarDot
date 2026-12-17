@@ -21,4 +21,22 @@
     <string name="fr_down">Move down</string>
     <string name="fr_failed">Could not save. Try again.</string>
     <string name="fr_loading">Loading models…</string>
+    <string name="fr_chat">Chat model</string>
+    <string name="fr_recent">Use last conversation model</string>
+    <string name="fr_default_hint">Only sets the starting model for new chats.</string>
+    <string name="fr_assist">Assistance</string>
+    <string name="fr_extend">Capabilities</string>
+    <string name="fr_generate">Media generation</string>
+    <string name="fr_free">Free first</string>
+    <string name="fr_cheap">Lowest price</string>
+    <string name="fr_fast">Fastest</string>
+    <string name="fr_fixed">Fixed model</string>
+    <string name="fr_order">In order</string>
+    <string name="fr_paid">Allow paid calls</string>
+    <string name="fr_free_only">Only verified free models are eligible.</string>
+    <string name="fr_price_note">Ranked by combined input and output rates at save time. Unknown prices come last.</string>
+    <string name="fr_speed_note">Uses recent first-token times at save time, then manual order.</string>
+    <string name="fr_free_note">Free models first, then manual order.</string>
+    <string name="fr_delegate">Delegates to the first ranked model.</string>
+    <string name="fr_zero">Free</string>
 </resources>

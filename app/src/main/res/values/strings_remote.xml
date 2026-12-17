@@ -2,8 +2,20 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">远程主机</string>
-    <string name="remote_intro">在 Windows 电脑的 DSH NEXT 启用「SugarDot 局域网连接」，手机连同一 Wi-Fi 后扫码。手动添加 Linux 或 macOS 主机需开启 SSH 并安装 dsh 0.2.2 及以上版本。</string>
-    <string name="remote_scope_note">远程会话里没有手机能力（读屏、通知、短信、文件附件等）；模型由电脑上的 dsh 提供，图片会随消息发送过去。断网或切换网络后会自动重连并续上任务。</string>
+    <string name="remote_intro">打开电脑上的 DSH NEXT 连接插件，在同一局域网扫码。配对后，点工作区里的主机即可重连。</string>
+    <string name="remote_scope_note">远程任务在电脑上运行，无法操作手机。手动添加 Linux 或 macOS 主机需开启 SSH 并安装 dsh 0.2.2 或更高版本。</string>
+    <string name="remote_scan">扫码连接 DSH NEXT</string>
+    <string name="remote_scan_prompt">请扫描电脑上的 SugarDot 配对码</string>
+    <string name="remote_scan_camera">请允许相机权限后重新扫码</string>
+    <string name="remote_scan_expired">配对码已失效，请在电脑上刷新</string>
+    <string name="remote_scan_failed">配对未完成，请在电脑上刷新二维码后重试</string>
+    <string name="remote_paired">已保存 %1$s 配对信息</string>
+    <string name="remote_state_idle">未连接</string>
+    <string name="remote_state_offline">离线</string>
+    <string name="remote_tap_connect">点击连接</string>
+    <string name="remote_tap_retry">点击重试</string>
+    <string name="remote_reconnect">重新连接</string>
+    <string name="remote_cancel_connect">取消连接</string>
     <string name="remote_workspace">工作区</string>
     <string name="remote_this_phone">本机</string>
     <string name="remote_this_phone_desc">在手机上运行，可操作手机</string>
@@ -19,7 +31,7 @@
     <string name="remote_connected_notif">已连接电脑：%1$s</string>
     <string name="remote_badge">远程 · %1$s</string>
     <string name="remote_disconnect">断开连接</string>
-    <string name="remote_disconnect_desc">结束电脑上的 dsh；下次发送时自动重连</string>
+    <string name="remote_disconnect_desc">停止这台主机的当前任务，保留配对和聊天记录</string>
     <string name="remote_host_settings">远程主机设置</string>
     <string name="remote_hero">在 %1$s 上运行</string>
 
