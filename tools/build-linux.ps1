@@ -73,7 +73,8 @@ function Build-Magpie {
     $magpieDir = Join-Path $MagpieAssets 'magpie'
     $magpieCore = Join-Path $nativeAbiOut 'libmagpie.so'
     New-Item -ItemType Directory -Path $magpieDir -Force | Out-Null
-    & (Join-Path $PSScriptRoot 'build-privacy-filter.ps1') -ToolRoot $toolRoot -NdkHome $NdkHome -Output $nativeAbiOut -Notices $magpieDir
+    $privacyBuild = Join-Path $toolRoot "out/release-$($release.releaseName)/privacy-filter"
+    & (Join-Path $PSScriptRoot 'build-privacy-filter.ps1') -ToolRoot $toolRoot -NdkHome $NdkHome -Output $nativeAbiOut -Notices $magpieDir -BuildDirectory $privacyBuild
     $goEnvironment = @{
         GOTOOLCHAIN = 'local'; GOWORK = 'off'; CGO_ENABLED = '1'; GOOS = 'android'; GOARM64 = 'v8.0'
         CC = Join-Path (Split-Path $clang) 'aarch64-linux-android29-clang.cmd'

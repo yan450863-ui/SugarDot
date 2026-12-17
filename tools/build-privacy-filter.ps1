@@ -1,4 +1,4 @@
-param([string]$ToolRoot, [string]$NdkHome, [string]$Output, [string]$Notices)
+param([string]$ToolRoot, [string]$NdkHome, [string]$Output, [string]$Notices, [string]$BuildDirectory)
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $ToolRoot 'out/sugar-privacy'
 $native = Join-Path $PSScriptRoot '../third_party/magpie/native/privacy-filter'
@@ -27,7 +27,8 @@ function Expand-PrivacySource($Name, $Repo, $Revision, $Digest, $Destination) {
     Copy-Item (Join-Path $Destination 'LICENSE') (Join-Path $Notices "LICENSE-$Name") -Force
 }
 $source = Join-Path $folder 'source'
-$build = Join-Path $folder 'build'
+$build = if ($BuildDirectory) { [IO.Path]::GetFullPath($BuildDirectory) } else { Join-Path $folder 'build' }
+New-Item -ItemType Directory -Force -Path $build | Out-Null
 Expand-PrivacySource pf localai-org/privacy-filter.cpp 735a6c28607ee82afc3a670383f41b55266a3b9a 4CA047D1C826F906EAF2A7FA71396059004389146255F29C1E64D497BE243801 $source
 Expand-PrivacySource ggml ggml-org/ggml 3af5f5760e19a96427f5f7a93b79cbdf3d4b265b 8FA6C36ABF1456E412906C72EF82267D749E6741E39554932FFAC5A6F901AD4F (Join-Path $source 'ggml')
 foreach ($patch in Get-ChildItem (Join-Path $native 'patches/*.patch') | Sort-Object Name) {
