@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
@@ -102,7 +103,7 @@ private fun InteractiveForm(form: ReplyWidget.Form) {
     }
     step.fields.forEachIndexed { i, field ->
         key(field.id) {
-            WidgetInput(field,values[start+i]) { value -> values = ArrayList(values).also { it[start+i] = value } }
+            WidgetInput(field,values[start+i], form.fields.take(start+i).count { it.kind == "slider" }) { value -> values = ArrayList(values).also { it[start+i] = value } }
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -121,14 +122,19 @@ private fun InteractiveForm(form: ReplyWidget.Form) {
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun WidgetInput(field: WidgetField, value: String, update: (String) -> Unit) {
+private fun WidgetInput(field: WidgetField, value: String, sliderIndex: Int, update: (String) -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
+    val palette = remember(c.isDark) {
+        if (c.isDark) listOf(Color(0xFF91B6FF), Color(0xFF57D9BE), Color(0xFFC3A4FF), Color(0xFFFFB477), Color(0xFFFF94B5))
+        else listOf(Color(0xFF3165D6), Color(0xFF00806F), Color(0xFF7952C6), Color(0xFFB45513), Color(0xFFBB406C))
+    }
+    val accent = palette[sliderIndex % palette.size]
     val label = field.label + (if (!field.required) "（选填）" else "")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(label, Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
         when (field.kind) {
-            "slider" -> Text(value + field.unit,color = c.selectionAccent,style = DshType.base16)
+            "slider" -> Text(value + field.unit,color = accent,style = DshType.base16)
             "date", "time" -> DButton(value.ifBlank { if (field.kind == "date") "选择日期" else "选择时间" }, {
                 if (field.kind == "date") {
                     val date = if (value.isBlank()) LocalDate.now() else LocalDate.parse(value)
@@ -145,7 +151,7 @@ private fun WidgetInput(field: WidgetField, value: String, update: (String) -> U
     }
     when (field.kind) {
         "slider" -> ReplySlider(field.index(value).toFloat(), field.count, { update(field.at(it.roundToInt())) },
-            Modifier.fillMaxWidth().semantics { contentDescription = label; stateDescription = value + field.unit })
+            Modifier.fillMaxWidth().semantics { contentDescription = label; stateDescription = value + field.unit }, accent)
         "text", "number" -> DInput(value,{ update(it.take(if (field.kind == "number") 20 else 240)) },
             Modifier.fillMaxWidth().semantics { contentDescription = label },placeholder = "填写${field.label}",
             keyboardType = if (field.kind == "number") KeyboardType.Decimal else KeyboardType.Text,
@@ -232,7 +238,7 @@ private fun PlaceList(places: List<WidgetPlace>) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ReplySlider(value: Float, count: Int, change: (Float) -> Unit, modifier: Modifier, finished: (() -> Unit)? = null) {
+internal fun ReplySlider(value: Float, count: Int, change: (Float) -> Unit, modifier: Modifier, accent: Color = Dsh.colors.selectionAccent, finished: (() -> Unit)? = null) {
     val c = Dsh.colors
     Slider(value, change, modifier.height(40.dp), onValueChangeFinished = finished,
         valueRange = 0f..count.toFloat(), steps = if (count <= 20) count - 1 else 0,
@@ -242,8 +248,8 @@ internal fun ReplySlider(value: Float, count: Int, change: (Float) -> Unit, modi
             Canvas(Modifier.fillMaxWidth().height(18.dp)) {
                 fun point(f: Float) = Offset(size.width * (if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) 1f-f else f), center.y)
                 val fraction = (state.value / count).coerceIn(0f, 1f)
-                drawLine(c.labelPrimary.copy(alpha = .10f), point(0f), point(1f), size.height, StrokeCap.Round)
-                if (fraction > 0) drawLine(if (c.isDark) c.selectionAccent else c.labelPrimary, point(0f), point(fraction), size.height, StrokeCap.Round)
+                drawLine(accent.copy(alpha = .15f), point(0f), point(1f), size.height, StrokeCap.Round)
+                if (fraction > 0) drawLine(accent, point(0f), point(fraction), size.height, StrokeCap.Round)
                 if (count <= 10) for (i in 0..count) {
                     val f = i.toFloat() / count
                     drawCircle(if (f <= fraction) androidx.compose.ui.graphics.Color.White.copy(alpha=.65f) else c.labelTertiary, 2.dp.toPx(), point(f))
