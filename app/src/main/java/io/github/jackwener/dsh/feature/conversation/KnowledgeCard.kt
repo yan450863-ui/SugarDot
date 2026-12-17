@@ -22,6 +22,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 
@@ -119,17 +121,26 @@ private fun Diagram(graph: KnowledgeGraph, full: Boolean, select: (String) -> Un
     val rows = layers.maxOf { it.size }
     val font = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val short = nodes.all { it.label.length <= 6 && !it.label.contains('\n') }
-    val h = (if (full) 68.dp else if (short) 30.dp else 46.dp) * font
-    val gap = if (full) 22.dp else 32.dp
-    val pitch = h + 10.dp
+    val previewHeight = LocalConfiguration.current.screenHeightDp.dp / 3
+    val narrow = layers.size >= 4
+    val oneLine = short && !narrow
+    val h = (if (full) 68.dp else if (oneLine) 26.dp else 44.dp) * font
+    val gap = if (full) 22.dp else if (narrow) 16.dp else 24.dp
+    val inset = if (full) 5.dp else 3.dp
+    val pitch = h + inset * 2
     val scroll = rememberScrollState()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val w = if (full) 148.dp * font else (if (short) 96.dp else 114.dp) * font
+        val w = when {
+            full -> 148.dp
+            narrow -> 58.dp
+            oneLine -> 104.dp
+            else -> 108.dp
+        } * font
         // Measure the complete diagram, then scale its layer and its layout footprint together.
         val viewport = if (full) Modifier.horizontalScroll(scroll) else Modifier.layout { measurable, limits ->
             val scene = measurable.measure(Constraints())
-            val scale = minOf(.86f, limits.maxWidth.toFloat() / scene.width,
-                minOf(188.dp.toPx(), limits.maxWidth * .64f) / scene.height)
+            val scale = minOf(1f, limits.maxWidth.toFloat() / scene.width,
+                previewHeight.toPx() / scene.height)
             layout(limits.maxWidth, ceil(scene.height * scale).toInt()) {
                 scene.placeWithLayer(((limits.maxWidth - scene.width * scale) / 2).toInt(), 0) {
                     transformOrigin = TransformOrigin(0f, 0f)
@@ -170,9 +181,9 @@ private fun Diagram(graph: KnowledgeGraph, full: Boolean, select: (String) -> Un
                 nodes.forEach { node ->
                     val (x,y) = positions.getValue(node.id)
                     val ink = if (x == 0) c.selectionAccent else if (x == layers.lastIndex) c.success else c.labelPrimary
-                    Box(Modifier.offset((w + gap) * x, pitch * y + 5.dp).size(w,h).clip(Radius.md)
-                        .background(ink.copy(alpha = .085f)).clickable(role = Role.Button, onClickLabel = "查看节点") { select(node.id) }.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                        Text(node.label, style = if (full) DshType.base16m else DshType.xs13m, color = ink,
+                    Box(Modifier.offset((w + gap) * x, pitch * y + inset).size(w,h).clip(Radius.md)
+                        .background(ink.copy(alpha = .085f)).clickable(role = Role.Button, onClickLabel = "查看节点") { select(node.id) }.padding(horizontal = if (full) 6.dp else 4.dp), contentAlignment = Alignment.Center) {
+                        Text(node.label, style = if (full) DshType.base16m else DshType.base16m.copy(fontSize = 15.sp, lineHeight = 20.sp), color = ink,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
