@@ -2,6 +2,8 @@ package io.github.jackwener.dsh.feature.conversation
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.content.Context
+import android.net.ConnectivityManager
 import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,6 +35,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
 
 @HiltViewModel
 internal class VisualReplyViewModel @Inject constructor(settings: SettingsRepository, search: SearchRepository) : ViewModel() {
@@ -48,13 +53,20 @@ private data class Thumbnail(val bitmap: Bitmap, val source: String, val title: 
 private val thumbs = object : LruCache<String, Thumbnail>(8 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Thumbnail) = value.bitmap.byteCount
 }
-private val client by lazy {
-    OkHttpClient.Builder().followRedirects(false).callTimeout(12, TimeUnit.SECONDS).build()
+private fun client(context: Context): OkHttpClient {
+    val info = context.getSystemService(ConnectivityManager::class.java)?.defaultProxy
+    val proxy = info?.takeIf { it.pacFileUrl == null && !it.host.isNullOrBlank() && it.port > 0 }
+        ?.let { Proxy(Proxy.Type.HTTP, InetSocketAddress(it.host, it.port)) }
+    val builder = OkHttpClient.Builder().followRedirects(false).retryOnConnectionFailure(true)
+        .callTimeout(24, TimeUnit.SECONDS)
+    if (proxy != null) builder.proxy(proxy)
+    else ProxySelector.getDefault()?.let(builder::proxySelector)
+    return builder.build()
 }
 
-private fun fetch(url: okhttp3.HttpUrl, limit: Long): ByteArray {
+private fun fetch(context: Context, url: okhttp3.HttpUrl, limit: Long): ByteArray {
     val request = Request.Builder().url(url).header("User-Agent", "SugarDot/4.0 (https://github.com/yan450863-ui/SugarDot)").build()
-    return client.newCall(request).execute().use { response ->
+    return client(context).newCall(request).execute().use { response ->
         if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
         val source = requireNotNull(response.body).source()
         check(!source.request(limit + 1))
@@ -62,7 +74,7 @@ private fun fetch(url: okhttp3.HttpUrl, limit: Long): ByteArray {
     }
 }
 
-private suspend fun thumbnail(query: String, pageId: Long?): Thumbnail = withContext(Dispatchers.IO) {
+private suspend fun thumbnail(context: Context, query: String, pageId: Long?): Thumbnail = withContext(Dispatchers.IO) {
     val cacheKey = "$pageId:$query"
     thumbs.get(cacheKey)?.let { return@withContext it }
     val base = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url&iiurlwidth=500"
@@ -84,14 +96,14 @@ private suspend fun thumbnail(query: String, pageId: Long?): Thumbnail = withCon
     for (endpoint in lookups) {
         ensureActive()
         val pages = try {
-            val data = JSONObject(fetch(endpoint, 128000).decodeToString())
+            val data = JSONObject(fetch(context, endpoint, 128000).decodeToString())
             if (data.has("error")) failed = true
             data.optJSONObject("query")?.optJSONArray("pages") ?: continue
         } catch (e: java.io.InterruptedIOException) {
             // Other search variants use the same host. Avoid serial timeouts.
             throw e
         } catch (e: java.io.IOException) {
-            android.util.Log.w("CommonsPhoto", "lookup ${e.javaClass.simpleName}")
+            android.util.Log.w("CommonsPhoto", "lookup ${e.javaClass.simpleName}: ${e.message}")
             failed = true
             continue
         }
@@ -122,7 +134,7 @@ private class NoPhoto : Exception()
 private fun decodeThumbnail(page: JSONObject): Thumbnail {
     val url = page.getJSONArray("imageinfo").getJSONObject(0).getString("thumburl").toHttpUrl()
     require(url.isHttps && url.host == "upload.wikimedia.org" && url.port == 443 && url.encodedPath.startsWith("/wikipedia/commons/"))
-    val bytes = fetch(url, 2_000_000)
+    val bytes = fetch(context, url, 2_000_000)
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
@@ -132,12 +144,13 @@ private fun decodeThumbnail(page: JSONObject): Thumbnail {
 
 @Composable
 internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query, photo.pageId) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Thumbnail?>(null) }
     var failure by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
         failure = 0
-        try { result = thumbnail(photo.query, photo.pageId) }
+        try { result = thumbnail(context.applicationContext, photo.query, photo.pageId) }
         catch (e: CancellationException) { throw e }
         catch (_: java.io.InterruptedIOException) { failure = R.string.vr_timeout }
         catch (_: NoPhoto) { failure = R.string.vr_missing }
