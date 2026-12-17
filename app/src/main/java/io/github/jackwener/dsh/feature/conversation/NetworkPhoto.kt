@@ -1,8 +1,8 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.content.Context
 import android.net.ConnectivityManager
 import android.util.LruCache
 import androidx.compose.foundation.Image
@@ -34,10 +34,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import java.util.concurrent.TimeUnit
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ProxySelector
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.TimeUnit
 
 @HiltViewModel
 internal class VisualReplyViewModel @Inject constructor(settings: SettingsRepository, search: SearchRepository) : ViewModel() {
@@ -64,98 +65,79 @@ private fun client(context: Context): OkHttpClient {
     return builder.build()
 }
 
+private val imageAgent = "SugarDot/4.0"
+
 private fun fetch(context: Context, url: okhttp3.HttpUrl, limit: Long): ByteArray {
-    val request = Request.Builder().url(url).header("User-Agent", "SugarDot/4.0 (https://github.com/yan450863-ui/SugarDot)").build()
+    val request = Request.Builder().url(url).header("User-Agent", imageAgent)
+        .build()
     return client(context).newCall(request).execute().use { response ->
-        if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code}")
+        if (!response.isSuccessful) throw java.io.IOException("Image HTTP ${response.code}")
+        require(response.header("Content-Type").orEmpty().startsWith("image/", ignoreCase = true))
         val source = requireNotNull(response.body).source()
         check(!source.request(limit + 1))
         source.readByteArray()
     }
 }
 
-private suspend fun thumbnail(context: Context, query: String, pageId: Long?): Thumbnail = withContext(Dispatchers.IO) {
-    val cacheKey = "$pageId:$query"
-    thumbs.get(cacheKey)?.let { return@withContext it }
-    val base = "https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&prop=imageinfo&iiprop=url&iiurlwidth=500"
-    fun search(term: String) = "$base&generator=search&gsrnamespace=6&gsrlimit=4".toHttpUrl()
-        .newBuilder().addQueryParameter("gsrsearch", "$term filetype:bitmap").build()
-    val terms = query.split(' ').filter { it.isNotBlank() }
-    val lookups = buildList {
-        if (pageId != null) add("$base&pageids=$pageId".toHttpUrl())
-        add(search(query))
-        if (terms.size >= 4) add(search(terms.takeLast(2).joinToString(" ")))
-        add("$base&generator=images&redirects=1&gimlimit=8".toHttpUrl().newBuilder().addQueryParameter("titles", query).build())
-        if (query.all { it in 'A'..'Z' || it in 'a'..'z' || it == ' ' || it == '-' }) {
-            val plural = if (query.endsWith("s")) query else query + "s"
-            add("$base&generator=categorymembers&gcmtype=file&gcmlimit=8".toHttpUrl().newBuilder()
-                .addQueryParameter("gcmtitle", "Category:${plural.replaceFirstChar { it.uppercase() }}").build())
-        }
+private suspend fun thumbnail(context: Context, query: String): Thumbnail = withContext(Dispatchers.IO) {
+    thumbs.get(query)?.let { return@withContext it }
+    val endpoint = "https://image.so.com/j?sn=0&pn=5"
+        .toHttpUrl().newBuilder().addQueryParameter("q", query).build()
+    val data = client(context).newCall(Request.Builder().url(endpoint).header("User-Agent", imageAgent)
+        .build()).execute().use { response ->
+        if (!response.isSuccessful) throw java.io.IOException("360 image search HTTP ${response.code}")
+        val source = requireNotNull(response.body).source()
+        check(!source.request(128_001))
+        JSONObject(source.readByteArray().decodeToString())
     }
+    val results = data.getJSONArray("list")
+    check(data.optInt("sens", 0) == 0)
     var failed = false
-    for (endpoint in lookups) {
+    for (index in 0 until minOf(3, results.length())) {
         ensureActive()
-        val pages = try {
-            val data = JSONObject(fetch(context, endpoint, 128000).decodeToString())
-            if (data.has("error")) failed = true
-            data.optJSONObject("query")?.optJSONArray("pages") ?: continue
-        } catch (e: java.io.InterruptedIOException) {
-            // Other search variants use the same host. Avoid serial timeouts.
-            throw e
-        } catch (e: java.io.IOException) {
-            android.util.Log.w("CommonsPhoto", "lookup ${e.javaClass.simpleName}: ${e.message}")
+        val result = results.optJSONObject(index) ?: continue
+        val raw = result.optString("thumb").takeIf(String::isNotBlank) ?: continue
+        try {
+            val url = raw.toHttpUrl()
+            require(url.isHttps && Regex("""p[0-9]+\.ssl\.qhimgs[0-9]*\.com""").matches(url.host) && url.encodedUsername.isEmpty() && url.encodedPassword.isEmpty() && url.port == 443)
+            val bytes = fetch(context, url, 2_000_000)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
+            val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+            val title = result.optString("title").replace(Regex("<[^>]*>"), "").take(140).ifBlank { query }
+            val source = result.optString("link").toHttpUrlOrNull()?.takeIf {
+                it.isHttps && it.port == 443 && it.encodedUsername.isEmpty() && it.encodedPassword.isEmpty() &&
+                    it.host.contains('.') && it.host.last().isLetter() && !it.host.endsWith(".local")
+            }?.toString() ?: "https://image.so.com/i".toHttpUrl().newBuilder().addQueryParameter("q", query).build().toString()
+            val item = Thumbnail(bitmap, source, title)
+            thumbs.put(query, item)
+            return@withContext item
+        } catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
             failed = true
-            continue
-        }
-        val candidates = (0 until pages.length()).map { pages.getJSONObject(it) }.sortedBy { it.optInt("index") }
-            .filter { page ->
-                page.optString("title").substringAfterLast('.').lowercase() in setOf("jpg", "jpeg", "png", "webp") &&
-                    page.optJSONArray("imageinfo")?.optJSONObject(0)?.has("thumburl") == true
-            }
-        for (page in candidates.take(2)) {
-            ensureActive()
-            try {
-                val item = decodeThumbnail(context, page)
-                thumbs.put(cacheKey, item)
-                return@withContext item
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) {
-                failed = true
-                android.util.Log.w("CommonsPhoto", "thumbnail ${e.javaClass.simpleName}")
-            }
+            android.util.Log.w("ReplyPhoto", "candidate ${e.javaClass.simpleName}")
         }
     }
-    if (!failed) throw NoPhoto()
-    error("Commons unavailable")
+    if (failed) throw java.io.IOException("360 image thumbnails could not be loaded")
+    throw NoPhoto()
 }
 
 private class NoPhoto : Exception()
 
-private fun decodeThumbnail(context: Context, page: JSONObject): Thumbnail {
-    val url = page.getJSONArray("imageinfo").getJSONObject(0).getString("thumburl").toHttpUrl()
-    require(url.isHttps && url.host in setOf("thumb.wikimedia.org", "upload.wikimedia.org") &&
-        url.port == 443 && url.encodedPath.startsWith("/wikipedia/commons/"))
-    val bytes = fetch(context, url, 2_000_000)
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    require(bounds.outWidth in 1..1600 && bounds.outHeight in 1..1600)
-    val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
-    return Thumbnail(bitmap, "https://commons.wikimedia.org/?curid=${page.getLong("pageid")}", page.getString("title").removePrefix("File:"))
-}
-
 @Composable
-internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query, photo.pageId) {
+internal fun NetworkPhoto(photo: ReplyPart.Photo) = key(photo.query) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
     var result by remember { mutableStateOf<Thumbnail?>(null) }
     var failure by remember { mutableIntStateOf(0) }
     LaunchedEffect(attempt) {
         failure = 0
-        try { result = thumbnail(context.applicationContext, photo.query, photo.pageId) }
+        try { result = thumbnail(context.applicationContext, photo.query) }
         catch (e: CancellationException) { throw e }
-        catch (_: java.io.InterruptedIOException) { failure = R.string.vr_timeout }
         catch (_: NoPhoto) { failure = R.string.vr_missing }
-        catch (_: Exception) { failure = R.string.vr_retry }
+        catch (_: java.io.InterruptedIOException) { failure = R.string.vr_timeout }
+        catch (e: Exception) { failure = R.string.vr_retry; android.util.Log.w("ReplyPhoto", "load ${e.javaClass.simpleName}") }
     }
     val item = result
     val colors = Dsh.colors
@@ -168,7 +150,7 @@ internal fun CommonsPhoto(photo: ReplyPart.Photo) = key(photo.query, photo.pageI
             Text(stringResource(failure) + " · " + photo.query,
                 Modifier.fillMaxWidth().clickable { attempt++ }.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
         } else LinearProgressIndicator(Modifier.fillMaxWidth())
-        Text(photo.caption, Modifier.padding(horizontal = 14.dp), style = DshType.s14, color = colors.labelPrimary)
+        Text(photo.caption.removeSuffix("（来自 Wikimedia Commons）"), Modifier.padding(horizontal = 14.dp), style = DshType.s14, color = colors.labelPrimary)
         if (item != null) Text(stringResource(R.string.vr_source) + " · " + item.title,
             Modifier.fillMaxWidth().clickable { runCatching { uri.openUri(item.source) } }.padding(horizontal = 14.dp),
             style = DshType.xs13, color = colors.info, maxLines = 2)

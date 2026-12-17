@@ -8,12 +8,12 @@
     <string name="vr_smart_hint">按问题选择图表、步骤或对比。简单问题直接用文字回答。</string>
     <string name="vr_rich_hint">优先图文讲解，直接展开更多图表和示意图。</string>
     <string name="vr_images">网络配图</string>
-    <string name="vr_images_hint">用公开关键词从 Wikimedia Commons 自动加载配图。图片仅在本机显示，不回传给模型。</string>
+    <string name="vr_images_hint">用公开关键词从 360 图片 自动加载配图。图片仅在本机显示，不回传给模型。版权归原权利人。</string>
     <string name="vr_search_off">请先在功能模型中开启联网搜索。</string>
     <string name="vr_widgets">交互组件</string>
     <string name="vr_widgets_hint">允许在回答中操作表单和计算器。关闭后显示文字摘要。</string>
     <string name="vr_retry">加载失败，点按重试</string>
-    <string name="vr_source">来源 · Wikimedia Commons ↗</string>
+    <string name="vr_source">来源 · 360 图片 ↗</string>
     <string name="vr_generate">允许生图</string>
     <string name="vr_generate_hint">网络配图无结果时，糖点可调用已配置的图片生成模型绘制示意图，可能消耗额度。</string>
     <string name="vr_missing">未找到匹配图片，点按重试</string>

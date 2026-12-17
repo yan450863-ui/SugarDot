@@ -45,19 +45,15 @@ async function lookupIllustration(query, signal) {
   if (!allowIllustration() || typeof query !== 'string' || !/^\p{L}[\p{L}\p{M} -]{1,55}$/u.test(query)) {
     throw new ImageError('未允许自动生图或配图关键词无效。', 'illustration_disabled')
   }
-  const url = new URL('https://commons.wikimedia.org/w/api.php')
-  url.search = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', list: 'search',
-    srnamespace: '6', srlimit: '5', srsearch: `${query} filetype:bitmap` })
+  const url = new URL('https://image.so.com/j?sn=0&pn=5')
+  url.searchParams.set('q', query)
   const timeout = AbortSignal.timeout(12000)
   const response = await fetch(url, { redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { 'User-Agent': 'SugarDot/4.0 (https://github.com/yan450863-ui/SugarDot)' } })
+    headers: { 'User-Agent': 'SugarDot/4.0' } })
   const data = response.ok && await response.json()
-  const hits = data?.query?.search
-  if (data?.error || !Array.isArray(hits)) throw new ImageError('图库暂不可用，未生图。', 'illustration_unavailable')
-  if (!hits.length) return null
-  const pageId = hits.find(hit => Number.isSafeInteger(hit.pageid) && hit.pageid > 0)?.pageid
-  if (!pageId) throw new ImageError('图库结果无效，未生图。', 'illustration_unavailable')
-  return { query, pageId }
+  if (data?.sens === 0 && data.total === 0 && Array.isArray(data.list) && !data.list.length && !data.error) return null
+  if (data?.sens === 0 && Array.isArray(data.list) && data.list.some(hit => /^https:\/\/p\d+\.ssl\.qhimgs\d*\.com\//.test(hit?.thumb))) return { query }
+  throw new ImageError('图库暂不可用，未生图。', 'illustration_unavailable')
 }
 
 export function imageTool(ctx, current, generate) {
@@ -78,7 +74,7 @@ export function imageTool(ctx, current, generate) {
     },
     timeoutMs: IMAGE_TIMEOUT + 10_000,
     isConcurrencySafe: () => false,
-    output: { schema: {}, render: (_args, value) => [{ type: 'text', text: value.pageId ? `图库已找到图片，请在 photo 块中使用 ${JSON.stringify(value)}` : `已生成图片：[${value.path}](./${value.path})` }] },
+    output: { schema: {}, render: (_args, value) => [{ type: 'text', text: value.query ? `图库已找到图片，请在 photo 块中使用 ${JSON.stringify(value)}` : `已生成图片：[${value.path}](./${value.path})` }] },
     async execute(args, exec) {
       const session = exec.agent?.session
       const directory = session === undefined ? undefined : ctx.workingDirectory.get(session)
