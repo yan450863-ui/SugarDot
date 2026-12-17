@@ -92,6 +92,7 @@ private fun VisualDisclosure(title: String, expanded: Boolean, details: Boolean 
 @Composable
 private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) {
     val colors = Dsh.colors
+    var expanded by rememberSaveable(title) { mutableStateOf(true) }
     Column(
         Modifier.fillMaxWidth().clip(Radius.lg)
             .background(colors.bgModule.copy(alpha = .52f))
@@ -100,9 +101,17 @@ private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) 
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         title?.takeIf { it.isNotBlank() }?.let {
-            Text(it, style = DshType.s14m, color = colors.labelPrimary)
+            Row(
+                Modifier.fillMaxWidth().clip(Radius.md).clickable { expanded = !expanded }
+                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(it, style = DshType.s14m, color = colors.labelPrimary)
+                Chevron(open = expanded)
+            }
         }
-        content()
+        if (expanded) content()
     }
 }
 
