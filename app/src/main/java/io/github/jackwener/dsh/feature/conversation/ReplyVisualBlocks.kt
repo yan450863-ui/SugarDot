@@ -325,7 +325,7 @@ private fun protocolOptionsError(data: JsonObject): String? {
     data["interactions"]?.let { value ->
         if (value !is JsonObject) return "visualization.interactions 须为对象"
         value.forEach { (key, option) ->
-            if (option !is JsonPrimitive || !option.content.equals("true", true) && !option.content.equals("false", true))
+            if (option !is JsonPrimitive || option.isString || option.content !in setOf("true", "false"))
                 return "visualization.interactions.$key 须为布尔值"
         }
     }

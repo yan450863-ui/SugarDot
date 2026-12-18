@@ -91,6 +91,7 @@ private fun VisualDisclosure(title: String, expanded: Boolean, details: Boolean 
 
 @Composable
 private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) {
+    if (title.isNullOrBlank()) { content(); return }
     val colors = Dsh.colors
     var expanded by rememberSaveable(title) { mutableStateOf(true) }
     Column(
@@ -103,29 +104,16 @@ private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) 
         title?.takeIf { it.isNotBlank() }?.let {
             Row(
                 Modifier.fillMaxWidth().clip(Radius.md).clickable { expanded = !expanded }
-                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                    .heightIn(min = 44.dp).padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(it, style = DshType.s14m, color = colors.labelPrimary)
+                Text(it, Modifier.weight(1f), style = DshType.s14m, color = colors.labelPrimary)
                 Chevron(open = expanded)
             }
         }
         if (expanded) content()
     }
-}
-
-private fun visualizationTitle(part: ReplyPart): String? = when (part) {
-    is ReplyPart.Graph -> part.graph.title
-    is ReplyPart.Widget -> part.widget.title
-    is ReplyPart.Trends -> part.title
-    is ReplyPart.Data -> part.title
-    is ReplyPart.Matrix -> part.title
-    is ReplyPart.Drawing -> null
-    is ReplyPart.Canvas -> null
-    is ReplyPart.Visual -> null
-    is ReplyPart.Relationship -> part.root
-    else -> null
 }
 
 @Composable
@@ -160,9 +148,9 @@ internal fun ReplyMarkdown(
                 is ReplyPart.PhotoGallery -> if (prefs.images && !streaming) NetworkPhotoGallery(part)
                     else Text(cleanPhotoCaption(part.fallback), style = DshType.s14, color = Dsh.colors.labelPrimary)
                 is ReplyPart.Deferred -> Unit
-                is ReplyPart.Graph -> VisualizationBlock(visualizationTitle(part)) { KnowledgeCard(part.graph) }
-                is ReplyPart.Widget -> VisualizationBlock(visualizationTitle(part)) { ReplyWidgetCard(part.widget, source !is ReplyPart.Deferred || source.heading() != part.widget.title) }
-                is ReplyPart.Trends -> VisualizationBlock(visualizationTitle(part)) { TrendComparison(part) }
+                is ReplyPart.Graph -> KnowledgeCard(part.graph)
+                is ReplyPart.Widget -> ReplyWidgetCard(part.widget, source !is ReplyPart.Deferred || source.heading() != part.widget.title)
+                is ReplyPart.Trends -> TrendComparison(part)
                 is ReplyPart.Unrendered -> {
                     var show by rememberSaveable(part.raw) { mutableStateOf(false) }
                     part.description?.let { Text(it, style = DshType.s14, color = Dsh.colors.labelSecondary) }
@@ -172,11 +160,11 @@ internal fun ReplyMarkdown(
                     } else Text(part.error, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
                 is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text)
-                is ReplyPart.Data -> VisualizationBlock(visualizationTitle(part)) { InlineFigures(part.afterHeading(parts.getOrNull(index - 1))) }
-                is ReplyPart.Matrix -> VisualizationBlock(visualizationTitle(part)) { InlineMatrix(part, !matchesHeading(parts.getOrNull(index - 1), part.title, "matrix")) }
-                is ReplyPart.Visual -> VisualizationBlock(visualizationTitle(part)) { ReplyVisualCard(part) }
-                is ReplyPart.Relationship -> VisualizationBlock(visualizationTitle(part)) { ReplyRelationship(part) }
-                is ReplyPart.Drawing -> VisualizationBlock(null) { SvgPreview(part.svg, Modifier.heightIn(max = 180.dp), drawingFallback = part.fallback) }
+                is ReplyPart.Data -> VisualizationBlock(if (source is ReplyPart.Deferred) null else part.afterHeading(parts.getOrNull(index - 1)).title) { InlineFigures(part.copy(title = "")) }
+                is ReplyPart.Matrix -> VisualizationBlock(part.title.takeUnless { source is ReplyPart.Deferred || matchesHeading(parts.getOrNull(index - 1), it, "matrix") }) { InlineMatrix(part, false) }
+                is ReplyPart.Visual -> ReplyVisualCard(part)
+                is ReplyPart.Relationship -> ReplyRelationship(part)
+                is ReplyPart.Drawing -> SvgPreview(part.svg, Modifier.heightIn(max = 180.dp), drawingFallback = part.fallback)
                 is ReplyPart.Canvas -> {
                     val region = canvas[part.region]
                     if (region == null) Text(part.fallback, style = DshType.xs13, color = Dsh.colors.labelSecondary)
