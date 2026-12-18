@@ -18,6 +18,8 @@ internal data class RecordDraft(
     val zone: ZoneId = ZoneId.systemDefault(),
     val pinned: Boolean = kind == RecordKind.CAUTION,
     val done: Boolean = false,
+    val category: String = "偏好",
+    val locked: Boolean = false,
 ) {
     fun reminderAt(): Long? {
         if (kind != RecordKind.PLAN || date == null || time == null || done) return null
@@ -128,4 +130,19 @@ internal fun parseRecordCommand(text: String, now: ZonedDateTime): RecordCommand
         return result(RecordDraft(RecordKind.PLAN, body.trim()))
     }
     return null
+}
+
+internal val memoryCategories = listOf("个人信息", "偏好", "项目", "任务", "决策", "经验")
+internal fun memoryKey(text: String) = text.lowercase().replace(Regex("\\s+"), "").trimEnd('。', '.')
+internal fun memoryConflict(a: RecordDraft, b: RecordDraft): Boolean {
+    if (a.kind != RecordKind.MEMORY || b.kind != a.kind || a.category != b.category) return false
+    fun key(s: String) = memoryKey(s).split('：', ':', '=', limit = 2).takeIf { it.size == 2 }?.firstOrNull()?.takeIf { it.isNotBlank() }
+    return key(a.text) != null && key(a.text) == key(b.text) && memoryKey(a.text) != memoryKey(b.text)
+}
+internal fun recallMemory(records: List<ChatRecord>, query: String): List<String> {
+    val words = memoryKey(query.take(1600)).windowed(2).toSet()
+    return records.asSequence().filter { it.draft.kind == RecordKind.MEMORY && !containsSecret(it.draft.text) }
+        .map { it to memoryKey(it.draft.text.take(256)).windowed(2).distinct().count(words::contains) }
+        .filter { it.second > 0 }.sortedWith(compareByDescending<Pair<ChatRecord,Int>> { it.second }.thenByDescending { it.first.updatedAt })
+        .distinctBy { memoryKey(it.first.draft.text) }.take(3).map { (r, _) -> "${r.draft.category} · ${r.draft.text.take(240)}" }.toList()
 }

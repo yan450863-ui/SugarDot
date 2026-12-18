@@ -1,5 +1,8 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.mainchat.memoryCategories
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
@@ -112,6 +115,13 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
         } else onReceipt(ChatRecordReceipt(R.string.chat_missing))
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (kindFilter == RecordKind.MEMORY) {
+                val prefs = remember { context.getSharedPreferences("chat-memory", 0) }
+                var recall by remember { mutableStateOf(prefs.getBoolean("recall", false)) }
+                FilterChip(recall, { recall = !recall; prefs.edit().putBoolean("recall", recall).apply() },
+                    label = { Text(if (recall) "已开启关联记忆" else "开启关联记忆") })
+                Text("开启后，本机普通对话会将最多 3 条相关记忆发送给所选模型。临时对话不参与。", style = DshType.xxs12)
+            }
             DInput(query, { query = it }, placeholder = stringResource(R.string.chat_search))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ create = kindFilter }) {
@@ -133,6 +143,11 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
             LazyColumn(Modifier.weight(1f)) {
                 items(shown, key = { it.id }) { row ->
                     Column(Modifier.fillMaxWidth().clickable { edit = row }.padding(vertical = 10.dp)) {
+                        if (row.draft.kind == RecordKind.MEMORY) {
+                            val source = if (row.original == null) "手动添加" else "主对话"
+                            val date = java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date(row.updatedAt))
+                            Text("${row.draft.category} · $source · $date" + if (row.draft.locked) " · 已锁定" else "", style = DshType.xxs12)
+                        }
                         Text(row.draft.text, style = DshType.s14, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         val status = ChatReminder.state(context, row).label()
                         val caption = listOfNotNull(formatRecordDate(row.draft), when {
@@ -173,6 +188,10 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember(record) { mutableStateOf(record?.draft?.text.orEmpty()) }
+    var category by remember(record) { mutableStateOf(record?.draft?.category ?: "偏好") }
+    var locked by remember(record) { mutableStateOf(record?.draft?.locked == true) }
+    var conflict by remember(record) { mutableStateOf(false) }
+    val lockedAtOpen = record?.draft?.locked == true
     var caution by remember(record, kind) { mutableStateOf(kind == RecordKind.CAUTION) }
     var pinned by remember(record) { mutableStateOf(record?.draft?.pinned ?: (kind == RecordKind.CAUTION)) }
     var done by remember(record) { mutableStateOf(record?.draft?.done == true) }
@@ -198,18 +217,25 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                         val actualKind = if (kind == RecordKind.PLAN || kind == RecordKind.MEMORY) kind else if (caution) RecordKind.CAUTION else RecordKind.NOTE
                         val saved = ChatRecords.save(context, MainConversation.ID, RecordDraft(actualKind, text.trim(),
                             d.takeIf { actualKind == RecordKind.PLAN }, t.takeIf { actualKind == RecordKind.PLAN },
-                            record?.draft?.zone ?: ZoneId.systemDefault(), pinned, done), id = record?.id)
+                            record?.draft?.zone ?: ZoneId.systemDefault(), pinned, done, category, locked), id = record?.id)
                         onReceipt(if (record == null && !saved.inserted) saved.receipt().copy(label = R.string.chat_duplicate) else saved.receipt())
                         onClose()
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { error = true }
+                    catch (e: Exception) { conflict = e.message == "memory_conflict"; error = true }
                     finally { busy = false }
                 }
             }
-        }, enabled = !busy && text.isNotBlank())
+        }, enabled = !busy && text.isNotBlank() && (!lockedAtOpen || !locked))
     }) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            DInput(text, { if (it.length <= 4000) { text = it; error = false } }, singleLine = false, enabled = !busy)
+            DInput(text, { if (it.length <= 4000) { text = it; error = false } }, singleLine = false, enabled = !busy && !lockedAtOpen)
+            if (kind == RecordKind.MEMORY) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    memoryCategories.forEach { name -> FilterChip(category == name, { category = name }, enabled = !lockedAtOpen && !busy, label = { Text(name) }) }
+                }
+                FilterChip(locked, { locked = !locked }, enabled = !busy, label = { Text(if (locked) "已锁定" else "锁定记忆") })
+                if (lockedAtOpen) Text("先解除锁定并保存，再编辑或删除。", style = DshType.xxs12)
+            }
             if (kind == RecordKind.PLAN) {
                 DInput(date, { date = it; error = false }, placeholder = stringResource(R.string.chat_date), enabled = !busy)
                 TextButton({ pickDay = true }, enabled = !busy) { Text(stringResource(R.string.chat_choose_date)) }
@@ -229,10 +255,10 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                 TextButton({ original = !original }) { Text(stringResource(R.string.chat_original)) }
                 if (original) Text(record.original, style = DshType.xxs12)
             }
-            if (record != null) TextButton({ confirmDelete = true }, enabled = !busy) {
+            if (record != null && !lockedAtOpen) TextButton({ confirmDelete = true }, enabled = !busy) {
                 Text(stringResource(R.string.delete))
             }
-            if (error) Text(stringResource(R.string.chat_invalid), color = Dsh.colors.labelSecondary)
+            if (error) Text(if (conflict) "内容重复或同名记忆冲突，请编辑已有记忆。" else stringResource(R.string.chat_invalid), color = Dsh.colors.labelSecondary)
         }
     }
     if (pickDay) RecordDatePicker(recordDate(date), { date = it.toString(); pickDay = false }, { pickDay = false })

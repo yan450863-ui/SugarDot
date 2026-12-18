@@ -39,7 +39,8 @@ internal object ChatRecords {
             ChatRecord(
                 item.getString("id"),
                 RecordDraft(kind, item.getString("text"), date, time,
-                    ZoneId.of(item.getString("zone")), item.getBoolean("pinned"), item.getBoolean("done")),
+                    ZoneId.of(item.getString("zone")), item.getBoolean("pinned"), item.getBoolean("done"),
+                    item.optString("category", "偏好"), item.optBoolean("locked")),
                 item.getLong("created"), item.getLong("updated"),
                 item.optString("original").takeIf(String::isNotEmpty),
                 item.optLong("delivered").takeIf { it > 0 },
@@ -56,6 +57,7 @@ internal object ChatRecords {
             val d = row.draft
             array.put(JSONObject().put("id", row.id).put("kind", d.kind.name).put("text", d.text)
                 .put("date", d.date?.toString()).put("time", d.time?.toString()).put("zone", d.zone.id)
+                .put("category", d.category).put("locked", d.locked)
                 .put("pinned", d.pinned).put("done", d.done).put("created", row.createdAt)
                 .put("updated", row.updatedAt).put("original", row.original).put("delivered", row.deliveredAt))
         }
@@ -86,6 +88,14 @@ internal object ChatRecords {
         val now = System.currentTimeMillis()
         val rows = read(context)
         val old = id?.let { key -> checkNotNull(rows.firstOrNull { it.id == key }) }
+        if (old?.draft?.locked == true) require(draft == old.draft.copy(locked = false))
+        if (draft.kind == RecordKind.MEMORY && old?.draft?.locked != true) {
+            require(draft.category in memoryCategories)
+            val others = rows.filter { it.id != id && it.draft.kind == RecordKind.MEMORY }
+            val duplicate = others.firstOrNull { memoryKey(it.draft.text) == memoryKey(draft.text) }
+            if (duplicate != null && id == null) return@inChat Saved(duplicate, false, ChatReminder.state(context, duplicate))
+            require(duplicate == null && others.none { memoryConflict(it.draft, draft) }) { "memory_conflict" }
+        }
         val sameReminder = old != null && old.draft.date == draft.date && old.draft.time == draft.time && old.draft.zone == draft.zone
         require(draft.valid(now, allowPast = sameReminder && old.draft.done == draft.done) && (original == null || !containsSecret(original)))
         if (id == null) {
@@ -106,7 +116,7 @@ internal object ChatRecords {
     suspend fun remove(context: Context, sessionId: String, id: String, expected: ChatRecord? = null): Boolean = inChat(sessionId) {
         val rows = read(context)
         val record = rows.firstOrNull { it.id == id } ?: return@inChat false
-        if (expected != null && record != expected) return@inChat false
+        if (record.draft.locked || expected != null && record != expected) return@inChat false
         write(context, rows.filterNot { it.id == id })
         ChatReminder.cancel(context, id)
         true

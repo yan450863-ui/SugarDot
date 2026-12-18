@@ -573,6 +573,18 @@ class SessionStore @Inject constructor(
                 requireResume(sdk, sessionId)
                 resumedIn[sessionId] = gen
             }
+            if (model != null) {
+                val recall = !appPrompt && existing?.parentId == null && ruleId == null && ruleIdOfSession(sessionId) == null &&
+                    context.getSharedPreferences("chat-memory", 0).getBoolean("recall", false)
+                val notes = if (recall) try {
+                    io.github.jackwener.dsh.core.mainchat.recallMemory(
+                        io.github.jackwener.dsh.core.mainchat.ChatRecords.list(context, MainConversation.ID), text)
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
+                sdk.request("android/session/memory", buildJsonObject {
+                    put("sessionId", sessionId)
+                    putJsonArray("notes") { notes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+                })
+            }
             // Reapply the conversation's approval policy and model, including after engine resume.
             if (model != null) {
                 applyPromptPermission(sdk, sessionId)
