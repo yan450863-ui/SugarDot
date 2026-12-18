@@ -90,6 +90,26 @@ private fun VisualDisclosure(title: String, expanded: Boolean, details: Boolean 
 }
 
 @Composable
+private fun ChartBody(data: ReplyPart.Data) {
+    var query by rememberSaveable(data) { mutableStateOf("") }
+    val filtered = if (query.isBlank()) data else data.copy(rows = data.rows.filter { it.label.contains(query.trim(), true) })
+    Column(Modifier.fillMaxWidth()) {
+        if (data.options.filter) androidx.compose.material3.OutlinedTextField(query, { query = it.take(80) },
+            Modifier.fillMaxWidth(), placeholder = { Text("按名称筛选") }, singleLine = true)
+        if (filtered.rows.isEmpty() || (data.kind == "trend" && filtered.rows.size < 2) ||
+            (data.kind == "donut" && filtered.rows.none { it.number > 0 })) {
+            Text("匹配数据不足", style = DshType.s14, color = Dsh.colors.labelSecondary)
+        } else {
+            val chart = filtered.copy(title = "")
+            if (data.options.fullscreen && data.kind !in setOf("bars", "progress", "trend")) {
+                ChartDetail(data.title, filtered::readableText) { InlineFigures(chart) }
+            }
+            androidx.compose.runtime.key(query) { InlineFigures(chart) }
+        }
+    }
+}
+
+@Composable
 private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) {
     if (title.isNullOrBlank()) { content(); return }
     val colors = Dsh.colors
@@ -160,8 +180,11 @@ internal fun ReplyMarkdown(
                     } else Text(part.error, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
                 is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text)
-                is ReplyPart.Data -> VisualizationBlock(if (source is ReplyPart.Deferred) null else part.afterHeading(parts.getOrNull(index - 1)).title) { InlineFigures(part.copy(title = "")) }
-                is ReplyPart.Matrix -> VisualizationBlock(part.title.takeUnless { source is ReplyPart.Deferred || matchesHeading(parts.getOrNull(index - 1), it, "matrix") }) { InlineMatrix(part, false) }
+                is ReplyPart.Data -> VisualizationBlock(if (source is ReplyPart.Deferred) null else part.afterHeading(parts.getOrNull(index - 1)).title) { ChartBody(part) }
+                is ReplyPart.Matrix -> VisualizationBlock(part.title.takeUnless { source is ReplyPart.Deferred || matchesHeading(parts.getOrNull(index - 1), it, "matrix") }) { Column {
+                    ChartDetail(part.title, part::readableText) { InlineMatrix(part, false) }
+                    InlineMatrix(part, false)
+                } }
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
                 is ReplyPart.Drawing -> SvgPreview(part.svg, Modifier.heightIn(max = 180.dp), drawingFallback = part.fallback)

@@ -11,6 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplyVisualBlocksTest {
+    @Test fun chartOptionsMapCustomColumns() {
+        val part = resolveVisual("""{"type":"bars","data":[{"city":"杭州","count":8}],"encoding":{"x":"city","y":"count"},"interactions":{"filter":true,"fullscreen":false},"theme":{"accent":"green"}}""") as ReplyPart.Data
+        assertEquals("杭州", part.rows.single().label)
+        assertEquals("8", part.rows.single().display)
+        assertEquals(ChartOptions("green", false, true), part.options)
+    }
     @Test fun galleryGroupingAndCyclicGraph() {
         val p = ReplyPart.Photo("小熊猫", "正面")
         val group = groupReplyPhotos(listOf(p, ReplyPart.Markdown("\n"), p, p)).single() as ReplyPart.PhotoGallery

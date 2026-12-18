@@ -47,6 +47,13 @@ internal fun trendTicks(rows: List<Datum>): List<String> {
 @Composable
 internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFocus: Int? = null) {
     val c = Dsh.colors
+    val accent = when (data.options.accent) {
+        "green" -> c.success
+        "purple" -> androidx.compose.ui.graphics.Color(if (c.isDark) 0xffc7a6ff else 0xff7850bd)
+        "orange" -> androidx.compose.ui.graphics.Color(if (c.isDark) 0xffffb36a else 0xffb95610)
+        "blue" -> c.info
+        else -> c.selectionAccent
+    }
     val trend = data.kind == "trend"
     val rows = data.rows
     val scale = remember(data) { seriesScale(rows, data.kind) }
@@ -56,7 +63,7 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(if (trend) 6.dp else 2.dp)) {
         if (!full && (!trend || data.title.isNotBlank())) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(data.title, Modifier.weight(1f), style = DshType.body.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
-            if (!trend) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
+            if (!trend && data.options.fullscreen) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
         }
         if (trend) {
             val point = rows[focus.coerceIn(rows.indices)]
@@ -66,7 +73,7 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
                     Text(point.display + unit, style = DshType.xl24.copy(fontSize = 20.sp, lineHeight = 27.sp), color = c.labelPrimary)
                 }
                 TextButton({ expanded = !expanded }) { Text(if (expanded) "收起数据" else "查看数据") }
-                if (!full) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
+                if (!full && data.options.fullscreen) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
             }
             val ticks = remember(rows) { trendTicks(rows) }
             val inset = with(LocalDensity.current) { 7.sp.toDp() }
@@ -93,10 +100,10 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
                     }
                     drawPath(area, Brush.verticalGradient(listOf(c.info.copy(alpha = .16f), c.info.copy(alpha = .01f))))
                     val marker = pos(focus.coerceIn(rows.indices))
-                    drawLine(c.selectionAccent.copy(alpha = .4f), marker, Offset(marker.x, size.height), 1.dp.toPx())
-                    drawCircle(c.selectionAccent.copy(alpha = .16f), 10.dp.toPx(), marker)
-                    for (i in 1..rows.lastIndex) drawLine(c.selectionAccent, pos(i-1), pos(i), 2.5.dp.toPx(), StrokeCap.Round)
-                    for (i in rows.indices) drawCircle(c.selectionAccent, if (i == focus) 5.dp.toPx() else 2.dp.toPx(), pos(i))
+                    drawLine(accent.copy(alpha = .4f), marker, Offset(marker.x, size.height), 1.dp.toPx())
+                    drawCircle(accent.copy(alpha = .16f), 10.dp.toPx(), marker)
+                    for (i in 1..rows.lastIndex) drawLine(accent, pos(i-1), pos(i), 2.5.dp.toPx(), StrokeCap.Round)
+                    for (i in rows.indices) drawCircle(accent, if (i == focus) 5.dp.toPx() else 2.dp.toPx(), pos(i))
                     drawCircle(c.bgBase, 2.dp.toPx(), marker)
                 }
             }
@@ -116,7 +123,7 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
                     Text(row.display + unit, Modifier.widthIn(max = 150.dp), style = DshType.s14m, color = if (active) c.selectedInk else c.labelPrimary)
                 }
                 if (!trend) Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(c.labelSecondary.copy(alpha = .11f))) {
-                    val color = if (data.kind == "progress" && row.number == 100.0) c.success else if (active) c.selectionAccent else c.info.copy(alpha = .72f + .28f * scale[i])
+                    val color = if (data.kind == "progress" && row.number == 100.0) c.success else if (active) accent else accent.copy(alpha = .72f + .28f * scale[i])
                     if (scale[i] > 0) Box(Modifier.fillMaxWidth(scale[i]).fillMaxHeight().background(color, CircleShape))
                 }
             }

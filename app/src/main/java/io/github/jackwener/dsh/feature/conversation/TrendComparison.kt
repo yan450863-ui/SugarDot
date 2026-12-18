@@ -36,15 +36,30 @@ internal fun ChartDetail(title: String, text: () -> String, content: @Composable
     IconBtn(R.drawable.dsw_fullscreen_outline, { open = true }, contentDescription = "全屏查看图表")
     if (!open) return
     val context = LocalContext.current
+    var raw by rememberSaveable(title) { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf(false) }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        if (uri != null) exportError = runCatching {
+            requireNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(text()) }
+        }.isFailure
+    }
     Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).safeDrawingPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title.ifBlank { "图表详情" }, Modifier.weight(1f), color = Dsh.colors.labelPrimary, style = DshType.base16m,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+                TextButton({ raw = !raw }) { Text(if (raw) "图表" else "数据") }
+                TextButton({ save.launch("SugarDot.txt") }) { Text("导出") }
                 IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text()) }, contentDescription = "复制图表数据")
                 IconBtn(R.drawable.dsw_close_outline, { open = false }, contentDescription = "关闭图表")
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) { content() }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
+                if (exportError) Text("导出失败，请重新选择保存位置", color = Dsh.colors.labelSecondary)
+                if (raw) androidx.compose.foundation.text.selection.SelectionContainer { Text(text(), color = Dsh.colors.labelPrimary) }
+                else content()
+            }
         }
     }
 }

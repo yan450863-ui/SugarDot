@@ -9,7 +9,7 @@ import io.github.jackwener.dsh.core.session.canvasIdPattern
 internal sealed interface ReplyPart {
     data class Photo(val query: String, val caption: String, val pageId: Long? = null) : ReplyPart
     data class PhotoGallery(val photos: List<Photo>, val carousel: Boolean, val fallback: String) : ReplyPart
-    data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>) : ReplyPart
+    data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>, val options: ChartOptions = ChartOptions()) : ReplyPart
     data class Matrix(val title: String, val columns: List<String>, val rows: List<ComparisonRow>) : ReplyPart
     data class Markdown(val text: String) : ReplyPart
     data class Visual(val kind: VisualKind, val items: List<VisualItem>) : ReplyPart
@@ -30,6 +30,8 @@ private val photoAttributionSuffix = Regex(
 )
 
 internal fun cleanPhotoCaption(caption: String): String = photoAttributionSuffix.replace(caption, "").trim()
+
+internal data class ChartOptions(val accent: String? = null, val fullscreen: Boolean = true, val filter: Boolean = false)
 
 internal data class TrendLine(val label: String, val values: List<String>)
 
@@ -241,7 +243,13 @@ private fun parseVisual(payload: String): ReplyPart {
     if (type == "trends") return parseTrends(data) ?: invalid("trends.series 需 2–5 组不同的 label，values 数字个数须与 labels 一致")
     if (type == "matrix") return parseMatrix(data) ?: invalid("matrix.columns 需 2–5 个不同的名称，每行 values 须与列数一致")
     dataLimits[type]?.let { limit ->
-        val rows = data["items"] as? JsonArray ?: return invalid("$type.items 须为数组")
+        val encoding = data["encoding"] as? JsonObject
+        val labelKey = encoding?.string("x") ?: "label"
+        val valueKey = encoding?.string("y") ?: if (type == "changes") "after" else "value"
+        val interactions = data["interactions"] as? JsonObject
+        val options = ChartOptions((data["theme"] as? JsonObject)?.string("accent"),
+            interactions?.get("fullscreen")?.toString() != "false", interactions?.get("filter")?.toString() == "true")
+        val rows = (data["items"] ?: data["data"]) as? JsonArray ?: return invalid("$type.items 须为数组")
         val title = data.string("title").orEmpty().trim()
         val unit = if (type == "progress") "%" else data.string("unit").orEmpty().trim()
         if (title.length > 100) return invalid("$type.title 最多 100 字")
@@ -251,9 +259,9 @@ private fun parseVisual(payload: String): ReplyPart {
         val values = rows.mapIndexed { index, element ->
             val path = "$type.items[$index]"
             val obj = element as? JsonObject ?: return invalid("$path 须为对象")
-            val label = obj.string("label")?.trim()?.takeIf { it.length in 1..80 } ?: return invalid("$path.label 须为 1–80 字的字符串")
+            val label = obj.string(labelKey)?.trim()?.takeIf { it.length in 1..80 } ?: return invalid("$path.label 须为 1–80 字的字符串")
             val changes = type == "changes"
-            val field = if (changes) "after" else "value"
+            val field = valueKey
             val raw = (obj[field] as? JsonPrimitive)?.takeIf { it.validNumber() } ?: return invalid("$path.$field 须为有效数字")
             val value = raw.content.toDouble()
             if (type == "progress" && value !in 0.0..100.0) return invalid("$path.value 须在 0–100 之间")
@@ -276,7 +284,7 @@ private fun parseVisual(payload: String): ReplyPart {
             } else Datum(label, value, raw.content)
         }
         if (type == "donut" && values.none { it.number > 0 }) return invalid("donut.items 至少一个 value 须大于 0")
-        return ReplyPart.Data(type, title, unit, values)
+        return ReplyPart.Data(type, title, unit, values, options)
     }
     if (data.string("type") == "canvas") {
         val region = data.string("region")?.takeIf(canvasIdPattern::matches)

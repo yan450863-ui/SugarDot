@@ -75,7 +75,11 @@ internal fun KnowledgeGraph.layers(): List<List<KnowledgeNode>> {
         while (pending.isNotEmpty()) {
             val blocked = edges.filter { it.from in pending }.map { it.to }.toSet()
             val layer = pending.values.filter { it.id !in blocked }.ifEmpty { listOf(pending.values.first()) }
-            add(layer)
+            // Order siblings by their parents’ positions to reduce crossed edges.
+            val positions = flatMap { group: List<KnowledgeNode> -> group }.mapIndexed { i, n -> n.id to i }.toMap()
+            add(layer.sortedBy { n ->
+                edges.filter { it.to == n.id }.mapNotNull { positions[it.from] }.average().takeIf { it.isFinite() } ?: Double.MAX_VALUE
+            })
             layer.forEach { pending.remove(it.id) }
         }
     }
