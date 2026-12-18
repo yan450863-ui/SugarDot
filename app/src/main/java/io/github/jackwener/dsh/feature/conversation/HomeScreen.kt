@@ -303,7 +303,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                     BackgroundTaskDrawer(entries, focusedDownloadId, openDownload, retryDownload,
                         projection = taskProjection,
                         onOpenSession = { vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
-                        onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
+                        onPauseSession = { vm.pauseTask(it) }, onStopSession = { vm.stop(it) }, onContinueSession = { vm.continueTask(it) },
                         onDelete = { vm.taskDrawerHistory.hide(listOf(it)) },
                         onClearRead = { vm.taskDrawerHistory.hide(it) }, readKeys = readTaskKeys,
                         onInspectDownload = inspectDownload)

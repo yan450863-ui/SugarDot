@@ -7,6 +7,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SessionRecoveryTest {
+    @Test fun pauseMarkerSurvivesReplay() {
+        val end = io.github.jackwener.dsh.core.data.EventEntity("id", -1, "app/stopped", """{"paused":true}""")
+        assertEquals(true, end.isPausedTask())
+        assertEquals(false, end.copy(json = "{}").isPausedTask())
+        assertEquals(TaskPhase.Interrupted, taskPhase(end))
+    }
     private fun event(seq: Long, type: String, data: String) = LoggedEvent(seq, type, seq * 1000, RpcJson.parseToJsonElement(data) as JsonObject)
     private fun message(seq: Long, text: String, id: String = "m$seq") = event(seq, "user/message",
         """{"id":"$id","source":{"kind":"user"},"content":[{"type":"text","text":"$text"}]}""")

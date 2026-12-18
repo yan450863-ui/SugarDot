@@ -201,12 +201,20 @@ class SessionStore @Inject constructor(
     val conversations: Flow<List<SessionEntity>> = dao.observeTopLevel().map { rows -> Forks.listed(rows.filter(SessionVisibility::listed)) }
     private val taskStates = MutableStateFlow<Map<String, TaskPhase?>>(emptyMap())
     private val recoveryReady = CompletableDeferred<Unit>()
-    val tasks: Flow<List<SessionTask>> = combine(conversations, dao.observeTaskEnds(), taskStates) { rows, ends, active ->
+    private val queueSizes = MutableStateFlow<Map<String, Int>>(emptyMap())
+    private fun reportQueue(s: SessionLive) {
+        queueSizes.update { if (s.queue.isEmpty()) it - s.sessionId else it + (s.sessionId to s.queue.size) }
+    }
+    val tasks: Flow<List<SessionTask>> = combine(conversations, dao.observeTaskEnds(), taskStates, queueSizes) { rows, ends, active, queues ->
         val byId = ends.associateBy { it.sessionId }
         rows.filter { !it.archived && it.hostId == null }.mapNotNull { row ->
             val end = byId[row.id]
             val phase = active[row.id] ?: end?.let(::taskPhase) ?: return@mapNotNull null
-            SessionTask(row, phase, end?.time ?: row.updatedAt, end?.seq)
+            SessionTask(row, phase, end?.time ?: row.updatedAt, end?.seq,
+                paused = phase == TaskPhase.Interrupted && end?.isPausedTask() == true,
+                queued = queues[row.id] ?: 0,
+                agents = active.count { (id, status) -> id.startsWith(row.id + "/") && status != null },
+                startedAt = states[row.id]?.value?.runStartedAt?.takeIf { active[row.id] != null })
         }.sortedWith(compareBy<SessionTask> { it.phase !in setOf(TaskPhase.Running, TaskPhase.Waiting, TaskPhase.Offline) }
             .thenByDescending { it.updatedAt })
     }
@@ -298,6 +306,7 @@ class SessionStore @Inject constructor(
             }
         }
         checkpoints.capture(s)
+        reportQueue(s)
         taskStates.update { it + (sessionId to taskPhase(s)) }
         val st = when {
             s.approvals.isNotEmpty() || s.permissions.isNotEmpty() || s.takeovers.isNotEmpty() -> RowStatus.Approval
@@ -407,7 +416,7 @@ class SessionStore @Inject constructor(
             if (now || images.isNotEmpty()) task?.specify(space)
         }
         if (!now && images.isEmpty() && flow.enqueueWhileRunning(QueuedMessage(UUID.randomUUID().toString(), text, space))) {
-            checkpoints.capture(flow.value)
+            checkpoints.capture(flow.value); reportQueue(flow.value)
             return
         }
         if (flow.value.steerable) steer(sessionId, text, images, space) else prompt(sessionId, text, images = images, space = space)
@@ -417,7 +426,7 @@ class SessionStore @Inject constructor(
     private fun takeQueued(sessionId: String, id: String, sendNow: Boolean): QueuedMessage? {
         val flow = states[sessionId] ?: return null
         val message = flow.takeQueued(id, sendNow)
-        checkpoints.capture(flow.value)
+        checkpoints.capture(flow.value); reportQueue(flow.value)
         return message
     }
 
@@ -472,7 +481,7 @@ class SessionStore @Inject constructor(
             android.util.Log.w(TAG, "steer into $sessionId refused: ${e.message}")
             val flow = flowOf(sessionId)
             val retry = flow.retryRefusedSteer(id)
-            checkpoints.capture(flow.value)
+            checkpoints.capture(flow.value); reportQueue(flow.value)
             if (retry && !local.cancelling && local.stopEpoch.get() == epoch) {
                 prompt(sessionId, text, images = images, space = space)
             }
@@ -759,7 +768,11 @@ class SessionStore @Inject constructor(
         if (hostId == null) stopLocalTurn(sessionId) else stopRuntime(remotes.engine(hostId))
     }
 
-    private suspend fun stopLocalTurn(id: String) = withContext(NonCancellable) {
+    suspend fun pauseTask(id: String) {
+        if (flowOf(id).value.hostId == null) stopLocalTurn(id, pause = true)
+    }
+
+    private suspend fun stopLocalTurn(id: String, pause: Boolean = false) = withContext(NonCancellable) {
         val state = flowOf(id)
         val local = localDispatchFor(id)
         val accepted = synchronized(local) {
@@ -801,7 +814,7 @@ class SessionStore @Inject constructor(
                 cancelSessionRequests(state.value)
                 dao.setRunning(id, false)
                 autoContinued.remove(id)
-                logStopped(id, state.value.assistantPreview ?: live.assistantPreview)
+                logStopped(id, state.value.assistantPreview ?: live.assistantPreview, pause)
                 mutate(id) { it.idle() }
                 recordWorkspaceChanges(id)
                 if (!hasRunning(null)) engine.scheduleIdleShutdown()
@@ -840,7 +853,8 @@ class SessionStore @Inject constructor(
         }
     }
 
-    private suspend fun logStopped(id: String, preview: AssistantReplyPreview?) = appendLocal(id, "app/stopped", buildJsonObject {
+    private suspend fun logStopped(id: String, preview: AssistantReplyPreview?, pause: Boolean = false) = appendLocal(id, "app/stopped", buildJsonObject {
+        if (pause) put("paused", true)
         preview?.takeIf { it.text.isNotBlank() }?.let {
             put("partialReply", it.text)
             put("turn", it.turn)
@@ -1818,7 +1832,7 @@ class SessionStore @Inject constructor(
         val epoch = local?.stopEpoch?.get()
         val next = flow.takeNextWhenIdle()
         if (next != null) {
-            checkpoints.capture(flow.value)
+            checkpoints.capture(flow.value); reportQueue(flow.value)
             scope.launch { if (local == null || local.stopEpoch.get() == epoch) prompt(sessionId, next.text, space = next.space) }
             return
         }

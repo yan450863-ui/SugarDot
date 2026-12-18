@@ -87,7 +87,7 @@ internal fun BackgroundTaskDrawer(
     onRetry: (String) -> Unit,
     projection: Pair<String, Conversation>?,
     onOpenSession: (String) -> Unit,
-    onStopSession: (String) -> Unit,
+    onPauseSession: (String) -> Unit, onStopSession: (String) -> Unit,
     onContinueSession: (String) -> Unit,
     onDelete: (String) -> Unit,
     readKeys: List<String>,
@@ -159,7 +159,7 @@ internal fun BackgroundTaskDrawer(
                             BackgroundTaskRow(task, task.id == focusedId, { onOpen(task) }, { onRetry(task.id) },
                                 { onInspectDownload(task) }, { onDelete(task.drawerKey) })
                         }
-                        is DrawerTask.Session -> SessionTaskRow(entry.item, projection, onOpenSession, onStopSession, onContinueSession, onDelete)
+                        is DrawerTask.Session -> SessionTaskRow(entry.item, projection, onOpenSession, onPauseSession, onStopSession, onContinueSession, onDelete)
                     }
                 }
             }
@@ -169,13 +169,14 @@ internal fun BackgroundTaskDrawer(
 
 @Composable
 private fun SessionTaskRow(task: SessionTask, projection: Pair<String, Conversation>?, onOpenSession: (String) -> Unit,
-    onStopSession: (String) -> Unit, onContinueSession: (String) -> Unit, onDelete: (String) -> Unit) {
+    onPauseSession: (String) -> Unit, onStopSession: (String) -> Unit, onContinueSession: (String) -> Unit, onDelete: (String) -> Unit) {
     val c = Dsh.colors
     val title = task.session.title.ifBlank { stringResource(R.string.task_conversation) }
-    val last = projection?.takeIf { it.first == task.session.id }?.second?.turns?.lastOrNull()
+    val current = projection?.takeIf { it.first == task.session.id }?.second?.turns?.lastOrNull()
+    val last = current
         ?.takeIf { it.endTime == task.updatedAt && task.phase == TaskPhase.Complete }
     val issues = remember(last) { last?.let { executionSummary(it.blocks) }?.takeIf { it.hasIssues } }
-    val status = issues?.issues ?: if (task.phase == TaskPhase.Complete && last == null) "本轮已结束" else stringResource(when (task.phase) {
+    val status = if (task.paused) "已暂停" else issues?.issues ?: if (task.phase == TaskPhase.Complete && last == null) "本轮已结束" else stringResource(when (task.phase) {
         TaskPhase.Running -> R.string.task_running
         TaskPhase.Waiting -> R.string.task_waiting
         TaskPhase.Offline -> R.string.task_offline
@@ -207,10 +208,24 @@ private fun SessionTaskRow(task: SessionTask, projection: Pair<String, Conversat
             }
             TaskMenu(title, { onDelete(task.drawerKey) })
         }
+        val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), task.startedAt) {
+            while (task.startedAt != null) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
+        }
+        val stats = listOfNotNull(
+            task.startedAt?.let { "运行 ${((now - it) / 1000).coerceAtLeast(0)} 秒" }
+                ?: last?.let { "耗时 ${((task.updatedAt - it.startTime) / 1000).coerceAtLeast(0)} 秒" },
+            current?.usage?.total?.takeIf { it > 0 && (last != null || current.endTime == null) }?.let { "$it Token" },
+            if (task.queued > 0) "排队 ${task.queued}" else null,
+            if (task.agents > 0) "子代理 ${task.agents}" else null,
+            if (task.paused) "继续时按记录恢复，排队消息已退回草稿" else null)
+        if (stats.isNotEmpty()) Text(stats.joinToString(" · "), Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), style = DshType.xxs12, color = c.labelSecondary)
         if (task.phase != TaskPhase.Complete) {
             val resume = task.phase == TaskPhase.Interrupted || task.phase == TaskPhase.Failed
             HorizontalDivider(color = c.borderL1)
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
+                if (task.phase == TaskPhase.Running) TextButton({ onPauseSession(task.session.id) }) {
+                    Text("暂停", style = DshType.s14m, color = c.info)
+                }
                 if (task.phase == TaskPhase.Waiting || resume) TextButton({ onOpenSession(task.session.id) }) {
                     Text(if (resume) "查看记录" else "去处理", style = DshType.s14m, color = c.link)
                 }
