@@ -151,11 +151,7 @@ export function apply(ctx) {
           if (signal?.aborted || error?.code !== 'WEB_PROVIDER_UNAVAILABLE') throw error
         }
       }
-      try { return rank(await engines()) }
-      catch (error) {
-        if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
-        return ranked
-      }
+      return rank(await engines())
     },
   })
   const methods = new Map([

@@ -15,6 +15,18 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class ComposerDraftJournalTest {
+    @Test fun quoteIsSeparateFromQuestion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val state = ComposerState("sample").apply { text = "解释一下" }
+        state.askAbout("甲\n乙")
+        assertEquals("解释一下\n\n引用内容\n> 甲\n> 乙", state.outgoingText(context))
+        state.quote = null
+        assertEquals("解释一下", state.outgoingText(context))
+        state.askAbout("丙")
+        state.clear()
+        assertNull(state.quote)
+        assertTrue(state.isEmpty)
+    }
     @Test fun `deleted conversations cannot recreate an unsent draft`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val id = UUID.randomUUID().toString()

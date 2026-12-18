@@ -139,12 +139,18 @@ class ComposerState(val sessionId: String = "") {
     var editing by mutableStateOf<EditTarget?>(null)
     /** Bumped to put the cursor in the editor with the keyboard up (编辑). */
     var focusRequest by mutableStateOf(0)
+    var quote by mutableStateOf<String?>(null)
+    fun askAbout(selection: String) {
+        quote = selection
+        focusRequest++
+    }
     val isEmpty get() = text.isBlank() && images.isEmpty() && files.isEmpty() && editing?.attachments.isNullOrEmpty()
-    fun clear() { text = ""; images.clear(); files.clear(); editing = null; draftRevision++ }
+    fun clear() { quote = null; text = ""; images.clear(); files.clear(); editing = null; draftRevision++ }
 
     /** 编辑 on a sent message: its text in the editor, its attachments kept. */
     fun edit(target: EditTarget, text: String) {
         this.text = text
+        quote = null
         editing = target
         focusRequest++
     }
@@ -152,6 +158,10 @@ class ComposerState(val sessionId: String = "") {
     /** The text to send: the draft plus a reference line per attached file. */
     fun outgoingText(context: Context): String = buildString {
         append(text.trim())
+        quote?.let { selected ->
+            append("\n\n引用内容\n")
+            append(selected.lineSequence().joinToString("\n") { "> $it" })
+        }
         files.forEach { f -> if (isNotEmpty()) append('\n'); append(context.getString(R.string.attached_file, f.path)) }
     }
 }
@@ -332,6 +342,7 @@ fun Composer(
     Column(
         modifier.fillMaxWidth().elevated(Radius.panel, c.borderL2, 8.dp).clip(Radius.panel).background(c.inputMajor).padding(top = 8.dp),
     ) {
+        QuoteChip(state)
         state.editing?.let { e -> EditStrip(e, onCancel = { state.editing = null; state.text = "" }, onDropAttachments = { state.editing = e.copy(attachments = emptyList()) }) }
         if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

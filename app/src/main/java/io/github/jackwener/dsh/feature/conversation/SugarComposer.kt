@@ -299,6 +299,7 @@ internal fun SugarComposer(
         border = androidx.compose.foundation.BorderStroke(Hairline, colors.borderL1),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
+            QuoteChip(state)
             if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
                 Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.labelSecondary)
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {

@@ -364,7 +364,7 @@ internal fun ChatStream(
                         ReplyLinkPreview {
                             val reply: @Composable () -> Unit = {
                                 val prefix = "${row.block.key}/"
-                                SelectionContainer {
+                                ChatSelection {
                                     ReplyMarkdown(row.block.text, streaming = row.block.streaming, canvas = conv.canvas,
                                         expandedRegion = expandedCanvas?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix),
                                         onCanvasToggle = { region ->
@@ -654,7 +654,7 @@ internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress
             }) {
             CompositionLocalProvider(LocalDshColors provides bubbleColors) {
                 if (onLongPress != null) DshMarkdown(text, breaks = true, chat = true)
-                else SelectionContainer { DshMarkdown(text, breaks = true, chat = true) }
+                else ChatSelection { DshMarkdown(text, breaks = true, chat = true) }
             }
         }
         if (long) Text(stringResource(if (expanded) R.string.user_msg_collapse else R.string.user_msg_expand),

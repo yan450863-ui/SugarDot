@@ -129,3 +129,17 @@ test('Android search handles mixed scripts without touching the native segmenter
   assert.ok(safe.matchSearchSource(plan, url, { title: '中文 Android2026', snippet: '搜索功能' }))
   assert.equal(safe.matchSearchSource(plan, url, { title: '中文 Android2026' }), false)
 })
+
+test('Chinese fallback extracts mobile source and reports blocked redirects', async t => {
+  const previous = globalThis[hook]
+  t.after(() => { globalThis[hook] = previous })
+  let blocked = false
+  globalThis[hook] = async url => url.includes('m.so.com') && !blocked
+    ? new Response('<div data-pcurl="https://example.org/blanket" class="g-card res-list"><a><h3 class="res-title"><em>电热毯</em>新规</h3></a><div class=summary>3C认证</div></div>')
+    : new Response('', {status:302})
+  const q = '电热毯 3C认证 新规'
+  const result = rankSearchResults(await searchEngine(q, undefined, {}), 3, parseQuery(q))
+  assert.equal(result.sources[0].url, 'https://example.org/blanket')
+  blocked = true
+  await assert.rejects(searchEngine(q, undefined, {}), /验证/)
+})

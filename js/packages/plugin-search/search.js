@@ -303,6 +303,20 @@ function soResults(html) {
   return sources
 }
 
+function mobileResults(html) {
+  const sources = []
+  for (const card of html.split(/<div\b(?=[^>]{0,600}\bdata-pcurl=)/gi).slice(1, 61)) {
+    const attr = card.slice(0, card.indexOf('>'))
+    const url = sourceUrl(rssText(/\bdata-pcurl=["']([^"']+)["']/i.exec(attr)?.[1]))
+    if (!url || /^(www|m)\.so\.com$/i.test(new URL(url).hostname)) continue
+    const title = rssText(/<h3\b[^>]*\bres-title\b[^>]*>([\s\S]{1,2048}?)<\/h3>/i.exec(card)?.[1])
+    if (!title) continue
+    const snippet = rssText(/<(?:div|p|span)\b[^>]*class=["']?(?:res-)?summary\b[^>]*>([\s\S]{1,4096}?)<\/(?:div|p|span)>/i.exec(card)?.[1])
+    sources.push({ url, title, snippet })
+  }
+  return sources
+}
+
 async function engineRequest(id, endpoint, query, signal) {
   const label = id === 'bing' ? 'Bing' : '360'
   const timeout = AbortSignal.timeout(8_000)
@@ -319,7 +333,7 @@ async function engineRequest(id, endpoint, query, signal) {
     }
     const xml = await readResponse(response, undefined, 'text')
     if (id === 'so360') {
-      const sources = soResults(xml)
+      const sources = endpoint === 'https://m.so.com/s' ? mobileResults(xml) : soResults(xml)
       if (!sources.length) throw new SearchError('360 未返回可提取的来源链接。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
       return sources
     }
@@ -356,11 +370,23 @@ export async function searchEngine(query, signal, env = process.env, relevant = 
     if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
     bingError = error
   }
-  try {
-    return { sources: await engineRequest('so360', 'https://www.so.com/s', query.trim(), signal), truncated: false }
-  } catch (error) {
-    if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
-    if (!bingError) return bing ?? { sources: [], truncated: false }
-    throw new SearchError(`${bingError.message} ${error.message}`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+  const endpoints = /\p{Script=Han}/u.test(query)
+    ? ['https://m.so.com/s', 'https://www.so.com/s']
+    : ['https://www.so.com/s', 'https://m.so.com/s']
+  let lastError = bingError
+  for (const endpoint of endpoints) {
+    try {
+      const value = { sources: await engineRequest('so360', endpoint, query.trim(), signal), truncated: false }
+      if (relevant(value)) return value
+      if (!bing?.sources.length) bing = value
+    } catch (error) {
+      if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
+      lastError = error
+    }
   }
+  if (lastError && bing) {
+    throw new SearchError('网页搜索未找到匹配来源，备用入口不可用或需要验证。请稍后重试或选择其他搜索服务。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+  }
+  if (bing) return bing
+  throw new SearchError(`${lastError.message} 可能需要网页验证，请稍后重试或切换搜索服务。`, lastError.code)
 }
