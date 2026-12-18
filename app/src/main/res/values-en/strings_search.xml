@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="search_builtin_ready">Built-in Magpie has an available search source.</string>
-    <string name="search_builtin_no_source">Automatic search can use Bing and 360 Search when built-in Magpie has no source.</string>
+    <string name="search_builtin_no_source">Automatic search can use Bing, 360, Bing News and Google News when built-in Magpie has no source.</string>
     <string name="search_builtin_unavailable">Magpie search is unavailable. You can still try a search engine if the agent engine is running.</string>
     <string name="search_test_builtin">Test automatic search</string>
     <string name="search_status_title">Search source status</string>
@@ -18,7 +18,7 @@
     <string name="search_mode_auto">Auto</string>
     <string name="search_mode_gateway">Gateway</string>
     <string name="search_mode_independent">Independent</string>
-    <string name="search_auto_help">Use a configured non-DeepSeek source or Bing and 360 Search. Auto never selects official DeepSeek search.</string>
+    <string name="search_auto_help">Use a configured non-DeepSeek source or Bing, 360, Bing News and Google News. Auto never selects official DeepSeek search.</string>
     <string name="search_auto_fallback">Selected search service</string>
     <string name="search_gateway_provider">Magpie gateway</string>
     <string name="search_gateway_help">Choose a configured Magpie gateway to reuse its address and active key. The gateway routes the search.</string>

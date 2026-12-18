@@ -318,13 +318,13 @@ function mobileResults(html) {
 }
 
 async function engineRequest(id, endpoint, query, signal) {
-  const label = id === 'bing' ? 'Bing' : '360'
-  const timeout = AbortSignal.timeout(8_000)
+  const label = { bing: 'Bing', so360: '360', bingNews: 'Bing 新闻', googleNews: 'Google 新闻' }[id]
+  const timeout = AbortSignal.timeout(4_500)
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
     const response = await request(endpoint, {
       method: 'POST', redirect: 'error', signal: combined,
-      headers: { accept: id === 'bing' ? 'application/rss+xml, application/xml, text/xml' : 'text/html' },
+      headers: { accept: id !== 'so360' ? 'application/rss+xml, application/xml, text/xml' : 'text/html' },
       body: JSON.stringify({ query }),
     }, id, true, { restoreResponse: false, queryInUrl: true })
     if (!response.ok) {
@@ -338,12 +338,18 @@ async function engineRequest(id, endpoint, query, signal) {
       return sources
     }
     if (!/<rss(?:\s|>)/i.test(xml) || !/<\/rss>/i.test(xml)) {
-      throw new SearchError('Bing 没有返回搜索结果。可能遇到验证页或网络限制。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+      throw new SearchError(`${label} 没有返回搜索结果。可能遇到验证页或网络限制。`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
     }
     const sources = []
     for (const [, item] of xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi)) {
       const field = tag => rssText(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i').exec(item)?.[1]?.trim())
-      const url = sourceUrl(field('link'))
+      let url = sourceUrl(field('link'))
+      if (url && id === 'bingNews') {
+        const link = new URL(url)
+        if (link.hostname === 'www.bing.com' && link.pathname === '/news/apiclick.aspx') {
+          url = sourceUrl(link.searchParams.get('url'))
+        }
+      }
       if (url) sources.push({ url, title: field('title'), snippet: field('description'), publishedAt: field('pubDate') })
     }
     return sources
@@ -360,33 +366,29 @@ export async function searchEngine(query, signal, env = process.env, relevant = 
   }
   const proxy = Boolean(env.https_proxy?.trim() || env.HTTPS_PROXY?.trim())
   const host = proxy ? 'www.bing.com' : 'cn.bing.com'
-  let bingError
-  let bing
-  try {
-    const sources = await engineRequest('bing', `https://${host}/search?format=rss`, query.trim(), signal)
-    bing = { sources, truncated: false }
-    if (relevant(bing)) return bing
-  } catch (error) {
-    if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
-    bingError = error
-  }
-  const endpoints = /\p{Script=Han}/u.test(query)
-    ? ['https://m.so.com/s', 'https://www.so.com/s']
-    : ['https://www.so.com/s', 'https://m.so.com/s']
-  let lastError = bingError
-  for (const endpoint of endpoints) {
+  const chinese = /\p{Script=Han}/u.test(query)
+  const routes = [
+    ['bing', `https://${host}/search?format=rss`],
+    ['so360', chinese ? 'https://m.so.com/s' : 'https://www.so.com/s'],
+    ['bingNews', 'https://www.bing.com/news/search?format=rss'],
+    ['googleNews', chinese ? 'https://news.google.com/rss/search?hl=zh-CN&gl=CN&ceid=CN:zh-Hans' : 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en'],
+    ['so360', chinese ? 'https://www.so.com/s' : 'https://m.so.com/s'],
+  ]
+  const failures = []
+  let empty
+  for (const [id, endpoint] of routes) {
+    signal?.throwIfAborted()
     try {
-      const value = { sources: await engineRequest('so360', endpoint, query.trim(), signal), truncated: false }
+      const sources = await engineRequest(id, endpoint, query.trim(), signal)
+      const value = { sources, truncated: false }
       if (relevant(value)) return value
-      if (!bing?.sources.length) bing = value
+      if (!empty?.sources.length) empty = value
     } catch (error) {
       if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
-      lastError = error
+      failures.push(error.message)
     }
   }
-  if (lastError && bing) {
-    throw new SearchError('网页搜索未找到匹配来源，备用入口不可用或需要验证。请稍后重试或选择其他搜索服务。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
-  }
-  if (bing) return bing
-  throw new SearchError(`${lastError.message} 可能需要网页验证，请稍后重试或切换搜索服务。`, lastError.code)
+  if (!failures.length) return empty
+  const reason = empty ? '已返回的内容未匹配关键词。' : ''
+  throw new SearchError(reason + [...new Set(failures)].join(' ') + ' 可能需要网页验证，请稍后重试或切换搜索服务。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
 }

@@ -143,3 +143,31 @@ test('Chinese fallback extracts mobile source and reports blocked redirects', as
   blocked = true
   await assert.rejects(searchEngine(q, undefined, {}), /验证/)
 })
+
+test('news fallbacks keep the privacy boundary and unwrap Bing source links', async t => {
+  const previous = globalThis[hook]
+  t.after(() => { globalThis[hook] = previous })
+  const calls = []
+  let google = false
+  globalThis[hook] = createPrivacyFetch({
+    getConfig: () => ({ enabled: true, words: ['private-sample'] }), seed: Buffer.alloc(32, 7).toString('base64'),
+    statistics: { begin: () => ({ finish() {} }) },
+    fetch: async (endpoint, init) => {
+      const u = new URL(endpoint)
+      calls.push(u.hostname)
+      assert.equal(init.redirect, 'error')
+      assert.match(u.searchParams.get('q'), /\{\{DSH_VALUE_/)
+      assert.ok(!u.href.includes('private-sample'))
+      if (u.pathname !== '/news/search' && u.hostname !== 'news.google.com' || google && u.hostname !== 'news.google.com') return new Response('', { status: 302 })
+      const link = google ? 'https://news.google.com/rss/articles/abc' : 'https://www.bing.com/news/apiclick.aspx?url=https%3A%2F%2Fexample.org%2Fnews'
+      return new Response(`<rss><item><title>调整电热毯CCC认证实施要求</title><link>${link}</link></item></rss>`)
+    },
+  })
+  const query = '电热毯 3C认证 新规'
+  const run = async () => rankSearchResults(await searchEngine(query + ' private-sample', undefined, {}), 3, parseQuery(query))
+  assert.equal((await run()).sources[0].url, 'https://example.org/news')
+  google = true
+  assert.equal((await run()).sources[0].url, 'https://news.google.com/rss/articles/abc')
+  assert.equal(calls.at(-1), 'news.google.com')
+  await assert.rejects(globalThis[hook]('https://news.google.com/other', {method:'POST', body:'{"query":"x"}'}, {kind:'search', providerId:'googleNews', queryInUrl:true}), {code:'PRIVACY_SEARCH_REQUEST'})
+})

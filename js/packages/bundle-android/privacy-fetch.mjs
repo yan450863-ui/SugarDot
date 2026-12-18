@@ -414,6 +414,9 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
         const query = JSON.parse(outgoing?.body ?? '{}').query
         const approved = options.providerId === 'bing' && ['https://cn.bing.com', 'https://www.bing.com'].includes(url.origin) &&
           url.pathname === '/search' && url.search === '?format=rss' ||
+          options.providerId === 'bingNews' && url.href === 'https://www.bing.com/news/search?format=rss' ||
+          options.providerId === 'googleNews' && ['https://news.google.com/rss/search?hl=zh-CN&gl=CN&ceid=CN:zh-Hans',
+            'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en'].includes(url.href) ||
           options.providerId === 'so360' && ['https://www.so.com', 'https://m.so.com'].includes(url.origin) && url.pathname === '/s' && !url.search
         if (!approved || url.username || url.password || url.hash || typeof query !== 'string' || !query.trim()) {
           throw new PrivacyTransportError('PRIVACY_SEARCH_REQUEST', '搜索引擎请求格式无效，已阻止发送。')

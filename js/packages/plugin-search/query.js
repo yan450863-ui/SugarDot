@@ -92,7 +92,11 @@ export function matchSearchSource(plan, url, item) {
   }
   const title = normalize(item.title), snippet = normalize(`${item.summary ?? ''} ${item.snippet ?? ''}`)
   const text = `${title} ${snippet}`
-  return plan.required.every(term => /^\p{Script=Han}+$/u.test(term) ? matchesHan(text, term) : has(text, term)) &&
+  const certification = plan.required.includes('认证') && /(?:3c|ccc)\s*认证|强制性产品认证/u.test(text)
+  return plan.required.every(term =>
+    ((term === '3c' || term === 'ccc') && certification) ||
+    (term === '新规' && /新版.{0,18}规则|新.{0,5}规定|调整.{0,24}认证实施要求/u.test(text)) ||
+    ( /^\p{Script=Han}+$/u.test(term) ? matchesHan(text, term) : has(text, term))) &&
     plan.phrases.every(term => has(title, term) || has(snippet, term)) &&
     plan.excluded.every(term => !has(title, term) && !has(snippet, term))
 }
