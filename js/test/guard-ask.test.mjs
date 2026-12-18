@@ -254,3 +254,22 @@ test('GitHub public feedback follows full, ask and read-only without duplicate a
   assert.deepEqual(await call(), { kind: 'allow' })
   assert.equal(requests.length, 2, 'Full approval covers this exact repo without repeating the card')
 })
+
+test('memory prompt keeps bounded surface plus three hits, isolates sessions and clears on disable', () => {
+  let render
+  const sp = { variable() {}, section() {}, context(item) { if (item.name === 'android:memory') render = item.text } }
+  const { ctx, listeners } = fakeContext({ systemPrompt: sp })
+  ctx.tools.register = () => {}
+  ctx.inject = (names, cb) => { if (names.includes('systemPrompt')) cb(ctx) }
+  apply(ctx, { ledgerPath: join(mkdtempSync(join(tmpdir(), 'memory-test-')), 'budget.json') })
+  const update = listeners.get('sdk-extensions/resolve')[0]('android/session/memory')
+  const read = id => render({ agent: { session: { id } } })
+  const surface = '表层\n' + '记'.repeat(990)
+  update({ sessionId: 'a', writable: true, notes: [surface,'first','second','third','excluded'] })
+  assert.ok(read('a').includes('记'.repeat(990)))
+  assert.match(read('a'), /memory_update.*third/)
+  assert.doesNotMatch(read('a'), /excluded/)
+  assert.equal(read('b'), '')
+  update({ sessionId: 'a', notes: [] })
+  assert.equal(read('a'), '')
+})

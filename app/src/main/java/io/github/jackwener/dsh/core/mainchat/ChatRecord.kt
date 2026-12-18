@@ -20,6 +20,9 @@ internal data class RecordDraft(
     val done: Boolean = false,
     val category: String = "偏好",
     val locked: Boolean = false,
+    val layer: MemoryLayer = MemoryLayer.Deep,
+    val folder: String = "通用",
+    val fromChat: Boolean = false,
 ) {
     fun reminderAt(): Long? {
         if (kind != RecordKind.PLAN || date == null || time == null || done) return null
@@ -135,7 +138,7 @@ internal fun parseRecordCommand(text: String, now: ZonedDateTime): RecordCommand
 internal val memoryCategories = listOf("个人信息", "偏好", "项目", "任务", "决策", "经验")
 internal fun memoryKey(text: String) = text.lowercase().replace(Regex("\\s+"), "").trimEnd('。', '.')
 internal fun memoryConflict(a: RecordDraft, b: RecordDraft): Boolean {
-    if (a.kind != RecordKind.MEMORY || b.kind != a.kind || a.category != b.category) return false
+    if (a.kind != RecordKind.MEMORY || b.kind != a.kind || a.category != b.category || a.folder != b.folder || a.layer != b.layer) return false
     fun key(s: String) = memoryKey(s).split('：', ':', '=', limit = 2).takeIf { it.size == 2 }?.firstOrNull()?.takeIf { it.isNotBlank() }
     return key(a.text) != null && key(a.text) == key(b.text) && memoryKey(a.text) != memoryKey(b.text)
 }

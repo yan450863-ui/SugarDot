@@ -245,6 +245,11 @@ class SessionStore @Inject constructor(
         }
         scope.launch { settings.defaultPermissions.collect { refreshPermissionDefaults() } }
     }
+    internal suspend fun canWriteMemory(id: String): Boolean {
+        val row = dao.get(id) ?: return false
+        return row.parentId == null && row.hostId == null && row.ruleId == null && ruleIdOfSession(id) == null && states[id]?.value?.running == true
+    }
+
     fun observeSession(id: String): Flow<SessionEntity?> = dao.observe(id)
     fun observeChildren(id: String) = dao.observeChildren(id)
 
@@ -583,14 +588,14 @@ class SessionStore @Inject constructor(
                 resumedIn[sessionId] = gen
             }
             if (model != null) {
-                val recall = !appPrompt && existing?.parentId == null && ruleId == null && ruleIdOfSession(sessionId) == null &&
+                val recall = live.hostId == null && !appPrompt && existing?.parentId == null && ruleId == null && ruleIdOfSession(sessionId) == null &&
                     context.getSharedPreferences("chat-memory", 0).getBoolean("recall", false)
                 val notes = if (recall) try {
-                    io.github.jackwener.dsh.core.mainchat.recallMemory(
-                        io.github.jackwener.dsh.core.mainchat.ChatRecords.list(context, MainConversation.ID), text)
+                    io.github.jackwener.dsh.core.mainchat.ChatRecords.prompt(context, text)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
                 sdk.request("android/session/memory", buildJsonObject {
                     put("sessionId", sessionId)
+                    put("writable", recall && context.getSharedPreferences("chat-memory", 0).getBoolean("write", false))
                     putJsonArray("notes") { notes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
                 })
             }

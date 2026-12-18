@@ -40,7 +40,9 @@ internal object ChatRecords {
                 item.getString("id"),
                 RecordDraft(kind, item.getString("text"), date, time,
                     ZoneId.of(item.getString("zone")), item.getBoolean("pinned"), item.getBoolean("done"),
-                    item.optString("category", "偏好"), item.optBoolean("locked")),
+                    item.optString("category", "偏好"), item.optBoolean("locked"),
+                    MemoryLayer.entries.firstOrNull { it.name == item.optString("layer") } ?: MemoryLayer.Deep,
+                    item.optString("folder", "通用"), item.optBoolean("fromChat")),
                 item.getLong("created"), item.getLong("updated"),
                 item.optString("original").takeIf(String::isNotEmpty),
                 item.optLong("delivered").takeIf { it > 0 },
@@ -57,7 +59,7 @@ internal object ChatRecords {
             val d = row.draft
             array.put(JSONObject().put("id", row.id).put("kind", d.kind.name).put("text", d.text)
                 .put("date", d.date?.toString()).put("time", d.time?.toString()).put("zone", d.zone.id)
-                .put("category", d.category).put("locked", d.locked)
+                .put("folder", d.folder).put("fromChat", d.fromChat).put("layer", d.layer.name).put("category", d.category).put("locked", d.locked)
                 .put("pinned", d.pinned).put("done", d.done).put("created", row.createdAt)
                 .put("updated", row.updatedAt).put("original", row.original).put("delivered", row.deliveredAt))
         }
@@ -70,6 +72,7 @@ internal object ChatRecords {
         } finally {
             runCatching { Files.deleteIfExists(pending.toPath()) }
         }
+        index = null
         refresh.value++
     }
 
@@ -83,6 +86,64 @@ internal object ChatRecords {
         read(context).sortedWith(compareByDescending<ChatRecord> { it.draft.pinned }.thenByDescending { it.updatedAt })
     }
 
+    private var index: MemoryIndex? = null
+    suspend fun prompt(context: Context, text: String) = inChat(MainConversation.ID) {
+        val snapshot = index ?: MemoryIndex(read(context)).also { index = it }
+        snapshot.prompt(text, budget(context))
+    }
+
+    fun budget(context: Context): DreamBudget {
+        val prefs = context.getSharedPreferences("chat-memory", 0)
+        val defaults = DreamBudget()
+        return DreamBudget(prefs.getInt("total", defaults.total), prefs.getInt("surface", defaults.surface), prefs.getInt("threshold", defaults.percent))
+    }
+
+    private fun storeMemory(context: Context, rows: List<ChatRecord>, previous: List<ChatRecord>, force: Boolean = false, budget: DreamBudget = budget(context)): DreamResult {
+        val result = balanceMemory(rows, budget, force)
+        require(result.after <= maxOf(budget.total, previous.memorySize()) &&
+            result.rows.memorySize(MemoryLayer.Surface) <= maxOf(budget.surface, previous.memorySize(MemoryLayer.Surface))) { "memory_full" }
+        write(context, result.rows)
+        if (force || result.before >= budget.trigger) {
+            context.getSharedPreferences("chat-memory", 0).edit().putString("lastDream",
+                "上次整理  ${result.before} → ${result.after} · 处理临时记忆 ${result.compressed} 条").apply()
+        }
+        return result
+    }
+
+    suspend fun configure(context: Context, budget: DreamBudget, writable: Boolean) = inChat(MainConversation.ID) {
+        val rows = read(context)
+        val locked = rows.filter { it.draft.locked }
+        require(locked.memorySize() <= budget.total && locked.memorySize(MemoryLayer.Surface) <= budget.surface)
+        storeMemory(context, rows, rows, budget = budget)
+        context.getSharedPreferences("chat-memory", 0).edit().putInt("total", budget.total)
+            .putInt("surface", budget.surface).putInt("threshold", budget.percent).putBoolean("write", writable).apply()
+    }
+
+    suspend fun dream(context: Context, force: Boolean) = inChat(MainConversation.ID) {
+        val rows = read(context)
+        storeMemory(context, rows, rows, force)
+    }
+
+    suspend fun updateFromChat(context: Context, key: String, value: String, layer: MemoryLayer, category: String, folder: String): MemoryLayer = inChat(MainConversation.ID) {
+        val prefs = context.getSharedPreferences("chat-memory", 0)
+        require(prefs.getBoolean("recall", false) && prefs.getBoolean("write", false))
+        require(layer == MemoryLayer.Surface || layer == MemoryLayer.Temporary)
+        require(key.length in 1..32 && key.none { it in "：:=\n\r" } && value.length in 1..500)
+        require(category in memoryCategories && validFolder(folder))
+        val text = "$key：$value"
+        require(!containsSecret(value) && !Regex("密码|验证码|密钥|银行卡|身份证|\\d{11,}").containsMatchIn(text))
+        val draft = RecordDraft(RecordKind.MEMORY, text, category = category, layer = layer, folder = folder, fromChat = true)
+        val now = System.currentTimeMillis()
+        require(draft.valid(now))
+        val rows = read(context)
+        val old = rows.firstOrNull { it.draft.kind == RecordKind.MEMORY && it.draft.layer == layer && it.draft.category == category && it.draft.folder == folder &&
+            memoryKey(it.draft.text.substringBefore('：')) == memoryKey(key) }
+        require(old?.draft?.locked != true)
+        val rec = ChatRecord(old?.id ?: UUID.randomUUID().toString(), draft, old?.createdAt ?: now, now, null)
+        val result = storeMemory(context, rows.filterNot { it.id == rec.id } + rec, rows)
+        result.rows.first { it.id == rec.id }.draft.layer
+    }
+
     suspend fun save(context: Context, sessionId: String, draft: RecordDraft,
                      id: String? = null, original: String? = null): Saved = inChat(sessionId) {
         val now = System.currentTimeMillis()
@@ -90,9 +151,9 @@ internal object ChatRecords {
         val old = id?.let { key -> checkNotNull(rows.firstOrNull { it.id == key }) }
         if (old?.draft?.locked == true) require(draft == old.draft.copy(locked = false))
         if (draft.kind == RecordKind.MEMORY && old?.draft?.locked != true) {
-            require(draft.category in memoryCategories)
+            require(draft.category in memoryCategories && validFolder(draft.folder))
             val others = rows.filter { it.id != id && it.draft.kind == RecordKind.MEMORY }
-            val duplicate = others.firstOrNull { memoryKey(it.draft.text) == memoryKey(draft.text) }
+            val duplicate = others.firstOrNull { it.draft.folder == draft.folder && it.draft.category == draft.category && it.draft.layer == draft.layer && memoryKey(it.draft.text) == memoryKey(draft.text) }
             if (duplicate != null && id == null) return@inChat Saved(duplicate, false, ChatReminder.state(context, duplicate))
             require(duplicate == null && others.none { memoryConflict(it.draft, draft) }) { "memory_conflict" }
         }
@@ -100,6 +161,7 @@ internal object ChatRecords {
         require(draft.valid(now, allowPast = sameReminder && old.draft.done == draft.done) && (original == null || !containsSecret(original)))
         if (id == null) {
             val matching = rows.firstOrNull { it.draft.kind == draft.kind && it.draft.text == draft.text &&
+                (draft.kind != RecordKind.MEMORY || it.draft == draft) &&
                 it.draft.date == draft.date && it.draft.time == draft.time &&
                 (draft.time == null || it.draft.zone == draft.zone) && !it.draft.done }
             if (matching != null) return@inChat Saved(matching, false, ChatReminder.schedule(context, matching))
@@ -108,7 +170,8 @@ internal object ChatRecords {
             old?.id ?: UUID.randomUUID().toString(), draft, old?.createdAt ?: now, now,
             old?.original ?: original, old?.deliveredAt?.takeIf { sameReminder },
         )
-        write(context, rows.filterNot { it.id == record.id } + record)
+        val next = rows.filterNot { it.id == record.id } + record
+        if (draft.kind == RecordKind.MEMORY) storeMemory(context, next, rows) else write(context, next)
         ChatReminder.cancel(context, record.id)
         Saved(record, old == null, ChatReminder.schedule(context, record))
     }
