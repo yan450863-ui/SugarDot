@@ -110,7 +110,7 @@ class RouteTracker {
     fun observe(sessionId: String, tool: String, args: JsonObject, ok: Boolean, text: String, outcome: ActionOutcome?, errorCode: String?) = synchronized(turns) {
         val t = turns[sessionId.substringBefore('/')] ?: return
         if (errorCode == "loop_guard" || text.contains(LOOP_STOP)) { t.failed = true; t.steps = null; return }
-        if (errorCode == "user_took_over" || tool == "hand_to_user") { t.failed = true; t.steps = null; return }
+        if (errorCode in setOf("needs_user", "user_declined", "stale_target") || text.startsWith("This step needs the user") || errorCode == "user_took_over" || tool == "hand_to_user") { t.failed = true; t.steps = null; return }
         SWITCHED.find(text)?.groupValues?.get(1)?.let { p -> if (p != t.pkg) { t.pkg = p; t.steps = null } }
         val steps = t.steps
         when (tool) {

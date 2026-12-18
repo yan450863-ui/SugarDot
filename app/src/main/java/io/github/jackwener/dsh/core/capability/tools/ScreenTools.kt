@@ -7,6 +7,8 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_NOTIFICAT
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
 import android.content.Context
+import io.github.jackwener.dsh.core.capability.CaptureArea
+import io.github.jackwener.dsh.core.capability.ScreenDecision
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Rect
@@ -194,7 +196,7 @@ class ScreenTools @Inject constructor(
         val shown = v.shown
         // Diffs leave out the status bar and shade: when the shade opened or closed, the full read shows it.
         val shade = before != null && before.systemUiChanged(r.frame)
-        val screen = if (shown != null && !sparse && !shade) {
+        val screen = if (shown != null && !sparse && !shade && before?.fingerprint != r.frame.fingerprint) {
             val diff = ScreenDiff.of(shown, r.frame)
             if (diff.pageChanged) null
             else {
@@ -391,7 +393,10 @@ class ScreenTools @Inject constructor(
         },
         object : ScreenTool("screen_capture", Risk.read, true,
             "Screenshot of the screen as an image. Use only when screen_read is not enough (images, canvas, games). " +
-                "The image is downscaled; the caption gives the factor to convert image pixels to the screen pixels that screen_tap/screen_swipe take.", {}) {
+                "For a detail, give x,y,width,height together in screen pixels. Use the returned offsets and scale for taps.", {
+                number("x", "Left pixel"); number("y", "Top pixel")
+                number("width", "Crop width"); number("height", "Crop height")
+            }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val d = t.displayId
                 val bmp = if (t.agent) {
@@ -413,11 +418,15 @@ class ScreenTools @Inject constructor(
                     }
                     PrivacyRepository.maskScreen(context, bmp, detected)
                 } else bmp
-                val img = Images.encode(protected)
-                val k = bmp.width.toFloat() / img.width
-                val caption = (if (img.width == bmp.width) "image ${img.width}x${img.height} = screen pixels"
-                    else "image ${img.width}x${img.height} = screen ${bmp.width}x${bmp.height} scaled ${"%.3f".format(1 / k)}. " +
-                        "screen_tap/screen_swipe take SCREEN pixels: multiply image coordinates by ${"%.3f".format(k)}.") + " (${where(t)})"
+                val keys = listOf("x", "y", "width", "height")
+                val area = if (keys.none { it in args }) CaptureArea(0, 0, protected.width, protected.height) else {
+                    val (x, y, w, h) = keys.map { args.int(it) ?: throw InvalidArgsException("Give x,y,width,height together as integers") }
+                    CaptureArea(x, y, w, h).checkBounds(protected.width, protected.height)
+                }
+                val part = Bitmap.createBitmap(protected, area.x, area.y, area.width, area.height)
+                val img = try { Images.encode(part) } finally { if (part !== protected) part.recycle() }
+                val caption = "image ${img.width}x${img.height} (${where(t)}). Screen pixels: " +
+                    "X=${area.x}+imageX*${area.width.toDouble()/img.width}, Y=${area.y}+imageY*${area.height.toDouble()/img.height}."
                 return ToolResult.image(Images.MIME, Base64.encodeToString(img.bytes, Base64.NO_WRAP), caption)
             }
         },
@@ -433,9 +442,8 @@ class ScreenTools @Inject constructor(
                 val d = t.displayId
                 val long = args.str("kind") == "long"
                 val px = args.int("x"); val py = args.int("y")
-                // Coordinates still work through Shizuku alone, without effects (no accessibility tree to compare).
-                if (DshAccessibilityService.instance == null && px != null && py != null && shizuku.available())
-                    return ToolResult.text(if (tapAt(px.toFloat(), py.toFloat(), long, d)) "Tapped at $px,$py (shell input; no accessibility service, so the effect is unknown)" else "Tap was cancelled")
+                if (DshAccessibilityService.instance == null && px != null && py != null)
+                    return takeover(call, t, name, "无法核验坐标对应的控件，请手动操作", "other")
                 fun target(r: Read) = locate(call, d, args, r) ?: run {
                     val x = px ?: throw InvalidArgsException("Give node, text, or x/y")
                     val y = py ?: throw InvalidArgsException("missing y")
@@ -443,10 +451,26 @@ class ScreenTools @Inject constructor(
                 }
                 var r = read(call, d)
                 var hit = target(r)
-                // The wait can be long: find the target again on the screen as it is after it.
-                val paced = pace(call, r.frame.packageName, hit)?.also { r = read(call, d); hit = target(r) }
+                fun risk(h: Hit): String? {
+                    ScreenDecision.takeover(h.label)?.let { return it }
+                    val nodes = h.node?.let { listOfNotNull(it, clickable(it)) } ?: r.snap.nodes.filter {
+                        Rect().also(it::getBoundsInScreen).contains(h.x, h.y)
+                    }
+                    for (n in nodes) {
+                        ScreenDecision.takeover(n.text?.toString(), n.isPassword)?.let { return it }
+                        ScreenDecision.takeover(n.contentDescription?.toString())?.let { return it }
+                    }
+                    return null
+                }
+                if (hit.node?.refresh() == false) return ToolResult.error("stale_target",
+                    "Target disappeared. No tap performed. " + full(call, t, read(call, d), 6000, false))
+                risk(hit)?.let { return takeover(call, t, name, "涉及敏感操作，请核对后手动完成", it) }
+                val paced = pace(call, r.frame.packageName, hit)?.also {
+                    r = read(call, d); hit = target(r)
+                    risk(hit)?.let { return takeover(call, t, name, "操作目标已变化，请手动核对", it) }
+                }
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
-                val c = hit.node?.takeIf { it.refresh() }?.let(::clickable)
+                val c = hit.node?.let(::clickable)
                 var tapped = true
                 val done = if (c != null && c.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK)) {
                     "Tapped [${hit.label ?: "element"}]"
@@ -488,6 +512,7 @@ class ScreenTools @Inject constructor(
                     "No input field has focus on this screen and no keyboard is showing, so nothing was typed. " +
                         "Tap the field first (screen_tap), or pass its id as node, then call screen_type again.")
                 val target = hit?.node ?: focused
+                if (target?.isPassword == true) return takeover(call, t, name, "请亲自填写密码", "login")
                 val before = target?.takeUnless { it.isPassword }?.let { TextInput.shownText(it) }
                 val out = textInput.type(svc(), target, text, append, d)
                     ?: return ToolResult.error("input_failed", if (target == null) "No focused input field; tap the field first, then call screen_type again."
