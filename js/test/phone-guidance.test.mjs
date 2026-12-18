@@ -218,3 +218,17 @@ test('media guidance follows per-session tool availability', async () => {
   assert.match(capabilityGuides([], { deviceTools: false, video: true }).media, /generate_video/)
   assert.equal(capabilityGuides([], {}).media, undefined)
 })
+
+test('an existing chat sees media registration and removal on its next turn', async t => {
+  const h = harness(t), existing = h.agent('existing')
+  const hasImage = agent => scopedCapabilities(h.ctx, agent, device).image
+  assert.equal(hasImage(existing), false)
+  for (const enabled of [true, false, true]) {
+    if (enabled) h.names.add('generate_image')
+    else h.names.delete('generate_image')
+    for (const fn of h.handlers.get('tools/change') ?? []) fn()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(hasImage(existing), enabled)
+    assert.equal(hasImage(h.agent(`new-${Math.random()}`)), enabled)
+  }
+})

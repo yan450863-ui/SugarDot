@@ -380,7 +380,8 @@ class EngineManager @Inject constructor(
                     peer.request("android/image/status", buildJsonObject {}) as? JsonObject
                 }
                 val registered = (status?.get("imageRegistered") as? JsonPrimitive)?.booleanOrNull
-                if (registered == expected) {
+                val listening = (status?.get("gatewayListening") as? JsonPrimitive)?.booleanOrNull
+                if (registered == expected && listening == config.gatewayEnabled) {
                     _imageTool.value = registered == true
                     return
                 }
@@ -551,7 +552,8 @@ class EngineManager @Inject constructor(
         _state.value = EngineState.Starting
         try {
             withContext(Dispatchers.IO) { EngineRunJournal.record(context, runId, EngineRunJournal.Phase.Starting) }
-            settings.ensureModelService()
+            // Reload defaults even when the Magpie process survived a Node restart.
+            magpie.settings()
             val current = settings.current()
             val tModel = SystemClock.elapsedRealtime()
             stage = "binding"
