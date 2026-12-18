@@ -1,6 +1,6 @@
 import { SearchError } from './search.js'
 
-const segmenter = new Intl.Segmenter('zh', { granularity: 'word' })
+// The Android Node build can SIGSEGV while iterating Intl.Segmenter, before JS can catch it.
 const stop = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'per', 'the', 'to', 'what', 'is', 'how', '的', '了', '在', '和', '是', '为', '有', '多少', '什么', '年'])
 const normalize = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim()
 const bad = message => { throw new SearchError(message, 'WEB_SEARCH_INVALID_QUERY') }
@@ -11,8 +11,29 @@ const dateValue = value => {
   return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? value : undefined
 }
 
-const tokens = value => [...segmenter.segment(value.replace(/([\p{Script=Han}])([a-z\d])/giu, '$1 $2').replace(/([a-z\d])([\p{Script=Han}])/giu, '$1 $2'))]
-  .filter(part => part.isWordLike && !stop.has(part.segment)).map(part => part.segment)
+// Preserve the provider query. Split only the local relevance terms at script boundaries.
+const tokens = value => (value.match(/\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{M}\p{N}_])+/gu) ?? [])
+  .filter(word => !stop.has(word))
+
+// A Chinese query may span the title and excerpt. Cover the run with meaningful
+// substrings, allowing particles between them without requiring a dictionary.
+function matchesHan(text, term) {
+  if (text.includes(term)) return true
+  const chars = Array.from(term)
+  if (chars.length < 3 || chars.length > 96) return false
+  const reachable = new Set([0])
+  for (let i = 0; i < chars.length; i++) {
+    if (!reachable.has(i)) continue
+    let part = ''
+    for (let j = i; j < chars.length; j++) {
+      part += chars[j]
+      const found = text.includes(part)
+      if (stop.has(part) || (j > i && found)) reachable.add(j + 1)
+      if (!found && j > i) break
+    }
+  }
+  return reachable.has(chars.length)
+}
 
 export function parseQuery(query, args = {}) {
   if (typeof query !== 'string' || !query.trim() || query.length > 1000) bad('搜索词须为 1 至 1000 个字符。')
@@ -70,7 +91,8 @@ export function matchSearchSource(plan, url, item) {
     if (!date || (plan.after && date < plan.after) || (plan.before && date > plan.before)) return false
   }
   const title = normalize(item.title), snippet = normalize(`${item.summary ?? ''} ${item.snippet ?? ''}`)
-  return plan.required.every(term => has(`${title} ${snippet}`, term)) &&
+  const text = `${title} ${snippet}`
+  return plan.required.every(term => /^\p{Script=Han}+$/u.test(term) ? matchesHan(text, term) : has(text, term)) &&
     plan.phrases.every(term => has(title, term) || has(snippet, term)) &&
     plan.excluded.every(term => !has(title, term) && !has(snippet, term))
 }

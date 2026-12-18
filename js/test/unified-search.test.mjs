@@ -117,3 +117,15 @@ test('empty search distinguishes no upstream sources from candidates filtered ou
   assert.deepEqual(empty.sources, [])
   assert.equal(empty.candidateCount, 1)
 })
+
+test('Android search handles mixed scripts without touching the native segmenter', async t => {
+  const original = Object.getOwnPropertyDescriptor(Intl, 'Segmenter')
+  Object.defineProperty(Intl, 'Segmenter', { configurable: true, get() { throw new Error('unsafe Android segmenter') } })
+  t.after(() => Object.defineProperty(Intl, 'Segmenter', original))
+  const safe = await import('../packages/plugin-search/query.js?android-regression')
+  const plan = safe.parseQuery('中文搜索Android２０２６ site:example.com')
+  assert.deepEqual(plan.required, ['中文搜索', 'android2026'])
+  const url = new URL('https://example.com')
+  assert.ok(safe.matchSearchSource(plan, url, { title: '中文 Android2026', snippet: '搜索功能' }))
+  assert.equal(safe.matchSearchSource(plan, url, { title: '中文 Android2026' }), false)
+})

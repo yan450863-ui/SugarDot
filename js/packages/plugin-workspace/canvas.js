@@ -12,8 +12,9 @@ const maxCoordinate = 4096
 const maxOverlapWarnings = 24
 const maxCrossingWarnings = 24
 const maxTextLines = 4
-const wordSegments = new Intl.Segmenter(undefined, { granularity: 'word' })
-const glyphSegments = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+// Keep combining marks, flag pairs and emoji joiner sequences together without native ICU segmentation.
+const glyphPattern = /\p{Regional_Indicator}{2}|.\p{M}*\p{Emoji_Modifier}?(?:\u200d.\p{M}*\p{Emoji_Modifier}?)*/gsu
+const wordPattern = /\s+|(?:(?!\p{Script=Han})[\p{L}\p{N}\p{M}_])+|\p{Regional_Indicator}{2}|.\p{M}*\p{Emoji_Modifier}?(?:\u200d.\p{M}*\p{Emoji_Modifier}?)*/gsu
 const fullWidthGlyph = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3\u3000-\u303f\uff01-\uff60\uffe0-\uffe6]/u
 const textSizes = { body: 18, label: 14, mono: 18, title: 24, art: 23 }
 const string = (maxLength, description) => ({ type: 'string', maxLength, description })
@@ -107,8 +108,8 @@ function estimateTextLine(text, availableWidth, font, fontSize) {
   let lineWidth = 0
   let unwrappedWidth = 0
   let gap = 0
-  for (const { segment } of wordSegments.segment(text)) {
-    const widths = Array.from(glyphSegments.segment(segment), ({ segment: glyph }) => glyphWidth(glyph, font) * fontSize)
+  for (const segment of text.match(wordPattern) ?? []) {
+    const widths = Array.from(segment.match(glyphPattern) ?? [], glyph => glyphWidth(glyph, font) * fontSize)
     const width = widths.reduce((sum, value) => sum + value, 0)
     unwrappedWidth += width
     if (/^\s+$/u.test(segment)) {
