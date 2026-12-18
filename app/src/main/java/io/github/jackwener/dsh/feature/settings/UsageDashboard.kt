@@ -101,6 +101,33 @@ internal fun MagpieUsageSection(vm: MagpieSettingsViewModel = hiltViewModel()) {
         IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, contentDescription = "刷新用量", iconSize = 17.dp,
             enabled = report != null || state.error != null)
     }
+    if (period == UsagePeriod.Month && offset == 0) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val prefs = remember(context) { context.getSharedPreferences("usage_budget", 0) }
+        var limit by remember { mutableStateOf(prefs.getString("monthly", "").orEmpty()) }
+        var editing by rememberSaveable { mutableStateOf(false) }
+        val amount = limit.toDoubleOrNull()
+        val spent = report?.total?.cost
+        val remaining = if (amount != null && spent != null) amount - spent else null
+        val label = when {
+            remaining != null && remaining <= 0 -> "已达预算 · 已计价费用 ${usageAmount(UsageMetric.Cost, spent)}"
+            remaining != null -> "预算剩余 ${usageAmount(UsageMetric.Cost, remaining)} · 仅统计已计价费用"
+            amount != null -> "月预算 ¥$limit · 暂无已计价费用"
+            else -> "设置月预算提醒"
+        }
+        Text(label, Modifier.fillMaxWidth().clickable { editing = true }.padding(vertical = 12.dp),
+            style = DshType.s14m, color = if (remaining != null && remaining <= 0) Dsh.colors.error else ink)
+        if (editing) {
+            var draft by rememberSaveable { mutableStateOf(limit) }
+            val valid = draft.isBlank() || draft.toDoubleOrNull()?.let { it.isFinite() && it > 0 } == true
+            DDialog({ editing = false }, "月预算提醒", buttons = {
+                DButton("保存", { if (valid) { limit = draft.trim(); prefs.edit().putString("monthly", limit).apply(); editing = false } })
+            }) {
+                Text("本页按人民币预估并提醒，留空关闭。不会中断对话。", style = DshType.s14)
+                androidx.compose.material3.OutlinedTextField(draft, { draft = it.take(14) }, singleLine = true, isError = !valid, label = { Text("金额（元）") })
+            }
+        }
+    }
     if (info) DDialog({ info = false }, "统计说明", buttons = { DButton("知道了", { info = false }) }) {
         Text("按手机本地时间汇总本机网关记录，周一为每周首日。点击图表查看时段，再次点击恢复整个周期。", style = DshType.s14)
         Text("Token 包含输入和输出，缓存读取与写入计入输入。命中率仅统计有缓存数据的请求。失败和取消分开统计，转交重试不重复计数。", style = DshType.s14)
@@ -138,7 +165,7 @@ internal fun MagpieUsageSection(vm: MagpieSettingsViewModel = hiltViewModel()) {
                     else Spacer(Modifier.height(188.dp))
                     HDivider(Modifier.padding(vertical = 10.dp))
                     UsageTabs(UsageGroup.entries.map { it.title }, group.ordinal, Color.White,
-                        weights = listOf(1f, 1f, 2.1f, 1.3f)) { group = UsageGroup.entries[it] }
+                        weights = listOf(1f, 1f, 2.1f, 1.3f, 1f)) { group = UsageGroup.entries[it] }
                 }
             }
             series?.let { UsageDetails(it, metric, group, report.buckets.getOrNull(index)?.label, index) { selected = -1 } }

@@ -10,6 +10,15 @@ import (
 	"github.com/yetone/magpie/internal/usage"
 )
 
+func TestAndroidTimelineFeatures(t *testing.T) {
+	now := time.Now()
+	rows := []usage.Record{{Time: now, Model: "a", Kind: "vision", Input: 20}, {Time: now, Model: "a", Kind: "image", Input: 10}}
+	got := usageTimeline(rows, now.Add(time.Hour), time.UTC, "day", func(usage.Record) (float64, bool) { return 1, true })
+	if len(got) != 2 || got[0].Feature != "vision" || got[1].Feature != "image" || got[1].USD != 1 {
+		t.Fatal(got)
+	}
+}
+
 func TestAndroidTimeline(t *testing.T) {
 	z := time.FixedZone("UTC+8", 28800)
 	end := time.Date(2026, 12, 14, 0, 0, 0, 0, z)

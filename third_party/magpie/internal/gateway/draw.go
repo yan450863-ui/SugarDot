@@ -896,7 +896,7 @@ func (s *Server) images(edit bool) http.HandlerFunc {
 			providerKeyID, providerKeyName = provider.KeyID(p.Key), p.KeyName
 		}
 		side.end(p, model, call.Status, err, Usage{Input: out.Input, Output: out.Output})
-		appendUsage(r, usage.Record{RouteID: side.id(), Operation: "generate_content", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: model, Requested: call.Model, ProviderKeyID: providerKeyID, ProviderKeyName: providerKeyName, ProviderAccount: accountOf(p),
+		appendUsage(r, usage.Record{RouteID: side.id(), Operation: "generate_content", Kind: "image", Time: start, Agent: call.Agent, Via: call.Via, Provider: p.ID, Host: p.Where(), Model: model, Requested: call.Model, ProviderKeyID: providerKeyID, ProviderKeyName: providerKeyName, ProviderAccount: accountOf(p),
 			Input: out.Input, Output: out.Output, Millis: call.Millis, Status: call.Status, Session: sessionOf(r.Header)})
 		if err != nil {
 			call.Error = err.Error()

@@ -53,6 +53,7 @@ func modelUsage(w http.ResponseWriter, r *http.Request) {
 // The phone receives additive counters only, never request bodies, account or key identifiers.
 type usagePoint struct {
 	modelTotal
+	Feature   string  `json:"feature"`
 	Bucket    string  `json:"bucket"`
 	Agent     string  `json:"agent"`
 	Calls     int     `json:"calls"`
@@ -81,14 +82,14 @@ type usageTimelineAccumulator struct {
 	until  time.Time
 	zone   *time.Location
 	format string
-	groups map[[4]string]*usagePoint
+	groups map[[5]string]*usagePoint
 	out    []*usagePoint
 	cost   func(usage.Record) (float64, bool)
 }
 
 func newUsageTimeline(until time.Time, zone *time.Location, bucket string, cost func(usage.Record) (float64, bool)) *usageTimelineAccumulator {
 	format := map[string]string{"hour": "15", "day": "2006-01-02", "month": "2006-01"}[bucket]
-	return &usageTimelineAccumulator{until: until, zone: zone, format: format, groups: make(map[[4]string]*usagePoint), cost: cost}
+	return &usageTimelineAccumulator{until: until, zone: zone, format: format, groups: make(map[[5]string]*usagePoint), cost: cost}
 }
 
 func (a *usageTimelineAccumulator) add(r usage.Record) {
@@ -104,10 +105,17 @@ func (a *usageTimelineAccumulator) add(r usage.Record) {
 	}
 	agent := usage.AgentOf(r.Agent)
 	stamp := r.Time.In(a.zone).Format(a.format)
-	key := [4]string{stamp, model, r.Provider, agent}
+	feature := r.Kind
+	if feature == "" {
+		feature = r.Operation
+	}
+	if r.Source == usage.SourceSearch {
+		feature = "web_search"
+	}
+	key := [5]string{stamp, model, r.Provider, agent, feature}
 	p := a.groups[key]
 	if p == nil {
-		p = &usagePoint{modelTotal: modelTotal{Model: model, Provider: r.Provider}, Bucket: stamp, Agent: agent}
+		p = &usagePoint{modelTotal: modelTotal{Model: model, Provider: r.Provider}, Bucket: stamp, Agent: agent, Feature: feature}
 		a.groups[key] = p
 		a.out = append(a.out, p)
 	}

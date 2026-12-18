@@ -63,11 +63,12 @@ class UsageReportTest {
         for (group in UsageGroup.entries) assertEquals(4L,report.split(group).sumOf { it.total.calls })
     }
     @Test fun allFirstCombinesModelsAndProvidersBeforeAveraging() {
-        assertEquals(listOf("全部", "模型", "模型 · 供应商", "供应商"), UsageGroup.entries.map { it.title })
+        assertEquals(listOf("全部", "模型", "模型 · 供应商", "供应商", "功能"), UsageGroup.entries.map { it.title })
         val report = UsageReport.parse(JSONObject("""{"rate":7.1,"points":[
-          {"bucket":"05","model":"A","provider":"one","calls":1,"decodeOut":100,"decodeMs":1000,"timed":1,"ttft":200},
+          {"bucket":"05","model":"A","feature":"vision","provider":"one","calls":1,"decodeOut":100,"decodeMs":1000,"timed":1,"ttft":200},
           {"bucket":"05","model":"B","provider":"two","calls":2,"decodeOut":500,"decodeMs":9000,"timed":2,"ttft":1300}
         ]}"""), range(UsagePeriod.Day))
+        assertEquals(setOf("图像识别", "对话及未分类"), report.split(UsageGroup.Feature).map { it.name }.toSet())
         val combined = report.split(UsageGroup.entries.first()).single()
         assertEquals("全部", combined.name)
         assertEquals(60.0, combined.points[5]!!.value(UsageMetric.Speed)!!, 1e-6)

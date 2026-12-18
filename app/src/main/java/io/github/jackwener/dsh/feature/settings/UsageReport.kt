@@ -14,7 +14,7 @@ internal enum class UsageMetric(val title: String, val heading: String, val aver
     Tokens("Token", "Token 总量"), Cost("费用", "预估费用"), Calls("请求", "请求总数"),
     Speed("速度", "平均生成速度", true), Latency("首字耗时", "平均首字耗时", true), Traffic("流量", "总流量")
 }
-internal enum class UsageGroup(val title: String) { All("全部"), Model("模型"), Pairing("模型 · 供应商"), Provider("供应商") }
+internal enum class UsageGroup(val title: String) { All("全部"), Model("模型"), Pairing("模型 · 供应商"), Provider("供应商"), Feature("功能") }
 
 internal data class UsageRange(val period: UsagePeriod, val offset: Int, val today: LocalDate, val zone: ZoneId) {
     private val start = when (period) {
@@ -86,7 +86,7 @@ internal data class UsageNumbers(
     }
 }
 internal data class UsageSeries(val name: String, val points: List<UsageNumbers?>, val total: UsageNumbers, val index: Int)
-internal data class UsagePoint(val key: String, val model: String, val provider: String, val data: UsageNumbers)
+internal data class UsagePoint(val key: String, val model: String, val provider: String, val data: UsageNumbers, val feature: String = "")
 internal data class UsageReport(val buckets: List<UsageBucket>, val points: List<UsagePoint>, val rate: Double, val fallback: Boolean) {
     val total = points.fold(UsageNumbers()) { n, p -> n + p.data }
     fun split(by: UsageGroup): List<UsageSeries> {
@@ -96,6 +96,19 @@ internal data class UsageReport(val buckets: List<UsageBucket>, val points: List
             UsageGroup.Model -> it.model
             UsageGroup.Pairing -> "${it.model} · ${it.provider}"
             UsageGroup.Provider -> it.provider
+            UsageGroup.Feature -> when (it.feature) {
+                "web_search" -> "联网搜索"
+                "vision" -> "图像识别"
+                "image" -> "图片生成"
+                "video" -> "视频生成"
+                "generate_content" -> "媒体生成"
+                "routing" -> "路由"
+                "compact" -> "上下文压缩"
+                "embeddings" -> "向量化"
+                "execute_tool" -> "工具调用"
+                "" -> "对话及未分类"
+                else -> it.feature
+            }
         } }
         return groups.map { (name, rows) ->
             val values = MutableList<UsageNumbers?>(buckets.size) { null }
@@ -122,7 +135,7 @@ internal data class UsageReport(val buckets: List<UsageBucket>, val points: List
                         r.optLong("bytes"), r.optLong("timed"), r.optLong("ttft"), r.optLong("decodeOut"),
                         r.optLong("decodeMs"), r.optLong("decodeN"),
                         if (r.optLong("priced") > 0) r.optDouble("usd", 0.0) * rate else null,
-                        r.optLong("unpriced"), r.optBoolean("partial")))
+                        r.optLong("unpriced"), r.optBoolean("partial")), r.optString("feature"))
             }
             val keys = points.mapTo(mutableSetOf()) { it.key }
             val buckets = range.buckets(keys)

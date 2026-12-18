@@ -94,20 +94,22 @@ export function apply(ctx) {
       const maximum = Math.min(20, request.maxResults ?? config.maxResults ?? config.service?.maxResults ?? 6)
       const candidates = Math.min(20, Math.max(maximum * 2, 10))
       const rank = value => rankSearchResults(value, maximum, plan)
-      const engines = () => searchEngine(plan.wire, signal, process.env, value => rank(value).sources.length > 0)
+      const engines = (attempt = signal) => searchEngine(plan.wire, attempt, process.env, value => rank(value).sources.length > 0)
       let result
       switch (selection.source) {
         case 'ordered': {
           let last
-          for (const target of ordered(request)) {
+          for (const target of new Set(ordered(request))) {
             signal?.throwIfAborted()
             try {
-              if (target === '@web') result = await engines()
-              else if (target === '@magpie') result = await builtinSearch(plan.wire, candidates, signal)
+              const timeout = AbortSignal.timeout(25000)
+              const attempt = signal ? AbortSignal.any([signal, timeout]) : timeout
+              if (target === '@web') result = await engines(attempt)
+              else if (target === '@magpie') result = await builtinSearch(plan.wire, candidates, attempt)
               else if (target === '@service') {
                 if (!usableService(config) || !serviceKey()) throw new SearchError('搜索服务未配置', 'WEB_PROVIDER_UNAVAILABLE')
-                result = await search({ ...config.service, maxResults: candidates }, serviceKey(), plan.wire, { signal })
-              } else result = await builtinSearch(plan.wire, candidates, signal, target)
+                result = await search({ ...config.service, maxResults: candidates }, serviceKey(), plan.wire, { signal: attempt })
+              } else result = await builtinSearch(plan.wire, candidates, attempt, target)
               const ranked = rank(result)
               if (ranked.sources.length) return ranked
               last = ranked
