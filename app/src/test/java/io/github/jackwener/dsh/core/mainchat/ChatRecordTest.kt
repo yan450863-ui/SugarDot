@@ -13,8 +13,8 @@ class ChatRecordTest {
         assertTrue(memoryConflict(d, d.copy(text = "饮食：重辣")))
         assertFalse(memoryConflict(d, d.copy(text = "饮食：清淡。")))
         val rows = (1..6).map { ChatRecord("$it", d.copy(text = "饮食偏好$it"), 0, it.toLong(), null) }
-        assertEquals(3, recallMemory(rows, "我的饮食").size)
-        assertTrue(recallMemory(rows, "项目进度").isEmpty())
+        assertEquals(3, MemoryIndex(rows).prompt("我的饮食", DreamBudget()).size)
+        assertTrue(MemoryIndex(rows).prompt("项目进度", DreamBudget()).isEmpty())
     }
     private val now = ZonedDateTime.parse("2026-12-05T16:00:00+08:00[Asia/Shanghai]")
     private fun parsed(text: String) = parseRecordCommand(text, now)

@@ -589,13 +589,13 @@ class SessionStore @Inject constructor(
             }
             if (model != null) {
                 val recall = live.hostId == null && !appPrompt && existing?.parentId == null && ruleId == null && ruleIdOfSession(sessionId) == null &&
-                    context.getSharedPreferences("chat-memory", 0).getBoolean("recall", false)
+                    context.getSharedPreferences("dream-memory", 0).getBoolean("recall", false)
                 val notes = if (recall) try {
                     io.github.jackwener.dsh.core.mainchat.ChatRecords.prompt(context, text)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
                 sdk.request("android/session/memory", buildJsonObject {
                     put("sessionId", sessionId)
-                    put("writable", recall && context.getSharedPreferences("chat-memory", 0).getBoolean("write", false))
+                    put("writable", recall && context.getSharedPreferences("dream-memory", 0).getBoolean("write", false))
                     putJsonArray("notes") { notes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
                 })
             }

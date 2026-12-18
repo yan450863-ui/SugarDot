@@ -23,17 +23,22 @@ internal object ChatRecords {
 
     data class Saved(val record: ChatRecord, val inserted: Boolean, val reminder: ReminderState)
 
-    private fun file(context: Context) = File(context.noBackupFilesDir, "main-chat/records-v1.json")
+    private fun file(context: Context, memory: Boolean) = File(context.noBackupFilesDir,
+        if (memory) "dream-memory/entries.json" else "main-chat/notes-and-plans.json")
 
-    private fun read(context: Context): List<ChatRecord> {
-        val text = try { Files.readAllBytes(file(context).toPath()).toString(Charsets.UTF_8) }
+    private fun read(context: Context, memory: Boolean = false): List<ChatRecord> {
+        val target = file(context, memory)
+        // The previous shared file stays untouched. Only notes and plans use it on first open.
+        val source = if (!memory && !target.exists()) File(context.noBackupFilesDir, "main-chat/records-v1.json") else target
+        val text = try { Files.readAllBytes(source.toPath()).toString(Charsets.UTF_8) }
         catch (_: NoSuchFileException) { return emptyList() }
         val root = JSONObject(text)
         check(root.getInt("version") == 1)
         val records = root.getJSONArray("records")
-        return List(records.length()) { i ->
+        return (0 until records.length()).mapNotNull { i ->
             val item = records.getJSONObject(i)
             val kind = RecordKind.valueOf(item.getString("kind"))
+            if ((kind == RecordKind.MEMORY) != memory) return@mapNotNull null
             val date = item.optString("date").takeIf(String::isNotEmpty)?.let { requireNotNull(recordDate(it)) }
             val time = item.optString("time").takeIf(String::isNotEmpty)?.let { requireNotNull(recordTime(it)) }
             ChatRecord(
@@ -41,8 +46,8 @@ internal object ChatRecords {
                 RecordDraft(kind, item.getString("text"), date, time,
                     ZoneId.of(item.getString("zone")), item.getBoolean("pinned"), item.getBoolean("done"),
                     item.optString("category", "偏好"), item.optBoolean("locked"),
-                    MemoryLayer.entries.firstOrNull { it.name == item.optString("layer") } ?: MemoryLayer.Deep,
-                    item.optString("folder", "通用"), item.optBoolean("fromChat")),
+                    if (memory) MemoryLayer.valueOf(item.getString("layer")) else MemoryLayer.Deep,
+                    if (memory) item.getString("folder") else "通用", item.optBoolean("fromChat")),
                 item.getLong("created"), item.getLong("updated"),
                 item.optString("original").takeIf(String::isNotEmpty),
                 item.optLong("delivered").takeIf { it > 0 },
@@ -50,8 +55,9 @@ internal object ChatRecords {
         }
     }
 
-    private fun write(context: Context, records: List<ChatRecord>) {
-        val target = file(context)
+    private fun write(context: Context, records: List<ChatRecord>, memory: Boolean = false) {
+        check(records.all { (it.draft.kind == RecordKind.MEMORY) == memory })
+        val target = file(context, memory)
         val parent = checkNotNull(target.parentFile)
         Files.createDirectories(parent.toPath())
         val array = JSONArray()
@@ -64,7 +70,7 @@ internal object ChatRecords {
                 .put("updated", row.updatedAt).put("original", row.original).put("delivered", row.deliveredAt))
         }
         val bytes = JSONObject().put("version", 1).put("records", array).toString().toByteArray(Charsets.UTF_8)
-        val pending = File(parent, "records-v1.pending")
+        val pending = File(parent, target.name + ".pending")
         try {
             FileOutputStream(pending).use { stream -> stream.write(bytes); stream.fd.sync() }
             // A single same-directory rename replaces the old file. If it fails, keep the old records.
@@ -83,17 +89,17 @@ internal object ChatRecords {
         }
 
     suspend fun list(context: Context, sessionId: String): List<ChatRecord> = inChat(sessionId) {
-        read(context).sortedWith(compareByDescending<ChatRecord> { it.draft.pinned }.thenByDescending { it.updatedAt })
+        (read(context) + read(context, true)).sortedWith(compareByDescending<ChatRecord> { it.draft.pinned }.thenByDescending { it.updatedAt })
     }
 
     private var index: MemoryIndex? = null
     suspend fun prompt(context: Context, text: String) = inChat(MainConversation.ID) {
-        val snapshot = index ?: MemoryIndex(read(context)).also { index = it }
+        val snapshot = index ?: MemoryIndex(read(context, true)).also { index = it }
         snapshot.prompt(text, budget(context))
     }
 
     fun budget(context: Context): DreamBudget {
-        val prefs = context.getSharedPreferences("chat-memory", 0)
+        val prefs = context.getSharedPreferences("dream-memory", 0)
         val defaults = DreamBudget()
         return DreamBudget(prefs.getInt("total", defaults.total), prefs.getInt("surface", defaults.surface), prefs.getInt("threshold", defaults.percent))
     }
@@ -102,30 +108,30 @@ internal object ChatRecords {
         val result = balanceMemory(rows, budget, force)
         require(result.after <= maxOf(budget.total, previous.memorySize()) &&
             result.rows.memorySize(MemoryLayer.Surface) <= maxOf(budget.surface, previous.memorySize(MemoryLayer.Surface))) { "memory_full" }
-        write(context, result.rows)
+        write(context, result.rows, true)
         if (force || result.before >= budget.trigger) {
-            context.getSharedPreferences("chat-memory", 0).edit().putString("lastDream",
-                "上次整理  ${result.before} → ${result.after} · 处理临时记忆 ${result.compressed} 条").apply()
+            context.getSharedPreferences("dream-memory", 0).edit().putString("lastDream",
+                "上次整理  ${result.before} → ${result.after} · 处理记忆 ${result.compressed} 条").apply()
         }
         return result
     }
 
     suspend fun configure(context: Context, budget: DreamBudget, writable: Boolean) = inChat(MainConversation.ID) {
-        val rows = read(context)
+        val rows = read(context, true)
         val locked = rows.filter { it.draft.locked }
         require(locked.memorySize() <= budget.total && locked.memorySize(MemoryLayer.Surface) <= budget.surface)
-        storeMemory(context, rows, rows, budget = budget)
-        context.getSharedPreferences("chat-memory", 0).edit().putInt("total", budget.total)
+        storeMemory(context, rows, emptyList(), budget = budget)
+        context.getSharedPreferences("dream-memory", 0).edit().putInt("total", budget.total)
             .putInt("surface", budget.surface).putInt("threshold", budget.percent).putBoolean("write", writable).apply()
     }
 
     suspend fun dream(context: Context, force: Boolean) = inChat(MainConversation.ID) {
-        val rows = read(context)
+        val rows = read(context, true)
         storeMemory(context, rows, rows, force)
     }
 
     suspend fun updateFromChat(context: Context, key: String, value: String, layer: MemoryLayer, category: String, folder: String): MemoryLayer = inChat(MainConversation.ID) {
-        val prefs = context.getSharedPreferences("chat-memory", 0)
+        val prefs = context.getSharedPreferences("dream-memory", 0)
         require(prefs.getBoolean("recall", false) && prefs.getBoolean("write", false))
         require(layer == MemoryLayer.Surface || layer == MemoryLayer.Temporary)
         require(key.length in 1..32 && key.none { it in "：:=\n\r" } && value.length in 1..500)
@@ -135,7 +141,7 @@ internal object ChatRecords {
         val draft = RecordDraft(RecordKind.MEMORY, text, category = category, layer = layer, folder = folder, fromChat = true)
         val now = System.currentTimeMillis()
         require(draft.valid(now))
-        val rows = read(context)
+        val rows = read(context, true)
         val old = rows.firstOrNull { it.draft.kind == RecordKind.MEMORY && it.draft.layer == layer && it.draft.category == category && it.draft.folder == folder &&
             memoryKey(it.draft.text.substringBefore('：')) == memoryKey(key) }
         require(old?.draft?.locked != true)
@@ -147,7 +153,7 @@ internal object ChatRecords {
     suspend fun save(context: Context, sessionId: String, draft: RecordDraft,
                      id: String? = null, original: String? = null): Saved = inChat(sessionId) {
         val now = System.currentTimeMillis()
-        val rows = read(context)
+        val rows = read(context, draft.kind == RecordKind.MEMORY)
         val old = id?.let { key -> checkNotNull(rows.firstOrNull { it.id == key }) }
         if (old?.draft?.locked == true) require(draft == old.draft.copy(locked = false))
         if (draft.kind == RecordKind.MEMORY && old?.draft?.locked != true) {
@@ -177,10 +183,12 @@ internal object ChatRecords {
     }
 
     suspend fun remove(context: Context, sessionId: String, id: String, expected: ChatRecord? = null): Boolean = inChat(sessionId) {
-        val rows = read(context)
+        val notes = read(context)
+        val memory = notes.none { it.id == id }
+        val rows = if (memory) read(context, true) else notes
         val record = rows.firstOrNull { it.id == id } ?: return@inChat false
         if (record.draft.locked || expected != null && record != expected) return@inChat false
-        write(context, rows.filterNot { it.id == id })
+        write(context, rows.filterNot { it.id == id }, memory)
         ChatReminder.cancel(context, id)
         true
     }

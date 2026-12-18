@@ -29,21 +29,28 @@ class DreamMemoryTest {
     }
     @Test fun directoryPriorityAndIsolation() {
         val rows = listOf(entry(1,"当前进度",MemoryLayer.Surface), entry(2,"灰色",MemoryLayer.Deep,"SugarDot"),
-            entry(3,"临时内容",MemoryLayer.Temporary,"SugarDot"), entry(4,"已归档",MemoryLayer.Archive,"SugarDot"),
+            entry(3,"临时内容",MemoryLayer.Temporary,"SugarDot"),
             entry(5,"其他",MemoryLayer.Deep,"其他项目"))
         val index = MemoryIndex(rows)
         assertEquals(listOf("表层\n当前进度"), index.prompt("你好", DreamBudget()))
         val notes = index.prompt("sugardot", DreamBudget())
         assertEquals(2, notes.size)
         assertTrue(notes.last().endsWith("灰色"))
-        assertFalse(memoryConflict(rows[1].draft.copy(text="颜色：红"),rows[4].draft.copy(text="颜色：绿")))
+        assertFalse(memoryConflict(rows[1].draft.copy(text="颜色：红"),rows.last().draft.copy(text="颜色：绿")))
     }
-    @Test fun archiveOldDeepOnly() {
+    @Test fun archiveOnlyAfterCompaction() {
+        val rows = (1..70).map { entry(it, "甲".repeat(92), MemoryLayer.Deep, locked = it == 1) }
+        val result = balanceMemory(rows, DreamBudget(10000, 500, 60))
+        assertEquals(rows.first(), result.rows.first())
+        assertEquals(MemoryLayer.Archive, result.rows[1].draft.layer)
+        assertTrue(MemoryIndex(result.rows.drop(1).take(1)).prompt("甲甲", DreamBudget()).isEmpty())
+    }
+    @Test fun compactDeepBeforeArchiving() {
         val rows = (1..7).map { entry(it, "甲".repeat(992), MemoryLayer.Deep, locked = it == 1) }
         val r = balanceMemory(rows, DreamBudget(10000, 500, 60))
         assertEquals(rows.first(), r.rows.first())
-        assertEquals(MemoryLayer.Archive, r.rows[1].draft.layer)
-        assertEquals(rows.map { it.draft.text }, r.rows.map { it.draft.text })
+        assertTrue(r.rows.all { it.draft.layer == MemoryLayer.Deep })
+        assertEquals(rows.map { it.draft.text }, r.rows.map { it.original ?: it.draft.text })
         assertTrue(r.after < 6000)
     }
 }

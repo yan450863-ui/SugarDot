@@ -30,22 +30,29 @@ internal fun balanceMemory(input: List<ChatRecord>, budget: DreamBudget, force: 
     }
     var count = 0
     if (force || used >= budget.trigger) {
-        // Only scratch notes are lossy. Keep the most recent complete clauses that fit.
-        for (r in editable) {
-            if (!force && used <= budget.trigger * 3 / 4) break
-            if (r.draft.layer != MemoryLayer.Temporary) continue
-            val text = r.draft.text
-            val clauses = text.split(Regex("(?<=[。！？；])|\\n+")).map(String::trim).filter(String::isNotEmpty).distinctBy(::memoryKey)
-            val summary = clauses.takeLast(2).joinToString(" ").ifBlank { text }
-            val compact = if (summary.length <= 96) summary else summary.take(95).dropLastWhile { it.isHighSurrogate() } + "…"
-            val result = if (memoryCost(compact) < memoryCost(text)) compact else text
-            changes[r.id] = r.copy(draft = r.draft.copy(text = result, layer = MemoryLayer.Deep),
-                original = if (result != text) text else r.original)
-            used += memoryCost(result) - memoryCost(text)
-            count++
+        // Process scratch notes first. Long deep entries keep their topic and latest details.
+        for (layer in listOf(MemoryLayer.Temporary, MemoryLayer.Deep)) {
+            for (r in editable) {
+                if (used <= budget.trigger * 3 / 4 && !(force && layer == MemoryLayer.Temporary)) break
+                if (r.draft.layer != layer || r.id in changes) continue
+                val text = r.draft.text
+                val limit = if (layer == MemoryLayer.Temporary) 96 else 210
+                val clauses = text.split(Regex("(?<=[。！？；])|\\n+")).map(String::trim).filter(String::isNotEmpty).distinct()
+                val summary = clauses.joinToString(" ").ifBlank { text }
+                val compact = if (summary.length <= limit) summary else {
+                    val start = summary.take(limit / 2).dropLastWhile { it.isHighSurrogate() }
+                    val end = summary.takeLast(limit / 2 - 1).dropWhile { it.isLowSurrogate() }
+                    "$start…$end"
+                }
+                val result = if (memoryCost(compact) < memoryCost(text)) compact else text
+                if (result == text && layer == MemoryLayer.Deep) continue
+                changes[r.id] = r.copy(draft = r.draft.copy(text = result, layer = MemoryLayer.Deep),
+                    original = r.original ?: text.takeIf { result != text })
+                used += memoryCost(result) - memoryCost(text)
+                count++
+            }
         }
     }
-    // Keep full records on disk, outside the active context. Never archive a locked entry.
     if (used >= budget.trigger) {
         for (r in editable) {
             if (used <= budget.trigger * 3 / 4) break

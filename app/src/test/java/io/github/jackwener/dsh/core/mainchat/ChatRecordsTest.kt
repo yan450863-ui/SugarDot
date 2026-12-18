@@ -28,6 +28,18 @@ class ChatRecordsTest {
         return RecordDraft(RecordKind.PLAN, "test reminder, private", future.toLocalDate(), future.toLocalTime(), future.zone)
     }
 
+    @Test fun oldMemoryNeverEntersDreamStore() = runBlocking {
+        val old = java.io.File(app.noBackupFilesDir, "main-chat/records-v1.json")
+        old.parentFile!!.mkdirs()
+        val sample = """{"version":1,"records":[{"kind":"MEMORY","text":"旧条目"},{"kind":"NOTE","id":"note","text":"原笔记","zone":"UTC","pinned":false,"done":false,"created":1,"updated":1}]}"""
+        old.writeText(sample)
+        assertEquals("原笔记", ChatRecords.list(app, main).single().draft.text)
+        ChatRecords.save(app, main, RecordDraft(RecordKind.MEMORY, "新条目"))
+        ChatRecords.save(app, main, RecordDraft(RecordKind.NOTE, "新笔记"))
+        assertEquals(setOf("原笔记", "新笔记", "新条目"), ChatRecords.list(app, main).map { it.draft.text }.toSet())
+        assertEquals(sample, old.readText())
+    }
+
     @Test fun memoriesAndNotesRemainSeparate() = runBlocking {
         val note = ChatRecords.save(app, main, RecordDraft(RecordKind.NOTE, "中文")).record
         val memory = ChatRecords.save(app, main, RecordDraft(RecordKind.MEMORY, "中文")).record
