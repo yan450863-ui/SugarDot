@@ -5,44 +5,48 @@
  import { privacyFetch } from "@dsh-android/bundle-android/privacy-fetch.mjs";
  import { CONTEXT_WINDOW_EXCEEDED_CODE, IMAGE_OFFLOAD_REQUIRED_CODE, LlmAdapter, LlmError, ProviderRequestId, ReasoningEffortId, RetryPolicySchema, ToolCallId, assertUsableApiKey, attributionHeaders, isContextWindowExceededError, isQuotaExceededError, offloadedImageText, requiredImageOffload, resolveRetryPolicy, textOnlyImageText } from "@deepseek-ai/dsh-llm";
  import { launchEnvironmentOf } from "@deepseek-ai/dsh-launch-environment";
-@@ -5422,6 +5423,7 @@ var OwcProfilesAdapter = class extends LlmAdapter {
+@@ -5422,6 +5423,8 @@ var OwcProfilesAdapter = class extends LlmAdapter {
  		const apiKey = await this.dependencies.resolveApiKey(profile);
  		// DSH-Android (patch 18): secret headers resolve per request, like the key.
  		const secretHeaders = await (this.dependencies.resolveHeaders?.(profile) ?? {});
-+		options = { ...options, messages: reduceHistory(options.messages) };
++		const history = reduceHistory(options.messages, false, options.purpose);
++		options = { ...options, messages: history };
  		const versions = await prepareRequestImages(model, options.messages, this.dependencies.resolveAttachments?.(), profile.imageRequestBudget, signal);
  		signal.throwIfAborted();
  		const transport = TRANSPORTS[profile.interfaceType];
-@@ -5429,8 +5431,17 @@ var OwcProfilesAdapter = class extends LlmAdapter {
+@@ -5429,8 +5432,20 @@ var OwcProfilesAdapter = class extends LlmAdapter {
  		// is asked once more without echo, and remembered (see `echoRefused`).
  		let request;
  		let response;
-+		let reduced = false;
++		let retriedSize = false;
  		for (let attempt = 0;; attempt += 1) {
  			request = transport.request(profile, model, options, apiKey, versions);
-+			if (!reduced) {
-+				const messages = smallerHistory(options.messages, request.body, false);
-+				if (messages !== options.messages) {
-+					options = { ...options, messages };
-+					request = transport.request(profile, model, options, apiKey, versions);
-+					reduced = true;
-+				}
-+			}
- 			request.headers = routeHeaders(request.headers, profile, options.sessionId, secretHeaders);
- 			response = await privacyFetch(request.url, {
- 				method: "POST",
-@@ -5441,6 +5452,19 @@ var OwcProfilesAdapter = class extends LlmAdapter {
- 			}, { providerId: profile.provider });
- 			if (response.ok) break;
- 			const text = await response.text();
-+			if (response.status === 413) {
-+				const messages = reduced ? options.messages : smallerHistory(options.messages, request.body, true);
++			if (!retriedSize) {
++				const messages = smallerHistory(history, request.body, false, options.purpose);
 +				if (messages !== options.messages) {
 +					const next = { ...options, messages };
 +					const candidate = transport.request(profile, model, next, apiKey, versions);
 +					if (Buffer.byteLength(candidate.body) < Buffer.byteLength(request.body)) {
 +						options = next;
-+						reduced = true;
++						request = candidate;
++					}
++				}
++			}
+ 			request.headers = routeHeaders(request.headers, profile, options.sessionId, secretHeaders);
+ 			response = await privacyFetch(request.url, {
+ 				method: "POST",
+@@ -5441,6 +5456,19 @@ var OwcProfilesAdapter = class extends LlmAdapter {
+ 			}, { providerId: profile.provider });
+ 			if (response.ok) break;
+ 			const text = await response.text();
++			if (response.status === 413) {
++				const messages = retriedSize ? options.messages : smallerHistory(history, request.body, true, options.purpose);
++				if (messages !== options.messages) {
++					const next = { ...options, messages };
++					const candidate = transport.request(profile, model, next, apiKey, versions);
++					if (Buffer.byteLength(candidate.body) < Buffer.byteLength(request.body)) {
++						options = next;
++						retriedSize = true;
 +						continue;
 +					}
 +				}

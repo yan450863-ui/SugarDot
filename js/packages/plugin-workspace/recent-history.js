@@ -20,25 +20,58 @@ export function recentHistoryStart(session) {
   return start
 }
 
-// Only rewrite the outbound copy. Keep tool call IDs, error flags and the latest two turns.
-export function reduceHistory(messages, pressure = false) {
-  let boundary = -1, turns = 0
+// The summarizer already receives only the older span. Its final user message
+// is the summarization instruction. Never count it as a new conversation turn.
+function historyBoundary(messages, purpose) {
+  if (purpose === 'compaction') return messages.length
+  let turns = 0
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user' && ++turns === 2) { boundary = i; break }
+    const message = messages[i]
+    if (message.role !== 'user' || (message.source?.kind && message.source.kind !== 'user')) continue
+    if (message.content?.[0]?.text?.startsWith('[DSH] ')) continue
+    if (++turns === 2) return i
   }
-  if (boundary < 1) return messages
+  return 0
+}
+
+// Cut on code point boundaries. Leave room for the marker and the end of
+// the result, where command failures and final status often appear.
+function excerpt(text, limit) {
+  if (Buffer.byteLength(text) <= limit) return text
+  const bytes = Buffer.from(text)
+  let head = Math.floor((limit - 96) * 0.7)
+  let tail = bytes.length - (limit - 96 - head)
+  while ((bytes[head] & 0xc0) === 0x80) head--
+  while ((bytes[tail] & 0xc0) === 0x80) tail++
+  return bytes.toString('utf8', 0, head) + '\n[旧工具输出已节选，完整内容保留在历史记录]\n' + bytes.toString('utf8', tail)
+}
+
+// Request-local edits only. Never mutate the session, tool arguments, call IDs,
+// system messages or user text. A rejected request gets one tighter budget.
+export function reduceHistory(messages, pressure = false, purpose, rejected = false) {
+  const boundary = historyBoundary(messages, purpose)
+  if (!boundary) return messages
   const seen = new Map()
   let result = messages
   for (let i = boundary - 1; i >= 0; i--) {
     const message = messages[i]
-    if (message.role !== 'tool' || !Array.isArray(message.content)) continue
+    const tool = message.role === 'tool'
+    if ((!tool && !(rejected && message.role === 'user')) || !Array.isArray(message.content)) continue
+    const count = pressure ? message.content.filter(b => b.type === 'text').length : 1
+    const budget = Math.max(256, Math.floor((rejected ? 1536 : 8192) / Math.max(1, count)))
     const content = message.content.map(block => {
-      if (block.type !== 'text' || typeof block.text !== 'string' || block.text.length < 1024) return block
+      if (rejected && block.type === 'image' && !block.offloaded && block.attachment?.attachmentId) {
+        return { ...block, offloaded: true }
+      }
+      if (!tool || block.type !== 'text' || typeof block.text !== 'string') return block
       const text = block.text
-      if (seen.has(text)) return { ...block, text: '[重复工具输出，内容与后续工具结果 ' + seen.get(text) + ' 相同]' }
-      seen.set(text, message.toolCallId)
-      if (!pressure || text.length <= 4096) return block
-      return { ...block, text: text.slice(0, 3000) + '\n[旧工具输出已节选，完整内容保留在历史记录]\n' + text.slice(-900) }
+      if (text.length >= 1024 && message.toolCallId) {
+        const later = seen.get(text)
+        if (later && later !== message.toolCallId) return { ...block, text: '[重复工具输出，内容与后续工具结果 ' + later + ' 相同]' }
+        seen.set(text, message.toolCallId)
+      }
+      const smaller = pressure ? excerpt(text, budget) : text
+      return smaller === text ? block : { ...block, text: smaller }
     })
     if (content.some((b, j) => b !== message.content[j])) {
       if (result === messages) result = messages.slice()
@@ -48,7 +81,7 @@ export function reduceHistory(messages, pressure = false) {
   return result
 }
 
-export function smallerHistory(messages, body, rejected) {
-  if (!rejected && Buffer.byteLength(body, 'utf8') < 3 * 1024 * 1024) return messages
-  return reduceHistory(messages, true)
+export function smallerHistory(messages, body, rejected, purpose) {
+  if (!rejected && Buffer.byteLength(body) < 3 * 1024 * 1024) return messages
+  return reduceHistory(messages, true, purpose, rejected)
 }
