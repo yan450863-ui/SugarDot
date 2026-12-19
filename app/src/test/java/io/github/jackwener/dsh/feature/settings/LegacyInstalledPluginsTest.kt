@@ -96,4 +96,20 @@ class LegacyInstalledPluginsTest {
         assertTrue(source.canEnableLegacySource(key = "new"))
         assertTrue(JSONObject("""{"keyOptional":true}""").canEnableLegacySource())
     }
+
+    @Test fun workBuddyProvidersShareOnePresentationRow() {
+        val rows = magpieProviderRows(listOf(
+            JSONObject("""{"id":"workbuddy","name":"WorkBuddy","plugin":true,
+                "models":["workbuddy/fast","shared"],"enabledModels":["shared"],"off":false}"""),
+            JSONObject("""{"id":"workbuddy-ai","name":"WorkBuddy AI","plugin":true,
+                "models":["workbuddy-ai/fast","shared"],"enabledModels":["workbuddy-ai/fast"],"off":false}"""),
+            JSONObject("""{"id":"other","name":"Other","models":["other/model"],"off":false}"""),
+        ))
+
+        val workBuddy = rows.single { it.name == "WorkBuddy" }
+        assertEquals(listOf("workbuddy", "workbuddy-ai"), workBuddy.providerIds)
+        assertEquals(listOf("workbuddy/fast", "shared", "workbuddy-ai/fast"), workBuddy.models)
+        assertEquals(listOf("shared", "workbuddy-ai/fast"), workBuddy.enabledModels)
+        assertEquals(2, rows.size)
+    }
 }

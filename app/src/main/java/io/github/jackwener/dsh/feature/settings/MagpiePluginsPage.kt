@@ -221,11 +221,11 @@ private fun JSONObject.pluginRows(key: String): List<JSONObject> = optJSONArray(
 }.orEmpty()
 
 @Composable
-internal fun MagpiePluginsPage(onBack: () -> Unit) {
+internal fun MagpiePluginsPage(onBack: () -> Unit, initialPackage: String? = null) {
     val vm: MagpiePluginsViewModel = hiltViewModel()
     val state by vm.state.collectAsStateWithLifecycle()
     LaunchedEffect(vm) { vm.refresh() }
-    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    var selected by rememberSaveable(initialPackage) { mutableStateOf(initialPackage) }
     SettingsPage(stringResource(R.string.ext_installed_tag), onBack) {
         var query by rememberSaveable { mutableStateOf("") }
         SettingsField(query, { query = it }, stringResource(R.string.magpie_plugin_filter))

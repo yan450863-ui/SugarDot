@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/magpie/internal/gateway"
 	"github.com/yetone/magpie/internal/gwmw"
 	"github.com/yetone/magpie/internal/masking"
+	"github.com/yetone/magpie/internal/netproxy"
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
@@ -101,6 +102,9 @@ func run() error {
 	if err := provider.UsePrivateStore(key); err != nil {
 		return err
 	}
+	// The Android launcher supplies HTTP(S)_PROXY from the device's default
+	// network. Install Magpie's transport before any provider or plugin request.
+	netproxy.Install()
 	plugin.RestrictExternalTo(mobilePluginSpecs()...)
 	plugin.ServePages(false)
 	// The sidecar runs in PRoot, whose --link2symlink breaks Bun's cache

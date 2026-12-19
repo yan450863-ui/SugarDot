@@ -43,7 +43,7 @@ class BackNavigationTest {
     }
 
     private val routeClasses = listOf(HomeRoute::class, OnboardingRoute::class, OnboardingModelRoute::class, OnboardingAccessRoute::class, PlatformWebRoute::class,
-        AutomationRoute::class, RuleRoute::class, SettingsRoute::class, SectionRoute::class, ProviderRoute::class, MagpieRoute::class, PluginRoute::class,
+        AutomationRoute::class, RuleRoute::class, SettingsRoute::class, SectionRoute::class, ProviderRoute::class, MagpieRoute::class, MagpiePluginsRoute::class, MagpiePluginRoute::class, PluginRoute::class,
         MarketEntryRoute::class, IndexesRoute::class, AppNotesRoute::class, AppNotesGroupRoute::class, NotifAppsRoute::class)
 
     private fun routeOf(e: NavBackStackEntry): Any = e.toRoute(routeClasses.first { e.destination.hasRoute(it) })
@@ -66,6 +66,7 @@ class BackNavigationTest {
         val model = settings + section(SettingsSection.Model)
         add(model + section(SettingsSection.Routing))
         add(model + section(SettingsSection.Routing) + ProviderRoute())
+        add(model + MagpieRoute(MagpiePageKind.Providers.name) + MagpiePluginRoute("@magpie-community/opencode-workbuddy-auth"))
         val image = SectionRoute(SettingsSection.FunctionModels, "Image")
         add(model + section(SettingsSection.Routing) + image + ProviderRoute())
         add(settings + section(SettingsSection.General) + SectionRoute(SettingsSection.FunctionModels, "Approval"))

@@ -10,6 +10,8 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.core.data.SecretStore
+import io.github.jackwener.dsh.core.engine.EngineProxy
+import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
 import io.github.jackwener.dsh.core.image.ImageProviderRoute
 import io.github.jackwener.dsh.core.image.ImageRoutingSettings
 import io.github.jackwener.dsh.core.provider.ProviderConfig
@@ -63,6 +65,7 @@ class MagpieGateway @Inject constructor(
         val socket: String,
         val managementToken: String,
         val modelToken: String,
+        val proxy: EngineProxy.Proxy?,
     )
 
     private val lock = Any()
@@ -333,10 +336,16 @@ class MagpieGateway @Inject constructor(
     }
 
     private fun startLocked(): ProcessState {
-        running?.takeIf { it.process.isAlive }?.let { return it }
+        val proxy = EngineRuntimeEnv.systemProxy(context)
+        running?.let { active ->
+            if (active.process.isAlive && active.proxy == proxy) return active
+            active.process.destroy()
+            if (active.process.isAlive) active.process.destroyForcibly()
+            running = null
+        }
         catalogLoaded = false
         imageCatalog = null
-        return try { launchLocked() }
+        return try { launchLocked(proxy) }
         catch (error: Exception) { throw MagpieStartupException(error) }
     }
 
@@ -356,7 +365,7 @@ class MagpieGateway @Inject constructor(
         }
     }
 
-    private fun launchLocked(): ProcessState {
+    private fun launchLocked(proxy: EngineProxy.Proxy?): ProcessState {
         val home = directory.apply { mkdirs() }
         // Same revision and cache layout as pii.guardDir. Do not block ordinary chat
         // on a disk error. The image scanner rejects requests without the model.
@@ -376,6 +385,13 @@ class MagpieGateway @Inject constructor(
         val started = ProcessBuilder(executable.path).apply {
             directory(home)
             environment().apply {
+                // Magpie's model listing is issued by this Go process. Keep it on the
+                // same Android proxy route as the Node engine and remove inherited
+                // values when the device is direct or uses a PAC proxy.
+                EngineProxy.ENV_NAMES.forEach(::remove)
+                EngineProxy.env(proxy).forEach { (name, value) ->
+                    put(name, value)
+                }
                 put("MAGPIE_BUN", File(executable.parentFile, "libbun.so").absolutePath)
                 put("HOME", home.path)
                 put("XDG_CACHE_HOME", File(home, ".cache").path)
@@ -390,7 +406,7 @@ class MagpieGateway @Inject constructor(
                 started.inputStream.bufferedReader().use { it.readLine() }
             }.get(10, TimeUnit.SECONDS)
             if (line != "tangdian-magpie private") throw IOException("Magpie did not become ready")
-            return ProcessState(started, socketName, admin, model).also { running = it }
+            return ProcessState(started, socketName, admin, model, proxy).also { running = it }
         } catch (error: Exception) {
             started.destroyForcibly()
             throw error
