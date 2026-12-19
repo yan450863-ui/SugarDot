@@ -138,7 +138,7 @@ class CapabilityHub @Inject constructor(
             }
             return try {
                 val saved = io.github.jackwener.dsh.core.mainchat.ChatRecords.updateFromChat(context, call.sessionId,
-                    args.reqStr("key").trim(), args.reqStr("value").trim(), layer, args.reqStr("category"), args.str("folder")?.trim() ?: "通用")
+                    args.reqStr("key").trim(), args.reqStr("value").trim(), layer, args.reqStr("category"), args.str("folder")?.trim() ?: "通用", sessions.get().memoryProject(call.sessionId))
                 ToolResult.text("已保存到${saved.label}记忆")
             } catch (_: IllegalArgumentException) {
                 ToolResult.error("memory_rejected", "Memory disabled, locked, full or unsuitable. Do not retry.")

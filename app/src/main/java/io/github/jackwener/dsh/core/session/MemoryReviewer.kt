@@ -11,7 +11,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.*
 
 internal class MemoryReviewer(private val context: Context, private val engine: EngineManager,
-                              private val settings: SettingsRepository, private val scope: CoroutineScope) {
+                              private val settings: SettingsRepository, private val scope: CoroutineScope,
+                              private val project: (String) -> String?) {
     private val mutex = Mutex()
     private val jobs = mutableMapOf<String, Job>()
     private val candidates = mutableMapOf<String, MutableList<String>>()
@@ -27,45 +28,48 @@ internal class MemoryReviewer(private val context: Context, private val engine: 
     fun completed(id: String, text: String, model: SessionModel, valid: suspend () -> Boolean) {
         if (!ChatRecords.writable(context)) return
         val input = memoryCandidate(text) ?: return
+        val projectId = project(id)
+        val jobKey = "$id/$projectId"
         scope.launch {
-            if (!valid()) return@launch
+            if (project(id) != projectId || !valid()) return@launch
             val fact = localMemory(input)
             if (fact != null) try {
-                ChatRecords.capture(context, id, listOf(fact))
+                ChatRecords.capture(context, id, listOf(fact), projectId = projectId)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { status.value = "本机保存失败，请检查记忆容量。" }
             if (!ChatRecords.reviewEnabled(context)) return@launch
-            val scratch = ChatRecords.pendingDream(context)
+            val scratch = ChatRecords.pendingDream(context, projectId)
             val dream = scratch.size >= 3
             if (!dream && (fact != null || !Regex("我|以后|默认|项目|决定|计划|偏好|习惯|目标|进度|\\b(I|my)\\b", RegexOption.IGNORE_CASE).containsMatchIn(input))) return@launch
             synchronized(jobs) {
                 if (fact == null) {
-                    val queue = candidates.getOrPut(id) { mutableListOf() }
+                    val queue = candidates.getOrPut(jobKey) { mutableListOf() }
                     if (input !in queue) queue.add(input)
                     if (queue.size > 4) queue.removeAt(0)
                 }
-                if (jobs[id]?.isActive == true) return@synchronized
-                jobs[id] = scope.launch worker@{
+                if (jobs[jobKey]?.isActive == true) return@synchronized
+                jobs[jobKey] = scope.launch worker@{
                     try {
                         delay(12000)
-                        if (!valid() || !ChatRecords.reviewEnabled(context)) return@worker
-                        val batch = synchronized(jobs) { candidates.remove(id).orEmpty().toList() }
-                        if (batch.isNotEmpty()) review(id, model, batch)
-                        if (valid() && ChatRecords.pendingDream(context).size >= 3) review(id, model, emptyList())
+                        if (project(id) != projectId || !valid() || !ChatRecords.reviewEnabled(context)) return@worker
+                        val batch = synchronized(jobs) { candidates.remove(jobKey).orEmpty().toList() }
+                        if (batch.isNotEmpty()) review(id, model, batch, projectId)
+                        if (valid() && ChatRecords.pendingDream(context, projectId).size >= 3) review(id, model, emptyList(), projectId)
                     } finally {
                         val current = currentCoroutineContext()[Job]
-                        synchronized(jobs) { if (jobs[id] === current) { jobs.remove(id); candidates.remove(id) } }
+                        synchronized(jobs) { if (jobs[jobKey] === current) { jobs.remove(jobKey); candidates.remove(jobKey) } }
                     }
                 }
             }
         }
     }
 
-    suspend fun review(id: String, current: SessionModel, batch: List<String> = emptyList()) = mutex.withLock {
+    suspend fun review(id: String, current: SessionModel, batch: List<String> = emptyList(), projectId: String? = project(id)) = mutex.withLock {
+        if (project(id) != projectId) return@withLock
         if (!ChatRecords.reviewEnabled(context)) return@withLock
         status.value = "正在整理…"
         try {
-            val scratch = if (batch.isEmpty()) ChatRecords.pendingDream(context) else emptyList()
+            val scratch = if (batch.isEmpty()) ChatRecords.pendingDream(context, projectId) else emptyList()
             val inputs = if (batch.isEmpty()) scratch.map { it.draft.text } else batch
             if (inputs.isEmpty()) { status.value = "暂无需要模型整理的临时记忆"; return@withLock }
             val st = settings.current()
@@ -87,7 +91,7 @@ internal class MemoryReviewer(private val context: Context, private val engine: 
                 if (inputs.none { quote in it }) return@mapNotNull null
                 val category = item.getValue("category").jsonPrimitive.content
                 MemoryFact(quote, category, if (category == "偏好") MemoryLayer.Surface else MemoryLayer.Temporary)
-            }, model = true) else ChatRecords.applyDream(context, id, scratch, items.associate {
+            }, model = true, projectId = projectId) else ChatRecords.applyDream(context, id, scratch, items.associate {
                 it.getValue("index").jsonPrimitive.int to it.getValue("quote").jsonPrimitive.content
             })
             status.value = "模型整理完成 · 更新 $count 条"

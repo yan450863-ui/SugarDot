@@ -255,6 +255,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                     val context = LocalContext.current
                     io.github.jackwener.dsh.feature.conversation.ChatRecordsPanel(
                         io.github.jackwener.dsh.feature.conversation.ChatRecordsRequest(io.github.jackwener.dsh.core.mainchat.RecordKind.MEMORY),
+                        allProjects = true, projectName = { home.workspaceRepository.project(it)?.name },
                         onModel = { open(SectionRoute(SettingsSection.FunctionModels, FunctionModelGroup.Memory.name)) },
                         review = { home.reviewMemory() }
                     ) { android.widget.Toast.makeText(context, it.label, android.widget.Toast.LENGTH_SHORT).show() }

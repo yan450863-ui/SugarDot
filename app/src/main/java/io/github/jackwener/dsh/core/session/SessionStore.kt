@@ -599,7 +599,7 @@ class SessionStore @Inject constructor(
                 val recall = live.hostId == null && !appPrompt && existing?.parentId == null && ruleId == null && ruleIdOfSession(sessionId) == null &&
                     context.getSharedPreferences("dream-memory", 0).getBoolean("recall", false)
                 val notes = if (recall) try {
-                    io.github.jackwener.dsh.core.mainchat.ChatRecords.prompt(context, text)
+                    io.github.jackwener.dsh.core.mainchat.ChatRecords.prompt(context, text, memoryProject(sessionId))
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
                 val writableMemory = recall && io.github.jackwener.dsh.core.mainchat.ChatRecords.writable(context) &&
                     allowsDeviceMutation(sessionId) && io.github.jackwener.dsh.core.mainchat.safeMemoryText(text)
@@ -1855,7 +1855,8 @@ class SessionStore @Inject constructor(
         mutate(rootOf(sessionId)) { if (waiting && !it.running) it else it.copy(waitingForUnlock = waiting) }
     }
 
-    private val memoryReviewer by lazy { MemoryReviewer(context, engine, settings, scope) }
+    internal fun memoryProject(id: String) = workspaces.binding(id)?.projectId
+    private val memoryReviewer by lazy { MemoryReviewer(context, engine, settings, scope, ::memoryProject) }
     internal suspend fun reviewMemory(id: String) {
         memoryReviewer.review(id, states[id]?.value?.model ?: SessionModels.default(settings.current()))
     }

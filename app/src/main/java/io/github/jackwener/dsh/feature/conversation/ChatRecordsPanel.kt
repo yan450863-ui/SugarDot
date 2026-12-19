@@ -88,6 +88,7 @@ private fun formatRecordDate(d: RecordDraft): String? = d.date?.let {
 
 @Composable
 internal fun ChatRecordsPanel(request: ChatRecordsRequest,
+                              projectId: String? = null, allProjects: Boolean = false, projectName: (String) -> String? = { null },
                               onModel: (() -> Unit)? = null, review: suspend () -> Unit = {},
                               onReceipt: (ChatRecordReceipt) -> Unit) {
     val context = LocalContext.current
@@ -134,7 +135,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 toggle("读取分层记忆", recall) { recall = it; prefs.edit().putBoolean("recall", it).apply() }
                 toggle("允许对话写入", recall && write, recall) { write = it; prefs.edit().putBoolean("write", it).apply() }
                 toggle("模型提取与整理", recall && write && model, recall && write) { model = it; prefs.edit().putBoolean("review", it).apply() }
-                Text("普通对话会读取表层及最多 3 条相关记忆。允许写入后，本机也会识别明确偏好和进度。临时对话除外。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                Text("普通对话读取全局和当前项目的表层记忆及最多 3 条相关记忆。项目对话写入仅供该项目调用。临时对话除外。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                 Text("模型整理会将筛选后的用户原话或临时笔记发给记忆管理模型，可能额外计费。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                 if (onModel != null) Text("记忆管理模型    〉", Modifier.fillMaxWidth().clickable(onClick = onModel).padding(vertical = 6.dp), style = DshType.s14)
                 if (status.isNotBlank()) Text(status, style = DshType.xxs12)
@@ -144,6 +145,14 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 Column(Modifier.fillMaxWidth().clickable { settings = true }.padding(vertical = 6.dp)) {
                     Text("做梦与容量  ·  ${budget.percent}% 自动整理    〉", style = DshType.s14)
                     Text("总量 ${usage.first}/${budget.total}   表层 ${usage.second}/${budget.surface}  估算 Token", style = DshType.xxs12)
+                }
+                val latest by ChatRecords.undoable.collectAsStateWithLifecycle()
+                val undoScope = rememberCoroutineScope()
+                latest?.takeIf { allProjects || it.after.all { row -> row.draft.projectId == null || row.draft.projectId == projectId } }?.let { change ->
+                    TextButton({ undoScope.launch {
+                        val result = runCatching { ChatRecords.undo(context, change) }.getOrDefault(false)
+                        android.widget.Toast.makeText(context, if (result) "已撤销" else "记录已变更或超出容量，无法撤销", android.widget.Toast.LENGTH_SHORT).show()
+                    } }) { Text(change.label + " · 撤销上次变更") }
                 }
                 if (settings) DreamSettings(budget, review) { settings = false }
             }
@@ -158,16 +167,17 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 }
             }
             val memory = kindFilter == RecordKind.MEMORY
-            val shown = remember(rows, query, dateFilter, kindFilter) { rows.orEmpty().filter { rec ->
+            val shown = remember(rows, query, dateFilter, kindFilter, projectId, allProjects) { rows.orEmpty().filter { rec ->
                 val d = rec.draft
-                (d.kind == kindFilter || kindFilter == RecordKind.NOTE && d.kind == RecordKind.CAUTION) &&
+                (allProjects || d.projectId == null || d.projectId == projectId) &&
+                    (d.kind == kindFilter || kindFilter == RecordKind.NOTE && d.kind == RecordKind.CAUTION) &&
                     (dateFilter == null || d.date == dateFilter) && (d.text.contains(query.trim(), ignoreCase = true) ||
                         memory && "${d.category}/${d.folder}".contains(query.trim(), ignoreCase = true))
             }.let { if (plan) it.sortedWith(compareBy<ChatRecord> { row -> row.draft.done }
                 .thenBy { row -> row.draft.date ?: LocalDate.MAX }.thenBy { row -> row.draft.time })
                 else if (memory) it.sortedWith(compareBy<ChatRecord> { row -> memoryCategories.indexOf(row.draft.category) }
                     .thenBy { row -> row.draft.folder.lowercase() }.thenByDescending { row -> row.updatedAt }) else it } }
-            val groups = remember(shown, memory) { shown.groupBy { if (memory) "${it.draft.category} / ${it.draft.folder}" else "" } }
+            val groups = remember(shown, memory) { shown.groupBy { if (memory) (it.draft.projectId?.let { id -> "项目 ${projectName(id) ?: id.take(8)} · " } ?: "全局 · ") + "${it.draft.category} / ${it.draft.folder}" else "" } }
             var collapsed by remember(query) { mutableStateOf(emptySet<String>()) }
             if (failed) Text(stringResource(R.string.chat_read_error))
             else if (rows != null && shown.isEmpty()) Text(stringResource(R.string.chat_empty))
@@ -205,7 +215,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
     val current = edit
     val kind = current?.draft?.kind ?: create
     if (kind != null) {
-        RecordEditor(kind, current, dateFilter, onClose = { edit = null; create = null }, onReceipt = onReceipt)
+        RecordEditor(kind, current, dateFilter, projectId, onClose = { edit = null; create = null }, onReceipt = onReceipt)
     }
 }
 
@@ -222,7 +232,7 @@ private fun RecordDatePicker(date: LocalDate?, onSelect: (LocalDate) -> Unit, on
 }
 
 @Composable
-private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: LocalDate?, onClose: () -> Unit,
+private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: LocalDate?, projectId: String?, onClose: () -> Unit,
                          onReceipt: (ChatRecordReceipt) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -259,7 +269,7 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                         val actualKind = if (kind == RecordKind.PLAN || kind == RecordKind.MEMORY) kind else if (caution) RecordKind.CAUTION else RecordKind.NOTE
                         val saved = ChatRecords.save(context, MainConversation.ID, RecordDraft(actualKind, text.trim(),
                             d.takeIf { actualKind == RecordKind.PLAN }, t.takeIf { actualKind == RecordKind.PLAN },
-                            record?.draft?.zone ?: ZoneId.systemDefault(), pinned, done, category, locked, layer, folder.trim().ifBlank { "通用" }, record?.draft?.fromChat == true), id = record?.id)
+                            record?.draft?.zone ?: ZoneId.systemDefault(), pinned, done, category, locked, layer, folder.trim().ifBlank { "通用" }, record?.draft?.fromChat == true, if (record == null && actualKind == RecordKind.MEMORY) projectId else record?.draft?.projectId), id = record?.id)
                         onReceipt(if (record == null && !saved.inserted) saved.receipt().copy(label = R.string.chat_duplicate) else saved.receipt())
                         onClose()
                     } catch (cancelled: CancellationException) { throw cancelled }

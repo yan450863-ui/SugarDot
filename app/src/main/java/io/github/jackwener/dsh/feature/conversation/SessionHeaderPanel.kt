@@ -223,7 +223,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         }
         if (current == HeaderPage.Tasks) { tasks(); return@Column }
         if (record != null) {
-            key(record) { ChatRecordsPanel(ChatRecordsRequest(record, id = recordId), review = { vm.reviewMemory() }) { receipt ->
+            key(record, id) { ChatRecordsPanel(ChatRecordsRequest(record, id = recordId), projectId = vm.workspaceRepository.binding(id)?.projectId, projectName = { vm.workspaceRepository.project(it)?.name }, review = { vm.reviewMemory() }) { receipt ->
                 val message = listOfNotNull(receipt.label, receipt.detail).joinToString(" · ") { context.getString(it) }
                 android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
             } }

@@ -28,6 +28,34 @@ class ChatRecordsTest {
         return RecordDraft(RecordKind.PLAN, "test reminder, private", future.toLocalDate(), future.toLocalTime(), future.zone)
     }
 
+    @Test fun projectIsolationIncludesToolWritesScratchAndRecallCache() = runBlocking {
+        app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).apply()
+        val facts = listOf(localMemory("我喜欢绿色界面")!!, localMemory("项目进度已经完成设计")!!)
+        assertEquals(2, ChatRecords.capture(app, "a", facts, projectId = "alpha"))
+        ChatRecords.updateFromChat(app, "a", "样式", "清新简洁", MemoryLayer.Surface, "偏好", "通用", "alpha")
+        assertEquals(1, ChatRecords.pendingDream(app, "alpha").size)
+        assertTrue(ChatRecords.pendingDream(app, "beta").isEmpty())
+        assertTrue(ChatRecords.prompt(app, "设计", "alpha").joinToString().contains("清新简洁"))
+        assertTrue(ChatRecords.prompt(app, "设计", "beta").isEmpty())
+        assertTrue(ChatRecords.prompt(app, "设计").isEmpty())
+        assertEquals(2, ChatRecords.capture(app, "b", facts, projectId = "beta"))
+    }
+
+    @Test fun reversePreferenceAndUndoManualDream() = runBlocking {
+        app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).apply()
+        suspend fun remember(text: String) = ChatRecords.capture(app, "a", listOf(localMemory(text)!!))
+        remember("我喜欢深色界面")
+        assertEquals(1, remember("我不再喜欢深色界面"))
+        assertEquals("我不再喜欢深色界面", ChatRecords.list(app, main).single().draft.text)
+        assertTrue(ChatRecords.undo(app, ChatRecords.undoable.value!!))
+        assertEquals("我喜欢深色界面", ChatRecords.list(app, main).single().draft.text)
+        remember("项目进度已经完成设计")
+        ChatRecords.dream(app, true)
+        assertTrue(ChatRecords.pendingDream(app).isEmpty())
+        assertTrue(ChatRecords.undo(app, ChatRecords.undoable.value!!))
+        assertEquals(1, ChatRecords.pendingDream(app).size)
+    }
+
     @Test fun captureThenRecallAndUndo() = runBlocking {
         val prefs = app.getSharedPreferences("dream-memory", 0)
         val facts = listOf(checkNotNull(localMemory("请记住我喜欢简洁的界面")))
