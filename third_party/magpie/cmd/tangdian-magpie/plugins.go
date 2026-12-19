@@ -23,7 +23,7 @@ const (
 	webSearchPluginSpec = webSearchPackage + "@" + webSearchVersion
 
 	workBuddyPackage    = "@magpie-community/opencode-workbuddy-auth"
-	workBuddyVersion    = "0.2.75"
+	workBuddyVersion    = "0.2.76"
 	workBuddyPluginSpec = workBuddyPackage + "@" + workBuddyVersion
 )
 

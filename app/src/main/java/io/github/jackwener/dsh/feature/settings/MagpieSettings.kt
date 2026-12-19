@@ -85,6 +85,7 @@ import io.github.jackwener.dsh.core.provider.ModelRequestProtocol
 import io.github.jackwener.dsh.core.provider.ThirdParty
 import io.github.jackwener.dsh.core.provider.presetOf
 import io.github.jackwener.dsh.nav.MagpieRoute
+import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -103,6 +104,8 @@ internal fun JSONObject.strings(name: String): List<String> = optJSONArray(name)
 internal fun JSONObject.rows(key: String): List<JSONObject> = optJSONArray(key)?.let { items ->
     List(items.length()) { items.getJSONObject(it) }
 }.orEmpty()
+
+internal fun JSONObject.isMagpiePluginProvider(): Boolean = optBoolean("plugin")
 
 internal data class MagpieUiState(val snapshot: JSONObject? = null, val working: Boolean = false, val loading: Boolean = false, val error: Int? = null)
 
@@ -245,11 +248,16 @@ internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, 
         onDeepSeek = { open(io.github.jackwener.dsh.nav.ProviderRoute(id = io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK)) })
     MagpieContent(vm) { snapshot, working ->
         val matches = snapshot.rows("providers").filter { p ->
-            !p.optBoolean("plugin") && !p.optBoolean("account") &&
+            !p.optBoolean("account") &&
                 (p.optString("name").contains(term, true) || p.strings("models").any { it.contains(term, true) })
         }
         MagpieProviders(matches, working, vm::setProviderEnabled) { id ->
-            open(MagpieRoute(MagpiePageKind.Provider.name, id))
+            val provider = matches.firstOrNull { it.optString("id") == id }
+            if (provider?.isMagpiePluginProvider() == true) {
+                open(PluginRoute("@magpie-community/opencode-workbuddy-auth"))
+            } else {
+                open(MagpieRoute(MagpiePageKind.Provider.name, id))
+            }
         }
         if (matches.isEmpty() && !official) Text(stringResource(R.string.ms_empty), color = Dsh.colors.labelSecondary)
         if (term.isNotEmpty()) return@MagpieContent
@@ -278,7 +286,7 @@ internal fun ServiceHeading(label: Int) {
 @Composable
 private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnabled: (String, Boolean) -> Unit,
                             openProvider: (String) -> Unit) {
-    val providers = vendors.filterNot { it.optBoolean("plugin") || it.optBoolean("account") }
+    val providers = vendors.filterNot { it.optBoolean("account") }
     if (providers.isNotEmpty()) ServiceHeading(R.string.provider_unified_list)
     providers.forEachIndexed { index, item ->
         Column(Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 8.dp)
@@ -286,9 +294,14 @@ private fun MagpieProviders(vendors: List<JSONObject>, working: Boolean, setEnab
             val id = item.getString("id")
             val name = item.getString("name")
             val enabled = !item.optBoolean("off")
+            val plugin = item.isMagpiePluginProvider()
+            val modelStatus = stringResource(R.string.magpie_models_selected,
+                item.strings("enabledModels").size, item.strings("models").size)
             SettingsRow(name,
-                if (enabled) stringResource(R.string.magpie_models_selected, item.strings("enabledModels").size, item.strings("models").size)
-                else stringResource(R.string.magpie_provider_stopped), divider = false,
+                if (!enabled) stringResource(R.string.magpie_provider_stopped)
+                else if (plugin) stringResource(R.string.magpie_plugin_signed_in_provider, modelStatus)
+                else modelStatus,
+                divider = false,
                 onClick = if (working) null else ({ openProvider(id) }),
                 leading = { ProviderMark(item.optString("iconData").ifBlank { "builtin:${item.optString("icon")}" }, name, 27.dp) },
                 trailing = {

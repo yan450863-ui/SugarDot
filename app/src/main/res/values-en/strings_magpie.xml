@@ -17,6 +17,7 @@
     <string name="magpie_model_limits_invalid">Context must be 4,096–10,000,000. Enter a manual output limit from 256 to 5,000,000.</string>
     <string name="magpie_set_models">Set models</string>
     <string name="magpie_models_selected">%1$d of %2$d enabled</string>
+    <string name="magpie_plugin_signed_in_provider">Signed in · %1$s</string>
     <string name="magpie_manual_model">Model ID</string>
     <string name="magpie_add_model">Add</string>
     <string name="magpie_apply_models">Done</string>
