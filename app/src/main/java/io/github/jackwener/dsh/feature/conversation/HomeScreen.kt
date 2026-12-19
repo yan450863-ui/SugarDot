@@ -775,6 +775,11 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
     val modelNotice = live.model?.takeIf { model.fellBack }?.let {
         stringResource(R.string.session_model_gone, modelLabel(it.model), modelLabel(model.choice.model))
     }
+    val connected = remote?.state as? io.github.jackwener.dsh.core.remote.RemoteState.Connected
+    val host = live.hostId
+    val phonePicker: (@Composable () -> Unit)? = if (host != null && host == remote?.hostId && connected?.phoneModels == true) {
+        { PhonePicker(vm, host, live.sessionId, connected, live.running) }
+    } else null
     val actions = ComposerActions(
         onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
         onTrajectory = if (conv.isEmpty) null else ({ vm.openDetails(0) }),
@@ -802,7 +807,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             composer, model.choice,
             onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,
             onTakePicture = onTakePicture, actions = actions,
-            modelNotice = modelNotice, remoteLabel = remote?.label,
+            modelNotice = modelNotice, remoteLabel = remote?.label, phonePicker = phonePicker,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
         )
         else -> Composer(
@@ -816,7 +821,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             showChips = showChips,
             canSendEmpty = canSendEmpty,
             modelChangePending = modelChangePending,
-            remoteLabel = remote?.label,
+            remoteLabel = remote?.label, phonePicker = phonePicker,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
             honorDraftFocusRequests = honorDraftFocusRequests,
         )

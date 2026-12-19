@@ -171,6 +171,7 @@ internal fun SugarComposer(
     onTakePicture: () -> Unit,
     actions: ComposerActions,
     modelNotice: String?,
+    phonePicker: (@Composable () -> Unit)? = null,
     remoteLabel: String?,
     nativeDeepSeekAvailable: Boolean,
 ) {
@@ -391,7 +392,7 @@ internal fun SugarComposer(
                                 }
                             }
                         } else if (!compact && remoteLabel != null) {
-                            Text(remoteLabel, Modifier.weight(1f).padding(horizontal = 8.dp), style = DshType.xs13m,
+                            if (phonePicker != null) Box(Modifier.weight(1f)) { phonePicker() } else Text(remoteLabel, Modifier.weight(1f).padding(horizontal = 8.dp), style = DshType.xs13m,
                                 color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (compact) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Radius.md)

@@ -41,7 +41,8 @@ import javax.inject.Singleton
 sealed interface RemoteState {
     data object Idle : RemoteState
     data object Connecting : RemoteState
-    data class Connected(val cwd: String, val desktop: Boolean = false, val generation: Int = 0) : RemoteState
+    data class Connected(val cwd: String, val desktop: Boolean = false, val generation: Int = 0,
+                         val phoneModels: Boolean = false, val assistants: Boolean = false) : RemoteState
     /** The last connection attempt failed, or the link dropped ([RemoteException.Kind.Disconnected]). */
     data class Failed(val error: RemoteException) : RemoteState
 }
@@ -131,7 +132,7 @@ class RemoteEngine internal constructor(
             runtime = rt
             generation = gen
             Log.i(TAG, "host $hostId gen $gen connected in ${System.currentTimeMillis() - t0} ms (cwd ${rt.cwd})")
-            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen))
+            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen, rt.phoneModels, rt.assistants))
             scope.launch { hosts.rememberProject(host, rt.cwd) }
             watchNetwork()
             RemoteService.start(context)

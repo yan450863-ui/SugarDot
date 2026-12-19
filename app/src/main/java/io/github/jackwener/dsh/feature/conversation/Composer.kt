@@ -286,6 +286,7 @@ fun Composer(
      * Remote mode (#51): the conversation runs on a computer's dsh, named by this label (host · model). Its model
      * is the host's, so the chip only shows it; files on the phone cannot be referenced there (images are sent).
      */
+    phonePicker: (@Composable () -> Unit)? = null,
     remoteLabel: String? = null,
     nativeDeepSeekAvailable: Boolean,
     honorDraftFocusRequests: Boolean = true,
@@ -415,7 +416,7 @@ fun Composer(
             }
             // The context ring and model chip take only the space left, so Send always stays on screen.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
-            if (showChips && remoteLabel != null) Text(remoteLabel, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), style = DshType.xs13m,
+            if (showChips && remoteLabel != null) if (phonePicker != null) Box(Modifier.weight(1f)) { phonePicker() } else Text(remoteLabel, Modifier.weight(1f, fill = false).padding(horizontal = 6.dp), style = DshType.xs13m,
                 color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (showChips && remoteLabel == null && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource)
             if (showChips && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) PrivacyImageControl(compact = true)

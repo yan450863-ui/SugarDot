@@ -11,7 +11,7 @@ import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 
 @Serializable
-internal data class DesktopRow(val id: String, val title: String, val project: String, val running: Boolean, val updated: Long)
+internal data class DesktopRow(val id: String, val title: String, val project: String, val running: Boolean, val updated: Long, val assistant: String = "dsh")
 
 @Serializable
 internal data class DesktopMessage(val seq: Long, val role: String, val text: String)
@@ -22,12 +22,12 @@ internal data class DesktopEffort(val id: String, val name: String)
 @Serializable
 internal data class DesktopModel(
     val provider: String, val model: String, val name: String = model, val effort: String = "",
-    val efforts: List<DesktopEffort> = emptyList(),
+    val efforts: List<DesktopEffort> = emptyList(), val stale: Boolean = false,
 )
 
 @Serializable
 internal data class DesktopReply(
-    val error: String? = null,
+    val error: String? = null, val dsh: Boolean = false, val codex: Boolean = false, val version: Int = 0,
     val sessions: List<DesktopRow> = emptyList(), val next: Int? = null, val id: String? = null,
     val messages: List<DesktopMessage> = emptyList(), val more: Boolean = false,
     val cursor: Long? = null, val running: Boolean = false, val accepted: Boolean = false,
@@ -38,6 +38,7 @@ internal data class DesktopReply(
 internal class DesktopFailure(val reason: String) : Exception(reason)
 
 internal class DesktopChat(private val engine: RemoteEngine, private val connection: RemoteState.Connected) {
+    val assistants get() = connection.assistants
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun request(action: String, id: String? = null, params: JsonObjectBuilder.() -> Unit = {}): DesktopReply =

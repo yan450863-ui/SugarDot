@@ -24,4 +24,5 @@
     <string name="desktop_placeholder">给电脑上的 DSH 发消息</string>
     <string name="desktop_send">发送</string>
     <string name="desktop_you">你</string>
+    <string name="desktop_codex_scope">Codex 仅共享当前目录，独立运行，不保证实时同步，不支持审批。</string>
 </resources>

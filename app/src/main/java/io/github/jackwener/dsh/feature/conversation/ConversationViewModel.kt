@@ -226,6 +226,8 @@ open class ConversationController(
         .stateIn(viewModelScope, SharingStarted.Eagerly, Conversation())
 
     /** Remote mode (#51): the computer this conversation runs on and its link, or null (this phone). */
+    internal val phoneModels get() = store.phoneModels
+    internal fun phoneEngine(host: String) = remotes.engine(host)
     val remote: StateFlow<RemoteView?> = combine(live.map { it.hostId }.distinctUntilChanged(), remoteHosts.hosts, remotes.states) { hostId, hosts, states ->
         hostId?.let { id -> RemoteView(id, hosts.firstOrNull { it.id == id }, states[id] ?: RemoteState.Idle) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)

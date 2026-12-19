@@ -53,6 +53,7 @@ import io.github.jackwener.dsh.core.remote.DesktopMessage
 import io.github.jackwener.dsh.core.remote.DesktopModel
 import io.github.jackwener.dsh.core.remote.DesktopReply
 import io.github.jackwener.dsh.core.remote.DesktopRow
+import io.github.jackwener.dsh.core.remote.phoneCatalog
 import io.github.jackwener.dsh.core.remote.RemoteHost
 import io.github.jackwener.dsh.core.remote.RemoteState
 import kotlinx.coroutines.currentCoroutineContext
@@ -126,28 +127,32 @@ private fun DesktopWarning(reason: String) {
 private fun DesktopList(chat: DesktopChat, cwd: String, open: (DesktopRow) -> Unit) {
     val colors = Dsh.colors
     val scope = rememberCoroutineScope()
+    var caps by remember { mutableStateOf<DesktopReply?>(null) }
     var sessions by remember { mutableStateOf(emptyList<DesktopRow>()) }
     var next by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var search by remember { mutableStateOf("") }
     val date = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    fun load(offset: Int = 0, create: Boolean = false) {
+    fun load(offset: Int = 0, create: String? = null) {
         if (loading) return
         loading = true
         error = null
         scope.launch {
             try {
-                if (create) {
-                    val id = checkNotNull(chat.request("create").id)
-                    open(DesktopRow(id, "", cwd, false, System.currentTimeMillis()))
+                if (create != null) {
+                    val id = checkNotNull(chat.request("create") { if (chat.assistants) put("assistant", create) }.id)
+                    open(DesktopRow(id, "", cwd, false, System.currentTimeMillis(), create))
                 } else {
+                    if (offset == 0 && chat.assistants) {
+                        caps = chat.request("capabilities").also { if (it.version != 2) throw DesktopFailure("unsupported") }
+                    }
                     val page = chat.request("list") { put("offset", offset) }
                     sessions = if (offset == 0) page.sessions else (sessions + page.sessions).distinctBy { it.id }
                     next = page.next
                 }
             } catch (failure: Exception) {
-                error = desktopError(failure, create)
+                error = desktopError(failure, create != null)
                 if (error == "locked") sessions = emptyList()
             } finally { loading = false }
         }
@@ -156,13 +161,19 @@ private fun DesktopList(chat: DesktopChat, cwd: String, open: (DesktopRow) -> Un
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(cwd, Modifier.weight(1f), style = DshType.xxs12, color = colors.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
         IconBtn(R.drawable.dsw_refresh_outline, { load() }, contentDescription = stringResource(R.string.desktop_refresh), enabled = !loading)
-        DButton(stringResource(R.string.new_session), { load(create = true) }, variant = BtnVariant.Outline, size = BtnSize.Sm,
+        if (!chat.assistants || caps?.dsh == true) DButton(if (caps?.codex == true) "+ DSH" else stringResource(R.string.new_session), { load(create = "dsh") }, variant = BtnVariant.Outline, size = BtnSize.Sm,
             enabled = !loading && error == null)
     }
     error?.let { DesktopWarning(it) }
+    if (caps?.codex == true) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.desktop_codex_scope), Modifier.weight(1f), style = DshType.xxs12, color = colors.labelSecondary)
+            DButton("+ Codex", { load(create = "codex") }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !loading && error == null)
+        }
+    }
     if (sessions.isNotEmpty()) DInput(search, { search = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
         placeholder = stringResource(R.string.desktop_search))
-    val groups = sessions.filter { it.title.contains(search, true) || it.project.contains(search, true) }.groupBy { it.project }
+    val groups = sessions.filterNot { it.id == "codex:new" && caps?.codex == true }.filter { it.title.contains(search, true) || it.project.contains(search, true) }.groupBy { if (it.assistant == "codex") "Codex · ${it.project}" else it.project }
     LazyColumn(Modifier.fillMaxSize()) {
         if (groups.isEmpty() && error == null && !loading) item {
             Text(stringResource(R.string.desktop_empty), Modifier.padding(vertical = 20.dp), color = colors.labelSecondary)
@@ -258,7 +269,7 @@ private fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, draft
             commands = chat.request("commands", id).commands
             if (commands.isEmpty()) throw DesktopFailure("command")
         } else {
-            models = chat.request("models").models
+            models = chat.request("models", id).models.filterNot { it.stale }
             if (models.isEmpty()) throw DesktopFailure("model")
         }
         menu = kind
@@ -267,6 +278,7 @@ private fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, draft
         Text(stringResource(when {
             busy || page == null && error == null -> R.string.loading
             page?.running == true -> R.string.desktop_running
+            id.startsWith("codex:") -> R.string.desktop_codex_scope
             else -> R.string.desktop_approval
         }), Modifier.weight(1f), style = DshType.xxs12, color = colors.labelSecondary)
         IconBtn(R.drawable.dsw_refresh_outline, { error = null; refresh++ }, enabled = !busy,
@@ -303,7 +315,7 @@ private fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, draft
                 }
             }
         }
-        Box {
+        if (!id.startsWith("codex:")) Box {
             DButton(stringResource(R.string.desktop_command), { choose("commands") }, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = enabled)
             DMenu(menu == "commands", { menu = "" }) {
                 commands.forEach { command -> MenuItem("/$command", { edit("/$command $draft"); menu = "" }) }
@@ -326,7 +338,7 @@ private fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, draft
                 read()
                 scroll.scrollToItem(0)
             }
-        }, enabled = enabled && draft.isNotBlank())
+        }, enabled = enabled && draft.isNotBlank() && !(id.startsWith("codex:") && draft.trimStart().startsWith("/")))
     }
 }
 
@@ -347,6 +359,57 @@ private fun DesktopBubble(item: DesktopMessage) {
         SelectionContainer {
             Text(item.text, Modifier.background(if (user) colors.info.copy(alpha = .1f) else colors.bgLayer1, Radius.lg).padding(12.dp),
                 style = DshType.s14, color = colors.labelPrimary)
+        }
+    }
+}
+
+@Composable
+internal fun PhonePicker(vm: ConversationController, host: String, id: String, connection: RemoteState.Connected, running: Boolean) = key(host, id, connection) {
+    var chosen by remember { mutableStateOf(vm.phoneModels.choice(host, id)) }
+    var menu by remember { mutableStateOf(false) }
+    var catalog by remember { mutableStateOf<DesktopReply?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<DesktopModel?>(null) }
+    LaunchedEffect(menu) {
+        if (!menu) return@LaunchedEffect
+        failed = false
+        catalog = null
+        try {
+            catalog = vm.phoneEngine(host).phoneCatalog(connection)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            failed = true
+        }
+    }
+    fun save(model: DesktopModel) {
+        if (running) return
+        vm.phoneModels.save(host, id, model)
+        chosen = model
+        pending = null
+        menu = false
+    }
+    val route = chosen ?: catalog?.selected
+    Box(Modifier.fillMaxWidth()) {
+        val label = route?.let { it.name + if (it.effort.isBlank()) "" else " · ${it.effort}" } ?: stringResource(R.string.desktop_model)
+        DesktopChoice(label, !running) { pending = null; menu = true }
+        DMenu(menu && !running, { menu = false }) {
+            val entry = pending
+            when {
+                failed || catalog?.models?.isEmpty() == true -> MenuItem(stringResource(R.string.desktop_model_error), { menu = false })
+                catalog == null -> MenuItem(stringResource(R.string.loading), {}, enabled = false)
+                entry == null -> catalog?.models.orEmpty().forEach { model ->
+                    MenuItem(model.name, { if (model.efforts.isEmpty()) save(model) else pending = model },
+                        description = model.provider, selected = route?.model == model.model && route.provider == model.provider)
+                }
+                else -> {
+                    MenuItem("‹ ${entry.name} · " + stringResource(R.string.desktop_effort), { pending = null })
+                    MenuItem(stringResource(R.string.desktop_default), { save(entry.copy(effort = "")) })
+                    entry.efforts.forEach { effort ->
+                        MenuItem(effort.name, { save(entry.copy(effort = effort.id)) },
+                            selected = route?.provider == entry.provider && route.model == entry.model && route.effort == effort.id)
+                    }
+                }
+            }
         }
     }
 }

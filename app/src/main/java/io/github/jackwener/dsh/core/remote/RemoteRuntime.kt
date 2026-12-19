@@ -28,6 +28,8 @@ class RemoteRuntime private constructor(
     /** The remote working directory new sessions start in (absolute). */
     val cwd: String,
     val desktop: Boolean,
+    val phoneModels: Boolean,
+    val assistants: Boolean,
 ) : Closeable {
     val isOpen: Boolean get() = connection.isOpen
 
@@ -103,7 +105,9 @@ class RemoteRuntime private constructor(
                     if (!connection.isOpen || e.code == -32000) throw exited(connection, e.message ?: "dsh exited")
                     throw RemoteException(RemoteException.Kind.Initialize, e.message ?: "initialize failed", cause = e)
                 }
-                return RemoteRuntime(connection, peer, cwd, (initialization as? JsonObject)?.get("sugarDotDesktop") == JsonPrimitive(1))
+                val caps = initialization as? JsonObject
+                return RemoteRuntime(connection, peer, cwd, caps?.get("sugarDotDesktop") == JsonPrimitive(1),
+                    supportsPhoneModels(caps), caps?.get("sugarDotAssistants") == JsonPrimitive(2))
             } catch (e: Throwable) {
                 opened?.close()
                 if (e is RemoteException || e is kotlinx.coroutines.CancellationException) throw e

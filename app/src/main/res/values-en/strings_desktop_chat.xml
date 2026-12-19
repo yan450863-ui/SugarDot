@@ -24,4 +24,5 @@
     <string name="desktop_placeholder">Message DSH on your computer</string>
     <string name="desktop_send">Send</string>
     <string name="desktop_you">You</string>
+    <string name="desktop_codex_scope">Codex runs separately in this folder only. Live sync is not guaranteed. Approvals are unavailable.</string>
 </resources>

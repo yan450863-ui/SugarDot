@@ -26,6 +26,9 @@ import io.github.jackwener.dsh.core.engine.EngineManager
 import io.github.jackwener.dsh.core.engine.EngineMetrics
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.engine.JsonRpcPeer
+import io.github.jackwener.dsh.core.remote.PhoneModels
+import io.github.jackwener.dsh.core.remote.confirmPhoneModel
+import io.github.jackwener.dsh.core.remote.DesktopFailure
 import io.github.jackwener.dsh.core.engine.TurnWakeLock
 import io.github.jackwener.dsh.core.engine.EngineStartException
 import io.github.jackwener.dsh.core.engine.JsonRpcException
@@ -351,6 +354,7 @@ class SessionStore @Inject constructor(
     fun hasRunning(hostId: String?) = states.values.any { it.value.running && it.value.hostId == hostId }
 
     /** The runtime of [hostId]'s conversations: this phone's engine (null) or that computer's dsh (#51). */
+    internal val phoneModels by lazy { PhoneModels(context) }
     private fun engineOf(hostId: String?): SdkEngine = hostId?.let(remotes::engine) ?: engine
 
     private val SdkEngine.hostId: String? get() = (this as? RemoteEngine)?.hostId
@@ -623,6 +627,15 @@ class SessionStore @Inject constructor(
                     images.forEach { (mime, data) -> addJsonObject { put("type", "image"); put("mimeType", mime); put("data", data) } }
                 }
             }
+            val remoteChoice = if (target is RemoteEngine && live.hostId != null &&
+                (target.state.value as? io.github.jackwener.dsh.core.remote.RemoteState.Connected)?.phoneModels == true)
+                phoneModels.choice(live.hostId, sessionId) else null
+            suspend fun selectRemote() {
+                if (remoteChoice == null) return
+                confirmPhoneModel(sessionId, remoteChoice, sdk::request)
+                if (target.sdkIfReady() !== sdk) throw DesktopFailure("offline")
+            }
+            selectRemote()
             try {
                 dispatchPrompt(sessionId, local, epoch) { sdk.request("session/prompt", request) } ?: return false
             } catch (e: JsonRpcException) {
@@ -639,6 +652,7 @@ class SessionStore @Inject constructor(
                 }
                 if (live.hostId == null) bindWorkspace(sdk, sessionId)
                 sendPendingWorkingDirectory(sdk, sessionId)
+                selectRemote()
                 dispatchPrompt(sessionId, local, epoch) { sdk.request("session/prompt", request) } ?: return false
             }
             if (local != null && !appPrompt && ruleId == null && ruleIdOfSession(sessionId) == null) sendAccepted(gen)
@@ -653,6 +667,9 @@ class SessionStore @Inject constructor(
         } catch (e: RouteUnavailableException) {
             if (wasStopped()) return false
             fail(sessionId, modelRouteErrorKind(e), e.message.orEmpty(), null, retryText)
+        } catch (e: DesktopFailure) {
+            if (wasStopped()) return false
+            fail(sessionId, RemoteErrors.KIND, context.getString(if (e.reason == "busy") R.string.desktop_busy else R.string.desktop_model_error), e.reason, retryText)
         } catch (e: SessionModelRefused) {
             if (wasStopped()) return false
             fail(sessionId, MODEL_ROUTE_ERROR, context.getString(R.string.err_session_model, e.label, e.message ?: ""), null, retryText)
@@ -1165,6 +1182,7 @@ class SessionStore @Inject constructor(
             checkpoints.remove(it.id)
             io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, it.id)
         }
+        dao.get(sessionId)?.hostId?.let { phoneModels.forget(it, sessionId) }
         dao.delete(sessionId); dao.deleteEvents(sessionId); states.remove(sessionId)
         checkpoints.remove(sessionId)
         io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, sessionId)
