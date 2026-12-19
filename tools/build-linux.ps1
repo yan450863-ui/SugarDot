@@ -73,7 +73,8 @@ function Build-Magpie {
     $magpieDir = Join-Path $MagpieAssets 'magpie'
     $magpieCore = Join-Path $nativeAbiOut 'libmagpie.so'
     New-Item -ItemType Directory -Path $magpieDir -Force | Out-Null
-    $privacyBuild = Join-Path $toolRoot "out/release-$($release.releaseName)/privacy-filter"
+    # CMake records absolute source paths, even when two worktrees share a version.
+    $privacyBuild = Join-Path $repo ".gradle/standalone-privacy/$abi"
     & (Join-Path $PSScriptRoot 'build-privacy-filter.ps1') -ToolRoot $toolRoot -NdkHome $NdkHome -Output $nativeAbiOut -Notices $magpieDir -BuildDirectory $privacyBuild
     $goEnvironment = @{
         GOTOOLCHAIN = 'local'; GOWORK = 'off'; CGO_ENABLED = '1'; GOOS = 'android'; GOARM64 = 'v8.0'
