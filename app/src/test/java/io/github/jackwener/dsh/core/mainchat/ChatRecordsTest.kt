@@ -28,6 +28,19 @@ class ChatRecordsTest {
         return RecordDraft(RecordKind.PLAN, "test reminder, private", future.toLocalDate(), future.toLocalTime(), future.zone)
     }
 
+    @Test fun recallQuestionNeverBecomesAPreference() = runBlocking {
+        app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).putBoolean("review", true).apply()
+        val prompt = "Which demo palette do I prefer. Name only. No tools."
+        listOf(prompt, "我最喜欢哪种颜色。", "我偏好什么配色", "你还记得我喜欢蓝色吗。", "Do I prefer teal.").forEach {
+            assertFalse(memoryStatement(it))
+            assertNull(memoryCandidate(it))
+        }
+        assertEquals(0, ChatRecords.capture(app, "test", listOf(MemoryFact(prompt, "偏好", MemoryLayer.Surface)), model = true))
+        assertTrue(ChatRecords.list(app, main).isEmpty())
+        assertNotNull(localMemory("我喜欢蓝色。"))
+        assertNotNull(localMemory("I prefer JuniperSail for demo palettes."))
+    }
+
     @Test fun projectIsolationIncludesToolWritesScratchAndRecallCache() = runBlocking {
         app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).apply()
         val facts = listOf(localMemory("我喜欢绿色界面")!!, localMemory("项目进度已经完成设计")!!)

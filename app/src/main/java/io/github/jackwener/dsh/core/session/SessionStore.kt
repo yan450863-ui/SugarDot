@@ -253,7 +253,7 @@ class SessionStore @Inject constructor(
         val live = states[id]?.value ?: return false
         val prompt = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return false
         val text = textOf(prompt.data["content"])
-        return live.running && !text.startsWith(APP_PROMPT_PREFIX) && io.github.jackwener.dsh.core.mainchat.safeMemoryText(text) &&
+        return live.running && !text.startsWith(APP_PROMPT_PREFIX) && io.github.jackwener.dsh.core.mainchat.memoryStatement(text) &&
             row.parentId == null && row.hostId == null && row.ruleId == null && ruleIdOfSession(id) == null
     }
 
@@ -602,7 +602,7 @@ class SessionStore @Inject constructor(
                     io.github.jackwener.dsh.core.mainchat.ChatRecords.prompt(context, text, memoryProject(sessionId))
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
                 val writableMemory = recall && io.github.jackwener.dsh.core.mainchat.ChatRecords.writable(context) &&
-                    allowsDeviceMutation(sessionId) && io.github.jackwener.dsh.core.mainchat.safeMemoryText(text)
+                    allowsDeviceMutation(sessionId) && io.github.jackwener.dsh.core.mainchat.memoryStatement(text)
                 sdk.request("android/session/memory", buildJsonObject {
                     put("sessionId", sessionId)
                     put("writable", writableMemory)

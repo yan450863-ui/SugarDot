@@ -7,9 +7,18 @@ internal fun safeMemoryText(text: String) = text.isNotBlank() && !containsSecret
 private val explicit = Regex("^(?:请你?|麻烦你?|你)?(?:帮我)?(?:记住|记一下|记下来|记下|记得|记到记忆里|remember\\b)[，,:： ]*", RegexOption.IGNORE_CASE)
 private val preference = Regex("^(?:我现在喜欢|我不再喜欢|我(?:一直|平时|通常|更|比较|最)?(?:喜欢|偏好|习惯|不喜欢|讨厌|希望以后)|以后(?:都|请|默认|回答|回复|用)|默认(?:使用|用)|I (?:prefer|always use) )", RegexOption.IGNORE_CASE)
 private val progress = Regex("^(?:我的项目|我们项目|项目进度|当前进度|目前进度|我们决定|我决定|我的目标|我的计划)")
+// A recall question may be punctuated as a statement. Keep it readable, never writable.
+private val recallQuestion = Regex(
+    """(?:^|[。.!！]\s*)(?:(?:please\s+)?(?:what|which|when|where|who|why|how|do i|did i|do you remember|can you (?:recall|remember|tell))\b|(?:你还?记得|还记得|你知道|请问|我(?:之前|以前|最|通常|平时|更|一直|现在)?(?:喜欢|偏好|习惯|想要|用|选择|决定|说过|是).{0,32}?(?:什么|哪[一种个款些里边]|多少|怎么|谁|几种)))|[吗么呢][。.!！]*$""",
+    RegexOption.IGNORE_CASE,
+)
+internal fun memoryStatement(text: String): Boolean {
+    val input = text.trim()
+    return safeMemoryText(input) && '?' !in input && '？' !in input && !recallQuestion.containsMatchIn(input)
+}
+
 internal fun memoryCandidate(text: String): String? = text.trim().takeIf {
-    it.length in 5..500 && safeMemoryText(it) && it.none { c -> c in "\n\r?？“”\"" } &&
-        !it.endsWith("吗") && !it.endsWith("么") && !it.endsWith("呢") && !it.startsWith("/")
+    it.length in 5..500 && memoryStatement(it) && it.none { c -> c in "\n\r“”\"" } && !it.startsWith("/")
 }
 internal fun localMemory(text: String): MemoryFact? {
     val input = memoryCandidate(text) ?: return null

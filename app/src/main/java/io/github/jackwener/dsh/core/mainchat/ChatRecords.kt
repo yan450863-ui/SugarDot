@@ -53,7 +53,7 @@ internal object ChatRecords {
         val now = System.currentTimeMillis()
         var updates = 0
         for (fact in facts) {
-            if (!safeMemoryText(fact.text) || fact.category !in memoryCategories || fact.text.length !in 3..240) continue
+            if (!memoryStatement(fact.text) || fact.category !in memoryCategories || fact.text.length !in 3..240) continue
             val key = memoryKey(fact.text)
             val scoped = next.filter { it.draft.projectId == projectId && it.draft.layer != MemoryLayer.Archive }
             if (!model && fact.category == "偏好") {
@@ -88,7 +88,7 @@ internal object ChatRecords {
         val rows = read(context, true)
         val next = rows.map { row ->
             val quote = quotes[source.indexOf(row)] ?: return@map row
-            if (row !in source || !row.draft.text.contains(quote) || !safeMemoryText(quote)) return@map row
+            if (row !in source || !row.draft.text.contains(quote) || !memoryStatement(quote)) return@map row
             val draft = row.draft.copy(text = quote, layer = MemoryLayer.Deep)
             val duplicate = rows.any { it.draft.projectId == draft.projectId && it.draft.layer == MemoryLayer.Deep && memoryKey(it.draft.text) == memoryKey(quote) }
             if (rows.any { memoryConflict(it.draft, draft) }) return@map row
