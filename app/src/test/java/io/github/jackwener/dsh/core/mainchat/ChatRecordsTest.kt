@@ -28,6 +28,30 @@ class ChatRecordsTest {
         return RecordDraft(RecordKind.PLAN, "test reminder, private", future.toLocalDate(), future.toLocalTime(), future.zone)
     }
 
+    @Test fun captureThenRecallAndUndo() = runBlocking {
+        val prefs = app.getSharedPreferences("dream-memory", 0)
+        val facts = listOf(checkNotNull(localMemory("请记住我喜欢简洁的界面")))
+        assertEquals(0, ChatRecords.capture(app, "test", facts))
+        prefs.edit().putBoolean("recall", true).putBoolean("write", true).apply()
+        assertEquals(0, ChatRecords.capture(app, "test", facts, model = true))
+        assertEquals(1, ChatRecords.capture(app, "test", facts))
+        assertEquals(0, ChatRecords.capture(app, "test", facts))
+        assertTrue(ChatRecords.prompt(app, "你好").single().contains("简洁的界面"))
+        assertTrue(ChatRecords.undo(app, checkNotNull(ChatRecords.notice.value)))
+        assertTrue(ChatRecords.prompt(app, "你好").isEmpty())
+    }
+
+    @Test fun modelCannotChangeEditedScratchNote() = runBlocking {
+        app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).putBoolean("review", true).apply()
+        val fact = checkNotNull(localMemory("项目进度已经完成设计"))
+        ChatRecords.capture(app, "test", listOf(fact))
+        val batch = ChatRecords.pendingDream(app)
+        val row = batch.single()
+        ChatRecords.save(app, main, row.draft.copy(text = "最新进度"), row.id)
+        assertEquals(0, ChatRecords.applyDream(app,"test",batch,mapOf(0 to "已经完成设计")))
+        assertEquals("最新进度",ChatRecords.list(app, main).single().draft.text)
+    }
+
     @Test fun oldMemoryNeverEntersDreamStore() = runBlocking {
         val old = java.io.File(app.noBackupFilesDir, "main-chat/records-v1.json")
         old.parentFile!!.mkdirs()
