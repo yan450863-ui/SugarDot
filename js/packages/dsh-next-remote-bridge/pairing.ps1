@@ -34,13 +34,34 @@ $devices.DropDownStyle = 'DropDownList'
 $devices.AccessibleName = '已配对设备'
 $remove = Add-PairControl Button '解除配对' 330 545 106 36
 $remove.Enabled = $false
-$share = Add-PairControl Button '共享电脑对话' 28 594 408 36
+$share = Add-PairControl Button '共享 DSH 对话' 28 594 199 36
+$codexShare = Add-PairControl Button '共享 Codex 对话' 237 594 199 36
+$allShare = Add-PairControl Button '共享全部 DSH' 28 636 199 36
+$codexShare.Visible = $false
+$allShare.Visible = $false
+$script:codex = @()
 $share.Visible = $false
 $script:shared = @()
+$script:sharedAll = @()
 function Update-DesktopShare {
     $share.Enabled = $null -ne $devices.SelectedItem
-    $share.Text = if ($script:shared -contains $devices.SelectedItem) { '停止共享电脑对话' } else { '共享电脑对话' }
+    $share.Text = if ($script:shared -contains $devices.SelectedItem) { '停止共享 DSH 对话' } else { '共享 DSH 对话' }
+    $allShare.Enabled = $share.Enabled
+    $allShare.Text = if ($script:sharedAll -contains $devices.SelectedItem) { '停止共享全部 DSH' } else { '共享全部 DSH' }
+    $codexShare.Enabled = $share.Enabled
+    $codexShare.Text = if ($script:codex -contains $devices.SelectedItem) { '停止共享 Codex 对话' } else { '共享 Codex 对话' }
 }
+$codexShare.Add_Click({
+    $device = $devices.SelectedItem
+    if (!$device) { return }
+    $directory = $folder.Text
+    $enable = $script:codex -notcontains $device
+    $message = if ($enable) { "允许 $device 查看此目录的 Codex 历史、新建和续聊空闲对话、切换模型？`n`n$directory`n`n使用电脑的 Codex 账户和额度。仅限自己的手机。请勿同时在电脑操作同一对话。" } else { "停止共享 Codex 并断开该手机？" }
+    if ([Windows.Forms.MessageBox]::Show($form, $message, $codexShare.Text, 'YesNo') -eq 'Yes') {
+        $request = @{ username = $device; directory = $directory; enable = $enable } | ConvertTo-Json -Compress
+        [Console]::WriteLine('codex:' + $request)
+    }
+})
 $devices.Add_SelectedIndexChanged({ Update-DesktopShare })
 $share.Add_Click({
     $device = $devices.SelectedItem
@@ -49,7 +70,17 @@ $share.Add_Click({
     $enable = $script:shared -notcontains $device
     $message = if ($enable) { "允许 $device 查看并续聊此目录及其子目录中的 DSH 对话、切换模型和运行支持的命令？`n`n$directory`n`n对话可能包含敏感信息。请只授权自己的手机。" } else { "停止向 $device 共享电脑对话并断开该手机？" }
     if ([Windows.Forms.MessageBox]::Show($form, $message, $share.Text, 'YesNo') -eq 'Yes') {
-        $request = @{ username = $device; directory = $directory; enable = $enable } | ConvertTo-Json -Compress
+        $request = @{ username = $device; directory = $directory; enable = $enable; scope = 'root' } | ConvertTo-Json -Compress
+        [Console]::WriteLine('desktop:' + $request)
+    }
+})
+$allShare.Add_Click({
+    $device = $devices.SelectedItem
+    if (!$device) { return }
+    $enable = $script:sharedAll -notcontains $device
+    $message = if ($enable) { "允许 $device 查看此电脑上 DSH 的全部非归档对话，并在空闲时继续对话？`n`n包含不同工作目录的项目。对话内容可能包含敏感信息，只授权自己的手机。" } else { "停止向 $device 共享全部 DSH 对话并断开该手机？" }
+    if ([Windows.Forms.MessageBox]::Show($form, $message, $allShare.Text, 'YesNo') -eq 'Yes') {
+        $request = @{ username = $device; directory = $folder.Text; enable = $enable; scope = 'all' } | ConvertTo-Json -Compress
         [Console]::WriteLine('desktop:' + $request)
     }
 })
@@ -96,13 +127,18 @@ $timer.Add_Tick({
             $folder.Width = 408
             $hint.Text = '远程主机页扫码 · 关闭窗口即停止连接'
         } else {
-            $form.ClientSize = [Drawing.Size]::new(460, 652)
+            $form.ClientSize = [Drawing.Size]::new(460, 694)
             $share.Visible = $true
+            $allShare.Visible = $true
+            $codexShare.Visible = $true
+            $hint.Text = '同一 Wi-Fi 扫码，配对后在下方选择要共享的助手'
         }
         $folder.Text = $data.root
         $network.Text = "$($data.host):$($data.port)    ·    已配对 $($data.devices.Count) 台设备"
         $previous = $devices.SelectedItem
         $script:shared = @($data.shared)
+        $script:sharedAll = @($data.sharedAll)
+        $script:codex = @($data.codex)
         $devices.Items.Clear()
         foreach ($device in $data.devices) { [void]$devices.Items.Add($device) }
         $remove.Enabled = $devices.Items.Count -gt 0

@@ -1,5 +1,6 @@
 {
   "meta": {
+    "icon": "icon.png",
     "title": "SugarDot 局域网连接",
     "description": "点击「连接手机」扫码配对，已配对的 SugarDot 可直接重连。",
     "detail": "docs/DETAIL.md"

@@ -1,6 +1,6 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.3.0",
+  "version": "1.4.2",
   "description": "Provides an authenticated SSH SDK channel from SugarDot to this DSH NEXT profile.",
   "private": true,
   "type": "module",
@@ -9,22 +9,24 @@
     ".": "./index.js",
     "./client": "./client.js",
     "./package.json": "./package.json",
-    "./icon": "./icon.svg",
+    "./icon": "./icon.png",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
     "index.js",
     "client.js",
     "desktop.js",
+    "codex.js",
+    "assistants.js",
     "pairing.js",
     "pairing.ps1",
     "package.json",
     "cordis.patch.yml",
-    "icon.svg",
+    "icon.png",
     "locale/*.json",
     "docs/DETAIL.md"
   ],
-  "icon": "./icon.svg",
+  "icon": "./icon.png",
   "dependencies": {
     "qrcode-generator": "1.4.4",
     "ssh2": "1.17.0"

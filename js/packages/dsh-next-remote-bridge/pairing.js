@@ -12,6 +12,8 @@ const randomSecret = () => randomBytes(24).toString('base64url')
 export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, fixedRoot = false }) {
   let devices = record.devices ?? []
   const canUseDesktop = username => !fixedRoot && devices.some(device => device.username === username && device.desktopRoot === root)
+  const canUseDesktopAll = username => !fixedRoot && devices.some(device => device.username === username && device.desktopScope === 'all')
+  const canUseCodex = username => !fixedRoot && devices.some(device => device.username === username && device.codexRoot === root)
   let invite
   let window
   let opening
@@ -24,6 +26,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (!window?.stdin.writable) return
     window.stdin.write(JSON.stringify({ host, port, root, fixedRoot, activate, devices: devices.map(device => device.username),
       shared: devices.map(device => device.username).filter(canUseDesktop),
+      sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
+      codex: devices.map(device => device.username).filter(canUseCodex),
       qr: invite?.image ?? '', expires: invite?.expires ?? 0, status }) + '\n')
   }
   function refresh() {
@@ -64,14 +68,22 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   function handle(action) {
     if (action === 'ready') return onReady?.()
     if (action === 'refresh') return refresh()
-    if (!fixedRoot && action.startsWith('desktop:')) return enqueue(async () => {
-      const { username, enable, directory } = JSON.parse(action.slice(8))
-      if (directory !== root || typeof enable !== 'boolean' || !devices.some(device => device.username === username)) throw new Error('Device or directory changed')
-      const updated = devices.map(device => device.username === username ? { ...device, desktopRoot: enable ? root : null } : device)
+    if (!fixedRoot && /^(desktop|codex):/.test(action)) return enqueue(async () => {
+      const codex = action.startsWith('codex:')
+      const field = codex ? 'codexRoot' : 'desktopRoot'
+      const { username, enable, directory, scope: requestedScope = 'root' } = JSON.parse(action.slice(action.indexOf(':') + 1))
+      const scope = codex ? 'root' : requestedScope
+      if (directory !== root || typeof enable !== 'boolean' || !['root', 'all'].includes(scope) || codex && scope !== 'root' ||
+          !devices.some(device => device.username === username)) throw new Error('Device or directory changed')
+      const updated = devices.map(device => device.username === username ? {
+        ...device,
+        [field]: enable && scope === 'root' ? root : null,
+        ...(codex ? {} : { desktopScope: enable ? scope : null }),
+      } : device)
       await save(updated, root)
       devices = updated
       if (!enable) disconnect(username)
-      render(enable ? '已共享电脑对话' : '已停止共享电脑对话')
+      render(`${enable ? '已共享' : '已停止共享'} ${codex ? 'Codex' : scope === 'all' ? '全部 DSH' : 'DSH'} 对话`)
     })
     if (action.startsWith('remove:')) {
       const username = action.slice(7)
@@ -86,7 +98,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (!fixedRoot && action.startsWith('folder:')) return enqueue(async () => {
       const target = await realpath(action.slice(7))
       if (!path.isAbsolute(target) || !(await stat(target)).isDirectory()) throw new Error('Invalid directory')
-      const updated = devices.map(device => ({ ...device, desktopRoot: null }))
+      const updated = devices.map(device => ({ ...device, desktopRoot: null, desktopScope: null, codexRoot: null }))
       await save(updated, target)
       devices = updated
       root = target
@@ -130,7 +142,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return opening
     }
   }
-  return { show, refresh, authenticate, issue, handle, canUseDesktop, get root() { return root }, async close() {
+  return { show, refresh, authenticate, issue, handle, canUseDesktop, canUseDesktopAll, canUseCodex, get root() { return root }, async close() {
     invite = undefined
     window?.stdin.end()
     await pending

@@ -1,6 +1,6 @@
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { pairingManager } from './pairing.js'
-import { desktopChannel } from './desktop.js'
+import { assistants, phoneModels } from './assistants.js'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -163,7 +163,8 @@ function installSdkChannel(ctx, channel, variables, bufferedData, servers, manag
     const transport = new JsonRpcLineTransport(channel, channel)
     const sdk = new HarnessSdkJsonRpcServer(ctx, sessionPeer(transport, namespace))
     const lifetime = new AbortController()
-    const desktop = desktopChannel(ctx, cwd, () => manager.root === allowedRoot && manager.canUseDesktop(username), lifetime.signal)
+    const desktop = assistants(ctx, cwd, manager, username, lifetime.signal)
+    const phone = phoneModels(ctx, desktop, lifetime.signal)
     let initialized = false
     servers.add(sdk)
     transport.onRequest(async (method, params) => {
@@ -172,7 +173,12 @@ function installSdkChannel(ctx, channel, variables, bufferedData, servers, manag
         params = { ...params, ...ctx.get('agentDefaultModel')?.currentSelection(), cwd, approvalRequests: true }
         const result = await sdk.handleRequest(method, params)
         initialized = true
-        return { ...result, sugarDotDesktop: 1 }
+        return { ...result, sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1 }
+      }
+      if (initialized && method === 'phone/models') return desktop('phoneModels')
+      if (initialized && method === 'phone/select') {
+        if (typeof params?.sessionId !== 'string' || !/^[\w.-]{1,128}$/.test(params.sessionId)) return { error: 'hidden' }
+        return phone(namespace + params.sessionId, params)
       }
       if (initialized && method.startsWith('desktop/')) return desktop(method.slice(8), params)
       if (method.startsWith('session/')) {

@@ -57,9 +57,12 @@ function inside(root, directory) {
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`)
 }
 
-export function desktopChannel(ctx, root, authorized, signal) {
+export function desktopChannel(ctx, root, authorized, signal, options = {}) {
   const known = new Set()
   const writing = new Set()
+  const cached = new Map()
+  let catalogRequest
+  const allSessions = options.allSessions ?? (() => false)
 
   function check() {
     requireDesktop(!signal.aborted && authorized(), 'locked')
@@ -71,14 +74,19 @@ export function desktopChannel(ctx, root, authorized, signal) {
       typeof id === 'string' && !id.startsWith('sugardot_')
   }
 
+  function inScope(directory) {
+    return allSessions() ? typeof directory === 'string' && path.isAbsolute(directory) : inside(root, directory)
+  }
+
   async function checkPath(directory) {
-    requireDesktop(inside(root, directory) && inside(root, await realpath(directory)), 'hidden')
+    const resolved = await realpath(directory)
+    requireDesktop(inScope(directory) && inScope(resolved), 'hidden')
   }
 
   async function list(controller, query, offset) {
     requireDesktop(Number.isSafeInteger(offset) && offset >= 0)
     const { items } = await controller.list({}, signal)
-    const matching = items.filter(row => !row.blank && visible(row.sessionId, row.origin) && inside(root, row.cwd))
+    const matching = items.filter(row => !row.blank && visible(row.sessionId, row.origin) && inScope(row.cwd))
     const page = matching.slice(offset, offset + 40)
     const titles = await query.readTitleSnapshots(page.map(row => row.sessionId), signal)
     const sessions = []
@@ -89,8 +97,9 @@ export function desktopChannel(ctx, root, authorized, signal) {
         await checkPath(snapshot.session.cwd)
       } catch { continue }
       known.add(row.sessionId)
-      sessions.push({ id: row.sessionId, title: snapshot.title?.title?.slice(0, 160) ?? '', running: row.running,
-        project: path.relative(root, snapshot.session.cwd) || path.basename(root), updated: row.updatedAt })
+      sessions.push({ id: row.sessionId, title: snapshot.title?.title?.slice(0, 160) ?? '', running: Boolean(row.running),
+        project: allSessions() ? path.basename(snapshot.session.cwd) || snapshot.session.cwd
+          : path.relative(root, snapshot.session.cwd) || path.basename(root), updated: Number(new Date(row.updatedAt)) || 0 })
     }
     return { sessions, next: offset + page.length < matching.length ? offset + page.length : null }
   }
@@ -116,21 +125,57 @@ export function desktopChannel(ctx, root, authorized, signal) {
     } finally { observation[Symbol.dispose]() }
   }
 
-  async function catalog(controller) {
-    const { groups } = await controller.modelCatalog()
-    return groups.flatMap(group => group.models.map(model => ({
-      provider: group.id, model: model.id, name: model.name || model.id,
-      efforts: (model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name || effort.id })),
-    })))
+  async function loadModels(controller) {
+    const llm = ctx.get('llm')
+    const failures = []
+    let providers
+    try { providers = await llm?.listProviders?.() } catch { failures.push({ provider: 'llm' }) }
+    const direct = Array.isArray(providers) && providers.length && llm.listModels
+    if (!direct) providers = (await controller.modelCatalog()).groups
+    const groups = await Promise.all(providers.map(async provider => {
+      let timer
+      try {
+        const timeout = new Promise((resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('timeout')), 10000)
+        })
+        const entries = direct ? await Promise.race([llm.listModels(provider.id), timeout]) : provider.models
+        const group = await Promise.all(entries.filter(model => typeof model?.id === 'string' && model.id).map(async model => {
+          let reasoning = model.reasoning
+          if (direct && llm.resolveModelInfo) {
+            try {
+              const info = await Promise.race([llm.resolveModelInfo(provider.id, model.id), timeout])
+              reasoning = info?.reasoning ?? reasoning
+            } catch { failures.push({ provider: provider.id, model: model.id }) }
+          }
+          const efforts = Array.isArray(reasoning?.efforts) ? reasoning.efforts : []
+          return { provider: provider.id, model: model.id, name: typeof model.name === 'string' && model.name || model.id,
+            efforts: efforts.map(item => typeof item === 'string' ? { id: item } : item)
+              .filter(item => typeof item?.id === 'string').map(item => ({ id: item.id, name: typeof item.name === 'string' && item.name || item.id })) }
+        }))
+        cached.set(provider.id, group)
+        return group
+      } catch {
+        failures.push({ provider: provider.id })
+        return (cached.get(provider.id) ?? []).map(entry => ({ ...entry, stale: true }))
+      } finally { clearTimeout(timer) }
+    }))
+    const models = groups.flat()
+    requireDesktop(models.length, 'model')
+    return { models, failures, selected: selection(ctx.get('agentDefaultModel')?.currentSelection()) }
+  }
+
+  function catalog(controller) {
+    catalogRequest ??= loadModels(controller).finally(() => { catalogRequest = undefined })
+    return catalogRequest
   }
 
   async function run(action, params) {
     check()
     const controller = ctx.get('sessionController')
+    if (action === 'models') return catalog(controller)
     const query = ctx.get('sessionQuery')
     requireDesktop(controller && query && ctx.get('workspaceRegistry'), 'unsupported')
     if (action === 'list') return list(controller, query, params.offset ?? 0)
-    if (action === 'models') return { models: await catalog(controller) }
     if (action === 'create') {
       await checkPath(root)
       check()
@@ -156,7 +201,7 @@ export function desktopChannel(ctx, root, authorized, signal) {
       function ready() {
         check()
         requireDesktop(visible(id, agent.session.header.origin) && ctx.agents.get(id) === agent &&
-          inside(root, ctx.workingDirectory.get(agent.session)), 'hidden')
+          inScope(ctx.workingDirectory.get(agent.session)), 'hidden')
         requireDesktop(agent.status === 'idle' && !agent.inbox?.hasPending, 'busy')
       }
       await checkPath(ctx.workingDirectory.get(agent.session))
@@ -164,12 +209,12 @@ export function desktopChannel(ctx, root, authorized, signal) {
       if (action === 'commands') return { commands: availableCommands(ctx, agent) }
       if (action === 'select') {
         const { provider, model, effort } = params
-        const entry = (await catalog(controller)).find(item => item.provider === provider && item.model === model)
+        const entry = (await catalog(controller)).models.find(item => !item.stale && item.provider === provider && item.model === model)
         requireDesktop(entry && (!effort || entry.efforts.some(item => item.id === effort)), 'model')
         const route = { provider, model, ...(effort ? { reasoningEffort: effort } : {}) }
         await ctx.get('llm').resolveCallConfig(route)
         ready()
-        agent.model.select(route)
+        await agent.model.select(route)
         return { selected: selection(agent.model.current()) }
       }
       const { text, requestId } = params

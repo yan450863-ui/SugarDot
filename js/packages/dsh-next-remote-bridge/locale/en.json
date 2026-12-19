@@ -1,5 +1,6 @@
 {
   "meta": {
+    "icon": "icon.png",
     "title": "SugarDot LAN bridge",
     "description": "Connect SugarDot to this DSH NEXT profile over an authenticated SSH channel.",
     "detail": "docs/DETAIL.md"
