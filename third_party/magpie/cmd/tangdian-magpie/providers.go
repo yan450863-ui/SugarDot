@@ -203,6 +203,48 @@ func mobileCodexTest(ctx context.Context, draft provider.Provider, ids []string)
 	return rows
 }
 
+// Never forward a provider URL, response body or credentials to the phone UI.
+func listingFailure(err error) string {
+	var aggregate catalog.ListsFailed
+	var status *catalog.ListError
+	if errors.As(err, &aggregate) {
+		status = aggregate.Status
+	} else {
+		errors.As(err, &status)
+	}
+	if status != nil {
+		switch status.Status {
+		case 401, 403:
+			return "listing_auth"
+		case 404, 405:
+			return "listing_address"
+		case 407:
+			return "listing_proxy"
+		case 429:
+			return "listing_rate"
+		case 408, 504:
+			return "listing_timeout"
+		}
+		if status.Status >= 500 {
+			return "listing_upstream"
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "proxyconnect"), strings.Contains(msg, "proxy authentication"), strings.Contains(msg, "socks connect"):
+		return "listing_proxy"
+	case strings.Contains(msg, "no such host"), strings.Contains(msg, "lookup "):
+		return "listing_dns"
+	case strings.Contains(msg, "x509:"), strings.Contains(msg, "tls:"):
+		return "listing_tls"
+	case errors.Is(err, context.DeadlineExceeded), strings.Contains(msg, "timeout"), strings.Contains(msg, "deadline exceeded"):
+		return "listing_timeout"
+	case strings.Contains(msg, "unreachable"), strings.Contains(msg, "connection refused"), strings.Contains(msg, "connection reset"):
+		return "listing_network"
+	}
+	return "listing_unknown"
+}
+
 func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 	var in vendorEdit
 	if !decodeInputSize(w, r, &in, 2<<20) {
@@ -220,7 +262,11 @@ func fetchVendorModels(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	models, err := p.ListAll(ctx)
 	if err != nil {
-		http.Error(w, "model listing failed", http.StatusBadGateway)
+		body, _ := json.Marshal(map[string]string{"message": listingFailure(err)})
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write(body)
 		return
 	}
 	ids := make([]string, 0, len(models))

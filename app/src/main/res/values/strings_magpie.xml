@@ -127,4 +127,19 @@
     <string name="magpie_direct_image_default">直连默认生图模型</string>
     <string name="magpie_image_uses_explicit">默认使用指定的 Magpie 生图模型</string>
     <string name="magpie_image_uses_direct">默认使用已保存的直连生图模型</string>
+    <string name="ms_diag_empty">已登录 · 暂无模型列表</string>
+    <string name="ms_diag_partial">部分线路已开启</string>
+    <string name="ms_diag_proxy">系统 HTTP 代理已设置</string>
+    <string name="ms_diag_direct">未检测到固定 HTTP 代理</string>
+    <string name="ms_diag_vpn">VPN 已连接</string>
+    <string name="ms_diag_check">检查网络配置</string>
+    <string name="ms_diag_listing_auth">鉴权失败，请检查密钥或重新登录</string>
+    <string name="ms_diag_listing_address">请检查模型列表地址和协议</string>
+    <string name="ms_diag_listing_proxy">代理连接失败，请检查代理服务</string>
+    <string name="ms_diag_listing_dns">无法解析域名，请检查地址和 DNS</string>
+    <string name="ms_diag_listing_tls">安全连接失败，请检查证书和设备时间</string>
+    <string name="ms_diag_listing_rate">请求过于频繁，请稍后重试</string>
+    <string name="ms_diag_listing_timeout">获取模型超时，请检查网络后重试</string>
+    <string name="ms_diag_listing_upstream">供应商服务暂时不可用，请稍后重试</string>
+    <string name="ms_diag_listing_network">网络连接失败，请检查网络和地址</string>
 </resources>

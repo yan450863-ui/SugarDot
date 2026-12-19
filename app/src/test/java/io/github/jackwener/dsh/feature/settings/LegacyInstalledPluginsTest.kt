@@ -97,6 +97,16 @@ class LegacyInstalledPluginsTest {
         assertTrue(JSONObject("""{"keyOptional":true}""").canEnableLegacySource())
     }
 
+    @Test fun partialWorkBuddyOnlyCountsActiveRoutes() {
+        val row = magpieProviderRows(listOf(
+            JSONObject("""{"id":"workbuddy","plugin":true,"off":true,"enabledModels":["old"]}"""),
+            JSONObject("""{"id":"workbuddy-ai","plugin":true,"enabledModels":["new"]}"""),
+        )).single()
+        assertTrue(row.partial && row.enabled)
+        assertEquals(listOf("new"), row.enabledModels)
+        assertEquals(io.github.jackwener.dsh.R.string.ms_diag_listing_dns, listingHint("HTTP 502 · listing_dns"))
+    }
+
     @Test fun workBuddyProvidersShareOnePresentationRow() {
         val rows = magpieProviderRows(listOf(
             JSONObject("""{"id":"workbuddy","name":"WorkBuddy","plugin":true,

@@ -127,4 +127,19 @@
     <string name="magpie_cache_write">Cache writes</string>
     <string name="magpie_usage_partial">Some requests did not report complete usage</string>
     <string name="quick_draft_result_unknown">Submission status unknown. Check the conversation and attachments before submitting again.</string>
+    <string name="ms_diag_empty">Signed in · No models listed</string>
+    <string name="ms_diag_partial">Some routes enabled</string>
+    <string name="ms_diag_proxy">System HTTP proxy configured</string>
+    <string name="ms_diag_direct">No fixed HTTP proxy detected</string>
+    <string name="ms_diag_vpn">VPN connected</string>
+    <string name="ms_diag_check">Check network configuration</string>
+    <string name="ms_diag_listing_auth">Check the API key or sign in again</string>
+    <string name="ms_diag_listing_address">Check the model list URL and protocol</string>
+    <string name="ms_diag_listing_proxy">Check the proxy service</string>
+    <string name="ms_diag_listing_dns">Check the hostname and DNS</string>
+    <string name="ms_diag_listing_tls">Check the TLS certificate and device clock</string>
+    <string name="ms_diag_listing_rate">Rate limited. Try again later</string>
+    <string name="ms_diag_listing_timeout">Model listing timed out. Check your network</string>
+    <string name="ms_diag_listing_upstream">Provider temporarily unavailable. Try again later</string>
+    <string name="ms_diag_listing_network">Check your network and server address</string>
 </resources>

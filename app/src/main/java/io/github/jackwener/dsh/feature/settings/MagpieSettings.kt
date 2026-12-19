@@ -39,7 +39,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -70,7 +69,6 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.IconBtn
-import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.pressable
@@ -125,6 +123,7 @@ internal data class MagpieProviderRow(
     val enabledModels: List<String>,
     val providerIds: List<String>,
     val searchNames: List<String>,
+    val partial: Boolean = false,
 ) {
     fun matches(term: String): Boolean {
         val query = term.trim()
@@ -148,10 +147,11 @@ internal fun magpieProviderRows(vendors: List<JSONObject>): List<MagpieProviderR
                 icon = workBuddy.asSequence().map { it.optString("icon") }.firstOrNull(String::isNotBlank)
                     ?: "workbuddy-color",
                 iconData = workBuddy.asSequence().map { it.optString("iconData") }.firstOrNull(String::isNotBlank).orEmpty(),
-                enabled = workBuddy.all { !it.optBoolean("off") },
+                enabled = workBuddy.any { !it.optBoolean("off") },
+                partial = workBuddy.any { it.optBoolean("off") } && workBuddy.any { !it.optBoolean("off") },
                 plugin = true,
                 models = workBuddy.flatMap { it.strings("models") }.distinct(),
-                enabledModels = workBuddy.flatMap { it.strings("enabledModels") }.distinct(),
+                enabledModels = workBuddy.filterNot { it.optBoolean("off") }.flatMap { it.strings("enabledModels") }.distinct(),
                 providerIds = workBuddy.map { it.optString("id") }.filter(String::isNotBlank).distinct(),
                 searchNames = workBuddy.map { it.optString("name") }.filter(String::isNotBlank).distinct(),
             )
@@ -306,6 +306,7 @@ internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, 
     val account by settings.account.state.collectAsStateWithLifecycle()
     val keyed by settings.hasKeyFlow.collectAsStateWithLifecycle()
     SettingsSearch(query) { query = it }
+    if (query.isBlank()) NetworkConfiguration()
     val term = query.trim()
     val official = listOf("ChatGPT", "DeepSeek").any { it.contains(term, true) }
     if (official) ServiceHeading(R.string.model_services_official)
@@ -349,22 +350,53 @@ internal fun ServiceHeading(label: Int) {
         style = DshType.xs13m, color = Dsh.colors.labelSecondary)
 }
 
+internal fun listingHint(message: String?) = when (message?.substringAfterLast(" · ")?.trim()) {
+    "listing_auth" -> R.string.ms_diag_listing_auth
+    "listing_address" -> R.string.ms_diag_listing_address
+    "listing_proxy" -> R.string.ms_diag_listing_proxy
+    "listing_dns" -> R.string.ms_diag_listing_dns
+    "listing_tls" -> R.string.ms_diag_listing_tls
+    "listing_rate" -> R.string.ms_diag_listing_rate
+    "listing_timeout" -> R.string.ms_diag_listing_timeout
+    "listing_upstream" -> R.string.ms_diag_listing_upstream
+    "listing_network" -> R.string.ms_diag_listing_network
+    else -> R.string.magpie_listing_failed
+}
+
+@Composable
+private fun NetworkConfiguration() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var report by remember { mutableStateOf<List<Int>>(emptyList()) }
+    SettingsCard {
+        SettingsRow(stringResource(R.string.ms_diag_check), report.map { stringResource(it) }.joinToString(" · "), divider = false, onClick = {
+            val manager = context.getSystemService(android.net.ConnectivityManager::class.java)
+            val vpn = runCatching { manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) }.getOrNull()
+            val proxy = io.github.jackwener.dsh.core.engine.EngineRuntimeEnv.systemProxy(context)
+            report = listOfNotNull(if (proxy == null) R.string.ms_diag_direct else R.string.ms_diag_proxy, R.string.ms_diag_vpn.takeIf { vpn == true })
+        })
+    }
+}
+
 @Composable
 private fun MagpieProviders(providers: List<MagpieProviderRow>, working: Boolean,
                             setEnabled: (List<String>, Boolean) -> Unit,
                             openProvider: (MagpieProviderRow) -> Unit) {
     if (providers.isNotEmpty()) ServiceHeading(R.string.provider_unified_list)
-    providers.forEachIndexed { index, item ->
-        Column(Modifier.fillMaxWidth().padding(top = if (index == 0) 0.dp else 8.dp)
-            .clip(Radius.md).background(Dsh.colors.bgLayer1)) {
+    if (providers.isNotEmpty()) SettingsCard {
+        providers.forEachIndexed { index, item ->
             val name = item.name
             val enabled = item.enabled
             val modelStatus = stringResource(R.string.magpie_models_selected,
                 item.enabledModels.size, item.models.size)
             SettingsRow(name,
-                if (item.plugin) stringResource(R.string.magpie_plugin_signed_in_provider, modelStatus)
-                else if (!enabled) stringResource(R.string.magpie_provider_stopped) else modelStatus,
-                divider = false,
+                when {
+                    !enabled -> stringResource(R.string.magpie_provider_stopped)
+                    item.partial -> stringResource(R.string.ms_diag_partial) + " · " + modelStatus
+                    item.plugin && item.models.isEmpty() -> stringResource(R.string.ms_diag_empty)
+                    item.plugin -> stringResource(R.string.magpie_plugin_signed_in_provider, modelStatus)
+                    else -> modelStatus
+                },
+                divider = index > 0,
                 onClick = if (working) null else ({ openProvider(item) }),
                 leading = { ProviderMark(item.iconData.ifBlank { "builtin:${item.icon}" }, name, 27.dp) },
                 trailing = {
@@ -852,7 +884,7 @@ private fun MagpieProviderForm(
         }
     }
     val failure = when {
-        listingFailed -> stringResource(R.string.magpie_listing_failed)
+        listingFailed -> stringResource(listingHint(probeError))
         probeFailed -> stringResource(R.string.magpie_probe_failed)
         else -> null
     }
@@ -904,7 +936,7 @@ private fun MagpieProviderForm(
         }
         message?.let { Text(it, style = DshType.xs13) }
         failure?.let { Text(it, color = Dsh.colors.error, style = DshType.xs13) }
-        probeError?.takeIf(String::isNotBlank)?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
+        probeError?.takeUnless { listingFailed }?.takeIf(String::isNotBlank)?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
         if (results.isNotEmpty()) SettingsCard { results.forEachIndexed { i, row -> MagpieProbeResult(row, i > 0) } }
         ServiceAction(R.string.model, R.string.magpie_fetch_models, R.drawable.dsw_download_outline, canQuery, ::fetch)
         SettingsCard {
