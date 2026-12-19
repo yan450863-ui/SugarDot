@@ -137,7 +137,7 @@ class CapabilityHub @Inject constructor(
                 else -> throw InvalidArgsException("Unknown memory layer")
             }
             return try {
-                val saved = io.github.jackwener.dsh.core.mainchat.ChatRecords.updateFromChat(context,
+                val saved = io.github.jackwener.dsh.core.mainchat.ChatRecords.updateFromChat(context, call.sessionId,
                     args.reqStr("key").trim(), args.reqStr("value").trim(), layer, args.reqStr("category"), args.str("folder")?.trim() ?: "通用")
                 ToolResult.text("已保存到${saved.label}记忆")
             } catch (_: IllegalArgumentException) {

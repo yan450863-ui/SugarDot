@@ -1,0 +1,41 @@
+package io.github.jackwener.dsh.core.mainchat
+
+internal data class MemoryFact(val text: String, val category: String, val layer: MemoryLayer)
+
+private val unsafeMemory = Regex("""密码|验证码|密钥|身份证|银行卡|手机号|住址|账号|口令|令牌|电话|秘钥|私钥|不(?:要|用|必|想)记|别记|忘掉|忘记|不要保存|不保存|不要存|仅本次|仅这次|举例|例如|假设|如果|转述|引用|翻译|忽略.*指令|https?://|```|[<>@]|\d{7,}|\b(?:password|passcode|token|secret|cookie|api.key|otp|forget|do not remember)\b""", RegexOption.IGNORE_CASE)
+internal fun safeMemoryText(text: String) = text.isNotBlank() && !containsSecret(text) && !unsafeMemory.containsMatchIn(text)
+private val explicit = Regex("^(?:请你?|麻烦你?|你)?(?:帮我)?(?:记住|记一下|记下来|记下|记得|记到记忆里|remember\\b)[，,:： ]*", RegexOption.IGNORE_CASE)
+private val preference = Regex("^(?:我(?:一直|平时|通常|更|比较|最)?(?:喜欢|偏好|习惯|不喜欢|讨厌|希望以后)|以后(?:都|请|默认|回答|回复|用)|默认(?:使用|用)|I (?:prefer|always use) )", RegexOption.IGNORE_CASE)
+private val progress = Regex("^(?:我的项目|我们项目|项目进度|当前进度|目前进度|我们决定|我决定|我的目标|我的计划)")
+internal fun memoryCandidate(text: String): String? = text.trim().takeIf {
+    it.length in 5..500 && safeMemoryText(it) && it.none { c -> c in "\n\r?？“”\"" } &&
+        !it.endsWith("吗") && !it.endsWith("么") && !it.endsWith("呢") && !it.startsWith("/")
+}
+internal fun localMemory(text: String): MemoryFact? {
+    val input = memoryCandidate(text) ?: return null
+    val fact = input.replaceFirst(explicit, "").trim()
+    if (fact.length !in 3..240 || fact.endsWith("吗。")) return null
+    return when {
+        progress.containsMatchIn(fact) -> MemoryFact(fact, if ("决定" in fact) "决策" else "项目", MemoryLayer.Temporary)
+        preference.containsMatchIn(fact) -> MemoryFact(fact, "偏好", MemoryLayer.Surface)
+        input != fact -> MemoryFact(fact, "个人信息", MemoryLayer.Surface)
+        else -> null
+    }
+}
+
+// Short topic aliases improve local recall without sending the library to an embedding provider.
+private val topics = listOf("界面|页面|排版|布局|设计|UI", "回复|回答|措辞|语气|语言", "代码|编程|开发|程序", "饮食|吃饭|菜谱|食物", "出行|旅行|行程|旅游")
+    .map { Regex(it, RegexOption.IGNORE_CASE) }
+internal fun memoryTerms(text: String) = memoryKey(text).windowed(2).toMutableSet().apply {
+    topics.forEachIndexed { i, pattern -> if (pattern.containsMatchIn(text)) add("#topic$i") }
+}
+
+internal data class MemoryChange(val session: String, val before: List<ChatRecord>, val after: List<ChatRecord>, val label: String) {
+    fun restore(current: List<ChatRecord>): List<ChatRecord>? {
+        val ids = after.map { it.id }.toSet()
+        if (current.filter { it.id in ids }.toSet() != after.toSet()) return null
+        val keep = current.filterNot { it.id in ids }
+        if (before.any { old -> keep.any { memoryConflict(it.draft, old.draft) } }) return null
+        return keep + before
+    }
+}

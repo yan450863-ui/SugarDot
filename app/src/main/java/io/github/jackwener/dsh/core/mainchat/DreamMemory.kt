@@ -19,6 +19,7 @@ internal fun balanceMemory(input: List<ChatRecord>, budget: DreamBudget, force: 
     val before = input.memorySize()
     var surface = input.memorySize(MemoryLayer.Surface)
     var used = before
+    val consolidate = force || input.count { !it.draft.locked && it.draft.layer == MemoryLayer.Temporary } >= 5
     val changes = mutableMapOf<String, ChatRecord>()
     val editable = input.filter { it.draft.kind == RecordKind.MEMORY && !it.draft.locked }.sortedBy { it.updatedAt }
     // Move overflow out of the default prompt without discarding its text.
@@ -29,11 +30,11 @@ internal fun balanceMemory(input: List<ChatRecord>, budget: DreamBudget, force: 
         surface -= memoryCost(r.draft.text)
     }
     var count = 0
-    if (force || used >= budget.trigger) {
+    if (consolidate || used >= budget.trigger) {
         // Process scratch notes first. Long deep entries keep their topic and latest details.
         for (layer in listOf(MemoryLayer.Temporary, MemoryLayer.Deep)) {
             for (r in editable) {
-                if (used <= budget.trigger * 3 / 4 && !(force && layer == MemoryLayer.Temporary)) break
+                if (used <= budget.trigger * 3 / 4 && !(consolidate && layer == MemoryLayer.Temporary)) break
                 if (r.draft.layer != layer || r.id in changes) continue
                 val text = r.draft.text
                 val limit = if (layer == MemoryLayer.Temporary) 96 else 210
@@ -44,7 +45,7 @@ internal fun balanceMemory(input: List<ChatRecord>, budget: DreamBudget, force: 
                     val end = summary.takeLast(limit / 2 - 1).dropWhile { it.isLowSurrogate() }
                     "$start…$end"
                 }
-                val result = if (memoryCost(compact) < memoryCost(text)) compact else text
+                val result = if (before < budget.trigger) text else if (memoryCost(compact) < memoryCost(text)) compact else text
                 if (result == text && layer == MemoryLayer.Deep) continue
                 changes[r.id] = r.copy(draft = r.draft.copy(text = result, layer = MemoryLayer.Deep),
                     original = r.original ?: text.takeIf { result != text })
@@ -71,7 +72,7 @@ internal fun validFolder(name: String) = name.length in 1..32 && !containsSecret
 // Each posting points to a record in this snapshot, never to the disk file or a model.
 internal class MemoryIndex(rows: List<ChatRecord>) {
     private val active = rows.filter { it.draft.kind == RecordKind.MEMORY &&
-        it.draft.layer in listOf(MemoryLayer.Surface, MemoryLayer.Deep) &&
+        it.draft.layer != MemoryLayer.Archive &&
         !containsSecret(it.draft.text) && validFolder(it.draft.folder) }.sortedByDescending { it.updatedAt }
     private val surface = active.filter { it.draft.layer == MemoryLayer.Surface }
     private val postings = HashMap<String, MutableList<Int>>()
@@ -79,9 +80,9 @@ internal class MemoryIndex(rows: List<ChatRecord>) {
     init {
         active.forEachIndexed { i, r ->
             val d = r.draft
-            if (d.layer == MemoryLayer.Deep) {
-                paths.getOrPut(d.category to d.folder) { mutableListOf() }.add(i)
-                memoryKey(d.text.take(256)).windowed(2).toSet().forEach { word ->
+            if (d.layer != MemoryLayer.Surface) {
+                if (d.layer == MemoryLayer.Deep) paths.getOrPut(d.category to d.folder) { mutableListOf() }.add(i)
+                memoryTerms(d.text.take(256)).forEach { word ->
                     postings.getOrPut(word) { mutableListOf() }.add(i)
                 }
             }
@@ -99,7 +100,7 @@ internal class MemoryIndex(rows: List<ChatRecord>) {
         }
         val q = memoryKey(query.take(1600))
         val scores = HashMap<Int, Int>()
-        q.windowed(2).toSet().forEach { word -> postings[word]?.forEach { i -> scores[i] = (scores[i] ?: 0) + 1 } }
+        memoryTerms(q).forEach { word -> postings[word]?.forEach { i -> scores[i] = (scores[i] ?: 0) + 1 } }
         for ((path, indices) in paths) {
             val (category, folder) = path
             val folderHit = folder != "通用" && memoryKey(folder).let { it.isNotEmpty() && it in q }
@@ -110,7 +111,7 @@ internal class MemoryIndex(rows: List<ChatRecord>) {
         }
         val deep = scores.keys.sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it })
             .asSequence().map { active[it].draft }.distinctBy { memoryKey(it.text) }.take(3)
-            .map { "${it.category}/${it.folder} · ${it.text.take(210)}" }.toList()
+            .map { (if (it.layer == MemoryLayer.Temporary) "临时 · " else "") + "${it.category}/${it.folder} · ${it.text.take(210)}" }.toList()
         return (if (lines.isEmpty()) emptyList() else listOf("表层\n" + lines.joinToString("\n"))) + deep
     }
 }

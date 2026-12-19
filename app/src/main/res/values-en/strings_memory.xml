@@ -1,0 +1,5 @@
+<resources>
+    <string name="memory_settings">Long-term memory</string>
+    <string name="memory_model">Memory model</string>
+    <string name="memory_model_hint">Used only for optional memory review. Follow this chat or select a single model. No provider fallback.</string>
+</resources>

@@ -88,6 +88,7 @@ private fun formatRecordDate(d: RecordDraft): String? = d.date?.let {
 
 @Composable
 internal fun ChatRecordsPanel(request: ChatRecordsRequest,
+                              onModel: (() -> Unit)? = null, review: suspend () -> Unit = {},
                               onReceipt: (ChatRecordReceipt) -> Unit) {
     val context = LocalContext.current
     val change by ChatRecords.changes.collectAsStateWithLifecycle()
@@ -121,8 +122,22 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
             if (kindFilter == RecordKind.MEMORY) {
                 val prefs = remember { context.getSharedPreferences("dream-memory", 0) }
                 var recall by remember { mutableStateOf(prefs.getBoolean("recall", false)) }
-                FilterChip(recall, { recall = !recall; prefs.edit().putBoolean("recall", recall).apply() },
-                    label = { Text(if (recall) "分层记忆已开启" else "开启分层记忆") })
+                var write by remember { mutableStateOf(prefs.getBoolean("write", false)) }
+                var model by remember { mutableStateOf(prefs.getBoolean("review", false)) }
+                val status by ChatRecords.reviewStatus.collectAsStateWithLifecycle()
+                @Composable fun toggle(title: String, value: Boolean, enabled: Boolean = true, action: (Boolean) -> Unit) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(title, Modifier.weight(1f), style = DshType.s14)
+                        io.github.jackwener.dsh.core.designsystem.DSwitch(value, action, enabled)
+                    }
+                }
+                toggle("读取分层记忆", recall) { recall = it; prefs.edit().putBoolean("recall", it).apply() }
+                toggle("允许对话写入", recall && write, recall) { write = it; prefs.edit().putBoolean("write", it).apply() }
+                toggle("模型提取与整理", recall && write && model, recall && write) { model = it; prefs.edit().putBoolean("review", it).apply() }
+                Text("普通对话会读取表层及最多 3 条相关记忆。允许写入后，本机也会识别明确偏好和进度。临时对话除外。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                Text("模型整理会将筛选后的用户原话或临时笔记发给记忆管理模型，可能额外计费。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                if (onModel != null) Text("记忆管理模型    〉", Modifier.fillMaxWidth().clickable(onClick = onModel).padding(vertical = 6.dp), style = DshType.s14)
+                if (status.isNotBlank()) Text(status, style = DshType.xxs12)
                 var settings by remember { mutableStateOf(false) }
                 val budget = ChatRecords.budget(context)
                 val usage = remember(rows) { rows.orEmpty().memorySize() to rows.orEmpty().memorySize(MemoryLayer.Surface) }
@@ -130,8 +145,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                     Text("做梦与容量  ·  ${budget.percent}% 自动整理    〉", style = DshType.s14)
                     Text("总量 ${usage.first}/${budget.total}   表层 ${usage.second}/${budget.surface}  估算 Token", style = DshType.xxs12)
                 }
-                Text("开启后，普通对话默认发送表层及最多 3 条匹配的深层记忆给所选模型。临时对话除外。", style = DshType.xxs12)
-                if (settings) DreamSettings(budget) { settings = false }
+                if (settings) DreamSettings(budget, review) { settings = false }
             }
             DInput(query, { query = it }, placeholder = stringResource(R.string.chat_search))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -319,14 +333,14 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
 }
 
 @Composable
-private fun DreamSettings(initial: DreamBudget, close: () -> Unit) {
+private fun DreamSettings(initial: DreamBudget, review: suspend () -> Unit, close: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("dream-memory", 0) }
     val scope = rememberCoroutineScope()
     var total by remember { mutableStateOf(initial.total.toString()) }
     var surface by remember { mutableStateOf(initial.surface.toString()) }
     var percent by remember { mutableStateOf(initial.percent.toString()) }
-    var writable by remember { mutableStateOf(prefs.getBoolean("write", false)) }
+    val writable = prefs.getBoolean("write", false)
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf(prefs.getString("lastDream", "").orEmpty()) }
     val budget = runCatching { DreamBudget(total.toInt(), surface.toInt(), percent.toInt()) }.getOrNull()
@@ -335,8 +349,13 @@ private fun DreamSettings(initial: DreamBudget, close: () -> Unit) {
         busy = true
         scope.launch {
             try {
+                if (force && ChatRecords.reviewEnabled(context)) {
+                    review()
+                    message = ChatRecords.reviewStatus.value
+                    if (message.contains("失败")) return@launch
+                }
                 if (force) ChatRecords.dream(context, true) else ChatRecords.configure(context, budget, writable)
-                message = prefs.getString("lastDream", "").orEmpty()
+                message = listOfNotNull(if (force && ChatRecords.reviewEnabled(context)) ChatRecords.reviewStatus.value else null, prefs.getString("lastDream", "")).joinToString(" · ")
                 if (!force) close()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { message = "无法完成，请检查容量、锁定记忆及存储空间。" }
@@ -354,8 +373,7 @@ private fun DreamSettings(initial: DreamBudget, close: () -> Unit) {
             DInput(surface, { surface = it.filter(Char::isDigit).take(4) }, enabled = !busy)
             Text("自动做梦阈值 · 60–95%", style = DshType.xxs12)
             DInput(percent, { percent = it.filter(Char::isDigit).take(3) }, enabled = !busy)
-            Text(budget?.let { "约 ${it.trigger} Token 触发。表层溢出转深层，做梦时先整理临时记忆，再压缩较长的深层记录。仍超阈值则归档，锁定条目不变。" } ?: "请填写范围内的数值。", style = DshType.xxs12)
-            FilterChip(writable, { writable = !writable }, enabled = !busy, label = { Text("允许关联对话改写表层和临时记忆") })
+            Text(budget?.let { "约 ${it.trigger} Token 触发。表层溢出转深层。临时记忆满 5 条自动整理，达到总量阈值后压缩、归档。锁定条目不变。" } ?: "请填写范围内的数值。", style = DshType.xxs12)
             if (message.isNotBlank()) Text(message, style = DshType.xxs12)
             TextButton({ applySettings(true) }, enabled = !busy && budget == initial) { Text("立即做梦") }
         }

@@ -247,7 +247,11 @@ class SessionStore @Inject constructor(
     }
     internal suspend fun canWriteMemory(id: String): Boolean {
         val row = dao.get(id) ?: return false
-        return row.parentId == null && row.hostId == null && row.ruleId == null && ruleIdOfSession(id) == null && states[id]?.value?.running == true
+        val live = states[id]?.value ?: return false
+        val prompt = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return false
+        val text = textOf(prompt.data["content"])
+        return live.running && !text.startsWith(APP_PROMPT_PREFIX) && io.github.jackwener.dsh.core.mainchat.safeMemoryText(text) &&
+            row.parentId == null && row.hostId == null && row.ruleId == null && ruleIdOfSession(id) == null
     }
 
     fun observeSession(id: String): Flow<SessionEntity?> = dao.observe(id)
@@ -593,9 +597,11 @@ class SessionStore @Inject constructor(
                 val notes = if (recall) try {
                     io.github.jackwener.dsh.core.mainchat.ChatRecords.prompt(context, text)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
+                val writableMemory = recall && io.github.jackwener.dsh.core.mainchat.ChatRecords.writable(context) &&
+                    allowsDeviceMutation(sessionId) && io.github.jackwener.dsh.core.mainchat.safeMemoryText(text)
                 sdk.request("android/session/memory", buildJsonObject {
                     put("sessionId", sessionId)
-                    put("writable", recall && context.getSharedPreferences("dream-memory", 0).getBoolean("write", false))
+                    put("writable", writableMemory)
                     putJsonArray("notes") { notes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
                 })
             }
@@ -1400,6 +1406,7 @@ class SessionStore @Inject constructor(
                 logged.recordEngineUsage(EngineMetrics.shared, gen, local = source === engine && gen > source.retiredGeneration, appended = appended)
                 if (type == "session/title") data.s("title")?.let { onEngineTitle(sessionId, it) }
                 if (source.hostId == null && type == "turn/end") {
+                    if (appended && gen > source.retiredGeneration) captureMemory(sessionId, logged)
                     recordWorkspaceChanges(sessionId, time)
                 }
             }
@@ -1828,6 +1835,26 @@ class SessionStore @Inject constructor(
     /** A device call of [sessionId] waits for the phone to be unlocked. Ignored for a session that is no longer running. */
     suspend fun setWaitingForUnlock(sessionId: String, waiting: Boolean) = withContext(NonCancellable) {
         mutate(rootOf(sessionId)) { if (waiting && !it.running) it else it.copy(waitingForUnlock = waiting) }
+    }
+
+    private val memoryReviewer by lazy { MemoryReviewer(context, engine, settings, scope) }
+    internal suspend fun reviewMemory(id: String) {
+        memoryReviewer.review(id, states[id]?.value?.model ?: SessionModels.default(settings.current()))
+    }
+    // Only consider the last user-authored message of a successfully completed, local turn.
+    private fun captureMemory(id: String, end: LoggedEvent) {
+        val live = states[id]?.value ?: return
+        val model = live.model ?: return
+        if (live.hostId != null || ruleIdOfSession(id) != null || end.data.o("reason")?.s("kind") != "completed") return
+        val turn = live.events.asReversed().asSequence().drop(1).takeWhile { it.type != "turn/end" }
+        if (turn.any { it.type == "tool/call" && it.data.s("name") == "memory_update" }) return
+        val prompt = turn
+            .firstOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return
+        val input = textOf(prompt.data["content"])
+        if (input.startsWith(APP_PROMPT_PREFIX) || "引用内容\n" in input) return
+        memoryReviewer.completed(id, input, model) {
+            id !in deletedIds && allowsDeviceMutation(id) && dao.get(id)?.let { it.parentId == null && it.hostId == null && it.ruleId == null } == true
+        }
     }
 
     private suspend fun onTurnFinished(sessionId: String) {

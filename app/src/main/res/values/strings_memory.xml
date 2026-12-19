@@ -1,0 +1,5 @@
+<resources>
+    <string name="memory_settings">长期记忆</string>
+    <string name="memory_model">记忆管理模型</string>
+    <string name="memory_model_hint">仅在开启模型整理后使用。跟随当前会话或固定单个模型，失败时不切换供应商。</string>
+</resources>

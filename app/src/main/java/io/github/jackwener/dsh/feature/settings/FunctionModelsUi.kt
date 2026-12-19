@@ -52,6 +52,7 @@ internal enum class FunctionModelGroup(val title: Int, val icon: Int) {
     Video(R.string.fr_video, R.drawable.dsw_play_outline),
     Search(R.string.search_settings_title, R.drawable.dsw_search_outline),
     Subagent(R.string.subagent_model, R.drawable.dsw_users_outline),
+    Memory(R.string.memory_model, R.drawable.dsw_context_injection_outline),
     Compress(R.string.function_compaction, R.drawable.dsw_context_injection_outline),
     Title(R.string.title_group, R.drawable.dsw_edit_outline);
     val id get() = name.lowercase()
@@ -147,7 +148,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
             when (kind) {
                 FunctionModelGroup.Subagent -> st.subagentPlan(follow)
                 FunctionModelGroup.Chat -> st.textPlan(kind.id, native, newChat, recent)
-                FunctionModelGroup.Title, FunctionModelGroup.Compress -> st.textPlan(kind.id, native, current, follow)
+                FunctionModelGroup.Title, FunctionModelGroup.Memory, FunctionModelGroup.Compress -> st.textPlan(kind.id, native, current, follow)
                 FunctionModelGroup.Search -> search.resolvePlan(st.decodedPlans[kind.id],
                     state.snapshot?.catalogPlan("search", group)?.vendors.orEmpty(), web, built, configured)
                 else -> state.snapshot?.catalogPlan(kind.id, group)
@@ -156,7 +157,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val groups = listOf(
-            0 to listOf(FunctionModelGroup.Chat), R.string.fr_assist to listOf(FunctionModelGroup.Title, FunctionModelGroup.Compress, FunctionModelGroup.Subagent),
+            0 to listOf(FunctionModelGroup.Chat), R.string.fr_assist to listOf(FunctionModelGroup.Title, FunctionModelGroup.Compress, FunctionModelGroup.Memory, FunctionModelGroup.Subagent),
                 R.string.fr_extend to listOf(FunctionModelGroup.Vision, FunctionModelGroup.Search), R.string.fr_generate to listOf(FunctionModelGroup.Image, FunctionModelGroup.Video)
         )
         groups.forEach { (label, section) ->
@@ -250,9 +251,9 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 }
             }
         }
-        if (kind == FunctionModelGroup.Chat) {
+        if (kind == FunctionModelGroup.Chat || kind == FunctionModelGroup.Memory) {
             SubagentPicker(live.copy(vendors = live.vendors.sortedByDescending { it.id == FunctionPlan.FOLLOW }),
-                selected, saving, failed, { active = null }, R.string.fr_default_hint, R.string.fr_chat) { vendor, model ->
+                selected, saving, failed, { active = null }, if (kind == FunctionModelGroup.Memory) R.string.memory_model_hint else R.string.fr_default_hint, kind.title) { vendor, model ->
                 val choice = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
                 busy = true
                 failed = false

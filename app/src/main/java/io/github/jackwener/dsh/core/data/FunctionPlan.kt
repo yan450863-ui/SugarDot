@@ -130,6 +130,7 @@ internal fun Settings.subagentPlan(follow: String = ""): FunctionPlan {
 
 internal fun Settings.textPlan(kind: String, native: Boolean, follow: String = "", label: String = ""): FunctionPlan {
     val selected = when (kind) {
+        "memory" -> null
         "title" -> titleProvider?.let { it to titleModel }
         "compress" -> compactionProvider?.let { it to compactionModel }
         else -> if (followLastConversationModel) null else provider to model

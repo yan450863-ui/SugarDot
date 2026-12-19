@@ -70,7 +70,7 @@ const EXTENSION_HINT_MAX = 80
  * a third-party plugin.
  */
 export function deferredGroup(toolName, descriptorOf = () => undefined, isExtension = () => false) {
-  if (toolName === LOADER) return undefined
+  if (toolName === LOADER || toolName === 'memory_update') return undefined
   const device = descriptorOf(toolName)
   if (device !== undefined) return typeof device.group === 'string' && device.group !== '' ? device.group : 'system'
   for (const [id, g] of Object.entries(BUILTIN_GROUPS)) if (g.test(toolName)) return id

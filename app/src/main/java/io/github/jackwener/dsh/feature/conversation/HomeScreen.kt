@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.mainchat.ChatRecords
+import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -319,6 +321,25 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
             }, onSettings = onSettings, onAutomation = onAutomation, onSetup = onSetup,
                 downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
                 locateDownload = locateDownload)
+        }
+    }
+    val memoryNotice by ChatRecords.notice.collectAsStateWithLifecycle()
+    memoryNotice?.takeIf { it.session == currentId && temporary == null && !leftActive && !rightActive }?.let { change ->
+        LaunchedEffect(change) {
+            kotlinx.coroutines.delay(12000)
+            ChatRecords.notice.compareAndSet(change, null)
+        }
+        Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 64.dp), contentAlignment = Alignment.TopCenter) {
+            androidx.compose.material3.Surface(shape = RoundedCornerShape(18.dp), color = Dsh.colors.floating, shadowElevation = 3.dp) {
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(change.label, style = DshType.xs13, color = Dsh.colors.labelPrimary)
+                    TextButton({ recordId = null; openPanel(HeaderPage.Memory) }) { Text("查看") }
+                    TextButton({ scope.launch {
+                        val success = runCatching { ChatRecords.undo(context, change) }.getOrDefault(false)
+                        android.widget.Toast.makeText(context, if (success) "已撤销" else "记录已变化或空间不足，未撤销", android.widget.Toast.LENGTH_SHORT).show()
+                    } }) { Text("撤销") }
+                }
+            }
         }
     }
     downloads.firstOrNull { it.id == inspectDownloadId }?.let { task ->

@@ -381,6 +381,7 @@ class HomeViewModel @Inject constructor(
     internal val taskDrawerHistory: TaskDrawerHistory,
 ) : ConversationController(store, engine, settings, remoteHosts, remotes) {
     init { downloads.restore() }
+    internal suspend fun reviewMemory() = store.reviewMemory(currentId.value)
 
     /** The workspace the drawer lists and new conversations run in (#51): null = this phone, else a remote host id. */
     val workspace: StateFlow<String?> = remoteHosts.workspace.stateIn(viewModelScope, SharingStarted.Eagerly, null)

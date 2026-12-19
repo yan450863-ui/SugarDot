@@ -134,6 +134,7 @@ fun isZh(): Boolean = LocalConfiguration.current.locales[0].language == "zh"
 
 enum class SettingsSection(val label: Int, val icon: Int) {
     Account(R.string.acct_nav, R.drawable.dsw_user_outline), General(R.string.set_entry_points, R.drawable.dsw_panel_left_outline),
+    Memory(R.string.memory_settings, R.drawable.dsw_context_injection_outline),
     VisualReplies(R.string.vr_title, R.drawable.sugar_gallery),
     Model(R.string.set_model, R.drawable.dsw_database_outline), Agent(R.string.settings_agent_experience, R.drawable.dsw_skill_outline),
     Magpie(R.string.magpie_gateway, R.drawable.dsw_api_outline),
@@ -247,9 +248,17 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 IconBtn(R.drawable.dsw_plus_outline, { providersOpen = true }, size = 44.dp, iconSize = 24.dp,
                     contentDescription = stringResource(R.string.provider_unified_add))
             }
-        }, scrollContent = section != SettingsSection.Extensions) {
+        }, scrollContent = section != SettingsSection.Extensions && section != SettingsSection.Memory) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
+                SettingsSection.Memory -> {
+                    val context = LocalContext.current
+                    io.github.jackwener.dsh.feature.conversation.ChatRecordsPanel(
+                        io.github.jackwener.dsh.feature.conversation.ChatRecordsRequest(io.github.jackwener.dsh.core.mainchat.RecordKind.MEMORY),
+                        onModel = { open(SectionRoute(SettingsSection.FunctionModels, FunctionModelGroup.Memory.name)) },
+                        review = { home.reviewMemory() }
+                    ) { android.widget.Toast.makeText(context, it.label, android.widget.Toast.LENGTH_SHORT).show() }
+                }
                 SettingsSection.VisualReplies -> VisualReplySettings(vm)
                 SettingsSection.General -> GeneralSection(vm)
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
@@ -388,6 +397,7 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
         ),
         R.string.settings_group_preferences to listOf(
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
+                settingsIndexEntry(SettingsSection.Memory, onOpen, keywords = "长期记忆 表层 深层 做梦 自动提取"),
                 settingsIndexEntry(SettingsSection.VisualReplies, onOpen, summary = stringResource(visualModes[settings.visuals.mode.ordinal]),
                     keywords = "图文 配图 画廊 交互 图表 visual images"),
                 settingsIndexEntry(SettingsSection.General, onOpen),
