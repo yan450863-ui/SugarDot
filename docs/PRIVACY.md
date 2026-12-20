@@ -34,7 +34,7 @@ HTTP 认证头及服务需要的正文认证凭据仍用于连接对应服务。
 
 ## 接入与验证
 
-实现位于 `js/packages/bundle-android/privacy-core.mjs` 和 `privacy-fetch.mjs`。补丁 `js/patches/25-local-privacy-fetch.patch` 接入模型及默认搜索发送边界。新搜索插件通过引擎注册的共享函数接入，使用独立的搜索实现负责实际服务请求。
+实现位于 `js/packages/bundle-android/privacy-core.mjs` 和 `privacy-fetch.mjs`。补丁 `js/patches/25-local-privacy-fetch.patch` 接入模型及默认搜索发送边界。新搜索插件通过引擎注册的共享函数接入，使用独立的搜索实现负责实际服务请求。搜索关键词先作为 JSON 经过本机脱敏，再由严格的 HTTPS 白名单转成 GET 地址。直接搜索引擎不接收 Magpie 或其他供应商凭据，也禁止跟随重定向。免密钥联网搜索可能会把脱敏后的关键词发送给对应网站。
 
 Android 存储实现为 `core/privacy/PrivacyRepository.kt`，界面为 `feature/settings/PrivacySettings.kt`。配置通过原子文件替换保存，种子创建使用跨进程文件锁。配置损坏或既有种子不可读时拒绝静默创建关闭配置。
 
