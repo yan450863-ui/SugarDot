@@ -12,14 +12,20 @@ private val recallQuestion = Regex(
     """(?:^|[。.!！]\s*)(?:(?:please\s+)?(?:what|which|when|where|who|why|how|do i|did i|do you remember|can you (?:recall|remember|tell))\b|(?:你还?记得|还记得|你知道|请问|我(?:之前|以前|最|通常|平时|更|一直|现在)?(?:喜欢|偏好|习惯|想要|用|选择|决定|说过|是).{0,32}?(?:什么|哪[一种个款些里边]|多少|怎么|谁|几种)))|[吗么呢][。.!！]*$""",
     RegexOption.IGNORE_CASE,
 )
+private val likelyFact = Regex("我|以后|默认|项目|决定|计划|偏好|习惯|目标|进度|\\b(I|my)\\b", RegexOption.IGNORE_CASE)
 internal fun memoryStatement(text: String): Boolean {
     val input = text.trim()
-    return safeMemoryText(input) && '?' !in input && '？' !in input && !recallQuestion.containsMatchIn(input)
+    val fact = input.replaceFirst(explicit, "").trim()
+    return safeMemoryText(input) && '?' !in input && '？' !in input &&
+        !recallQuestion.containsMatchIn(input) && (fact == input || !recallQuestion.containsMatchIn(fact))
 }
 
 internal fun memoryCandidate(text: String): String? = text.trim().takeIf {
     it.length in 5..500 && memoryStatement(it) && it.none { c -> c in "\n\r“”\"" } && !it.startsWith("/")
 }
+// An existing backlog of temporary notes must never make unrelated messages eligible for upload.
+internal fun memoryReviewCandidate(text: String) = memoryCandidate(text)?.takeIf { likelyFact.containsMatchIn(it) }
+
 internal fun localMemory(text: String): MemoryFact? {
     val input = memoryCandidate(text) ?: return null
     val fact = input.replaceFirst(explicit, "").trim()

@@ -56,11 +56,11 @@ internal object ChatRecords {
             if (!memoryStatement(fact.text) || fact.category !in memoryCategories || fact.text.length !in 3..240) continue
             val key = memoryKey(fact.text)
             val scoped = next.filter { it.draft.projectId == projectId && it.draft.layer != MemoryLayer.Archive }
-            if (!model && fact.category == "偏好") {
+            if (fact.category == "偏好") {
                 val previous = scoped.filter { it.draft.category == "偏好" && preferenceReversal(it.draft.text, fact.text) }
                 if (previous.isNotEmpty()) {
                     val row = previous.singleOrNull() ?: continue
-                    if (row.draft.locked || !row.draft.fromChat || row.draft.folder != "通用") continue
+                    if (model || row.draft.locked || !row.draft.fromChat || row.draft.folder != "通用") continue
                     next[next.indexOf(row)] = row.copy(draft = row.draft.copy(text = fact.text), updatedAt = now)
                     updates++
                     continue
@@ -81,18 +81,23 @@ internal object ChatRecords {
 
     suspend fun pendingDream(context: Context, projectId: String? = null) = inChat(MainConversation.ID) {
         read(context, true).filter { it.draft.projectId == projectId && !it.draft.locked && it.draft.fromChat && it.draft.layer == MemoryLayer.Temporary &&
-            it.draft.text.length <= 500 && safeMemoryText(it.draft.text) }.take(8)
+            it.draft.text.length <= 500 && memoryStatement(it.draft.text) }.take(8)
     }
     suspend fun applyDream(context: Context, session: String, source: List<ChatRecord>, quotes: Map<Int, String>) = inChat(MainConversation.ID) {
         if (!reviewEnabled(context)) return@inChat 0
         val rows = read(context, true)
-        val next = rows.map { row ->
-            val quote = quotes[source.indexOf(row)] ?: return@map row
-            if (row !in source || !row.draft.text.contains(quote) || !memoryStatement(quote)) return@map row
+        // Compare against earlier changes in this same batch as well as existing deep memories.
+        val next = rows.toMutableList()
+        for ((index, row) in rows.withIndex()) {
+            val sourceIndex = source.indexOf(row)
+            if (sourceIndex < 0 || row.draft.locked || !row.draft.fromChat || row.draft.layer != MemoryLayer.Temporary) continue
+            val quote = quotes[sourceIndex] ?: continue
+            if (!row.draft.text.contains(quote) || !memoryStatement(quote)) continue
             val draft = row.draft.copy(text = quote, layer = MemoryLayer.Deep)
-            val duplicate = rows.any { it.draft.projectId == draft.projectId && it.draft.layer == MemoryLayer.Deep && memoryKey(it.draft.text) == memoryKey(quote) }
-            if (rows.any { memoryConflict(it.draft, draft) }) return@map row
-            row.copy(draft = if (duplicate) row.draft.copy(layer = MemoryLayer.Archive) else draft,
+            val duplicate = next.any { it.draft.projectId == draft.projectId && it.draft.layer == MemoryLayer.Deep &&
+                it.draft.folder == draft.folder && it.draft.category == draft.category && memoryKey(it.draft.text) == memoryKey(quote) }
+            if (next.any { memoryConflict(it.draft, draft) }) continue
+            next[index] = row.copy(draft = if (duplicate) row.draft.copy(layer = MemoryLayer.Archive) else draft,
                 original = row.original ?: row.draft.text.takeIf { !duplicate && it != quote })
         }
         val count = next.zip(rows).count { (a,b) -> a != b }
@@ -219,14 +224,15 @@ internal object ChatRecords {
         require(key.length in 1..32 && key.none { it in "：:=\n\r" } && value.length in 1..500)
         require(category in memoryCategories && validFolder(folder))
         val text = "$key：$value"
-        require(safeMemoryText(text) && safeMemoryText(folder) && !Regex("密码|验证码|密钥|银行卡|身份证|\\d{11,}").containsMatchIn(text))
+        require(memoryStatement(value) && safeMemoryText(text) && safeMemoryText(folder))
         val draft = RecordDraft(RecordKind.MEMORY, text, category = category, layer = layer, folder = folder, fromChat = true, projectId = projectId)
         val now = System.currentTimeMillis()
         require(draft.valid(now))
         val rows = read(context, true)
         val old = rows.firstOrNull { it.draft.projectId == projectId && it.draft.kind == RecordKind.MEMORY && it.draft.layer == layer && it.draft.category == category && it.draft.folder == folder &&
             memoryKey(it.draft.text.substringBefore('：')) == memoryKey(key) }
-        require(old?.draft?.locked != true)
+        require(old == null || (old.draft.fromChat && !old.draft.locked))
+        if (old?.draft == draft) return@inChat layer
         val rec = ChatRecord(old?.id ?: UUID.randomUUID().toString(), draft, old?.createdAt ?: now, now, null)
         val result = storeMemory(context, rows.filterNot { it.id == rec.id } + rec, rows)
         recordChange(session, rows, result, if (old == null) "已记住 · $category" else "已更新 · $category")

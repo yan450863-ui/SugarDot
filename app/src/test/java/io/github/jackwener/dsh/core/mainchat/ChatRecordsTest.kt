@@ -31,7 +31,8 @@ class ChatRecordsTest {
     @Test fun recallQuestionNeverBecomesAPreference() = runBlocking {
         app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).putBoolean("review", true).apply()
         val prompt = "Which demo palette do I prefer. Name only. No tools."
-        listOf(prompt, "我最喜欢哪种颜色。", "我偏好什么配色", "你还记得我喜欢蓝色吗。", "Do I prefer teal.").forEach {
+        listOf(prompt, "我最喜欢哪种颜色。", "我偏好什么配色", "你还记得我喜欢蓝色吗。", "Do I prefer teal.",
+            "请记住我偏好哪种配色。", "Remember what I prefer.").forEach {
             assertFalse(memoryStatement(it))
             assertNull(memoryCandidate(it))
         }
@@ -39,6 +40,34 @@ class ChatRecordsTest {
         assertTrue(ChatRecords.list(app, main).isEmpty())
         assertNotNull(localMemory("我喜欢蓝色。"))
         assertNotNull(localMemory("I prefer JuniperSail for demo palettes."))
+        assertNull(memoryReviewCandidate("只回复 LAN-4029-OK，不调用工具。"))
+        assertNotNull(memoryReviewCandidate("这次项目有了新进度。"))
+    }
+
+    @Test fun chatToolProtectsManualFactsAndIgnoresUnchangedWrites() = runBlocking {
+        app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).apply()
+        ChatRecords.save(app, main, RecordDraft(RecordKind.MEMORY, "字体：黑体", layer = MemoryLayer.Surface))
+        suspend fun put(key: String, value: String) = ChatRecords.updateFromChat(app, "a", key, value, MemoryLayer.Surface, "偏好", "通用")
+        assertTrue(runCatching { put("字体", "宋体") }.isFailure)
+        assertTrue(runCatching { put("配色", "我喜欢哪种颜色。") }.isFailure)
+        put("配色", "水蓝色")
+        val change = ChatRecords.undoable.value!!
+        put("配色", "水蓝色")
+        assertSame(change, ChatRecords.undoable.value)
+        assertTrue(ChatRecords.undo(app, change))
+        assertEquals("字体：黑体", ChatRecords.list(app, main).single().draft.text)
+    }
+
+    @Test fun duplicateDreamQuotesLeaveOneDeepFactAndUndoRestoresBothOriginals() = runBlocking {
+        app.getSharedPreferences("dream-memory", 0).edit().putBoolean("recall", true).putBoolean("write", true).putBoolean("review", true).apply()
+        val facts = listOf("项目进度周一已完成设计", "项目进度周二已完成设计").map { localMemory(it)!! }
+        assertEquals(2, ChatRecords.capture(app, "a", facts))
+        val source = ChatRecords.pendingDream(app)
+        assertEquals(2, ChatRecords.applyDream(app, "a", source, mapOf(0 to "已完成设计", 1 to "已完成设计")))
+        val layers = ChatRecords.list(app, main).map { it.draft.layer }
+        assertEquals(setOf(MemoryLayer.Deep, MemoryLayer.Archive), layers.toSet())
+        assertTrue(ChatRecords.undo(app, ChatRecords.undoable.value!!))
+        assertEquals(source.toSet(), ChatRecords.pendingDream(app).toSet())
     }
 
     @Test fun projectIsolationIncludesToolWritesScratchAndRecallCache() = runBlocking {
