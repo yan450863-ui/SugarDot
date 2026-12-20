@@ -38,7 +38,7 @@
     <string name="privacy_notice_desc">识别到的验证码通知会对模型和自动化隐藏，独立于发送前脱敏开关。</string>
     <string name="privacy_scope_title">脱敏范围</string>
     <string name="privacy_status_unknown">脱敏状态未知</string>
-    <string name="privacy_custom_scope">由内置 Magpie 网关应用。Bing、360、Bing 新闻和 Google 新闻 的直连搜索使用内置规则。</string>
+    <string name="privacy_custom_scope">自定义规则由内置 Magpie 网关应用。综合搜索直连各网站时使用内置隐私规则。</string>
     <string name="privacy_flow_input">输入请求</string>
     <string name="privacy_flow_local">本机脱敏</string>
     <string name="privacy_flow_route">输入文本经本机脱敏后发往模型或搜索服务。</string>

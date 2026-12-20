@@ -13,7 +13,7 @@
  	ctx.tools.register(defineTool({
  		name: "web_search",
 -		description: "Find sources on the web before opening pages. Returns short excerpts and ranked source URLs.",
-+		description: "Find sources matching all meaningful words in each query. Supports site:, quoted phrases, -exclusions, and after:/before: dates. Separate queries are alternatives.",
++		description: "Find sources matching all meaningful words. Use a focused query, quoted phrases, -exclusions, site: or after:/before: dates. Built-in web search can target github.com, npmjs.com, stackoverflow.com, wikipedia.org or doi.org with site:. Separate queries are alternatives.",
  		parameters: { queries: {
  			type: "array",
  			required: true,

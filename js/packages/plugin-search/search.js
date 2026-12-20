@@ -1,3 +1,5 @@
+import { catalogueResults, duckResults, publicSearchRoutes } from './public-sources.js'
+
 const PRIVACY_FETCH = Symbol.for('dsh.android.privacyFetch')
 const RESPONSE_LIMIT = 2 * 1024 * 1024
 const TIMEOUT_MS = 35_000
@@ -277,7 +279,7 @@ function rssText(value) {
   if (!value) return undefined
   const cdata = /^<!\[CDATA\[([\s\S]*?)\]\]>$/u.exec(value)
   const entities = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-  return (cdata?.[1] ?? value).replace(/<[^>]*>/gu, ' ')
+  return (cdata?.[1] ?? value).replace(/<\/?(?:b|em|strong|mark|span)\b[^>]*>/giu, '').replace(/<[^>]*>/gu, ' ')
     .replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/giu, (_, entity) => {
       if (entity[0] !== '#') return entities[entity.toLowerCase()]
       const hex = entity[1]?.toLowerCase() === 'x'
@@ -317,21 +319,34 @@ function mobileResults(html) {
   return sources
 }
 
-async function engineRequest(id, endpoint, query, signal) {
-  const label = { bing: 'Bing', so360: '360', bingNews: 'Bing 新闻', googleNews: 'Google 新闻' }[id]
+async function engineRequest(route, query, signal) {
+  const { id, endpoint, label, format } = route
   const timeout = AbortSignal.timeout(4_500)
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout
   try {
+    const accept = { json: 'application/json', html: 'text/html', rss: 'application/rss+xml, application/xml, text/xml' }[format]
     const response = await request(endpoint, {
       method: 'POST', redirect: 'error', signal: combined,
-      headers: { accept: id !== 'so360' ? 'application/rss+xml, application/xml, text/xml' : 'text/html' },
+      headers: { accept, 'user-agent': 'SugarDot/4 (https://github.com/yan450863-ui/SugarDot)' },
       body: JSON.stringify({ query }),
     }, id, true, { restoreResponse: false, queryInUrl: true })
-    if (!response.ok) {
+    if (response.status !== 200) {
       await response.body?.cancel()
       throw new SearchError(`${label} 搜索暂不可用（HTTP ${response.status}）。`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
     }
+    if (format === 'json') {
+      const sources = catalogueResults(route, await readResponse(response), rssText)
+      if (!sources) throw new SearchError(`${label} 未返回有效的搜索结果。`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+      return sources
+    }
     const xml = await readResponse(response, undefined, 'text')
+    if (id === 'ddg') {
+      const sources = duckResults(xml, rssText)
+      if (!sources.length && !/class=["'][^"']*\bno-results\b/i.test(xml)) {
+        throw new SearchError('DuckDuckGo 未返回可提取的来源链接。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+      }
+      return sources
+    }
     if (id === 'so360') {
       const sources = endpoint === 'https://m.so.com/s' ? mobileResults(xml) : soResults(xml)
       if (!sources.length) throw new SearchError('360 未返回可提取的来源链接。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
@@ -350,45 +365,80 @@ async function engineRequest(id, endpoint, query, signal) {
           url = sourceUrl(link.searchParams.get('url'))
         }
       }
-      if (url) sources.push({ url, title: field('title'), snippet: field('description'), publishedAt: field('pubDate') })
+      if (url) sources.push({ url, title: field('title'), snippet: rssText(field('description')), publishedAt: field('pubDate') })
+      if (sources.length >= 60) break
     }
     return sources
   } catch (error) {
     if (signal?.aborted) signal.throwIfAborted()
-    if (error instanceof SearchError || (error?.code?.startsWith('PRIVACY_') && error.code !== 'PRIVACY_NETWORK')) throw error
+    if (error?.code === 'WEB_PRIVACY_UNAVAILABLE' || (error?.code?.startsWith('PRIVACY_') && error.code !== 'PRIVACY_NETWORK')) throw error
+    if (error?.code === 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
+    if (error instanceof SearchError) throw new SearchError(`${label} ${error.message}`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
     throw new SearchError(timeout.aborted ? `${label} 搜索超时。` : `无法连接 ${label} 搜索，请检查网络或系统代理。`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
   }
 }
 
-export async function searchEngine(query, signal, env = process.env, relevant = result => result.sources.length > 0) {
+// Keep the fast path to one request. Start a second source only on a slow,
+// failed or sparse response. A caller's cancellation always outranks partial hits.
+export async function searchEngine(query, signal, env = process.env, count = value => value.sources.length, { plan, maximum = 1 } = {}) {
   if (typeof query !== 'string' || !query.trim() || query.length > 1000) {
     throw new SearchError('搜索词不能为空且不能超过 1000 个字符。', 'WEB_SEARCH_INVALID_QUERY')
   }
-  const proxy = Boolean(env.https_proxy?.trim() || env.HTTPS_PROXY?.trim())
-  const host = proxy ? 'www.bing.com' : 'cn.bing.com'
-  const chinese = /\p{Script=Han}/u.test(query)
-  const routes = [
-    ['bing', `https://${host}/search?format=rss`],
-    ['so360', chinese ? 'https://m.so.com/s' : 'https://www.so.com/s'],
-    ['bingNews', 'https://www.bing.com/news/search?format=rss'],
-    ['googleNews', chinese ? 'https://news.google.com/rss/search?hl=zh-CN&gl=CN&ceid=CN:zh-Hans' : 'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en'],
-    ['so360', chinese ? 'https://www.so.com/s' : 'https://m.so.com/s'],
-  ]
-  const failures = []
-  let empty
-  for (const [id, endpoint] of routes) {
-    signal?.throwIfAborted()
-    try {
-      const sources = await engineRequest(id, endpoint, query.trim(), signal)
-      const value = { sources, truncated: false }
-      if (relevant(value)) return value
-      if (!empty?.sources.length) empty = value
-    } catch (error) {
-      if (signal?.aborted || error?.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw error
-      failures.push(error.message)
-    }
+  signal?.throwIfAborted()
+  const routes = publicSearchRoutes(query, env, plan)
+  const stop = new AbortController()
+  const combined = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
+  const pending = new Map(), batches = [], failures = new Set()
+  let next = 0, limit = routes.length, matches = 0
+  let deadline = performance.now() + 8_000
+  const launch = () => {
+    const index = next++
+    pending.set(index, engineRequest(routes[index], query.trim(), combined).then(
+      sources => ({ index, sources }), error => ({ index, error })))
   }
-  if (!failures.length) return empty
-  const reason = empty ? '已返回的内容未匹配关键词。' : ''
-  throw new SearchError(reason + [...new Set(failures)].join(' ') + ' 可能需要网页验证，请稍后重试或切换搜索服务。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+  const value = { sources: [], truncated: false }
+  try {
+    while (next < limit || pending.size) {
+      signal?.throwIfAborted()
+      const remaining = deadline - performance.now()
+      if (remaining <= 0) { failures.add('综合搜索超时。'); break }
+      if (!pending.size) launch()
+      const delay = pending.size === 1 && next < limit ? Math.min(400, remaining) : remaining
+      let timer, cancel
+      const wake = new Promise(resolve => {
+        cancel = () => resolve(undefined)
+        timer = setTimeout(cancel, delay)
+        signal?.addEventListener('abort', cancel, { once: true })
+      })
+      const event = await Promise.race([...pending.values(), wake])
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', cancel)
+      signal?.throwIfAborted()
+      if (!event) {
+        if (performance.now() < deadline && pending.size < 2 && next < limit) launch()
+        continue
+      }
+      pending.delete(event.index)
+      if (event.error) {
+        if (event.error.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw event.error
+        failures.add(event.error.message)
+      } else {
+        batches[event.index] = event.sources
+        // Stable provider order even if the requests finish out of order.
+        value.sources = batches.flat()
+        const hits = Number(count(value))
+        if (hits >= maximum) return value
+        if (hits && !matches) {
+          deadline = Math.min(deadline, performance.now() + 1_400)
+          limit = Math.min(limit, next + (pending.size ? 1 : 2))
+        }
+        matches = hits
+      }
+      if (next < limit) launch()
+    }
+    if (matches || batches.length) return value
+    throw new SearchError([...failures].join(' ') + ' 可能需要网页验证，请稍后重试或切换搜索服务。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
+  } finally {
+    stop.abort()
+  }
 }

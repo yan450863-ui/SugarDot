@@ -94,7 +94,7 @@ export function apply(ctx) {
       const maximum = Math.min(20, request.maxResults ?? config.maxResults ?? config.service?.maxResults ?? 6)
       const candidates = Math.min(20, Math.max(maximum * 2, 10))
       const rank = value => rankSearchResults(value, maximum, plan)
-      const engines = (attempt = signal) => searchEngine(plan.wire, attempt, process.env, value => rank(value).sources.length > 0)
+      const engines = (attempt = signal) => searchEngine(plan.wire, attempt, process.env, value => rank(value).sources.length, { plan, maximum })
       let result
       switch (selection.source) {
         case 'ordered': {
@@ -114,7 +114,8 @@ export function apply(ctx) {
               if (ranked.sources.length) return ranked
               last = ranked
             } catch (error) {
-              if (signal?.aborted || error.code === 'WEB_SEARCH_INVALID_QUERY') throw error
+              if (signal?.aborted || error.code === 'WEB_SEARCH_INVALID_QUERY' || error.code === 'WEB_PRIVACY_UNAVAILABLE' ||
+                  (error.code?.startsWith('PRIVACY_') && error.code !== 'PRIVACY_NETWORK')) throw error
               last = error
             }
           }
@@ -170,7 +171,11 @@ export function apply(ctx) {
           const ready = await builtinSearchStatus()
           signal.throwIfAborted()
           if (ready === 'ready') return rankSearchResults(await builtinSearch(query, count, signal), count)
-          if (params.builtinOnly !== true && current().engineFallback === true) return rankSearchResults(await searchEngine(query, signal), count)
+          if (params.builtinOnly !== true && current().engineFallback === true) {
+            const plan = parseQuery(query)
+            const rank = result => rankSearchResults(result, count, plan)
+            return rank(await searchEngine(plan.wire, signal, process.env, value => rank(value).sources.length, { plan, maximum: count }))
+          }
           throw new SearchError('内置 Magpie 搜索服务未就绪。', 'WEB_PROVIDER_UNAVAILABLE')
         }
         const draft = params.config != null

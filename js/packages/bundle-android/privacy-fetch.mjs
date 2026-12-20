@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs'
 import { createVault, PLACEHOLDER_PREFIX } from './privacy-core.mjs'
 import { createPrivacyStats } from './privacy-stats.mjs'
 import { isMagpieModelUrl, isMagpieSearchUrl, magpieFetch } from './magpie-transport.mjs'
+import { publicSearchUrl } from '../plugin-search/public-sources.js'
 
 const MAX_CONFIG_BYTES = 64 * 1024
 const MAX_BODY_BYTES = 16 * 1024 * 1024
@@ -410,21 +411,14 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
     try {
       if (options.kind === 'search' && options.queryInUrl === true) {
         // Keep the query in the JSON privacy pipeline until the final transport boundary.
-        const url = new URL(endpoint)
         const query = JSON.parse(outgoing?.body ?? '{}').query
-        const approved = options.providerId === 'bing' && ['https://cn.bing.com', 'https://www.bing.com'].includes(url.origin) &&
-          url.pathname === '/search' && url.search === '?format=rss' ||
-          options.providerId === 'bingNews' && url.href === 'https://www.bing.com/news/search?format=rss' ||
-          options.providerId === 'googleNews' && ['https://news.google.com/rss/search?hl=zh-CN&gl=CN&ceid=CN:zh-Hans',
-            'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en'].includes(url.href) ||
-          options.providerId === 'so360' && ['https://www.so.com', 'https://m.so.com'].includes(url.origin) && url.pathname === '/s' && !url.search
-        if (!approved || url.username || url.password || url.hash || typeof query !== 'string' || !query.trim()) {
+        const target = publicSearchUrl(options.providerId, endpoint, query)
+        if (!target) {
           throw new PrivacyTransportError('PRIVACY_SEARCH_REQUEST', '搜索引擎请求格式无效，已阻止发送。')
         }
-        url.searchParams.set('q', query)
-        endpoint = url.href
+        endpoint = target
         input = endpoint
-        outgoing = { ...outgoing, method: 'GET', body: undefined }
+        outgoing = { ...outgoing, method: 'GET', redirect: 'error', body: undefined }
       }
       response = options.kind === 'search' && isMagpieSearchUrl(endpoint)
         ? await magpieFetch(input, outgoing) : await upstream(input, outgoing)

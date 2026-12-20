@@ -1,4 +1,5 @@
 import { SearchError } from './search.js'
+import { matchesCatalogue } from './public-sources.js'
 
 // The Android Node build can SIGSEGV while iterating Intl.Segmenter, before JS can catch it.
 const stop = new Set(['a', 'an', 'and', 'for', 'in', 'of', 'on', 'per', 'the', 'to', 'what', 'is', 'how', '的', '了', '在', '和', '是', '为', '有', '多少', '什么', '年'])
@@ -37,7 +38,8 @@ function matchesHan(text, term) {
 
 export function parseQuery(query, args = {}) {
   if (typeof query !== 'string' || !query.trim() || query.length > 1000) bad('搜索词须为 1 至 1000 个字符。')
-  const input = normalize(query.replace(/[“”]/g, '"'))
+  // Keep case on the wire so case-sensitive privacy words are masked before a GET.
+  const input = query.replace(/[“”]/g, '"').trim()
   if ((input.match(/"/g)?.length ?? 0) % 2) bad('搜索短语的引号必须成对。')
   const parts = input.match(/-?"[^"]+"|[^\s"]+/g) ?? []
   const hosts = new Set(), excluded = [], phrases = [], words = []
@@ -56,13 +58,14 @@ export function parseQuery(query, args = {}) {
   if (args.site !== undefined) addSite(args.site)
   for (const kind of ['after', 'before']) if (args[kind] !== undefined) addDate(kind, args[kind])
   const terms = []
-  for (const part of parts) {
+  for (const original of parts) {
+    const part = normalize(original)
     if (part.startsWith('site:')) addSite(part.slice(5))
     else if (part.startsWith('after:')) addDate('after', part.slice(6))
     else if (part.startsWith('before:')) addDate('before', part.slice(7))
-    else if (part.startsWith('-') && part.length > 1) { excluded.push(part.slice(1).replaceAll('"', '')); terms.push(part) }
-    else if (part.startsWith('"')) { phrases.push(part.slice(1, -1)); terms.push(part) }
-    else if (!['and', 'or', 'not'].includes(part)) { words.push(...tokens(part)); terms.push(part) }
+    else if (part.startsWith('-') && part.length > 1) { excluded.push(part.slice(1).replaceAll('"', '')); terms.push(original) }
+    else if (part.startsWith('"')) { phrases.push(part.slice(1, -1)); terms.push(original) }
+    else if (!['and', 'or', 'not'].includes(part)) { words.push(...tokens(part)); terms.push(original) }
   }
   const required = [...new Set(words)]
   if (hosts.size > 1 || (after && before && after > before)) bad('搜索站点或时间范围互相冲突。')
@@ -95,8 +98,9 @@ export function matchSearchSource(plan, url, item) {
   const certification = plan.required.includes('认证') && /(?:3c|ccc)\s*认证|强制性产品认证/u.test(text)
   return plan.required.every(term =>
     ((term === '3c' || term === 'ccc') && certification) ||
-    (term === '新规' && /新版.{0,18}规则|新.{0,5}规定|调整.{0,24}认证实施要求/u.test(text)) ||
-    ( /^\p{Script=Han}+$/u.test(term) ? matchesHan(text, term) : has(text, term))) &&
+    (term === '新规' && /新版.{0,18}规则|新.{0,5}规定|调整.{0,24}认证实施要求|发布.{0,60}认证实施规则/u.test(text)) ||
+    matchesCatalogue(url.hostname, term, plan) ||
+    (/^\p{Script=Han}+$/u.test(term) ? matchesHan(text, term) : has(text, term))) &&
     plan.phrases.every(term => has(title, term) || has(snippet, term)) &&
     plan.excluded.every(term => !has(title, term) && !has(snippet, term))
 }

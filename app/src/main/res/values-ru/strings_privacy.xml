@@ -13,7 +13,7 @@
     <string name="privacy_notice_desc">Распознанные уведомления с кодами скрываются от моделей и автоматизаций независимо от настройки маскировки.</string>
     <string name="privacy_scope_title">Область маскировки</string>
     <string name="privacy_status_unknown">Статус неизвестен</string>
-    <string name="privacy_custom_scope">Правило применяет встроенный шлюз Magpie. Прямой поиск Bing и 360 использует встроенные правила.</string>
+    <string name="privacy_custom_scope">Пользовательские правила применяет шлюз Magpie. При прямом веб-поиске действуют встроенные правила конфиденциальности.</string>
     <string name="privacy_enabled_description">Заменяет распознанные секреты на устройстве перед отправкой текстовых запросов.</string>
     <string name="privacy_personal">Личные данные</string>
     <string name="privacy_personal_description">Также проверяет распознанные адреса электронной почты, номера телефонов, удостоверений и банковских карт.</string>

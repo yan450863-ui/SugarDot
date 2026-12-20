@@ -36,7 +36,10 @@ export function rankSearchResults(result, maximum, plan) {
     const url = sourceUrl(item?.url)
     if (!url) continue
     if (plan && !matchSearchSource(plan, url, item)) continue
-    const key = `${url.host}${url.pathname.replace(/\/$/, '')}${url.search}`
+    // Use a sorted copy only for comparison. The citation must keep its original parameter order.
+    const params = new URLSearchParams(url.search)
+    params.sort()
+    const key = `${url.host}${url.pathname.replace(/\/$/, '')}?${params}`
     const title = compact(item.title, 160)
     const snippet = compact(item.summary || item.snippet, 320)
     const publishedAt = compact(item.publishedAt, 40)
@@ -51,6 +54,16 @@ export function rankSearchResults(result, maximum, plan) {
     byUrl.set(key, { url: url.href, title, snippet, publishedAt, score: trust(url) })
   }
   const sorted = [...byUrl.values()].sort((a, b) => b.score - a.score)
+  // Keep the best hit from each publisher first within the same authority tier.
+  if (plan && !plan.site && sorted.length > maximum) {
+    const hosts = new Set()
+    for (const hit of sorted) {
+      const host = new URL(hit.url).hostname.replace(/^(?:m|www)\./, '')
+      if (hosts.has(host)) hit.score -= 0.5
+      hosts.add(host)
+    }
+    sorted.sort((a, b) => b.score - a.score)
+  }
   const content = plan ? undefined : compact(result.content, 600)
   return {
     ...(content && { content }),

@@ -414,6 +414,14 @@ private fun privacyStatisticsProviderName(row: PrivacyStatsRow, providerNames: M
         "deepseek" -> "DeepSeek"
         "bing" -> "Bing"
         "so360" -> "360"
+        "bingNews" -> "Bing News"
+        "googleNews" -> "Google News"
+        "ddg" -> "DuckDuckGo"
+        "wikipedia" -> "Wikipedia"
+        "github" -> "GitHub"
+        "npm" -> "npm"
+        "crossref" -> "Crossref"
+        "stackoverflow" -> "Stack Overflow"
         else -> stringResource(R.string.privacy_stats_unknown_search)
     } else when (providerId) {
         NATIVE_DEEPSEEK -> "DeepSeek"
