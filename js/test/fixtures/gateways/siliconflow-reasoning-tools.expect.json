@@ -21,6 +21,7 @@
     "usage": {
       "inputTokens": 100,
       "outputTokens": 11,
+      "reasoningTokens": 6,
       "totalTokens": 111
     },
     "finish": "tool-calls",

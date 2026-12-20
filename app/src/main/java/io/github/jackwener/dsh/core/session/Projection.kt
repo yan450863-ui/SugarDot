@@ -19,13 +19,18 @@ internal fun JsonObject.l(k: String): Long? = (this[k] as? JsonPrimitive)?.longO
 internal fun JsonObject.i(k: String): Int? = (this[k] as? JsonPrimitive)?.intOrNull
 internal fun JsonObject.b(k: String): Boolean? = (this[k] as? JsonPrimitive)?.booleanOrNull
 
-/** Span of the compact token delta records for one model request, excluding usage and finish frames. */
-internal fun assistantOutputDurationMs(stream: JsonArray): Long? {
+// A short burst can reflect gateway buffering, not the model's generation time.
+private const val MIN_OUTPUT_SAMPLE_MS = 250L
+
+/** Span of the token deltas for one request, excluding usage and finish frames. */
+internal fun assistantOutputDurationMs(stream: JsonArray, includesReasoning: Boolean = false): Long? {
     var first: Long? = null
     var last: Long? = null
+    var timedReasoning = false
     for (record in stream.filterIsInstance<JsonObject>()) {
         val start = record.l("time0")?.takeIf { it > 0 } ?: continue
         val gaps = record.a("dt") ?: continue
+        if (record.s("type") == "reasoning-chunks") timedReasoning = true
         var end = start
         for (gap in gaps) {
             val delta = (gap as? JsonPrimitive)?.longOrNull ?: return null
@@ -35,6 +40,7 @@ internal fun assistantOutputDurationMs(stream: JsonArray): Long? {
         first = minOf(first ?: start, start)
         last = maxOf(last ?: end, end)
     }
+    if (includesReasoning && !timedReasoning) return null
     return first?.let { last?.minus(it) }?.takeIf { it > 0 }
 }
 
@@ -425,9 +431,11 @@ object Projector {
                         d.i("step")?.let { step -> t.lastReplyStep = step }
                     }
                     val usage = Usage.of(d.o("usage")) ?: Usage(missingCacheReports = 1)
-                    val duration = d.l("outputDurationMs")?.takeIf { it > 0 }
-                    if (usage.output > 0 && duration != null) t.outputDurationMs += duration
-                    else if (usage.output > 0 || duration != null) t.outputTimingComplete = false
+                    // Check each request, including older events already saved with a short span.
+                    val duration = d.l("outputDurationMs")
+                    if (usage.output > 0 && duration != null && duration in MIN_OUTPUT_SAMPLE_MS..(Long.MAX_VALUE - t.outputDurationMs)) {
+                        t.outputDurationMs += duration
+                    } else if (usage.output > 0 || duration != null || d.o("usage") == null) t.outputTimingComplete = false
                     t.usage += usage
                     total += usage
                     if (usage.input > 0) context = usage.input

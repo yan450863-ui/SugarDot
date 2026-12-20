@@ -21,6 +21,7 @@
     "usage": {
       "inputTokens": 600,
       "outputTokens": 70,
+      "reasoningTokens": 20,
       "totalTokens": 670,
       "cacheReadTokens": 0
     },

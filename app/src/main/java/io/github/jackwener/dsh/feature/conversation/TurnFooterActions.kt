@@ -166,12 +166,26 @@ private fun ReplyUsageDialog(turn: Turn, onDismiss: () -> Unit) {
                 Text(stringResource(R.string.reply_usage_no_data), style = DshType.s14, color = Dsh.colors.labelSecondary)
             } else {
                 KeyValue(stringResource(R.string.usage_input), numbers.format(usage.input), mono = true)
+                if (usage.cacheReported && !usage.cachePartial) {
+                    KeyValue(stringResource(R.string.reply_usage_uncached), numbers.format(usage.uncached), mono = true)
+                    KeyValue(stringResource(R.string.usage_cached), numbers.format(usage.cacheRead), mono = true)
+                }
+                if (usage.cacheWriteReported && usage.cacheWrite > 0) {
+                    KeyValue(stringResource(R.string.reply_usage_cache_write), numbers.format(usage.cacheWrite), mono = true)
+                }
                 KeyValue(stringResource(R.string.usage_output), numbers.format(usage.output), mono = true)
+                if (usage.reasoning > 0) {
+                    KeyValue(stringResource(R.string.reply_usage_reasoning), numbers.format(usage.reasoning), mono = true)
+                }
                 KeyValue(stringResource(R.string.reply_usage_output_rate),
                     if (rate != null) stringResource(R.string.reply_usage_tokens_per_second, rate)
                     else stringResource(R.string.reply_usage_unknown_short), mono = true)
-                KeyValue(stringResource(R.string.usage_cache_hit),
-                    usage.cacheHitRate?.let(Fmt::percent) ?: unknown, mono = true)
+                val hit = usage.cacheHitRate?.let(Fmt::percent) ?: unknown
+                KeyValue(stringResource(R.string.usage_cache_hit), if (usage.cachePartial)
+                    stringResource(R.string.reply_usage_partial_short, hit) else hit, mono = true)
+                if (usage.cachePartial) {
+                    Text(stringResource(R.string.reply_usage_partial, usage.missingCacheReports), style = DshType.xs13)
+                }
             }
         }
     }

@@ -1,0 +1,24 @@
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -3904,8 +3904,10 @@
+ 	const input = prompt - (cached ?? 0) - (cacheWrite ?? 0);
+ 	if (cacheWrite !== void 0 && (!Number.isSafeInteger(cacheWrite) || cacheWrite < 0 || input < 0)) throw new LlmError("llm-service-lite: provider returned invalid cache write usage", "MALFORMED_RESPONSE");
++	const reasoning = asRecord(usage.completion_tokens_details).reasoning_tokens ?? usage.reasoning_tokens;
+ 	return {
+ 		inputTokens: input,
+ 		outputTokens: completion,
+ 		totalTokens: prompt + completion,
++		...(Number.isSafeInteger(reasoning) && reasoning >= 0 && reasoning <= completion ? { reasoningTokens: reasoning } : {}),
+ 		...(cached === void 0 ? {} : { cacheReadTokens: cached }),
+ 		...(cacheWrite === void 0 ? {} : { cacheWriteTokens: cacheWrite })
+@@ -4636,8 +4638,10 @@
+ 	const cacheRead = countOf(details, "cached_tokens");
+ 	const cacheWrite = countOf(details, "cache_write_tokens");
++	const reasoning = asRecord(usage.output_tokens_details).reasoning_tokens ?? usage.reasoning_tokens;
+ 	return {
+ 		inputTokens: Math.max(0, input - (cacheRead ?? 0) - (cacheWrite ?? 0)),
+ 		outputTokens: output,
+ 		totalTokens: input + output,
++		...(Number.isSafeInteger(reasoning) && reasoning >= 0 && reasoning <= output ? { reasoningTokens: reasoning } : {}),
+ 		...(cacheRead !== void 0 ? { cacheReadTokens: cacheRead } : {}),
+ 		...(cacheWrite !== void 0 ? { cacheWriteTokens: cacheWrite } : {})

@@ -76,7 +76,12 @@ test('cache counters preserve known values and report each request once', async 
     { name: 'Magpie explicit zero', model: 'claude-sonnet', counters: { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } }, cached: 0, written: 0 },
     { name: 'Magpie marks its counters unknown', model: 'claude-sonnet', counters: { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 }, magpie_cache_unknown: true } },
   ]
-  for (const { name, model, counters, cached, written } of cases) {
+  cases.push(
+    { name: 'DeepSeek thinking is included in output', model: 'deepseek-v4.1-flash', counters: { completion_tokens_details: { reasoning_tokens: 7 }, reasoning_tokens: 8 }, reasoning: 7 },
+    { name: 'flat reasoning count', model: 'my-model', counters: { reasoning_tokens: 5 }, reasoning: 5 },
+    { name: 'impossible optional reasoning count', model: 'my-model', counters: { reasoning_tokens: 11 } },
+  )
+  for (const { name, model, counters, cached, written, reasoning } of cases) {
     const usage = { ...prompt, ...counters }
     const s = await serve(sse([
       { choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }], usage },
@@ -88,6 +93,7 @@ test('cache counters preserve known values and report each request once', async 
       const expected = { inputTokens: 1000 - (cached ?? 0) - (written ?? 0), outputTokens: 10, totalTokens: 1010 }
       if (cached !== undefined) expected.cacheReadTokens = cached
       if (written !== undefined) expected.cacheWriteTokens = written
+      if (reasoning !== undefined) expected.reasoningTokens = reasoning
       assert.deepEqual(chunks.filter(c => c.type === 'usage').map(c => c.usage), [expected], name)
     } finally { await s.close() }
   }
@@ -177,7 +183,7 @@ test('#59: openai-responses route as the app writes it: POST /v1/responses, flat
       ev('response.output_item.added', { output_index: 1, item: { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'read', arguments: '' } })
       ev('response.function_call_arguments.delta', { output_index: 1, item_id: 'fc_1', delta: '{"path":"a"}' })
       ev('response.output_item.done', { output_index: 1, item: { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'read', arguments: '{"path":"a"}', status: 'completed' } })
-      ev('response.completed', { response: { id: 'resp_1', status: 'completed', usage: { input_tokens: 12, output_tokens: 3, total_tokens: 15 },
+      ev('response.completed', { response: { id: 'resp_1', status: 'completed', usage: { input_tokens: 12, output_tokens: 3, total_tokens: 15, output_tokens_details: { reasoning_tokens: 2 } },
         output: [{ type: 'message', id: 'msg_1', role: 'assistant', content: [{ type: 'output_text', text: 'OK' }] },
           { type: 'function_call', id: 'fc_1', call_id: 'call_1', name: 'read', arguments: '{"path":"a"}' }] } })
       res.end()
@@ -220,7 +226,7 @@ test('#59: openai-responses route as the app writes it: POST /v1/responses, flat
     assert.equal('messages' in req.body || 'stream_options' in req.body, false)
     assert.equal(chunks.filter(c => c.type === 'text-delta').map(c => c.text).join(''), 'OK')
     assert.ok(chunks.some(c => c.type === 'tool-call-delta' && c.name === 'read'), JSON.stringify(chunks))
-    assert.deepEqual(chunks.find(c => c.type === 'usage')?.usage, { inputTokens: 12, outputTokens: 3, totalTokens: 15 })
+    assert.deepEqual(chunks.find(c => c.type === 'usage')?.usage, { inputTokens: 12, outputTokens: 3, totalTokens: 15, reasoningTokens: 2 })
     assert.equal(chunks.at(-1).type, 'finish')
 
     assert.deepEqual((await run('my-gateway/reasoner', 'low')).req.body.reasoning, { effort: 'low', summary: 'auto' })

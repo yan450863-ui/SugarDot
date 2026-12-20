@@ -41,6 +41,19 @@ class ProjectorTest {
         assertNull(Projector.conversation(listOf(started, first, legacy), false).turns.single().outputTokensPerSecond)
     }
 
+    @Test fun `buffered deltas or unobserved reasoning do not imply an output rate`() {
+        val text = RpcJson.parseToJsonElement("""[{"type":"text-chunks","time0":1000,"dt":[500]}]""") as kotlinx.serialization.json.JsonArray
+        assertNull(assistantOutputDurationMs(text, includesReasoning = true))
+        val start = ev(0, "turn/start", """{"turn":1}""")
+        val burst = ev(1, "assistant/message", """{"usage":{"inputTokens":10781,"outputTokens":82,"reasoningTokens":75},"outputDurationMs":11}""")
+        val steady = ev(2, "assistant/message", """{"usage":{"outputTokens":30},"outputDurationMs":1000}""")
+        val turn = Projector.conversation(listOf(start, burst), false).turns.single()
+        assertNull(turn.outputTokensPerSecond)
+        assertEquals(75L, turn.usage.reasoning)
+        assertEquals(10863L, turn.usage.total)
+        assertNull(Projector.conversation(listOf(start, burst, steady), false).turns.single().outputTokensPerSecond)
+    }
+
     private fun result(seq: Long, text: String, replace: Boolean = false) = ev(seq, "tool/result",
         """{"message":{"toolCallId":"c1","content":[{"type":"text","text":"$text"}]}${if (replace) ""","$SURFACE_OP_KEY":{"op":"replace"}""" else ""}}""")
 

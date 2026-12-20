@@ -14,7 +14,7 @@
     <string name="reply_usage_unknown">Not reported</string>
     <string name="reply_usage_uncached">Uncached input</string>
     <string name="reply_usage_cache_write">Cache writes</string>
-    <string name="reply_usage_reasoning">Reasoning tokens</string>
+    <string name="reply_usage_reasoning">Reasoning within output</string>
     <string name="reply_usage_cache_fraction">Cache hits / reported input tokens</string>
     <string name="reply_usage_partial_short">%1$s (partial)</string>
     <string name="reply_usage_partial">Cache hits were unavailable for %1$d requests. The rate covers reported requests.</string>
