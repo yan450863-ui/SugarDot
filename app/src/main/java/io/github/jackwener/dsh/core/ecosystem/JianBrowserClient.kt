@@ -67,13 +67,28 @@ class JianBrowserClient @Inject constructor(
         requireAgentConsent()
         val deadline = SystemClock.elapsedRealtime() + 20_000L
         do {
-            val control = current(owner)
+            val live = current(owner)
+            val control = live.copy(snapshot = "", targets = emptyList())
+            if (control != live && !controls.replace(owner, live, control)) throw controlLost()
             val bundle = Bundle().apply { putString("json", options.toString()) }
-            val page = remoteCall { service ->
-                val reply = service.readAutomation(control.token, bundle)
-                if (reply.getString("status") != "OK") return@remoteCall null
-                JSONObject(readBody(reply, "application/json; charset=utf-8"))
-            } ?: throw bridgeUnavailable()
+            val read = retryJianBrowserRead(request = {
+                remoteCall { service ->
+                    val reply = service.readAutomation(control.token, bundle)
+                    when (reply.getString("status")) {
+                        "BUSY" -> JianBrowserReadCall.Busy(reply.getLong("retryAfterMs", -1L))
+                        "OK" -> JianBrowserReadCall.Success(JSONObject(readBody(reply, "application/json; charset=utf-8")))
+                        else -> JianBrowserReadCall.Unavailable
+                    }
+                } ?: JianBrowserReadCall.Unavailable
+            })
+            val page = when (read) {
+                is JianBrowserReadResult.Success -> read.value
+                JianBrowserReadResult.Unavailable -> throw bridgeUnavailable()
+                is JianBrowserReadResult.BusyExhausted -> throw BrowserFailure(
+                    "browser_busy",
+                    "简浏览器页面暂时繁忙。SugarDot 已按浏览器提示安全重试读取 $JIAN_BROWSER_BUSY_MAX_RETRIES 次，请稍后再次读取。点击和提交操作没有自动重试。",
+                )
+            }
             if (!page.optBoolean("ok", page.optString("status") == "loading")) {
                 val code = page.optString("code", "jian_browser_invalid_snapshot")
                 if (code in setOf("not_authorized", "user_took_over")) controls.remove(owner, control)
@@ -358,16 +373,30 @@ class JianBrowserClient @Inject constructor(
 
     private data class SnapshotReply(val status: String, val body: String = "", val id: String = "", val targets: List<Bundle> = emptyList(),
         val nextAction: String? = null, val targetState: String? = null,
-        val metrics: JianPageMetrics = JianPageMetrics(null, null, null, null, null, null))
+        val metrics: JianPageMetrics = JianPageMetrics(null, null, null, null, null, null), val retryAfterMs: Long? = null)
 
     private suspend fun awaitSnapshot(owner: String, control: Control, maxChars: Int): JSONObject {
         val end = SystemClock.elapsedRealtime() + 20_000L
+        var busyRetries = 0
         while (true) {
             val live = current(owner).takeIf { it.token == control.token } ?: throw controlLost()
             val page = snapshot(owner, live, maxChars)
-            if (page.optString("status") != "loading") return page
-            if (SystemClock.elapsedRealtime() >= end) throw backgroundLoadFailed("TIMEOUT")
-            delay(250)
+            when (page.optString("status")) {
+                "busy" -> {
+                    if (busyRetries >= JIAN_BROWSER_BUSY_MAX_RETRIES) throw BrowserFailure(
+                        "browser_busy",
+                        "简浏览器页面暂时繁忙。请稍后再次读取，浏览器操作没有自动重试。",
+                    )
+                    busyRetries++
+                    delay(jianBrowserBusyRetryDelayMs(page.optLong("retryAfterMs", -1L)))
+                }
+                "loading" -> {
+                    busyRetries = 0
+                    if (SystemClock.elapsedRealtime() >= end) throw backgroundLoadFailed("TIMEOUT")
+                    delay(250L)
+                }
+                else -> return page
+            }
         }
     }
 
@@ -375,7 +404,8 @@ class JianBrowserClient @Inject constructor(
         val data = remoteCall { service ->
             val reply = service.getSnapshot(control.token)
             val status = reply.getString("status").orEmpty()
-            if (status != "OK") return@remoteCall SnapshotReply(status)
+            if (status != "OK") return@remoteCall SnapshotReply(status,
+                retryAfterMs = reply.getLong("retryAfterMs", -1L).takeIf { it > 0 })
             val text = readBody(reply)
             @Suppress("DEPRECATION")
             val items = reply.getParcelableArrayList<Bundle>("targets").orEmpty().take(24)
@@ -386,7 +416,9 @@ class JianBrowserClient @Inject constructor(
             throw bridgeUnavailable()
         }
         val (status, body, id) = data
-        if (status in setOf("LOADING", "BUSY")) return JSONObject().put("status", "loading")
+        if (status == "BUSY") return JSONObject().put("status", "busy")
+            .put("retryAfterMs", jianBrowserBusyRetryDelayMs(data.retryAfterMs))
+        if (status == "LOADING") return JSONObject().put("status", "loading")
         if (status != "OK") {
             if (!jianSnapshotDropsControl(status)) {
                 controls.replace(owner, control, control.copy(snapshot = "", targets = emptyList()))

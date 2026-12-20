@@ -82,7 +82,7 @@ export function apply(ctx) {
   const tests = new Map()
   ctx.web.registerSearchProvider({
     id: name,
-    description: { zh: '统一联网搜索，返回排序后的摘要与链接。', en: 'Unified web search returning ranked excerpts and source links.' },
+    description: { zh: '联网搜索，按来源分类整理摘录，保留原文链接。', en: 'Web search with grouped excerpts and source links.' },
     available,
     ready,
     search: async (request, signal) => {
@@ -94,7 +94,7 @@ export function apply(ctx) {
       const maximum = Math.min(20, request.maxResults ?? config.maxResults ?? config.service?.maxResults ?? 6)
       const candidates = Math.min(20, Math.max(maximum * 2, 10))
       const rank = value => rankSearchResults(value, maximum, plan)
-      const engines = (attempt = signal) => searchEngine(plan.wire, attempt, process.env, value => rank(value).sources.length, { plan, maximum })
+      const engines = (attempt = signal) => searchEngine(plan.wire, attempt, { plan, maximum, count: value => rank(value).sources.length })
       let result
       switch (selection.source) {
         case 'ordered': {
@@ -174,7 +174,7 @@ export function apply(ctx) {
           if (params.builtinOnly !== true && current().engineFallback === true) {
             const plan = parseQuery(query)
             const rank = result => rankSearchResults(result, count, plan)
-            return rank(await searchEngine(plan.wire, signal, process.env, value => rank(value).sources.length, { plan, maximum: count }))
+            return rank(await searchEngine(plan.wire, signal, { plan, maximum: count, count: value => rank(value).sources.length }))
           }
           throw new SearchError('内置 Magpie 搜索服务未就绪。', 'WEB_PROVIDER_UNAVAILABLE')
         }

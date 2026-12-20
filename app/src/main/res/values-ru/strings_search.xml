@@ -18,7 +18,7 @@
     <string name="search_mode_auto">Авто</string>
     <string name="search_mode_gateway">Шлюз</string>
     <string name="search_mode_independent">Отдельно</string>
-    <string name="search_auto_help">Без ключа API доступны Bing, 360, DuckDuckGo, Bing News и Google News. В зависимости от вопроса поиск также использует Википедию, GitHub, npm, Stack Overflow или Crossref. Автоматический режим может использовать настроенные сервисы и не выбирает официальный поиск DeepSeek.</string>
+    <string name="search_auto_help">Бесплатный поиск в первую очередь использует DuckDuckGo и Bing. Источники новостей запускаются только для актуальных новостей и запросов по дате. Википедия, GitHub, npm, Stack Overflow и Crossref используются по теме запроса. Результаты группируются по источникам, дубликаты удаляются, ссылки сохраняются. Модель для сводки не вызывается. Автоматический режим может использовать настроенные сервисы и не выбирает поиск DeepSeek.</string>
     <string name="search_auto_fallback">Выбранный сервис поиска</string>
     <string name="search_gateway_provider">Шлюз Magpie</string>
     <string name="search_gateway_help">Выберите настроенный шлюз Magpie, чтобы использовать его адрес и активный ключ. Маршрут поиска определяет шлюз.</string>

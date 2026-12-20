@@ -418,7 +418,11 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
         }
         endpoint = target
         input = endpoint
-        outgoing = { ...outgoing, method: 'GET', redirect: 'error', body: undefined }
+        // Never forward headers from a configured service to a public search endpoint.
+        const original = new Headers(outgoing.headers)
+        const headers = new Headers()
+        for (const key of ['accept', 'user-agent']) if (original.has(key)) headers.set(key, original.get(key))
+        outgoing = { method: 'GET', headers, redirect: 'error', credentials: 'omit', signal }
       }
       response = options.kind === 'search' && isMagpieSearchUrl(endpoint)
         ? await magpieFetch(input, outgoing) : await upstream(input, outgoing)

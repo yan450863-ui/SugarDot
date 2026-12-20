@@ -33,7 +33,7 @@ test('a focused query uses only the matching public catalogue and returns publis
   const cases = [
     ['site:github.com OkHttp', 'api.github.com', 'q', 'OkHttp', { items: [{ full_name: 'square/okhttp', html_url: 'https://other.test/' }] }, 'https://github.com/square/okhttp'],
     ['npm react', 'registry.npmjs.org', 'text', 'react', { objects: [{ package: { name: 'react', version: '19.0' } }] }, 'https://www.npmjs.com/package/react'],
-    ['什么是光合作用', 'zh.wikipedia.org', 'q', '光合作用', { pages: [{ title: '光合作用', key: '光合作用', excerpt: '<span>植物</span>' }] }, 'https://zh.wikipedia.org/wiki/光合作用'],
+    ['site:zh.wikipedia.org 光合作用', 'zh.wikipedia.org', 'q', '光合作用', { pages: [{ title: '光合作用', key: '光合作用', excerpt: '<span>植物</span>' }] }, 'https://zh.wikipedia.org/wiki/光合作用'],
     ['Wikipedia Android', 'en.wikipedia.org', 'q', 'Android', { pages: [{ title: 'Android', key: 'Android_(operating_system)' }] }, 'https://en.wikipedia.org/wiki/Android_(operating_system)'],
     ['Stack Overflow Android', 'api.stackexchange.com', 'q', 'Android', { items: [{ title: 'Android &amp; Kotlin', question_id: 42 }] }, 'https://stackoverflow.com/questions/42'],
     ['论文 climate after:2025-01-01', 'api.crossref.org', 'query.bibliographic', 'climate', { message: { items: [
@@ -146,7 +146,7 @@ test('a catalogue error can fall back, unrelated site limits never contact it, a
 
 test('dates prefer news, and URL deduplication preserves the citation and publisher diversity', () => {
   const plan = parseQuery('Android after:2025-01-01')
-  assert.deepEqual(publicSearchRoutes(plan.wire, {}, plan).slice(0, 2).map(r => r.id), ['bingNews', 'googleNews'])
+  assert.deepEqual(publicSearchRoutes(plan.wire, plan).slice(0, 2).map(r => r.id), ['bingNews', 'googleNews'])
   const urls = ['https://a.test/1?z=1&a=2', 'https://a.test/1?a=2&z=1', 'https://a.test/2', 'https://b.test/1']
   const sources = urls.map(url => ({ url, title: 'Android', publishedAt: '2025-01-02' }))
   assert.deepEqual(rankSearchResults({ sources }, 2, plan).sources.map(x => x.url), [urls[1], urls[3]])

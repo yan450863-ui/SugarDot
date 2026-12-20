@@ -72,6 +72,30 @@ test('search uses the privacy hook over real local HTTP and respects switch and 
   assert.equal(requests.length, beforeFailure)
 })
 
+test('public engine transport masks the query and strips provider credentials', async () => {
+  let received
+  const transport = createPrivacyFetch({
+    seed: Buffer.alloc(32, 21).toString('base64'),
+    getConfig: () => ({ enabled: true, words: ['private-query-word'] }),
+    fetch: async (url, init) => {
+      received = { url: new URL(url), init }
+      return new Response('<rss></rss>')
+    },
+  })
+  await transport('https://www.bing.com/search?format=rss', {
+    method: 'POST',
+    headers: { authorization: 'Bearer synthetic-provider-secret', 'content-type': 'application/json' },
+    body: JSON.stringify({ query: 'public private-query-word' }),
+  }, { kind: 'search', providerId: 'bing', queryInUrl: true })
+  assert.equal(received.init.method, 'GET')
+  assert.equal(received.init.redirect, 'error')
+  assert.equal(received.init.credentials, 'omit')
+  assert.equal(received.init.body, undefined)
+  assert.equal(received.init.headers.has('authorization'), false)
+  assert.match(received.url.searchParams.get('q'), /\{\{DSH_VALUE_[a-f0-9]{24}\}\}/)
+  assert.ok(!received.url.href.includes('private-query-word'))
+})
+
 test('Magpie and Tavily persist separate search totals and exclude MCP handshakes', async context => {
   const hook = Symbol.for('dsh.android.privacyFetch')
   const previous = globalThis[hook]

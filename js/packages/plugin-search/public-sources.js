@@ -1,14 +1,13 @@
 // Shared by the search plugin and the Android privacy transport. No network access here.
 // Only these exact URLs may receive a query, and only after the privacy pass.
 const engines = {
-  bing: { label: 'Bing', urls: ['https://cn.bing.com/search?format=rss', 'https://www.bing.com/search?format=rss'] },
-  so360: { label: '360', urls: ['https://m.so.com/s', 'https://www.so.com/s'], html: true },
+  bing: { label: 'Bing', urls: ['https://www.bing.com/search?format=rss'] },
   ddg: { label: 'DuckDuckGo', urls: ['https://html.duckduckgo.com/html/'], html: true },
   bingNews: { label: 'Bing 新闻', urls: ['https://www.bing.com/news/search?format=rss'] },
   googleNews: { label: 'Google 新闻', urls: ['https://news.google.com/rss/search?hl=zh-CN&gl=CN&ceid=CN:zh-Hans',
     'https://news.google.com/rss/search?hl=en-US&gl=US&ceid=US:en'] },
   wikipedia: { label: 'Wikipedia', urls: ['https://zh.wikipedia.org/w/rest.php/v1/search/page?limit=10',
-    'https://en.wikipedia.org/w/rest.php/v1/search/page?limit=10'], host: 'wikipedia.org', terms: ['wikipedia', '维基百科', '百科'] },
+    'https://en.wikipedia.org/w/rest.php/v1/search/page?limit=10'], host: 'wikipedia.org', terms: ['wikipedia', '维基百科'] },
   github: { label: 'GitHub', urls: ['https://api.github.com/search/repositories?per_page=10'],
     host: 'github.com', terms: ['github', '开源项目', '开源仓库'] },
   npm: { label: 'npm', urls: ['https://registry.npmjs.org/-/v1/search?size=10'], param: 'text', host: 'npmjs.com', terms: ['npm'] },
@@ -47,26 +46,28 @@ export function matchesCatalogue(host, term, plan) {
   return Object.values(engines).some(e => e.host && e.terms.includes(term) && onHost(host, e.host))
 }
 
-export function publicSearchRoutes(query, env, plan) {
-  const proxy = Boolean(env.https_proxy?.trim() || env.HTTPS_PROXY?.trim())
+export function publicSearchRoutes(query, plan) {
   const zh = /\p{Script=Han}/u.test(query)
   const route = (id, index = 0) => {
     const e = engines[id]
     return { id, endpoint: e.urls[index], label: e.label, format: e.host ? 'json' : e.html ? 'html' : 'rss' }
   }
-  const web = [route('bing', proxy ? 1 : 0), route('so360', zh ? 0 : 1), route('ddg')]
-  const news = [route('bingNews'), route('googleNews', zh ? 0 : 1)]
-  const recent = plan && (plan.after || plan.before || /新闻|快讯|新规|公告|\bnews\b/i.test(query))
-  const routes = plan?.after || plan?.before ? [...news, ...web] :
-    recent ? [web[2], news[0], ...web.slice(0, 2), news[1]] : [...web, ...news]
-  routes.push(route('so360', zh ? 1 : 0))
+  const routes = [route('ddg'), route('bing')]
+  const dated = plan?.after || plan?.before || /(?:^|\s)(?:after|before):/i.test(query)
+  const recent = /新闻|快讯|新规|公告|今日|最新|\b(?:news|latest|today)\b/i.test(plainTerms(query).join(' '))
+  if (dated || recent) {
+    const news = [route('bingNews')]
+    // Google News links point to the aggregator, so they cannot satisfy a publisher site filter.
+    if (!plan?.site) news.push(route('googleNews', zh ? 0 : 1))
+    routes.splice(dated ? 0 : 1, 0, ...news)
+  }
   if (!plan) return routes
   const words = plainTerms(query).map(term => term.toLowerCase())
   if (/(?:^|\s)stack overflow(?=\s|$)/i.test(query)) words.push('stackoverflow')
   for (const [id, engine] of Object.entries(engines)) {
     if (!engine.host || !specialtyTerms(engine, query)) continue
-    const wikiQuestion = id === 'wikipedia' && /^(?:什么是|what is\s)|是什么[?？]?$/i.test(query)
-    if (plan.site ? !onHost(plan.site, engine.host) : !wikiQuestion && !engine.terms.some(term => words.includes(term))) continue
+    if (plan.site ? !onHost(plan.site, engine.host) : !engine.terms.some(term => words.includes(term))) continue
+    if (plan.site) routes.splice(0, routes.length, ...routes.filter(item => item.id !== 'ddg'))
     const englishWiki = plan.site === 'en.wikipedia.org' || (!zh && plan.site !== 'zh.wikipedia.org')
     routes.unshift(route(id, id === 'wikipedia' && englishWiki ? 1 : 0))
     break

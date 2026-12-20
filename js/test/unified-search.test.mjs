@@ -5,6 +5,7 @@ import { apply } from '../packages/plugin-search/index.js'
 import { searchEngine } from '../packages/plugin-search/search.js'
 import { parseQuery } from '../packages/plugin-search/query.js'
 import { mergeRankedSearchResults, rankSearchResults } from '../packages/plugin-search/results.js'
+import { publicSearchRoutes, publicSearchUrl } from '../packages/plugin-search/public-sources.js'
 
 const hook = Symbol.for('dsh.android.privacyFetch')
 
@@ -72,7 +73,7 @@ test('quotes, site, exclusions and inclusive publication dates are checked on ac
   assert.throws(() => parseQuery('openai before:2025-02-30'), { code: 'WEB_SEARCH_INVALID_QUERY' })
 })
 
-test('engine selects Bing by proxy, falls back to 360, and masks queries before any URL is sent', async context => {
+test('public search masks every GET and never sends configured credentials', async context => {
   const previous = globalThis[hook]
   context.after(() => {
     if (previous === undefined) delete globalThis[hook]
@@ -90,21 +91,22 @@ test('engine selects Bing by proxy, falls back to 360, and masks queries before 
       assert.equal(init.method, 'GET')
       assert.equal(init.body, undefined)
       assert.equal(init.redirect, 'error')
+      assert.equal(init.credentials, 'omit')
+      assert.equal(new Headers(init.headers).has('authorization'), false)
       assert.ok(!url.href.includes(privateWord))
       assert.match(url.searchParams.get('q'), /\{\{DSH_VALUE_[a-f0-9]{24}\}\}/)
-      if (url.hostname === 'www.bing.com') return new Response('<html>Verification</html>')
-      if (url.hostname === 'cn.bing.com') return new Response('<rss><channel><item><title>Android &amp; Linux</title><link>https://example.gov/docs?a=1&amp;b=2</link></item></channel></rss>')
-      assert.equal(url.hostname, 'www.so.com')
-      return new Response('<li class="res-list" data-result-type="richsum"><h3 class="res-title"><a data-mdurl="https://example.gov/direct" href="https://www.so.com/redirect">Result <em>title</em></a></h3><span class="res-list-summary" data-result-summary>Source excerpt</span></li>')
+      assert.equal(url.hostname, 'html.duckduckgo.com')
+      return new Response('<div class="result results_links"><a class="result__a" href="https://example.gov/direct">Result <em>title</em></a><a class="result__snippet">Source excerpt</a></div>')
     },
   })
-  const direct = await searchEngine(privateWord, undefined, {})
-  assert.equal(direct.sources[0].title, 'Android & Linux')
-  assert.equal(direct.sources[0].url, 'https://example.gov/docs?a=1&b=2')
-  const viaProxy = await searchEngine(privateWord, undefined, { HTTPS_PROXY: 'http://localhost:8000' })
-  assert.deepEqual(calls, ['cn.bing.com', 'www.bing.com', 'www.so.com'])
-  assert.equal(viaProxy.sources[0].url, 'https://example.gov/direct')
-  assert.equal(viaProxy.sources[0].snippet, 'Source excerpt')
+  const plan = parseQuery(privateWord)
+  const direct = await searchEngine(privateWord, undefined, { plan, maximum: 1 })
+  assert.deepEqual(calls, ['html.duckduckgo.com'])
+  assert.equal(direct.sources[0].url, 'https://example.gov/direct')
+  assert.equal(direct.sources[0].snippet, 'Source excerpt')
+  assert.deepEqual(publicSearchRoutes('Android', parseQuery('Android')).map(route => route.id), ['ddg', 'bing'])
+  for (const [id, endpoint] of [['bing', 'https://cn.bing.com/search?format=rss'], ['bing', 'https://www.bing.com/search?format=rss&tracking=1'],
+    ['so360', 'https://m.so.com/s'], ['so360', 'https://www.so.com/s']]) assert.equal(publicSearchUrl(id, endpoint, 'private'), undefined)
 })
 
 test('empty search distinguishes no upstream sources from candidates filtered out', () => {
@@ -128,20 +130,6 @@ test('Android search handles mixed scripts without touching the native segmenter
   const url = new URL('https://example.com')
   assert.ok(safe.matchSearchSource(plan, url, { title: '中文 Android2026', snippet: '搜索功能' }))
   assert.equal(safe.matchSearchSource(plan, url, { title: '中文 Android2026' }), false)
-})
-
-test('Chinese fallback extracts mobile source and reports blocked redirects', async t => {
-  const previous = globalThis[hook]
-  t.after(() => { globalThis[hook] = previous })
-  let blocked = false
-  globalThis[hook] = async url => url.includes('m.so.com') && !blocked
-    ? new Response('<div data-pcurl="https://example.org/blanket" class="g-card res-list"><a><h3 class="res-title"><em>电热毯</em>新规</h3></a><div class=summary>3C认证</div></div>')
-    : new Response('', {status:302})
-  const q = '电热毯 3C认证 新规'
-  const result = rankSearchResults(await searchEngine(q, undefined, {}), 3, parseQuery(q))
-  assert.equal(result.sources[0].url, 'https://example.org/blanket')
-  blocked = true
-  await assert.rejects(searchEngine(q, undefined, {}), /验证/)
 })
 
 test('news fallbacks keep the privacy boundary and unwrap Bing source links', async t => {

@@ -288,37 +288,6 @@ function rssText(value) {
     }).trim()
 }
 
-function soResults(html) {
-  const sources = []
-  const cards = html.split(/<li\b[^>]*\bclass=["']res-list["'\s][^>]*>/gi)
-  for (const card of cards.slice(1)) {
-    const anchor = /<h3\b[^>]*\bclass=["'][^"']*\bres-title\b[^"']*["'][^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>/i.exec(card)
-    if (!anchor) continue
-    const attrs = anchor[1]
-    const direct = /\bdata-mdurl=["']([^"']+)["']/i.exec(attrs)?.[1]
-    const url = sourceUrl(rssText(direct ?? /\bhref=["']([^"']+)["']/i.exec(attrs)?.[1]))
-    // A tracking redirect without a known destination is not a source citation.
-    if (!url || (!direct && new URL(url).hostname === 'www.so.com')) continue
-    const excerpt = /<span\b[^>]*\bclass=["'][^"']*\bres-list-summary\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i.exec(card)?.[1]
-    sources.push({ url, title: rssText(anchor[2]), snippet: rssText(excerpt) })
-  }
-  return sources
-}
-
-function mobileResults(html) {
-  const sources = []
-  for (const card of html.split(/<div\b(?=[^>]{0,600}\bdata-pcurl=)/gi).slice(1, 61)) {
-    const attr = card.slice(0, card.indexOf('>'))
-    const url = sourceUrl(rssText(/\bdata-pcurl=["']([^"']+)["']/i.exec(attr)?.[1]))
-    if (!url || /^(www|m)\.so\.com$/i.test(new URL(url).hostname)) continue
-    const title = rssText(/<h3\b[^>]*\bres-title\b[^>]*>([\s\S]{1,2048}?)<\/h3>/i.exec(card)?.[1])
-    if (!title) continue
-    const snippet = rssText(/<(?:div|p|span)\b[^>]*class=["']?(?:res-)?summary\b[^>]*>([\s\S]{1,4096}?)<\/(?:div|p|span)>/i.exec(card)?.[1])
-    sources.push({ url, title, snippet })
-  }
-  return sources
-}
-
 async function engineRequest(route, query, signal) {
   const { id, endpoint, label, format } = route
   const timeout = AbortSignal.timeout(4_500)
@@ -347,11 +316,6 @@ async function engineRequest(route, query, signal) {
       }
       return sources
     }
-    if (id === 'so360') {
-      const sources = endpoint === 'https://m.so.com/s' ? mobileResults(xml) : soResults(xml)
-      if (!sources.length) throw new SearchError('360 未返回可提取的来源链接。', 'WEB_SEARCH_ENGINE_UNAVAILABLE')
-      return sources
-    }
     if (!/<rss(?:\s|>)/i.test(xml) || !/<\/rss>/i.test(xml)) {
       throw new SearchError(`${label} 没有返回搜索结果。可能遇到验证页或网络限制。`, 'WEB_SEARCH_ENGINE_UNAVAILABLE')
     }
@@ -365,7 +329,8 @@ async function engineRequest(route, query, signal) {
           url = sourceUrl(link.searchParams.get('url'))
         }
       }
-      if (url) sources.push({ url, title: field('title'), snippet: rssText(field('description')), publishedAt: field('pubDate') })
+      if (url) sources.push({ url, title: field('title'), snippet: rssText(field('description')), publishedAt: field('pubDate'),
+        news: id === 'bingNews' || id === 'googleNews' })
       if (sources.length >= 60) break
     }
     return sources
@@ -380,12 +345,12 @@ async function engineRequest(route, query, signal) {
 
 // Keep the fast path to one request. Start a second source only on a slow,
 // failed or sparse response. A caller's cancellation always outranks partial hits.
-export async function searchEngine(query, signal, env = process.env, count = value => value.sources.length, { plan, maximum = 1 } = {}) {
+export async function searchEngine(query, signal, { plan, maximum = 1, count = value => value.sources.length } = {}) {
   if (typeof query !== 'string' || !query.trim() || query.length > 1000) {
     throw new SearchError('搜索词不能为空且不能超过 1000 个字符。', 'WEB_SEARCH_INVALID_QUERY')
   }
   signal?.throwIfAborted()
-  const routes = publicSearchRoutes(query, env, plan)
+  const routes = publicSearchRoutes(query, plan)
   const stop = new AbortController()
   const combined = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
   const pending = new Map(), batches = [], failures = new Set()
@@ -403,7 +368,9 @@ export async function searchEngine(query, signal, env = process.env, count = val
       const remaining = deadline - performance.now()
       if (remaining <= 0) { failures.add('综合搜索超时。'); break }
       if (!pending.size) launch()
-      const delay = pending.size === 1 && next < limit ? Math.min(400, remaining) : remaining
+      // Give a specialist a chance to finish before sharing a targeted query with the web.
+      const grace = next === 1 && routes[0].format === 'json' ? 1600 : 500
+      const delay = pending.size === 1 && next < limit ? Math.min(grace, remaining) : remaining
       let timer, cancel
       const wake = new Promise(resolve => {
         cancel = () => resolve(undefined)
@@ -427,7 +394,7 @@ export async function searchEngine(query, signal, env = process.env, count = val
         // Stable provider order even if the requests finish out of order.
         value.sources = batches.flat()
         const hits = Number(count(value))
-        if (hits >= maximum) return value
+        if (hits >= maximum || (hits && routes[event.index].format === 'json' && plan?.site)) return value
         if (hits && !matches) {
           deadline = Math.min(deadline, performance.now() + 1_400)
           limit = Math.min(limit, next + (pending.size ? 1 : 2))

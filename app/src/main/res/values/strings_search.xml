@@ -18,7 +18,7 @@
     <string name="search_mode_auto">自动</string>
     <string name="search_mode_gateway">走网关</string>
     <string name="search_mode_independent">独立搜索</string>
-    <string name="search_auto_help">综合搜索无需密钥，可用 Bing、360、DuckDuckGo、Bing 新闻和 Google 新闻。查百科、代码或论文时，按需查询维基百科、GitHub、npm、Stack Overflow 或 Crossref。自动模式也可用已配置的服务，不会自动调用 DeepSeek 官方搜索。</string>
+    <string name="search_auto_help">综合搜索无需密钥，优先使用 DuckDuckGo 和 Bing。查询新闻或日期范围时才调用新闻源。查维基百科、GitHub、npm、Stack Overflow 或论文时按需查询对应来源。结果会去重并按来源归类，保留可打开的引用链接，不调用模型生成摘要。自动模式也可用已配置的服务，不会自动调用 DeepSeek 官方搜索。</string>
     <string name="search_auto_fallback">自选搜索服务</string>
     <string name="search_gateway_provider">Magpie 网关</string>
     <string name="search_gateway_help">选用已配置的 Magpie，沿用它的地址和当前密钥。由网关处理搜索路由。</string>

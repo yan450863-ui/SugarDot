@@ -18,7 +18,7 @@
     <string name="search_mode_auto">Auto</string>
     <string name="search_mode_gateway">Gateway</string>
     <string name="search_mode_independent">Independent</string>
-    <string name="search_auto_help">Web search uses Bing, 360, DuckDuckGo, Bing News and Google News without an API key. It can also search Wikipedia, GitHub, npm, Stack Overflow or Crossref when relevant. Auto can use configured services and never selects official DeepSeek search.</string>
+    <string name="search_auto_help">Free search prioritizes DuckDuckGo and Bing. News sources run only for current news and date queries. Wikipedia, GitHub, npm, Stack Overflow and Crossref are queried when relevant. Results are grouped by source, deduplicated and keep clickable citations. No model is called to create a summary. Auto can use configured services and never selects official DeepSeek search.</string>
     <string name="search_auto_fallback">Selected search service</string>
     <string name="search_gateway_provider">Magpie gateway</string>
     <string name="search_gateway_help">Choose a configured Magpie gateway to reuse its address and active key. The gateway routes the search.</string>
