@@ -9,18 +9,25 @@ import qrcode from 'qrcode-generator'
 const digest = value => createHash('sha256').update(value).digest('hex')
 const randomSecret = () => randomBytes(24).toString('base64url')
 
-export function pairingManager({ record, host, port, user, key, root, save, disconnect }) {
+export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, fixedRoot = false }) {
   let devices = record.devices ?? []
+  const canUseDesktop = username => !fixedRoot && devices.some(device => device.username === username && device.desktopRoot === root)
+  const canUseDesktopAll = username => !fixedRoot && devices.some(device => device.username === username && device.desktopScope === 'all')
+  const canUseCodex = username => !fixedRoot && devices.some(device => device.username === username && device.codexRoot === root)
   let invite
   let window
+  let opening
   let pending = Promise.resolve()
   function enqueue(action) {
     pending = pending.then(action).catch(() => render('操作失败，请重试'))
     return pending
   }
-  function render(status = '') {
+  function render(status = '', activate = false) {
     if (!window?.stdin.writable) return
-    window.stdin.write(JSON.stringify({ host, port, root, devices: devices.map(device => device.username),
+    window.stdin.write(JSON.stringify({ host, port, root, fixedRoot, activate, devices: devices.map(device => device.username),
+      shared: devices.map(device => device.username).filter(canUseDesktop),
+      sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
+      codex: devices.map(device => device.username).filter(canUseCodex),
       qr: invite?.image ?? '', expires: invite?.expires ?? 0, status }) + '\n')
   }
   function refresh() {
@@ -59,7 +66,25 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (!channel.writableEnded) channel.end()
   }
   function handle(action) {
+    if (action === 'ready') return onReady?.()
     if (action === 'refresh') return refresh()
+    if (!fixedRoot && /^(desktop|codex):/.test(action)) return enqueue(async () => {
+      const codex = action.startsWith('codex:')
+      const field = codex ? 'codexRoot' : 'desktopRoot'
+      const { username, enable, directory, scope: requestedScope = 'root' } = JSON.parse(action.slice(action.indexOf(':') + 1))
+      const scope = codex ? 'root' : requestedScope
+      if (directory !== root || typeof enable !== 'boolean' || !['root', 'all'].includes(scope) || codex && scope !== 'root' ||
+          !devices.some(device => device.username === username)) throw new Error('Device or directory changed')
+      const updated = devices.map(device => device.username === username ? {
+        ...device,
+        [field]: enable && scope === 'root' ? root : null,
+        ...(codex ? {} : { desktopScope: enable ? scope : null }),
+      } : device)
+      await save(updated, root)
+      devices = updated
+      if (!enable) disconnect(username)
+      render(`${enable ? '已共享' : '已停止共享'} ${codex ? 'Codex' : scope === 'all' ? '全部 DSH' : 'DSH'} 对话`)
+    })
     if (action.startsWith('remove:')) {
       const username = action.slice(7)
       return enqueue(async () => {
@@ -70,30 +95,54 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
         render('已解除配对')
       })
     }
-    if (action.startsWith('folder:')) return enqueue(async () => {
+    if (!fixedRoot && action.startsWith('folder:')) return enqueue(async () => {
       const target = await realpath(action.slice(7))
       if (!path.isAbsolute(target) || !(await stat(target)).isDirectory()) throw new Error('Invalid directory')
-      await save(devices, target)
+      const updated = devices.map(device => ({ ...device, desktopRoot: null, desktopScope: null, codexRoot: null }))
+      await save(updated, target)
+      devices = updated
       root = target
       disconnect()
       refresh()
     })
   }
   function show() {
+    if (window) {
+      render('', true)
+      return opening
+    }
     const shell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
     window = spawn(shell, ['-NoProfile', '-NonInteractive', '-STA', '-File', fileURLToPath(new URL('./pairing.ps1', import.meta.url))],
       { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
     window.stdin.on('error', () => { invite = undefined })
     window.on('error', () => console.error('SugarDot 配对窗口无法启动'))
-    window.once('exit', code => {
+    window.once('close', code => {
       if (code) console.error('SugarDot 配对窗口已异常退出', code)
       invite = undefined
       window = undefined
+      onExit?.()
     })
     createInterface({ input: window.stdout }).on('line', handle)
     refresh()
+    if (!onReady) {
+      opening = new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          window?.stdin.end()
+          reject(new Error('配对窗口启动超时'))
+        }, 15000)
+        window.stdout.once('data', () => {
+          clearTimeout(timeout)
+          resolve()
+        })
+        window.once('close', () => {
+          clearTimeout(timeout)
+          reject(new Error('配对窗口已退出'))
+        })
+      })
+      return opening
+    }
   }
-  return { show, refresh, authenticate, issue, handle, get root() { return root }, async close() {
+  return { show, refresh, authenticate, issue, handle, canUseDesktop, canUseDesktopAll, canUseCodex, get root() { return root }, async close() {
     invite = undefined
     window?.stdin.end()
     await pending

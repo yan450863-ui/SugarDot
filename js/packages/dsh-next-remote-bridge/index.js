@@ -1,5 +1,6 @@
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { pairingManager } from './pairing.js'
+import { assistants, phoneModels } from './assistants.js'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,6 +9,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { HarnessSdkJsonRpcServer } from '@deepseek-ai/dsh-sdk-jsonrpc-server'
 import { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
+import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import ssh2 from 'ssh2'
 
 export const name = 'sugardot-remote-bridge'
@@ -21,6 +23,25 @@ export const Config = Schema.object({
 })
 
 const secretKey = credentialKey(name, 'ssh-access')
+
+class PairingPanel extends TypertRemoteService {
+  constructor(ctx, manager) {
+    super(ctx, 'sugarDotPairing')
+    this.manager = manager
+  }
+
+  async open() {
+    if (this.ctx.invocation?.peer.principal.kind !== 'owner') throw new Error('仅限电脑端打开配对窗口')
+    await this.manager.show()
+    return true
+  }
+}
+
+Remote(PairingPanel.prototype.open, {
+  name: 'open',
+  kind: 'method',
+  addInitializer(initialize) { initialize.call(Object.create(PairingPanel.prototype)) },
+})
 
 function isPrivateIpv4(address) {
   if (!isIPv4(address)) return false
@@ -128,7 +149,8 @@ function readPreamble(channel, onReady, onFailure) {
   channel.on('close', () => finish(new Error('SSH channel closed before its preamble completed')))
 }
 
-function installSdkChannel(ctx, channel, variables, bufferedData, servers, allowedRoot) {
+function installSdkChannel(ctx, channel, variables, bufferedData, servers, manager, username) {
+  const allowedRoot = manager.root
   const remoteId = variables.DSH_REMOTE_ID
   if (!remoteId || remoteId.length > 80 || /[\r\n]/.test(remoteId)) throw new Error('Invalid SugarDot host id')
   const requested = variables.DSH_REMOTE_WORKDIR?.trim() || allowedRoot
@@ -140,12 +162,25 @@ function installSdkChannel(ctx, channel, variables, bufferedData, servers, allow
     const namespace = `sugardot_${createHash('sha256').update(remoteId).digest('hex').slice(0, 12)}_`
     const transport = new JsonRpcLineTransport(channel, channel)
     const sdk = new HarnessSdkJsonRpcServer(ctx, sessionPeer(transport, namespace))
+    const lifetime = new AbortController()
+    const desktop = assistants(ctx, cwd, manager, username, lifetime.signal)
+    const phone = phoneModels(ctx, desktop, lifetime.signal)
+    let initialized = false
     servers.add(sdk)
     transport.onRequest(async (method, params) => {
       if (method === 'initialize') {
         await ctx.get('loader')?.await()
         params = { ...params, ...ctx.get('agentDefaultModel')?.currentSelection(), cwd, approvalRequests: true }
+        const result = await sdk.handleRequest(method, params)
+        initialized = true
+        return { ...result, sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1 }
       }
+      if (initialized && method === 'phone/models') return desktop('phoneModels')
+      if (initialized && method === 'phone/select') {
+        if (typeof params?.sessionId !== 'string' || !/^[\w.-]{1,128}$/.test(params.sessionId)) return { error: 'hidden' }
+        return phone(namespace + params.sessionId, params)
+      }
+      if (initialized && method.startsWith('desktop/')) return desktop(method.slice(8), params)
       if (method.startsWith('session/')) {
         if (typeof params?.sessionId !== 'string' || !/^[\w.-]{1,128}$/.test(params.sessionId)) throw new Error('Invalid session ID')
         params = { ...params, sessionId: namespace + params.sessionId }
@@ -159,6 +194,7 @@ function installSdkChannel(ctx, channel, variables, bufferedData, servers, allow
       return sdk.handleRequest(method, params)
     })
     const close = () => {
+      lifetime.abort()
       channel.off('end', close)
       channel.off('close', close)
       transport.close()
@@ -210,7 +246,7 @@ function connectClient(sshClient, ctx, manager, clients, servers) {
         const channel = acceptExec()
         channel.on('error', () => channel.destroy())
         readPreamble(channel, (variables, extra) => {
-          Promise.resolve().then(() => installSdkChannel(ctx, channel, variables, extra, servers, manager.root))
+          Promise.resolve().then(() => installSdkChannel(ctx, channel, variables, extra, servers, manager, identity.username))
             .catch(error => rejectChannel(channel, 'workdir', error))
         }, error => rejectChannel(channel, 'nodsh', error))
       })
@@ -264,7 +300,7 @@ export async function apply(ctx, config) {
           resolveListen()
         })
       })
-      manager.show()
+      new PairingPanel(ctx, manager)
       console.info(`[${name}] SSH bridge listening on ${listenAddress}:${config.port}`)
     }
     const stop = async () => {
