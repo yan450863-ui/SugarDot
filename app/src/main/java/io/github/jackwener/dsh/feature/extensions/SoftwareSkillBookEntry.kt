@@ -38,9 +38,39 @@ import io.github.jackwener.dsh.core.skills.BROWSER
 import io.github.jackwener.dsh.core.skills.SoftwareSkillBook
 import io.github.jackwener.dsh.core.skills.TROUBLESHOOTING_SKILL
 import javax.inject.Inject
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.file.Files
+import org.json.JSONObject
 
 @HiltViewModel
-internal class SoftwareSkillBookViewModel @Inject constructor(val book: SoftwareSkillBook) : ViewModel()
+internal class SoftwareSkillBookViewModel @Inject constructor(val book: SoftwareSkillBook, @ApplicationContext private val context: Context) : ViewModel() {
+    data class Saved(val key: String, val brief: String, val usage: String)
+
+    suspend fun savedTools(): List<Saved> = withContext(Dispatchers.IO) {
+        val root = LinuxRuntimeInstaller.installedRoot(context) ?: return@withContext emptyList()
+        val base = File(root, "opt/sugardot-tools")
+        val key = Regex("[a-z0-9][a-z0-9._+-]{0,63}")
+        fun children(dir: File) = dir.listFiles().orEmpty().filter {
+            key.matches(it.name) && !Files.isSymbolicLink(it.toPath()) && it.isDirectory
+        }
+        if (base.canonicalFile != File(root.canonicalFile, "opt/sugardot-tools")) return@withContext emptyList()
+        children(base).flatMap { tool -> children(tool).mapNotNull { version ->
+            runCatching {
+                val file = File(version, "skill.json")
+                require(!Files.isSymbolicLink(file.toPath()) && file.isFile && file.length() <= 16384)
+                val data = JSONObject(file.readText())
+                require(data.getString("id") == tool.name && data.getString("version") == version.name)
+                Saved("${tool.name} · ${version.name}", data.getString("brief").take(64), data.getString("usage").take(800))
+            }.getOrNull()
+        } }.sortedBy { it.key }
+    }
+}
 
 private data class SkillCopy(
     val id: String,
@@ -62,6 +92,7 @@ private val skillCopies = listOf(
 )
 
 private val featureGuides = listOf(
+    R.string.sugar_dev_title to R.string.sugar_dev_help,
     R.string.software_skill_setup_help_title to R.string.software_skill_setup_help,
     R.string.software_skill_privacy_help_title to R.string.software_skill_privacy_help,
     R.string.software_skill_download_guide_title to R.string.software_skill_download_guide_body,
@@ -80,6 +111,7 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
             })
     }
     if (!open) return
+    val saved by produceState(emptyList<SoftwareSkillBookViewModel.Saved>(), vm) { value = vm.savedTools() }
     val disabled by vm.book.disabled.collectAsStateWithLifecycle()
     val recent by vm.book.recent.collectAsStateWithLifecycle()
     val close = { open = false; expanded = null }
@@ -87,6 +119,16 @@ internal fun SoftwareSkillBookEntry(vm: SoftwareSkillBookViewModel = hiltViewMod
         DButton(stringResource(R.string.close), close, variant = BtnVariant.Outline)
     }) {
         Column(Modifier.fillMaxWidth()) {
+            if (saved.isNotEmpty()) {
+                SettingsGroupTitle(stringResource(R.string.saved_linux_tools))
+                saved.forEach { item ->
+                    SettingsRow(item.key, item.brief, onClick = {
+                        expanded = if (expanded == item.key) null else item.key
+                    })
+                    if (expanded == item.key) Text(item.usage, Modifier.padding(14.dp),
+                        style = DshType.s14, color = Dsh.colors.labelPrimary)
+                }
+            }
             SettingsGroupTitle(stringResource(R.string.software_skill_feature_guides))
             featureGuides.forEachIndexed { index, (heading, body) ->
                 SettingsRow(stringResource(heading), stringResource(body), divider = index > 0)

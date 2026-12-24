@@ -173,7 +173,18 @@ window.showDataChart = (report, strings, theme) => {
   const select = target => { mode = target; page = 0; picked = null; draw(); };
   chartTab.onclick = () => select('chart'); tableTab.onclick = () => select('table');
   sort.onclick = () => { ascending = ascending !== true; page = 0; picked = null; draw(); };
-  previous.onclick = () => { page--; picked = null; draw(); }; next.onclick = () => { page++; picked = null; draw(); };
+  const changePage = delta => {
+    page += delta;
+    picked = null;
+    draw();
+    grid.scrollTop = 0;
+    grid.scrollLeft = 0;
+    const card = get('card');
+    if (card) card.scrollTop = 0;
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  };
+  previous.onclick = () => changePage(-1);
+  next.onclick = () => changePage(1);
   draw();
   const card = get('card');
   const height = () => Math.ceil(card.getBoundingClientRect().height);
