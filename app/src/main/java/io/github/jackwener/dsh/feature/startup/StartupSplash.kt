@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.feature.startup
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.PathMeasure
+import android.graphics.PorterDuff
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -24,13 +25,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -92,6 +97,7 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
         }.asImageBitmap()
     }
     val scene = remember { StartupScene() }
+    val buffer = remember { StartupRenderBuffer() }
     val dismiss by rememberUpdatedState(onDismiss)
     BackHandler { dismiss() }
     LaunchedEffect(handoff) {
@@ -99,7 +105,9 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
         withTimeoutOrNull(STARTUP_DURATION_MS.toLong() + 500L) {
             val start = withFrameMillis { it }
             while (handoff.elapsed < STARTUP_DURATION_MS) {
-                handoff.elapsed = withFrameMillis { (it - start).toFloat().coerceIn(0f, STARTUP_DURATION_MS) }
+                val elapsed = withFrameMillis { (it - start).toFloat().coerceIn(0f, STARTUP_DURATION_MS) }
+                // Cap software composition at approximately 30 fps, preserving wall-clock time.
+                if (elapsed - handoff.elapsed >= 32f || elapsed == STARTUP_DURATION_MS) handoff.elapsed = elapsed
             }
         }
         dismiss()
@@ -115,17 +123,62 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
         }) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         val frame = startupFrame(handoff.elapsed)
+        val raster = buffer.render(this, frame, scene, mascot, handoff.bounds, colors.bgBase, colors.isDark)
+        drawImage(raster, dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+            filterQuality = FilterQuality.Medium)
+    }
+}
+
+/** Bounded software composition avoids fragile native GPU paths for temporary splash effects. */
+private class StartupRenderBuffer {
+    private data class Surface(val bitmap: Bitmap) {
+        val androidCanvas = AndroidCanvas(bitmap)
+        val image = bitmap.asImageBitmap()
+        val canvas = GraphicsCanvas(image)
+    }
+    private var surfaces = emptyList<Surface>()
+    private var next = 0
+    private val scope = CanvasDrawScope()
+
+    fun render(
+        destination: DrawScope, frame: StartupFrame, scene: StartupScene, mascot: ImageBitmap,
+        anchor: Rect?, background: Color, dark: Boolean,
+    ): ImageBitmap {
+        val size = destination.size
+        val factor = min(1f, min(600f / size.width, 1100f / size.height))
+        val width = (size.width * factor).roundToInt().coerceAtLeast(1)
+        val height = (size.height * factor).roundToInt().coerceAtLeast(1)
+        if (surfaces.firstOrNull()?.let { it.bitmap.width == width && it.bitmap.height == height } != true) {
+            surfaces = List(2) { Surface(Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)) }
+            next = 0
+        }
+        val surface = surfaces[next]
+        next = (next + 1) % surfaces.size
+        surface.androidCanvas.drawColor(android.graphics.Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+        val sx = width / size.width
+        val sy = height / size.height
+        val target = anchor?.let { Rect(it.left * sx, it.top * sy, it.right * sx, it.bottom * sy) }
+        scope.draw(destination, destination.layoutDirection, surface.canvas, Size(width.toFloat(), height.toFloat())) {
+            drawStartupFrame(frame, scene, mascot, target, background, dark)
+        }
+        return surface.image
+    }
+}
+
+private fun DrawScope.drawStartupFrame(
+    frame: StartupFrame, scene: StartupScene, mascot: ImageBitmap, target: Rect?, background: Color, dark: Boolean,
+) {
         val origin = Offset(size.width * .5f, size.height * .48f)
         val unit = min(size.width / 390f, size.height / 844f)
         val logoSize = min(size.width * .43f, size.height * .30f)
         val radius = (hypot(size.width * .5f, size.height * .52f) + 2f) * frame.reveal
         val glowRadius = min(size.height * .235f, size.width * .62f) * frame.auraScale
-        val auraColor = if (colors.isDark) Color(0xFF438BED) else Color(0xFFB8DDFF)
+        val auraColor = if (dark) Color(0xFF438BED) else Color(0xFFB8DDFF)
         if (frame.elapsed >= 1100f) scene.prepare(size)
 
         // Cut a genuinely transparent opening into the splash, so the live UI is visible inside it.
         val splash: DrawScope.() -> Unit = {
-            drawRect(colors.bgBase)
+            drawRect(background)
             if (glowRadius > 0f && frame.auraAlpha > 0f) {
                 drawCircle(
                     Brush.radialGradient(listOf(auraColor.copy(alpha = frame.auraAlpha * .65f),
@@ -148,7 +201,6 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
         } else splash()
 
         // The homepage uses the cropped 188×170 view of this exact 256×256 crystal asset.
-        val target = handoff.bounds
         val targetSize = target?.width?.times(256f / 188f) ?: logoSize * .77f
         val targetCenter = if (target != null) target.center - Offset(0f, targetSize * 11f / 256f) else origin
         val center = origin + (targetCenter - origin) * frame.reveal + Offset(0f, frame.dy * unit)
@@ -174,7 +226,6 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
                 }
             }
         }
-    }
 }
 
 private data class Route(val points: List<Offset>, val color: Color, val delay: Float)
