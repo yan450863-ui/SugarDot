@@ -38,7 +38,10 @@ class ProjectorTest {
         assertEquals(40.0, Projector.conversation(listOf(started, first, second), false).turns.single()
             .outputTokensPerSecond!!, 1e-9)
         val legacy = second.copy(data = JsonObject(second.data - "outputDurationMs"))
-        assertNull(Projector.conversation(listOf(started, first, legacy), false).turns.single().outputTokensPerSecond)
+        val partial = Projector.conversation(listOf(started, first, legacy), false).turns.single()
+        assertEquals(30.0, partial.outputTokensPerSecond!!, 1e-9)
+        assertTrue(partial.outputSpeedPartial)
+        assertEquals(120L, partial.usage.output)
     }
 
     @Test fun `buffered deltas or unobserved reasoning do not imply an output rate`() {
@@ -51,7 +54,23 @@ class ProjectorTest {
         assertNull(turn.outputTokensPerSecond)
         assertEquals(75L, turn.usage.reasoning)
         assertEquals(10863L, turn.usage.total)
-        assertNull(Projector.conversation(listOf(start, burst, steady), false).turns.single().outputTokensPerSecond)
+        val partial = Projector.conversation(listOf(start, burst, steady), false).turns.single()
+        assertEquals(30.0, partial.outputTokensPerSecond!!, 1e-9)
+        assertTrue(partial.outputSpeedPartial)
+    }
+
+    @Test fun hiddenReasoningUsesMatchingRequestTimeWithoutDoubleCountingOrToolDelays() {
+        val open = ev(0, "turn/start", """{"turn":1}""")
+        val step = ev(1, "step/start", """{"turn":1,"step":1}""", 1000)
+        val first = ev(2, "assistant/message", """{"turn":1,"step":1,"usage":{"outputTokens":925,"reasoningTokens":239}}""", 10250)
+        val next = ev(3, "step/start", """{"turn":1,"step":2}""", 100000)
+        val second = ev(4, "assistant/message", """{"turn":1,"step":2,"usage":{"outputTokens":75},"outputDurationMs":750}""", 102000)
+        val turn = Projector.conversation(listOf(open, step, first, next, second), false).turns.single()
+        assertEquals(100.0, turn.outputTokensPerSecond!!, 1e-9)
+        assertTrue(turn.outputSpeedEstimated && !turn.outputSpeedPartial)
+        assertNull(Projector.conversation(listOf(open, next, first.copy(time = 106000)), false).turns.single().outputTokensPerSecond)
+        val failed = ev(2, "assistant/attempt", """{"turn":1,"step":1}""")
+        assertNull(Projector.conversation(listOf(open, step, failed, first), false).turns.single().outputTokensPerSecond)
     }
 
     private fun result(seq: Long, text: String, replace: Boolean = false) = ev(seq, "tool/result",

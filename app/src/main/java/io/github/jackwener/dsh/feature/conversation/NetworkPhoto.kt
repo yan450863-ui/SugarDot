@@ -16,11 +16,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -285,32 +287,41 @@ private fun PhotoTile(photo: ReplyPart.Photo, modifier: Modifier, compact: Boole
     }
     val item = result
     val colors = Dsh.colors
+    val caption = cleanPhotoCaption(photo.caption)
+    val link = item?.page ?: photo.imageRef?.let { PageImages.resolve(it, owner)?.page }
+    val hasSource = item != null || link != null
+    val handler = androidx.compose.ui.platform.LocalUriHandler.current
+    var info by remember { mutableStateOf(false) }
+    val sourceAction = if (hasSource) Modifier.clickable(role = Role.Button, onClickLabel = "查看图片来源") { info = true }
+        else Modifier
     Column(modifier.clip(Radius.md).background(colors.bgModule)) {
-        Box(Modifier.fillMaxWidth().height(if (compact) 112.dp else 160.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-        if (item != null) {
-            var open by remember { mutableStateOf(false) }
-            if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(item.bitmap.asImageBitmap()) { open = false }
-            Image(item.bitmap.asImageBitmap(), item.title,
-                Modifier.fillMaxSize().clickable { open = true },
-                contentScale = if (compact) ContentScale.Crop else ContentScale.Fit)
-        } else if (failure != 0) {
-            Text(if(failure==-1 && compact) "失效" else if(failure==-1) "引用已失效，请重新打开原网页" else if(photo.imageRef!=null) "原图加载失败 · 重试此图" else stringResource(failure) + " · " + (photo.source ?: mode) + " · " + photo.query,
-                Modifier.fillMaxWidth().clickable(enabled = failure != -1) { attempt++ }.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
-        } else Box(Modifier.fillMaxWidth().height(if (compact) 112.dp else 144.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { LinearProgressIndicator(Modifier.fillMaxWidth(.55f)) }
+        Box(Modifier.fillMaxWidth().height(if (compact) 112.dp else 160.dp), contentAlignment = Alignment.Center) {
+            if (item != null) {
+                var open by remember { mutableStateOf(false) }
+                if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(item.bitmap.asImageBitmap()) { open = false }
+                Image(item.bitmap.asImageBitmap(), item.title,
+                    Modifier.fillMaxSize().clickable { open = true },
+                    contentScale = if (compact) ContentScale.Crop else ContentScale.Fit)
+            } else if (failure != 0) {
+                Text(if(failure==-1 && compact) "失效" else if(failure==-1) "引用已失效，请重新打开原网页" else if(photo.imageRef!=null) "原图加载失败 · 重试此图" else stringResource(failure) + " · " + (photo.source ?: mode) + " · " + photo.query,
+                    Modifier.fillMaxWidth().clickable(enabled = failure != -1) { attempt++ }.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
+            } else {
+                LinearProgressIndicator(Modifier.fillMaxWidth(.55f))
+            }
         }
-        val link=item?.page ?: photo.imageRef?.let { PageImages.resolve(it,owner)?.page }
-        val handler=androidx.compose.ui.platform.LocalUriHandler.current
-        Text(cleanPhotoCaption(photo.caption), Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-            style = DshType.s14m.copy(lineHeight = 21.sp), color = colors.labelPrimary,
-            minLines = if (compact) 2 else 1, maxLines = if (compact) 2 else Int.MAX_VALUE,
-            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        val credit = item?.title.orEmpty()
-        if (credit.startsWith("Openverse") || credit.startsWith("iNaturalist")) {
-            Text(credit, Modifier.padding(horizontal = 8.dp), style = DshType.xs13.copy(lineHeight = 19.sp), color = colors.labelSecondary)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).then(sourceAction).padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(caption, Modifier.weight(1f, fill = false),
+                style = DshType.s14m.copy(lineHeight = 21.sp), color = colors.labelPrimary,
+                maxLines = if (compact) 2 else Int.MAX_VALUE,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (hasSource) {
+                Spacer(Modifier.width(4.dp))
+                DIcon(R.drawable.dsw_info_outline, size = 16.dp, tint = colors.info, contentDescription = "图片来源")
+            }
         }
-        if (item != null || link != null) {
-            var info by remember { mutableStateOf(false) }
-            Text("来源 ⓘ", Modifier.fillMaxWidth().clickable { info = true }.padding(8.dp), style = DshType.xs13, color = colors.info)
+        if (hasSource) {
+            val credit = item?.title.orEmpty()
             if (info) DDialog({ info = false }, "图片来源", buttons = {
                 DButton("关闭", { info = false }, variant = BtnVariant.Outline)
             }) {

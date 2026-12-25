@@ -62,9 +62,15 @@ internal data class BackgroundDownload(
 ) {
     val pending get() = phase in setOf(DownloadPhase.Queued, DownloadPhase.Checking, DownloadPhase.Downloading, DownloadPhase.Saving)
 
+    // No taskId means there is no read-only host lookup. Never replay an uncertain submission.
+    val canReconcile get() = taskId != null && (phase == DownloadPhase.Uncertain || phase == DownloadPhase.AuthorizationRequired)
+
     fun receipt() = JSONObject().put("downloadId", id).put("source", "jian_app").put("status", phase.name.lowercase())
         .put("path", file).put("bytes", bytes).put("message", error)
         .apply {
+            if (phase == DownloadPhase.Uncertain) put("nextAction", if (taskId == null)
+                "No host task ID was returned. Check Jian App manually. Do not submit another download."
+                else "Check the original downloadId with jian_download_status. Do not submit another download.")
             if (phase == DownloadPhase.AuthorizationRequired) put("nextAction",
                 "Open this file's row in SugarDot → Background tasks and select Authorize in Jian App. The same task resumes on return. Use jian_download_status with this downloadId; do not submit the file again.")
         }
@@ -112,6 +118,21 @@ class BackgroundDownloads @Inject constructor(
         }
     }
 
+    /** Status lookups may resume polling an accepted task, but never submit or request a grant. */
+    internal suspend fun status(sessionId: String, id: String): JSONObject? = withContext(Dispatchers.IO) {
+        val receipt = lock.withLock {
+            load()
+            val row = rows.value.firstOrNull { it.id == id && it.binding.sessionId == sessionId } ?: return@withContext null
+            if (row.canReconcile && id !in manualRetries && id !in workers) {
+                val checking = row.copy(phase = DownloadPhase.Checking, error = null, checkedAt = System.currentTimeMillis())
+                write(checking)
+                start(checking)
+            }
+            row.receipt()
+        }
+        waitForReceipt(sessionId, id, receipt)
+    }
+
     internal suspend fun waitForReceipt(sessionId: String, id: String, current: JSONObject): JSONObject {
         return withTimeoutOrNull(15_000L) {
             tasks.first { list -> list.none { it.id == id && it.binding.sessionId == sessionId && it.pending } }
@@ -126,6 +147,8 @@ class BackgroundDownloads @Inject constructor(
             val task = rows.value.firstOrNull { it.id == offer.id } ?: BackgroundDownload(
                 offer.id, offer.id, offer.binding, turnKey, offer.url.toString(), offer.name,
             ).also { write(it) }
+            if (task.binding != offer.binding || task.url != offer.url.toString())
+                throw BrowserFailure("download_request_conflict", "该编号已用于其他附件或对话。")
             if (task.pending) start(task)
             task.receipt()
         }
@@ -136,6 +159,7 @@ class BackgroundDownloads @Inject constructor(
         try {
             var original = withContext(Dispatchers.IO) { lock.withLock { load(); rows.value.firstOrNull { it.id == id } } } ?: return
             if (original.phase !in setOf(DownloadPhase.AuthorizationRequired, DownloadPhase.Failed, DownloadPhase.Uncertain)) return
+            if (original.phase == DownloadPhase.Uncertain && !original.canReconcile) return
             if (original.phase == DownloadPhase.AuthorizationRequired) {
                 // A single host permission covers this capability. Never open two prompts at once.
                 if (!authorization.tryLock()) {
@@ -147,12 +171,12 @@ class BackgroundDownloads @Inject constructor(
                         original = original.copy(error = "正在等待简应用的授权结果…", checkedAt = System.currentTimeMillis())
                         write(original)
                     } }
-                    val authorized = try { host.authorizeBackground() }
+                    try { host.authorizeBackground() }
                     catch (cancelled: CancellationException) { throw cancelled }
-                    catch (_: Exception) { false }
-                    if (!authorized) {
+                    catch (error: Exception) {
+                        val reason = (error as? BrowserFailure)?.message ?: "未能完成下载授权，请在简应用中检查联通和公开附件权限。"
                         withContext(Dispatchers.IO) { lock.withLock {
-                            write(original.copy(error = "下载授权未完成，请点击授权后在简应用中允许。", checkedAt = System.currentTimeMillis()))
+                            write(original.copy(error = reason, checkedAt = System.currentTimeMillis()))
                         } }
                         return
                     }
@@ -167,7 +191,7 @@ class BackgroundDownloads @Inject constructor(
                     val task = original.copy(
                         requestId = if (newRequest) UUID.randomUUID().toString() else original.requestId,
                         taskId = if (newRequest) null else original.taskId,
-                        phase = if (newRequest) DownloadPhase.Queued else DownloadPhase.Checking,
+                        phase = if (newRequest || original.taskId == null) DownloadPhase.Queued else DownloadPhase.Checking,
                         error = null, progress = null, checkedAt = System.currentTimeMillis(),
                     )
                     write(task)
@@ -225,7 +249,10 @@ class BackgroundDownloads @Inject constructor(
                 }
                 if (current.taskId == null) checkWorkspace()
                 val task = current.taskId ?: run {
-                    host.availabilityProblem()?.let { throw DownloadState(DownloadPhase.Uncertain, it) }
+                    if (current.phase != DownloadPhase.Queued) throw unknownResult()
+                    host.availabilityProblem()?.let { throw DownloadState(DownloadPhase.Failed, it) }
+                    // Persist the handoff before IPC. Recovery of an interrupted call cannot replay it.
+                    update(current.copy(phase = DownloadPhase.Checking))
                     val reply = host.enqueueBackground(current.requestId, current.url, current.name)
                     val snapshot = taskSnapshot(reply)
                     val id = snapshot.optString("taskId")
@@ -254,7 +281,7 @@ class BackgroundDownloads @Inject constructor(
                             update(current.copy(phase = step, progress = progress))
                             delay(1_500)
                         }
-                        "FAILED", "CANCELLED" -> throw DownloadState(DownloadPhase.Failed, detail(snapshot, "The download ended without a file."))
+                        "FAILED", "CANCELLED" -> throw DownloadState(DownloadPhase.Failed, detail(snapshot, "下载已失败或取消，未保存文件。"))
                         "COMPLETED" -> {
                             update(current.copy(phase = DownloadPhase.Saving, hostComplete = true, progress = null))
                             val target = BrowserDownloadTarget(initial.binding.sessionId, initial.binding.rootPath)
@@ -275,7 +302,8 @@ class BackgroundDownloads @Inject constructor(
                     workers.remove(initial.id)
                     registered = false
                     write(current.copy(phase = DownloadPhase.Uncertain,
-                        error = "连接简应用超时，未确认任务结果。可再次按原编号核对，不会创建第二个下载。", progress = null,
+                        error = if (current.taskId == null) "简应用响应超时，未收到任务编号。请到简应用核对，请勿重复提交。"
+                        else "简应用响应超时，可按原任务编号重新核对。", progress = null,
                         checkedAt = System.currentTimeMillis()))
                 }
             } catch (cancelled: CancellationException) {
@@ -302,14 +330,17 @@ class BackgroundDownloads @Inject constructor(
         when (reply.optString("code")) {
             "TASK_NOT_FOUND" -> throw DownloadState(DownloadPhase.Uncertain,
                 "简应用未找到原任务（${reply.optString("code")}）。请检查是否更换应用或清除过数据，再按原编号核对。")
-            "AUTHORIZATION_REQUIRED" -> throw DownloadState(DownloadPhase.AuthorizationRequired, detail(reply, "Authorize downloads in Jian App."))
+            "AUTHORIZATION_REQUIRED" -> throw DownloadState(DownloadPhase.AuthorizationRequired, detail(reply, "请在简应用授权公开附件下载。"))
             "LINK_DISABLED" -> throw DownloadState(DownloadPhase.Uncertain, "简应用中的多应用联通已关闭。请开启后核对原任务。")
+            "BUSY", "INTERRUPTED", "INTERNAL_ERROR" -> throw DownloadState(DownloadPhase.Uncertain,
+                detail(reply, "简应用暂时无法确认任务状态，请稍后核对原任务。"))
+            "REQUEST_CONFLICT" -> throw DownloadState(DownloadPhase.Uncertain, "请求编号已用于其他内容，请在简应用核对原任务（REQUEST_CONFLICT）。")
             "INVALID_INPUT", "INVALID_REQUEST", "CAPABILITY_UNAVAILABLE", "MODULE_NOT_INSTALLED", "DENIED", "UNAUTHORIZED" ->
                 throw DownloadState(if (admitted) DownloadPhase.Uncertain else DownloadPhase.Failed,
-                    detail(reply, "Jian Downloader refused the request."))
+                    detail(reply, "简应用拒绝了下载请求，请核对权限和配套版本。"))
             "OK" -> return reply.optJSONObject("task")?.takeIf { it.optString("capabilityId") == "download.public.attachment" }
                 ?: throw unknownResult()
-            else -> throw DownloadState(DownloadPhase.Uncertain, detail(reply, "Unable to confirm the download. Check using the original request."))
+            else -> throw DownloadState(DownloadPhase.Uncertain, detail(reply, "下载回执缺失或不匹配，请在简应用核对原任务，切勿重复提交。"))
         }
     }
 
@@ -318,7 +349,7 @@ class BackgroundDownloads @Inject constructor(
         return reply.optString("message").trim().take(180).ifBlank { fallback } + (code?.let { "（$it）" } ?: "")
     }
     private fun validId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
-    private fun unknownResult() = DownloadState(DownloadPhase.Uncertain, "Unable to confirm the download. Check using the original request.")
+    private fun unknownResult() = DownloadState(DownloadPhase.Uncertain, "下载回执缺失或不匹配，请在简应用核对原任务，切勿重复提交。")
     internal class DownloadState(val phase: DownloadPhase, message: String) : Exception(message)
 
     private companion object { const val TAG = "BackgroundDownloads" }

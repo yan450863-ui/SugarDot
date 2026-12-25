@@ -20,7 +20,17 @@ internal sealed interface PeerStatus {
     data class Available(val reply: Bundle) : PeerStatus
     data object Unsupported : PeerStatus
     data object Unreachable : PeerStatus
+    data object ProviderUnavailable : PeerStatus
     data object PermissionDenied : PeerStatus
+}
+
+// The provider resolved to the trusted package. A missing client can mean the OS blocked startup.
+@Suppress("DEPRECATION")
+internal fun parsePeerStatus(bundle: Bundle?, packageName: String): PeerStatus = when {
+    bundle == null -> PeerStatus.ProviderUnavailable
+    bundle.get("schemaVersion") != 1 || bundle.getString("packageName") != packageName ||
+        bundle.get("enabled") !is Boolean || bundle.getString("versionName").isNullOrBlank() -> PeerStatus.Unsupported
+    else -> PeerStatus.Available(bundle)
 }
 
 @Singleton
@@ -46,14 +56,9 @@ class MultiAppAccess @Inject constructor(@ApplicationContext private val context
                     peerWorker.execute {
                         val status = try {
                             val bundle = context.contentResolver.call(Uri.parse("content://$authority"), "status", null, null)
-                            when {
-                                bundle == null -> PeerStatus.Unreachable
-                                bundle.containsKey("schemaVersion") && bundle.getInt("schemaVersion") != 1 -> PeerStatus.Unsupported
-                                bundle.getInt("schemaVersion") == 1 && bundle.getString("packageName") == packageName &&
-                                    bundle.containsKey("enabled") && bundle.containsKey("versionName") -> PeerStatus.Available(bundle)
-                                else -> PeerStatus.Unreachable
-                            }
+                            parsePeerStatus(bundle, packageName)
                         } catch (_: SecurityException) { PeerStatus.PermissionDenied }
+                        catch (_: IllegalArgumentException) { PeerStatus.ProviderUnavailable }
                         catch (_: Exception) { PeerStatus.Unreachable }
                         if (continuation.isActive) continuation.resumeWith(Result.success(status))
                     }

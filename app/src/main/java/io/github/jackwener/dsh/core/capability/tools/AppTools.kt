@@ -61,6 +61,7 @@ class AppTools @Inject constructor(
                 return ToolResult.text(org.json.JSONObject().put("dialogShown", shown).put("apps", org.json.JSONArray().apply {
                     results.forEach { result -> put(org.json.JSONObject().put("app", result.app.name)
                         .put("version", result.app.version ?: org.json.JSONObject.NULL).put("status", result.state.name)
+                        .put("message", result.state.label)
                         .put("confirmationRequired", result.confirmationRequired ?: org.json.JSONObject.NULL)) }
                 }).toString())
             }

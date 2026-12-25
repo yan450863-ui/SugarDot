@@ -1,8 +1,8 @@
 <resources>
     <string name="auto_resume_paused">Background startup is off. Open the conversation to continue.</string>
     <string name="developer_tools_title">Developer tools</string>
-    <string name="developer_skills_hint">Workspace diagnostics, access errors, and current browser snapshots</string>
-    <string name="developer_skills_body">Check the path, access grant and file type before retrying. Read the latest browser snapshot after a handoff. Session diagnostics export event names and timing only.</string>
+    <string name="developer_skills_hint">Linux tools, saved versions, and workspace development</string>
+    <string name="developer_skills_body">Check registered tools and versions before installing. Wait for a missing environment to become available, stop polling while it is busy, and inspect receipts and existing files before retrying. Preserve source and storage keys when updating projects.</string>
     <string name="auto_start_app">Allow automatic startup</string>
     <string name="auto_start_detail">Restore enabled rules and services after boot or an update.</string>
     <string name="auto_start_unknown">Automatic startup is blocked because the system grant could not be confirmed.</string>

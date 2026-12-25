@@ -108,7 +108,7 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
     val decimal = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
     val input = compactReplyTokens(turn.usage.input)
     val output = compactReplyTokens(turn.usage.output)
-    val speed = turn.outputTokensPerSecond?.let(decimal::format)
+    val speed = turn.formattedOutputRate(decimal)
     val elapsed = turn.endTime?.let { (it - (turn.user?.time ?: turn.startTime)).coerceAtLeast(0L) }
     val elapsedText = elapsed?.let {
         if (it < 60_000) "${decimal.format(it / 1_000.0)}s" else Fmt.duration(context, it)
@@ -144,6 +144,11 @@ private fun UsageMetric(icon: Int, value: String) {
     }
 }
 
+private fun Turn.formattedOutputRate(format: NumberFormat): String? = outputTokensPerSecond?.let {
+    val prefix = if (outputSpeedEstimated || outputSpeedPartial) "≈" else ""
+    prefix + format.format(it)
+}
+
 private fun compactReplyTokens(tokens: Long): String = when {
     tokens >= 999_500 -> "${(tokens / 1_000_000.0).roundToLong()}M"
     tokens >= 1_000 -> "${(tokens / 1_000.0).roundToLong()}K"
@@ -154,9 +159,7 @@ private fun compactReplyTokens(tokens: Long): String = when {
 private fun ReplyUsageDialog(turn: Turn, onDismiss: () -> Unit) {
     val usage = turn.usage
     val numbers = NumberFormat.getIntegerInstance()
-    val rate = turn.outputTokensPerSecond?.let { speed ->
-        NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }.format(speed)
-    }
+    val rate = turn.formattedOutputRate(NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 })
     val unknown = stringResource(R.string.reply_usage_unknown)
     DDialog(onDismiss, stringResource(R.string.reply_usage_details), buttons = {
         DButton(stringResource(R.string.close), onDismiss, variant = BtnVariant.Outline)
@@ -180,6 +183,13 @@ private fun ReplyUsageDialog(turn: Turn, onDismiss: () -> Unit) {
                 KeyValue(stringResource(R.string.reply_usage_output_rate),
                     if (rate != null) stringResource(R.string.reply_usage_tokens_per_second, rate)
                     else stringResource(R.string.reply_usage_unknown_short), mono = true)
+                if (turn.outputSpeedEstimated) {
+                    Text(stringResource(R.string.reply_speed_estimate), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                }
+                if (turn.outputSpeedPartial || (rate == null && usage.output > 0)) {
+                    Text(stringResource(if (rate == null) R.string.reply_speed_missing else R.string.reply_speed_partial),
+                        style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                }
                 val hit = usage.cacheHitRate?.let(Fmt::percent) ?: unknown
                 KeyValue(stringResource(R.string.usage_cache_hit), if (usage.cachePartial)
                     stringResource(R.string.reply_usage_partial_short, hit) else hit, mono = true)

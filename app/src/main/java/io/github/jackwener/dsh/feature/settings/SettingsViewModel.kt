@@ -90,8 +90,13 @@ class SettingsViewModel @Inject constructor(
     val keyStatus = MutableStateFlow<String?>(null)
     internal val peerChecks = MutableStateFlow<Map<String, io.github.jackwener.dsh.core.ecosystem.LinkCheck>>(emptyMap())
     val checkingPeers = MutableStateFlow(false)
+    private var recheckPeers = false
     fun checkPeers(): kotlinx.coroutines.Job = viewModelScope.launch {
-        if (checkingPeers.value) return@launch
+        if (checkingPeers.value) {
+            recheckPeers = true
+            return@launch
+        }
+        recheckPeers = false
         checkingPeers.value = true
         val initialEnabled = multiApp.enabled.value
         try {
@@ -99,18 +104,25 @@ class SettingsViewModel @Inject constructor(
             if (multiApp.enabled.value == initialEnabled) peerChecks.value = results.associateBy { it.app.packageName }
         } finally {
             checkingPeers.value = false
-            if (multiApp.enabled.value != initialEnabled) checkPeers()
+            if (recheckPeers || multiApp.enabled.value != initialEnabled) checkPeers()
         }
     }
 
     val authorizationMessage = MutableStateFlow<String?>(null)
+    val authorizingDownloads = MutableStateFlow(false)
     fun authorizeDownloads() = viewModelScope.launch {
+        if (!authorizingDownloads.compareAndSet(false, true)) return@launch
         authorizationMessage.value = "等待简应用授权…"
         try {
-            authorizationMessage.value = if (jianDownload.authorizeBackground()) "下载授权已完成，在有效期内复用。" else "授权未完成，请在简应用中允许下载能力。"
+            jianDownload.authorizeBackground()
+            authorizationMessage.value = null
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-        catch (failure: Exception) { authorizationMessage.value = "授权失败，请检查多应用联通开关和简应用版本。" }
-        finally { checkPeers() }
+        catch (failure: io.github.jackwener.dsh.core.browser.BrowserFailure) { authorizationMessage.value = failure.message }
+        catch (_: Exception) { authorizationMessage.value = "无法读取授权结果，请打开简应用核对公开附件下载权限。" }
+        finally {
+            authorizingDownloads.value = false
+            checkPeers()
+        }
     }
 
     fun checkCurrentModel() {

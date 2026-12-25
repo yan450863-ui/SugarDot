@@ -25,6 +25,17 @@ import org.json.JSONObject
 
 internal enum class JianPublicDownloadConsent { Unknown, NeedsGrant, PerTransfer, Automatic }
 
+@Suppress("DEPRECATION")
+internal fun publicAttachmentConsent(state: android.os.Bundle, now: Long = System.currentTimeMillis()): JianPublicDownloadConsent {
+    if (state.getString("code") != "OK" || !state.getBoolean("enabled")) return JianPublicDownloadConsent.Unknown
+    val granted = state.get("publicAttachmentAuthorized") as? Boolean ?: return JianPublicDownloadConsent.Unknown
+    val expiry = state.get("publicAttachmentExpiresAt") as? Long ?: return JianPublicDownloadConsent.Unknown
+    if (!granted || expiry <= now) return JianPublicDownloadConsent.NeedsGrant
+    // Only an explicit false from a current grant permits automatic handling.
+    return if (state.get("publicAttachmentConfirmationRequired") == false) JianPublicDownloadConsent.Automatic
+        else JianPublicDownloadConsent.PerTransfer
+}
+
 @Singleton
 class JianDownloadClient @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -38,7 +49,9 @@ class JianDownloadClient @Inject constructor(
     internal fun supportsBackgroundDownload(): Boolean {
         if (!trustedHost() || context.checkSelfPermission(USE_CAPABILITIES) != PackageManager.PERMISSION_GRANTED) return false
         val provider = context.packageManager.resolveContentProvider(DOWNLOADS_AUTHORITY, 0)
-        return provider?.packageName == PACKAGE && provider.name == "$COMPONENT_PREFIX.PublicDownloadProvider" &&
+        val tasks = context.packageManager.resolveContentProvider(TASKS_AUTHORITY, 0)
+        return tasks?.packageName == PACKAGE && tasks.name == "$COMPONENT_PREFIX.AutomationTaskProvider" && tasks.exported &&
+            provider?.packageName == PACKAGE && provider.exported && provider.name == "$COMPONENT_PREFIX.PublicDownloadProvider" &&
             provider.readPermission == USE_CAPABILITIES
     }
 
@@ -48,21 +61,25 @@ class JianDownloadClient @Inject constructor(
         return providerCall(DOWNLOADS_AUTHORITY, "downloads.enqueueConfirmed", request("tools.call", id).put("arguments", arguments))
     }
 
-    internal suspend fun backgroundStatus(taskId: String): JSONObject =
-        providerCall(TASKS_AUTHORITY, "tasks.get", request("tasks.get").put("taskId", taskId))
+    // Existing tasks remain readable with a valid host grant after the local switch is turned off.
+    internal suspend fun backgroundStatus(taskId: String): JSONObject {
+        if (!isUuid(taskId)) throw failure("invalid_task", "原任务编号无效，未发起下载。")
+        return providerCall(TASKS_AUTHORITY, "tasks.get", request("tasks.get").put("taskId", taskId))
+    }
 
-    internal suspend fun authorizeBackground(): Boolean =
-        exchange(request("tools.authorize")) { it() }.optString("code") == "OK"
+    internal suspend fun authorizeBackground() {
+        availabilityProblem()?.let { throw failure("jian_download_unavailable", it) }
+        val reply = try { exchange(request("tools.authorize")) { it() } }
+        catch (_: ActivityNotFoundException) { throw failure("jian_gateway_missing", "找不到简应用授权入口，请检查配套版本。") }
+        if (reply.optString("code") != "OK") throw hostFailure("jian_download_denied", reply, "简应用未授予下载权限。")
+        if (reply.optLong("expiresAt") <= System.currentTimeMillis())
+            throw failure("jian_grant_expired", "下载授权已失效或未返回有效期，请在简应用中核对。")
+    }
 
     internal suspend fun publicDownloadConsent(): JianPublicDownloadConsent {
         access.requireEnabled()
         val state = access.peerStatus(PACKAGE) ?: return JianPublicDownloadConsent.Unknown
-        if (state.getString("code") != "OK" || !state.getBoolean("enabled") ||
-            !state.containsKey("publicAttachmentAuthorized")) return JianPublicDownloadConsent.Unknown
-        if (!state.getBoolean("publicAttachmentAuthorized") ||
-            state.getLong("publicAttachmentExpiresAt") <= System.currentTimeMillis()) return JianPublicDownloadConsent.NeedsGrant
-        return if (state.getBoolean("publicAttachmentConfirmationRequired", true)) JianPublicDownloadConsent.PerTransfer
-            else JianPublicDownloadConsent.Automatic
+        return publicAttachmentConsent(state)
     }
 
     internal fun availabilityProblem(): String? = when {
@@ -74,7 +91,9 @@ class JianDownloadClient @Inject constructor(
 
     private suspend fun providerCall(authority: String, method: String, body: JSONObject): JSONObject = withContext(Dispatchers.IO) {
         if (!trustedHost()) throw failure("jian_app_unavailable", "请安装与糖点同一维护版本的简应用，再检查联通。")
-        if (context.packageManager.resolveContentProvider(authority, 0)?.packageName != PACKAGE) throw missingProvider()
+        val provider = context.packageManager.resolveContentProvider(authority, 0)
+        val component = if (authority == TASKS_AUTHORITY) "AutomationTaskProvider" else "PublicDownloadProvider"
+        if (provider?.packageName != PACKAGE || provider.name != "$COMPONENT_PREFIX.$component" || !provider.exported) throw missingProvider()
         val reply = kotlinx.coroutines.withTimeout(8_000L) {
             kotlinx.coroutines.suspendCancellableCoroutine<android.os.Bundle?> { continuation ->
                 try {
@@ -83,9 +102,11 @@ class JianDownloadClient @Inject constructor(
                             val result = context.contentResolver.call(Uri.parse("content://$authority"), method, body.toString(), null)
                             if (continuation.isActive) continuation.resumeWith(Result.success(result))
                         } catch (failure: Exception) {
-                            val issue = if (failure is IllegalArgumentException &&
-                                failure.message.orEmpty().contains("Unknown authority", ignoreCase = true)) missingProvider()
-                            else failure
+                            val issue = when (failure) {
+                                is IllegalArgumentException -> missingProvider()
+                                is SecurityException -> this@JianDownloadClient.failure("jian_permission_denied", "简应用拒绝访问，请核对签名权限和公开附件授权。")
+                                else -> failure
+                            }
                             if (continuation.isActive) continuation.resumeWith(Result.failure(issue))
                         }
                     }
@@ -94,11 +115,12 @@ class JianDownloadClient @Inject constructor(
                 }
             }
         }
-        decode(reply?.getString(RESPONSE), body)
+        if (reply == null) throw missingProvider()
+        decode(reply.getString(RESPONSE), body)
     }
 
     private fun missingProvider() =
-        failure("jian_download_provider_unavailable", "简应用的下载服务暂不可用。请打开简应用后检查联通，若仍失败，请核对配套版本。")
+        failure("jian_download_provider_unavailable", "简应用下载服务未响应，系统可能限制了后台启动。请手动打开简应用后核对原任务。")
 
     internal suspend fun moduleCall(
         capability: String?,
@@ -216,11 +238,13 @@ class JianDownloadClient @Inject constructor(
         val result = try {
             confirm { activityResults.request(intent) }
         } catch (_: EcosystemActivityUnavailable) {
+            if (request.optString("method") == "tools.authorize") throw failure("jian_grant_pending", "未收到授权结果，请回到手机完成已有授权请求。")
             throw unknown()
         } catch (_: SecurityException) {
+            if (request.optString("method") == "tools.authorize") throw failure("jian_grant_denied", "系统拒绝打开简应用授权页，请检查应用权限。")
             throw unknown()
         }
-        if (result.resultCode != Activity.RESULT_OK) throw failure("jian_download_denied", "The Jian App request was cancelled.")
+        if (result.resultCode != Activity.RESULT_OK) throw failure("jian_download_denied", "已取消简应用请求。")
         return decode(result.data?.getStringExtra(RESPONSE), request)
     }
 
@@ -241,7 +265,7 @@ class JianDownloadClient @Inject constructor(
         val detail = reply.optString("message").trim().take(240)
         return failure(code, "${detail.ifBlank { message }} ($hostCode)")
     }
-    private fun unknown() = failure("result_unknown", "Check Jian App's download tasks before trying again. SugarDot could not confirm the result.")
+    private fun unknown() = failure("result_unknown", "简应用未返回匹配的回执，请先在简应用中核对原请求。")
 
     private companion object {
         const val PACKAGE = "cn.jianapp.offline"

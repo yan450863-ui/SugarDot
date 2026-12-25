@@ -308,13 +308,15 @@
         if (element.matches('a[href]')) item.href = element.href;
         const manual = controlKind(element);
         if (manual) { item.manual = manual; item.needsUser = true; }
-        item.editable = !manual && !element.readOnly && (element.isContentEditable || element.matches('textarea') ||
+        item.editable = !manual && !item.disabled && !element.readOnly && (element.isContentEditable || element.matches('textarea') ||
           element.matches('input') && ['text', 'search', 'email', 'url', 'tel', 'number'].includes(element.type));
         item.actions = manual || item.disabled ? [] : ['click', 'press'];
-        if (item.editable) item.actions.push('type');
-        if (element.matches('select')) item.actions.push('select');
-        if (['checkbox', 'radio', 'switch'].includes(role)) item.actions.push('check');
-        if (element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth) item.actions.push('scroll');
+        if (!manual && !item.disabled) {
+          if (item.editable) item.actions.push('type');
+          if (element.matches('select')) item.actions.push('select');
+          if (['checkbox', 'radio', 'switch'].includes(role)) item.actions.push('check');
+          if (element.scrollHeight > element.clientHeight || element.scrollWidth > element.clientWidth) item.actions.push('scroll');
+        }
         for (const state of ['checked', 'selected', 'expanded', 'pressed']) {
           const value = element.getAttribute(`aria-${state}`);
           if (value !== null) item[state] = value;

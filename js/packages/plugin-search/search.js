@@ -1,4 +1,4 @@
-import { catalogueResults, duckResults, publicSearchRoutes } from './public-sources.js'
+import { catalogueResults, duckResults, ianaHelpResults, publicSearchRoutes } from './public-sources.js'
 
 const PRIVACY_FETCH = Symbol.for('dsh.android.privacyFetch')
 const RESPONSE_LIMIT = 2 * 1024 * 1024
@@ -309,6 +309,7 @@ async function engineRequest(route, query, signal) {
       return sources
     }
     const xml = await readResponse(response, undefined, 'text')
+    if (id === 'iana') return ianaHelpResults(xml, rssText)
     if (id === 'ddg') {
       const sources = duckResults(xml, rssText)
       if (!sources.length && !/class=["'][^"']*\bno-results\b/i.test(xml)) {
@@ -352,7 +353,7 @@ let transport
 export function weightedRoutes(routes, proxy, now = Date.now()) {
   const score = r => {
     const sample = health.get(`${proxy}:${r.id}`)
-    const base = r.format === 'json' ? 100 : 0
+    const base = r.catalogue || r.format === 'json' ? 100 : 0
     return base + (sample && now < sample.until ? sample.weight : 0)
   }
   return [...routes].sort((a,b) => score(b) - score(a))
@@ -390,7 +391,7 @@ export async function searchEngine(query, signal, { plan, maximum = 1, count = v
       if (remaining <= 0) { failures.add('综合搜索超时。'); break }
       if (!pending.size) launch()
       // Give a specialist a chance to finish before sharing a targeted query with the web.
-      const grace = next === 1 && routes[0].format === 'json' ? 1600 : 500
+      const grace = next === 1 && routes[0].catalogue ? 1600 : 500
       const delay = pending.size === 1 && next < limit ? Math.min(grace, remaining) : remaining
       let timer, cancel
       const wake = new Promise(resolve => {
@@ -417,7 +418,7 @@ export async function searchEngine(query, signal, { plan, maximum = 1, count = v
         // Stable provider order even if the requests finish out of order.
         value.sources = batches.flat()
         const hits = Number(count(value))
-        if (hits >= maximum || (hits && routes[event.index].format === 'json' && plan?.site)) return value
+        if (hits >= maximum || (hits && routes[event.index].catalogue && plan?.site)) return value
         if (hits && !matches) {
           deadline = Math.min(deadline, performance.now() + 1_400)
           limit = Math.min(limit, next + (pending.size ? 1 : 2))

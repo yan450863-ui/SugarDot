@@ -151,3 +151,15 @@ test('dates prefer news, and URL deduplication preserves the citation and publis
   const sources = urls.map(url => ({ url, title: 'Android', publishedAt: '2025-01-02' }))
   assert.deepEqual(rankSearchResults({ sources }, 2, plan).sources.map(x => x.url), [urls[1], urls[3]])
 })
+
+test('IANA site search filters the official directory locally and never forwards the query', async t => {
+  const calls = []
+  const search = setup(t, async url => {
+    calls.push(url.href)
+    return new Response('<a href="/help/example-domains">Example domains</a><a href="/help/other">Other</a>' +
+      '<a href="https://elsewhere.test/help/example-domains">Example domains</a>')
+  })
+  const result = await search('IANA Example Domains site:iana.org', 5)
+  assert.deepEqual(calls, ['https://www.iana.org/help'])
+  assert.deepEqual(result.sources.map(it => it.url), ['https://www.iana.org/help/example-domains'])
+})

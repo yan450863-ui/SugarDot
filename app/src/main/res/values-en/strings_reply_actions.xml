@@ -18,4 +18,7 @@
     <string name="reply_usage_cache_fraction">Cache hits / reported input tokens</string>
     <string name="reply_usage_partial_short">%1$s (partial)</string>
     <string name="reply_usage_partial">Cache hits were unavailable for %1$d requests. The rate covers reported requests.</string>
+    <string name="reply_speed_estimate">Some requests lack full stream timing. Their estimates include the wait for the first token.</string>
+    <string name="reply_speed_partial">Only requests with usable timing are included.</string>
+    <string name="reply_speed_missing">Insufficient timing data to calculate speed.</string>
 </resources>
