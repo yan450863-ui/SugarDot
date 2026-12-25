@@ -107,7 +107,10 @@ export function rankSearchResults(result, maximum, plan) {
       continue
     }
     const host = url.hostname.replace(/^(?:m|www)\.|\.$/g, '')
-    const [group, score] = classify(host, item.news)
+    const [group, base] = classify(host, item.news)
+    const terms = plan?.site ? plan.required ?? [] : []
+    const score = base + (plan?.site === url.hostname ? 2 : 0) + terms.reduce((n, term) => n +
+      (cleanTitle.toLowerCase().includes(term) ? 2 : 0) + (url.pathname.toLowerCase().split(/[/_-]/).includes(term) ? 3 : 0), 0)
     byUrl.set(key, { url: url.href, title, snippet, publishedAt, host, group, score })
   }
   const sorted = [...byUrl.values()].sort((a, b) => b.score - a.score)

@@ -188,13 +188,63 @@ class BrowserTools @Inject constructor(
                     else browser.agentWait(call.browserSession, text, timeout, id, state)).toString())
             }
         },
+        object : Tool("browser_images",ToolGroup.Browser,Risk.read,false,
+            "Request public page image references from the current built-in browser only. No pixels or image URLs. Use imageRef instead of query in a sugardot-visual photo with fallback. Never replace exact requests.",{
+                string("source","Built-in only",enum=listOf("built_in"))
+            }) {
+            override suspend fun invoke(args:JsonObject,call:CallContext)=result {
+                val owner=call.browserSession
+                if (!call.isLocalConversation || source(args,call)!="built_in" || !context.getSharedPreferences("visual-web",0).getBoolean("refs",true)) throw BrowserFailure("disabled","请使用原页链接")
+                val before=browser.inspectPage(owner,images=true) { it }
+                if (!approveAction(call,java.net.URI(before.page).host,"仅公开网页，允许读取图片标题并在聊天加载所选图片？","图片引用")) throw BrowserFailure("denied","已取消，不要重试")
+                ToolResult.text(browser.inspectPage(owner,images=true) {
+                    if (!before.matches(it) || before.data.toString()!=it.data.toString()) io.github.jackwener.dsh.core.browser.unavailable()
+                    it.images(owner)
+                })
+            }
+        },
+        object : Tool("browser_choose",ToolGroup.Browser,Risk.read,false,
+            "Ask once about two ambiguous visible links in built_in. Screenshot stays local. No action or authorization. On failure ask in text, never switch backend.",{
+                string("source","Built-in only",enum=listOf("built_in"));string("a","First exact link text",true);string("b","Second exact link text",true)
+            }) {
+            override suspend fun invoke(args:JsonObject,call:CallContext)=result {
+                val owner=call.browserSession
+                val labels=listOf(args.reqStr("a"),args.reqStr("b"))
+                if(!call.isLocalConversation || source(args,call)!="built_in" || labels.distinct().size!=2 || labels.any { it.length !in 1..80 } ||
+                    !context.getSharedPreferences("visual-web",0).getBoolean("capture",true)) throw BrowserFailure("unsupported","请改用文字询问")
+                val before=browser.inspectPage(owner,labels) { it }
+                val host=java.net.URI(before.page).host
+                if (!approveAction(call,host,"仅本机显示，不发给模型","截取两个选项一次")) throw BrowserFailure("denied","已取消，不要重试")
+                val bitmap=browser.inspectPage(owner,labels) { if(!before.matches(it)) io.github.jackwener.dsh.core.browser.unavailable(); it.draw(true) }
+                val key=UUID.randomUUID().toString()
+                val prefs=context.getSharedPreferences("visual-history",0)
+                val slot="last:$owner"
+                prefs.edit().putString(slot,"$key · 已失效，请重新打开网页").apply()
+                val stamp=java.text.DateFormat.getTimeInstance().format(java.util.Date())
+                val answer=call.waitFor("等待网页选择") { kotlinx.coroutines.withTimeoutOrNull(120000L) {
+                    sessions.get().askPage(owner,key,labels,"$host · $stamp · 仅供本次选择，不授权操作",bitmap) { browser.requestPanel(owner) }
+                } } ?: throw BrowserFailure("expired","选择已失效，请重新打开网页")
+                if(answer.first in listOf("a","b")) browser.inspectPage(owner,labels) { if(!before.matches(it)) io.github.jackwener.dsh.core.browser.unavailable() }
+                val status=if(answer.first=="skip") "已跳过" else "已回答 · ${answer.first}"
+                prefs.edit().putString(slot,"$key · $status").apply()
+                ToolResult.text(JSONObject().put("questionId",key).put("choice",answer.first).put("note",answer.second).put("authorized",false).toString())
+            }
+        },
         object : Tool("browser_screenshot", ToolGroup.Browser, Risk.read, false,
             "Capture the task viewport for a user-requested visual check. Use the same source. Unsupported backends report a limitation instead of switching pages or sources.", {
                 string("source", "Same browser source", enum = listOf("built_in", "jian_browser"))
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext) = result {
                 if (source(args, call) == "jian_browser") throw BrowserFailure("unsupported_capability", "Gecko task screenshots are not available in this protocol version. Continue with its semantic snapshot or let the user take over.")
-                ToolResult.image(Images.MIME, Base64.encodeToString(browser.agentScreenshot(call.browserSession), Base64.NO_WRAP))
+                if (!call.isLocalConversation || !context.getSharedPreferences("visual-web",0).getBoolean("capture",true)) throw BrowserFailure("disabled","请改用文字询问")
+                val before=browser.inspectPage(call.browserSession) { it }
+                if(!approveAction(call,java.net.URI(before.page).host,"一次性将公开网页视口发送给当前视觉模型","外发截图")) throw BrowserFailure("denied","已取消")
+                val bytes=browser.inspectPage(call.browserSession) {
+                    if(!before.matches(it)) io.github.jackwener.dsh.core.browser.unavailable()
+                    val bmp=it.draw(false)
+                    try { Images.encode(bmp).bytes } finally { bmp.recycle() }
+                }
+                ToolResult.image(Images.MIME, Base64.encodeToString(bytes, Base64.NO_WRAP))
             }
         },
         object : Tool("browser_release", ToolGroup.Browser, Risk.read, false,

@@ -92,6 +92,7 @@ private val skillCopies = listOf(
 )
 
 private val featureGuides = listOf(
+    R.string.memory_recall_guide_title to R.string.memory_recall_guide_body,
     R.string.sugar_dev_title to R.string.sugar_dev_help,
     R.string.software_skill_setup_help_title to R.string.software_skill_setup_help,
     R.string.software_skill_privacy_help_title to R.string.software_skill_privacy_help,

@@ -1,5 +1,8 @@
 package io.github.jackwener.dsh.core.workspace
 
+import io.github.jackwener.dsh.core.platform.Workspace.DIRECTORY_NAME
+import io.github.jackwener.dsh.core.capability.tools.hasAllFilesAccess
+import android.os.Environment
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -41,7 +44,7 @@ data class AgentExportDestination internal constructor(
 
 @Singleton
 class AgentExport @Inject constructor(
-    @ApplicationContext context: Context,
+    @ApplicationContext private val context: Context,
     private val workspaces: WorkspaceRepository,
 ) {
     private val resolver = context.contentResolver
@@ -50,11 +53,29 @@ class AgentExport @Inject constructor(
     private val destinationLock = Any()
     private var activeTree: Uri? = null // Access only with destinationLock held.
 
+    private val autoTree = "file:///SugarDot"
+    private val defaultRoot get() = File(Environment.getExternalStorageDirectory(), DIRECTORY_NAME)
+
+    suspend fun initializeDefault() = withContext(Dispatchers.IO) {
+        synchronized(destinationLock) {
+            if (!prefs.contains(TREE_PREF) && !prefs.getBoolean("disabled", false) && hasAllFilesAccess(context)) {
+                runCatching { ensureExportDirectory(defaultRoot) }
+            }
+            Unit
+        }
+    }
+
     fun authorized(): Boolean = destination() != null
     fun destinationLabel(): String? = destination()?.label
 
     fun destination(): AgentExportDestination? {
         val selection = prefs.all
+        if (TREE_PREF !in selection) {
+            if (selection["disabled"] == true || !hasAllFilesAccess(context)) return null
+            val root = defaultRoot
+            if (!Files.isDirectory(root.toPath(), LinkOption.NOFOLLOW_LINKS) || !root.canWrite()) return null
+            return AgentExportDestination("/$DIRECTORY_NAME", autoTree, root.path, "default")
+        }
         val tree = (selection[TREE_PREF] as? String)?.let(Uri::parse) ?: return null
         val treeId = verifiedTreeId(tree) ?: return null
         val documentId = selection[DOCUMENT_PREF] as? String ?: treeId
@@ -77,11 +98,11 @@ class AgentExport @Inject constructor(
         try {
             if (!hasGrant(uri)) throw SecurityException("无法保存导出文件夹授权")
             val treeDocument = DocumentsContract.buildDocumentUriUsingTree(uri, treeId)
-            val destinationId = if (createChild && !treeId.substringAfter(':').substringAfterLast('/').equals("Agent", ignoreCase = true)) {
+            val destinationId = if (createChild && !treeId.substringAfter(':').substringAfterLast('/').equals(DIRECTORY_NAME, ignoreCase = true)) {
                 ensureCreatable(treeDocument)
-                directory(treeDocument, "Agent").id
+                directory(treeDocument, DIRECTORY_NAME).id
             } else treeId
-            val label = exportDocumentLabel(treeId, destinationId) ?: throw IOException("无法确认 Agent 子文件夹的位置")
+            val label = exportDocumentLabel(treeId, destinationId) ?: throw IOException("无法确认 SugarDot 子文件夹的位置")
             ensureCreatable(DocumentsContract.buildDocumentUriUsingTree(uri, destinationId))
             val selection = AgentExportDestination(label, uri.toString(), destinationId, UUID.randomUUID().toString())
             if (!prefs.edit().putString(TREE_PREF, selection.tree).putString(DOCUMENT_PREF, selection.documentId)
@@ -99,9 +120,9 @@ class AgentExport @Inject constructor(
 
     suspend fun revokeDestination() = withContext(Dispatchers.IO) {
         synchronized(destinationLock) {
-            val prior = prefs.getString(TREE_PREF, null)?.let(Uri::parse) ?: return@synchronized
-            if (!prefs.edit().remove(TREE_PREF).remove(DOCUMENT_PREF).remove(REVISION_PREF).commit()) throw IOException("无法撤销导出文件夹设置")
-            if (prior != activeTree) releaseGrant(prior)
+            val prior = prefs.getString(TREE_PREF, null)?.let(Uri::parse)
+            if (!prefs.edit().putBoolean("disabled", true).remove(TREE_PREF).remove(DOCUMENT_PREF).remove(REVISION_PREF).commit()) throw IOException("无法撤销导出文件夹设置")
+            if (prior != null && prior != activeTree) releaseGrant(prior)
         }
     }
 
@@ -127,14 +148,14 @@ class AgentExport @Inject constructor(
         val tree = Uri.parse(selection.tree)
         synchronized(destinationLock) {
             requireAgentExportDestination(selection, destination())
-            activeTree = tree
+            if (selection.tree != autoTree) activeTree = tree
         }
         return try {
             block(tree)
         } finally {
             synchronized(destinationLock) {
                 activeTree = null
-                if (prefs.getString(TREE_PREF, null) != selection.tree) releaseGrant(tree)
+                if (selection.tree != autoTree && prefs.getString(TREE_PREF, null) != selection.tree) releaseGrant(tree)
             }
         }
     }
@@ -152,38 +173,21 @@ class AgentExport @Inject constructor(
         if (expectedDirectory != null && expectedDirectory != (listOf(selection.label) + hierarchy).joinToString("/")) {
             throw WorkspaceConflictException("导出路径已改变，请重新发起导出")
         }
-        var parent = synchronized(destinationLock) {
+        val local = if (selection.tree == autoTree) {
             requireAgentExportDestination(selection, destination())
-            selectedBase(tree, selection.documentId)
-        }
-        val display = mutableListOf(selection.label)
-        for (segment in hierarchy) {
-            currentCoroutineContext().ensureActive()
-            val directory = synchronized(destinationLock) {
-                requireAgentExportDestination(selection, destination())
-                directory(parent, segment)
-            }
-            parent = directory.uri
-            display += directory.name
-        }
-        // SAF creates a new document; an existing document is never opened for writing.
-        val children = children(parent)
-        val safeName = nextAgentExportName(relative.last(), children.mapTo(mutableSetOf()) { it.name })
-        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(safeName.substringAfterLast('.', "").lowercase(Locale.ROOT))
-            ?: "application/octet-stream"
-        val destination = synchronized(destinationLock) {
-            requireAgentExportDestination(selection, destination())
-            create(parent, mime, safeName, children)
-        }
-        val displayPath = (display + destination.name).joinToString("/")
+            reserveExportFile(defaultRoot, hierarchy, relative.last())
+        } else null
+        val document = if (local == null) createDocument(tree, selection, hierarchy, relative.last()) else null
+        val displayPath = local?.let { (listOf(selection.label) + hierarchy + it.name).joinToString("/") }
+            ?: requireNotNull(document).second
         var verified = false
         return try {
             currentCoroutineContext().ensureActive()
             val written = openSource(source).use { input ->
-                val output = resolver.openOutputStream(destination.uri, "w") ?: throw IOException("无法写入 $displayPath")
+                val output = local?.outputStream() ?: resolver.openOutputStream(requireNotNull(document).first, "w") ?: throw IOException("无法写入 $displayPath")
                 output.use { transferDigest(input, it) }
             }
-            val stored = resolver.openInputStream(destination.uri)?.use { transferDigest(it) }
+            val stored = (local?.inputStream() ?: resolver.openInputStream(requireNotNull(document).first))?.use { transferDigest(it) }
                 ?: throw IOException("无法回读 $displayPath")
             if (!MessageDigest.isEqual(written, stored)) throw IOException("导出内容核对失败：$displayPath")
             requireAgentExportDestination(selection, destination())
@@ -215,8 +219,36 @@ class AgentExport @Inject constructor(
             verified = false
             throw failure
         } finally {
-            if (!verified) runCatching { DocumentsContract.deleteDocument(resolver, destination.uri) }
+            if (!verified) runCatching { local?.delete() ?: DocumentsContract.deleteDocument(resolver, requireNotNull(document).first) }
         }
+    }
+
+    private suspend fun createDocument(tree: Uri, selection: AgentExportDestination, hierarchy: List<String>, fileName: String): Pair<Uri, String> {
+        var parent = synchronized(destinationLock) {
+            requireAgentExportDestination(selection, destination())
+            selectedBase(tree, selection.documentId)
+        }
+        val display = mutableListOf(selection.label)
+        for (segment in hierarchy) {
+            currentCoroutineContext().ensureActive()
+            val directory = synchronized(destinationLock) {
+                requireAgentExportDestination(selection, destination())
+                directory(parent, segment)
+            }
+            parent = directory.uri
+            display += directory.name
+        }
+        // SAF creates a new document; an existing document is never opened for writing.
+        val children = children(parent)
+        val safeName = nextAgentExportName(fileName, children.mapTo(mutableSetOf()) { it.name })
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(safeName.substringAfterLast('.', "").lowercase(Locale.ROOT))
+            ?: "application/octet-stream"
+        val destination = synchronized(destinationLock) {
+            requireAgentExportDestination(selection, destination())
+            create(parent, mime, safeName, children)
+        }
+        val displayPath = (display + destination.name).joinToString("/")
+        return destination.uri to displayPath
     }
 
     private fun hasGrant(uri: Uri): Boolean = resolver.persistedUriPermissions.any { grant ->
@@ -335,7 +367,7 @@ internal fun exportDocumentLabel(treeId: String, documentId: String): String? {
     val target = primaryExportFolderLabel(documentId) ?: return null
     if (target == tree) return target
     val child = target.removePrefix("$tree/")
-    return target.takeIf { child.equals("Agent", ignoreCase = true) }
+    return target.takeIf { child.equals("Agent", ignoreCase = true) || child.equals(DIRECTORY_NAME, true) }
 }
 
 /** Comparison only: the model's string never becomes the URI used for file operations. */
@@ -443,4 +475,18 @@ private fun fitAgentExportName(stem: String, tail: String): String {
     val name = stem.substring(0, end) + tail
     require(name.toByteArray(Charsets.UTF_8).size <= 255) { "导出文件名太长" }
     return name
+}
+
+internal fun ensureExportDirectory(folder: File): File {
+    if (!folder.mkdir() && !Files.isDirectory(folder.toPath(), LinkOption.NOFOLLOW_LINKS)) throw IOException("无法创建目录 ${folder.name}")
+    return folder
+}
+
+internal fun reserveExportFile(root: File, hierarchy: List<String>, name: String): File {
+    var parent = ensureExportDirectory(root)
+    for (part in hierarchy) parent = ensureExportDirectory(File(parent, WorkspaceFiles.validName(part)))
+    val occupied = parent.list()?.toSet() ?: throw IOException("无法读取导出目录")
+    val file = File(parent, nextAgentExportName(WorkspaceFiles.validName(name), occupied))
+    if (!file.createNewFile()) throw IOException("文件已存在，请重试")
+    return file
 }

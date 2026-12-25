@@ -78,13 +78,17 @@ internal fun AgentFolderSheet(repository: WorkspaceRepository, initiallyExternal
     val configureExternal = rememberConfigureAgentFolder(onChanged = refreshExternal)
     LifecycleResumeEffect(repository, exportModel) {
         refreshExternal()
-        scope.launch { repository.initializeSharedDirectory() }
+        scope.launch {
+            repository.initializeSharedDirectory()
+            exportModel.export.initializeDefault()
+            refreshExternal()
+        }
         onPauseOrDispose { }
     }
 
     val path = projects.find { it.id == index.selectedProjectId }?.path ?: repository.defaultChatsDirectory().path
     val root = repository.rootDirectory().path + "/"
-    val internalFolder = if (path.startsWith(root)) "/agent/" + path.removePrefix(root) else path
+    val internalFolder = if (path.startsWith(root)) "/${repository.rootDirectory().name}/" + path.removePrefix(root) else path
     val internalDescription = if (status == SharedDirectoryState.Unavailable) {
         "$internalFolder\n${stringResource(R.string.chat_folders_unavailable)}"
     } else internalFolder

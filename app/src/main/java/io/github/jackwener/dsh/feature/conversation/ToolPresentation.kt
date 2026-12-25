@@ -87,6 +87,8 @@ object ToolPresentation {
         "jian_browser_snapshot" -> ToolInfo(R.drawable.dsw_globe_outline, R.string.tool_browser_read, Activity.Browser, BodyKind.Text)
         "browser_download" -> ToolInfo(R.drawable.dsw_download_outline, R.string.tool_browser_download, Activity.Browser, BodyKind.Text)
         "jian_download_status" -> ToolInfo(R.drawable.dsw_download_outline, R.string.tool_jian_download_status, Activity.Browser, BodyKind.Text)
+        "browser_choose" -> ToolInfo(R.drawable.dsw_fullscreen_outline, R.string.tool_browser_screenshot, Activity.Browser, BodyKind.Text)
+        "browser_images" -> ToolInfo(R.drawable.dsw_globe_outline, R.string.tool_browser_read, Activity.Browser, BodyKind.Text)
         "browser_screenshot" -> ToolInfo(R.drawable.dsw_fullscreen_outline, R.string.tool_browser_screenshot, Activity.Browser, BodyKind.Screen)
         "clipboard_get", "clipboard_set" -> ToolInfo(R.drawable.dsw_copy_outline, titleOf(name), Activity.Clipboard, BodyKind.Text)
         "media_control" -> ToolInfo(R.drawable.dsw_play_outline, R.string.tool_media, Activity.Media, BodyKind.Gesture)

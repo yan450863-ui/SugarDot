@@ -56,6 +56,7 @@ class DshApp : Application() {
         // Startup work must never crash the process (a bad stored rule used to kill every app start).
         val guard = CoroutineExceptionHandler { _, e -> android.util.Log.e("DshApp", "startup task failed", e) }
         val startup = CoroutineScope(SupervisorJob() + Dispatchers.Default + guard)
+        startup.launch(Dispatchers.IO) { io.github.jackwener.dsh.feature.conversation.PhotoStore.clean(this@DshApp) }
         startup.launch {
             // Register the foreground observer even if booted directly into a quick panel.
             engine.get().keepAlive()

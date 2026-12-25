@@ -515,6 +515,7 @@ class BrowserController private constructor(
     }
 
     suspend fun clearData(sessionId: String) = withContext(Dispatchers.Main.immediate) {
+        PageImages.clear(sessionId)
         settingsMutex.withLock {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
                 !WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
@@ -865,6 +866,7 @@ class BrowserController private constructor(
     }
 
     internal suspend fun agentRelease(sessionId: String) = withContext(Dispatchers.Main.immediate) {
+        PageImages.clear(sessionId)
         releasedAgents.add(sessionId)
         val active = tabs[sessionId] ?: return@withContext
         active.controlEpoch++
@@ -875,8 +877,29 @@ class BrowserController private constructor(
 
     suspend fun agentScreenshot(sessionId: String): ByteArray = operation(sessionId, true) { tab, web ->
         if (!awaitPage(tab, web)) throw BrowserFailure("browser_navigation_pending", "The page is still loading. Wait before taking a screenshot")
-        val bitmap = Bitmap.createBitmap(web.width.coerceAtLeast(1), web.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        try { web.draw(Canvas(bitmap)); Images.encode(bitmap).bytes } finally { bitmap.recycle() }
+        val bitmap = checkedFrame(tab,web,emptyList(),false).draw(false)
+        try { Images.encode(bitmap).bytes } finally { bitmap.recycle() }
+    }
+
+    private suspend fun checkedFrame(tab:Tab, web:WebView, labels:List<String>, images:Boolean):VisualFrame {
+        val page=publicLink(web.url.orEmpty()) ?: unavailable()
+        val sequence=tab.navigationSequence
+        val script=visualScript(labels,images)
+        val first=evaluate(web,script)
+        if (first.optBoolean("blocked")) unavailable()
+        kotlinx.coroutines.delay(90)
+        val last=evaluate(web,script)
+        if (sequence!=tab.navigationSequence || tab.state.value.loading || web.url!=page || tab.web!==web ||
+            last.toString()!=first.toString() || last.optJSONArray("targets")?.length()!=labels.size) unavailable()
+        return VisualFrame(page,sequence,web,last.put("bitmapWidth",web.width).put("bitmapHeight",web.height))
+    }
+
+    internal suspend fun <T> inspectPage(owner:String,labels:List<String> = emptyList(),images:Boolean=false,
+        manual:Boolean=false, inspect:(VisualFrame)->T):T = operation(owner,!manual,restorePage=false) { tab,web ->
+        if (tabLayout(owner).value.active!=owner || tab.state.value.loading || replyViewer) unavailable()
+        val frame=checkedFrame(tab,web,labels,images)
+        if (tabLayout(owner).value.active!=owner) unavailable()
+        inspect(frame)
     }
 
     private suspend fun <Result> operation(

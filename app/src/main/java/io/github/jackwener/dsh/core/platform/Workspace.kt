@@ -9,7 +9,7 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * App-private working directories: `<filesDir>/agent` for projects and `<filesDir>/home` for
+ * App-private working directories: `<filesDir>/SugarDot` for projects and `<filesDir>/home` for
  * existing sessions. They keep working without
  * storage permissions and with Node's hard links and locks, and is reachable from outside through
  * [WorkspaceProvider] (the system Files app's "DSH" root, any app's file picker) without copies.
@@ -23,7 +23,14 @@ object Workspace {
 
     fun home(context: Context): File = File(context.filesDir, "home")
 
-    fun agent(context: Context): File = File(context.filesDir, "agent")
+    const val DIRECTORY_NAME = "SugarDot"
+
+    // Existing projects use absolute paths. Keep their root and stable document IDs.
+    fun agent(context: Context): File {
+        val legacy = File(context.filesDir, "agent")
+        return if (legacy.isDirectory && !Files.isSymbolicLink(legacy.toPath())) legacy
+        else File(context.filesDir, DIRECTORY_NAME)
+    }
 
     fun authority(context: Context): String = "${context.packageName}.workspace"
 

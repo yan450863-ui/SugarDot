@@ -86,6 +86,17 @@ fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, c
     val colors = SugarDsh
     val context = LocalContext.current
     // System-bar icons follow the in-app theme, not the system night mode (enableEdgeToEdge's default).
+    val prefs = context.getSharedPreferences("visual-web", 0)
+    val night = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(prefs.getBoolean("readingNight", false)) }
+    val preset = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(prefs.getInt("reading", 1)) }
+    androidx.compose.runtime.DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == "readingNight") night.value = p.getBoolean(key, false)
+            if (key == "reading") preset.intValue = p.getInt(key, 1)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
         context.findActivity()?.window?.let { w ->
@@ -94,10 +105,20 @@ fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, c
     }
     CompositionLocalProvider(
         LocalDshColors provides colors,
+        LocalReading provides preset.intValue,
+        LocalReadingNight provides night.value,
         LocalTextSelectionColors provides TextSelectionColors(colors.business, Color(0x663B82F6)),
     ) {
         MaterialTheme(colorScheme = schemeOf(colors), typography = M3Typography, shapes = M3Shapes, content = content)
     }
+}
+
+internal val LocalReadingNight = androidx.compose.runtime.compositionLocalOf { false }
+internal val LocalReading = androidx.compose.runtime.compositionLocalOf { 1 }
+internal fun readingStyle(index: Int) = when (index) {
+    0 -> DshType.body.copy(fontSize = 15.sp, lineHeight = 22.sp)
+    2 -> DshType.body.copy(fontSize = 17.sp, lineHeight = 28.sp)
+    else -> DshType.body.copy(lineHeight = 25.sp)
 }
 
 object Dsh {

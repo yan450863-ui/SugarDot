@@ -94,6 +94,7 @@ fun copyText(context: Context, text: String) {
 
 private data class MarkdownHeightKey(
     val fingerprint: Long,
+    val reading: Int,
     val textLength: Int,
     val constraints: Constraints,
     val density: Float,
@@ -125,22 +126,23 @@ private fun markdownFingerprint(text: String): Long {
 fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = false, color: Color = if (compact) Dsh.colors.labelTertiary else Dsh.colors.labelPrimary,
                 breaks: Boolean = false, offlinePreview: Boolean = false, chat: Boolean = false) {
     val c = Dsh.colors
+    val reading = if (chat) LocalReading.current else 1
     val body = when {
         compact -> DshType.xs13
-        chat -> DshType.chatBody
+        chat -> readingStyle(reading)
         else -> DshType.body
     }.copy(color = color)
     fun h(size: Int, line: Int, w: Int) = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(w))
-    val code = DshType.mono12.copy(fontSize = if (chat) 13.sp else 11.sp, lineHeight = 20.sp, color = c.labelPrimary)
+    val code = DshType.mono12.copy(fontSize = if (chat) 14.sp else 11.sp, lineHeight = 21.sp, color = c.labelPrimary)
     val inlineCode = body.copy(fontFamily = FontFamily.Monospace, fontSize = body.fontSize * 0.875f)
-    val links = TextLinkStyles(SpanStyle(color = c.link, fontWeight = FontWeight.Medium))
+    val links = TextLinkStyles(SpanStyle(color = if (chat) c.selectionAccent else c.link, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline, fontWeight = FontWeight.Medium))
     val colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = c.inlineCode,
         dividerColor = c.borderL2, tableBackground = c.bgModule)
     val references = remember(text) { ReferenceLinkHandlerImpl() }
     val config = markdownAnnotatorConfig(eolAsNewLine = breaks)
     val defaultAnnotator = markdownAnnotator(config)
     val annotator = if (!compact) {
-        val strongStyle = SpanStyle(fontWeight = if (chat && !breaks) FontWeight.Bold else FontWeight.SemiBold)
+        val strongStyle = SpanStyle(fontWeight = FontWeight.SemiBold)
         val settings = annotatorSettings(
             linkTextSpanStyle = links,
             codeSpanStyle = inlineCode.copy(background = c.inlineCode, fontWeight = FontWeight.SemiBold).toSpanStyle(),
@@ -167,27 +169,27 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
     val density = LocalDensity.current
     val fingerprint = remember(text) { markdownFingerprint(text) }
     fun MeasureScope.heightKey(constraints: Constraints) = MarkdownHeightKey(
-        fingerprint, text.length, constraints, this.density, fontScale, layoutDirection, compact, breaks, chat,
+        fingerprint, reading, text.length, constraints, this.density, fontScale, layoutDirection, compact, breaks, chat,
     )
     // A lazy row can be disposed while offscreen. Keep its height until Markdown is parsed again.
-    var lastHeight by rememberSaveable(compact, breaks, chat, density.density, density.fontScale) { mutableIntStateOf(0) }
+    var lastHeight by rememberSaveable(reading, compact, breaks, chat, density.density, density.fontScale) { mutableIntStateOf(0) }
     Markdown(
         markdownState = markdownState,
         imageTransformer = LocalDshMarkdownImages.current,
         colors = colors,
         typography = markdownTypography(
-            h1 = if (compact) body.copy(fontWeight = FontWeight.Bold) else if (chat) h(23, 31, 800) else h(21, 29, 800),
-            h2 = if (compact) body.copy(fontWeight = FontWeight.Bold) else if (chat) h(19, 27, 750).copy(color = c.selectionAccent) else h(18, 26, 750),
-            h3 = if (compact) body.copy(fontWeight = FontWeight.Bold) else h(18, 26, 700),
-            h4 = body.copy(fontSize = if (chat) 16.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
+            h1 = if (compact) body.copy(fontWeight = FontWeight.Bold) else if (chat) h(23, 32, 700) else h(21, 29, 800),
+            h2 = if (compact) body.copy(fontWeight = FontWeight.Bold) else if (chat) h(20, 29, 600) else h(18, 26, 750),
+            h3 = if (compact) body.copy(fontWeight = FontWeight.Bold) else h(18, 26, 600),
+            h4 = if (chat && !compact) h(17, 25, 600) else body.copy(fontSize = body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
             h5 = body.copy(fontSize = if (chat) 15.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
             h6 = body.copy(fontSize = if (chat) 14.sp else body.fontSize, fontWeight = FontWeight.Bold, color = c.labelSecondary),
             text = body, code = code, inlineCode = inlineCode,
-            quote = body.copy(color = c.labelSecondary), paragraph = body, ordered = body, bullet = body, list = body,
+            quote = if (chat) h(15, 23, 400).copy(color = c.labelSecondary) else body.copy(color = c.labelSecondary), paragraph = body, ordered = body, bullet = body, list = body,
             textLink = links,
-            table = body.copy(fontSize = if (chat && !breaks) 14.sp else 13.sp, lineHeight = 22.sp),
+            table = body.copy(fontSize = if (chat) 14.sp else 13.sp, lineHeight = 21.sp),
         ),
-        padding = markdownPadding(block = if (compact) 2.dp else if (chat && breaks) 12.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
+        padding = markdownPadding(block = if (compact) 2.dp else if (chat) 10.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
             codeFence = { MarkdownCodeFence(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
@@ -220,7 +222,16 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             // Chat containers handle outer spacing. Add padding only between Markdown blocks.
             if (chat) Column(measured) {
                 state.node.children.forEachIndexed { index, node ->
-                    if (!breaks && index > 0 && node.type in setOf(MarkdownElementTypes.ATX_1, MarkdownElementTypes.ATX_2, MarkdownElementTypes.ATX_3)) androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+                    if (index > 0) {
+                        val extra = when (node.type) {
+                            MarkdownElementTypes.ATX_1 -> 14
+                            MarkdownElementTypes.ATX_2 -> 10
+                            MarkdownElementTypes.ATX_3 -> 8
+                            MarkdownElementTypes.ATX_4 -> 4
+                            else -> 0
+                        }
+                        if (extra > 0) androidx.compose.foundation.layout.Spacer(Modifier.height(extra.dp))
+                    }
                     MarkdownElement(node, components, state.content, includeSpacer = index > 0)
                 }
             } else MarkdownSuccess(state, components, measured)

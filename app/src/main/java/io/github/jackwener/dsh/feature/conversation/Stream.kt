@@ -296,6 +296,7 @@ internal fun ChatStream(
     }
     // Avoid stretching the chat or a tool output when it has no more content in that direction.
     CompositionLocalProvider(
+        LocalPhotoOwner provides live.sessionId,
         LocalOverscrollFactory provides null,
     ) {
     Box(modifier) {

@@ -5,11 +5,11 @@
     <string name="software_skill_feature_guides">Как пользоваться функциями</string>
     <string name="software_skill_optional_guides">Навыки по запросу</string>
     <string name="software_skill_browser_guide_title">Чтение в Jian Browser</string>
-    <string name="software_skill_browser_guide_body">Загружается при работе с браузером. Используйте тот же браузер, обновляйте устаревшие данные и проверяйте результат действия.</string>
+    <string name="software_skill_browser_guide_body">Загружается при работе с браузером. Используйте тот же браузер, обновляйте устаревшие данные и проверяйте результат действия. Для снимка A/B нужно согласие. Выбор не разрешает действия. Проверьте снимок в черновике перед отправкой.</string>
     <string name="software_skill_download_guide_title">Jian Downloader и фоновые задачи</string>
     <string name="software_skill_download_guide_body">Отслеживайте текущую загрузку в фоновых задачах. Дождитесь завершения и проверьте путь к файлу. При неизвестном результате проверьте ту же задачу.</string>
     <string name="software_skill_search_guide_title">Поиск через Magpie</string>
-    <string name="software_skill_search_guide_body">Установите поисковый плагин и включите источник в настройках плагинов Magpie. Выберите поиск через Magpie в настройках веб-поиска и напишите запрос в чате.</string>
+    <string name="software_skill_search_guide_body">Установите поисковый плагин и включите источник в настройках плагинов Magpie. Выберите поиск через Magpie в настройках веб-поиска и напишите запрос в чате. Ссылки действуют до 30 минут, закрытия задачи или перезапуска. Источники 360, Openverse и iNaturalist. Указанный источник не заменяется.</string>
     <string name="software_skill_switch">Включить: %1$s</string>
     <string name="software_skill_recent_title">Недавняя загрузка навыков</string>
     <string name="software_skill_recent_empty">Навыки пока не загружались.</string>
@@ -44,4 +44,6 @@
     <string name="system_preset_view_builtin">Показать встроенный вариант</string>
     <string name="system_preset_restore_builtin">Восстановить встроенный вариант</string>
     <string name="system_preset_restore_hint">Сохранённый текст для этого типа чата будет удалён. Скопируйте его заранее, если хотите сохранить.</string>
+    <string name="memory_recall_guide_title">Долгая память</string>
+    <string name="memory_recall_guide_body">Запоминаются предпочтения и ход проекта. Разовые просьбы исключаются. Вес временных записей снижается без удаления. Ручные и закреплённые записи защищены.</string>
 </resources>

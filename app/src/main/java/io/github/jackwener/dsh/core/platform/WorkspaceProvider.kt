@@ -140,7 +140,7 @@ class WorkspaceProvider : DocumentsProvider() {
     }
 
     private fun rootTitle(rootId: String): String = context!!.getString(R.string.app_name).let {
-        if (rootId == Workspace.AGENT_ROOT_ID) "$it · agent" else it
+        if (rootId == Workspace.AGENT_ROOT_ID) "$it · ${Workspace.agent(requireNotNull(context)).name}" else it
     }
 
     private fun isRoot(documentId: String): Boolean = documentId == Workspace.ROOT_ID || documentId == Workspace.AGENT_ROOT_ID

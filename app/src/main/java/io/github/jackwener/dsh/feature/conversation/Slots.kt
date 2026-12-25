@@ -67,6 +67,8 @@ import io.github.jackwener.dsh.core.session.PendingApproval
 import io.github.jackwener.dsh.core.session.PendingPermission
 import io.github.jackwener.dsh.core.session.PendingTakeover
 import io.github.jackwener.dsh.core.session.TakeoverAnswer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.clickable
 import io.github.jackwener.dsh.core.session.PendingQuestion
 import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.platform.SHIZUKU_WHAT
@@ -359,6 +361,12 @@ fun QuestionCard(q: PendingQuestion, onSubmit: (Map<String, Pair<List<String>, S
     LaunchedEffect(submitting) { if (submitting) { delay(15_000); submitting = false } }
     Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).elevated(Radius.xl, c.borderL2, 6.dp).clip(Radius.xl).background(c.inputMajor)) {
         Column(Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 12.dp, top = 12.dp)) {
+            q.localPreview?.let { image ->
+                var open by remember(q.requestKey) { mutableStateOf(false) }
+                if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(image.asImageBitmap()) { open=false }
+                androidx.compose.foundation.Image(image.asImageBitmap(), "A / B 网页选项", Modifier.fillMaxWidth().heightIn(max=170.dp).clickable { open=true })
+                q.showPage?.let { DButton("查看原网页",it,variant=BtnVariant.Outline) }
+            }
             question.header?.let { Text(it, style = DshType.xxxs11, color = c.labelTertiary) }
             Text(question.text, style = DshType.base16m.copy(fontSize = DshType.base16.fontSize * 0.94f, lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
             question.detail?.let { Text(it, Modifier.padding(top = 4.dp), style = DshType.xs13, color = c.labelSecondary) }

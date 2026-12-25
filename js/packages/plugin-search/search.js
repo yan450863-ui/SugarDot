@@ -345,12 +345,32 @@ async function engineRequest(route, query, signal) {
 
 // Keep the fast path to one request. Start a second source only on a slow,
 // failed or sparse response. A caller's cancellation always outranks partial hits.
+// Per transport only. Never retain requests, domains or proxy addresses.
+const health = new Map()
+let transport
+
+export function weightedRoutes(routes, proxy, now = Date.now()) {
+  const score = r => {
+    const sample = health.get(`${proxy}:${r.id}`)
+    const base = r.format === 'json' ? 100 : 0
+    return base + (sample && now < sample.until ? sample.weight : 0)
+  }
+  return [...routes].sort((a,b) => score(b) - score(a))
+}
+export function recordRoute(proxy, id, hits, elapsed, now = Date.now()) {
+  const key = `${proxy}:${id}`
+  const prior = health.get(key)
+  const quality = hits < 0 ? -45 : hits === 0 ? -4 : 8 + Math.min(6,hits) - Math.min(8,elapsed/500)
+  health.set(key, {weight:quality + (prior && prior.until > now ? prior.weight * .35 : 0), until:now + (hits < 0 ? 90000 : 300000)})
+}
 export async function searchEngine(query, signal, { plan, maximum = 1, count = value => value.sources.length } = {}) {
   if (typeof query !== 'string' || !query.trim() || query.length > 1000) {
     throw new SearchError('搜索词不能为空且不能超过 1000 个字符。', 'WEB_SEARCH_INVALID_QUERY')
   }
   signal?.throwIfAborted()
-  const routes = publicSearchRoutes(query, plan)
+  const proxy = process.env.DSH_NETWORK_MODE ?? Boolean(process.env.HTTPS_PROXY || process.env.https_proxy)
+  if (transport !== globalThis[PRIVACY_FETCH]) { health.clear(); transport = globalThis[PRIVACY_FETCH] }
+  const routes = weightedRoutes(publicSearchRoutes(query, plan),proxy)
   const stop = new AbortController()
   const combined = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
   const pending = new Map(), batches = [], failures = new Set()
@@ -358,8 +378,9 @@ export async function searchEngine(query, signal, { plan, maximum = 1, count = v
   let deadline = performance.now() + 8_000
   const launch = () => {
     const index = next++
+    const started = performance.now()
     pending.set(index, engineRequest(routes[index], query.trim(), combined).then(
-      sources => ({ index, sources }), error => ({ index, error })))
+      sources => ({ index, sources, started }), error => ({ index, error, started })))
   }
   const value = { sources: [], truncated: false }
   try {
@@ -388,8 +409,10 @@ export async function searchEngine(query, signal, { plan, maximum = 1, count = v
       pending.delete(event.index)
       if (event.error) {
         if (event.error.code !== 'WEB_SEARCH_ENGINE_UNAVAILABLE') throw event.error
+        recordRoute(proxy,routes[event.index].id,-1,performance.now()-event.started)
         failures.add(event.error.message)
       } else {
+        recordRoute(proxy,routes[event.index].id,Number(count({...value,sources:event.sources})),performance.now()-event.started)
         batches[event.index] = event.sources
         // Stable provider order even if the requests finish out of order.
         value.sources = batches.flat()

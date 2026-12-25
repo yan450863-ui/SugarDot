@@ -39,9 +39,16 @@ internal fun proseBlocks(text: String): List<String> {
 @Composable
 internal fun ReplyProse(text: String) {
     val blocks = remember(text) { proseBlocks(text) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         blocks.forEachIndexed { i, block ->
-            DshMarkdown(block, Modifier.padding(top = if (i > 0 && block.startsWith('#')) 4.dp else 0.dp), chat = true)
+            DshMarkdown(block, Modifier.padding(top = when {
+                i == 0 -> 0.dp
+                block.startsWith("# ") -> 14.dp
+                block.startsWith("## ") -> 10.dp
+                block.startsWith("### ") -> 8.dp
+                block.startsWith("#### ") -> 4.dp
+                else -> 0.dp
+            }), chat = true)
         }
     }
 }

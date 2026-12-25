@@ -349,7 +349,7 @@ fun NoticeRow(b: Block.Notice) {
         b.kind == WORKDIR_CHANGE -> {
             val context = LocalContext.current
             val agent = Workspace.agent(context).path
-            val path = if (b.text == agent || b.text.startsWith("$agent/")) "/agent" + b.text.removePrefix(agent)
+            val path = if (b.text == agent || b.text.startsWith("$agent/")) "/${Workspace.agent(context).name}" + b.text.removePrefix(agent)
                 else Workspace.displayPath(Workspace.home(context).path, b.text)
             stringResource(R.string.workdir_changed_notice, path)
         }

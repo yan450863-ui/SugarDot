@@ -10,6 +10,7 @@ const engines = {
     'https://en.wikipedia.org/w/rest.php/v1/search/page?limit=10'], host: 'wikipedia.org', terms: ['wikipedia', '维基百科'] },
   github: { label: 'GitHub', urls: ['https://api.github.com/search/repositories?per_page=10'],
     host: 'github.com', terms: ['github', '开源项目', '开源仓库'] },
+  mdn: { label: 'MDN', urls: ['https://developer.mozilla.org/api/v1/search?locale=en-US'], host: 'developer.mozilla.org', terms: ['mdn'] },
   npm: { label: 'npm', urls: ['https://registry.npmjs.org/-/v1/search?size=10'], param: 'text', host: 'npmjs.com', terms: ['npm'] },
   crossref: { label: 'Crossref', urls: ['https://api.crossref.org/works?rows=10&select=DOI,title,published,container-title'],
     param: 'query.bibliographic', host: 'doi.org', terms: ['crossref', '论文', '学术论文', 'paper', 'papers'] },
@@ -104,14 +105,19 @@ function publicationDate(parts) {
 }
 
 export function catalogueResults({ id, endpoint }, data, cleanText) {
-  const rows = { github: data?.items, npm: data?.objects, wikipedia: data?.pages,
+  const rows = { mdn: data?.documents, github: data?.items, npm: data?.objects, wikipedia: data?.pages,
     crossref: data?.message?.items, stackoverflow: data?.items }[id]
   if (!Array.isArray(rows)) return
   const sources = []
   const text = s => typeof s === 'string' ? cleanText(s.slice(0, 4000)) : undefined
   for (const row of rows.slice(0, 20)) {
     if (!row || typeof row !== 'object') continue
-    if (id === 'github') {
+    if (id === 'mdn') {
+      const title = text(row.title)
+      if (!title || typeof row.mdn_url !== 'string' || !/^\/en-US\/docs\/[\w./%-]+$/i.test(row.mdn_url)) continue
+      const url = new URL(row.mdn_url, endpoint)
+      if (url.pathname.startsWith('/en-US/docs/')) sources.push({ url: url.href, title, snippet: text(row.summary) })
+    } else if (id === 'github') {
       const name = row.full_name
       if (typeof name !== 'string' || !/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/.test(name) || row.private === true) continue
       sources.push({ url: `https://github.com/${name}`, title: name, snippet: text(row.description) })

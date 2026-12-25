@@ -156,7 +156,7 @@ class EngineManager @Inject constructor(
     /** DSH_ANDROID_LOCALE the running process got (approval texts, account pages, extension labels follow the app language). */
     @Volatile private var startedLocale: String = Locale.getDefault().toLanguageTag()
     /** Android's proxy when the running engine started (EngineProxy: its environment is read once, at process start). */
-    @Volatile private var startedProxy: EngineProxy.Proxy? = null
+    @Volatile private var startedProxy: NetworkEnvironment.Snapshot? = null
     /** 兼容模式 / 引擎启动参数 the running engine started with (#66). */
     @Volatile private var startedNodeOptions: String = ""
     /** Whether an SDK session was opened in this generation (then a route change needs a restart). */
@@ -445,7 +445,7 @@ class EngineManager @Inject constructor(
                 // The app language changed (设置 → 语言, or the system's per-app language): same, when idle.
                 Locale.getDefault().toLanguageTag() != startedLocale -> { Log.i(TAG, "language changed: restarting engine"); shutdownLocked(); null }
                 // The system / Wi-Fi / VPN proxy changed (#75): the engine routes by the one it started with.
-                EngineRuntimeEnv.systemProxy(context) != startedProxy -> { Log.i(TAG, "proxy changed: restarting engine"); shutdownLocked(); null }
+                NetworkEnvironment.current(context) != startedProxy -> { Log.i(TAG, "proxy changed: restarting engine"); shutdownLocked(); null }
                 // 兼容模式 / 引擎启动参数 changed (#66): Node reads its options at start.
                 st.engineExtraNodeOptions != startedNodeOptions -> { Log.i(TAG, "node options changed: restarting engine"); shutdownLocked(); null }
                 // Providers / keys / web search changed: only a new process reads them.
@@ -980,7 +980,7 @@ class EngineManager @Inject constructor(
         startedNodeOptions = extraNodeOptions
         startedTz = TimeZone.getDefault().id
         startedLocale = Locale.getDefault().toLanguageTag()
-        startedProxy = EngineRuntimeEnv.systemProxy(context)
+        startedProxy = NetworkEnvironment.current(context)
         val files = context.filesDir
         putString("DSH_HOME", File(files, "dsh-home").path)
         putString("HOME", File(files, "home").path)

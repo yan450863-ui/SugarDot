@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var extensions: io.github.jackwener.dsh.core.extensions.ExtensionsRepository
     @Inject lateinit var updater: io.github.jackwener.dsh.core.update.AppUpdater
     @Inject lateinit var sessions: io.github.jackwener.dsh.core.session.SessionStore
+    @Inject lateinit var agentExport: io.github.jackwener.dsh.core.workspace.AgentExport
     @Inject lateinit var workspaces: WorkspaceRepository
     @Inject lateinit var engine: EngineManager
     @Inject lateinit var ecosystemActivityResults: EcosystemActivityResults
@@ -169,7 +170,10 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // Provision the private workspace on first launch and retry if creation failed.
-        lifecycleScope.launch { workspaces.initializeSharedDirectory() }
+        lifecycleScope.launch {
+            workspaces.initializeSharedDirectory()
+            agentExport.initializeDefault()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

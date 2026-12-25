@@ -27,6 +27,8 @@ data class PendingQuestion(
     val sessionId: String,
     val questions: List<Question>,
     val jianSpaceCard: Boolean = false,
+    val localPreview: android.graphics.Bitmap? = null,
+    val showPage: (() -> Unit)? = null,
 ) {
     data class Option(val label: String, val description: String?)
     data class Question(

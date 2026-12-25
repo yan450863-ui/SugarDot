@@ -26,6 +26,38 @@ class WorkspaceRepositoryTest {
     private lateinit var app: Application
     private lateinit var root: File
 
+    @Test fun legacyProjectKeepsItsAbsolutePath() {
+        val old = File(app.filesDir, "agent").apply { mkdirs() }
+        File(old, "existing").writeText("keep")
+        assertEquals(old, WorkspaceRepository(app).rootDirectory())
+    }
+
+    @Test fun automaticExportReusesFolderAndPreservesFiles() {
+        val folder = File(app.cacheDir, "SugarDot")
+        val original = reserveExportFile(folder, listOf("chat"), "notes.txt").apply { writeText("keep") }
+        assertEquals("notes (2).txt", reserveExportFile(folder, listOf("chat"), "notes.txt").name)
+        assertThrows(IOException::class.java) { ensureExportDirectory(original) }
+        assertEquals("keep", original.readText())
+    }
+
+    @Config(sdk = [29])
+    @Test fun permissionEnablesDefaultExportUntilRevoked() = runBlocking {
+        val repo = WorkspaceRepository(app)
+        val export = AgentExport(app, repo)
+        org.robolectric.Shadows.shadowOf(app).denyPermissions(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        export.initializeDefault()
+        assertNull(export.destination())
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        try {
+            export.initializeDefault()
+            assertEquals("/SugarDot", export.destinationLabel())
+            export.revokeDestination()
+            export.initializeDefault()
+            assertNull(export.destination())
+        } finally {
+            org.robolectric.Shadows.shadowOf(app).denyPermissions(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
     @Before fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         File(app.filesDir, "workspaces").deleteRecursively()
@@ -36,7 +68,7 @@ class WorkspaceRepositoryTest {
     fun privateDirectoriesInitializeAndKeepSeparateProjectFilesOnRelaunch() = runBlocking {
         val repository = WorkspaceRepository(app)
         assertEquals(SharedDirectoryState.Unchecked, repository.sharedDirectoryState.value)
-        assertEquals(File(app.filesDir, "agent"), repository.rootDirectory())
+        assertEquals(File(app.filesDir, "SugarDot"), repository.rootDirectory())
         assertEquals(SharedDirectoryState.Ready, repository.initializeSharedDirectory())
         assertTrue(repository.defaultChatsDirectory().isDirectory)
         val newChat = repository.ensure("default-chat")

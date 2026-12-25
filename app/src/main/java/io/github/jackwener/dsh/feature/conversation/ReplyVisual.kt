@@ -35,6 +35,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.jackwener.dsh.core.designsystem.LocalReadingNight
+import io.github.jackwener.dsh.core.designsystem.LocalDshColors
+import io.github.jackwener.dsh.core.designsystem.DarkDsh
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DIcon
@@ -143,11 +146,18 @@ internal fun ReplyMarkdown(
 ) {
     val prefs = currentVisuals()
     val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
-    val parts = remember(text, streaming, prefs.mode) {
-        groupReplyPhotos(replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3))
+    val device=androidx.compose.ui.platform.LocalContext.current
+    val budget=if (device.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice==true ||
+        device.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered==true) 6 else 12
+    val parts = remember(text, streaming, prefs.mode,budget) {
+        groupReplyPhotos(replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3),budget)
     }
     if (parts.isEmpty()) return
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val night = LocalReadingNight.current
+    val palette = if (night) DarkDsh else Dsh.colors
+    androidx.compose.runtime.CompositionLocalProvider(LocalDshColors provides palette) {
+    val surface = if (night) Modifier.clip(Radius.md).background(palette.bgBase).padding(10.dp) else Modifier
+    Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         parts.forEachIndexed { index, source ->
             val part = if (source is ReplyPart.Deferred) {
                 var show by rememberSaveable(source.number, source.payload) { mutableStateOf(false) }
@@ -202,8 +212,8 @@ internal fun ReplyMarkdown(
             }
         }
     }
+    }
 }
-
 
 @Composable
 private fun ReplyRelationship(relationship: ReplyPart.Relationship) {

@@ -42,7 +42,10 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
     val indices = remember(data, query, field, sort, descending) { data.results(query, field, sort, descending) }
     val last = (indices.size - 1).coerceAtLeast(0) / pageSize
     val current = page.coerceIn(0, last)
-    val visible = indices.drop(current * pageSize).take(pageSize)
+    val small = indices.size <= 40 && indices.size * headings.size <= 240
+    val visible = if (small) indices else indices.drop(current * pageSize).take(pageSize)
+    val vertical = rememberScrollState()
+    LaunchedEffect(current, indices) { vertical.scrollTo(0) }
     val scroll = rememberScrollState()
     fun copy(text: String) { copyText(context, text) }
     fun toggleFilter() {
@@ -67,7 +70,9 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
                     }
                 }
             }
-            TableGrid(visible.size + 1, headings.size, scroll = scroll) { r, col ->
+            TableGrid(visible.size + 1, headings.size, scroll = scroll,
+                modifier = Modifier.then(if (small) Modifier.heightIn(max = 480.dp) else Modifier.height(420.dp)).verticalScroll(vertical),
+                pageStart = if (small) current * pageSize else 0, pageLength = pageSize, fixedWidths = !small) { r, col ->
                 val source = if (r == 0) -1 else visible[r - 1]
                 val numeric = data.numeric(col)
                 val active = sort == col

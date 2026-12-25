@@ -1,10 +1,10 @@
 <resources>
     <string name="busy_send_short">忙时发送</string>
-    <string name="chat_folders_title">Agent 文件夹</string>
+    <string name="chat_folders_title">SugarDot 文件夹</string>
     <string name="agent_internal_tab">内部文件夹</string>
     <string name="agent_external_tab">外部文件夹</string>
     <string name="agent_internal_desc">为新建的本机对话选择工作目录。已有对话的文件会留在原处。</string>
-    <string name="agent_external_desc">选择导出文件时使用的手机目录。只有授权后才能写入。</string>
+    <string name="agent_external_desc">授予所有文件访问权限后，自动创建并使用手机存储下的 SugarDot 文件夹。也可单独选择其他导出目录。</string>
     <string name="agent_default_dir">默认目录</string>
     <string name="agent_project_site">GitHub查看本项目</string>
     <string name="agent_visit">前往</string>

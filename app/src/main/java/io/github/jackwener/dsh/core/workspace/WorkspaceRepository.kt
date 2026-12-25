@@ -155,7 +155,7 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
         require(cleanName != DEFAULT_CHATS_DIRECTORY || path != null) { "默认对话是保留的收纳目录名称" }
         val target = File(path ?: File(parent, cleanName).path).canonicalFile
         requirePermittedPath(target)
-        require(target.path != parent.canonicalPath && target.path != defaultChatsDirectory().canonicalPath) { "请选择 agent 内的项目子文件夹" }
+        require(target.path != parent.canonicalPath && target.path != defaultChatsDirectory().canonicalPath) { "请选择 ${parent.name} 内的项目子文件夹" }
         current.projects.firstOrNull { it.path == target.path }?.let { return@update current to it }
         if (target.exists()) throw WorkspaceConflictException("文件夹已存在，请使用“选择文件夹”")
         if (!target.mkdirs()) throw WorkspaceAccessException("无法创建项目文件夹")

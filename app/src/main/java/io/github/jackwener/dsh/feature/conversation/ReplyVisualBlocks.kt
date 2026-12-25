@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import io.github.jackwener.dsh.core.session.canvasIdPattern
 
 internal sealed interface ReplyPart {
-    data class Photo(val query: String, val caption: String, val pageId: Long? = null) : ReplyPart
+    data class Photo(val query: String, val caption: String, val pageId: Long? = null, val imageRef:String?=null, val source:String?=null) : ReplyPart
     data class PhotoGallery(val photos: List<Photo>, val carousel: Boolean, val fallback: String) : ReplyPart
     data class Data(val kind: String, val title: String, val unit: String, val rows: List<Datum>, val options: ChartOptions = ChartOptions()) : ReplyPart
     data class Matrix(val title: String, val columns: List<String>, val rows: List<ComparisonRow>) : ReplyPart
@@ -203,11 +203,15 @@ private fun parseVisual(payload: String): ReplyPart {
     val version = data["version"]
     if (version != null && version != JsonPrimitive(1)) return invalid("version 须为数字 1 或省略")
     val type = data.string("type").orEmpty()
+    fun source(item:JsonObject):String? = item.string("source")?.takeIf { it in setOf("360","openverse","inat") }
+    fun ref(item:JsonObject):String? = item.string("imageRef")?.takeIf { it.matches(Regex("img_[0-9a-f]{32}")) && "query" !in item && "source" !in item }
     if (type == "photo") {
+        if ("imageRef" in data) return ReplyPart.Photo("",fallback ?: return invalid("需要文字替代"), imageRef=ref(data) ?: return invalid("图片引用无效"))
+        if ("source" in data && source(data)==null) return invalid("图片来源不支持")
         val term = data.string("query")?.trim().orEmpty()
         if (fallback == null || term.length !in 2..56 || !term.matches(Regex("""[\p{L}][\p{L}\p{M} -]*""")))
             return invalid("配图需要简短的公开主题和文字说明")
-        return ReplyPart.Photo(term, fallback, (data["pageId"] as? JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it > 0 })
+        return ReplyPart.Photo(term, fallback, (data["pageId"] as? JsonPrimitive)?.content?.toLongOrNull()?.takeIf { it > 0 }, source=source(data))
     }
     if (type == "photo_gallery") {
         val items = data["items"] as? JsonArray ?: return invalid("photo_gallery.items 须为 2–6 张公开配图")
@@ -216,9 +220,14 @@ private fun parseVisual(payload: String): ReplyPart {
             val item = value as? JsonObject ?: return invalid("photo_gallery 每项须包含 query 和 caption")
             val query = item.string("query")?.trim().orEmpty()
             val caption = item.string("caption")?.trim().orEmpty()
+            if ("imageRef" in item) {
+                if (caption.length !in 1..160) return invalid("缺少图片说明")
+                return@map ReplyPart.Photo("",caption,imageRef=ref(item) ?: return invalid("图片引用无效"))
+            }
+            if ("source" in item && source(item)==null) return invalid("图片来源不支持")
             if (query.length !in 2..56 || !query.matches(Regex("""[\p{L}][\p{L}\p{M} -]*""")) || caption.length !in 1..160)
                 return invalid("photo_gallery 每项需要简短公开主题和 1–160 字说明")
-            ReplyPart.Photo(query, caption)
+            ReplyPart.Photo(query, caption, source=source(item))
         }
         val layout = data.string("layout") ?: "grid"
         if (layout !in setOf("grid", "carousel")) return invalid("photo_gallery.layout 须为 grid 或 carousel")
@@ -398,9 +407,9 @@ internal fun ReplyPart.readableText(): String {
     }
 }
 
-internal fun groupReplyPhotos(parts: List<ReplyPart>): List<ReplyPart> = buildList {
+internal fun groupReplyPhotos(parts: List<ReplyPart>, budget:Int=6): List<ReplyPart> = buildList {
     val group = mutableListOf<ReplyPart.Photo>()
-    var remaining = 6
+    var remaining = budget
     fun flush() {
         if (group.size == 1) add(group.single())
         else if (group.isNotEmpty()) add(ReplyPart.PhotoGallery(group.toList(), group.size > 3,
@@ -421,7 +430,7 @@ internal fun groupReplyPhotos(parts: List<ReplyPart>): List<ReplyPart> = buildLi
             is ReplyPart.PhotoGallery -> resolved.photos.size
             else -> 0
         }
-        if (count > remaining) add(ReplyPart.Markdown(resolved.readableText()))
+        if (count > remaining) add(ReplyPart.Markdown("\n还有 $count 张未加载 · 本次上限 $budget 张\n" + resolved.readableText()))
         else { remaining -= count; add(part) }
     }
     flush()

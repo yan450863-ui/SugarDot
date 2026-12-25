@@ -550,6 +550,11 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         scope = browserScope,
         modifier = Modifier.fillMaxSize(),
         request = replyRequest,
+        onCapture = if(replyRequest==null && composer.sessionId==currentId && !waitingOnUser && composer.images.isEmpty()) ({ image ->
+            if (vm.currentId.value==composer.sessionId && composer.images.isEmpty()) {
+                composer.images.add(image); composer.focusRequest++; browserOpen=false
+            }
+        }) else null,
         floating = true,
         onClose = { browserOpen = false },
     )

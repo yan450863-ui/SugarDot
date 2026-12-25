@@ -510,6 +510,32 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
     val v = settings.visuals
     val modes = io.github.jackwener.dsh.core.data.VisualMode.entries
     val active = v.mode != modes.first()
+    val prefs = LocalContext.current.getSharedPreferences("visual-web", 0)
+    var reading by remember { mutableStateOf(prefs.getInt("reading", 1)) }
+    var night by remember { mutableStateOf(prefs.getBoolean("readingNight", false)) }
+    val choices = listOf(7, 30, 90)
+    var days by remember { mutableStateOf(prefs.getInt("photoDays", 30)) }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        SettingsRow("阅读排版", "调整对话正文的字号和行距", stacked = true) {
+            Column(Modifier.fillMaxWidth()) {
+                io.github.jackwener.dsh.core.designsystem.Segmented(listOf("紧凑", "标准", "舒适"), reading, {
+                    reading = it
+                    prefs.edit().putInt("reading", it).apply()
+                }, Modifier.fillMaxWidth())
+                Text("阅读预览 · 重新打开对话，继续上次的阅读。", Modifier.padding(vertical = 10.dp),
+                    style = io.github.jackwener.dsh.core.designsystem.readingStyle(reading), color = Dsh.colors.labelPrimary)
+            }
+        }
+        SettingsRow("深色阅读", "用于助手回复和图文详情") {
+            DSwitch(night, { night = it; prefs.edit().putBoolean("readingNight", it).apply() })
+        }
+        SettingsRow("图片预览缓存", "按闲置时间清理，最多 1 GB。来源限制或系统清理可能使图片提前失效。", stacked = true) {
+            io.github.jackwener.dsh.core.designsystem.Segmented(choices.map { it.toString() + " 天" }, choices.indexOf(days), {
+                days = choices[it]
+                prefs.edit().putInt("photoDays", days).apply()
+            }, Modifier.fillMaxWidth())
+        }
+    }
     SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.vr_style), stringResource(when (v.mode.ordinal) {
             0 -> R.string.vr_simple_hint

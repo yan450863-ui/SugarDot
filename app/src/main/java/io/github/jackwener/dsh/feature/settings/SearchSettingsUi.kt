@@ -380,6 +380,19 @@ internal fun SearchSettingsCard(providers: List<ProviderConfig>, saved: SearchSe
     SettingsCard {
         SettingsRow(stringResource(R.string.search_enabled), stringResource(R.string.search_enabled_help), divider = false,
             trailing = { DSwitch(saved.enabled, viewModel::setEnabled, enabled = !operation.busy) })
+        val web=androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("visual-web",0)
+        for ((flag,label) in listOf("capture" to "网页截图询问", "refs" to "网页图片引用")) {
+            var enabled by remember(flag) { androidx.compose.runtime.mutableStateOf(web.getBoolean(flag,true)) }
+            SettingsRow(label,"仅内置浏览器",trailing={ DSwitch(enabled,{ enabled=it;web.edit().putBoolean(flag,it).apply() }) })
+        }
+        val network=io.github.jackwener.dsh.feature.conversation.photoNetwork(androidx.compose.ui.platform.LocalContext.current)
+        val modes=listOf("360","smart","deep","openverse","inat")
+        var mode by remember { androidx.compose.runtime.mutableStateOf(web.getString("mode","smart")) }
+        Column(Modifier.padding(16.dp)) {
+            Text("公开配图 · ${when(network){"proxy"->"系统代理";"vpn"->"VPN";"pac"->"PAC";"direct"->"直连";else->"未知"}} · 智能按需增加 Openverse，深度再增加 iNaturalist",style=DshType.xs13)
+            Segmented(listOf("360","智能","深度","Openverse","iNat"),modes.indexOf(mode).coerceAtLeast(0),{ i -> mode=modes[i];web.edit().putString("mode",mode).apply() },Modifier.fillMaxWidth())
+            Text(listOf("360","openverse","inat").joinToString(" · ") { "$it ${web.getString("health:$network:$it","未测试")}" },style=DshType.xs13)
+        }
         configuredStatus?.let { SettingsRow(stringResource(R.string.search_status_title), it) }
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.search_mode), style = DshType.s14, color = color.labelPrimary)

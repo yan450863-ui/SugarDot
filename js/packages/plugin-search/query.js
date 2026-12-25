@@ -99,6 +99,7 @@ export function matchSearchSource(plan, url, item) {
   return plan.required.every(term =>
     ((term === '3c' || term === 'ccc') && certification) ||
     (term === '新规' && /新版.{0,18}规则|新.{0,5}规定|调整.{0,24}认证实施要求|发布.{0,60}认证实施规则/u.test(text)) ||
+    (plan.site && (has(url.hostname, term) || has(normalize(url.pathname.replace(/[-_]/g, ' ')), term))) ||
     matchesCatalogue(url.hostname, term, plan) ||
     (/^\p{Script=Han}+$/u.test(term) ? matchesHan(text, term) : has(text, term))) &&
     plan.phrases.every(term => has(title, term) || has(snippet, term)) &&

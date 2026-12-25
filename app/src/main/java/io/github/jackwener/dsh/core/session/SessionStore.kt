@@ -1705,6 +1705,19 @@ class SessionStore @Inject constructor(
     }
 
     /** First-party card. Its choices go neither to the model nor the notification preview. */
+    internal suspend fun askPage(owner:String, key:String, labels:List<String>, detail:String, bitmap:android.graphics.Bitmap, open:()->Unit):Pair<String,String> {
+        val options=listOf("A · ${labels[0]}", "B · ${labels[1]}", "都不是")
+        val item=PendingQuestion.Question(key,null,"你要哪一个？",detail,options.map { PendingQuestion.Option(it,null) },false,true)
+        val deferred=CompletableDeferred<JsonElement>()
+        questions[key]=deferred
+        val reply=awaitCard(owner,PendingQuestion(key,owner,listOf(item),localPreview=bitmap,showPage=open),key,questions,deferred) {} as? JsonObject
+        val row=(reply?.get("answers") as? JsonArray)?.singleOrNull() as? JsonObject
+        if ((row?.get("id") as? JsonPrimitive)?.contentOrNull!=key) return "skip" to ""
+        val choice=((row["selected"] as? JsonArray)?.singleOrNull() as? JsonPrimitive)?.contentOrNull
+        val note=(row["custom"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(400)
+        return (listOf("a","b","neither").getOrNull(options.indexOf(choice)) ?: if(note.isBlank()) "skip" else "other") to note
+    }
+
     internal suspend fun pickJianOption(sessionId: String, title: String, options: List<String>, detail: String? = null): Int? {
         val owner = rootOf(sessionId)
         if (ruleIdOfSession(owner) != null) return null

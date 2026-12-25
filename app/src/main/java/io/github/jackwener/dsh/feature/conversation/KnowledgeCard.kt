@@ -38,7 +38,7 @@ internal fun KnowledgeCard(graph: KnowledgeGraph) {
     var full by rememberSaveable(graph.draftId) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgModule).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(graph.title, Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary)
+            Text(graph.title, Modifier.weight(1f), style = DshType.base16m.copy(fontSize = 17.sp, lineHeight = 25.sp), color = c.labelPrimary)
             IconBtn(R.drawable.dsw_copy_outline, { copyText(context, graph.plainText()) }, contentDescription = "复制图形文字")
             IconBtn(R.drawable.dsw_fullscreen_outline, { full = true }, contentDescription = "放大图形")
         }
@@ -122,77 +122,88 @@ private fun Diagram(graph: KnowledgeGraph, full: Boolean, select: (String) -> Un
         return
     }
     val layers = remember(graph) { graph.layers() }
-    val rows = layers.maxOf { it.size }
-    val font = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val short = nodes.all { it.label.length <= 6 && !it.label.contains('\n') }
-    val previewHeight = LocalConfiguration.current.screenHeightDp.dp / 3
-    val narrow = layers.size >= 4
-    val oneLine = short && !narrow
-    val h = (if (full) 68.dp else if (oneLine) 26.dp else 44.dp) * font
-    val gap = if (full) 22.dp else if (narrow) 16.dp else 24.dp
-    val inset = if (full) 5.dp else 3.dp
-    val pitch = h + inset * 2
-    val scroll = rememberScrollState()
+    val style = DshType.base16m.copy(fontSize = if (full) 16.sp else 15.sp, lineHeight = 22.sp)
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val w = when {
-            full -> 148.dp
-            narrow -> 58.dp
-            oneLine -> 104.dp
-            else -> 108.dp
-        } * font
-        // Measure the complete diagram, then scale its layer and its layout footprint together.
-        val viewport = if (full) Modifier.horizontalScroll(scroll) else Modifier.layout { measurable, limits ->
-            val scene = measurable.measure(Constraints())
-            val scale = minOf(1f, limits.maxWidth.toFloat() / scene.width,
-                previewHeight.toPx() / scene.height)
-            layout(limits.maxWidth, ceil(scene.height * scale).toInt()) {
-                scene.placeWithLayer(((limits.maxWidth - scene.width * scale) / 2).toInt(), 0) {
-                    transformOrigin = TransformOrigin(0f, 0f)
-                    scaleX = scale
-                    scaleY = scale
-                }
+        val available = constraints.maxWidth
+        val rail = with(density) { 22.dp.roundToPx() }
+        val gap = with(density) { 24.dp.roundToPx() }
+        val pad = with(density) { 10.dp.roundToPx() }
+        val minimum = with(density) { 48.dp.roundToPx() }
+        val labels = layers.flatten()
+        val simple = layers.all { it.size == 1 } && graph.edges.size == labels.size - 1 &&
+            labels.zipWithNext().all { (a,b) -> graph.edges.any { it.from == a.id && it.to == b.id } }
+        val widths = labels.map { measurer.measure(it.label, style, softWrap = false).size.width + 2 * pad }
+        val columns = if (simple) (available + gap).div(maxOf(widths.max(), minimum * 2) + gap).coerceIn(1, 3) else 1
+        val w = ((available - if (simple) gap * (columns - 1) else 2 * rail) / columns).coerceAtLeast(1)
+        val scene = LinkedHashMap<String, androidx.compose.ui.geometry.Rect>()
+        var y = if (simple) 0 else gap / 2
+        val groups = if (simple) labels.chunked(columns) else layers
+        groups.forEachIndexed { row, group ->
+            val heights = group.map { node ->
+                val text = measurer.measure(node.label, style, constraints = Constraints(maxWidth = (w - 2 * pad).coerceAtLeast(1)))
+                maxOf(minimum, text.size.height + 2 * pad)
             }
+            group.forEachIndexed { i, node ->
+                val col = if (row % 2 == 0) i else columns - 1 - i
+                val x = if (simple) col * (w + gap) else rail
+                val h = if (simple) heights.max() else heights[i]
+                scene[node.id] = androidx.compose.ui.geometry.Rect(x.toFloat(), y.toFloat(), (x + w).toFloat(), (y + h).toFloat())
+                if (!simple) y += h + pad
+            }
+            y += if (simple) heights.max() + gap else gap - pad
         }
-        val positions = remember(layers) { buildMap {
-            layers.forEachIndexed { x, layer -> layer.forEachIndexed { y, node -> put(node.id, x to (y + (rows - layer.size) / 2f)) } }
-        } }
-        Box(Modifier.fillMaxWidth().then(viewport)) {
-            Box(Modifier.width((w + gap) * layers.size - gap).height(pitch * rows)) {
-                Canvas(Modifier.matchParentSize()) {
-                    for (edge in graph.edges) {
-                        val (a,b) = positions.getValue(edge.from)
-                        val (x,y) = positions.getValue(edge.to)
-                        val dir = if (x > a) 1f else -1f
-                        val start = Offset((w + gap).toPx() * a + if (dir > 0) w.toPx() else 0f, pitch.toPx() * (b + .5f))
-                        val end = Offset((w + gap).toPx() * x + if (dir > 0) 0f else w.toPx(), pitch.toPx() * (y + .5f))
-                        val mid = (start.x + end.x) / 2
-                        val path = Path().apply {
-                            moveTo(start.x, start.y)
-                            if (x == a + 1) cubicTo(mid, start.y, mid, end.y, end.x, end.y)
-                            else {
-                                val lane = 2.dp.toPx()
-                                lineTo(start.x + 9.dp.toPx() * dir, start.y)
-                                lineTo(start.x + 9.dp.toPx() * dir, lane)
-                                lineTo(end.x - 9.dp.toPx() * dir, lane)
-                                lineTo(end.x - 9.dp.toPx() * dir, end.y)
-                                lineTo(end.x, end.y)
+        val ranks = layers.flatMapIndexed { i, layer -> layer.map { it.id to i } }.toMap()
+        Box(Modifier.fillMaxWidth().height(with(density) { (y - gap).toDp() })) {
+            Canvas(Modifier.matchParentSize()) {
+                val thickness = 1.6.dp.toPx()
+                val tip = 5.dp.toPx()
+                for (edge in graph.edges) {
+                    val a = scene.getValue(edge.from)
+                    val b = scene.getValue(edge.to)
+                    val points = when {
+                        simple && a.top == b.top -> if (a.left < b.left) listOf(a.centerRight, b.centerLeft) else listOf(a.centerLeft, b.centerRight)
+                        simple -> listOf(a.bottomCenter, b.topCenter)
+                        else -> {
+                            val from = ranks.getValue(edge.from)
+                            val to = ranks.getValue(edge.to)
+                            val down = from + 1 == to
+                            val start = if (down && layers[from].size == 1) a.bottomCenter else a.centerRight
+                            val end = if (down && layers[to].size == 1) b.topCenter else b.centerLeft
+                            val turn = if (from + 1 == to) scene.getValue(layers[from].last().id).bottom + gap / 2f
+                                else scene.getValue(layers[to].first().id).top - gap / 2f
+                            val right = size.width - rail * .4f
+                            val left = rail * .4f
+                            buildList {
+                                add(start)
+                                if (start == a.bottomCenter) add(Offset(start.x, turn))
+                                else { add(Offset(right, start.y)); add(Offset(right, turn)) }
+                                if (end == b.topCenter) add(Offset(end.x, turn))
+                                else { add(Offset(left, turn)); add(Offset(left, end.y)) }
+                                add(end)
                             }
                         }
-                        drawPath(path, c.labelTertiary, style = Stroke(1.3.dp.toPx()))
-                        for (v in listOf(-1,1)) drawLine(c.labelTertiary, end, end + Offset(-4.dp.toPx()*dir, 3.dp.toPx()*v), 1.5.dp.toPx())
                     }
+                    points.zipWithNext().forEach { (u,v) -> drawLine(c.labelSecondary, u, v, thickness) }
+                    val end = points.last()
+                    val delta = end - points[points.lastIndex - 1]
+                    val direction = delta / delta.getDistance().coerceAtLeast(1f)
+                    for (side in listOf(-1,1)) drawLine(c.labelSecondary, end,
+                        end - direction * tip + Offset(-direction.y,direction.x) * (tip * .7f * side), thickness)
                 }
-                nodes.forEach { node ->
-                    val (x,y) = positions.getValue(node.id)
-                    val ink = if (x == 0) c.selectionAccent else if (x == layers.lastIndex) c.success else c.labelPrimary
-                    Box(Modifier.offset((w + gap) * x, pitch * y + inset).size(w,h).clip(Radius.md)
-                        .background(ink.copy(alpha = .085f)).clickable(role = Role.Button, onClickLabel = "查看节点") { select(node.id) }.padding(horizontal = if (full) 6.dp else 4.dp), contentAlignment = Alignment.Center) {
-                        Text(node.label, style = if (full) DshType.base16m else DshType.base16m.copy(fontSize = 15.sp, lineHeight = 20.sp), color = ink,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
+            }
+            labels.forEach { node ->
+                val rect = scene.getValue(node.id)
+                val ink = if (node == labels.first()) c.selectedInk else c.labelPrimary
+                Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(rect.left.toInt(),rect.top.toInt()) }
+                    .size(with(density) { w.toDp() }, with(density) { rect.height.toDp() }).clip(Radius.md)
+                    .background(if (node == labels.first()) c.selectedFill else c.bgBase)
+                    .clickable(role = Role.Button, onClickLabel = "查看节点") { select(node.id) }
+                    .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+                    Text(node.label, style = style, color = ink, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
         }
     }
-    if (full && (scroll.canScrollForward || scroll.canScrollBackward)) Text("左右滑动查看更多", style = DshType.xxs12, color = c.labelSecondary)
 }

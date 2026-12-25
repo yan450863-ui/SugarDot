@@ -89,8 +89,10 @@ object EngineRuntimeEnv {
         val extraOptions = parseExtraNodeOptions(env.getString(EXTRA_OPTIONS_ENV))
         mergeNodeOptions(vars["NODE_OPTIONS"], RUNTIME_NODE_OPTIONS)
             .takeIf { it.isNotEmpty() }?.let { vars["NODE_OPTIONS"] = it }
-        val proxy = systemProxy(context)
-        Log.i(TAG, proxy?.let { "engine proxy ${it.host}:${it.port}, ${it.exclusions.size} exclusions" } ?: "no engine proxy (none, or PAC, which Node cannot evaluate)")
+        val network = NetworkEnvironment.current(context)
+        vars["DSH_NETWORK_MODE"] = network.mode
+        val proxy = network.proxy
+        Log.i(TAG, proxy?.let { "engine proxy active, ${it.exclusions.size} exclusions" } ?: "no engine proxy (none, or PAC, which Node cannot evaluate)")
         val proxyEnv = EngineProxy.env(proxy)
         vars += proxyEnv
         val native = File(context.applicationInfo.nativeLibraryDir)
@@ -128,15 +130,7 @@ object EngineRuntimeEnv {
      * every app process. A PAC proxy is skipped: Node has no PAC evaluator. Also read by
      * EngineManager, which restarts an idle engine when it changes.
      */
-    fun systemProxy(context: Context): EngineProxy.Proxy? = runCatching {
-        val info = context.getSystemService(ConnectivityManager::class.java)?.defaultProxy
-        if (info != null && info.pacFileUrl != null && info.pacFileUrl != Uri.EMPTY) return null
-        if (info != null && !info.host.isNullOrBlank() && info.port > 0)
-            return EngineProxy.Proxy(info.host, info.port, info.exclusionList.orEmpty().toList())
-        val host = System.getProperty("https.proxyHost")?.takeIf { it.isNotBlank() } ?: System.getProperty("http.proxyHost")?.takeIf { it.isNotBlank() } ?: return null
-        val port = (System.getProperty("https.proxyPort") ?: System.getProperty("http.proxyPort"))?.toIntOrNull() ?: 80
-        EngineProxy.Proxy(host, port, EngineProxy.parseNonProxyHosts(System.getProperty("http.nonProxyHosts")))
-    }.onFailure { Log.w(TAG, "reading the system proxy failed; engine connects directly", it) }.getOrNull()
+    fun systemProxy(context: Context) = NetworkEnvironment.current(context).proxy
 
     /** Joins option lists; a later `--flag[=value]` replaces an earlier one with the same name. */
     fun mergeNodeOptions(base: String?, extra: List<String>): String {

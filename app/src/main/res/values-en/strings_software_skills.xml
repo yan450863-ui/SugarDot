@@ -5,11 +5,11 @@
     <string name="software_skill_feature_guides">Feature guides</string>
     <string name="software_skill_optional_guides">On-demand skills</string>
     <string name="software_skill_browser_guide_title">Read in Jian Browser</string>
-    <string name="software_skill_browser_guide_body">Loads for browsing or finding controls. Keep the same browser for the task, refresh stale targets and verify action results.</string>
+    <string name="software_skill_browser_guide_body">Loads for browsing or finding controls. Keep the same browser for the task, refresh stale targets and verify action results. Built-in browser A/B crops require consent. A choice grants no action. Restricted pages use text. Review menu captures in the draft before sending.</string>
     <string name="software_skill_download_guide_title">Jian Downloader and background tasks</string>
     <string name="software_skill_download_guide_body">Use Background tasks to follow the existing download, grant access or open the saved file. A completed receipt with a path confirms delivery. Check the existing task when its result is uncertain.</string>
     <string name="software_skill_search_guide_title">Magpie integrated search</string>
-    <string name="software_skill_search_guide_body">Install a search plugin and enable a source under Settings → Magpie plugins. Select Magpie integrated search under Web search, then ask what to search for in chat.</string>
+    <string name="software_skill_search_guide_body">Install a search plugin and enable a source under Settings → Magpie plugins. Select Magpie integrated search under Web search, then ask what to search for in chat. Page references expire after 30 minutes, release or restart. Public search supports 360, Openverse and iNaturalist. Explicit sources never fall back.</string>
     <string name="software_skill_switch">Enable %1$s</string>
     <string name="software_skill_recent_title">Recent skill loads</string>
     <string name="software_skill_recent_empty">No skills have been loaded yet.</string>
@@ -44,4 +44,6 @@
     <string name="system_preset_view_builtin">View built-in default</string>
     <string name="system_preset_restore_builtin">Restore built-in default</string>
     <string name="system_preset_restore_hint">Restoring removes the saved override for this type of chat and uses the current default. Copy any text you want to keep first.</string>
+    <string name="memory_recall_guide_title">Long-term memory and recall</string>
+    <string name="memory_recall_guide_body">Automatic memory can retain preferences and progress. One-off instructions are excluded. Temporary recall decays without deletion. Manual and locked preferences are protected.</string>
 </resources>

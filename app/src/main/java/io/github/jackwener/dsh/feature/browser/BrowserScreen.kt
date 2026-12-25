@@ -101,6 +101,7 @@ internal fun BrowserScreen(
     containerColor: Color = Dsh.colors.bgBase,
     floating: Boolean = false,
     onClose: (() -> Unit)? = null,
+    onCapture: ((io.github.jackwener.dsh.feature.conversation.ImageAttachment) -> Unit)? = null,
 ) {
     val linkViewer = request != null
     val layout by remember(controller, ownerId) { controller.tabLayout(ownerId) }.collectAsStateWithLifecycle()
@@ -465,6 +466,14 @@ internal fun BrowserScreen(
                             contentDescription = stringResource(R.string.browser_go), enabled = canNavigate && address.isNotBlank())
                     }
                     val currentUrl = page.url.takeUnless { it == "about:blank" }.orEmpty().ifBlank { request?.url.orEmpty() }
+                    if (!linkViewer && mainTab && onCapture!=null && context.getSharedPreferences("visual-web",0).getBoolean("capture",true)) MenuItem("截取当前区域并提问", {
+                        titleOptions=false
+                        runAction {
+                            val bitmap=controller.inspectPage(ownerId,manual=true) { it.draw(false) }
+                            val image=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { io.github.jackwener.dsh.feature.conversation.protectImage(context,bitmap) }
+                            onCapture(image)
+                        }
+                    }, R.drawable.dsw_copy_outline, enabled=hasPage && !busy)
                     MenuItem(stringResource(R.string.capsule_copy_address), {
                         copyText(context, currentUrl)
                         titleOptions = false

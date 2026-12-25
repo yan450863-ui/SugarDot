@@ -235,7 +235,7 @@ private fun PrivateProjectFolderDialog(repository: WorkspaceRepository, onDismis
         DButton(stringResource(R.string.sugar_drawer_use_folder), { onSelect(File(repository.rootDirectory(), path).path) },
             enabled = path.isNotEmpty() && path != repository.defaultChatsDirectory().name && entries != null)
     }) {
-        Text(if (path.isEmpty()) "/agent" else "/agent/$path", style = DshType.mono11)
+        Text(if (path.isEmpty()) "/${repository.rootDirectory().name}" else "/${repository.rootDirectory().name}/$path", style = DshType.mono11)
         DButton(stringResource(R.string.sugar_drawer_shared_folder), onExternal, variant = BtnVariant.Ghost)
         DirectoryItems(path, entries, problem, onUp = { path = path.substringBeforeLast('/', "") }) { path = it.relativePath }
     }

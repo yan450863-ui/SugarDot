@@ -1,6 +1,10 @@
 package io.github.jackwener.dsh.core.designsystem
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -71,6 +75,7 @@ internal fun SourceBlock(text: String, language: String?) {
     val context = LocalContext.current
     val c = Dsh.colors
     val name = language?.trim()?.substringBefore(' ')?.take(30)?.ifBlank { null } ?: "代码"
+    var wrap by rememberSaveable(name) { mutableStateOf(true) }
     var folded by rememberSaveable(name) { mutableStateOf(false) }
     var full by rememberSaveable(name) { mutableStateOf(false) }
     @Composable fun toolbar(expanded: Boolean) {
@@ -78,6 +83,8 @@ internal fun SourceBlock(text: String, language: String?) {
             Row(Modifier.fillMaxWidth().background(c.codeBanner).padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(name, Modifier.weight(1f), style = DshType.xs13m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (wrap) "横滚" else "换行", Modifier.clickable { wrap = !wrap }.padding(8.dp),
+                    style = DshType.xs13m, color = c.selectionAccent)
                 if (!expanded) IconBtn(if (folded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_up_outline,
                     { folded = !folded }, contentDescription = if (folded) "展开代码" else "折叠代码")
                 IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text) }, contentDescription = "复制代码")
@@ -88,18 +95,18 @@ internal fun SourceBlock(text: String, language: String?) {
     }
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.codeBlock)) {
         toolbar(false)
-        if (!folded) SourceViewport(text, language, Modifier.heightIn(max = 320.dp))
+        if (!folded) SourceViewport(text, language, wrap, Modifier.heightIn(max = 320.dp))
     }
     if (full) Dialog({ full = false }, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(c.codeBlock).safeDrawingPadding()) {
             toolbar(true)
-            SourceViewport(text, language, Modifier.weight(1f))
+            SourceViewport(text, language, wrap, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun SourceViewport(text: String, language: String?, modifier: Modifier) {
+private fun SourceViewport(text: String, language: String?, wrap: Boolean, modifier: Modifier) {
     val dark = Dsh.colors.isDark
     val chunks = remember(text) { textChunks(text, maxLines = 64, maxCharacters = 8192) }
     SelectionContainer(modifier.fillMaxWidth()) {
@@ -112,7 +119,8 @@ private fun SourceViewport(text: String, language: String?, modifier: Modifier) 
                     value = withContext(Dispatchers.Default) { highlightedCode(source, language, dark) }
                 }
                 Text(colored?.takeIf { it.text == source } ?: AnnotatedString(source),
-                    style = DshType.mono13, color = Dsh.colors.labelPrimary)
+                    modifier = if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState()), softWrap = wrap,
+                    style = DshType.mono13.copy(fontSize = 14.sp, lineHeight = 21.sp), color = Dsh.colors.labelPrimary)
             }
         }
     }

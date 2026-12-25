@@ -54,7 +54,7 @@ class AppBackups @Inject constructor(
     private val downloads: BackgroundDownloads,
 ) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val roots = listOf("agent", "home", "composer-drafts", "session-checkpoints", "dsh-home/sessions", "dsh-home/android/conversation-instructions", "dsh-home/android/system-presets")
+    private val roots = listOf("agent", "SugarDot", "home", "composer-drafts", "session-checkpoints", "dsh-home/sessions", "dsh-home/android/conversation-instructions", "dsh-home/android/system-presets")
 
     suspend fun export(destination: Uri, phrase: kotlin.CharArray, includeSecrets: Boolean): String = withContext(Dispatchers.IO) {
         sessions.get().withDataMaintenance {
@@ -133,10 +133,10 @@ class AppBackups @Inject constructor(
                 val incoming = saved.sessions.filter { it.id in incomingIds && (it.parentId == null || it.parentId in incomingIds) }
                 val ids = incoming.map { it.id }.toSet()
                 val hashedIds = ids.map { WorkspaceFiles.digest(it.toByteArray()) }.toSet()
-                val restoredRoot = File(context.filesDir, "agent/恢复_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}")
+                val restoredRoot = File(io.github.jackwener.dsh.core.platform.Workspace.agent(context), "恢复_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}")
                 check(restoredRoot.mkdirs()) { "无法创建恢复目录" }
                 val data = File(staging, "data")
-                listOf("agent", "home").forEach { name ->
+                listOf("agent", "SugarDot", "home").forEach { name ->
                     val directory = File(data, name)
                     if (directory.isDirectory) Files.move(directory.toPath(), File(restoredRoot, name).toPath(), StandardCopyOption.ATOMIC_MOVE)
                 }

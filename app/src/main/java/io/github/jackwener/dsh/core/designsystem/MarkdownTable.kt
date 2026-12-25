@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.compose.elements.MarkdownTableBasicText
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
@@ -38,7 +39,7 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: 
     }
     val cols = rows.firstOrNull()?.size ?: 0
     if (cols == 0) return
-    val header = style.copy(fontWeight = FontWeight(600))
+    val header = style.copy(fontWeight = FontWeight(600), fontSize = 15.sp, lineHeight = 22.sp)
     if (inline && rows.size > 1) {
         val data = remember(content, rows) {
             val cells = rows.map { row -> List(cols) { i ->
@@ -69,7 +70,8 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: 
 @Composable
 internal fun TableGrid(
     count: Int, cols: Int, modifier: Modifier = Modifier, freeze: Boolean = true,
-    scroll: ScrollState = rememberScrollState(), cell: @Composable (Int, Int) -> Unit,
+    scroll: ScrollState = rememberScrollState(), pageStart: Int = 0, pageLength: Int = count,
+    fixedWidths: Boolean = false, cell: @Composable (Int, Int) -> Unit,
 ) {
     val c = Dsh.colors
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -91,16 +93,18 @@ internal fun TableGrid(
                     min[col] = maxOf(min[col], m.minIntrinsicWidth(Constraints.Infinity))
                     max[col] = maxOf(max[col], m.maxIntrinsicWidth(Constraints.Infinity))
                 }
-                val widths = TableColumns.widths(min, max, avail, floor = 96.dp.roundToPx(), cap = 320.dp.roundToPx(), readable = 200.dp.roundToPx())
+                val widths = if (fixedWidths) IntArray(cols) { maxOf(136.dp.roundToPx(), avail / cols) } else TableColumns.widths(min, max, avail, floor = 96.dp.roundToPx(), cap = 320.dp.roundToPx(), readable = 200.dp.roundToPx())
                 if (pin && widths.sum() > avail) widths[0] = minOf(widths[0], (avail * .4f).toInt())
                 val width = widths.sum()
                 val heights = IntArray(count) { r -> (0 until cols).maxOf { col -> cells[r * cols + col].minIntrinsicHeight(widths[col]) } }
                 val placed = cells.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i % cols], heights[i / cols])) }
                 val line = maxOf(1, Hairline.roundToPx())
                 val lines = dividers.map { it.measure(Constraints.fixed(width, line)) }
-                layout(width, heights.sum() + line * lines.size) {
+                val bodyHeight = tableBodyHeight(heights, pageLength, line)
+                layout(width, heights[0] + bodyHeight) {
                     var y = 0
                     heights.forEachIndexed { r, h ->
+                        if (r != 0 && r !in (pageStart + 1)..(pageStart + pageLength)) return@forEachIndexed
                         var x = 0
                         repeat(cols) { col ->
                             val fixed = pin && col == 0
@@ -108,13 +112,16 @@ internal fun TableGrid(
                             x += widths[col]
                         }
                         y += h
-                        lines.getOrNull(r)?.let { it.place(0, y); y += line }
+                        lines.getOrNull(if (r == 0) 0 else r - pageStart)?.takeIf { r == 0 || (r < count - 1 && r < pageStart + pageLength) }?.let { it.place(0, y); y += line }
                     }
                 }
             }
         }
     }
 }
+
+internal fun tableBodyHeight(heights: IntArray, pageLength: Int, divider: Int): Int =
+    heights.drop(1).chunked(pageLength).maxOfOrNull { rows -> rows.sum() + rows.size * divider } ?: 0
 
 /** Column widths of a table, browser auto-layout style (pure: px in, px out). */
 object TableColumns {

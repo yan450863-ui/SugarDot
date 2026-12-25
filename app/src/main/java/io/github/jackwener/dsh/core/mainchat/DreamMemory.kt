@@ -75,6 +75,7 @@ internal class MemoryIndex(rows: List<ChatRecord>) {
         it.draft.layer != MemoryLayer.Archive &&
         !containsSecret(it.draft.text) && validFolder(it.draft.folder) }.sortedByDescending { it.updatedAt }
     private val surface = active.filter { it.draft.layer == MemoryLayer.Surface }
+        .sortedWith(compareByDescending<ChatRecord> { it.draft.locked }.thenBy { it.draft.fromChat })
     private val postings = HashMap<String, MutableList<Int>>()
     private val paths = HashMap<Pair<String, String>, MutableList<Int>>()
     init {
@@ -89,12 +90,13 @@ internal class MemoryIndex(rows: List<ChatRecord>) {
         }
     }
 
-    fun prompt(query: String, budget: DreamBudget): List<String> {
+    fun prompt(query: String, budget: DreamBudget, now: Long = System.currentTimeMillis()): List<String> {
         var left = budget.surface
         val lines = mutableListOf<String>()
+        val seen = mutableSetOf<String>()
         for (r in surface) {
             val cost = memoryCost(r.draft.text)
-            if (cost > left) continue
+            if (cost > left || !seen.add(memoryKey(r.draft.text))) continue
             left -= cost
             lines += r.draft.text
         }
@@ -109,8 +111,26 @@ internal class MemoryIndex(rows: List<ChatRecord>) {
                 if (folderHit || i in scores) scores[i] = (scores[i] ?: 0) + (if (folderHit) 8 else 1)
             }
         }
-        val deep = scores.keys.sortedWith(compareByDescending<Int> { scores[it] }.thenBy { it })
-            .asSequence().map { active[it].draft }.distinctBy { memoryKey(it.text) }.take(3)
+        // Age is evaluated on each request, even when the index is cached.
+        val ranked = scores.mapNotNull { (i, hits) ->
+            val row = active[i]
+            val draft = row.draft
+            val days = if (row.updatedAt in 1L..now) (now - row.updatedAt) / 86_400_000L else 0L
+            val transient = draft.fromChat && !draft.locked && draft.layer == MemoryLayer.Temporary
+            val exact = q.length >= 2 && (q in memoryKey(draft.text) || memoryKey(draft.text) in q)
+            if (transient && days >= 30 && hits == 1 && !exact) return@mapNotNull null
+            val confidence = when {
+                draft.locked -> 3
+                !draft.fromChat -> 2
+                transient && days >= 30 -> -3
+                transient && days >= 7 -> -1
+                days <= 7 -> 1
+                else -> 0
+            }
+            i to (hits * 4 + confidence)
+        }
+        val deep = ranked.sortedWith(compareByDescending<Pair<Int, Int>> { it.second }.thenBy { it.first }).map { it.first }
+            .asSequence().map { active[it].draft }.filter { seen.add(memoryKey(it.text)) }.take(3)
             .map { (if (it.layer == MemoryLayer.Temporary) "临时 · " else "") + "${it.category}/${it.folder} · ${it.text.take(210)}" }.toList()
         return (if (lines.isEmpty()) emptyList() else listOf("表层\n" + lines.joinToString("\n"))) + deep
     }

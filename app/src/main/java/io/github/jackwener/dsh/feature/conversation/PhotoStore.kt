@@ -1,0 +1,88 @@
+package io.github.jackwener.dsh.feature.conversation
+
+import android.content.Context
+import java.io.*
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
+/** Private per-session previews. Each atomic file contains both the metadata and the image. */
+internal object PhotoStore {
+    private const val day = 86_400_000L
+    private const val capacity = 1_000_000_000L
+    private val active = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private var nextSweep = 0L
+    data class Preview(val title: String, val page: String?, val bytes: ByteArray)
+
+    fun key(owner: String, photo: ReplyPart.Photo): String? {
+        if (owner.isBlank()) return null
+        val identity = photo.imageRef ?: listOf(photo.source, photo.pageId, photo.query, photo.caption).joinToString("\u0000")
+        val raw = "${owner.length}:$owner:${photo.imageRef != null}:$identity"
+        return MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun root(ctx: Context) = File(ctx.cacheDir, "public-previews-v1")
+    private fun idle(ctx: Context) = ctx.getSharedPreferences("visual-web", 0).getInt("photoDays", 30).coerceIn(1,365) * day
+    fun pin(key: String, delta: Int) {
+        active.compute(key) { _, n -> ((n ?: 0) + delta).takeIf { it > 0 } }
+    }
+
+    @Synchronized fun get(ctx: Context, key: String): Preview? {
+        val file = File(root(ctx), key)
+        if (!file.isFile) return null
+        val now = System.currentTimeMillis()
+        return runCatching {
+            require(file.length() in 1..6_100_000 && now - file.lastModified() in 0 until idle(ctx))
+            val entry = DataInputStream(file.inputStream().buffered()).use { input ->
+                require(input.readLong() > now)
+                input.readLong() // written at
+                require(input.readInt() in 1..16000 && input.readInt() in 1..16000)
+                Preview(input.readUTF(), input.readUTF().ifBlank { null }, input.readBytes())
+            }
+            file.setLastModified(now)
+            entry
+        }.getOrElse { file.delete(); null }
+    }
+
+    @Synchronized fun put(ctx: Context, key: String, entry: Preview, width: Int, height: Int, expiry: Long) {
+        val dir = root(ctx)
+        dir.mkdirs()
+        val temp = File.createTempFile("write", ".tmp", dir)
+        try {
+            DataOutputStream(temp.outputStream().buffered()).use {
+                it.writeLong(expiry); it.writeLong(System.currentTimeMillis())
+                it.writeInt(width); it.writeInt(height)
+                it.writeUTF(entry.title); it.writeUTF(entry.page.orEmpty()); it.write(entry.bytes)
+            }
+            Files.move(temp.toPath(), File(dir,key).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally { temp.delete() }
+        clean(ctx, true)
+    }
+
+    @Synchronized fun clean(ctx: Context, onWrite: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!onWrite && now < nextSweep) return
+        val dir = root(ctx)
+        if (now >= nextSweep || dir.listFiles().orEmpty().sumOf { it.length() } > capacity) {
+            sweep(dir, now, idle(ctx), capacity)
+            nextSweep = now + day
+        }
+    }
+
+    @Synchronized internal fun sweep(dir: File, now: Long, idle: Long, limit: Long) {
+        val files = dir.listFiles().orEmpty().filter { it.isFile }
+        var total = files.sumOf { it.length() }
+        fun discard(file: File) { val size = file.length(); if (file.delete()) total -= size }
+        val keep = files.filter { !active.containsKey(it.name) }.filter { file ->
+            val expired = now - file.lastModified() >= idle || runCatching {
+                DataInputStream(file.inputStream()).use { it.readLong() <= now }
+            }.getOrDefault(true)
+            if (expired) discard(file)
+            !expired
+        }
+        if (total > limit) for (file in keep.sortedBy { it.lastModified() }) {
+            if (total <= limit * 8 / 10) break
+            discard(file)
+        }
+    }
+}

@@ -11,6 +11,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReplyVisualBlocksTest {
+    @Test fun scopedImagesNeverDowngradeToSearch() {
+        val id="img_"+"a".repeat(32)
+        val raw="""{"type":"photo","imageRef":"$id","fallback":"图片"}"""
+        val p=resolveVisual(raw) as ReplyPart.Photo
+        assertTrue(p.query.isEmpty() && p.imageRef==id)
+        assertTrue(resolveVisual(raw.replace(id,"https://example.org")) is ReplyPart.Unrendered)
+
+        assertTrue(groupReplyPhotos(List(7){p}).last().readableText().contains("还有"))
+    }
     @Test fun chartOptionsMapCustomColumns() {
         val part = resolveVisual("""{"type":"bars","data":[{"city":"杭州","count":8}],"encoding":{"x":"city","y":"count"},"interactions":{"filter":true,"fullscreen":false},"theme":{"accent":"green"}}""") as ReplyPart.Data
         assertEquals("杭州", part.rows.single().label)

@@ -24,7 +24,7 @@ internal const val TROUBLESHOOTING_SKILL = "operation-troubleshooting"
 private const val MULTI_APP = "multi-app-connectivity"
 internal const val BROWSER = "browser-automation"
 private val skills = setOf(DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
-private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read")
+private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read", "browser_images", "browser_choose", "browser_screenshot")
 private val downloadActions = setOf("browser_download", "jian_download_status")
 private val downloadErrors = setOf("download_not_available", "download_unsupported", "jian_download_unavailable", "result_unknown", "timeout")
 private val exportActions = setOf("file_export_to_agent", "file_move_to_agent")
@@ -38,6 +38,7 @@ private val linuxErrors = setOf("linux_not_installed", "linux_busy", "linux_fail
 private const val NO_EFFECT = "no_effect"
 
 internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null): SoftwareSkill? = when {
+    tool in browserActions && error in setOf("visual_unavailable", "expired", "denied") -> SoftwareSkill(BROWSER, error.orEmpty())
     tool == "linux_exec" && error in linuxErrors -> SoftwareSkill("development", checkNotNull(error))
     tool == "multi_app_check" || error == "multi_app_disabled" ||
         (tool.startsWith("browser_") && error?.startsWith("jian_browser_") == true) ||

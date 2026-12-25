@@ -27,6 +27,7 @@ class AgentExportTest {
     }
 
     @Test fun automaticAgentFolderCanOnlyBeADirectChildOfItsPersistedTree() {
+        assertEquals("/Documents/SugarDot", exportDocumentLabel("primary:Documents", "primary:Documents/SugarDot"))
         assertEquals("/Documents/Agent", exportDocumentLabel("primary:Documents", "primary:Documents/Agent"))
         assertEquals("/Documents/agent", exportDocumentLabel("primary:Documents", "primary:Documents/agent"))
         assertEquals("/Documents", exportDocumentLabel("primary:Documents", "primary:Documents"))

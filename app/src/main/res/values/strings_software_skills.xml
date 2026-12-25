@@ -7,11 +7,11 @@
     <string name="software_skill_feature_guides">功能用法</string>
     <string name="software_skill_optional_guides">按需加载的技能</string>
     <string name="software_skill_browser_guide_title">简浏览器后台读页</string>
-    <string name="software_skill_browser_guide_body">在对话中请求打开网页、查找或操作页面时加载。网页打开后沿用同一浏览器，操作前重新确认目标，操作后检查结果。</string>
+    <string name="software_skill_browser_guide_body">在对话中请求打开网页、查找或操作页面时加载。网页打开后沿用同一浏览器，操作前重新确认目标，操作后检查结果。 内置浏览器可按一次授权用 A/B 截图询问。选择只定位，不同意下载。受限或页面变化时改用文字。菜单截图仅加入草稿，发送前请核对。</string>
     <string name="software_skill_download_guide_title">简下载器与后台任务</string>
     <string name="software_skill_download_guide_body">使用后台任务查看原下载的进度、补授权或打开文件。只有完成状态和保存路径能确认下载成功。结果未知时继续查原任务，避免重复下载。</string>
     <string name="software_skill_search_guide_title">Magpie 整合搜索</string>
-    <string name="software_skill_search_guide_body">在设置的「Magpie 插件」里安装搜索插件并启用来源，再在「联网搜索」中选用 Magpie 整合搜索。之后直接在对话里说要搜什么。</string>
+    <string name="software_skill_search_guide_body">在设置的「Magpie 插件」里安装搜索插件并启用来源，再在「联网搜索」中选用 Magpie 整合搜索。之后直接在对话里说要搜什么。 指定网页图片用会话引用，30 分钟内可展示，释放任务或重启后失效。公开配图可选 360、Openverse、iNaturalist，智能和深度会尝试其他来源。指定来源失败不替换。</string>
     <string name="software_skill_switch">启用%1$s</string>
     <string name="software_skill_recent_title">最近加载记录</string>
     <string name="software_skill_recent_empty">还没有加载记录。</string>
@@ -46,4 +46,6 @@
     <string name="system_preset_view_builtin">查看内置默认</string>
     <string name="system_preset_restore_builtin">恢复内置默认</string>
     <string name="system_preset_restore_hint">恢复后会移除该类对话的自定义预设，并使用当前内置内容。请先保留你想继续使用的文字。</string>
+    <string name="memory_recall_guide_title">长期记忆与回响</string>
+    <string name="memory_recall_guide_body">开启自动记忆后，可记住明确的偏好和项目进度。“仅本次”不保存。临时记录随时间降低召回优先级，不按年龄删除。手动或锁定的偏好不会被自动纠正覆盖。</string>
 </resources>

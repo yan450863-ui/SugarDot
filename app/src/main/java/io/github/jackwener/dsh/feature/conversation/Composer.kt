@@ -769,7 +769,7 @@ internal suspend fun loadImage(context: Context, uri: Uri): ImageAttachment? = w
 
 internal class PrivacyScanException(cause: Throwable) : IOException("Local image privacy scan failed", cause)
 
-private suspend fun protectImage(context: Context, bitmap: Bitmap): ImageAttachment {
+internal suspend fun protectImage(context: Context, bitmap: Bitmap): ImageAttachment {
     val config = io.github.jackwener.dsh.core.privacy.PrivacyRepository.imageConfig(context)
         ?: return encodeImage(bitmap)
     val lines = try { io.github.jackwener.dsh.core.capability.ScreenOcr().read(bitmap) }
