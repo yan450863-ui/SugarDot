@@ -90,8 +90,9 @@ internal fun HomeStarlight(
     DisposableEffect(handoff) { onDispose { handoff?.clear(handoffOwner) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var quickStart by remember { mutableStateOf(false) }
-    LaunchedEffect(scene, lifecycle, quickStart) {
-        if (!quickStart) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    LaunchedEffect(scene, lifecycle, quickStart, handoff) {
+        // Don't animate two full-screen particle fields simultaneously during startup.
+        if (!quickStart && handoff == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var previous = withFrameMillis { it }
             while (true) withFrameMillis {
                 scene.advance((it - previous).coerceIn(0L, 50L).toFloat())

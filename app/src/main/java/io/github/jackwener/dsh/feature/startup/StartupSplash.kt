@@ -1,6 +1,9 @@
 package io.github.jackwener.dsh.feature.startup
 
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.PathMeasure
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -27,6 +30,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -35,15 +39,18 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.IntSize
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Optional hand-off to the actual empty-home crystal; other destinations simply receive the reveal. */
 internal class StartupMascotHandoff {
@@ -73,14 +80,27 @@ internal val LocalStartupMascotHandoff = staticCompositionLocalOf<StartupMascotH
 @Composable
 internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit) {
     val colors = Dsh.colors
-    val mascot = painterResource(R.drawable.sugar_mascot)
+    val context = LocalContext.current
+    // Rasterize the existing vector once. Scaling a single ~1 MiB texture avoids
+    // creating a new vector raster cache at every size during the formation.
+    val mascot = remember(context) {
+        Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888).also { bitmap ->
+            ContextCompat.getDrawable(context, R.drawable.sugar_mascot)?.mutate()?.apply {
+                setBounds(0, 0, bitmap.width, bitmap.height)
+                draw(AndroidCanvas(bitmap))
+            }
+        }.asImageBitmap()
+    }
     val scene = remember { StartupScene() }
     val dismiss by rememberUpdatedState(onDismiss)
     BackHandler { dismiss() }
     LaunchedEffect(handoff) {
-        val start = withFrameMillis { it }
-        while (handoff.elapsed < STARTUP_DURATION_MS) {
-            handoff.elapsed = withFrameMillis { (it - start).toFloat().coerceIn(0f, STARTUP_DURATION_MS) }
+        // Also expire if a device fails to deliver frame callbacks promptly.
+        withTimeoutOrNull(STARTUP_DURATION_MS.toLong() + 500L) {
+            val start = withFrameMillis { it }
+            while (handoff.elapsed < STARTUP_DURATION_MS) {
+                handoff.elapsed = withFrameMillis { (it - start).toFloat().coerceIn(0f, STARTUP_DURATION_MS) }
+            }
         }
         dismiss()
     }
@@ -101,7 +121,7 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
         val radius = (hypot(size.width * .5f, size.height * .52f) + 2f) * frame.reveal
         val glowRadius = min(size.height * .235f, size.width * .62f) * frame.auraScale
         val auraColor = if (colors.isDark) Color(0xFF438BED) else Color(0xFFB8DDFF)
-        scene.prepare(size)
+        if (frame.elapsed >= 1100f) scene.prepare(size)
 
         // Cut a genuinely transparent opening into the splash, so the live UI is visible inside it.
         val splash: DrawScope.() -> Unit = {
@@ -139,7 +159,8 @@ internal fun StartupSplash(handoff: StartupMascotHandoff, onDismiss: () -> Unit)
                 val pivot = Offset(paintedSize / 2f, paintedSize / 2f)
                 rotate(frame.rotation, pivot) {
                     scale(cos(frame.yaw * PI / 180.0).toFloat(), 1f, pivot) {
-                        with(mascot) { draw(Size(paintedSize, paintedSize), alpha = alpha) }
+                        val pixels = paintedSize.roundToInt().coerceAtLeast(1)
+                        drawImage(mascot, dstSize = IntSize(pixels, pixels), alpha = alpha)
                         val shimmer = startupSpan(frame.elapsed, 1070f, 1560f)
                         val sheen = sin(PI * shimmer).toFloat() * .28f
                         if (sheen > 0f) scale(paintedSize / 256f, paintedSize / 256f, Offset.Zero) {
