@@ -105,27 +105,31 @@ private fun FormattedParagraph(content: String, node: ASTNode, style: TextStyle,
         pop()
     }
     val colors = Dsh.colors
-    val ink = if (reply) colors.selectionAccent else if (colors.isDark) colors.labelPrimary else Color(0xff242932)
-    val fill = if (colors.isDark) Color(0xff30343b) else Color(0xfff2f4f7)
-    val text = remember(raw, ink) { technicalText(raw, ink) }
+    val ink = colors.labelPrimary
+    val fill = ink.copy(alpha = if (colors.isDark) .105f else .065f)
+    val text = remember(raw, ink, reply) { if (reply) technicalText(raw, ink) else raw }
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
     val background = if (text === raw && text.getStringAnnotations(SourceTag, 0, text.length).isEmpty()) Modifier else Modifier.drawBehind {
         val result = layout.value ?: return@drawBehind
         val rendered = result.layoutInput.text
+        if (rendered.text != text.text) return@drawBehind
         for (tag in listOf(Technical, SourceTag)) for (span in rendered.getStringAnnotations(tag, 0, rendered.length)) {
             val source = tag == SourceTag
             val radius = CornerRadius((if (source) 12.dp else 4.dp).toPx())
             if (span.start >= span.end) continue
-            for (line in result.getLineForOffset(span.start)..result.getLineForOffset(span.end - 1)) {
+            val firstLine = result.getLineForOffset(span.start)
+            val lastLine = result.getLineForOffset(span.end - 1)
+            if (!source && firstLine != lastLine) continue
+            for (line in firstLine..lastLine) {
                 val start = maxOf(span.start, result.getLineStart(line))
                 val end = minOf(span.end, result.getLineEnd(line))
                 if (start >= end) continue
                 val bounds = technicalBounds(rendered.text, start, end, result::getBoundingBox) ?: continue
-                val inset = bounds.height * (if (source) .05f else .09f)
+                val inset = bounds.height * (if (source) .05f else .075f)
                 val origin = Offset(bounds.left - 1.dp.toPx(), bounds.top + inset)
                 val box = Size(bounds.width + 2.dp.toPx(), bounds.height - 2 * inset)
                 drawRoundRect(fill, origin, box, radius)
-                drawRoundRect(colors.labelPrimary.copy(alpha = if (source) .18f else .08f), origin, box, radius, style = Stroke(.5.dp.toPx()))
+                if (source) drawRoundRect(ink.copy(alpha = .15f), origin, box, radius, style = Stroke(.5.dp.toPx()))
             }
         }
     }

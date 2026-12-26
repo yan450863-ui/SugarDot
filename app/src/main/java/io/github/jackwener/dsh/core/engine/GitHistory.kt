@@ -9,7 +9,7 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class GitVersion(val hash: String, val parents: List<String>, val date: String,
-    val labels: String, val subject: String, val current: Boolean)
+    val labels: String, val subject: String, val current: Boolean, val author: String = "")
 internal data class GitHistory(val folders: List<String> = emptyList(), val folder: String = "",
     val branch: String = "", val versions: List<GitVersion> = emptyList(), val message: String? = null, val patch: String? = null)
 
@@ -18,7 +18,7 @@ internal const val HISTORY_COMMAND = """
 export GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_NO_REPLACE_OBJECTS=1
 function historyGit { /usr/bin/git --no-pager --git-dir=.git -c log.showSignature=false -c core.fsmonitor=false "$@"; }
 historyGit symbolic-ref --quiet --short HEAD || echo HEAD
-historyGit log --all --topo-order --no-color --no-show-signature --decorate=short --max-count=24 --format='%H%x00%P%x00%cs%x00%D%x00%s'
+historyGit log --all --topo-order --no-color --no-show-signature --decorate=short --max-count=24 --format='%H%x00%P%x00%cs%x00%D%x00%s%x00%an'
 """
 
 internal fun diffCommand(hash: String, base: String?): String {
@@ -34,13 +34,13 @@ internal fun parseHistory(text: String): Pair<String, List<GitVersion>> {
     val lines = text.lineSequence().iterator()
     val branch = lines.next()
     val rows = lines.asSequence().filter { it.isNotEmpty() }.map { line ->
-        val parts = line.split(0.toChar(), limit = 5)
-        require(parts.size == 5)
+        val parts = line.split(0.toChar(), limit = 6)
+        require(parts.size in 5..6)
         val refs = parts[3].split(", ")
         val current = refs.any { it == "HEAD" || it.startsWith("HEAD -> ") }
         GitVersion(parts[0], parts[1].split(' ').filter(String::isNotEmpty), parts[2],
             refs.filterNot { it == "HEAD" || it.startsWith("HEAD -> ") }.joinToString(" · ").take(120),
-            parts[4].take(240).ifBlank { "无提交说明" }, current)
+            parts[4].take(240).ifBlank { "无提交说明" }, current, parts.getOrNull(5).orEmpty().take(80))
     }.toList()
     return branch to rows
 }

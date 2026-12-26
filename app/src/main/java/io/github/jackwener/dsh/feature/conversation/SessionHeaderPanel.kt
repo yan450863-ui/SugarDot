@@ -197,24 +197,51 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     val reply = remember(live.sessionId, live.events.lastOrNull()?.seq) { live.events.lastOrNull { it.type == "assistant/message" } }
     val turnStart = conversation?.turns?.lastOrNull { it.startTime <= (reply?.time ?: 0L) }?.startTime
     var parts by remember(live.sessionId, modelId) { mutableStateOf(emptyMap<String, Int>()) }
-    var balance by remember(live.sessionId, reply?.seq) { mutableStateOf("?") }
-    var balanceName by remember(live.sessionId, reply?.seq) { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    val queryBalance = current == HeaderPage.Usage
-    LaunchedEffect(magpie, live.sessionId, reply?.seq, turnStart, providers, queryBalance) {
+    val routeName = source?.s("model")
+    val routeKey = listOf(live.sessionId, reply?.seq, reply?.time, sourceId, routeName, modelId).joinToString("|")
+    var reading by remember(routeKey) { mutableStateOf<LastBalance?>(null) }
+    var balanceName by remember(routeKey) { mutableStateOf<String?>(null) }
+    var loading by remember(routeKey) { mutableStateOf(false) }
+    var retry by remember(routeKey) { mutableIntStateOf(0) }
+    var handledRetry by remember(routeKey) { mutableIntStateOf(0) }
+    var stale by remember(routeKey) { mutableStateOf(false) }
+    val routes = remember(providers, sourceId) { (providers.keys + listOfNotNull(sourceId)).filter { it.startsWith("$MAGPIE_PRESET-") } }
+    suspend fun meterData(amount: Boolean) = io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).sessionMeter(
+        live.sessionId, routes, checkNotNull(turnStart), checkNotNull(reply).time, amount, sourceId, routeName,
+        io.github.jackwener.dsh.core.session.Usage.of(reply.data.o("usage")))
+    LaunchedEffect(magpie, routeKey, turnStart, routes) {
         if (!magpie || reply == null || turnStart == null) return@LaunchedEffect
-        loading = queryBalance
         try {
-            val data = io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).sessionMeter(live.sessionId,
-                (providers.keys + listOfNotNull(sourceId)).filter { it.startsWith("$MAGPIE_PRESET-") }, turnStart, reply.time, queryBalance,
-                sourceId, source?.s("model"), io.github.jackwener.dsh.core.session.Usage.of(reply.data.o("usage")))
+            val data = meterData(false)
             parts = data.optJSONObject("parts")?.let { obj -> obj.keys().asSequence().associateWith { obj.optInt(it) } }.orEmpty()
             balanceName = providers["$MAGPIE_PRESET-" + data.optString("provider")] ?: providers[sourceId]
-            if (queryBalance) balance = data.optString("amount").ifBlank { "?" }
         } catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { if (queryBalance) balance = "?" }
+        catch (_: Exception) { parts = emptyMap() }
+    }
+    val usageVisible = current == HeaderPage.Menu || current == HeaderPage.Usage
+    LaunchedEffect(magpie, routeKey, turnStart, routes, usageVisible, retry) {
+        if (!magpie || !usageVisible || reply == null || turnStart == null || routes.isEmpty()) return@LaunchedEffect
+        val cache = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PanelBalanceCache(context.applicationContext) }
+        val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.read(routeKey) }
+        reading = saved
+        stale = saved != null && !saved.fresh(System.currentTimeMillis())
+        if (retry == handledRetry && saved != null && !stale) return@LaunchedEffect
+        handledRetry = retry
+        loading = true
+        try {
+            val data = meterData(true)
+            val amount = data.optString("amount").takeIf { it.isNotBlank() && it != "?" && it != "null" }
+            stale = amount == null
+            if (amount != null) {
+                val updated = LastBalance(amount, System.currentTimeMillis())
+                reading = updated
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cache.save(routeKey, updated) }
+            }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { stale = true }
         finally { loading = false }
     }
+    val balance = reading?.value ?: if (loading) "…" else "?"
     val tabs = listOf(HeaderPage.Menu, HeaderPage.Agents, HeaderPage.Tasks)
     val root = current in tabs
     val record = when (current) {
@@ -325,17 +352,19 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         if (local) key(id, directory) {
                             GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
                         }
-                        if (local) PanelGroup {
+                        if (local) {
                             val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
                                 nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
-                            if (magpie) PanelItem(R.drawable.dsw_gauge_outline, stringResource(R.string.header_usage),
-                                if (balance != "?") balance else null) { onPage(HeaderPage.Usage) }
+                            val tokens = conversation.usage.takeUnless { it.isEmpty }?.let { Fmt.tokens(it.total) + " token" }
+                            if (magpie) PanelSummary(R.drawable.dsw_gauge_outline, stringResource(R.string.header_usage),
+                                listOfNotNull(if (stale && reading != null) "上次" else balanceName, tokens).joinToString(" · "),
+                                balance, androidx.compose.ui.graphics.Color(0xFF369A83)) { onPage(HeaderPage.Usage) }
                             else key(provider) {
-                                SessionBalance(provider, if (conversation.usage.isEmpty) null else Fmt.tokens(conversation.usage.total)) {
-                                    onPage(HeaderPage.Usage)
-                                }
+                                SessionBalance(provider, conversation.usage.takeUnless { it.isEmpty }?.let { Fmt.tokens(it.total) }) { onPage(HeaderPage.Usage) }
                             }
-                            PanelItem(R.drawable.dsw_code_outline, stringResource(R.string.developer_tools_title)) { details(5) }
+                            PanelGroup {
+                                PanelItem(R.drawable.dsw_code_outline, stringResource(R.string.developer_tools_title)) { details(5) }
+                            }
                         }
                     }
                     HeaderPage.Controls -> {
@@ -405,7 +434,13 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         if (magpie) {
                             WorkCard {
                                 WorkTitle(R.drawable.dsw_gauge_outline, balanceName ?: "?") {
-                                    if (loading) Spinner(16.dp) else Text(balance, style = DshType.s14m, color = workInk)
+                                    if (loading) Spinner(16.dp) else IconBtn(R.drawable.dsw_refresh_outline, { retry++ },
+                                        size = 40.dp, iconSize = 17.dp, tint = workBlue, contentDescription = stringResource(R.string.magpie_check_balance))
+                                }
+                                Text(balance, style = DshType.base16m, color = workInk)
+                                reading?.let { item ->
+                                    Text((if (stale) "上次更新 · " else "更新于 ") + Fmt.stamp(context, item.checked),
+                                        style = DshType.xxs12, color = workMuted)
                                 }
                             }
                             io.github.jackwener.dsh.feature.settings.UsageCalendar()
@@ -417,17 +452,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
             }
         }
         if (local && current == HeaderPage.Menu) {
-            Row(Modifier.fillMaxWidth().background(Dsh.colors.floating)) {
-                listOf(Triple(HeaderPage.Files, R.drawable.dsw_folder_open_outline, R.string.sd_files),
-                    Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
-                    Triple(HeaderPage.Plans, R.drawable.dsw_alarm_clock_outline, R.string.header_schedule)).forEach { (page, icon, label) ->
-                    Column(Modifier.weight(1f).pressable({ if (page == HeaderPage.Files) details(2) else onPage(page) }, Radius.md).padding(vertical = 10.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DIcon(icon, size = 19.dp, tint = workBlue)
-                        Text(stringResource(label), style = DshType.xxxs11, color = workMuted, textAlign = TextAlign.Center)
-                    }
-                }
-            }
+            PanelShortcuts { page -> if (page == HeaderPage.Files) details(2) else onPage(page) }
         }
     }
 }

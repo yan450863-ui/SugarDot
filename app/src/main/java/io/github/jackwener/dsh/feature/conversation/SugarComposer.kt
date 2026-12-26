@@ -410,12 +410,20 @@ internal fun SugarComposer(
                                 Box(Modifier.widthIn(max = 200.dp).heightIn(min = 48.dp)
                                     .pressable(openModelPicker, Radius.md, onClickLabel = label)
                                     .semantics { stateDescription = modelSummary }, contentAlignment = Alignment.CenterStart) {
-                                    Row(Modifier.clip(CircleShape).background(colors.selector)
-                                        .padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("<", style = DshType.xs13m, color = colors.labelSecondary)
-                                        Text(compactModelName, Modifier.weight(1f, fill = false), style = DshType.xs13m,
-                                            color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                                        Text(">", style = DshType.xs13m, color = colors.labelSecondary)
+                                    val opened by animateFloatAsState(if (modelPicker.open) 1f else 0f,
+                                        if (motion) tween(250) else snap(), label = "model chip")
+                                    val accent = if (colors.isDark) colors.link else Color(0xFF4E70A4)
+                                    Row(Modifier.clip(CircleShape).background(lerp(colors.selector, workBlue.copy(.14f), opened))
+                                        .padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Box(Modifier.size(10.dp).background(accent.copy(.18f), CircleShape).padding(2.dp)
+                                            .background(accent.copy(.68f), CircleShape))
+                                        androidx.compose.animation.Crossfade(compactModelName, Modifier.weight(1f, fill = false),
+                                            animationSpec = if (motion) tween(210) else snap(), label = "model label") { name ->
+                                            Text(name, style = DshType.xxs12m, color = accent, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                                        }
+                                        DIcon(R.drawable.dsw_chevron_down_outline, Modifier.graphicsLayer { rotationZ = 180f * opened },
+                                            size = 12.dp, tint = accent.copy(.72f))
                                     }
                                 }
                             }

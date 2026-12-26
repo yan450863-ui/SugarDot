@@ -10,6 +10,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class InlineTechnicalTextTest {
+    @Test fun changesFoldWithoutHidingOrdinaryExamples() {
+        assertEquals(true, isChangeBlock("doc.txt | 1 +\n 2 files changed, 2 insertions(+), 1 deletion(-)", "text"))
+        assertEquals(true, isChangeBlock("+added", "diff"))
+        assertEquals(true, isChangeBlock("--- a/file\n+++ b/file", null))
+        assertEquals(false, isChangeBlock("val x = a\n    + b\n    - c", "kt"))
+        assertEquals(false, isChangeBlock("git diff --stat", "sh"))
+    }
+
     @Test fun onlySourceLabelsUsePills() {
         assertEquals(true, isSourceLink("[cpolar](https://www.cpolar.com/help)"))
         assertEquals(true, isSourceLink("[2](https://example.org/article)"))

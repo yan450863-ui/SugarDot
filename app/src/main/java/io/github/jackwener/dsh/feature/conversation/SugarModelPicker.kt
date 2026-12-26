@@ -14,17 +14,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -32,9 +27,18 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.sp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,7 +53,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -77,7 +80,6 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.SugarMainBrush
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.choiceTile
 import io.github.jackwener.dsh.core.designsystem.pressMotion
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.extensions.BETA_PROVIDER
@@ -187,8 +189,14 @@ internal fun SugarModelPicker(
     val manageSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val confirmSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+    val motion = rememberHomeMotion()
+    val reveal = remember { Animatable(if (motion) 0f else 1f) }
+    LaunchedEffect(motion) { if (motion) reveal.animateTo(1f, tween(280)) else reveal.snapTo(1f) }
     Box(modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().height(height).clip(shape).background(ChatPalette.composer)
+        Column(Modifier.fillMaxWidth().height(height).graphicsLayer {
+            translationY = (1f - reveal.value) * 24.dp.toPx()
+            alpha = reveal.value
+        }.clip(shape).background(if (colors.isDark) ChatPalette.composer else Color(0xFFF9FBFE))
             .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -213,7 +221,9 @@ internal fun SugarModelPicker(
                 }
                 IconButton(onClick = onManage, modifier = Modifier.size(48.dp).pressMotion(manageSource, CircleShape)
                     .clip(CircleShape).semantics { contentDescription = manage }, interactionSource = manageSource) {
-                    DIcon(R.drawable.dsw_settings_outline, size = 18.dp, tint = colors.labelSecondary)
+                    Box(Modifier.size(36.dp).background(colors.selector, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                        DIcon(R.drawable.dsw_settings_outline, size = 18.dp, tint = colors.labelSecondary)
+                    }
                 }
                 IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged) },
                     enabled = validDraft != null, modifier = Modifier.size(48.dp).pressMotion(confirmSource, CircleShape)
@@ -239,58 +249,63 @@ internal fun SugarModelPicker(
                 rememberLazyListState(if (draft.provider == route.id) route.models.indexOf(draft.model).coerceAtLeast(0) else 0)
             }
             fun label(id: String) = route.provider?.modelNames?.get(id) ?: modelLabel(id)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                Text(stringResource(R.string.sugar_picker_provider), Modifier.weight(.37f).padding(start = 3.dp).alignByBaseline(),
-                    style = DshType.xxs12m, color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (validDraft == null) "请选择模型" else stringResource(R.string.model), Modifier.weight(.63f).padding(start = 3.dp).alignByBaseline(),
-                    style = DshType.xxs12m, color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Row(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.bgLayer3).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                LazyColumn(
-                    state = rememberLazyListState(routes.indexOfFirst { it.id == route.id }.coerceAtLeast(0)),
-                    modifier = Modifier.weight(.37f).fillMaxHeight()
-                        .background(colors.bgLayer3).selectableGroup(),
-                    contentPadding = PaddingValues(0.dp),
-                ) {
+            val selectedInk = if (colors.isDark) workBlue else Color(0xFF456BA6)
+            val left = rememberLazyListState((routes.indexOfFirst { it.id == route.id } - 1).coerceAtLeast(0))
+            val mutedInk = if (colors.isDark) workMuted else Color(0xFF586F90)
+            val rail = if (colors.isDark) colors.bgLayer3 else Color(0xFFF0F4FA)
+            Row(Modifier.weight(1f).fillMaxWidth().padding(bottom = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                LazyColumn(state = left, modifier = Modifier.weight(.36f).fillMaxHeight()
+                    .clip(RoundedCornerShape(14.dp)).background(rail).selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(4.dp)) {
                     items(routes, key = { it.id }) { candidate ->
-                        val selected = candidate.id == route.id
-                        val candidateName = if (candidate.id == MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups) else candidate.name
-                        val providerShape = RoundedCornerShape(topStart = 13.dp, bottomStart = 13.dp)
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).choiceTile(selected, providerShape, role = Role.Tab) {
+                        val active = candidate.id == route.id
+                        val name = if (candidate.id == MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups) else candidate.name
+                        val mark = candidate.provider?.displayIcon.orEmpty().takeUnless { it.isBlank() || it == "builtin:" }
+                            ?: when {
+                                candidate.provider == null || name.contains("deepseek", true) -> "builtin:deepseek-color"
+                                name.contains("chatgpt", true) || name.contains("openai", true) -> "builtin:openai"
+                                else -> ""
+                            }
+                        val t by pickerProgress(active, motion)
+                        val tile = RoundedCornerShape(10.dp)
+                        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        Row(Modifier.fillMaxWidth().heightIn(min = (37 + 17 * t).dp).clip(tile)
+                            .background(colors.floating.copy(alpha = t)).border(1.dp, workBlue.copy(alpha = .16f * t), tile)
+                            .pressMotion(press, tile, .98f)
+                            .selectable(active, role = Role.Tab, interactionSource = press) {
                                 tab = candidate.id
                                 focus.clearFocus()
                                 keyboard?.hide()
-                            }, verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Box(Modifier.width(3.dp).height(21.dp).clip(CircleShape)
-                                .background(if (selected) colors.info else Color.Transparent))
-                            val mark = candidate.provider?.displayIcon.orEmpty().takeUnless { it.isBlank() || it == "builtin:" }
-                                ?: when {
-                                    candidate.provider == null || candidateName.contains("deepseek", true) -> "builtin:deepseek-color"
-                                    candidateName.contains("chatgpt", true) || candidateName.contains("openai", true) -> "builtin:openai"
-                                    else -> ""
-                                }
-                            if (candidate.id == MAGPIE_GROUP_PROVIDER) DIcon(R.drawable.dsw_data_outline, size = 22.dp, tint = colors.info)
-                            else ProviderMark(mark, candidateName, 22.dp)
-                            Text(candidateName, Modifier.weight(1f).padding(end = 6.dp), style = DshType.xs13m,
-                                color = if (selected) colors.selectedInk else colors.labelSecondary,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }.padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            val icon = (20 + 8 * t).dp
+                            if (candidate.id == MAGPIE_GROUP_PROVIDER) DIcon(R.drawable.dsw_data_outline, size = icon, tint = colors.info)
+                            else ProviderMark(mark, name, icon)
+                            Text(name, Modifier.weight(1f), style = DshType.xxs12m.copy(fontSize = (11.5f + 1.5f * t).sp),
+                                color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-                Column(Modifier.weight(.63f).fillMaxHeight().clip(RoundedCornerShape(topEnd = 13.dp, bottomEnd = 13.dp)).background(colors.floating).padding(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth().selectableGroup(), state = listState,
-                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (route.models.isEmpty()) item {
-                            Text(stringResource(R.string.search_models_none), style = DshType.s14, color = colors.labelSecondary)
-                        }
+                key(route.id) {
+                    val enter = remember { Animatable(if (motion) 0f else 1f) }
+                    LaunchedEffect(motion) { if (motion) enter.animateTo(1f, tween(250)) else enter.snapTo(1f) }
+                    LazyColumn(Modifier.weight(.64f).fillMaxHeight().graphicsLayer {
+                        alpha = enter.value
+                        translationX = 10.dp.toPx() * (1f - enter.value)
+                    }.selectableGroup(), state = listState, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         items(route.models, key = { it }) { id ->
-                            val selected = draft.provider == route.id && draft.model == id
-                            val card = RoundedCornerShape(10.dp)
+                            val active = draft.provider == route.id && draft.model == id
+                            val t by pickerProgress(active, motion)
+                            val card = RoundedCornerShape(11.dp)
+                            val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                             val window = Fmt.tokens(ModelChoice(route.provider, id).contextWindow)
                                 .replace(".0M", "M").replace(".0K", "K")
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).choiceTile(selected, card, idle = colors.floating, role = Role.RadioButton) {
-                                    if (!selected) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = (38 + 18 * t).dp).clip(card)
+                                .background(Brush.horizontalGradient(listOf(workBlue.copy(.14f * t), workBlue.copy(.06f * t))))
+                                .border(1.dp, workBlue.copy(.18f * t), card)
+                                .pressMotion(press, card, .98f)
+                                .selectable(active, role = Role.RadioButton, interactionSource = press) {
+                                    if (!active) {
                                         val level = if (route.id == initial.provider && id == initial.model) {
                                             initial.reasoningOverride ?: initial.effort
                                         } else SessionModels.configuredEffort(SessionModel(route.id, id), settings).effort
@@ -298,14 +313,16 @@ internal fun SugarModelPicker(
                                     }
                                     focus.clearFocus()
                                     keyboard?.hide()
+                                }.padding(horizontal = 7.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(label(id), Modifier.weight(1f), style = DshType.xs13m.copy(fontSize = (11.5f + t * 1.5f).sp),
+                                    color = androidx.compose.ui.graphics.lerp(workInk, selectedInk, t), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(window, Modifier.background(androidx.compose.ui.graphics.lerp(rail, workBlue.copy(.12f), t), CircleShape)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp), style = DshType.mono11.copy(fontSize = (9 + t).sp),
+                                    color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t), maxLines = 1)
+                                if (t > 0f) Box(Modifier.size((16 * t).dp).graphicsLayer { alpha = t }.background(workBlue, CircleShape), contentAlignment = Alignment.Center) {
+                                    DIcon(R.drawable.dsw_check_outline, size = 11.dp, tint = Color.White)
                                 }
-                                .padding(horizontal = 9.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(label(id), Modifier.weight(1f), style = DshType.xs13m, color = if (selected) colors.selectedInk else colors.labelPrimary,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(window, style = DshType.mono11, color = colors.labelSecondary, maxLines = 1)
-                                if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.selectedInk)
                             }
                         }
                     }
@@ -323,7 +340,6 @@ internal fun SugarModelPicker(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ReasoningRail(
     options: List<Pair<String, String>>,
@@ -340,44 +356,114 @@ internal fun ReasoningRail(
         return
     }
     val index = steps.indexOfFirst { it.first == level }.coerceAtLeast(0)
-    val visibleValue = steps[index].second
-    var dragging by remember { mutableStateOf(false) }
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(40.dp)) {
-            Slider(
-                value = index.toFloat(),
-                onValueChange = { dragging = true; onPick(steps[it.roundToInt().coerceIn(steps.indices)].first) },
-                onValueChangeFinished = { dragging = false },
-                valueRange = 0f..steps.lastIndex.toFloat(),
-                steps = steps.size - 2,
-                modifier = Modifier.fillMaxWidth().height(40.dp)
-                    .semantics { contentDescription = label; stateDescription = visibleValue },
-                thumb = {
-                    Box(Modifier.size(30.dp).background(Color.White, CircleShape)
-                        .border(1.dp, colors.borderL2, CircleShape))
-                },
-                track = { state ->
-                Canvas(Modifier.fillMaxWidth().height(24.dp)) {
-                    val reversed = layoutDirection == LayoutDirection.Rtl
-                    fun point(fraction: Float) = Offset(size.width * (if (reversed) 1f - fraction else fraction), center.y)
-                    val fraction = (state.value / steps.lastIndex).coerceIn(0f, 1f)
-                    val trackWidth = 24.dp.toPx()
-                    drawLine(Color(0xFFE7E8EA), point(0f), point(1f), strokeWidth = trackWidth, cap = StrokeCap.Round)
-                    if (fraction > 0f) drawLine(Color(0xFF14161C), point(0f), point(fraction), strokeWidth = trackWidth, cap = StrokeCap.Round)
-                    for (step in steps.indices) {
-                        val tick = step.toFloat() / steps.lastIndex
-                        drawCircle(Color(0xFFC4C6CA), radius = 3.dp.toPx(), center = point(tick))
+    val motion = rememberHomeMotion()
+    val last = steps.lastIndex
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    val update by rememberUpdatedState(onPick)
+    val selected by rememberUpdatedState(index)
+    var drag by remember(steps) { mutableStateOf<Float?>(null) }
+    val position = remember(steps) { Animatable(index.toFloat()) }
+    var settle by remember(steps) { mutableIntStateOf(0) }
+    var start by remember(steps) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(steps, index, settle, motion) {
+        if (drag == null) {
+            start?.let { position.snapTo(it) }
+            start = null
+            if (motion) position.animateTo(index.toFloat(), tween(280, easing = CubicBezierEasing(.2f,.78f,.25f,1f)))
+            else position.snapTo(index.toFloat())
+        }
+    }
+    val displayed = (drag ?: start ?: position.value).coerceIn(0f, last.toFloat())
+    val nearest = (drag ?: index.toFloat()).roundToInt().coerceIn(0, last)
+    val palette = listOf(0xFF9AADD0, 0xFF80BDA9, 0xFF84ADE1, 0xFFA48BD9, 0xFFDFA77D)
+    val tone = Color(palette[when (steps[nearest].first.lowercase()) {
+        "auto", "none", "off" -> 0
+        "low", "minimal" -> 1
+        "medium", "normal" -> 2
+        "high" -> 3
+        "xhigh", "max", "extra_high" -> 4
+        else -> (4f * nearest / last).roundToInt()
+    }])
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(nearest, motion) {
+        if (motion && drag != null) { pulse.snapTo(0f); pulse.animateTo(1f, tween(430)) }
+        else pulse.snapTo(1f)
+    }
+    val track = if (colors.isDark) colors.bgLayer3 else Color(0xFFE6ECF5)
+    val fraction = displayed / last
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Box(modifier.height(48.dp).semantics {
+        contentDescription = label
+        stateDescription = steps[nearest].second
+        progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..last.toFloat(), last - 1)
+        setProgress { v ->
+            val next = v.roundToInt().coerceIn(0, last)
+            if (next != index) update(steps[next].first)
+            next != index
+        }
+    }.onKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown) false else {
+            val direction = when (e.key) {
+                Key.DirectionRight -> if (rtl) -1 else 1
+                Key.DirectionLeft -> if (rtl) 1 else -1
+                else -> 0
+            }
+            if (direction != 0) update(steps[(index + direction).coerceIn(0, last)].first)
+            direction != 0
+        }
+    }.focusable().pointerInput(steps, rtl) {
+        awaitEachGesture {
+            val down = awaitFirstDown()
+            down.consume()
+            val pad = 13.dp.toPx()
+            fun move(x: Float) {
+                val f = ((x - pad) / (size.width - pad * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                val v = (if (rtl) 1f - f else f) * last
+                if (v.roundToInt() != (drag?.roundToInt() ?: selected)) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                drag = v
+            }
+            move(down.position.x)
+            try {
+                while (true) {
+                    val p = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                    if (p.isConsumed) break
+                    move(p.position.x)
+                    p.consume()
+                    if (!p.pressed) {
+                        drag?.let { update(steps[it.roundToInt()].first) }
+                        break
                     }
                 }
-                },
-            )
-            if (dragging) {
-                val bias = 2f * index / steps.lastIndex - 1f
-                Box(Modifier.align(BiasAlignment(bias, -1f)).offset(y = 38.dp).width(64.dp).clip(RoundedCornerShape(8.dp))
-                    .background(colors.labelPrimary).padding(horizontal = 8.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
-                    Text(visibleValue, style = DshType.xxs12m, color = colors.bgBase, maxLines = 1)
-                }
+            } finally { start = drag; drag = null; settle++ }
+        }
+    }) {
+        Canvas(Modifier.fillMaxWidth().height(48.dp)) {
+            val pad = 13.dp.toPx()
+            fun point(v: Float) = Offset(pad + (size.width - 2 * pad) * if (rtl) (1f - v) else v, center.y)
+            val thumb = point(fraction)
+            val w = 17.dp.toPx()
+            drawLine(track, point(0f), point(1f), strokeWidth = w, cap = StrokeCap.Round)
+            if (fraction > .001f) drawLine(Brush.linearGradient(listOf(tone.copy(.48f), tone), point(0f), thumb),
+                point(0f), thumb, strokeWidth = w, cap = StrokeCap.Round)
+            for (step in 0..last) drawCircle(if (step < displayed) Color.White.copy(.77f) else Color(0xFFB4C3D9),
+                2.dp.toPx(), point(step.toFloat() / last))
+            drawCircle(tone.copy(if (drag == null) .13f else .25f), 16.dp.toPx(), thumb)
+            if (pulse.value < 1f) drawCircle(tone.copy(.65f * (1 - pulse.value)), (13 + 9 * pulse.value).dp.toPx(),
+                thumb, style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            drawCircle(tone, 12.5.dp.toPx(), thumb)
+            drawCircle(Color.White, 11.2.dp.toPx(), thumb)
+        }
+        if (drag != null) Box(Modifier.align(BiasAlignment(fraction * 2 - 1f, 0f)).size(25.dp)) {
+            androidx.compose.ui.window.Popup(alignment = Alignment.TopCenter,
+                offset = androidx.compose.ui.unit.IntOffset(0, with(androidx.compose.ui.platform.LocalDensity.current) { (-37).dp.roundToPx() })) {
+                Text(steps[nearest].second, Modifier.clip(RoundedCornerShape(10.dp)).background(colors.floating)
+                    .border(1.dp, tone.copy(.65f), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    style = DshType.xs13m, color = androidx.compose.ui.graphics.lerp(colors.labelPrimary, tone, .55f))
             }
         }
     }
 }
+
+@Composable
+private fun pickerProgress(active: Boolean, motion: Boolean) = animateFloatAsState(if (active) 1f else 0f,
+    if (motion) tween(280, easing = CubicBezierEasing(.22f, .82f, .24f, 1f)) else snap(), label = "picker selection")

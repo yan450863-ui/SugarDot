@@ -4,6 +4,13 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SessionHeaderPanelTest {
+    @Test fun balanceRefreshWindowHandlesClockChanges() {
+        val last = LastBalance("10", 1234)
+        assertEquals(false, last.fresh(1233))
+        assertEquals(true, last.fresh(1234 + 179999))
+        assertEquals(false, last.fresh(1234 + 180000))
+    }
+
     @Test fun reasoningStepsHaveUniqueExplicitLevels() {
         val levels = listOf("" to "空白", "DEFAULT" to "默认", "low" to "低", "low" to "低", "high" to "高")
         assertEquals(listOf("low" to "低", "high" to "高"), reasoningSteps(levels))

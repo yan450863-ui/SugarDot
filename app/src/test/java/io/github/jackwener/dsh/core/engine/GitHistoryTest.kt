@@ -28,6 +28,12 @@ class GitHistoryTest {
     private fun record(hash: String, parents: String, refs: String = "") =
         listOf(hash, parents, "2026-12-27", refs, "说明 | 分支 • 1").joinToString(0.toChar().toString())
 
+    @Test fun readsAuthorFromNewLogAndAcceptsOlderOutput() {
+        val rows = parseHistory("main\n" + record("b", "a") + 0.toChar() + "林 | A\n" + record("a", "")).second
+        assertEquals("林 | A", rows.first().author)
+        assertEquals("", rows.last().author)
+    }
+
     @Test fun mergeSplitsAndRejoins() {
         val (name, rows) = parseHistory(listOf("main", record("d", "b c", "HEAD -> main, tag: v2"),
             record("c", "a", "feature"), record("b", "a"), record("a", "")).joinToString("\n"))

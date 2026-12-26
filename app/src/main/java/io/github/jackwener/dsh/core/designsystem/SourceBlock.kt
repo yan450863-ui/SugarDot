@@ -70,21 +70,36 @@ internal fun highlightedCode(text: String, language: String?, dark: Boolean): An
     }
 }
 
+internal fun isChangeBlock(text: String, language: String?): Boolean {
+    val tag = language?.trim()?.substringBefore(' ')?.lowercase()
+    if (tag in setOf("diff", "patch", "udiff", "git-diff")) return true
+    val lines = text.lineSequence().take(60).toList()
+    return lines.any { it.startsWith("diff --git ") || it.startsWith("@@ -") ||
+        ("file" in it && "changed" in it && ("insertion" in it || "deletion" in it)) } ||
+        (lines.any { it.startsWith("--- ") } && lines.any { it.startsWith("+++ ") }) ||
+        (tag in setOf(null, "", "text", "plain", "plaintext") &&
+            lines.any { it.startsWith("+ ") } && lines.any { it.startsWith("- ") })
+}
+
 @Composable
 internal fun SourceBlock(text: String, language: String?) {
     val context = LocalContext.current
     val c = Dsh.colors
     val name = language?.trim()?.substringBefore(' ')?.take(30)?.ifBlank { null } ?: "代码"
     var wrap by rememberSaveable(name) { mutableStateOf(true) }
-    var folded by rememberSaveable(name) { mutableStateOf(false) }
+    val changes = remember(text, language) { isChangeBlock(text, language) }
+    var folded by rememberSaveable(name, changes) { mutableStateOf(changes) }
     var full by rememberSaveable(name) { mutableStateOf(false) }
     @Composable fun toolbar(expanded: Boolean) {
         DisableSelection {
             Row(Modifier.fillMaxWidth().background(c.codeBanner).padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), style = DshType.xs13m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (wrap) "横滚" else "换行", Modifier.clickable { wrap = !wrap }.padding(8.dp),
-                    style = DshType.xs13m, color = c.selectionAccent)
+                Text(if (changes) "代码变更" else name, Modifier.weight(1f)
+                    .then(if (expanded) Modifier else Modifier.pressable({ folded = !folded }))
+                    .padding(vertical = 10.dp), style = DshType.xs13m, color = c.labelPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (expanded || !folded) Text(if (wrap) "横滚" else "换行", Modifier.clickable { wrap = !wrap }.padding(8.dp),
+                    style = DshType.xs13m, color = c.labelSecondary)
                 if (!expanded) IconBtn(if (folded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_up_outline,
                     { folded = !folded }, contentDescription = if (folded) "展开代码" else "折叠代码")
                 IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text) }, contentDescription = "复制代码")

@@ -137,9 +137,9 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
     val code = DshType.mono12.copy(fontSize = if (chat) 14.sp else 11.sp, lineHeight = 21.sp, color = c.labelPrimary)
     val reply = chat && !breaks && !compact
     val inlineCode = body.copy(fontFamily = FontFamily.Monospace, fontSize = body.fontSize * 0.875f,
-        color = if (reply) c.selectionAccent else body.color)
-    val links = TextLinkStyles(SpanStyle(color = if (chat) c.selectionAccent else c.link, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline, fontWeight = FontWeight.Medium))
-    val colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = c.inlineCode,
+        color = body.color)
+    val links = TextLinkStyles(SpanStyle(color = c.link, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline, fontWeight = FontWeight.Medium))
+    val colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = if (chat && !compact) Color.Transparent else c.inlineCode,
         dividerColor = c.borderL2, tableBackground = c.bgModule)
     val references = remember(text) { ReferenceLinkHandlerImpl() }
     val config = markdownAnnotatorConfig(eolAsNewLine = breaks)
@@ -148,7 +148,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
         val strongStyle = SpanStyle(fontWeight = FontWeight.SemiBold)
         val settings = annotatorSettings(
             linkTextSpanStyle = links,
-            codeSpanStyle = inlineCode.copy(background = c.inlineCode, fontWeight = FontWeight.SemiBold).toSpanStyle(),
+            codeSpanStyle = inlineCode.copy(background = if (chat) Color.Transparent else c.inlineCode, fontWeight = FontWeight.Medium).toSpanStyle(),
             annotator = defaultAnnotator,
             referenceLinkHandler = references,
             highlightSpanStyle = SpanStyle(color = colors.highlightText, background = colors.highlightBackground),
