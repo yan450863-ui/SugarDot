@@ -196,7 +196,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     val magpie = local && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE
     val reply = remember(live.sessionId, live.events.lastOrNull()?.seq) { live.events.lastOrNull { it.type == "assistant/message" } }
     val turnStart = conversation?.turns?.lastOrNull { it.startTime <= (reply?.time ?: 0L) }?.startTime
-    var parts by remember(live.sessionId, reply?.seq) { mutableStateOf(emptyMap<String, Int>()) }
+    var parts by remember(live.sessionId, modelId) { mutableStateOf(emptyMap<String, Int>()) }
     var balance by remember(live.sessionId, reply?.seq) { mutableStateOf("?") }
     var balanceName by remember(live.sessionId, reply?.seq) { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -208,7 +208,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
             val data = io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).sessionMeter(live.sessionId,
                 (providers.keys + listOfNotNull(sourceId)).filter { it.startsWith("$MAGPIE_PRESET-") }, turnStart, reply.time, queryBalance,
                 sourceId, source?.s("model"), io.github.jackwener.dsh.core.session.Usage.of(reply.data.o("usage")))
-            data.optJSONObject("parts")?.let { obj -> parts = obj.keys().asSequence().associateWith { obj.optInt(it) } }
+            parts = data.optJSONObject("parts")?.let { obj -> obj.keys().asSequence().associateWith { obj.optInt(it) } }.orEmpty()
             balanceName = providers["$MAGPIE_PRESET-" + data.optString("provider")] ?: providers[sourceId]
             if (queryBalance) balance = data.optString("amount").ifBlank { "?" }
         } catch (cancel: CancellationException) { throw cancel }

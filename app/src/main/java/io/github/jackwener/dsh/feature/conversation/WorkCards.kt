@@ -73,8 +73,12 @@ internal fun WorkTitle(icon: Int, title: String, tail: @Composable () -> Unit = 
 @Composable
 internal fun WorkContext(provider: String, model: String, meter: ContextMeter, conversation: Conversation, window: Long, parts: Map<String, Int>) {
     val usage = conversation.turns.lastOrNull { it.usage.cacheHitRate != null }?.usage
-    val known = window > 0 && meter.tokens > 0
-    val fraction = meter.fraction.coerceIn(0f, 1f)
+    val liveText = (conversation.turns.lastOrNull()?.blocks?.lastOrNull() as? Block.Text)?.takeIf { it.streaming }?.text
+    val extra = ((liveText?.length ?: 0) + 2L) / 3L
+    val baseline = meter.tokens.takeIf { it > 0 } ?: parts.values.sumOf { it.toLong() }
+    val known = window > 0 && baseline + extra > 0
+    val fraction = if (known) ((baseline + extra).toFloat() / window).coerceIn(0f, 1f) else 0f
+    val prefix = if (extra > 0 || meter.tokens == 0L) "≈" else ""
     WorkCard {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -85,39 +89,10 @@ internal fun WorkContext(provider: String, model: String, meter: ContextMeter, c
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(workLine))
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            WorkMetric(stringResource(R.string.sd_context), if (known) meter.percent.toString() + "%" else "—", fraction, workBlue)
+            WorkMetric(stringResource(R.string.sd_context), if (known) prefix + contextPercent(baseline + extra, window) else "—", fraction, workBlue)
             WorkMetric(stringResource(R.string.work_cache), usage?.displayHitRate() ?: "—", usage?.cacheHitRate?.toFloat() ?: 0f, sea)
         }
-        val kinds = listOf("system", "tools", "chat", "results", "files", "memory", "skills")
-        val labels = androidx.compose.ui.res.stringArrayResource(R.array.work_parts)
-        val tones = listOf(iris, sea, workBlue, Color(0xFFD58A41), Color(0xFF498EB2), Color(0xFFBE7293), Color(0xFF839B4D))
-        val cells = kinds.mapIndexedNotNull { i, k -> parts[k]?.takeIf { it > 0 }?.let { Triple(labels[i], it.toLong(), tones[i]) } }
-            .sortedByDescending { it.second }.ifEmpty {
-                if (known) listOf(Triple(stringResource(R.string.w_used), meter.tokens, workBlue)) else emptyList()
-            } + if (known) listOf(Triple(stringResource(R.string.w_free), (window - meter.tokens).coerceAtLeast(0L), workMuted)) else emptyList()
-        val animate = rememberHomeMotion()
-        cells.chunked(2).forEachIndexed { row, pair ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                pair.forEachIndexed { col, (label, count, tint) ->
-                    val enter = remember(label) { Animatable(if (animate) 0f else 1f) }
-                    LaunchedEffect(animate, label) {
-                        if (animate) enter.animateTo(1f, tween(380, (row * 2 + col) * 20, magpieEase)) else enter.snapTo(1f)
-                    }
-                    val share = if (window > 0) count.toFloat() / window else 0f
-                    Column(Modifier.weight(1f).graphicsLayer {
-                        alpha = enter.value
-                        scaleX = .94f + .06f * enter.value
-                        scaleY = scaleX
-                    }.background(tint.copy(alpha = .13f), Radius.md).padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(label, style = DshType.xxxs11, color = workInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text((if (parts.isNotEmpty() && tint != workMuted) "≈" else "") + Fmt.tokens(count), style = DshType.s14m, color = workInk)
-                        Box(Modifier.fillMaxWidth().height(3.dp).background(tint.copy(alpha = .12f), CircleShape)) {
-                            Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().background(tint, CircleShape))
-                        }
-                    }
-                }
-            }
-        }
+        ContextMap(parts, meter.tokens, window, extra)
     }
 }
 

@@ -11,15 +11,24 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal data class GitVersion(val hash: String, val parents: List<String>, val date: String,
     val labels: String, val subject: String, val current: Boolean)
 internal data class GitHistory(val folders: List<String> = emptyList(), val folder: String = "",
-    val branch: String = "", val versions: List<GitVersion> = emptyList(), val message: String? = null)
+    val branch: String = "", val versions: List<GitVersion> = emptyList(), val message: String? = null, val patch: String? = null)
 
-// No paths, commit subjects or ref names are interpolated into the command.
+// Only validated full object IDs are passed to the diff command.
 internal const val HISTORY_COMMAND = """
 export GIT_OPTIONAL_LOCKS=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='' GIT_NO_REPLACE_OBJECTS=1
 function historyGit { /usr/bin/git --no-pager --git-dir=.git -c log.showSignature=false -c core.fsmonitor=false "$@"; }
 historyGit symbolic-ref --quiet --short HEAD || echo HEAD
 historyGit log --all --topo-order --no-color --no-show-signature --decorate=short --max-count=24 --format='%H%x00%P%x00%cs%x00%D%x00%s'
 """
+
+internal fun diffCommand(hash: String, base: String?): String {
+    val oid = Regex("[0-9a-f]{40}([0-9a-f]{24})?")
+    require(oid.matches(hash) && (base == null || oid.matches(base)))
+    val options = "--no-ext-diff --no-textconv --no-color --no-renames --stat=48 --patch --unified=2"
+    val action = if (base == null) "show --root --diff-merges=first-parent --format= $options $hash --"
+        else "diff $options $base $hash --"
+    return HISTORY_COMMAND.substringBefore("historyGit symbolic-ref") + "historyGit -c core.quotePath=false $action"
+}
 
 internal fun parseHistory(text: String): Pair<String, List<GitVersion>> {
     val lines = text.lineSequence().iterator()
@@ -37,7 +46,7 @@ internal fun parseHistory(text: String): Pair<String, List<GitVersion>> {
 }
 
 internal suspend fun readGitHistory(context: Context, repository: WorkspaceRepository, session: String,
-    directory: String?, selected: String?): GitHistory? {
+    directory: String?, selected: String?, hash: String? = null, base: String? = null): GitHistory? {
     val runtime = LinuxRuntimeInstaller.installedRoot(context) ?: return null
     if (ProgrammingKit.state(runtime) != ProgrammingKit.State.Installed) return null
     val binding = repository.binding(session) ?: return GitHistory(message = "请先选择工作目录")
@@ -61,13 +70,15 @@ internal suspend fun readGitHistory(context: Context, repository: WorkspaceRepos
     if (repos.isEmpty()) return GitHistory(message = "当前目录还没有 Git 仓库")
     val folders = repos.map { it.relativeTo(root).path.ifEmpty { "." } }
     val folder = selected?.takeIf { it in folders } ?: folders.first()
+    if (hash != null && folder != selected) return GitHistory(message = "仓库已变更，请刷新")
+    val command = if (hash == null) HISTORY_COMMAND else diffCommand(hash, base)
     val workspace = LinuxToolWorkspace.resolve(root, null, folder)
     val output = LinuxToolOutput()
     val exit = withTimeoutOrNull(8000) {
         runInterruptible {
             LinuxToolsLifecycle.acquire().use {
                 check(repository.binding(session) == binding && isRepo(workspace.cwd))
-                runLinuxProcess(LinuxEngineLauncher.startToolCommand(context, runtime, workspace, HISTORY_COMMAND), output) {}
+                runLinuxProcess(LinuxEngineLauncher.startToolCommand(context, runtime, workspace, command), output) {}
             }
         }
     }
@@ -76,6 +87,8 @@ internal suspend fun readGitHistory(context: Context, repository: WorkspaceRepos
     if (exit == null) return result.copy(message = "读取超时，请刷新")
     if (exit != 0) return result.copy(message = "无法读取 Git 历史，请检查仓库")
     val text = if (page.more || page.truncated) page.stdout.substringBeforeLast('\n', "") else page.stdout
+    if (hash != null) return result.copy(patch = text.trimEnd().ifEmpty { "文件内容无变化" } +
+        if (page.more || page.truncated) "\n… 差异较长，仅展示开头" else "")
     val (branch, versions) = parseHistory(text)
     return result.copy(branch = branch, versions = versions,
         message = if (versions.isEmpty()) "还没有提交记录" else null)

@@ -60,6 +60,20 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
     val data = history ?: return
     var showAll by remember(data.folder) { mutableStateOf(false) }
     var detail by remember(data.folder) { mutableStateOf<String?>(null) }
+    var compare by remember(data.folder) { mutableStateOf<String?>(null) }
+    var diff by remember(data.folder) { mutableStateOf<Pair<String, String?>?>(null) }
+    diff?.let { (hash, base) ->
+        var patch by remember(hash, base) { mutableStateOf("正在读取差异…") }
+        LaunchedEffect(hash, base) {
+            patch = try {
+                val response = withContext(Dispatchers.IO) {
+                    readGitHistory(context, repository, session, directory, data.folder, hash, base)
+                }
+                response?.patch ?: response?.message ?: "请刷新工作目录"
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { "无法读取版本差异" }
+        }
+        GitPatchDialog(hash, base, patch) { diff = null }
+    }
     WorkCard {
         WorkTitle(R.drawable.dsw_branch_outline, "Git · 版本树") {
             if (loading) Text("读取中", style = DshType.xxs12, color = workMuted)
@@ -88,6 +102,10 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         data.message?.let { Text(it, style = DshType.xs13, color = workMuted) }
+        compare?.let { start ->
+            Text("从 "+start.take(7)+" 对比 · 点另一版本或取消", Modifier.fillMaxWidth()
+                .pressable({ compare = null }).padding(vertical = 8.dp), color = workBlue, style = DshType.xxs12m)
+        }
         val lanes = remember(data) { gitLanes(data.versions) }
         val count = if (showAll) lanes.size else minOf(5, lanes.size)
         val width = (lanes.take(count).maxOfOrNull { maxOf(it.lane + 1, it.after.size, it.before.size) } ?: 1).coerceAtMost(5)
@@ -121,7 +139,13 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                     if (row.current) drawCircle(tint.copy(alpha = .2f), 8.dp.toPx(), dot)
                     drawCircle(tint, (if (row.current) 5 else 4).dp.toPx(), dot)
                     if (!row.current) drawCircle(surface, 2.dp.toPx(), dot)
-                }.pressable({ detail = if (expanded) null else row.hash })
+                }.pressable({
+                    val start = compare
+                    if (start != null) {
+                        if (start != row.hash) diff = row.hash to start
+                        compare = null
+                    } else detail = if (expanded) null else row.hash
+                })
                     .padding(start = (12 * width + 11).dp, top = 7.dp, bottom = 7.dp)) {
                     Text(row.subject, color = workInk, style = DshType.xs13m,
                         maxLines = if (expanded) 8 else 1, overflow = TextOverflow.Ellipsis)
@@ -130,6 +154,12 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                     Text(listOf(tag, row.hash.take(7), row.date).filter { it.isNotEmpty() }.joinToString("  "),
                         color = if (row.current) workBlue else workMuted, style = DshType.xxxs11,
                         maxLines = if (expanded) 5 else 1, overflow = TextOverflow.Ellipsis)
+                    if (expanded) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("文件差异", Modifier.pressable({ diff = row.hash to null }).padding(vertical = 12.dp),
+                            color = workBlue, style = DshType.xs13m)
+                        if (lanes.size > 1) Text("选为起点", Modifier.pressable({ compare = row.hash; detail = null }).padding(vertical = 12.dp),
+                            color = workBlue, style = DshType.xs13m)
+                    }
                     if (expanded && row.parents.isNotEmpty()) Text("上版  " + row.parents.joinToString(" · ") { it.take(7) },
                         style = DshType.xxxs11, color = workMuted)
                 }
