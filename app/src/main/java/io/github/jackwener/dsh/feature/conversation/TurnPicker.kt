@@ -3,10 +3,15 @@ package io.github.jackwener.dsh.feature.conversation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -14,7 +19,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -40,10 +44,12 @@ internal class TurnPickerState {
 internal fun TurnPicker(state: TurnPickerState, list: LazyListState, rows: List<ConversationRow>,
     lineage: Boolean, modifier: Modifier, jump: (Int) -> Unit) {
     var preview by remember(state) { mutableStateOf<Int?>(null) }
-    var action by remember(state) { mutableIntStateOf(0) }
+    var held by remember(state) { mutableStateOf(false) }
+    var position by remember(state) { mutableFloatStateOf(0f) }
+    val haptic = LocalHapticFeedback.current
     val scrolling = list.isScrollInProgress
-    LaunchedEffect(state.visible, scrolling, preview, action) {
-        if (!scrolling && preview == null) {
+    LaunchedEffect(state.visible, scrolling, held) {
+        if (!scrolling && !held) {
             state.resetDistance()
             delay(1800)
             state.visible = false
@@ -62,34 +68,67 @@ internal fun TurnPicker(state: TurnPickerState, list: LazyListState, rows: List<
         } }
         val index = (preview ?: current).coerceIn(starts.indices)
         val select by rememberUpdatedState<(Int) -> Unit> { target ->
-            action++
+            state.visible = false
             jump(starts[target.coerceIn(starts.indices)])
         }
-        Surface(shape = RoundedCornerShape(25.dp), color = Dsh.colors.bgLayer2.copy(alpha = .97f),
-            shadowElevation = 5.dp) {
-            Column(Modifier.widthIn(min = 48.dp).pointerInput(starts.size) {
-                var offset = 0f
-                var start = 0
-                detectVerticalDragGestures(onDragStart = {
-                    start = current
-                    offset = 0f
+        val previous = stringResource(R.string.turn_previous)
+        val next = stringResource(R.string.turn_next)
+        val latest by rememberUpdatedState(current)
+        // Keep the touch origin fixed as the dial expands above and below the finger.
+        Box(Modifier.size(52.dp).semantics(mergeDescendants = true) {
+            customActions = buildList {
+                if (index > 0) add(CustomAccessibilityAction(previous) { select(index - 1); true })
+                if (index < starts.lastIndex) add(CustomAccessibilityAction(next) { select(index + 1); true })
+            }
+        }.pointerInput(starts.size, state) {
+            val step = 32.dp.toPx()
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                held = true
+                try {
+                    val press = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                    val start = latest
+                    position = start.toFloat()
                     preview = start
-                }, onDragCancel = { preview = null }, onDragEnd = {
-                    preview?.let { if (it != start) select(it) }
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val released = verticalDrag(press.id) { change ->
+                        val delta = change.position.y - change.previousPosition.y
+                        change.consume()
+                        position = (position - delta / step).coerceIn(0f, starts.lastIndex.toFloat())
+                        val target = position.roundToInt()
+                        if (preview != target) {
+                            preview = target
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                    if (released && preview != start) preview?.let { select(it) }
+                } finally {
                     preview = null
-                }) { change, dy ->
-                    change.consume()
-                    offset += dy
-                    preview = (start + (offset / 24.dp.toPx()).roundToInt()).coerceIn(starts.indices)
+                    held = false
                 }
-            }, horizontalAlignment = Alignment.CenterHorizontally) {
-                IconBtn(R.drawable.dsw_chevron_down_outline, { select(index - 1) }, Modifier.rotate(180f),
-                    size = 44.dp, enabled = index > 0, contentDescription = stringResource(R.string.turn_previous))
-                Text((index + 1).toString(), style = DshType.s14m, color = Dsh.colors.brandPrimary)
-                Text("/ " + starts.size, Modifier.padding(horizontal = 8.dp), style = DshType.xxxs11,
-                    color = Dsh.colors.labelSecondary)
-                IconBtn(R.drawable.dsw_chevron_down_outline, { select(index + 1) }, size = 44.dp,
-                    enabled = index < starts.lastIndex, contentDescription = stringResource(R.string.turn_next))
+            }
+        }, contentAlignment = Alignment.Center) {
+            val expanded = preview != null
+            Surface(Modifier.requiredSize(52.dp, if (expanded) 288.dp else 48.dp),
+                shape = RoundedCornerShape(if (expanded) 18.dp else 24.dp),
+                color = Dsh.colors.bgLayer2.copy(alpha = .98f), shadowElevation = 4.dp) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (expanded) Box(Modifier.size(42.dp, 32.dp).background(
+                        Dsh.colors.brandPrimary.copy(alpha = .12f), CircleShape))
+                    val radius = if (expanded) 4 else 0
+                    for (i in maxOf(0, index - radius)..minOf(starts.lastIndex, index + radius)) {
+                        val distance = if (expanded) i - position else 0f
+                        Text((i + 1).toString(), Modifier.graphicsLayer {
+                            translationY = distance * 32.dp.toPx()
+                            alpha = (1f - abs(distance) * .2f).coerceAtLeast(0f)
+                            scaleX = 1f - abs(distance) * .09f
+                            scaleY = scaleX
+                        }.then(if (i == index) Modifier else Modifier.clearAndSetSemantics {}),
+                            style = DshType.s14m, fontSize = if (i == index) 18.sp else 15.sp,
+                            color = if (i == index) Dsh.colors.brandPrimary else Dsh.colors.labelSecondary,
+                            maxLines = 1)
+                    }
+                }
             }
         }
     }

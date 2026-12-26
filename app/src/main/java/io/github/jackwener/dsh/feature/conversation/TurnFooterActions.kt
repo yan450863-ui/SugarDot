@@ -91,61 +91,61 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
         }
     }
     val reply = remember(turn) { finalReplyBlocks(turn) }
-    // Actions keep their touch targets. Metrics share the remaining space without scrolling.
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (reply.isNotEmpty()) {
-            IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
-                val text = reply.joinToString("\n\n") { replyTextForCopy(it.text) }
-                copied = try {
-                    copyText(context, text)
-                    true
-                } catch (_: RuntimeException) {
-                    android.widget.Toast.makeText(context, R.string.turn_copy_failed, android.widget.Toast.LENGTH_SHORT).show()
-                    false
-                }
-            }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-                size = 34.dp, iconSize = 16.dp, tint = if (copied) colors.success else colors.labelSecondary,
-                contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
-            ReadAloudButton(readAloud, turn.key, size = 34.dp) { replySpeech(turn) }
+    Column(Modifier.fillMaxWidth()) {
+        if (!turn.usage.isEmpty) {
+            ReplyUsageLine(turn, Modifier.fillMaxWidth()) { usageOpen = true }
         }
-        Box(Modifier.padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (reply.isNotEmpty()) {
+                IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
+                    val text = reply.joinToString("\n\n") { replyTextForCopy(it.text) }
+                    copied = try {
+                        copyText(context, text)
+                        true
+                    } catch (_: RuntimeException) {
+                        android.widget.Toast.makeText(context, R.string.turn_copy_failed, android.widget.Toast.LENGTH_SHORT).show()
+                        false
+                    }
+                }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+                    size = 40.dp, iconSize = 17.dp, tint = if (copied) colors.success else colors.labelSecondary,
+                    contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
+                ReadAloudButton(readAloud, turn.key, size = 40.dp) { replySpeech(turn) }
+            }
             turn.endTime?.let {
-                Text(Fmt.stamp(context, it), style = DshType.xxxs11,
+                Spacer(Modifier.weight(1f))
+                Text(Fmt.stamp(context, it), Modifier.padding(horizontal = 8.dp), style = DshType.xxs12,
                     color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
             }
-        }
-        if (onFork != null) Box(contentAlignment = Alignment.Center) {
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 34.dp, iconSize = 16.dp,
-                tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
-            if (menuOpen) Popup(alignment = Alignment.BottomStart,
-                onDismissRequest = { menuOpen = false }, properties = PopupProperties(focusable = true)) {
-                val reveal = remember { Animatable(if (motion) 0f else 1f) }
-                LaunchedEffect(motion) {
-                    if (motion) reveal.animateTo(1f, tween(420)) else reveal.snapTo(1f)
-                }
-                FilledTonalButton(
-                    onClick = { menuOpen = false; onFork() },
-                    modifier = Modifier.heightIn(min = 48.dp).graphicsLayer {
-                        scaleX = .94f + .06f * reveal.value
-                        scaleY = scaleX
-                    }, enabled = forkEnabled, shape = CircleShape,
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = ChatPalette.title,
-                        contentColor = colors.labelPrimary),
-                    elevation = ButtonDefaults.filledTonalButtonElevation(defaultElevation = 3.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        DIcon(R.drawable.dsw_branch_outline, Modifier.drawWithContent {
-                            clipRect(right = size.width * reveal.value) { this@drawWithContent.drawContent() }
-                        }, size = 16.dp,
-                            tint = androidx.compose.material3.LocalContentColor.current)
-                        Text(stringResource(R.string.reply_branch_short), style = DshType.xs13m, maxLines = 1)
+            if (onFork != null) Box(contentAlignment = Alignment.Center) {
+                IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 40.dp, iconSize = 17.dp,
+                    tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
+                if (menuOpen) Popup(alignment = Alignment.BottomStart,
+                    onDismissRequest = { menuOpen = false }, properties = PopupProperties(focusable = true)) {
+                    val reveal = remember { Animatable(if (motion) 0f else 1f) }
+                    LaunchedEffect(motion) {
+                        if (motion) reveal.animateTo(1f, tween(420)) else reveal.snapTo(1f)
+                    }
+                    FilledTonalButton(
+                        onClick = { menuOpen = false; onFork() },
+                        modifier = Modifier.heightIn(min = 48.dp).graphicsLayer {
+                            scaleX = .94f + .06f * reveal.value
+                            scaleY = scaleX
+                        }, enabled = forkEnabled, shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = ChatPalette.title,
+                            contentColor = colors.labelPrimary),
+                        elevation = ButtonDefaults.filledTonalButtonElevation(defaultElevation = 3.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            DIcon(R.drawable.dsw_branch_outline, Modifier.drawWithContent {
+                                clipRect(right = size.width * reveal.value) { this@drawWithContent.drawContent() }
+                            }, size = 16.dp,
+                                tint = androidx.compose.material3.LocalContentColor.current)
+                            Text(stringResource(R.string.reply_branch_short), style = DshType.xs13m, maxLines = 1)
+                        }
                     }
                 }
             }
-        }
-        if (!turn.usage.isEmpty) {
-            ReplyUsageLine(turn, Modifier.weight(1f)) { usageOpen = true }
         }
     }
     if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }
@@ -172,7 +172,7 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
         elapsedDescription).joinToString("，")
 
     // Measure complete values once. In tight spaces leave lower-priority values in the detail dialog.
-    Layout(modifier = modifier.heightIn(min = 44.dp).pressable(onClick, RoundedCornerShape(10.dp))
+    Layout(modifier = modifier.heightIn(min = 34.dp).pressable(onClick, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp)
         .semantics(mergeDescendants = true) { contentDescription = summary }, content = {
         UsageMetric(R.drawable.dsw_upload_outline, input)
         UsageMetric(R.drawable.dsw_download_outline, output)
@@ -181,17 +181,18 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
         DIcon(R.drawable.dsw_bolt_outline, size = 16.dp, tint = ChatPalette.usageIcon)
     }) { children, constraints ->
         val items = children.map { it.measure(Constraints()) }
-        val gap = 4.dp.roundToPx()
         val width = constraints.maxWidth
-        val chosen = footerSlots(items.map { it.width }, gap, width)
+        val widths = items.map { it.width }
+        val chosen = footerSlots(widths, 4.dp.roundToPx(), width)
+        val gap = ((width - chosen.sumOf { widths[it] }) / (chosen.size - 1).coerceAtLeast(1))
+            .coerceIn(0, 14.dp.roundToPx())
         val height = chosen.maxOf { items[it].height }.coerceIn(constraints.minHeight, constraints.maxHeight)
         layout(width, height) {
-            var end = width
-            for (slot in chosen.reversed()) {
+            var x = 0
+            for (slot in chosen) {
                 val item = items[slot]
-                end -= item.width
-                item.placeRelative(end, (height - item.height) / 2)
-                end -= gap
+                item.placeRelative(x, (height - item.height) / 2)
+                x += item.width + gap
             }
         }
     }
@@ -213,9 +214,9 @@ internal fun footerSlots(widths: List<Int>, gap: Int, available: Int): List<Int>
 
 @Composable
 private fun UsageMetric(icon: Int, value: String, accent: Boolean = false) {
-    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
-        DIcon(icon, size = 12.dp, tint = ChatPalette.usageIcon)
-        Text(value, style = if (accent) DshType.xxs12m else DshType.xxxs11,
+    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        DIcon(icon, size = 14.dp, tint = ChatPalette.usageIcon)
+        Text(value, style = if (accent) DshType.xxs12m else DshType.xxs12,
             color = if (accent) Dsh.colors.brandPrimary else ChatPalette.usageInk, maxLines = 1, softWrap = false)
     }
 }
