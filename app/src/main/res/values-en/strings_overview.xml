@@ -1,0 +1,25 @@
+<resources>
+    <string name="overview_core">Quick access</string>
+    <string name="overview_agent">Agent &amp; automation</string>
+    <string name="overview_install">Install tools</string>
+    <string name="overview_model">Current model</string>
+    <string name="overview_env">Environment</string>
+    <string name="overview_services">Providers and models</string>
+    <string name="overview_usage">Requests and tokens</string>
+    <string name="overview_extensions">Tools and skills</string>
+    <string name="overview_access">Permissions</string>
+    <string name="overview_phone">Device access</string>
+    <string name="overview_kit">Dev kit</string>
+    <string name="overview_busy">In progress</string>
+    <string name="overview_check">Checking</string>
+    <string name="overview_broken">Check setup</string>
+    <string name="overview_none">Not installed</string>
+    <string name="overview_native">Android</string>
+    <string name="overview_unknown">Unknown</string>
+    <string name="overview_stopped">Stopped</string>
+    <string name="overview_starting">Connecting</string>
+    <string name="overview_error">Error</string>
+    <string name="overview_connected">Connected</string>
+    <string name="overview_offline">Offline</string>
+    <string name="overview_installed">%1$d installed</string>
+</resources>

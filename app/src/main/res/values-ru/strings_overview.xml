@@ -1,0 +1,25 @@
+<resources>
+    <string name="overview_core">Основное</string>
+    <string name="overview_agent">Агент и автоматизация</string>
+    <string name="overview_install">Установка компонентов</string>
+    <string name="overview_model">Текущая модель</string>
+    <string name="overview_env">Окружение</string>
+    <string name="overview_services">Поставщики и модели</string>
+    <string name="overview_usage">Запросы и токены</string>
+    <string name="overview_extensions">Инструменты и навыки</string>
+    <string name="overview_access">Разрешения</string>
+    <string name="overview_phone">Доступ к устройству</string>
+    <string name="overview_kit">Средства разработки</string>
+    <string name="overview_busy">В процессе</string>
+    <string name="overview_check">Проверка</string>
+    <string name="overview_broken">Проверить</string>
+    <string name="overview_none">Не установлено</string>
+    <string name="overview_native">Android</string>
+    <string name="overview_unknown">Неизвестно</string>
+    <string name="overview_stopped">Остановлен</string>
+    <string name="overview_starting">Подключение</string>
+    <string name="overview_error">Ошибка</string>
+    <string name="overview_connected">Подключено</string>
+    <string name="overview_offline">Нет соединения</string>
+    <string name="overview_installed">Установлено: %1$d</string>
+</resources>

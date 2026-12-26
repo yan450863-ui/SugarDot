@@ -83,7 +83,7 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
     }
     composable<RuleRoute> { e -> RuleDetailScreen(onBack = { nav.up(e) }, onOpenSession = { sid -> home().open(sid); nav.toHome() }) }
     navigation<SettingsGraph>(startDestination = SettingsRoute) {
-        composable<SettingsRoute> { e -> InSettings(nav, e) { SettingsIndexScreen(onBack = { nav.up(e) }, open = open) } }
+        composable<SettingsRoute> { e -> InSettings(nav, e) { SettingsIndexScreen(home = home(), onBack = { nav.up(e) }, open = open) } }
         composable<SectionRoute> { e ->
             val route = e.toRoute<SectionRoute>()
             val section = SettingsSection.of(route.section)

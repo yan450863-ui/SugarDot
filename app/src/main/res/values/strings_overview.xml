@@ -1,0 +1,25 @@
+<resources>
+    <string name="overview_core">核心功能</string>
+    <string name="overview_agent">Agent 与自动化</string>
+    <string name="overview_install">安装扩展</string>
+    <string name="overview_model">当前模型</string>
+    <string name="overview_env">运行环境</string>
+    <string name="overview_services">供应商与模型</string>
+    <string name="overview_usage">请求与消耗</string>
+    <string name="overview_extensions">工具与技能</string>
+    <string name="overview_access">权限管理</string>
+    <string name="overview_phone">手机与系统授权</string>
+    <string name="overview_kit">编程工具</string>
+    <string name="overview_busy">处理中</string>
+    <string name="overview_check">检查中</string>
+    <string name="overview_broken">需检查</string>
+    <string name="overview_none">未安装</string>
+    <string name="overview_native">Android 本机</string>
+    <string name="overview_unknown">未知</string>
+    <string name="overview_stopped">已停止</string>
+    <string name="overview_starting">连接中</string>
+    <string name="overview_error">异常</string>
+    <string name="overview_connected">已连接</string>
+    <string name="overview_offline">未连接</string>
+    <string name="overview_installed">已安装 %1$d 项</string>
+</resources>

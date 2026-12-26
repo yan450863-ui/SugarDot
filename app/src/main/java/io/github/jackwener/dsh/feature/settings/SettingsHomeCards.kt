@@ -25,12 +25,12 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 
 @Composable
-internal fun SettingsSearch(query: String, change: (String) -> Unit) {
+internal fun SettingsSearch(query: String, modifier: Modifier = Modifier, close: (() -> Unit)? = null, change: (String) -> Unit) {
     val c = Dsh.colors
     val hint = stringResource(R.string.settings_search_hint)
     val focusedState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val focused = focusedState.value
-    BasicTextField(query, change, Modifier.fillMaxWidth().onFocusChanged { focusedState.value = it.isFocused }
+    BasicTextField(query, change, modifier.fillMaxWidth().onFocusChanged { focusedState.value = it.isFocused }
         .clip(Radius.lg).background(c.bgLayer1)
         .border(if (focused) 1.dp else Hairline, if (focused) c.info else c.borderL2, Radius.lg)
         .semantics { contentDescription = hint }, singleLine = true,
@@ -45,6 +45,8 @@ internal fun SettingsSearch(query: String, change: (String) -> Unit) {
                 }
                 if (query.isNotEmpty()) IconBtn(R.drawable.dsw_close_outline, { change("") }, size = 48.dp,
                     contentDescription = stringResource(R.string.settings_search_clear))
+                else if (close != null) IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp,
+                    contentDescription = stringResource(R.string.close))
             }
         })
 }
@@ -53,6 +55,13 @@ internal fun SettingsSearch(query: String, change: (String) -> Unit) {
 internal fun PreferenceRow(title: String, summary: String?, icon: Int?, inlineSummary: Boolean = false, onClick: () -> Unit) {
     val c = Dsh.colors
     val source = androidx.compose.runtime.remember { MutableInteractionSource() }
+    if (LocalOverview.current && icon != null) {
+        OverviewRow(title, icon, onClick) {
+            if (!summary.isNullOrBlank()) Text(summary, Modifier.widthIn(max = 115.dp), style = DshType.xxs12,
+                color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        return
+    }
     val stacked = !inlineSummary && (LocalDensity.current.fontScale > 1.2f || title.length > 11 || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350)
     Row(Modifier.settingSearchTarget(title).fillMaxWidth().heightIn(min = 58.dp).pressMotion(source, Radius.md, .992f)
         .clip(Radius.md).clickable(source, ripple(color = c.selectionAccent), role = Role.Button, onClick = onClick)

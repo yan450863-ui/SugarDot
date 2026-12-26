@@ -5,7 +5,6 @@ import io.github.jackwener.dsh.core.designsystem.pressable
 import android.content.Intent
 import android.widget.Toast
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
-import io.github.jackwener.dsh.core.engine.LinuxExtension
 import io.github.jackwener.dsh.core.platform.AppLanguage
 import android.net.Uri
 import android.provider.Settings
@@ -215,18 +214,11 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
 
 /** Settings overview with related preferences together and destinations for detailed configuration. */
 @Composable
-fun SettingsIndexScreen(onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val focus = androidx.compose.ui.platform.LocalFocusManager.current
-    val homeScroll = rememberScrollState()
-    val searchScroll = rememberScrollState()
-    val scope = rememberCoroutineScope()
-    SettingsPage(stringResource(R.string.settings), onBack, scroll = if (query.isBlank()) homeScroll else searchScroll, header = {
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-            SettingsSearch(query) { query = it.take(160); scope.launch { searchScroll.scrollTo(0) } }
-        }
-    }) {
-        SettingsIndex(vm, open = { focus.clearFocus(); open(it) }, query = query)
+fun SettingsIndexScreen(home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    SettingsOverview(settings.theme, onBack) { query ->
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        SettingsIndex(vm, home, open = { focus.clearFocus(); open(it) }, query = query)
     }
 }
 
@@ -370,23 +362,25 @@ fun RemoteHostScreen(id: String?, onBack: () -> Unit, vm: RemoteViewModel = hilt
     SettingsPage(stringResource(if (id == null) R.string.remote_add else R.string.remote_edit), onBack) { RemoteHostPage(vm, id, onDone = onBack) }
 
 @Composable
-private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: String) {
+private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Route) -> Unit, query: String) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val model = settings.choice
     val modelName = model.provider?.modelNames?.get(model.model) ?: model.model.takeIf { it.isNotBlank() }
     var folderTab by rememberSaveable { mutableStateOf<Boolean?>(null) }
     folderTab?.let { AgentFolderSheet(vm.workspaces, initiallyExternal = it) { folderTab = null } }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
+    val installed = installationSummary()
     val groups = listOf(
-        R.string.model to listOf(
+        R.string.overview_core to listOf(
             settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName?.substringAfterLast('/'), keywords = model.model),
-            settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = "功能模型"),
             settingsIndexEntry(SettingsSection.Usage, onOpen, keywords = "余额 花费 费用 消耗 token 用量统计"),
-        ),
-        R.string.settings_group_capabilities to listOf(
             settingsIndexEntry(SettingsSection.Extensions, onOpen, keywords = "插件 技能 扩展市场 DSH 推荐 导入 安装 已安装 可更新 skills"),
-            SettingsIndexEntry("安装扩展", keywords = "Linux 扩展 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
-                PreferenceRow("安装扩展", "Linux · 编程工具", R.drawable.dsw_code_outline) { LinuxExtension.requestManage() }
+            settingsIndexEntry(SettingsSection.Phone, onOpen, keywords = "应用授权 手机能力 权限管理 系统权限 手机权限"),
+        ),
+        R.string.overview_agent to listOf(
+            settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = "功能模型"),
+            SettingsIndexEntry(stringResource(R.string.overview_install), keywords = "Linux 扩展 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
+                InstallationRow(installed)
             },
             SettingsIndexEntry(stringResource(R.string.settings_agent_experience), keywords = "应用经验 学习 记忆 示范 教学 待确认 已保存") {
                 PreferenceRow(stringResource(R.string.settings_agent_experience), null, R.drawable.dsw_skill_outline) { open(AppNotesRoute) }
@@ -394,12 +388,12 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
             SettingsIndexEntry(stringResource(R.string.automation), keywords = "定时任务 计划任务 定时提醒 规则") {
                 PreferenceRow(stringResource(R.string.automation), null, R.drawable.dsw_clock_outline) { open(AutomationRoute) }
             },
-            settingsIndexEntry(SettingsSection.Phone, onOpen, keywords = "应用授权 手机能力 权限管理 系统权限 手机权限"),
             settingsIndexEntry(SettingsSection.MultiApp, onOpen),
         ),
         R.string.settings_group_workspace to listOf(
                 settingsIndexEntry(SettingsSection.SystemPresets, onOpen, keywords = "系统提示词 人设 角色 prompt"),
                 settingsIndexEntry(SettingsSection.ChatFolders, { folderTab = false }, keywords = "对话文件夹 工作区"),
+                settingsIndexEntry(SettingsSection.Remote, onOpen, keywords = "SSH 服务器 远程连接"),
                 SettingsIndexEntry(stringResource(R.string.set_busy_send), keywords = "忙时发送 排队 插话 繁忙 排队发送") {
                     BusySendChoice(settings.busySend, vm::setBusySend)
                 },
@@ -420,7 +414,6 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
                         runCatching { uri.openUri("https://github.com/yan450863-ui/SugarDot") }
                     }
                 },
-                settingsIndexEntry(SettingsSection.Remote, onOpen, keywords = "SSH 服务器 远程连接"),
                 settingsIndexEntry(SettingsSection.About, onOpen, summary = BuildConfig.VERSION_NAME,
                     keywords = "版本号 关于糖点"),
         ),
@@ -429,13 +422,15 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
         SettingsResults(query, groups, settings, open) { folderTab = it }
         return
     }
-    groups.forEach { (label, group) ->
+    RuntimeCard(home, installed, open)
+    CoreTiles(onOpen)
+    groups.drop(1).forEach { (label, group) ->
         if (label != 0) Text(stringResource(label), Modifier.padding(start = 6.dp, top = 20.dp, bottom = 8.dp),
             style = DshType.xs13m, color = Dsh.colors.labelSecondary)
         else Spacer(Modifier.height(12.dp))
-        if (group.isNotEmpty()) SettingsCard {
+        if (group.isNotEmpty()) OverviewGroup {
             group.forEachIndexed { index, entry ->
-                if (index > 0) HDivider(Modifier.padding(start = 54.dp))
+                if (index > 0) HDivider(Modifier.padding(start = 51.dp, end = 12.dp))
                 androidx.compose.runtime.key(entry.title) { entry.content() }
             }
         }
@@ -471,9 +466,9 @@ private fun LanguageChoice() {
     val tick = resumeTick()
     val languages = remember(context) { AppLanguage.supported(context) }
     val language = remember(context, tick) { AppLanguage.current(context) }
-    SettingsChoice(R.string.set_language, stringResource(R.string.set_language), null,
+    LanguagePopup(
         listOf(stringResource(R.string.language_system)) + languages.map(AppLanguage::displayName),
-        AppLanguage.selectedIndex(language, languages), icon = R.drawable.dsw_globe_outline) { index ->
+        AppLanguage.selectedIndex(language, languages)) { index ->
         context.findActivity()?.let { AppLanguage.set(it, languages.getOrNull(index - 1)) }
     }
 }
@@ -483,16 +478,11 @@ private fun BusySendChoice(behavior: BusySend, onSelect: (BusySend) -> Unit) {
     val context = LocalContext.current
     var hint by remember { mutableStateOf<Toast?>(null) }
     DisposableEffect(Unit) { onDispose { hint?.cancel() } }
-    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).padding(horizontal = 18.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsRowIcon(R.drawable.dsw_send_outline)
-        Text(stringResource(R.string.busy_send_short), Modifier.weight(1f), style = DshType.base16, color = Dsh.colors.labelPrimary)
-        SettingsPill(R.string.busy_queue_short, R.string.busy_steer_short, behavior == BusySend.Steer, Modifier.width(112.dp)) {
-            onSelect(if (it) BusySend.Steer else BusySend.Queue)
-            hint?.cancel()
-            hint = Toast.makeText(context, if (it) R.string.busy_steer_hint else R.string.busy_queue_hint,
-                Toast.LENGTH_SHORT).also { toast -> toast.show() }
-        }
+    BusySwitch(behavior == BusySend.Steer) {
+        onSelect(if (it) BusySend.Steer else BusySend.Queue)
+        hint?.cancel()
+        hint = Toast.makeText(context, if (it) R.string.busy_steer_hint else R.string.busy_queue_hint,
+            Toast.LENGTH_SHORT).also { toast -> toast.show() }
     }
 }
 
