@@ -1,0 +1,6 @@
+{
+  "name": "lines",
+  "runtime": "python3",
+  "description": "统计非空行数",
+  "script": "from pathlib import Path\ntext=Path('input.txt').read_text(encoding='utf-8')\nprint(sum(bool(line.strip()) for line in text.splitlines()))"
+}

@@ -1,0 +1,9 @@
+Offline OCR assets, included unmodified except for the WASM filename:
+- tesseract.js-core 6.0.0, tesseract-core-lstm.js + tesseract-core-lstm.wasm (reader.wasm)
+  https://registry.npmjs.org/tesseract.js-core/-/tesseract.js-core-6.0.0.tgz
+  https://github.com/naptha/tesseract.js-core (Apache-2.0, ocr/LICENSE).
+- chi_sim.traineddata from the Tesseract authors, tessdata_fast, commit
+  87416418657359cb625c412a48b6e1d6d41c29bd (Apache-2.0, ocr/DATA-LICENSE).
+  https://github.com/tesseract-ocr/tessdata_fast/tree/87416418657359cb625c412a48b6e1d6d41c29bd
+SHA-256: ocr/sha256.json. The Apache License 2.0 is reproduced above.
+The SugarDot adapter uses a fresh local worker per image, without downloading code or data.

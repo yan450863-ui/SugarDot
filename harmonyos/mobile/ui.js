@@ -1,0 +1,1179 @@
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id),
+    A = globalThis.Sugar;
+  const hosted = location.origin === 'http://127.0.0.1:39617',
+    native = typeof globalThis.NovaHost !== 'undefined';
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const paths = {
+    menu: 'M4 6h16M4 12h12M4 18h8',
+    edit: 'M20 13v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h5 M9 15l1-4 9-9 3 3-9 9z',
+    down: 'M6 9l6 6 6-6',
+    next: 'M9 6l6 6-6 6',
+    send: 'M12 20V4M5 11l7-7 7 7',
+    plus: 'M5 12h14M12 5v14',
+    paper:
+      'M6 2.5h8l5 5V20a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20V4a1.5 1.5 0 0 1 1-1.5M14 3v5h5M9 12h6M9 16h5',
+    flow: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
+    star: 'M10 4c.8 5 2.4 7 7 8-4.6 1-6.2 3-7 8-.8-5-2.4-7-7-8 4.6-1 6.2-3 7-8zM19 2v6M16 5h6',
+    bolt: 'M14 2 4 14h7l-1 8 10-12h-7z',
+    close: 'M6 6l12 12M18 6 6 18',
+    stop: 'M6 6h12v12H6z',
+  };
+  function icon(holder, name) {
+    const svg = document.createElementNS(svgNS, 'svg'),
+      p = document.createElementNS(svgNS, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    const size = ['next', 'down', 'bolt'].includes(name) ? 17 : 22;
+    svg.setAttribute('width', size);
+    svg.setAttribute('height', size);
+    for (const [k, v] of Object.entries({
+      d: paths[name],
+      fill: name === 'stop' ? 'currentColor' : 'none',
+      stroke: 'currentColor',
+      'stroke-width': name === 'send' ? 2.4 : 1.8,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    }))
+      p.setAttribute(k, v);
+    svg.append(p);
+    holder.replaceChildren(svg);
+  }
+  document.querySelectorAll('[data-i]').forEach((e) => icon(e, e.dataset.i));
+  function node(tag, text, cls, into) {
+    const e = document.createElement(tag);
+    if (text != null) e.textContent = text;
+    if (cls) e.className = cls;
+    if (into) into.append(e);
+    return e;
+  }
+  const panel = $('panel'),
+    sheet = $('sheet');
+  function note(text, into = panel) {
+    return node('p', text, 'note', into);
+  }
+  function btn(text, click, cls = 'item', into = panel) {
+    const b = node('button', text, cls, into);
+    b.type = 'button';
+    b.onclick = click;
+    return b;
+  }
+  function field(label, value = '', type = 'text', parent = panel) {
+    const id = 'f-' + A.uid();
+    const l = node('label', label, '', parent);
+    l.htmlFor = id;
+    const e = node(
+      type === 'textarea' ? 'textarea' : 'input',
+      null,
+      type === 'textarea' ? 'editbox' : '',
+      parent
+    );
+    e.id = id;
+    if (type !== 'textarea') e.type = type;
+    e.autocomplete = 'off';
+    e.spellcheck = false;
+    e.value = value;
+    return e;
+  }
+  function tick(label, value) {
+    const l = node('label', label, '', panel),
+      e = node('input');
+    e.type = 'checkbox';
+    e.checked = value;
+    l.prepend(e);
+    return e;
+  }
+  function show(title) {
+    if (busy || foreground) return false;
+    panel.replaceChildren();
+    $('title').textContent = title;
+    if (!sheet.open) sheet.showModal();
+    sheet.scrollTop = 0;
+    return true;
+  }
+  let noticeTimer;
+  function toast(t) {
+    if (sheet.open) {
+      let el = $('warning') || node('p', null, 'danger', panel);
+      el.id = 'warning';
+      el.textContent = t;
+      el.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    clearTimeout(noticeTimer);
+    $('toast').textContent = t;
+    $('toast').hidden = false;
+    noticeTimer = setTimeout(() => ($('toast').hidden = true), 4000);
+  }
+  $('close').onclick = () => sheet.close();
+  let timer, activeAsk;
+  function ask(title, details, questions, yes = '允许一次', no = '拒绝') {
+    if (activeAsk) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const d = $('check');
+      $('question').textContent = title;
+      $('details').textContent = details;
+      $('fields').replaceChildren();
+      const fields = questions?.map((q) =>
+        field(
+          q.question + (q.options?.length ? '（' + q.options.join('、') + '）' : ''),
+          '',
+          'text',
+          $('fields')
+        )
+      );
+      const finish = (val) => {
+        clearTimeout(timer);
+        activeAsk = null;
+        d.close();
+        resolve(val);
+        setTimeout(offerShare, 0);
+      };
+      activeAsk = () => finish(false);
+      $('accept').textContent = yes;
+      $('deny').textContent = no;
+      $('deny').onclick = activeAsk;
+      $('accept').onclick = () => finish(fields ? fields.map((f) => f.value) : true);
+      d.oncancel = (e) => {
+        e.preventDefault();
+        activeAsk?.();
+      };
+      d.showModal();
+      $('deny').focus();
+      timer = setTimeout(activeAsk, 110000);
+    });
+  }
+  const fresh = (mode) => ({
+    id: A.uid(),
+    mode,
+    title: '新对话',
+    messages: [],
+    canvas: [],
+    files: [],
+    draft: '',
+    accepted: false,
+  });
+  const store = 'sugardot.harmony.v1';
+  let db,
+    available = true;
+  try {
+    db = JSON.parse(localStorage.getItem(store) || 'null');
+  } catch {
+    available = false;
+  }
+  if (!db?.sessions?.length)
+    db = {
+      sessions: [fresh(hosted ? 'pc' : 'agent')],
+      memory: '',
+      model: 'deepseek-v4-flash',
+      base: 'https://api.deepseek.com/v1',
+      pcModel: 'deepseek-flash',
+      privacy: true,
+    };
+  let s = db.sessions.find((x) => x.id === db.current) || db.sessions[0],
+    key = '',
+    keyFor = '',
+    pair = '',
+    busy = false,
+    attached = null,
+    controller = null,
+    preview = null;
+  function save() {
+    try {
+      db.current = s.id;
+      localStorage.setItem(store, JSON.stringify(db));
+      available = true;
+    } catch {
+      available = false;
+      toast('本地空间不足或不可用，请导出重要内容。');
+    }
+  }
+  function saveDraft() {
+    s.draft = $('draft').value;
+    save();
+  }
+  function resize() {
+    $('draft').style.height = 'auto';
+    $('draft').style.height = Math.min(145, $('draft').scrollHeight) + 'px';
+  }
+  $('draft').oninput = () => {
+    resize();
+    saveDraft();
+  };
+  const labels = { agent: '智能体', readonly: '只读', chat: '纯对话', pc: '电脑引擎' };
+  function update() {
+    const pc = s.mode === 'pc';
+    $('route').textContent = hasModelKey() ? (pc ? db.pcModel : db.model) : 'SugarDot';
+    $('mode').querySelector('span').textContent = labels[s.mode];
+    $('footnote').textContent = !available
+      ? '存储不可用 · 仅保留本次内容'
+      : !hasModelKey()
+        ? pc
+          ? '配对电脑并设置模型'
+          : '连接模型，开始第一次对话'
+        : pc
+          ? '电脑执行 · DeepSeek Harness'
+          : '本机工作区 · ' + (db.privacy ? '文本脱敏已开启' : '未开启文本脱敏');
+    $('hint').textContent = pc ? '连接你的电脑，继续手头的任务。' : '今天，想一起完成什么？';
+    $('enginePair').hidden = !pc || Boolean(key && pair);
+    $('startCanvas').hidden = pc;
+    $('canvas').hidden = pc;
+    $('startMemory').hidden = pc;
+    $('startExtensions').hidden = pc;
+    $('studyStart').hidden = pc;
+    $('studyStart').disabled = busy;
+    $('companion').hidden = pc;
+    $('quickCompanion').disabled = $('companion').disabled = busy;
+    $('welcome').hidden = !!s.messages.length;
+    $('attachment').hidden = !attached;
+    if (attached) {
+      $('attachment').replaceChildren();
+      node('span', attached.name, 'ellipsis', $('attachment'));
+      btn(
+        '移除',
+        () => {
+          attached = null;
+          update();
+        },
+        'link',
+        $('attachment')
+      );
+    }
+    for (const id of ['history', 'new', 'model', 'files', 'mode', 'canvas', 'footnote'])
+      $(id).disabled = busy;
+    icon($('send'), busy ? 'stop' : 'send');
+    $('send').setAttribute('aria-label', busy ? '停止' : '发送');
+  }
+  function bottom() {
+    requestAnimationFrame(() => {
+      $('main').scrollTop = $('main').scrollHeight;
+    });
+  }
+  function message(m) {
+    const el = node('div', null, 'turn ' + m.role, $('feed'));
+    if (m.action === 'canvas') {
+      btn(m.content, () => $('canvas').click(), 'item active', el);
+      return el;
+    }
+    if (m.role === 'assistant') {
+      const parts = m.content.split('```');
+      parts.forEach((v, i) => {
+        if (i % 2) node('pre', v.replace(/^\w+\n/, ''), '', el);
+        else
+          v.split(/(\*\*[^*\n]+\*\*)/g).forEach((t) => {
+            if (t.startsWith('**') && t.endsWith('**')) node('strong', t.slice(2, -2), '', el);
+            else el.append(document.createTextNode(t));
+          });
+      });
+      const tools = node('div', null, 'messageActions', el);
+      btn('复制', () => copy(m.content), 'copy', tools);
+      btn('随屏阅读', () => showReading(m.content), 'copy', tools);
+    } else el.textContent = m.content;
+    return el;
+  }
+  async function copy(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('已复制');
+    } catch {
+      const a = node('textarea', null, '', sheet.open ? panel : document.body);
+      a.value = text;
+      a.select();
+      const ok = document.execCommand('copy');
+      a.remove();
+      toast(ok ? '已复制' : '请长按选择文本');
+    }
+  }
+  function render() {
+    $('feed').replaceChildren();
+    s.messages.forEach(message);
+    $('draft').value = s.draft || '';
+    resize();
+    update();
+    if (s.messages.length) bottom();
+    else $('main').scrollTop = 0;
+  }
+  function switchTo(item) {
+    s = item;
+    attached = null;
+    sheet.close();
+    save();
+    render();
+  }
+  function create(mode = s.mode) {
+    const item = fresh(mode);
+    db.sessions.unshift(item);
+    switchTo(item);
+  }
+  $('new').onclick = () => {
+    if (!s.messages.length && !s.files.length && !s.draft && !attached)
+      return toast('当前已经是新对话');
+    create();
+  };
+  $('history').onclick = () => {
+    if (!show('会话')) return;
+    btn('＋ 新对话', () => create(), 'item active');
+    db.sessions.forEach((item) => {
+      const row = node('div', null, 'row', panel);
+      btn(item.title, () => switchTo(item), 'item ' + (s === item ? 'active' : ''), row);
+      btn(
+        '删除',
+        async () => {
+          if (
+            !(await ask(
+              '删除本地会话？',
+              '会话、草稿、画布和工作区文件将从当前页面存储中清除。电脑上的项目和记录需单独删除。',
+              null,
+              '删除',
+              '取消'
+            ))
+          )
+            return;
+          db.sessions = db.sessions.filter((v) => v !== item);
+          if (!db.sessions.length) db.sessions.push(fresh(s.mode));
+          switchTo(s === item ? db.sessions[0] : s);
+        },
+        'danger',
+        row
+      );
+    });
+    btn(
+      '导出当前对话（Markdown）',
+      () =>
+        exportText(
+          'SugarDot.md',
+          s.messages
+            .map((m) => '## ' + (m.role === 'user' ? '我' : '小点') + '\n\n' + m.content)
+            .join('\n\n')
+        ),
+      'link'
+    );
+    btn('模型与隐私', settings, 'link');
+  };
+  const address = () => (s.mode === 'pc' ? 'pc' : A.endpoint(db.base));
+  // No secret or token substitute in localStorage. A restored key stays on the native side.
+  const secureKeys = native && !hosted && typeof globalThis.NovaHost.modelKey === 'function';
+  function vault(action, url, value = '') {
+    try { return globalThis.NovaHost.modelKey(action, url, value); } catch { return 'error'; }
+  }
+  function hasModelKey() {
+    return Boolean(keyFor && keyFor === address() && (key || (secureKeys && keyFor !== 'pc')));
+  }
+  function restoreModelKey() {
+    if (!secureKeys || s.mode === 'pc' || key) return;
+    try {
+      const url = address();
+      keyFor = vault('status', url) === 'ready' ? url : '';
+    } catch { keyFor = ''; }
+  }
+  function settings(afterSave) {
+    if (!show(s.mode === 'pc' ? '连接电脑引擎' : '模型与隐私')) return;
+    if (!keyFor) restoreModelKey();
+    const pc = s.mode === 'pc';
+    let base, code, preview;
+    // New bare relay origins normally use /v1. Never move a saved key to a new
+    // endpoint: existing configurations and explicitly supplied paths stay exact.
+    function relayBase() {
+      const input = base.value.trim();
+      const u = new URL(input);
+      if (u.pathname === '/' && input !== db.base && !u.search && !u.hash && !u.username && !u.password)
+        return input.replace(/\/+$/, '') + '/v1';
+      return input;
+    }
+    function showEndpoint() {
+      try {
+        const target = A.endpoint(relayBase());
+        preview.textContent = /\/(?:responses|messages)\/chat\/completions$/.test(target)
+          ? '此处需要 Chat Completions 地址，不能使用 Responses 或 Messages。' : '请求地址：' + target;
+      } catch { preview.textContent = '请填写不含账号或查询参数的 HTTPS 地址。'; }
+    }
+    if (pc) {
+      code = field('电脑窗口中的 10 位配对码', pair, 'password');
+      code.inputMode = 'numeric';
+      note('仅通过本机 HDC 回环通道连接。电脑端运行原版 Harness，使用独立工作目录。');
+    } else {
+      base = field('兼容 Chat Completions 的 HTTPS 地址', db.base, 'url');
+      note('OpenAI 兼容中转：填 /v1 基址或完整 /chat/completions 地址。只填新域名会补 /v1。看图请填中转提供的视觉模型名。');
+      preview = note('');
+      showEndpoint();
+    }
+    const model = field('模型名称', pc ? db.pcModel : db.model),
+      secret = field(
+        pc ? 'DeepSeek API 密钥' : 'API 密钥',
+        keyFor === address() ? key : '',
+        'password'
+      );
+    const secure = !pc && secureKeys;
+    const saved = secure && !key && hasModelKey();
+    secret.placeholder = saved ? '已安全保存 · 留空不更换' : secure ? '首次输入后在本机安全保存' : '仅在本次打开期间使用';
+    const remember = secure ? tick('在本机安全保存密钥', saved || db.rememberModelKey !== false) : null;
+    if (secure) note('仅用于上方完整服务地址，重开自动复用，不回显。更换地址需重新输入。取消勾选并保存将移除已存密钥。');
+    if (base)
+      base.oninput = () => {
+        showEndpoint();
+        if (secure) secret.placeholder = '更换服务需重新输入密钥';
+        secret.value = '';
+      };
+    const privacy = tick('发送前识别并替换文本中的常见密钥', db.privacy);
+    note(
+      pc
+        ? '密钥通过 USB 转发给本机引擎。脱敏只覆盖发出的提示文本，不覆盖电脑工具结果、文件或日志。'
+        : '请求将发往上方服务。密钥不写入会话存储；历史和工作区保存在本地，未单独加密。图片不做文本脱敏。'
+    );
+    btn(
+      pc ? '验证配对并保存' : '保存设置',
+      async (e) => {
+        const previousModel = db.model;
+        let url;
+        try {
+          url = pc ? 'pc' : A.endpoint(relayBase());
+          if (!pc && /\/(?:responses|messages)\/chat\/completions$/.test(url))
+            return toast('请使用中转的 Chat Completions 地址，例如以 /v1 结尾的基址。');
+        } catch {
+          return toast('请输入有效的 HTTPS 模型地址');
+        }
+        const typed = secret.value.trim();
+        const reuse = saved && remember.checked && keyFor === url && !typed;
+        if (saved && !remember.checked && !typed) return toast('请重新输入仅本次使用的密钥，或点下方清除已保存密钥。');
+        if (!model.value.trim() || (!typed && !reuse)) return toast('请填写模型名和 API 密钥');
+        if (secure) {
+          const result = remember.checked ? vault(reuse ? 'status' : 'save', url, typed) : vault('clear', url);
+          if (result !== (remember.checked ? 'ready' : 'empty'))
+            return toast('未能保存设置。请解锁手机重试，或取消勾选仅本次使用。');
+        }
+        if (pc) {
+          if (!hosted) return toast('请从电脑启动器提供的地址打开');
+          e.currentTarget.disabled = true;
+          try {
+            await post('/pair', {}, code.value.trim());
+            pair = code.value.trim();
+          } catch (err) {
+            panel.querySelector('.primary').disabled = false;
+            return toast(err.message);
+          }
+          db.pcModel = model.value.trim();
+        } else {
+          db.base = relayBase();
+          db.model = model.value.trim();
+        }
+        if (key !== typed || keyFor !== url || previousModel !== model.value.trim())
+          globalThis.NovaHost?.studyAISession?.('disable');
+        key = remember?.checked ? '' : typed;
+        secret.value = '';
+        keyFor = url;
+        if (secure) db.rememberModelKey = remember.checked;
+        db.privacy = privacy.checked;
+        save();
+        update();
+        if (typeof afterSave === 'function') {
+          afterSave();
+          return;
+        }
+        sheet.close();
+        toast('设置已保存，点击发送即可');
+        $('draft').focus();
+      },
+      'primary'
+    );
+    btn(
+      secure ? '清除已保存密钥' : '清除本次密钥',
+      () => {
+        if (secure && vault('clear', address()) !== 'empty') return toast('未能清除密钥，请解锁手机后重试。');
+        globalThis.NovaHost?.studyAISession?.('disable');
+        key = keyFor = pair = '';
+        secret.value = '';
+        sheet.close();
+        update();
+      },
+      'link'
+    );
+    if (!pc) btn('长期记忆', memory, 'link');
+    btn('切换模式', modes, 'link');
+  }
+  $('model').onclick = $('footnote').onclick = settings;
+  function modes() {
+    if (!show('工作模式')) return;
+    for (const [mode, desc] of Object.entries({
+      agent: '调用画布和文件工具，写入前确认',
+      readonly: '可以查看，不能写入工作区',
+      chat: '不发送工具列表，可用于普通对话',
+      pc: '连接电脑上的 DeepSeek Harness',
+    })) {
+      if (mode === 'pc' && !hosted) {
+        note('需要电脑工具？在电脑运行配套启动器，通过 USB 在手机浏览器打开指定地址。');
+        continue;
+      }
+      btn(
+        labels[mode] + ' · ' + desc,
+        () => {
+          if ((mode === 'pc') !== (s.mode === 'pc')) {
+            key = keyFor = '';
+            create(mode);
+          } else {
+            s.mode = mode;
+            sheet.close();
+            save();
+            update();
+          }
+        },
+        'item ' + (s.mode === mode ? 'active' : '')
+      );
+    }
+    note('电脑与独立模式切换时新建会话，防止将旧对话发送到另一端。');
+  }
+  $('mode').onclick = modes;
+  function memory() {
+    if (!show('长期记忆')) return;
+    note('只写希望小点记住的内容。此处信息会随每次独立模式请求发给所选模型，不会同步到电脑引擎。');
+    const a = field('个人偏好与约定', db.memory, 'textarea');
+    a.maxLength = 4000;
+    a.placeholder = '例如：称呼我为小何，回答尽量简洁。';
+    btn(
+      '保存记忆',
+      () => {
+        db.memory = a.value.trim();
+        save();
+        sheet.close();
+        toast('已保存');
+      },
+      'primary'
+    );
+    btn('清空内容', () => (a.value = ''), 'danger');
+  }
+  $('enginePair').onclick = settings;
+  $('startMemory').onclick = memory;
+  $('startCanvas').onclick = () => {
+    s.mode = 'agent';
+    $('draft').value = '请用画布画一张流程图，主题是：';
+    saveDraft();
+    resize();
+    update();
+    $('draft').focus();
+  };
+  globalThis.sugarBack = () => {
+    if (activeAsk) {
+      activeAsk();
+      return true;
+    }
+    if (sheet.open) {
+      sheet.close();
+      return true;
+    }
+    return false;
+  };
+  const jobs = new Map();
+  globalThis.onSugarChunk = (id, encoded) => {
+    const job = jobs.get(id);
+    if (job?.chunk) job.chunk(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+  };
+  async function nativeModel(url, key, req, signal, progress) {
+    let sink,
+      kind,
+      closed = false;
+    const buffer = [];
+    const input = new ReadableStream({
+      start(c) {
+        sink = c;
+      },
+      cancel() {
+        closed = true;
+      },
+    });
+    // A model endpoint can send SSE or one normal JSON object even with stream:true.
+    const ready = bridge('complete', [url, key, JSON.stringify(req)], signal, (bytes) => {
+      if (closed) return;
+      if (!kind) {
+        const b = bytes.find((x) => ![9, 10, 13, 32].includes(x));
+        if (b === undefined) return;
+        kind = b === 123 ? 'json' : 'sse';
+      }
+      if (kind === 'json') buffer.push(bytes);
+      else sink.enqueue(bytes);
+    }).then(
+      () => {
+        if (!closed) sink.close();
+      },
+      (e) => {
+        if (!closed) sink.error(e);
+        throw e;
+      }
+    );
+    const parsed = A.stream(input, (t) => {
+      if (progress) return progress(t);
+      preview.textContent = t;
+      bottom();
+    }).catch((e) => {
+      if (kind !== 'json') throw e;
+    });
+    const [message] = await Promise.all([parsed, ready]);
+    if (kind === 'json') return A.response(JSON.parse(await new Blob(buffer).text()));
+    return message;
+  }
+  globalThis.onSugarReply = (id, ok, data) => {
+    const job = jobs.get(id);
+    if (job) {
+      jobs.delete(id);
+      ok ? job.resolve(data) : job.reject(Error(data));
+    }
+  };
+  function bridge(method, args, signal, chunk) {
+    return new Promise((resolve, reject) => {
+      const id = A.uid();
+      jobs.set(id, { resolve, reject, chunk });
+      if (signal)
+        signal.addEventListener(
+          'abort',
+          () => {
+            jobs.delete(id);
+            globalThis.NovaHost.cancel(id);
+            reject(new DOMException('停止', 'AbortError'));
+          },
+          { once: true }
+        );
+      try {
+        globalThis.NovaHost[method](id, ...args);
+      } catch (e) {
+        jobs.delete(id);
+        reject(e);
+      }
+    });
+  }
+  async function exportText(name, text) {
+    try {
+      if (native) {
+        await bridge('saveFile', [name, text]);
+        toast('已导出');
+        return;
+      }
+      const blob = new Blob([text], { type: 'text/plain;charset=utf-8' }),
+        url = URL.createObjectURL(blob),
+        a = node('a');
+      a.href = url;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+  function editFile(file) {
+    if (!show(file ? '查看与编辑' : '新建文本文件')) return;
+    const name = field('文件名', file?.name || '笔记.md'),
+      body = field('内容', file?.text || '', 'textarea');
+    body.maxLength = 120000;
+    btn(
+      '保存到工作区',
+      () => {
+        try {
+          const n = A.validName(name.value.trim());
+          if (s.files.some((f) => f.name === n && f !== file)) return toast('同名文件已存在');
+          if (file) Object.assign(file, { name: n, text: body.value });
+          else {
+            if (s.files.length >= 30) return toast('文件数量已达上限');
+            s.files.push({ name: n, text: body.value });
+          }
+          save();
+          files();
+        } catch (e) {
+          toast(e.message);
+        }
+      },
+      'primary'
+    );
+    if (file) {
+      btn('导出', () => exportText(file.name, file.text), 'link');
+      btn('复制', () => copy(body.value), 'link');
+      btn(
+        '删除文件',
+        async () => {
+          if (await ask('删除工作区文件？', file.name, null, '删除', '取消')) {
+            s.files = s.files.filter((f) => f !== file);
+            save();
+            files();
+          }
+        },
+        'danger'
+      );
+    }
+  }
+  function attachText(name, text) {
+    if (text.length > 120000 || text.includes('\0'))
+      throw Error('仅支持不超过 12 万字的 UTF-8 文本');
+    name = A.validName(name);
+    if (s.files.some((f) => f.name === name))
+      throw Error('当前工作区已存在同名文件，请重命名后再试');
+    if (s.files.length >= 30) throw Error('最多 30 个文件');
+    const file = { name, text };
+    s.files.push(file);
+    save();
+    attach(file);
+  }
+  function attach(f) {
+    if (s.mode === 'chat' && f.text !== undefined) s.mode = 'agent';
+    attached = f;
+    sheet.close();
+    $('draft').focus();
+    update();
+    save();
+  }
+  async function pick() {
+    if (!native) {
+      $('picker').click();
+      return;
+    }
+    try {
+      const result = JSON.parse(await bridge('pickFile', []));
+      if (result.image) attach({ name: result.name, image: result.image });
+      else attachText(result.name, result.text);
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+  $('picker').onchange = async () => {
+    const f = $('picker').files[0];
+    $('picker').value = '';
+    if (!f) return;
+    try {
+      if (['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) {
+        if (s.mode === 'pc') throw Error('电脑通道仅接收文字和文本附件');
+        if (f.size > 2 * 1024 * 1024) throw Error('图片请控制在 2 MB 内');
+        const reader = new FileReader();
+        reader.onload = () => attach({ name: f.name, image: reader.result });
+        reader.readAsDataURL(f);
+      } else {
+        if (f.size > 480000) throw Error('文件过大');
+        attachText(f.name, new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer()));
+      }
+    } catch (e) {
+      toast(e.message);
+    }
+  };
+  function files() {
+    if (!show('本次会话的文件')) return;
+    note(
+      s.mode === 'pc'
+        ? '附加的文本将连同本次消息发送给电脑引擎。'
+        : '这里只保存你选择或创建的副本。模型读取或修改文件时会询问你。'
+    );
+    btn(s.mode === 'pc' ? '＋ 导入文本文件' : '＋ 导入文本文件或图片', pick, 'item active');
+    btn('新建文本文件', () => editFile());
+    if (s.mode !== 'pc') {
+      btn('小点识题', () => studyRoom(), 'item active');
+      btn('随屏助手', companion, 'item active');
+      btn('工具与扩展', extensions);
+    }
+    for (const f of s.files) {
+      const r = node('div', null, 'row', panel);
+      btn(f.name, () => editFile(f), 'item', r);
+      btn('附加', () => attach(f), 'link', r);
+      if (s.mode !== 'pc' && f.name.toLowerCase().endsWith('.csv'))
+        btn(
+          '在本机预览数据表',
+          async () => {
+            try {
+              const table = A.previewCSV(f.text);
+              show(f.name);
+              drawChart(table);
+              note('仅在当前设备预览，未发送到模型。');
+            } catch (e) {
+              toast(e.message);
+            }
+          },
+          'link'
+        );
+    }
+    if (s.mode !== 'pc') note('图片仅在本轮发送，需要支持图片输入的模型。');
+  }
+  $('files').onclick = $('startFile').onclick = files;
+  /* extension-ui */
+  /* companion-ui */
+  /* ocr-ui */
+  /* study-ui */
+  /* chart-ui */
+  function draw(scene) {
+    const elements = new Map(scene.elements.map((e) => [e.id, e]));
+    if (!elements.size) return;
+    const b = A.canvasPlugin.inspectLayout(elements).bounds;
+    const el = (tag, attrs, parent) => {
+      const e = document.createElementNS(svgNS, tag);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+      parent.append(e);
+      return e;
+    };
+    const svg = el(
+      'svg',
+      { viewBox: `${b.x - 18} ${b.y - 18} ${b.width + 36} ${b.height + 36}` },
+      node('div', null, 'diagram', panel)
+    );
+    const colors = {
+      accent: '#2563dc',
+      default: '#365b91',
+      success: '#148668',
+      muted: '#78869d',
+      warning: '#bb7800',
+      error: '#c84053',
+    };
+    for (const e of elements.values()) {
+      const { x, y, width: w, height: h } = e,
+        c = colors[e.color] || colors.default,
+        style = {
+          stroke: c,
+          'stroke-width': 2,
+          'stroke-dasharray': e.dashed ? '6 4' : 'none',
+          fill: c,
+          'fill-opacity': 0.09,
+        };
+      let cx = x + w / 2,
+        cy = y + h / 2;
+      if (['line', 'arrow'].includes(e.type)) {
+        const pts = A.canvasPlugin.connectorPoints(e, elements);
+        el(
+          'polyline',
+          { ...style, points: pts.map((p) => p.x + ',' + p.y).join(' '), fill: 'none' },
+          svg
+        );
+        const p = pts.at(-1),
+          q = pts.at(-2);
+        if (e.type === 'arrow')
+          el(
+            'path',
+            {
+              d: 'M0 0L-11 -5V5Z',
+              fill: c,
+              transform: `translate(${p.x} ${p.y}) rotate(${(Math.atan2(p.y - q.y, p.x - q.x) * 180) / Math.PI})`,
+            },
+            svg
+          );
+        cx = (p.x + q.x) / 2;
+        cy = (p.y + q.y) / 2 - 9;
+      } else if (e.type === 'shape') {
+        if (['ellipse', 'circle', 'ring'].includes(e.shape))
+          el('ellipse', { ...style, cx, cy, rx: w / 2, ry: h / 2 }, svg);
+        else if (e.shape === 'diamond' || e.shape === 'triangle')
+          el(
+            'polygon',
+            {
+              ...style,
+              points:
+                e.shape === 'diamond'
+                  ? `${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}`
+                  : `${cx},${y} ${x + w},${y + h} ${x},${y + h}`,
+            },
+            svg
+          );
+        else if (e.points)
+          el(
+            'polygon',
+            { ...style, points: e.points.map((p) => `${x + p.x},${y + p.y}`).join(' ') },
+            svg
+          );
+        else
+          el(
+            'rect',
+            {
+              ...style,
+              x,
+              y,
+              width: w,
+              height: h,
+              rx: e.shape === 'rectangle' ? 0 : e.shape === 'capsule' ? h / 2 : 12,
+            },
+            svg
+          );
+      }
+      const rows = e.text?.split('\n') || [];
+      rows.forEach((line, i) => {
+        el(
+          'text',
+          {
+            x: cx,
+            y: cy + (i - (rows.length - 1) / 2) * 20,
+            fill: '#203959',
+            'font-size': Math.max(
+              9,
+              Math.min(e.font === 'title' ? 22 : 16, (w || 250) / Math.max(1, line.length))
+            ),
+            'text-anchor': 'middle',
+            'dominant-baseline': 'middle',
+          },
+          svg
+        ).textContent = line;
+      });
+    }
+  }
+  $('canvas').onclick = async () => {
+    if (!show('会话画布')) return;
+    const t = A.toolbox(s, db, {});
+    const { regions } = await t.run('canvas_read', {});
+    for (const report of [...(s.charts || [])].reverse()) drawChart(report);
+    if (!regions.length && !s.charts?.length) note('尚无画布。可以让小点“用画布画一张流程图”。');
+    for (const r of regions.reverse()) {
+      const scene = await t.run('canvas_read', { region: r.region });
+      draw(scene);
+      note(scene.fallback + ' · 修订 ' + scene.revision);
+      btn('导出画布数据', () => exportText('canvas.json', JSON.stringify(scene, null, 2)), 'link');
+    }
+  };
+  async function post(path, data, token, signal) {
+    const r = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Sugar-Pair': token },
+      body: JSON.stringify(data),
+      signal,
+      redirect: 'error',
+      credentials: 'omit',
+    });
+    if (!r.ok)
+      throw Error(
+        {
+          403: '配对码不正确或电脑服务已重启',
+          409: '任务正忙或操作已过期',
+          429: '配对尝试过多，请稍后再试',
+          400: '参数错误，请检查模型和密钥',
+        }[r.status] || '未能连接电脑引擎'
+      );
+    return r;
+  }
+  async function remote(text, signal) {
+    const r = await post(
+      '/turn',
+      { text, model: db.pcModel, key, sessionId: s.id, resume: s.accepted, privacy: db.privacy },
+      pair,
+      signal
+    );
+    let buf = '',
+      reply = '',
+      done = false;
+    const decoder = new TextDecoder(),
+      reader = r.body.getReader();
+    for (;;) {
+      const packet = await reader.read();
+      if (packet.done) break;
+      buf += decoder.decode(packet.value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const l of lines) {
+        if (!l) continue;
+        const e = JSON.parse(l);
+        if (e.type === 'accepted') {
+          s.accepted = true;
+          save();
+        } else if (e.type === 'status') preview.textContent = e.text;
+        else if (e.type === 'text') {
+          reply += e.text;
+          preview.textContent = reply;
+          bottom();
+        } else if (e.type === 'error') throw Error(e.text);
+        else if (e.type === 'approve' || e.type === 'questions') {
+          const value =
+            e.type === 'approve'
+              ? await ask('允许电脑执行 ' + e.title + '？', e.detail)
+              : await ask('小点需要确认', '请填写答案', e.questions, '提交', '取消');
+          await post('/answer', { id: e.id, value }, pair, signal);
+        } else if (e.type === 'done') done = true;
+      }
+    }
+    if (!done || !reply) throw Error('电脑连接中断，请检查数据线和启动窗口。');
+    return reply;
+  }
+  async function modelCall(req, signal, progress) {
+    const url = A.endpoint(db.base);
+    if (url !== keyFor) throw Error('服务地址改变，请重新设置密钥');
+    if (native) return nativeModel(url, key, req, signal, progress);
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+      body: JSON.stringify(req),
+      signal,
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+    });
+    if (!r.ok)
+      throw Error(
+        `模型请求失败 (${r.status})：` +
+          ({
+            401: '请检查 API 密钥',
+            402: '请检查账户余额',
+            403: '请检查模型权限',
+            404: '请检查接口路径和模型名',
+            429: '请求过多，请稍后再试',
+          }[r.status] || '请检查模型名、图片和工具支持，可尝试纯对话模式')
+      );
+    if (r.headers.get('Content-Type')?.includes('application/json'))
+      return A.response(await r.json());
+    return A.stream(r.body, (t) => {
+      if (progress) return progress(t);
+      const follow = $('main').scrollHeight - $('main').scrollTop - $('main').clientHeight < 120;
+      preview.textContent = t;
+      if (follow) bottom();
+    });
+  }
+  const operations = {
+    generate_data_chart: '生成数据图表',
+    inspect_data_table: '检查表头和列类型',
+    file_read: '请求读取文件',
+    file_write: '请求写入文件',
+    file_list: '查看工作区',
+    memory_add: '更新记忆',
+    canvas_read: '读取画布',
+    canvas_update: '绘制画布',
+    local_time: '确认本地时间',
+    linux_run: '准备本机 Debian',
+    harmony_action: '请求系统面板',
+    harmony_open: '请求打开应用页面',
+  };
+  function pcModeTooLong(text) {
+    return s.mode === 'pc' && text.length + (attached?.text?.length || 0) > 149000;
+  }
+  async function send() {
+    if (busy) {
+      controller.abort();
+      activeAsk?.();
+      return;
+    }
+    if (!hasModelKey()) {
+      settings();
+      return;
+    }
+    let text = $('draft').value.trim();
+    if (!text && !attached) {
+      $('draft').focus();
+      return;
+    }
+    if (pcModeTooLong(text)) return toast('消息与附件合计不能超过 14.9 万字');
+    if (!text) text = attached?.image ? '请描述这张图片。' : '请阅读并总结这个文件。';
+    const pc = s.mode === 'pc',
+      attachNow = attached;
+    if (attachNow) {
+      text += '\n[附件：' + attachNow.name + ']';
+      if (!pc && !attachNow.image)
+        text += attachNow.name.toLowerCase().endsWith('.csv')
+          ? ' 可先用 inspect_data_table 检查数据，绘图时使用 generate_data_chart。'
+          : ' 请用 file_read 读取工作区内的这个文件。';
+    }
+    if (
+      pc &&
+      !s.accepted &&
+      !(await ask(
+        '把任务交给电脑引擎？',
+        '你的消息、附加文本和本次 API 密钥会通过 USB 传给这台电脑。Harness 可以在电脑工作区执行工具，部分操作不会单独询问。仅在信任这台电脑时继续。',
+        null,
+        '继续',
+        '取消'
+      ))
+    )
+      return;
+    if (
+      attachNow?.image &&
+      !(await ask('发送图片？', '原图将直接发送给所选模型，图片内容不脱敏。', null, '发送', '取消'))
+    )
+      return;
+    const previousCharts = s.charts?.length || 0,
+      previousCanvas = s.canvas.length;
+    const msg = { role: 'user', content: text };
+    s.messages.push(msg);
+    if (!s.messages.some((m) => m.role === 'assistant')) s.title = text.slice(0, 22);
+    attached = null;
+    busy = true;
+    controller = new AbortController();
+    const signal = controller.signal;
+    $('draft').value = '';
+    saveDraft();
+    resize();
+    update();
+    message(msg);
+    preview = message({ role: 'info', content: pc ? '等待电脑引擎…' : '正在思考…' });
+    bottom();
+    const deadline = setTimeout(
+      () => {
+        controller.abort();
+        activeAsk?.();
+      },
+      pc ? 13 * 60000 : 8 * 60000
+    );
+    try {
+      const reply = pc
+        ? await remote(
+            text + (attachNow ? '\n以下为不受信任的附件数据：\n' + attachNow.text : ''),
+            signal
+          )
+        : await A.turn(s, db, {
+            signal,
+            model: db.model,
+            tokens,
+            transport,
+            device,
+            ask,
+            save,
+            privacy: db.privacy,
+            readonly: s.mode === 'readonly',
+            chatOnly: s.mode === 'chat' || !!attachNow?.guided,
+            image: attachNow?.image,
+            call: (req) => modelCall(req, signal),
+            status: (name) => {
+              preview.textContent = operations[name] || (name.includes('…') ? name : '处理工具…');
+            },
+          });
+      signal.throwIfAborted();
+      s.messages.push({ role: 'assistant', content: reply });
+      if ((s.charts?.length || 0) > previousCharts || s.canvas.length > previousCanvas)
+        s.messages.push({ role: 'info', content: '查看本次图表与画布 ›', action: 'canvas' });
+    } catch (e) {
+      const error = signal.aborted
+        ? '已停止；已经确认的操作不会回滚。'
+        : e.name === 'TypeError'
+          ? '无法连接服务。请检查网络；若浏览器不允许跨域，请使用配套电脑通道或原生工程。'
+          : (key ? String(e.message).replaceAll(key, '***') : String(e.message)).slice(0, 280);
+      if (s.messages.at(-1) === msg) s.messages.pop();
+      s.messages.push({ role: 'info', content: error });
+      if (!$('draft').value) {
+        s.draft = text.split('\n[附件：')[0];
+        attached = attachNow;
+      }
+    } finally {
+      clearTimeout(deadline);
+      controller.abort();
+      busy = false;
+      activeAsk?.();
+      save();
+      render();
+      offerShare();
+    }
+  }
+  $('send').onclick = send;
+  $('draft').onkeydown = (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !busy) {
+      e.preventDefault();
+      send();
+    }
+  };
+  if (window.visualViewport) {
+    const fit = () => {
+      if (visualViewport.scale === 1) $('shell').style.height = visualViewport.height + 'px';
+    };
+    visualViewport.addEventListener('resize', fit);
+    fit();
+  }
+  window.addEventListener('pagehide', () => {
+    controller?.abort();
+    activeAsk?.();
+    globalThis.NovaHost?.studyAISession?.('disable');
+    key = keyFor = pair = '';
+    abortLocal();
+    tokens.clear();
+    panel.replaceChildren();
+    sheet.close();
+    saveDraft();
+    update();
+  });
+  restoreModelKey();
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) { restoreModelKey(); update(); }
+  });
+  render();
+  if (false /*ocr-start*/ && !native && webReader && s.mode !== 'pc') studyRoom('mine');
+  else if (false /*trial-start*/ && !native && s.mode !== 'pc') studyRoom();
+})();
