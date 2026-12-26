@@ -103,6 +103,15 @@ internal fun TraceHost(vm: ConversationController) {
     }
     Dialog(onDismissRequest = vm::closeDetails,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val view = androidx.compose.ui.platform.LocalView.current
+        val dark = Dsh.colors.isDark
+        androidx.compose.runtime.SideEffect {
+            val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (window != null) androidx.core.view.WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
         SettingsPage(stringResource(R.string.w_trace), vm::closeDetails, scrollContent = false, serviceStyle = true) {
             TrajectoryView(vm, entry.start, entry.number)
         }
@@ -131,7 +140,6 @@ fun TrajectoryView(vm: ConversationController, start: Long? = null, number: Int?
     var inspecting by remember(live.sessionId) { mutableStateOf<TrajRecord?>(null) }
     var filter by remember(live.sessionId) { mutableStateOf(RecordFilter.All) }
     val records = remember(t) { t.records }
-    val filtered = remember(records, filter) { records.filter(filter::accepts) }
     val turns = remember(t, filter) { t.turns.filter { turn -> turn.records.any(filter::accepts) } }
     val rows = remember(turns, shownTurns, filter, collapsed.toMap()) {
         turns.takeLast(shownTurns).flatMap { turn ->
@@ -198,8 +206,11 @@ fun TrajectoryView(vm: ConversationController, start: Long? = null, number: Int?
                     t.usage.cacheHitRate?.let { stringResource(R.string.usage_cache_hit_short, (if (t.usage.cachePartial) "≈" else "") + Fmt.percent(it)) }
                 )
                 if (metrics.isNotEmpty()) Text(metrics.joinToString(" · "), style = DshType.xxs12, color = c.labelSecondary)
-                if (filtered.isNotEmpty()) {
-                    Timeline(filtered, t.start, t.end, Modifier) { rec -> jump = rec.id }
+                if (records.isNotEmpty()) {
+                    Timeline(records, t.start, t.end, Modifier) { rec ->
+                        if (!filter.accepts(rec)) filter = RecordFilter.All
+                        jump = rec.id
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
                         for (kind in listOf(RecordKind.User, RecordKind.Assistant, RecordKind.Tool)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +241,7 @@ fun TrajectoryView(vm: ConversationController, start: Long? = null, number: Int?
                         is RecRow -> RecordRow(r.rec, r.turn) { inspecting = r.rec }
                     }
                 }
-                if (filtered.isEmpty()) item { Text(stringResource(if (records.isEmpty()) R.string.traj_empty else R.string.traj_filter_empty),
+                if (turns.isEmpty()) item { Text(stringResource(if (records.isEmpty()) R.string.traj_empty else R.string.traj_filter_empty),
                     Modifier.padding(24.dp), style = DshType.xs13, color = c.labelTertiary) }
             }
         }
@@ -298,23 +309,26 @@ private fun TurnHeaderRow(turn: TrajTurn, collapsed: Boolean, onToggle: () -> Un
             Spacer(Modifier.width(6.dp))
             Chevron(open = !collapsed)
         }
-        if (turn.number != null) Text(turnSummary(context, turn), style = DshType.xxs12, color = c.labelSecondary)
+        if (turn.number != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            turnSummary(context, turn).forEach { Text(it, style = DshType.xxs12, color = c.labelSecondary) }
+        }
     }
 }
 
 /** 用时 · 调用次数 · Token · 缓存命中 · 首次反馈 for one turn; parts the log has no data for are left out. */
-private fun turnSummary(context: android.content.Context, turn: TrajTurn): String {
+private fun turnSummary(context: android.content.Context, turn: TrajTurn): List<String> {
     return listOfNotNull(
         turn.end?.let { context.getString(R.string.traj_turn_took, Fmt.duration(context, it - turn.start)) },
         context.getString(R.string.traj_turn_calls, turn.toolCalls),
-        turn.usage.takeIf { !it.isEmpty }?.let { "${Fmt.tokens(it.total)} tok" },
+        turn.usage.takeIf { !it.isEmpty }?.let { "${Fmt.tokens(it.total)} Token" },
         turn.usage.takeIf { !it.isEmpty }?.let { usage ->
             val rate = usage.cacheHitRate?.let { (if (usage.cachePartial) "≈" else "") + Fmt.percent(it) } ?: "—"
             context.getString(R.string.usage_cache_hit_short,
                 rate)
         },
         turn.firstOutputMs?.let { context.getString(R.string.traj_turn_first, Fmt.shortDuration(it)) },
-    ).joinToString(" · ")
+    )
 }
 
 @Composable
@@ -341,10 +355,12 @@ private fun RecordRow(r: TrajRecord, turn: TrajTurn, onClick: () -> Unit) {
                 Text(Fmt.dateTime(r.start).substringAfter(' '), style = DshType.xxxs11, color = c.labelSecondary)
                 if (r.status == RecordStatus.Pending) Spinner(12.dp)
                 else r.duration?.takeIf { r.kind != RecordKind.User && r.kind != RecordKind.Context }?.let { Text(Fmt.shortDuration(it), style = DshType.mono11, color = c.labelTertiary) }
-                r.usage?.takeIf { !it.isEmpty }?.let { Text("${Fmt.tokens(it.total)} tok", style = DshType.mono11, color = c.labelCaption) }
+                r.usage?.takeIf { !it.isEmpty }?.let { Text("${Fmt.tokens(it.total)} Token", style = DshType.mono11, color = c.labelCaption) }
             }
             Text(title.take(320).replace('\n', ' '), style = DshType.s14m, color = if (r.issue) c.error else c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (r.toolCall) r.output?.take(512)?.lineSequence()?.firstOrNull { it.isNotBlank() }?.let {
+            if (r.toolCall) r.output?.take(512)?.trimStart()?.takeUnless {
+                it.startsWith("{") || it.startsWith("[{")
+            }?.lineSequence()?.firstOrNull { it.isNotBlank() }?.let {
                 Text(it.take(160), style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Relative duration bar inside the turn.
