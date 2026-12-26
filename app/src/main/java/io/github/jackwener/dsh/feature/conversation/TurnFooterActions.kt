@@ -175,7 +175,7 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
             contentColor = ChatPalette.usageInk) {
             Row(Modifier.horizontalScroll(rememberScrollState()).heightIn(min = 40.dp)
                 .clearAndSetSemantics { contentDescription = summary },
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
                 UsageMetric(R.drawable.dsw_upload_outline, input)
                 UsageMetric(R.drawable.dsw_download_outline, output)
                 UsageMetric(R.drawable.dsw_bolt_outline, speed?.let { "$it/s" } ?: unknown, accent = speed != null)
@@ -187,7 +187,7 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
 
 @Composable
 private fun UsageMetric(icon: Int, value: String, accent: Boolean = false) {
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(icon, size = 12.dp, tint = ChatPalette.usageIcon)
         Text(value, style = if (accent) DshType.xxs12m else DshType.xxxs11,
             color = if (accent) Dsh.colors.brandPrimary else ChatPalette.usageInk, maxLines = 1, softWrap = false)
