@@ -329,12 +329,13 @@ class CapabilityHub @Inject constructor(
             else ToolResult.error(if (name in RECOVERABLE_WRITES) "result_unknown" else "timeout", "The step did not finish within ${budgetMs / 1000}s and was cancelled. " +
                 "Check the current state (e.g. screen_read / device_status) before retrying.")
         }
-        return withSoftwareGuidance(sessionId, name, completed, viaEngine)
+        return withSoftwareGuidance(sessionId, name, completed, viaEngine,
+            if (name == "linux_exec") args.str("command") else null)
     }
 
-    private suspend fun withSoftwareGuidance(sessionId: String, name: String, completed: ToolResult, viaEngine: Boolean): ToolResult {
+    private suspend fun withSoftwareGuidance(sessionId: String, name: String, completed: ToolResult, viaEngine: Boolean, command: String? = null): ToolResult {
         if (!viaEngine || sessionId.isBlank() || ruleIdOfSession(sessionId) != null) return completed
-        val skill = softwareSkillFor(name, if (completed.ok) null else completed.errorCode ?: "failed", completed.outcome) ?: return completed
+        val skill = softwareSkillFor(name, if (completed.ok) null else completed.errorCode ?: "failed", completed.outcome, command) ?: return completed
         val interval = softwareSkillInterval(sessions.get().state(sessionId).value.events)
         val guidance = softwareSkills.guidance(sessionId, interval, skill) ?: return completed
         // The device bridge joins error.message and content in the model-facing error.

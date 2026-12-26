@@ -21,6 +21,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class SoftwareSkillBookTest {
+    @Test fun gitSkillUsesOnlyGitCommandsAndHonorsTheSwitch() {
+        val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
+        for (cmd in listOf("git status", "git -C demo diff", "sugarapp git . log", "sugarapp init demo web --git", "sugarapp snapshot demo fix")) {
+            assertEquals(GIT_SKILL, softwareSkillFor("linux_exec", null, command = cmd)?.id)
+        }
+        assertNull(softwareSkillFor("linux_exec", null, command = "echo git status"))
+        assertNull(softwareSkillFor("linux_exec", null, command = "sugarapp check demo"))
+        assertEquals("development", softwareSkillFor("linux_exec", "linux_not_installed", command = "git status")?.id)
+        val guide = checkNotNull(softwareSkillFor("linux_exec", null, command = "git status"))
+        book.setEnabled(GIT_SKILL, false)
+        assertNull(book.guidance("git", "", guide))
+        book.setEnabled(GIT_SKILL, true)
+        assertTrue(book.guidance("git", "", guide).orEmpty().contains("git diff --cached"))
+        assertNull(book.guidance("git", "", guide))
+    }
+
     @Test fun linuxExecutionErrorsUseDevelopmentGuidance() {
         for (error in listOf("linux_not_installed", "linux_busy", "linux_failed", "linux_exit", "timeout")) {
             assertEquals(SoftwareSkill("development", error), softwareSkillFor("linux_exec", error))

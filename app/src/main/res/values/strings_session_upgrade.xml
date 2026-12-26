@@ -1,6 +1,10 @@
 <resources>
     <string name="auto_resume_paused">Background startup is off. Open the conversation to continue.</string>
     <string name="developer_tools_title">Developer tools</string>
+    <string name="git_skill_title">Git version management</string>
+    <string name="git_skill_trigger">Review changes, create local commits and inspect history</string>
+    <string name="git_skill_body">Check the current branch, staged changes and untracked files. Commit only the requested files. Remote updates, rollback and discarding work require explicit instructions. This switch controls guidance only.</string>
+    <string name="development_skill_title">Project development</string>
     <string name="developer_skills_hint">Linux tools, saved versions, and workspace development</string>
     <string name="developer_skills_body">Check registered tools and versions before installing. Wait for a missing environment to become available, stop polling while it is busy, and inspect receipts and existing files before retrying. Preserve source and storage keys when updating projects.</string>
     <string name="auto_start_app">Allow automatic startup</string>

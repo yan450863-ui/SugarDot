@@ -23,7 +23,9 @@ private const val HANDOFF = "user-handoff"
 internal const val TROUBLESHOOTING_SKILL = "operation-troubleshooting"
 private const val MULTI_APP = "multi-app-connectivity"
 internal const val BROWSER = "browser-automation"
-private val skills = setOf(DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
+internal const val GIT_SKILL = "git-management"
+private val gitCommand = Regex("""^\s*(?:git(?:\s|$)|sugarapp\s+(?:git|snapshot)(?:\s|$)|sugarapp\s+init\s+[^;&|]+\s+--git(?:\s|$))""")
+private val skills = setOf(GIT_SKILL, DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
 private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read", "browser_images", "browser_choose", "browser_screenshot")
 private val downloadActions = setOf("browser_download", "jian_download_status")
 private val downloadErrors = setOf("download_not_available", "download_unsupported", "jian_download_unavailable", "result_unknown", "timeout")
@@ -37,7 +39,10 @@ private val troubleshootingErrors = setOf("invalid_args", "loop_guard", "result_
 private val linuxErrors = setOf("linux_not_installed", "linux_busy", "linux_failed", "linux_exit", "timeout")
 private const val NO_EFFECT = "no_effect"
 
-internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null): SoftwareSkill? = when {
+internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null,
+                              command: String? = null): SoftwareSkill? = when {
+    tool == "linux_exec" && (error == null || error == "linux_exit") && gitCommand.containsMatchIn(command.orEmpty()) ->
+        SoftwareSkill(GIT_SKILL, "first:git")
     tool in browserActions && error in setOf("visual_unavailable", "expired", "denied") -> SoftwareSkill(BROWSER, error.orEmpty())
     tool == "linux_exec" && error in linuxErrors -> SoftwareSkill("development", checkNotNull(error))
     tool == "multi_app_check" || error == "multi_app_disabled" ||

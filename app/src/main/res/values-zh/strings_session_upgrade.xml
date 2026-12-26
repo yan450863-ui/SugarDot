@@ -1,6 +1,10 @@
 <resources>
     <string name="auto_resume_paused">自启动已关闭，打开对话后可以继续。</string>
     <string name="developer_tools_title">耗时诊断与 Git 审查</string>
+    <string name="git_skill_title">Git 版本管理</string>
+    <string name="git_skill_trigger">查看改动、保存本地版本、比较历史</string>
+    <string name="git_skill_body">先确认项目和分支，区分已暂存、未暂存、未跟踪文件。只提交本次指定的内容。推送、回退或丢弃改动前确认你的要求。此开关只控制技能提示。</string>
+    <string name="development_skill_title">项目开发</string>
     <string name="developer_skills_hint">Linux 工具、已登记版本与工作区开发</string>
     <string name="developer_skills_body">安装前先核对已登记工具及版本。环境缺失时等待可用，繁忙时停止轮询，执行失败后检查回执和已有文件再判断是否重试。更新项目时保留原源码和存储键。</string>
     <string name="system_presets_title">系统指令</string>
