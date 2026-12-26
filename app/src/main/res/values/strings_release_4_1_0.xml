@@ -1,0 +1,9 @@
+<resources>
+    <string name="release_note_sugar_4_1_0">点击对话状态行，直接查看这一轮的执行轨迹。可按工具或异常筛选，返回时保留阅读位置。\n新增跟随系统、浅色和夜间模式。重新设计设置、模型服务和用量图表，支持批量设置聊天模型的上下文窗口。\n安装编程工具后，可在右侧菜单缩放和拖动 Git 版本树。优化长对话滚动和流式回复。</string>
+    <string name="release_note_sugar_4_0_35">支持截取内置浏览器画面提问，可选在本机遮盖图片中的敏感文字。新增三档阅读排版，优化图表、图片来源和工作区。</string>
+    <string name="release_note_sugar_4_0_33">新增软件开发指引，支持在 Linux v2 中创建离线网页项目并打包为 ZIP。通过自检的工具可跨对话复用。</string>
+    <string name="release_note_sugar_4_0_32">网页搜索按问题选择来源，搜索词先在本机脱敏。改进新闻、文档和社区问答摘要。</string>
+    <string name="release_note_sugar_4_0_21">长按对话文字即可引用选区提问。修复网页搜索和画布分词可能导致的引擎重启。</string>
+    <string name="release_note_sugar_4_0_12">图表、导图、矩阵和关系图采用统一的可折叠视图。</string>
+    <string name="release_note_sugar_4_0_11">本地对话输入栏恢复图片脱敏入口，持续通知显示任务状态。</string>
+</resources>
