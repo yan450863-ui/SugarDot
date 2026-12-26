@@ -3,7 +3,12 @@ package io.github.jackwener.dsh.feature.conversation
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,7 +68,7 @@ internal fun GitTree(rows: List<GitVersion>, modifier: Modifier, select: (String
         BoxWithConstraints(Modifier.fillMaxSize().clip(RoundedCornerShape(18.dp)).background(surface.copy(.48f))) {
             val columns = levels.maxOf { it.size }
             val dx = (maxWidth / columns.coerceAtMost(2)).coerceIn(144.dp, 224.dp)
-            val dy = 90.dp * fontScale + 34.dp
+            val dy = 100.dp * fontScale + 34.dp
             val width = dx * columns
             val height = dy * levels.size
             val viewport = Offset(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
@@ -74,10 +79,27 @@ internal fun GitTree(rows: List<GitVersion>, modifier: Modifier, select: (String
                     pos.y.coerceIn(minOf(gap.y, 0f), 0f))
             }
             Box(Modifier.fillMaxSize().pointerInput(viewport, content) {
-                detectTransformGestures { focus, pan, factor, _ ->
-                    val next = (zoom * factor).coerceIn(.45f, 2.5f)
-                    shift = limit(focus + pan + (limit(shift, zoom) - focus) * (next / zoom), next)
-                    zoom = next
+                // Capture a second finger before two different clickable nodes can claim it.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var moving = false
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val first = event.changes.first()
+                        if (event.changes.size > 1 || (first.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            moving = true
+                        }
+                        if (moving) {
+                            val focus = event.calculateCentroid(useCurrent = false)
+                            if (focus != Offset.Unspecified) {
+                                val next = (zoom * event.calculateZoom()).coerceIn(.45f, 2.5f)
+                                val pivot = (limit(shift, zoom) - focus) * (next / zoom)
+                                shift = limit(focus + event.calculatePan() + pivot, next)
+                                zoom = next
+                            }
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
                 }
             }.wrapContentSize(Alignment.TopStart, unbounded = true).size(width, height).graphicsLayer {
                 val pos = limit(shift, zoom)
@@ -132,7 +154,7 @@ internal fun GitTree(rows: List<GitVersion>, modifier: Modifier, select: (String
                                 if (row.current) Text("当前", color = workBlue, style = DshType.xxxs11, maxLines = 1)
                             }
                             Text(row.subject, Modifier.padding(vertical = 4.dp), color = workInk, style = DshType.s14m,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val label = listOfNotNull(if (row.parents.size > 1) "合并" else if (row.parents.isEmpty()) "初始" else null,
                                 row.labels.ifBlank { null }).joinToString(" · ")
                             Text(label.ifBlank { row.date }, color = workMuted, style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
