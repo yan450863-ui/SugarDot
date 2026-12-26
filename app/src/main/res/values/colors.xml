@@ -1,4 +1,5 @@
 <resources>
     <color name="launcher_bg">#FFFFFFFF</color>
+    <color name="startup_bg">#FFF5F7FC</color>
     <color name="shortcut_bg">#FF171D38</color>
 </resources>

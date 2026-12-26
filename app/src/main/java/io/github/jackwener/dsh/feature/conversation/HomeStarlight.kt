@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -48,6 +49,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -67,6 +69,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
 import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import io.github.jackwener.dsh.core.session.RowStatus
+import io.github.jackwener.dsh.feature.startup.LocalStartupMascotHandoff
 import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.abs
@@ -82,10 +85,14 @@ internal fun HomeStarlight(
     onQuickStart: (String) -> Unit,
 ) {
     val scene = remember { StarlightScene() }
+    val handoff = LocalStartupMascotHandoff.current
+    val handoffOwner = remember { Any() }
+    DisposableEffect(handoff) { onDispose { handoff?.clear(handoffOwner) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var quickStart by remember { mutableStateOf(false) }
-    LaunchedEffect(scene, lifecycle, quickStart) {
-        if (!quickStart) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+    LaunchedEffect(scene, lifecycle, quickStart, handoff) {
+        // Don't animate two full-screen particle fields simultaneously during startup.
+        if (!quickStart && handoff == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var previous = withFrameMillis { it }
             while (true) withFrameMillis {
                 scene.advance((it - previous).coerceIn(0L, 50L).toFloat())
@@ -143,10 +150,13 @@ internal fun HomeStarlight(
                     }
                 }, contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.starlight_candy), stringResource(R.string.starlight_candy),
-                    Modifier.size(mascotWidth, paintedHeight).graphicsLayer {
-                        scaleX = scene.candyScale
-                        scaleY = scaleX
-                    })
+                    Modifier.size(mascotWidth, paintedHeight)
+                        .onGloballyPositioned { handoff?.setBounds(handoffOwner, it.boundsInRoot()) }
+                        .graphicsLayer {
+                            scaleX = scene.candyScale
+                            scaleY = scaleX
+                            alpha = handoff?.homeAlpha ?: 1f
+                        })
             }
             Spacer(Modifier.weight(if (compact) .58f else .49f))
             Text(stringResource(greeting), style = if (compact) DshType.xl24 else DshType.display30,

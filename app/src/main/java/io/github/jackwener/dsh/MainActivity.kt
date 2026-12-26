@@ -1,7 +1,9 @@
 package io.github.jackwener.dsh
 
+import android.animation.ValueAnimator
 import android.content.Intent
 import android.os.Bundle
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -57,6 +59,10 @@ import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.feature.runtime.LinuxExtensionHost
 import io.github.jackwener.dsh.feature.runtime.LinuxSetupViewModel
 import io.github.jackwener.dsh.feature.settings.SettingsSection
+import io.github.jackwener.dsh.feature.startup.LocalStartupMascotHandoff
+import io.github.jackwener.dsh.feature.startup.StartupLaunchGate
+import io.github.jackwener.dsh.feature.startup.StartupMascotHandoff
+import io.github.jackwener.dsh.feature.startup.StartupSplash
 import io.github.jackwener.dsh.core.account.PlatformPage
 import io.github.jackwener.dsh.nav.HomeRoute
 import io.github.jackwener.dsh.feature.settings.SetupService
@@ -111,6 +117,7 @@ class MainActivity : ComponentActivity() {
     /** Settings section to open (EXTRA_SECTION, e.g. the quick panel's 登录 / 添加 API Key / 打开自检). */
     private var pendingSection by mutableStateOf<String?>(null)
     private var navReady by mutableStateOf(false)
+    private var showStartupAnimation by mutableStateOf(false)
 
     /** Android 10–12: the in-app language (AppLanguage); 13+ does it itself. */
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(io.github.jackwener.dsh.core.platform.AppLanguage.wrap(newBase))
@@ -133,6 +140,18 @@ class MainActivity : ComponentActivity() {
         }
         handleAppLink(intent)
         if (savedInstanceState == null) handleExtensionShare(intent)
+        // Only a normal launcher entry on the first Activity creation of this process.
+        // Notification/session links, shortcuts and accessibility skip the visual overlay.
+        val ordinaryLaunch = intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
+            intent.data == null && pendingSession == null && pendingSection == null && !pendingNew &&
+            !intent.getBooleanExtra(EXTRA_OPEN_RUNNING, false) &&
+            !intent.hasExtra(io.github.jackwener.dsh.core.mainchat.ChatReminder.EXTRA_RECORD)
+        showStartupAnimation = startupGate.shouldPlay(
+            restored = savedInstanceState != null,
+            normalLauncher = ordinaryLaunch,
+            animationsEnabled = ValueAnimator.areAnimatorsEnabled() &&
+                getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled != true,
+        )
         setContent {
             val vm: MainViewModel = hiltViewModel()
             val boot by vm.boot.collectAsStateWithLifecycle()
@@ -154,13 +173,18 @@ class MainActivity : ComponentActivity() {
                 // Platform pages (sign-in, 充值, 用量): a destination of their own (PlatformPageSync).
                 val platformPage by account.page.collectAsStateWithLifecycle()
                 CompositionLocalProvider(LocalAccount provides account) {
+                    val handoff = remember { StartupMascotHandoff() }
                     Box(Modifier.fillMaxSize().background(c.bgBase)) {
                         // The previous navigation graph could save a now-removed settings route.
-                        key("nav-graph-v3") { AppNav(boot, platformPage) }
+                        CompositionLocalProvider(LocalStartupMascotHandoff provides handoff.takeIf { showStartupAnimation }) {
+                            key("nav-graph-v3") { AppNav(boot, platformPage) }
+                        }
                         AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.
                         io.github.jackwener.dsh.feature.update.UpdateHost(updater)
                         if (!(navReady && io.github.jackwener.dsh.feature.extensions.BetaNotice(beta))) LinuxExtensionHost(linuxSetup)
+                        // Navigation and engine initialization continue underneath; the animation does not gate either.
+                        if (showStartupAnimation) StartupSplash(handoff) { showStartupAnimation = false }
                     }
                 }
             }
@@ -178,6 +202,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        showStartupAnimation = false
         setIntent(intent)
         intent.getStringExtra(io.github.jackwener.dsh.core.mainchat.ChatReminder.EXTRA_RECORD)?.let {
             io.github.jackwener.dsh.core.mainchat.ChatReminder.pendingRecord.value = it
@@ -187,6 +212,11 @@ class MainActivity : ComponentActivity() {
         pendingNew = intent.getBooleanExtra(EXTRA_NEW_SESSION, false)
         handleAppLink(intent)
         handleExtensionShare(intent)
+    }
+
+    override fun onPause() {
+        showStartupAnimation = false
+        super.onPause()
     }
 
 
@@ -299,6 +329,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private val startupGate = StartupLaunchGate()
         const val EXTRA_SESSION = "session"
         /** A SettingsSection name to open on arrival. */
         const val EXTRA_SECTION = "settings_section"
