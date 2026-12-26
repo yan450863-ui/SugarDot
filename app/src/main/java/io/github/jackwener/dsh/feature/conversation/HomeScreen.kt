@@ -249,6 +249,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                     val local = host == null
                     SessionDrawer(
                         sessions = sessions, status = status, currentId = currentId,
+                        tasks = if (local) visibleTasks else emptyList(),
                         layer = drawerLayer,
                         onRemoteHost = { id -> scope.launch { menus.show(HomeMenu.Closed) }; onRemoteHost(id) },
                         onNew = { vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) } },

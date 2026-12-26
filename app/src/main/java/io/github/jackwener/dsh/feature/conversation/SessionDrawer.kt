@@ -7,7 +7,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.semantics.stateDescription
+import io.github.jackwener.dsh.core.session.SessionTask
+import io.github.jackwener.dsh.core.session.TaskPhase
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -19,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -112,6 +114,7 @@ internal fun SessionDrawer(
     layer: DrawerLayer,
     onRemoteHost: (String?) -> Unit,
     sessions: List<SessionEntity>,
+    tasks: List<SessionTask>,
     status: Map<String, RowStatus>,
     currentId: String,
     onNew: () -> Unit,
@@ -138,6 +141,7 @@ internal fun SessionDrawer(
     drawerOpen: Boolean = true,
 ) {
     val c = Dsh.colors
+    val taskBySession = remember(tasks) { tasks.associateBy { it.session.id } }
     val searching = layer.searching
     val motion = rememberHomeMotion()
     val hit = remember { SearchBounds() }
@@ -248,7 +252,7 @@ internal fun SessionDrawer(
                 state = if (needle.isEmpty()) treeState else resultState) {
                 if (projectIndex == null || needle.isNotEmpty()) {
                     items(shown, key = { it.id }) { s ->
-                        SessionRow(s, status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
+                        SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
                     }
                 } else {
                     (listOf(null) + projects).forEach { project ->
@@ -271,7 +275,7 @@ internal fun SessionDrawer(
                                 val x = if (layoutDirection == LayoutDirection.Ltr) 11.dp.toPx() else size.width - 11.dp.toPx()
                                 drawLine(c.labelTertiary.copy(alpha = .32f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                             }.padding(start = 18.dp)) {
-                                SessionRow(s, status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) },
+                                SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) },
                                     onRename, onPin, onMute, archive, onDelete)
                             }
                         }
@@ -338,8 +342,10 @@ private fun DrawerProjectRow(
         }
     }
     Column {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable(onToggle, Radius.md).padding(horizontal = 8.dp),
+        val toggleLabel = stringResource(if (expanded) R.string.magpie_collapse else R.string.magpie_expand)
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(onToggle, Radius.md, onClickLabel = toggleLabel),
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (project == null) Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(20.dp))
                 else DIcon(if (expanded) R.drawable.dsw_folder_open_outline else R.drawable.dsw_folder_close, size = 20.dp, tint = c.labelSecondary)
@@ -347,7 +353,7 @@ private fun DrawerProjectRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (repository != null) Box {
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 18.dp,
+                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 18.dp,
                     contentDescription = stringResource(R.string.sugar_drawer_group_actions, name))
                 if (menu) Popup(ProjectMenuPosition, { menu = false }, PopupProperties(focusable = true)) {
                     Surface(shape = Radius.lg, color = c.bgLayer2, border = BorderStroke(1.dp, c.borderL2), shadowElevation = 8.dp) {
@@ -374,9 +380,10 @@ private fun DrawerProjectRow(
                 contentDescription = stringResource(R.string.sugar_drawer_new_in_group, name))
             val angle by animateFloatAsState(if (expanded) 90f else 0f,
                 tween(if (rememberHomeMotion()) 210 else 0), label = "project arrow")
-            IconBtn(R.drawable.dsw_chevron_right_outline, onToggle, Modifier.rotate(angle),
-                size = 44.dp, iconSize = 14.dp, tint = c.labelSecondary,
-                contentDescription = stringResource(if (expanded) R.string.magpie_collapse else R.string.magpie_expand) + " " + name)
+            // The chevron shares the row's hit target and ripple. Its siblings own their actions.
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                DIcon(R.drawable.dsw_chevron_right_outline, Modifier.rotate(angle), size = 14.dp, tint = c.labelSecondary)
+            }
         }
         if (!renaming && !deleting) error?.let { Text(it, style = DshType.xs13, color = c.error) }
     }
@@ -414,7 +421,7 @@ private object ProjectMenuPosition : PopupPositionProvider {
 
 @Composable
 private fun SessionRow(
-    s: SessionEntity, st: RowStatus, selected: Boolean, now: Long, onClick: () -> Unit,
+    s: SessionEntity, task: SessionTask?, st: RowStatus, selected: Boolean, now: Long, onClick: () -> Unit,
     onRename: (String, String) -> Unit, onPin: (String, Boolean) -> Unit, onMute: (String, Boolean) -> Unit,
     onArchive: (String, Boolean) -> Unit, onDelete: (String) -> Unit,
 ) {
@@ -425,27 +432,33 @@ private fun SessionRow(
     var deleting by remember { mutableStateOf(false) }
     Box {
         val source = remember { MutableInteractionSource() }
+        val activeFill = if (c.isDark) Color(0xFF414247) else Color(0xFFD4D5D8)
+        val fill by animateColorAsState(if (selected) activeFill else activeFill.copy(alpha = 0f),
+            tween(140), label = "session selection")
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressMotion(source, Radius.md).clip(Radius.md)
             .semantics { this.selected = selected }
-            .background(if (selected) c.selectedFill else Color.Transparent)
-            .drawBehind {
-                if (selected) drawRoundRect(c.selectionAccent, Offset(if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - 2.dp.toPx(), size.height * .22f),
-                    Size(2.dp.toPx(), size.height * .56f), androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
-            }
+            .background(fill)
             .combinedClickable(source, androidx.compose.material3.ripple(color = c.selectionAccent), role = Role.Button,
                 onClick = onClick, onLongClick = { menu = true })
-            .padding(start = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                when {
-                    st == RowStatus.Approval -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.warn))
-                    st == RowStatus.Question -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.business))
-                    st == RowStatus.Running -> DrawerRunningDot()
-                    s.unread -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.business))
-                    s.pinned -> DIcon(R.drawable.dsw_pin_outline, size = 12.dp, tint = c.labelCaption)
-                    else -> Box(Modifier.size(4.dp).clip(CircleShape).background(if (selected) c.selectionAccent else c.labelTertiary.copy(alpha = .5f)))
+            .padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            val marker = when {
+                st == RowStatus.Approval -> c.warnSecondary to R.string.row_approval
+                st == RowStatus.Question -> c.business to R.string.row_answer
+                st == RowStatus.Running -> null
+                task?.paused == true -> c.warnSecondary to R.string.sidebar_paused
+                task?.phase == TaskPhase.Waiting -> c.business to R.string.task_waiting
+                task?.phase == TaskPhase.Complete && s.unread -> c.success to R.string.reply_status_done_short
+                else -> null
+            }
+            val slot by animateFloatAsState(if (marker == null) 0f else 13f, tween(150), label = "session marker")
+            if (marker != null || slot > 0f) {
+                Box(Modifier.width(slot.dp), contentAlignment = Alignment.CenterStart) {
+                    if (marker != null) {
+                        val label = stringResource(marker.second)
+                        Box(Modifier.size(6.dp).background(marker.first, CircleShape).semantics { stateDescription = label })
+                    }
                 }
             }
-            Spacer(Modifier.width(6.dp))
             val trailing = when (st) {
                 RowStatus.Approval -> stringResource(R.string.row_approval)
                 RowStatus.Question -> stringResource(R.string.row_answer)
@@ -456,10 +469,12 @@ private fun SessionRow(
             val ink = if (st == RowStatus.Approval) c.warnLabel else if (st == RowStatus.Question) c.business else c.labelSecondary
             Column(Modifier.weight(1f).padding(end = 6.dp, top = 3.dp, bottom = 3.dp)) {
                 Text(title, style = if (selected) DshType.s14m else DshType.s14,
-                    color = if (selected) c.selectedInk else if (s.archived) c.labelSecondary else c.labelPrimary,
+                    color = if (s.archived && !selected) c.labelSecondary else c.labelPrimary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (stacked) Text(trailing, style = DshType.xxs12, color = ink, maxLines = 1)
             }
+            if (s.pinned) DIcon(R.drawable.dsw_pin_outline, Modifier.padding(end = 3.dp), size = 12.dp, tint = c.labelSecondary,
+                contentDescription = null)
             if (s.muted) DIcon(R.drawable.dsw_bell_off_outline, size = 12.dp, tint = c.labelCaption,
                 contentDescription = stringResource(R.string.session_muted))
             if (!stacked) Text(trailing, Modifier.padding(start = 3.dp), style = DshType.xxs12, color = ink, maxLines = 1)

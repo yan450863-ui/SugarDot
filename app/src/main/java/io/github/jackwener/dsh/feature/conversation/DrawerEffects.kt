@@ -120,16 +120,6 @@ internal fun DrawerSearch(open: Boolean, motion: Boolean, query: String, change:
 }
 
 @Composable
-internal fun DrawerRunningDot() {
-    val alpha = if (rememberHomeMotion()) rememberInfiniteTransition(label = "active session").animateFloat(
-        .55f, 1f, infiniteRepeatable(tween(950), RepeatMode.Reverse), label = "pulse").value else 1f
-    Box(Modifier.size(11.dp).background(Dsh.colors.brandPrimary.copy(alpha = alpha * .15f), CircleShape),
-        contentAlignment = Alignment.Center) {
-        Box(Modifier.size(6.dp).background(Dsh.colors.brandPrimary.copy(alpha = alpha), CircleShape))
-    }
-}
-
-@Composable
 internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: String?, hosts: List<RemoteHost>,
     states: Map<String, RemoteState>, switch: (String?) -> Unit, disconnect: (String) -> Unit, edit: (String?) -> Unit) {
     val open = layer.workspace

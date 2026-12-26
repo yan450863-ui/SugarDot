@@ -1,4 +1,5 @@
 <resources>
     <string name="sidebar_clear">清空搜索</string>
     <string name="sidebar_manage">管理远程工作区</string>
+    <string name="sidebar_paused">已暂停</string>
 </resources>
