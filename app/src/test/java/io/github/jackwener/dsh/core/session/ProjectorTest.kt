@@ -10,6 +10,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectorTest {
+    @Test fun directoryLookupMatchesReplayAndStopsAtLatestValidChange() {
+        val changes = listOf(
+            ev(1, "working-directory/change", """{"cwd":"/old"}"""),
+            ev(2, "working-directory/change", """{"cwd":"/new"}"""),
+            ev(3, "working-directory/change", """{"cwd":null}"""),
+            ev(4, "working-directory/change", """{"cwd":{}}"""),
+            ev(5, "app/notice", """{"cwd":"/ignored"}"""),
+        )
+        for (end in 0..changes.size) {
+            val events = changes.take(end)
+            assertEquals(Projector.conversation(events, false).cwd, Projector.workingDirectory(events))
+        }
+        val log = object : AbstractList<LoggedEvent>() {
+            override val size = 10000
+            override fun get(index: Int): LoggedEvent {
+                check(index == lastIndex) { "Read unrelated history" }
+                return changes[1]
+            }
+        }
+        assertEquals("/new", Projector.workingDirectory(log))
+    }
+
+    @Test fun previewSharesHistoryWithoutReadingOrMutatingEarlierTurns() {
+        val active = Projector.conversation(listOf(ev(1, "turn/start", """{"turn":1}""")), true).turns.single()
+        val previous = active.copy(status = TurnStatus.Completed, number = 0)
+        var historyReads = 0
+        val turns = object : AbstractList<Turn>() {
+            override val size = 500
+            override fun get(index: Int) = if (index == lastIndex) active else previous.also { historyReads++ }
+        }
+        val original = Conversation(turns)
+        fun frame(text: String) = Projector.withAssistantPreview(original, AssistantReplyPreview("a", 1, 0, text)).turns
+        val first = frame("a")
+        val next = frame("ab")
+        assertEquals(0, historyReads)
+        assertEquals(500, next.size)
+        assertTrue(next.first() === previous)
+        assertTrue(original.turns.last().blocks.isEmpty())
+        assertEquals("a", (first.last().blocks.single() as Block.Text).text)
+        assertEquals("ab", (next.last().blocks.single() as Block.Text).text)
+    }
+
     @Test fun firstTokenLatencyUsesOnlyRealFirstMessageTiming() {
         fun latency(field: String) = Projector.conversation(listOf(
             ev(1, "turn/start", """{"turn":1}"""),

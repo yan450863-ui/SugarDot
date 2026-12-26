@@ -299,7 +299,7 @@ class SessionStore @Inject constructor(
             events = events + recovered
         }
         if (entity != null && entity.hostId == null && events.any { it.seq >= 0 } && workspaces.binding(sessionId) == null) {
-            runCatching { workspaces.ensure(sessionId, Projector.conversation(events, false).cwd ?: Workspace.home(context).path) }
+            runCatching { workspaces.ensure(sessionId, Projector.workingDirectory(events) ?: Workspace.home(context).path) }
                 .onFailure { android.util.Log.w(TAG, "legacy workspace unavailable", it) }
         }
         val title = entity?.title.orEmpty()
@@ -578,7 +578,7 @@ class SessionStore @Inject constructor(
         try {
             if (live.hostId == null) {
                 val legacy = if (existing != null && live.events.any { it.seq >= 0 } && workspaces.binding(sessionId) == null)
-                    Projector.conversation(live.events, false).cwd ?: Workspace.home(context).path else null
+                    Projector.workingDirectory(live.events) ?: Workspace.home(context).path else null
                 val targetDirectory = workspaces.binding(sessionId)?.rootPath ?: legacy
                 if (targetDirectory != null && !workspaces.isPrivateWorkspace(targetDirectory) &&
                     !io.github.jackwener.dsh.core.capability.tools.hasAllFilesAccess(context)) {
@@ -1278,7 +1278,7 @@ class SessionStore @Inject constructor(
         if (!forking.add(sessionId)) return null
         val child = newSessionId()
         try {
-            workspaces.ensure(sessionId, Projector.conversation(source.events, false).cwd ?: Workspace.home(context).path)
+            workspaces.ensure(sessionId, Projector.workingDirectory(source.events) ?: Workspace.home(context).path)
             try {
                 conversationInstructions.inherit(sessionId, child)
             } catch (error: java.io.IOException) {

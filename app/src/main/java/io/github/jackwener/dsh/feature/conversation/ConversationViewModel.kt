@@ -178,7 +178,8 @@ open class ConversationController(
         awaitWorkspace(targetId)
         val target = store.state(targetId).value
         check(target.hostId == null) { "远程会话使用主机上的工作目录" }
-        val legacy = if (target.events.any { it.seq >= 0 }) Projector.conversation(target.events, false).cwd else null
+        val legacy = if (workspaceRepository.binding(targetId) == null && target.events.any { it.seq >= 0 })
+            Projector.workingDirectory(target.events) else null
         return workspaceRepository.ensure(targetId, legacy)
     }
 

@@ -322,12 +322,29 @@ data class Conversation(
 }
 
 object Projector {
+    // Workspace recovery only needs the last valid change, not a replay of tools and messages.
+    internal fun workingDirectory(events: List<LoggedEvent>): String? {
+        val cursor = events.listIterator(events.size)
+        while (cursor.hasPrevious()) {
+            val event = cursor.previous()
+            if (event.type == "working-directory/change") event.data.s("cwd")?.let { return it }
+        }
+        return null
+    }
+
+    // The projected list is immutable. Each frame shares its history with the settled snapshot.
+    private class PreviewTurns(val base: List<Turn>, private val live: Turn) : AbstractList<Turn>(), RandomAccess {
+        override val size get() = base.size
+        override fun get(index: Int) = if (index == lastIndex) live else base[index]
+    }
+
     internal fun withAssistantPreview(conversation: Conversation, preview: AssistantReplyPreview?): Conversation {
         if (preview == null || preview.text.isBlank()) return conversation
         val turn = conversation.turns.lastOrNull() ?: return conversation
         if (turn.status != TurnStatus.Running || turn.number != preview.turn) return conversation
         val text = Block.Text("live/${preview.attemptId}", preview.text, interrupted = false, streaming = true)
-        return conversation.copy(turns = conversation.turns.dropLast(1) + turn.copy(blocks = turn.blocks + text))
+        val base = (conversation.turns as? PreviewTurns)?.base ?: conversation.turns
+        return conversation.copy(turns = PreviewTurns(base, turn.copy(blocks = turn.blocks + text)))
     }
 
     private class TurnB(val key: String, var number: Int?, var start: Long) {
