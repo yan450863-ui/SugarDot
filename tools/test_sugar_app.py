@@ -26,6 +26,15 @@ class SugarAppTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
+    def test_android_requires_explicit_build(self):
+        self.call('init', 'demo-app', 'android')
+        self.assertEqual(self.call('check', 'demo-app')['kind'], 'android')
+        self.assertEqual(self.call('pack', 'demo-app', '1.0.0')['format'], 'source-zip')
+        self.call('apk', 'demo-app', '9000.0.0', fail=True)
+        (self.root / 'demo-app/AndroidManifest.xml').write_text('<broken>')
+        self.call('apk', 'demo-app', '1.0.0', fail=True)
+        self.assertFalse(list(self.root.rglob('*.apk')))
+
     def test_static_package(self):
         self.call('init', 'demo', 'web')
         p = self.root / 'demo'
