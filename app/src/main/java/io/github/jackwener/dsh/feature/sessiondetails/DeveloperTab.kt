@@ -49,6 +49,8 @@ internal fun diagnosticEvents(events: List<LoggedEvent>): JsonArray {
 @Composable
 internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEvent>, local: Boolean, running: Boolean,
     rootPath: String?, openFile: (String) -> Unit) {
+    var preview by remember(id) { mutableStateOf(false) }
+    val prompt = "请只读审查当前项目的 Git 差异。区分已暂存、未暂存和未跟踪文件，优先报告有证据的行为回归，给出文件位置、影响和未验证项。不要修改文件。"
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var diff by remember(id, rootPath) { mutableStateOf<List<DiffFile>>(emptyList()) }
@@ -80,6 +82,7 @@ internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEven
         }
         if (local) {
             HDivider(Modifier.padding(vertical = 6.dp))
+            Text("本地查看 · 列出当前 Git 项目的文件改动，不调用模型。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
             DButton("查看 Git 差异", {
                 busy = true; diff = emptyList(); feedback = ""; selected = 0
                 scope.launch { try {
@@ -88,9 +91,21 @@ internal fun DeveloperTab(vm: HomeViewModel, id: String, events: List<LoggedEven
                     if (diff.isEmpty()) feedback = "工作区无差异"
                 } catch (c: CancellationException) { throw c } catch (e: Exception) { feedback = e.localizedMessage.orEmpty() } finally { busy = false } }
             }, enabled = !busy, modifier = Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
-            DButton("审查当前改动", {
-                if (vm.id == id) { vm.closeDetails(); vm.send("请只读审查当前项目的 Git 差异。区分已暂存、未暂存和未跟踪文件，优先报告有证据的行为回归，给出文件位置、影响和未验证项。不要修改文件。") }
-            }, enabled = !running && !busy, modifier = Modifier.fillMaxWidth())
+            Text("模型审查 · 让模型检查项目改动，发送后会消耗 Token。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            if (!preview) DButton("预览审查请求", { preview = true }, enabled = !running && !busy, modifier = Modifier.fillMaxWidth())
+            else {
+                Text(prompt, style = DshType.s14m, color = Dsh.colors.labelPrimary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DButton("取消", { preview = false }, variant = BtnVariant.Outline)
+                    DButton("发送给模型", {
+                        if (preview && !running && vm.id == id) {
+                            preview = false
+                            vm.closeDetails()
+                            vm.send(prompt)
+                        }
+                    }, enabled = !running && !busy, modifier = Modifier.weight(1f))
+                }
+            }
         }
         if (feedback.isNotEmpty()) Text(feedback)
         if (diff.isNotEmpty()) ChangeViewer(diff, selected, { selected = it }, { diff = emptyList() },

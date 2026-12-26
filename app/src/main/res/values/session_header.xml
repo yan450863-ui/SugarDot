@@ -1,5 +1,5 @@
 <resources>
-    <string name="header_remaining">剩余 %1$s 词元</string>
+    <string name="header_remaining">剩余 %1$s Token</string>
     <string name="header_internal">内部文件夹</string>
     <string name="header_external">外部文件夹</string>
     <string name="header_choose_folder">选择目录</string>
@@ -17,7 +17,7 @@
     <string name="header_workspace_internal_summary">内部：%1$s</string>
     <string name="header_workspace_external_summary">外部：%1$s</string>
     <string name="header_schedule">日程计划</string>
-    <string name="header_tokens">%1$s 词元</string>
+    <string name="header_tokens">%1$s Token</string>
     <string name="drawer_all">全部</string>
     <string name="drawer_active">进行中</string>
     <string name="drawer_pending">待处理</string>
@@ -36,4 +36,5 @@
     <string name="header_usage">余额与用量</string>
     <string name="header_version">版本</string>
     <string name="header_counts">%1$d 轮对话 · %2$d 次工具调用</string>
+    <string-array name="work_parts"><item>系统提示词</item><item>工具定义</item><item>对话</item><item>工具结果</item><item>文件</item><item>记忆</item><item>技能</item></string-array>
 </resources>

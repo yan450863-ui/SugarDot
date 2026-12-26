@@ -141,7 +141,7 @@ func run() error {
 	defer listener.Close()
 	core := gateway.New()
 	server := &http.Server{
-		Handler:           surface(cfg, core.Handler(), http.HandlerFunc(core.MobileSearch)),
+		Handler:           surface(cfg, core.Handler(), http.HandlerFunc(core.MobileSearch), core),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       45 * time.Second,
 	}
@@ -167,7 +167,7 @@ func run() error {
 	return err
 }
 
-func surface(cfg startup, core, search http.Handler) http.Handler {
+func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server) http.Handler {
 	mux := http.NewServeMux()
 	var edits sync.Mutex
 	locked := func(pattern string, lock *sync.Mutex, handler http.HandlerFunc) {
@@ -193,6 +193,9 @@ func surface(cfg startup, core, search http.Handler) http.Handler {
 	manage("POST /android/provider/remove", removeVendor)
 	manage("POST /android/group", changeGroup)
 	manage("GET /android/usage", modelUsage)
+	if len(servers) > 0 {
+		mux.Handle("POST /android/session-meter", authenticated(cfg.Management, sessionMeter(servers[0])))
+	}
 	manage("GET /android/accounts", mobileAccounts)
 	manage("POST /android/accounts", changeMobileAccount)
 	manage("POST /android/accounts/models", refreshMobileAccountModels)

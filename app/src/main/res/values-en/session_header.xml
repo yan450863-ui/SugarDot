@@ -35,4 +35,5 @@
     <string name="drawer_clear_title">Clear read tasks?</string>
     <string name="drawer_clear">Clear</string>
     <string name="drawer_clear_body">Remove %1$d read entries from this list. Conversations and downloaded files will be kept.</string>
+    <string-array name="work_parts"><item>System</item><item>Tools</item><item>Chat</item><item>Results</item><item>Files</item><item>Memory</item><item>Skills</item></string-array>
 </resources>

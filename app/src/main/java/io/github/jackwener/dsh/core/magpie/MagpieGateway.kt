@@ -130,6 +130,19 @@ class MagpieGateway @Inject constructor(
         catalogRequest("/provider/remove", JSONObject().put("id", id))
     suspend fun probe(body: JSONObject): JSONObject = request("/probe", body, 125_000)
     suspend fun listModels(body: JSONObject): JSONObject = request("/models", body, 30_000)
+    internal suspend fun sessionMeter(id: String, routes: List<String>, start: Long, end: Long, balance: Boolean,
+                                      source: String?, model: String?, usage: io.github.jackwener.dsh.core.session.Usage?): JSONObject {
+        val sessions = routes.distinct().map { route ->
+            val raw = "dsh-android/session-header/v1" + 0.toChar() + route + 0.toChar() + id
+            java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).take(16)
+                .joinToString("") { "%02x".format(it) }
+        }
+        return request("/session-meter", JSONObject().put("sessions", org.json.JSONArray(sessions))
+            .put("provider", source?.removePrefix("$MAGPIE_PRESET-")).put("model", model)
+            .put("input", usage?.input).put("output", usage?.output)
+            .put("start", start).put("end", end).put("balance", balance), 16_000)
+    }
+
     suspend fun balance(body: JSONObject): JSONObject = request("/balance", body, 20_000)
     suspend fun providerIcon(body: JSONObject): JSONObject = request("/icons", body, 35_000)
     internal suspend fun usage(since: Long?, until: Long, bucket: String, zone: String): JSONObject =
@@ -219,7 +232,7 @@ class MagpieGateway @Inject constructor(
         liveCatalog.value = entries
             .groupBy { it.getString("owner") }.map { (owner, entries) ->
                 ProviderConfig("magpie-core-$owner", MAGPIE_PRESET, vendors[owner] ?: "Routing groups", MAGPIE_API,
-                    entries.map { it.getString("id") },
+                    entries.map { it.getString("id") }, sessionHeader = "X-Magpie-Session",
                     displayIcon = providers.firstOrNull { it.optString("id") == owner }?.let {
                         it.optString("iconData").ifBlank { "builtin:${it.optString("icon")}" }
                     }.orEmpty(),

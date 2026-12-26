@@ -46,7 +46,8 @@ import io.github.jackwener.dsh.core.provider.BalanceSource
 import io.github.jackwener.dsh.core.provider.BalanceType
 import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.SessionLive
-import io.github.jackwener.dsh.feature.settings.MagpieUsageSection
+import io.github.jackwener.dsh.core.session.s
+import io.github.jackwener.dsh.core.session.o
 import io.github.jackwener.dsh.feature.settings.MagpieSettingsViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderBalanceViewModel
 import io.github.jackwener.dsh.feature.settings.RoutedProviderBalanceViewModel
@@ -181,6 +182,39 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     }
     val context = LocalContext.current
     val providers = remember(settings.providers) { settings.providers.associate { it.id to it.name } }
+    val modelId = model.choice.model
+    val source = conversation?.let { workRouteSource(live, it) }
+    val sourceId = source?.s("provider")
+    val active = model.choice.provider ?: settings.providers.firstOrNull {
+        it.id == sourceId && (modelId in it.models || modelId == source.s("model"))
+    } ?: settings.providers.singleOrNull { it.enabled && modelId in it.models }
+    val nativeModel = nativeAvailable && selection.isDeepSeek &&
+        io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS.any { it.first == modelId }
+    val providerName = active?.name ?: if (nativeModel) "DeepSeek" else "?"
+    val displayModel = active?.modelNames?.get(modelId)?.takeIf { it.isNotBlank() && it != modelId }
+        ?: modelLabel(modelId).substringAfter('/').ifBlank { summary }
+    val magpie = local && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE
+    val reply = remember(live.sessionId, live.events.lastOrNull()?.seq) { live.events.lastOrNull { it.type == "assistant/message" } }
+    val turnStart = conversation?.turns?.lastOrNull { it.startTime <= (reply?.time ?: 0L) }?.startTime
+    var parts by remember(live.sessionId, reply?.seq) { mutableStateOf(emptyMap<String, Int>()) }
+    var balance by remember(live.sessionId, reply?.seq) { mutableStateOf("?") }
+    var balanceName by remember(live.sessionId, reply?.seq) { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val queryBalance = current == HeaderPage.Usage
+    LaunchedEffect(magpie, live.sessionId, reply?.seq, turnStart, providers, queryBalance) {
+        if (!magpie || reply == null || turnStart == null) return@LaunchedEffect
+        loading = queryBalance
+        try {
+            val data = io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).sessionMeter(live.sessionId,
+                (providers.keys + listOfNotNull(sourceId)).filter { it.startsWith("$MAGPIE_PRESET-") }, turnStart, reply.time, queryBalance,
+                sourceId, source?.s("model"), io.github.jackwener.dsh.core.session.Usage.of(reply.data.o("usage")))
+            data.optJSONObject("parts")?.let { obj -> parts = obj.keys().asSequence().associateWith { obj.optInt(it) } }
+            balanceName = providers["$MAGPIE_PRESET-" + data.optString("provider")] ?: providers[sourceId]
+            if (queryBalance) balance = data.optString("amount").ifBlank { "?" }
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (_: Exception) { if (queryBalance) balance = "?" }
+        finally { loading = false }
+    }
     val tabs = listOf(HeaderPage.Menu, HeaderPage.Agents, HeaderPage.Tasks)
     val root = current in tabs
     val record = when (current) {
@@ -256,9 +290,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 Text(stringResource(R.string.chat_note), style = DshType.xs13m, color = Dsh.colors.link)
                             }
                         }
-                        if (local) WorkContext(model.choice.provider?.name ?: if (nativeAvailable) "DeepSeek" else "—",
-                            model.choice.provider?.modelNames?.get(model.choice.model) ?: modelLabel(model.choice.model).ifBlank { summary },
-                            meter, conversation, model.choice.contextWindow)
+                        if (local) WorkContext(providerName, displayModel, meter, conversation, model.choice.contextWindow, parts)
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
                         WorkTrace(conversation.turns.lastOrNull(), expanded) { expanded = !expanded }
                         if (expanded) PanelGroup {
@@ -293,7 +325,9 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         if (local) PanelGroup {
                             val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
                                 nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
-                            key(provider) {
+                            if (magpie) PanelItem(R.drawable.dsw_gauge_outline, stringResource(R.string.header_usage),
+                                if (balance != "?") balance else null) { onPage(HeaderPage.Usage) }
+                            else key(provider) {
                                 SessionBalance(provider, if (conversation.usage.isEmpty) null else Fmt.tokens(conversation.usage.total)) {
                                     onPage(HeaderPage.Usage)
                                 }
@@ -365,9 +399,15 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                     }
                     HeaderPage.Route -> WorkRoute(live, conversation, true, providers) {}
                     HeaderPage.Usage -> {
-                        io.github.jackwener.dsh.feature.settings.UsageCalendar()
-                        ProviderBalanceSettings(hiltViewModel()) { settingsPage(SettingsSection.Model) }
-                        MagpieUsageSection()
+                        if (magpie) {
+                            WorkCard {
+                                WorkTitle(R.drawable.dsw_gauge_outline, balanceName ?: "?") {
+                                    if (loading) Spinner(16.dp) else Text(balance, style = DshType.s14m, color = workInk)
+                                }
+                            }
+                            io.github.jackwener.dsh.feature.settings.UsageCalendar()
+                        } else ProviderBalanceSettings(hiltViewModel()) { settingsPage(SettingsSection.Model) }
+
                     }
                     else -> LaunchedEffect(current) { onPage(HeaderPage.Menu) }
                 }

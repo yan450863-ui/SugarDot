@@ -71,7 +71,7 @@ internal fun WorkTitle(icon: Int, title: String, tail: @Composable () -> Unit = 
 }
 
 @Composable
-internal fun WorkContext(provider: String, model: String, meter: ContextMeter, conversation: Conversation, window: Long) {
+internal fun WorkContext(provider: String, model: String, meter: ContextMeter, conversation: Conversation, window: Long, parts: Map<String, Int>) {
     val usage = conversation.turns.lastOrNull { it.usage.cacheHitRate != null }?.usage
     val known = window > 0 && meter.tokens > 0
     val fraction = meter.fraction.coerceIn(0f, 1f)
@@ -88,39 +88,35 @@ internal fun WorkContext(provider: String, model: String, meter: ContextMeter, c
             WorkMetric(stringResource(R.string.sd_context), if (known) meter.percent.toString() + "%" else "—", fraction, workBlue)
             WorkMetric(stringResource(R.string.work_cache), usage?.displayHitRate() ?: "—", usage?.cacheHitRate?.toFloat() ?: 0f, sea)
         }
-        if (known) {
-            Row(Modifier.fillMaxWidth().height(91.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                val small = fraction < .2f || fraction > .8f
-                if (fraction > 0f) Area(fraction, stringResource(R.string.w_used), meter.percent, workBlue, small)
-                if (fraction < 1f) Area(1f - fraction, stringResource(R.string.w_free), 100 - meter.percent, workMuted, small)
+        val kinds = listOf("system", "tools", "chat", "results", "files", "memory", "skills")
+        val labels = androidx.compose.ui.res.stringArrayResource(R.array.work_parts)
+        val tones = listOf(iris, sea, workBlue, Color(0xFFD58A41), Color(0xFF498EB2), Color(0xFFBE7293), Color(0xFF839B4D))
+        val cells = kinds.mapIndexedNotNull { i, k -> parts[k]?.takeIf { it > 0 }?.let { Triple(labels[i], it.toLong(), tones[i]) } }
+            .sortedByDescending { it.second }.ifEmpty {
+                if (known) listOf(Triple(stringResource(R.string.w_used), meter.tokens, workBlue)) else emptyList()
+            } + if (known) listOf(Triple(stringResource(R.string.w_free), (window - meter.tokens).coerceAtLeast(0L), workMuted)) else emptyList()
+        val animate = rememberHomeMotion()
+        cells.chunked(2).forEachIndexed { row, pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                pair.forEachIndexed { col, (label, count, tint) ->
+                    val enter = remember(label) { Animatable(if (animate) 0f else 1f) }
+                    LaunchedEffect(animate, label) {
+                        if (animate) enter.animateTo(1f, tween(380, (row * 2 + col) * 20, magpieEase)) else enter.snapTo(1f)
+                    }
+                    val share = if (window > 0) count.toFloat() / window else 0f
+                    Column(Modifier.weight(1f).graphicsLayer {
+                        alpha = enter.value
+                        scaleX = .94f + .06f * enter.value
+                        scaleY = scaleX
+                    }.background(tint.copy(alpha = .13f), Radius.md).padding(9.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(label, style = DshType.xxxs11, color = workInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text((if (parts.isNotEmpty() && tint != workMuted) "≈" else "") + Fmt.tokens(count), style = DshType.s14m, color = workInk)
+                        Box(Modifier.fillMaxWidth().height(3.dp).background(tint.copy(alpha = .12f), CircleShape)) {
+                            Box(Modifier.fillMaxWidth(share.coerceIn(0f, 1f)).fillMaxHeight().background(tint, CircleShape))
+                        }
+                    }
+                }
             }
-            if (fraction < .2f || fraction > .8f) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(stringResource(R.string.w_used) + "  " + meter.percent + "%", color = workBlue, style = DshType.xxxs11)
-                Text(stringResource(R.string.w_free) + "  " + (100 - meter.percent) + "%", color = workMuted, style = DshType.xxxs11)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RowScope.Area(weight: Float, label: String, percent: Int, tone: Color, small: Boolean) {
-    val shape = RoundedCornerShape(9.dp)
-    val animate = rememberHomeMotion()
-    val blue = workBlue
-    val enter = remember { Animatable(if (animate) 0f else 1f) }
-    LaunchedEffect(animate) {
-        if (animate) enter.animateTo(1f, tween(380, if (tone == blue) 30 else 50, magpieEase)) else enter.snapTo(1f)
-    }
-    Column(Modifier.weight(weight).fillMaxHeight().graphicsLayer {
-        alpha = enter.value
-        scaleX = .94f + .06f * enter.value
-        scaleY = scaleX
-    }.background(tone.copy(alpha = if (tone == workMuted) .085f else .16f), shape)
-        .border(1.dp, tone.copy(alpha = .11f), shape), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center) {
-        if (!small) {
-            Text(label, style = DshType.xxxs11, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(percent.toString() + "%", style = DshType.base16m.copy(fontSize = 19.sp), color = tone, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -141,15 +137,20 @@ private fun RowScope.WorkMetric(label: String, value: String, fraction: Float, t
 }
 
 @Composable
-internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Boolean,
-    providers: Map<String, String>, open: () -> Unit) {
-    val last = conversation.turns.lastOrNull()
-    val running = live.running && last?.status == TurnStatus.Running
-    val route = remember(live.events.lastOrNull()?.seq, last?.key, live.sessionId) {
+internal fun workRouteSource(live: SessionLive, conversation: Conversation) = conversation.turns.lastOrNull().let { last ->
+    remember(live.events.lastOrNull()?.seq, last?.key, live.sessionId) {
         live.events.asReversed().asSequence().takeWhile { it.type != "turn/start" }
             .filter { it.type == "assistant/message" && last != null && it.time >= last.startTime }
             .mapNotNull { it.data.o("message")?.o("source") }.firstOrNull()
     }
+}
+
+@Composable
+internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Boolean,
+    providers: Map<String, String>, open: () -> Unit) {
+    val last = conversation.turns.lastOrNull()
+    val running = live.running && last?.status == TurnStatus.Running
+    val route = workRouteSource(live, conversation)
     val provider = route?.s("provider")?.let { providers[it] ?: if (it.startsWith("deepseek-")) "DeepSeek" else null }
     val status = when (last?.status) {
         TurnStatus.Running -> R.string.work_active
@@ -406,31 +407,19 @@ internal fun TaskBadge(icon: Int, tone: Color) {
 @Composable
 internal fun WorkEnvironment(host: String, directory: String, external: String?) {
     WorkCard {
-        WorkTitle(R.drawable.dsw_settings_outline, stringResource(R.string.header_workspace))
-        Row(Modifier.fillMaxWidth().background(workBase.copy(alpha = .68f), Radius.md).padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(Triple(host, R.string.header_host, R.drawable.dsw_workspace_tree_outline),
-                Triple(directory, R.string.w_workspace, R.drawable.dsw_folder_open_outline)).forEachIndexed { i, (name, caption, icon) ->
-                if (i > 0) {
-                    Box(Modifier.width(20.dp).height(1.dp).background(workBlue.copy(alpha = .35f)), contentAlignment = Alignment.Center) {
-                        Box(Modifier.requiredSize(5.dp).background(workBlue, CircleShape))
-                    }
-                }
-                val color = if (i == 0) sea else workBlue
-                Box(Modifier.size(30.dp).background(color.copy(alpha = .1f), Radius.md), contentAlignment = Alignment.Center) {
-                    DIcon(icon, size = 16.dp, tint = color)
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(name, style = DshType.xxs12m, color = workInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(caption), style = DshType.xxxs11, color = workMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
+        WorkTitle(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_workspace)) {
+            Text(host, Modifier.widthIn(max = 110.dp).background(sea.copy(alpha = .13f), CircleShape)
+                .padding(horizontal = 9.dp, vertical = 4.dp), color = workInk, style = DshType.xxxs11, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(stringResource(R.string.w_external), style = DshType.xxxs11, color = workMuted)
-            Text(external ?: stringResource(R.string.w_unbound), Modifier.weight(1f), style = DshType.xxxs11,
-                textAlign = androidx.compose.ui.text.style.TextAlign.End, color = if (external == null) workMuted else sea,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(38.dp).background(workBlue.copy(alpha = .1f), Radius.md), contentAlignment = Alignment.Center) {
+                DIcon(R.drawable.dsw_folder_open_outline, size = 21.dp, tint = workBlue)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(directory, style = DshType.s14m, color = workInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.w_external) + " · " + (external ?: stringResource(R.string.w_unbound)),
+                    style = DshType.xxs12, color = workMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

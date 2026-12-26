@@ -75,13 +75,16 @@ internal fun UsageCalendar(vm: MagpieSettingsViewModel = hiltViewModel()) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     BoxWithConstraints(Modifier.fillMaxWidth().padding(start = 34.dp).height(19.dp)) {
                         val width = maxWidth / 14
-                        var previous = -3
-                        for (w in 0..13) {
-                            val d = period.start.plusWeeks(w.toLong())
-                            if (w == 0 || d.dayOfMonth <= 7 && w - previous >= 3 && w <= 12) {
-                                Text(month.format(d), Modifier.offset(x = width * w), style = DshType.xxxs11, color = workMuted, maxLines = 1)
-                                previous = w
-                            }
+                        val months = remember(period) {
+                            generateSequence(period.start) { it.withDayOfMonth(1).plusMonths(1) }
+                                .takeWhile { !it.isAfter(period.end) }.toList()
+                        }
+                        var previous = -2f
+                        months.forEachIndexed { index, d ->
+                            val week = (d.toEpochDay() - period.start.toEpochDay()) / 7f
+                            val x = week.coerceIn(previous + 2f, 14f - 2f * (months.size - index))
+                            Text(month.format(d), Modifier.offset(x = width * x), style = DshType.xxxs11, color = workMuted, maxLines = 1)
+                            previous = x
                         }
                     }
                     for (row in 0..6) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -109,7 +112,7 @@ internal fun UsageCalendar(vm: MagpieSettingsViewModel = hiltViewModel()) {
                 }
                 val usage = numbers[selected]
                 Text(if (usage == null) stringResource(R.string.work_none) else
-                    (if (usage.partial) "≈" else "") + (usage.tokens?.let { "%,d".format(locale, it) } ?: "—") + " Token   ·   " +
+                    (if (usage.partial) "≈" else "") + (usage.tokens?.let { io.github.jackwener.dsh.core.designsystem.Fmt.tokens(it) } ?: "—") + " Token   ·   " +
                         usage.calls + " " + stringResource(R.string.w_calls), style = DshType.xxs12m, color = workInk)
             }
         }
