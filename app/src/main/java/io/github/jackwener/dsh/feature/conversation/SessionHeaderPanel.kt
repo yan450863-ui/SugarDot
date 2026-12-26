@@ -322,6 +322,9 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
                             directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder)
+                        if (local) key(id, directory) {
+                            GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
+                        }
                         if (local) PanelGroup {
                             val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
                                 nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
