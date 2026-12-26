@@ -64,10 +64,12 @@ internal class LinuxTools(
     override val tools = listOf(
         object : Tool("linux_exec", ToolGroup.Files, Risk.dangerous, false,
             "Run one non-interactive Debian Bash command (python3, git) in this chat's workspace. " +
-                "When asked to assess development capabilities, use sugarapp doctor in linux_exec. It reports Linux tools only, not a successful build. " +
-                "For offline web apps start a linux_exec command with sugarapp init slug blank (or ledger for offline accounts). Edit slug/index.html inline, preserve storage keys. " +
-                "For native app requests inspect the project and required toolchain first. Never substitute a web ZIP for an Android APK. " +
-                "Use separate calls sugarapp check slug and sugarapp pack slug 1.0.0. Keep project sources. Verify interactions, reload and data before upgrading. ZIP checks alone do not prove launch or installation. " +
+                "For software development use sugarapp inspect . (or a project folder) to detect an existing project, sugarapp doctor to check the Linux tools. Preserve existing sources, lockfiles and data. " +
+                "For a new project: sugarapp init slug web|python|node|blank|ledger [--git]. Use web for multiple static files, blank or ledger for one inline page. Keep sugarapp.json files explicit. " +
+                "Use sugarapp venv slug for Python isolation, npm or corepack pnpm according to the lockfile. Dependency downloads and project scripts need authorization. " +
+                "For Git management start with sugarapp git . status (or replace . with the project directory); diff, log and branches are read-only. Use init only on request. " +
+                "Run sugarapp check slug, fix reported errors, rerun, then test actual behavior. For an authorized local Git checkpoint: sugarapp snapshot slug 'message'. " +
+                "Use sugarapp pack slug 1.0.0 for web or source ZIP only. Never substitute it for an APK. Use the native build system for APKs. Jian modules are opt-in only. " +
                 "Before downloading a reusable tool, run sugartool list [keyword] then sugartool show id version to verify files and read usage. " +
                 "For a missing tool use sugartool install id version --brief 'purpose, max 64 chars' --usage 'generic usage, max 800 chars' --setup 'install into current directory' --check 'offline smoke test'. " +
                 "Use lowercase IDs and pinned versions. Both commands run inside a staging folder; use relative paths. Only store public tool files, no project data, credentials or URLs in notes. " +
