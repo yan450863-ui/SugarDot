@@ -165,6 +165,7 @@ for pkgdir in "$NM"/[!@.]* "$NM"/@*/*; do
     [[ -d "$pkgdir/$sub" ]] && rm -rf "${pkgdir:?}/$sub"
   done
 done
+node "$JS_DIR/scripts/prune-dsh-sources.mjs" "$STAGE"
 # pnpm (plugin installs on the phone): no native builds (ignoreScripts), no reflink (packageImportMethod copy),
 # no Windows process helpers.
 rm -rf "$NM/pnpm/dist/node_modules/node-gyp" "$NM/pnpm/dist/node-gyp-bin" "$NM/pnpm/dist/vendor"
