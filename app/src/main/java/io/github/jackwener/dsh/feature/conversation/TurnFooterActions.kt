@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -87,7 +88,8 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
             copied = false
         }
     }
-    Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
         val reply = finalReplyBlocks(turn)
         if (reply.isNotEmpty()) {
             IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
@@ -138,15 +140,16 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
                 }
             }
         }
+        }
         if (!turn.usage.isEmpty) {
-            ReplyUsageLine(turn, Modifier.weight(1f, fill = false).padding(start = 4.dp)) { usageOpen = true }
+            ReplyUsageLine(turn, Modifier.widthIn(max = 190.dp).padding(start = 8.dp), alignEnd = true) { usageOpen = true }
         }
     }
     if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }
 }
 
 @Composable
-private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) {
+private fun ReplyUsageLine(turn: Turn, modifier: Modifier, alignEnd: Boolean = false, onClick: () -> Unit) {
     val context = LocalContext.current
     val decimal = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
     val input = compactReplyTokens(turn.usage.input)
@@ -167,9 +170,9 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
 
     Surface(onClick = onClick, modifier = modifier.heightIn(min = 40.dp), shape = RoundedCornerShape(10.dp), color = Color.Transparent,
         contentColor = ChatPalette.usageInk) {
-        Box(Modifier.horizontalScroll(rememberScrollState())) {
-            Row(Modifier.clearAndSetSemantics { contentDescription = summary },
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+            Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = summary },
+                horizontalArrangement = if (alignEnd) Arrangement.End else Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 UsageMetric(R.drawable.dsw_upload_outline, input)
                 UsageMetric(R.drawable.dsw_download_outline, output)
                 UsageMetric(R.drawable.dsw_bolt_outline, speed?.let { "$it/s" } ?: unknown, accent = speed != null)

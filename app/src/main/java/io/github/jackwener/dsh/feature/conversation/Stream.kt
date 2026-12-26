@@ -192,6 +192,7 @@ internal fun ChatStream(
     val hasLineage by rememberUpdatedState(!lineage.isEmpty)
     val currentRows by rememberUpdatedState(rows)
     val pauseFollowing by rememberUpdatedState({ follow = false })
+    var userScrolling by remember { mutableStateOf(false) }
     val mascotOutcome = rememberMascotOutcome(live, conv.turns.lastOrNull())
     val followThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
     val scrollIntent = remember(listState, following, followThreshold) {
@@ -216,6 +217,7 @@ internal fun ChatStream(
                 indexBeforeScroll = listState.firstVisibleItemIndex
                 offsetBeforeScroll = listState.firstVisibleItemScrollOffset
                 if (source == NestedScrollSource.UserInput && available.y != 0f) {
+                    userScrolling = true
                     movingTowardBottom = available.y < 0f
                     if (!movingTowardBottom) listMovedTowardBottom = false
                 }
@@ -241,6 +243,7 @@ internal fun ChatStream(
                 if (movingTowardBottom && listMovedTowardBottom && nearTail()) follow = true
                 movingTowardBottom = false
                 listMovedTowardBottom = false
+                userScrolling = false
                 return Velocity.Zero
             }
         }
@@ -280,12 +283,14 @@ internal fun ChatStream(
             return lastIndex to overflow
         }
         snapshotFlow { tailScroll() }.collect { target ->
-            if (target != null) {
+            if (target != null && !userScrolling) {
                 // A gesture can cancel this scroll through Compose's MutatorMutex. Keep observing.
                 coroutineScope {
                     launch {
                         withFrameNanos { }
+                        if (userScrolling) return@launch
                         val (index, overflow) = tailScroll() ?: return@launch
+                        if (userScrolling) return@launch
                         if (overflow == null) listState.scrollToItem(index)
                         else if (overflow > 0) listState.scrollBy(overflow.toFloat())
                     }
