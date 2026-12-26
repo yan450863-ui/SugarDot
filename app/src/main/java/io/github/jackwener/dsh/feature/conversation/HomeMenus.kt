@@ -63,7 +63,10 @@ internal fun HomeMenus(
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
         val density = LocalDensity.current
         val leftWidth = minOf(maxWidth, 326.dp) * .91f
-        val rightWidth = minOf(maxWidth, if (details) 420.dp else 354.dp) * .93f
+        // Keep the right sheet's anchor stable while a menu item opens a details page.
+        // Recomputing the anchor from the current page made the whole sheet jump wider
+        // as soon as the workspace viewer was opened.
+        val rightWidth = minOf(maxWidth, 354.dp) * .93f
         val leftPx = with(density) { leftWidth.roundToPx().coerceAtLeast(1).toFloat() }
         val rightPx = with(density) { rightWidth.roundToPx().coerceAtLeast(1).toFloat() }
         val anchors = remember(leftPx, rightPx) {

@@ -13,6 +13,8 @@
     <string name="header_info">Session info</string>
     <string name="header_controls">Session controls</string>
     <string name="header_workspace">Workspace</string>
+    <string name="header_workspace_files">Workspace folders</string>
+    <string name="header_workspace_files_summary">Internal: %1$s · External: %2$s</string>
     <string name="header_schedule">Schedule</string>
     <string name="header_tokens">%1$s tokens</string>
     <string name="header_tasks">Tasks</string>

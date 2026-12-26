@@ -340,10 +340,12 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 val browse = rememberExternalBrowser({ folder = export.destinationLabel() }) {
                                     android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
                                 }
-                                PanelItem(R.drawable.dsw_folder_open_outline, stringResource(R.string.header_internal),
-                                    directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root)) { details(2) }
-                                PanelItem(R.drawable.dsw_download_outline, stringResource(R.string.header_external),
-                                    folder ?: stringResource(R.string.header_choose_folder), onClick = browse)
+                                WorkspaceFolderItem(
+                                    internalName = directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null }
+                                        ?: stringResource(R.string.sd_project_root),
+                                    externalName = folder ?: stringResource(R.string.header_choose_folder),
+                                    onOpen = { details(2) }, onBrowse = browse,
+                                )
                                 PanelItem(R.drawable.dsw_inspect_outline, stringResource(R.string.sd_changes)) { details(1) }
                             }
                             PanelItem(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_host),
@@ -545,25 +547,46 @@ private fun PanelGroup(content: @Composable ColumnScope.() -> Unit) {
     }
 }
 
+/** One stable entry for both workspace roots. The large hit area opens the file viewer,
+ * while the small trailing action chooses the external export folder. */
+@Composable
+private fun WorkspaceFolderItem(
+    internalName: String, externalName: String, onOpen: () -> Unit, onBrowse: () -> Unit,
+) {
+    val c = Dsh.colors
+    Row(Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(start = 14.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        DIcon(R.drawable.dsw_folder_open_outline, size = 20.dp, tint = c.labelSecondary)
+        Column(Modifier.weight(1f).pressable(onOpen, Radius.md).padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(stringResource(R.string.header_workspace_files), style = DshType.s14m, color = c.labelPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.header_workspace_files_summary, internalName, externalName),
+                style = DshType.xxs12, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        IconBtn(R.drawable.dsw_download_outline, onBrowse, size = 48.dp, iconSize = 18.dp, tint = c.link,
+            contentDescription = stringResource(R.string.header_external))
+        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
+    }
+}
+
 @Composable
 internal fun PanelItem(icon: Int, label: String, value: String? = null, enabled: Boolean = true,
                       popup: Boolean = false, leading: (@Composable () -> Unit)? = null,
                       onClick: () -> Unit) {
     val c = Dsh.colors
-    val stack = LocalDensity.current.fontScale > 1.15f || (value?.length ?: 0) > 16
-    Row(Modifier.fillMaxWidth().heightIn(min = 50.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).pressable(onClick, Radius.md, enabled)
         .padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (leading != null) leading() else DIcon(icon, size = 20.dp, tint = c.labelSecondary)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, style = DshType.s14m, color = if (enabled) c.labelPrimary else c.labelTertiary)
-                if (!stack && value != null) Text(value, Modifier.weight(1f), textAlign = TextAlign.End,
+                Text(label, Modifier.weight(1f, fill = false), style = DshType.s14m,
+                    color = if (enabled) c.labelPrimary else c.labelTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (value != null) Text(value, Modifier.weight(1f), textAlign = TextAlign.End,
                     maxLines = 1, overflow = TextOverflow.MiddleEllipsis, style = DshType.xs13, color = c.labelSecondary)
             }
-            if (stack && value != null) Text(value, style = DshType.xs13, color = c.labelSecondary,
-                maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         }
         if (enabled) DIcon(if (popup) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline,
             size = 14.dp, tint = c.labelTertiary)
