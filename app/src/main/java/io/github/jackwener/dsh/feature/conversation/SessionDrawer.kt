@@ -179,7 +179,7 @@ internal fun SessionDrawer(
 
     Box(Modifier.fillMaxHeight().guardSearch(layer, hit, needle.isNotEmpty())) {
         Column(Modifier.fillMaxHeight().background(c.sidebar).statusBarsPadding().navigationBarsPadding()
-            .then(if (searching) Modifier.imePadding() else Modifier)
+            .then(if (searching) Modifier.imePadding().searchViewport() else Modifier)
             .padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

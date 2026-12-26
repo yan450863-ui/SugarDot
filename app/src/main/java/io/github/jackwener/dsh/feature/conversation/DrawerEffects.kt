@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,6 +43,16 @@ internal class DrawerLayer {
     }
 }
 
+// In landscape the IME can leave less height than the two header rows alone.
+// Pan the existing content up, keeping the query in view without recreating the list.
+internal fun Modifier.searchViewport() = clipToBounds().layout { measurable, constraints ->
+    val visible = constraints.maxHeight
+    val inset = (284.dp.roundToPx() - visible).coerceIn(0, 134.dp.roundToPx())
+    val height = maxOf(visible + inset, 284.dp.roundToPx())
+    val child = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+    layout(child.width, visible) { child.place(0, -inset) }
+}
+
 internal class SearchBounds {
     var icon = 0f
     var field = Rect.Zero
@@ -67,6 +81,7 @@ internal fun Modifier.guardSearch(layer: DrawerLayer, hit: SearchBounds, results
 internal fun DrawerSearch(open: Boolean, motion: Boolean, query: String, change: (String) -> Unit,
     focus: FocusRequester, focused: (Boolean) -> Unit, hit: SearchBounds, controls: @Composable () -> Unit) {
     val c = Dsh.colors
+    val keyboard = LocalSoftwareKeyboardController.current
     val progress by animateFloatAsState(if (open) 1f else 0f, tween(if (motion) 320 else 0), label = "drawer search")
     Box(Modifier.fillMaxWidth().height(48.dp).onGloballyPositioned { hit.field = it.boundsInRoot() }) {
         Box(Modifier.alpha((1f - progress * 2f).coerceAtLeast(0f))
@@ -90,6 +105,8 @@ internal fun DrawerSearch(open: Boolean, motion: Boolean, query: String, change:
                     verticalAlignment = Alignment.CenterVertically) {
                     BasicTextField(query, change, Modifier.weight(1f).focusRequester(focus).onFocusChanged { focused(it.isFocused) }
                         .semantics { contentDescription = label }, enabled = open, singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
                         cursorBrush = SolidColor(c.brandPrimary), textStyle = DshType.s14.copy(color = c.labelPrimary),
                         decorationBox = { input ->
                             Box { if (query.isEmpty()) Text(label, style = DshType.s14, color = c.labelTertiary); input() }
