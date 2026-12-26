@@ -218,15 +218,15 @@ internal fun SessionDrawer(
                     Text(groupLabel, Modifier.weight(1f),
                         style = DshType.xs13m, color = c.labelSecondary)
                     onCreateProject?.let { create ->
-                        IconBtn(R.drawable.dsw_plus_outline, create, size = 44.dp, iconSize = 18.dp, tint = c.labelSecondary,
+                        IconBtn(R.drawable.dsw_plus_outline, create, size = 40.dp, iconSize = 17.dp, tint = c.labelSecondary,
                             contentDescription = stringResource(R.string.drawer_create_project))
                     }
                     IconBtn(R.drawable.dsw_search_outline, { layer.searching = true },
                         modifier = Modifier.onGloballyPositioned { hit.icon = it.boundsInRoot().center.x },
-                        size = 48.dp, iconSize = 18.dp, tint = c.labelSecondary,
+                        size = 40.dp, iconSize = 17.dp, tint = c.labelSecondary,
                         contentDescription = stringResource(R.string.search_sessions))
                     Box {
-                        IconBtn(R.drawable.dsw_sliders_two_outline, { filterOpen = true }, size = 48.dp, iconSize = 18.dp, tint = if (filter == ArchiveFilter.Hide) c.labelSecondary else c.info,
+                        IconBtn(R.drawable.dsw_sliders_two_outline, { filterOpen = true }, size = 40.dp, iconSize = 17.dp, tint = if (filter == ArchiveFilter.Hide) c.labelSecondary else c.info,
                             contentDescription = stringResource(R.string.filter_sessions) + "，" + groupLabel)
                         DMenu(filterOpen, { filterOpen = false }) {
                             MenuSectionTitle(stringResource(R.string.filter_sessions))
@@ -353,7 +353,7 @@ private fun DrawerProjectRow(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (repository != null) Box {
-                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 18.dp,
+                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 40.dp, iconSize = 17.dp,
                     contentDescription = stringResource(R.string.sugar_drawer_group_actions, name))
                 if (menu) Popup(ProjectMenuPosition, { menu = false }, PopupProperties(focusable = true)) {
                     Surface(shape = Radius.lg, color = c.bgLayer2, border = BorderStroke(1.dp, c.borderL2), shadowElevation = 8.dp) {
@@ -376,12 +376,12 @@ private fun DrawerProjectRow(
                     }
                 }
             }
-            IconBtn(R.drawable.dsw_edit_outline, onNew, size = 48.dp, iconSize = 18.dp,
+            IconBtn(R.drawable.dsw_edit_outline, onNew, size = 40.dp, iconSize = 17.dp,
                 contentDescription = stringResource(R.string.sugar_drawer_new_in_group, name))
             val angle by animateFloatAsState(if (expanded) 90f else 0f,
                 tween(if (rememberHomeMotion()) 210 else 0), label = "project arrow")
             // The chevron shares the row's hit target and ripple. Its siblings own their actions.
-            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                 DIcon(R.drawable.dsw_chevron_right_outline, Modifier.rotate(angle), size = 14.dp, tint = c.labelSecondary)
             }
         }

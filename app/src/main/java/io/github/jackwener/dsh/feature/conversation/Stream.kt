@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -55,7 +54,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +72,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -187,7 +184,6 @@ internal fun ChatStream(
     val savedExpansion = expanded.toMap()
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
     val rows = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
-    val rowKeys = remember(rows) { rows.map { it.key } }
     val artifactDirectories = if (artifacts != null) remember(conv.turns) { artifactDirectoriesByTurn(conv.turns) } else emptyMap()
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
@@ -196,10 +192,11 @@ internal fun ChatStream(
     val hasLineage by rememberUpdatedState(!lineage.isEmpty)
     val currentRows by rememberUpdatedState(rows)
     val pauseFollowing by rememberUpdatedState({ follow = false })
-    var userScrolling by remember { mutableStateOf(false) }
+    val turnPicker = remember(live.sessionId) { TurnPickerState() }
     val mascotOutcome = rememberMascotOutcome(live, conv.turns.lastOrNull())
     val followThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
-    val scrollIntent = remember(listState, following, followThreshold) {
+    val fastScrollThreshold = with(LocalDensity.current) { 100.dp.toPx() }
+    val scrollIntent = remember(listState, following, followThreshold, fastScrollThreshold, turnPicker) {
         object : NestedScrollConnection {
             private var movingTowardBottom = false
             private var indexBeforeScroll = 0
@@ -221,7 +218,6 @@ internal fun ChatStream(
                 indexBeforeScroll = listState.firstVisibleItemIndex
                 offsetBeforeScroll = listState.firstVisibleItemScrollOffset
                 if (source == NestedScrollSource.UserInput && available.y != 0f) {
-                    userScrolling = true
                     movingTowardBottom = available.y < 0f
                     if (!movingTowardBottom) listMovedTowardBottom = false
                 }
@@ -230,13 +226,8 @@ internal fun ChatStream(
 
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
                 val moved = listMoved()
-                if (source == NestedScrollSource.UserInput && moved) {
-                    val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listState.firstVisibleItemIndex }
-                    val key = visible?.key as? String
-                    if (key != null) {
-                        anchorKey = key
-                        anchorOffset = listState.firstVisibleItemScrollOffset
-                    }
+                if (moved && source == NestedScrollSource.UserInput) {
+                    turnPicker.onMove(consumed.y, fastScrollThreshold)
                 }
                 if (movingTowardBottom && moved) listMovedTowardBottom = true
                 if (source == NestedScrollSource.UserInput) {
@@ -252,15 +243,10 @@ internal fun ChatStream(
             }
 
             override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                val visible = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == listState.firstVisibleItemIndex }
-                (visible?.key as? String)?.let {
-                    anchorKey = it
-                    anchorOffset = listState.firstVisibleItemScrollOffset
-                }
                 if (movingTowardBottom && listMovedTowardBottom && nearTail()) follow = true
                 movingTowardBottom = false
                 listMovedTowardBottom = false
-                userScrolling = false
+                turnPicker.resetDistance()
                 return Velocity.Zero
             }
         }
@@ -289,16 +275,6 @@ internal fun ChatStream(
             }
         }
     }
-    LaunchedEffect(rowKeys) {
-        if (follow || userScrolling || anchorKey == null) return@LaunchedEffect
-        withFrameNanos { }
-        if (follow || userScrolling) return@LaunchedEffect
-        val key = anchorKey ?: return@LaunchedEffect
-        val index = currentRows.indexOfFirst { it.key == key }
-        if (index >= 0 && listState.firstVisibleItemIndex != index) {
-            listState.scrollToItem(index, anchorOffset)
-        }
-    }
     LaunchedEffect(listState, following) {
         fun tailScroll(): Pair<Int, Int?>? {
             if (!follow || listState.isScrollInProgress || !listState.canScrollForward) return null
@@ -310,14 +286,12 @@ internal fun ChatStream(
             return lastIndex to overflow
         }
         snapshotFlow { tailScroll() }.collect { target ->
-            if (target != null && !userScrolling) {
+            if (target != null) {
                 // A gesture can cancel this scroll through Compose's MutatorMutex. Keep observing.
                 coroutineScope {
                     launch {
                         withFrameNanos { }
-                        if (userScrolling) return@launch
                         val (index, overflow) = tailScroll() ?: return@launch
-                        if (userScrolling) return@launch
                         if (overflow == null) listState.scrollToItem(index)
                         else if (overflow > 0) listState.scrollBy(overflow.toFloat())
                     }
@@ -426,7 +400,12 @@ internal fun ChatStream(
                 }
             }
         }
-        FastConversationScrubber(listState, Modifier.align(Alignment.CenterEnd))
+        if (!compact && conv.turns.size > 1) {
+            TurnPicker(turnPicker, listState, rows, hasLineage, Modifier.align(Alignment.CenterEnd)) { target ->
+                pauseFollowing()
+                scope.launch { listState.scrollToItem(target) }
+            }
+        }
         AnimatedVisibility(!follow && !atBottom, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp), enter = fadeIn(), exit = fadeOut()) {
             val running = live.running && !live.waitingForNetwork && !live.waitingForUnlock &&
                 live.approval == null && live.question == null && live.permission == null && live.takeover == null
@@ -445,34 +424,6 @@ internal fun ChatStream(
     }
 }
 
-@Composable
-private fun FastConversationScrubber(listState: LazyListState, modifier: Modifier) {
-    val total = listState.layoutInfo.totalItemsCount
-    if (total < 12) return
-    val first = listState.firstVisibleItemIndex
-    val fraction = (first.toFloat() / (total - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
-    val scope = rememberCoroutineScope()
-    val c = Dsh.colors
-    Box(modifier
-        .padding(top = 24.dp, bottom = 24.dp, end = 2.dp)
-        .width(24.dp)
-        .fillMaxHeight()
-        .pointerInput(total) {
-            detectDragGestures { change, _ ->
-                change.consume()
-                val target = ((change.position.y / size.height) * (total - 1)).toInt().coerceIn(0, total - 1)
-                scope.launch { listState.scrollToItem(target) }
-            }
-        }
-        .drawBehind {
-            drawRoundRect(c.borderL2.copy(alpha = .22f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()),
-                size = Size(3.dp.toPx(), size.height), topLeft = Offset(size.width - 5.dp.toPx(), 0f))
-            val thumbY = (size.height - 40.dp.toPx()) * fraction
-            drawRoundRect(c.labelSecondary.copy(alpha = .75f), cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
-                size = Size(7.dp.toPx(), 40.dp.toPx()), topLeft = Offset(size.width - 7.dp.toPx(), thumbY))
-        }
-        .semantics { contentDescription = "对话快速定位" })
-}
 
 @Composable
 private fun BackToBottomButton(running: Boolean, failed: Boolean, completed: Boolean, onClick: () -> Unit) {

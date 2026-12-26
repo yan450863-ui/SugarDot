@@ -4,4 +4,6 @@
     <string name="turn_first_token">Первый токен</string>
     <string name="turn_tokens">Токены</string>
     <string name="turn_token_total">Всего %1$s</string>
+    <string name="turn_previous">Предыдущая реплика</string>
+    <string name="turn_next">Следующая реплика</string>
 </resources>

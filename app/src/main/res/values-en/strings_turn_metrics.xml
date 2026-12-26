@@ -4,4 +4,6 @@
     <string name="turn_first_token">First token</string>
     <string name="turn_tokens">Tokens</string>
     <string name="turn_token_total">Total %1$s</string>
+    <string name="turn_previous">Previous turn</string>
+    <string name="turn_next">Next turn</string>
 </resources>

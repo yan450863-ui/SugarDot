@@ -4,4 +4,6 @@
     <string name="turn_first_token">首字延迟</string>
     <string name="turn_tokens">Token 用量</string>
     <string name="turn_token_total">合计 %1$s</string>
+    <string name="turn_previous">上一轮</string>
+    <string name="turn_next">下一轮</string>
 </resources>
