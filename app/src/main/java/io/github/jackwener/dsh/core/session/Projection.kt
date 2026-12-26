@@ -294,6 +294,8 @@ data class Turn(
     val todos: List<TodoItem>? = null,
     val browserAttachments: List<SavedBrowserAttachment> = emptyList(),
     val outputTokensPerSecond: Double? = null,
+    val outputSpeedEstimated: Boolean = false,
+    val outputSpeedPartial: Boolean = false,
 ) {
     val todoCounts: TodoCounts? get() = todos?.let { TodoCounts.of(it) } ?: outcome?.todos
     val endReason: EndReason? get() = endReasonOf(status, outcome, todoCounts)
@@ -338,11 +340,28 @@ object Projector {
         var todos: List<TodoItem>? = null
         var lastReplyStep = -1
         val browserAttachments = mutableListOf<SavedBrowserAttachment>()
-        var outputDurationMs = 0L
-        var outputTimingComplete = true
+        private var timedOutput = 0L
+        private var outputDurationMs = 0L
+        private var estimated = false
+        private var incomplete = false
+
+        fun recordOutput(tokens: Long, measuredMs: Long?, requestMs: Long?) {
+            val measured = measuredMs?.takeIf { it >= MIN_OUTPUT_SAMPLE_MS }
+            val duration = measured ?: requestMs?.takeIf { it >= MIN_OUTPUT_SAMPLE_MS }
+            if (tokens <= 0 || duration == null || duration > Long.MAX_VALUE - outputDurationMs ||
+                tokens > Long.MAX_VALUE - timedOutput) {
+                incomplete = true
+                return
+            }
+            timedOutput += tokens
+            outputDurationMs += duration
+            if (measured == null) estimated = true
+        }
+
         fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome, todos,
-            browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 && outputTimingComplete }
-                ?.let { usage.output * 1000.0 / it })
+            browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 }
+                ?.let { timedOutput * 1000.0 / it },
+            outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0)
     }
 
     fun conversation(events: List<LoggedEvent>, running: Boolean): Conversation {
@@ -365,6 +384,8 @@ object Projector {
         var awaiting: TurnB? = null
         // The continuation prompt was logged before its turn/start: that turn/start continues this one.
         var resumeInto: TurnB? = null
+        // A step opens before its user message. Consume its timing once, before tools run.
+        var activeStep: LoggedEvent? = null
         fun resume(prev: TurnB, number: Int?) {
             prev.number = number ?: prev.number; prev.end = null; prev.status = TurnStatus.Running; prev.error = null; prev.outcome = null
             prev.lastReplyStep = -1
@@ -376,6 +397,7 @@ object Projector {
             when (e.type) {
                 CANVAS_UPDATE_EVENT -> canvas.applyCanvasPatch(d)
                 "turn/start" -> {
+                    activeStep = null
                     val into = resumeInto
                     resumeInto = null
                     if (into != null && turns.lastOrNull() === into) {
@@ -422,8 +444,16 @@ object Projector {
                         turns += TurnB("t${e.seq}", t?.number, e.time).also { it.user = msg }
                     }
                 }
+                "step/start" -> activeStep = e
+                "step/end", "assistant/attempt" -> activeStep = null
                 "assistant/message" -> {
                     val t = current(e.time, e.seq)
+                    val step = activeStep
+                    activeStep = null
+                    val requestMs = step?.takeIf {
+                        it.time >= 0 && it.time < e.time && d.i("step") != null && d.i("turn") != null &&
+                            it.data.i("turn") == d.i("turn") && it.data.i("step") == d.i("step")
+                    }?.let { e.time - it.time }
                     val content = d.o("message")?.get("content")
                     reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it) }
                     textOf(content).takeIf { it.isNotBlank() }?.let {
@@ -431,11 +461,10 @@ object Projector {
                         d.i("step")?.let { step -> t.lastReplyStep = step }
                     }
                     val usage = Usage.of(d.o("usage")) ?: Usage(missingCacheReports = 1)
-                    // Check each request, including older events already saved with a short span.
-                    val duration = d.l("outputDurationMs")
-                    if (usage.output > 0 && duration != null && duration in MIN_OUTPUT_SAMPLE_MS..(Long.MAX_VALUE - t.outputDurationMs)) {
-                        t.outputDurationMs += duration
-                    } else if (usage.output > 0 || duration != null || d.o("usage") == null) t.outputTimingComplete = false
+                    // Hidden reasoning and buffered responses may have no usable delta span.
+                    // Never divide all tokens by the duration of only the measured requests.
+                    if (usage.output > 0 || d.o("usage") == null || d.l("outputDurationMs") != null)
+                        t.recordOutput(usage.output, d.l("outputDurationMs"), requestMs)
                     t.usage += usage
                     total += usage
                     if (usage.input > 0) context = usage.input

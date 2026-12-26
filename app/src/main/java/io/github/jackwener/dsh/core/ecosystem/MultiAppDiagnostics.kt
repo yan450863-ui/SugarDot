@@ -10,9 +10,11 @@ import javax.inject.Singleton
 
 internal enum class LinkState(val label: String) {
     Disabled("本机已关闭"), Missing("未安装"), SignatureMismatch("签名不一致"),
-    Stopped("未启动"), PeerDisabled("对端已关闭"), Unsupported("协议不兼容"),
+    Stopped("尚未启动，请先打开应用"), PeerDisabled("对端已关闭联通"), Unsupported("联通接口不兼容，请检查配套版本"),
     Unreachable("暂时无法连接"), Denied("联通权限不可用"),
-    AuthorizeDownload("下载待授权"), DownloadReady("后台下载已就绪"),
+    ProviderUnavailable("无法启动联通服务，系统可能限制了后台启动"),
+    GrantUnavailable("已连接，暂时无法读取下载授权"),
+    AuthorizeDownload("已连接，下载待授权"), DownloadReady("已连接，后台下载已就绪"),
     BrowserReady("后台标签已就绪"), LocalReady("已开启"),
 }
 
@@ -50,20 +52,17 @@ class MultiAppDiagnostics @Inject constructor(
                 app.stopped -> LinkCheck(app, LinkState.Stopped)
                 else -> when (val status = access.probe(app.packageName)) {
                     PeerStatus.Unsupported -> LinkCheck(app, LinkState.Unsupported)
+                    PeerStatus.ProviderUnavailable -> LinkCheck(app, LinkState.ProviderUnavailable)
                     PeerStatus.Unreachable -> LinkCheck(app, LinkState.Unreachable)
                     PeerStatus.PermissionDenied -> LinkCheck(app, LinkState.Denied)
                     is PeerStatus.Available -> when {
                         !status.reply.getBoolean("enabled") -> LinkCheck(app, LinkState.PeerDisabled)
-                        app.packageName == "cn.jianapp.offline" -> {
-                            val reply = status.reply
-                            when {
-                                !downloads.supportsBackgroundDownload() -> LinkCheck(app, LinkState.Unsupported)
-                                reply.getString("code") != "OK" -> LinkCheck(app, LinkState.Unreachable)
-                                !reply.getBoolean("publicAttachmentAuthorized") ||
-                                    reply.getLong("publicAttachmentExpiresAt") <= System.currentTimeMillis() ->
-                                    LinkCheck(app, LinkState.AuthorizeDownload)
-                                else -> LinkCheck(app, LinkState.DownloadReady,
-                                    reply.getBoolean("publicAttachmentConfirmationRequired", true))
+                        app.packageName == "cn.jianapp.offline" -> when {
+                            !downloads.supportsBackgroundDownload() -> LinkCheck(app, LinkState.Unsupported)
+                            else -> when (val consent = publicAttachmentConsent(status.reply)) {
+                                JianPublicDownloadConsent.Unknown -> LinkCheck(app, LinkState.GrantUnavailable)
+                                JianPublicDownloadConsent.NeedsGrant -> LinkCheck(app, LinkState.AuthorizeDownload)
+                                else -> LinkCheck(app, LinkState.DownloadReady, consent == JianPublicDownloadConsent.PerTransfer)
                             }
                         }
                         else -> LinkCheck(app, when (browser.checkConnection()) {

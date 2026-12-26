@@ -13,6 +13,39 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class DownloadReconciliationTest {
+    private val original = BackgroundDownload("local", "submission",
+        io.github.jackwener.dsh.core.workspace.WorkspaceBinding("chat", null, "/private"), "turn",
+        "https://example.org/report.pdf", "report.pdf", phase = DownloadPhase.Uncertain)
+
+    @Test fun unknownAdmissionIsNeverReplayedByStatusOrManualCheck() = kotlinx.coroutines.runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val journal = java.io.File(context.noBackupFilesDir, "background-downloads.json")
+        journal.writeText(kotlinx.serialization.json.Json.encodeToString(listOf(original)))
+        val reader = downloads()
+        assertNull(reader.status("different-chat", original.id))
+        reader.retry(original.id)
+        val snapshot = requireNotNull(reader.status("chat", original.id))
+        assertEquals("uncertain", snapshot.getString("status"))
+        assertTrue(snapshot.getString("nextAction").contains("Do not submit"))
+        assertEquals(original, reader.tasks.value.single())
+    }
+
+    @Test fun onlyAcceptedTasksWithHostIdCanResumePolling() {
+        assertFalse(original.canReconcile)
+        val admitted = original.copy(taskId = "f6000e2f-a0a4-4010-9509-cc509a274d17")
+        assertTrue(admitted.canReconcile)
+        assertTrue(admitted.copy(phase = DownloadPhase.AuthorizationRequired).canReconcile)
+        assertFalse(admitted.copy(phase = DownloadPhase.Failed).canReconcile)
+        assertFalse(admitted.copy(phase = DownloadPhase.Complete).canReconcile)
+        for (code in listOf("BUSY", "UNAUTHORIZED", "REQUEST_CONFLICT", "INTERRUPTED", "INTERNAL_ERROR")) {
+            val failure = assertThrows(BackgroundDownloads.DownloadState::class.java) {
+                downloads().taskSnapshot(JSONObject().put("code", code), admitted = true)
+            }
+            assertEquals(DownloadPhase.Uncertain, failure.phase)
+            assertTrue(failure.message!!.contains(code))
+        }
+    }
+
     private fun downloads(): BackgroundDownloads {
         val context = ApplicationProvider.getApplicationContext<Context>()
         return BackgroundDownloads(context, JianDownloadClient(context, EcosystemActivityResults(), MultiAppAccess(context)), WorkspaceRepository(context))

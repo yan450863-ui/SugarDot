@@ -273,7 +273,7 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
         DownloadPhase.Complete -> R.string.background_download_open
         DownloadPhase.Failed -> R.string.background_download_retry
         DownloadPhase.AuthorizationRequired -> R.string.background_download_authorize
-        DownloadPhase.Uncertain -> R.string.background_download_check
+        DownloadPhase.Uncertain -> if (task.canReconcile) R.string.background_download_check else R.string.task_details
         else -> R.string.task_details
     }
     val name = task.file?.substringAfterLast('/') ?: task.name
@@ -305,12 +305,16 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
             task.completedAt?.let { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(it)) })
         if (details.isNotEmpty()) Text(details.joinToString(" · "), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
         task.error?.let { Text(it, style = DshType.xxs12, color = Dsh.colors.error) }
+        if (task.phase == DownloadPhase.Uncertain && task.taskId == null) {
+            Text("未收到任务编号，请在简应用中核对。此处不会重新提交下载。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+        }
         task.checkedAt?.let { Text(stringResource(R.string.background_download_checked_at,
             DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))), style = DshType.xxs12, color = Dsh.colors.labelTertiary) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DButton(stringResource(action), when (task.phase) {
                 DownloadPhase.Complete -> onOpen
-                DownloadPhase.Failed, DownloadPhase.AuthorizationRequired, DownloadPhase.Uncertain -> onRetry
+                DownloadPhase.Failed, DownloadPhase.AuthorizationRequired -> onRetry
+                DownloadPhase.Uncertain -> if (task.canReconcile) onRetry else onInspect
                 else -> onInspect
             }, size = BtnSize.Sm, variant = BtnVariant.Outline)
             if (task.phase == DownloadPhase.Failed) DButton(stringResource(R.string.task_details), onInspect,

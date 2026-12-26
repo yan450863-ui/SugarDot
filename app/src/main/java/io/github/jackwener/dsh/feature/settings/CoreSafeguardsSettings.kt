@@ -33,6 +33,7 @@ import io.github.jackwener.dsh.core.designsystem.RiskConfirmDialog
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.diagnostics.Redactor
+import io.github.jackwener.dsh.core.ecosystem.LinkState
 
 @Composable
 internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> Unit) {
@@ -41,6 +42,18 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
     val checks by vm.peerChecks.collectAsStateWithLifecycle()
     val checking by vm.checkingPeers.collectAsStateWithLifecycle()
     val authorization by vm.authorizationMessage.collectAsStateWithLifecycle()
+    val authorizing by vm.authorizingDownloads.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val autoStart = remember(context) {
+        android.content.Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
+            .takeIf { it.resolveActivity(context.packageManager)?.packageName == "com.miui.securitycenter" }
+    }
+    var openError by remember { mutableStateOf<String?>(null) }
+    fun launch(intent: android.content.Intent) {
+        openError = try { context.startActivity(intent); null }
+        catch (_: android.content.ActivityNotFoundException) { "系统找不到此入口，请手动打开配套应用。" }
+        catch (_: SecurityException) { "系统拒绝打开此入口，请手动检查后台启动限制。" }
+    }
     val settings by vm.settings.collectAsStateWithLifecycle()
     val panel = io.github.jackwener.dsh.core.designsystem.LocalSearchPanel.current
     var managing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(panel == "管理授权") }
@@ -60,20 +73,33 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
                 Text(app.name, Modifier.semantics { heading() }, style = DshType.base16m.copy(fontSize = 18.sp), color = Dsh.colors.labelPrimary)
                 Text("版本 ${app.version ?: "未安装"}", style = DshType.s14, color = Dsh.colors.labelSecondary)
                 Text("签名 " + if (app.version == null) "未核对" else if (app.trusted) "一致" else "不一致", style = DshType.s14, color = Dsh.colors.labelSecondary)
-                val result = checks[app.packageName]
-                Text(if (!enabled) "本机已关闭" else result?.state?.label ?: "正在检查…", style = DshType.s14, color = Dsh.colors.labelPrimary)
-                val context = LocalContext.current
-                when (result?.state?.takeIf { enabled }) {
-                    io.github.jackwener.dsh.core.ecosystem.LinkState.Stopped ->
-                        context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { intent ->
-                            DButton("打开${app.name}", { context.startActivity(intent) }, variant = BtnVariant.Outline)
+                val result = checks[app.packageName]?.takeIf { it.app == app && enabled }
+                val state = result?.state
+                Text(if (!enabled) "本机已关闭" else state?.label ?: "正在检查…", style = DshType.s14, color = Dsh.colors.labelPrimary)
+                when (state) {
+                    LinkState.Stopped, LinkState.ProviderUnavailable, LinkState.Unreachable, LinkState.PeerDisabled -> {
+                        if (app.trusted) context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { intent ->
+                            DButton("打开" + app.name, { launch(intent) }, variant = BtnVariant.Outline)
                         }
-                    io.github.jackwener.dsh.core.ecosystem.LinkState.AuthorizeDownload ->
-                        DButton("授权下载", { vm.authorizeDownloads() }, variant = BtnVariant.Outline)
+                        Text(if (state == LinkState.PeerDisabled) "请在对方应用中开启多应用联通，返回后自动复查。"
+                            else "手动打开后返回此页会自动复查。若系统询问是否允许启动，可选择本次允许。",
+                            style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                        if (autoStart != null && state != LinkState.PeerDisabled) {
+                            DButton("查看后台自启动设置", { launch(autoStart) }, variant = BtnVariant.Outline)
+                        }
+                    }
+                    LinkState.AuthorizeDownload -> DButton("授权下载", { vm.authorizeDownloads() },
+                        variant = BtnVariant.Outline, enabled = !authorizing && !checking)
+                    LinkState.DownloadReady -> Text(if (result.confirmationRequired != false) "每次下载仍需确认。"
+                        else "仅在当前对话也有完全访问权限时免逐次确认。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
                     else -> Unit
+                }
+                if (enabled && app.packageName == "cn.jianapp.offline") authorization?.let {
+                    Text(it, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
             }
         }
+        openError?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
         DButton(if (checking) "正在检查…" else "检查连接", { vm.checkPeers() }, Modifier.fillMaxWidth(), enabled = !checking)
         DButton("管理授权", { managing = !managing }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
         if (managing) SettingsCard {
@@ -81,10 +107,10 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
             SettingsRow("允许简应用调用默认模型", "开启后，同签名简应用提交的文档选区可直接交给当前默认模型，可能产生模型用量。可随时关闭。",
                 trailing = { DSwitch(modelSharing, { if (it) confirmSharing = true else vm.multiApp.setModelSharing(false) }, enabled = enabled) })
             SettingsRow("公开附件下载", "首次或授权过期时在简应用授予能力权限。免逐次确认需同时开启本对话完全访问，以及简应用 → 多应用联通 → 管理授权中的公开附件完全访问。",
-                onClick = if (enabled) ({ vm.authorizeDownloads() }) else null)
+                onClick = if (enabled && !authorizing && !checking &&
+                    checks["cn.jianapp.offline"]?.state == LinkState.AuthorizeDownload) ({ vm.authorizeDownloads() }) else null)
             SettingsRow("Android 权限", "查看系统权限，按实际使用需要开启", onClick = { open(SettingsSection.Phone) })
         }
-        authorization?.let { Text(it, Modifier.padding(14.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary) }
     }
     if (confirmSharing) RiskConfirmDialog("允许简应用使用默认模型", "简应用提交的内容将发送给 SugarDot 当前配置的默认模型服务。此授权会保存，之后可在这里撤销。",
         "我同意共享所选内容并承担模型用量", "开启", "取消",

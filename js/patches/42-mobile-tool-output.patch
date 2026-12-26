@@ -1,0 +1,68 @@
+--- a/@deepseek-ai/dsh-tool-bash/lib/index.js
++++ b/@deepseek-ai/dsh-tool-bash/lib/index.js
+@@ -172,5 +172,5 @@
+ 	if (result.stopped !== void 0) markers.push(`[stopped: ${result.stopped}]`);
+ 	if (result.signal !== null) markers.push(`[killed by signal: ${result.signal}]`);
+-	else if (result.exitCode !== 0) markers.push(`[exit code: ${result.exitCode}]`);
++	else if (Number.isInteger(result.exitCode) && (result.exitCode !== 0 || (!result.timedOut && result.stopped === void 0 && !result.sandbox?.denied))) markers.push(`[exit code: ${result.exitCode}]`);
+ 	if (markers.length === 0) return body;
+ 	if (!body.endsWith("\n")) body += "\n";
+--- a/@deepseek-ai/dsh-tool-web/lib/index.js
++++ b/@deepseek-ai/dsh-tool-web/lib/index.js
+@@ -2,6 +2,7 @@
+ import { defineTool } from "@deepseek-ai/dsh-tools";
+ import { truncateWithoutSplittingSurrogatePair } from "@deepseek-ai/dsh-output-retention";
+ import TurndownService from "turndown";
++import domino from "@mixmark-io/domino";
+ import { gfm } from "@joplin/turndown-plugin-gfm";
+ import { assertNever } from "@deepseek-ai/dsh-util-values";
+ //#region lib/types/trust.js
+@@ -382,8 +383,7 @@
+ 	bulletListMarker: "-"
+ });
+ turndown.use(gfm);
+-turndown.addRule("removeNonVisibleContent", {
+-	filter(node) {
++function nonVisible(node) {
+ 		if ([
+ 			"SCRIPT",
+ 			"STYLE",
+@@ -402,7 +402,9 @@
+ 			const value = declaration.slice(separator + 1).trim().toLowerCase().replace(/\s*!important\s*$/u, "");
+ 			return property === "display" && value === "none" || property === "visibility" && (value === "hidden" || value === "collapse");
+ 		});
+-	},
++}
++turndown.addRule("removeNonVisibleContent", {
++	filter: nonVisible,
+ 	replacement() {
+ 		return "";
+ 	}
+@@ -590,8 +592,16 @@
+ 				sourceTruncated
+ 			};
+ 			try {
++				// Prefer a visible main region when navigation would consume a short excerpt.
++				const document = domino.createDocument(content);
++				let main = document.querySelector('main, [role="main"]');
++				for (let el = main; el; el = el.parentElement) {
++					if (nonVisible(el)) { main = null; break; }
++				}
++				const article = main ? turndown.turndown(main).trim() : "";
++				const text = article || turndown.turndown(document.body).trim();
+ 				return {
+-					text: turndown.turndown(content),
++					text,
+ 					sourceTruncated
+ 				};
+ 			} catch {
+@@ -658,7 +668,8 @@
+ */
+ function computeFetchOutput(result, maxOutputChars) {
+ 	const header = `Fetched ${result.url} (HTTP ${result.statusCode})\n\n${EXTERNAL_WEB_CONTENT_NOTICE}\n\n`;
+-	const rendered = renderBody(result.body, maxOutputChars);
++	// Budget HTML conversion separately so a short excerpt can reach the body past <head>.
++	const rendered = renderBody(result.body, result.body.kind === "html" ? Math.max(32768, maxOutputChars) : maxOutputChars);
+ 	const prefix = `${header}${rendered.text}`;
+ 	const truncated = result.truncated || rendered.sourceTruncated || prefix.length > maxOutputChars;
+ 	const full = `${prefix}${truncated ? TRUNCATION_FOOTER : ""}`;

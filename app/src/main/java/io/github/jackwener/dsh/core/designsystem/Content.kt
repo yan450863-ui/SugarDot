@@ -221,6 +221,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             val measured = successModifier.onSizeChanged { lastHeight = it.height }.then(measureHeight)
             // Chat containers handle outer spacing. Add padding only between Markdown blocks.
             if (chat) Column(measured) {
+                var afterHeading = false
                 state.node.children.forEachIndexed { index, node ->
                     if (index > 0) {
                         val extra = when (node.type) {
@@ -232,7 +233,12 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
                         }
                         if (extra > 0) androidx.compose.foundation.layout.Spacer(Modifier.height(extra.dp))
                     }
-                    MarkdownElement(node, components, state.content, includeSpacer = index > 0)
+                    val heading = node.type == MarkdownElementTypes.ATX_2 || node.type == MarkdownElementTypes.ATX_3
+                    val tight = afterHeading && node.type == MarkdownElementTypes.PARAGRAPH
+                    if (tight) Spacer(Modifier.height(4.dp))
+                    MarkdownElement(node, components, state.content, includeSpacer = index > 0 && !tight)
+                    if (node.type != org.intellij.markdown.MarkdownTokenTypes.EOL)
+                        afterHeading = heading
                 }
             } else MarkdownSuccess(state, components, measured)
         },

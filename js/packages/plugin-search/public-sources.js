@@ -1,6 +1,7 @@
 // Shared by the search plugin and the Android privacy transport. No network access here.
 // Only these exact URLs may receive a query, and only after the privacy pass.
 const engines = {
+  iana: { label: 'IANA', urls: ['https://www.iana.org/help'], html: true, host: 'iana.org', terms: ['iana'] },
   bing: { label: 'Bing', urls: ['https://www.bing.com/search?format=rss'] },
   ddg: { label: 'DuckDuckGo', urls: ['https://html.duckduckgo.com/html/'], html: true },
   bingNews: { label: 'Bing 新闻', urls: ['https://www.bing.com/news/search?format=rss'] },
@@ -33,6 +34,8 @@ function specialtyTerms(engine, query) {
 export function publicSearchUrl(id, endpoint, maskedQuery) {
   const engine = Object.hasOwn(engines, id) && engines[id]
   if (!engine || !engine.urls.includes(endpoint) || typeof maskedQuery !== 'string' || !maskedQuery.trim()) return
+  // The official directory is static. No query or site operator leaves the device.
+  if (id === 'iana') return endpoint
   const url = new URL(endpoint)
   // Public catalogues do not implement web operators. They are still enforced locally.
   const text = engine.host ? specialtyTerms(engine, maskedQuery) : maskedQuery
@@ -51,7 +54,7 @@ export function publicSearchRoutes(query, plan) {
   const zh = /\p{Script=Han}/u.test(query)
   const route = (id, index = 0) => {
     const e = engines[id]
-    return { id, endpoint: e.urls[index], label: e.label, format: e.host ? 'json' : e.html ? 'html' : 'rss' }
+    return { id, endpoint: e.urls[index], label: e.label, format: e.html ? 'html' : e.host ? 'json' : 'rss', catalogue: Boolean(e.host) }
   }
   const routes = [route('ddg'), route('bing')]
   const dated = plan?.after || plan?.before || /(?:^|\s)(?:after|before):/i.test(query)
@@ -66,6 +69,7 @@ export function publicSearchRoutes(query, plan) {
   const words = plainTerms(query).map(term => term.toLowerCase())
   if (/(?:^|\s)stack overflow(?=\s|$)/i.test(query)) words.push('stackoverflow')
   for (const [id, engine] of Object.entries(engines)) {
+    if (id === 'iana' && !['iana.org', 'www.iana.org'].includes(plan.site)) continue
     if (!engine.host || !specialtyTerms(engine, query)) continue
     if (plan.site ? !onHost(plan.site, engine.host) : !engine.terms.some(term => words.includes(term))) continue
     if (plan.site) routes.splice(0, routes.length, ...routes.filter(item => item.id !== 'ddg'))
@@ -77,6 +81,15 @@ export function publicSearchRoutes(query, plan) {
 }
 
 // Return publisher URLs only. Never follow redirects or interpret provider HTML as code.
+export function ianaHelpResults(html, cleanText) {
+  const pages = new Map()
+  for (const [, path, label] of html.matchAll(/<a\b[^>]{0,512}\shref=["'](\/help\/[a-z0-9-]{1,160})["'][^>]{0,512}>([^<]{1,256})<\/a>/gi)) {
+    const title = cleanText(label)
+    if (title) pages.set(path, { url: 'https://www.iana.org' + path, title })
+  }
+  return [...pages.values()]
+}
+
 export function duckResults(html, cleanText) {
   const sources = []
   for (const card of html.split(/<div\b[^>]{0,400}\bclass=["'][^"']*\bresults_links\b[^"']*["'][^>]*>/i).slice(1, 41)) {
