@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +67,6 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
     providers: Map<String, String>, open: () -> Unit) {
     val last = conversation.turns.lastOrNull()
     val running = live.running && last?.status == TurnStatus.Running
-    val context = LocalContext.current
     val route = remember(live.events.lastOrNull()?.seq, last?.key, live.sessionId) {
         live.events.asReversed().asSequence().takeWhile { it.type != "turn/start" }
             .filter { it.type == "assistant/message" && last != null && it.time >= last.startTime }
@@ -108,7 +106,7 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             WorkMetric(stringResource(R.string.work_first), last?.firstTokenLatencyMs?.let { Fmt.shortDuration(it) } ?: "—")
-            WorkMetric(stringResource(R.string.work_elapsed), elapsed?.let { Fmt.duration(context, it) } ?: "—")
+            WorkMetric(stringResource(R.string.work_elapsed), elapsed?.let { Fmt.shortDuration(it) } ?: "—")
             WorkMetric(stringResource(R.string.work_redirect), "—")
         }
         if (detail) {

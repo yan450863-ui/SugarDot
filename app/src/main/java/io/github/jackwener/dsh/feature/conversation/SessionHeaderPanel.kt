@@ -532,7 +532,7 @@ private fun SessionStats(conversation: Conversation, running: Boolean, expanded:
         Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(stringResource(R.string.sd_trajectory), style = DshType.s14m)
-                elapsed?.let { Text(stringResource(R.string.header_last_turn, Fmt.duration(LocalContext.current, it)),
+                elapsed?.let { Text(stringResource(R.string.header_last_turn, Fmt.shortDuration(it)),
                     style = DshType.xxs12, color = Dsh.colors.labelSecondary) }
             }
             Text(stringResource(R.string.header_counts, conversation.turns.size, steps), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
