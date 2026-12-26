@@ -90,23 +90,22 @@ test('Android shell and optional Debian tools are described separately', () => {
   assert.doesNotMatch(linuxOnly, /toybox utilities|existing bash tool/)
 })
 
-test('software and print guidance stay separate and respect available tools', () => {
+test('software guidance stays separate and respects available tools', () => {
   const tools = [{ name: 'linux_exec' }]
   const guide = systemPromptSection('zh-CN', tools, { guide: true })
   assert.match(guide, /do not create or install a sample app/)
-  assert.match(guide, /print: 文印/)
-  assert.doesNotMatch(guide, /androidJavaKit|A4 portrait/)
-  const { build, print } = capabilityGuides(tools, { shell: false })
+  assert.doesNotMatch(guide, /androidJavaKit/)
+  const { build } = capabilityGuides(tools, { shell: false })
   assert.match(build, /androidJavaKit is isolated from PATH/)
   assert.match(build, /sugarapp apk slug 1.0.0/)
   assert.match(build, /sugarapp pack slug 1.0.0 separately/)
-  assert.doesNotMatch(build, /--source|A4 portrait/)
-  assert.match(print, /A4 portrait/)
-  assert.match(print, /does not prove printing/)
-  assert.doesNotMatch(print, /sugarapp|androidJavaKit/)
+  assert.doesNotMatch(build, /--source/)
+  assert.match(build, /one unchanged revision and version/)
+  assert.match(build, /verify existing files before retrying/)
+  assert.match(build, /never for sugarapp/)
+  assert.match(build, /built, installed and tested/)
   const denied = capabilityGuides(tools, { shell: false, deviceTools: false })
   assert.equal(denied.build, undefined)
-  assert.equal(denied.print, undefined)
 })
 
 test('Linux installation requires user confirmation and a new request in both guidance paths', () => {

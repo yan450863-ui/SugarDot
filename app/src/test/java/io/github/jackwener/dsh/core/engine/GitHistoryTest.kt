@@ -1,6 +1,6 @@
 package io.github.jackwener.dsh.core.engine
 
-import io.github.jackwener.dsh.feature.conversation.gitLanes
+import io.github.jackwener.dsh.feature.conversation.gitLevels
 import org.junit.Assert.*
 import org.junit.Test
 import io.github.jackwener.dsh.feature.conversation.contextRects
@@ -41,11 +41,14 @@ class GitHistoryTest {
         assertTrue(rows.first().current)
         assertEquals("tag: v2", rows.first().labels)
         assertEquals("说明 | 分支 • 1", rows.last().subject)
-        val graph = gitLanes(rows)
-        assertEquals(listOf("b", "c"), graph[0].after)
-        assertEquals(1, graph[1].lane)
-        assertEquals(listOf("a"), graph[2].after)
-        assertTrue(graph.last().after.isEmpty())
+        val graph = gitLevels(rows)
+        assertEquals(listOf(listOf("d"), listOf("b", "c"), listOf("a")), graph)
+    }
+
+    @Test fun longerBranchKeepsSharedParentBelowBothBranches() {
+        val rows = parseHistory(listOf("main", record("d", "b c"), record("c", "e"),
+            record("e", "a"), record("b", "a"), record("a", "missing")).joinToString("\n")).second
+        assertEquals(listOf(listOf("d"), listOf("b", "c"), listOf("a", "e"), listOf("a")), gitLevels(rows))
     }
 
     @Test fun detachedHeadCanFollowAnotherBranch() {

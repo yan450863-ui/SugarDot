@@ -6,7 +6,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -16,10 +15,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -31,20 +26,6 @@ import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-internal data class GitLanes(val before: List<String>, val lane: Int, val after: List<String>)
-
-internal fun gitLanes(rows: List<GitVersion>): List<GitLanes> {
-    val pending = mutableListOf<String>()
-    return rows.map { row ->
-        val before = pending.toList()
-        val lane = pending.indexOf(row.hash).takeIf { it >= 0 } ?: pending.size
-        pending.remove(row.hash)
-        var insert = lane
-        for (parent in row.parents) if (parent !in pending) pending.add(insert++, parent)
-        GitLanes(before, lane, pending.toList())
-    }
-}
 
 @Composable
 internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, directory: String?, running: Boolean) {
@@ -105,8 +86,8 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                 }
                 GitPatchDialog(hash, base, patch) { diff = null }
             }
-            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                WorkCard {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                WorkCard(Modifier.heightIn(max = 144.dp).verticalScroll(rememberScrollState())) {
                     if (data.folders.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
                         var menu by remember { mutableStateOf(false) }
                         val many = data.folders.size > 1
@@ -133,78 +114,42 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                         Text("从 "+start.take(7)+" 对比 · 点另一版本或取消", Modifier.fillMaxWidth()
                             .pressable({ compare = null }).padding(vertical = 8.dp), color = workBlue, style = DshType.xxs12m)
                     }
-                    if (head != null) Text("当前 · " + head.hash.take(7) + "  " + head.subject, color = workMuted,
-                        style = DshType.xxs12m, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                val lanes = remember(data) { gitLanes(data.versions) }
-                val width = (lanes.maxOfOrNull { maxOf(it.lane + 1, it.after.size, it.before.size) } ?: 1).coerceAtMost(5)
-                Column(Modifier.fillMaxWidth().background(Dsh.colors.floating, RoundedCornerShape(18.dp)).padding(10.dp)) {
-                    data.versions.forEachIndexed { i, row ->
-                        val graph = lanes[i]
-                        val expanded = detail == row.hash
-                        val palette = listOf(workBlue, Color(0xFF28A18C), Color(0xFF9C7ADA), Color(0xFFCE8D49))
-                        val surface = Dsh.colors.floating
-                        Column(Modifier.fillMaxWidth().drawBehind {
-                            val middle = 24.dp.toPx()
-                            fun x(index: Int) = (12 + 16 * index.coerceAtMost(4)).dp.toPx()
-                            fun edge(a: Int, y: Float, b: Int, bottom: Float, color: Int) {
-                                val bend = (y + bottom) / 2
-                                val path = Path().apply {
-                                    moveTo(x(a), y)
-                                    cubicTo(x(a), bend, x(b), bend, x(b), bottom)
-                                }
-                                drawPath(path, palette[color % palette.size].copy(alpha = .7f), style = Stroke(2.dp.toPx()))
+                if (data.versions.isNotEmpty()) key(data.folder, data.versions) {
+                    GitTree(data.versions, Modifier.weight(1f)) { hash ->
+                        val start = compare
+                        if (start == null) detail = hash else {
+                            if (start != hash) diff = hash to start
+                            compare = null
+                        }
+                    }
+                }
+                data.versions.firstOrNull { it.hash == detail }?.let { row ->
+                    Dialog(onDismissRequest = { detail = null }) {
+                        WorkCard(Modifier.verticalScroll(rememberScrollState())) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(row.hash.take(10) + if (row.current) " · 当前" else "", Modifier.weight(1f),
+                                    color = workBlue, style = DshType.s14m.copy(fontFamily = FontFamily.Monospace))
+                                IconBtn(R.drawable.dsw_close_outline, { detail = null }, size = 44.dp, iconSize = 18.dp,
+                                    tint = workMuted, contentDescription = "关闭提交详情")
                             }
-                            graph.before.forEachIndexed { lane, id ->
-                                if (id == row.hash) edge(lane, 0f, lane, middle, lane)
-                                else edge(lane, 0f, graph.after.indexOf(id), size.height, lane)
-                            }
-                            row.parents.forEach { parent ->
-                                val to = graph.after.indexOf(parent)
-                                edge(graph.lane, middle, to, size.height, to)
-                            }
-                            val dot = Offset(x(graph.lane), middle)
-                            val tint = palette[graph.lane % palette.size]
-                            if (row.current) drawCircle(tint.copy(alpha = .2f), 10.dp.toPx(), dot)
-                            drawCircle(tint, (if (row.current) 6 else 5).dp.toPx(), dot)
-                            if (!row.current) drawCircle(surface, 2.7.dp.toPx(), dot)
-                        }.pressable({
-                            val start = compare
-                            if (start != null) {
-                                if (start != row.hash) diff = row.hash to start
-                                compare = null
-                            } else detail = if (expanded) null else row.hash
-                        })
-                            .padding(start = (16 * width + 15).dp, top = 10.dp, bottom = 10.dp)) {
-                            val tint = palette[graph.lane % palette.size]
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                Text(row.hash.take(7), Modifier.background(tint.copy(.11f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 6.dp, vertical = 3.dp), color = workInk, style = DshType.xxs12m.copy(fontFamily = FontFamily.Monospace))
-                                if (row.current) Text("当前", color = workBlue, style = DshType.xxs12m)
-                                Spacer(Modifier.weight(1f))
-                                Text(row.date, color = workMuted, style = DshType.xxxs11)
-                                DIcon(if (expanded) R.drawable.dsw_chevron_up_outline else R.drawable.dsw_chevron_down_outline, size = 13.dp, tint = workMuted)
-                            }
-                            Text(row.subject, Modifier.padding(top = 5.dp), color = workInk, style = DshType.s14m,
-                                maxLines = if (expanded) 8 else 2, overflow = TextOverflow.Ellipsis)
-                            val tag = listOfNotNull(if (row.parents.size > 1) "合并" else if (row.parents.isEmpty()) "初始版本" else null,
-                                row.labels.ifBlank { null }).joinToString(" · ")
-                            if (tag.isNotEmpty()) Text(tag, Modifier.padding(top = 3.dp), color = workMuted, style = DshType.xxs12m,
-                                maxLines = if (expanded) 5 else 1, overflow = TextOverflow.Ellipsis)
-                            if (expanded && row.author.isNotEmpty()) Text(row.author, Modifier.padding(top = 4.dp), color = workMuted, style = DshType.xxs12)
-                            if (expanded) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("文件差异", Modifier.pressable({ diff = row.hash to null }).padding(vertical = 12.dp),
+                            Text(row.subject, color = workInk, style = DshType.base16m)
+                            Text(listOf(row.author, row.date).filter { it.isNotEmpty() }.joinToString(" · "),
+                                color = workMuted, style = DshType.xs13)
+                            if (row.labels.isNotBlank()) Text(row.labels, color = workBlue, style = DshType.xs13m)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("文件差异", Modifier.pressable({ detail = null; diff = row.hash to null }).padding(vertical = 12.dp),
                                     color = workBlue, style = DshType.xs13m)
-                                if (lanes.size > 1) Text("选为起点", Modifier.pressable({ compare = row.hash; detail = null }).padding(vertical = 12.dp),
+                                if (data.versions.size > 1) Text("选为起点", Modifier.pressable({ compare = row.hash; detail = null }).padding(vertical = 12.dp),
                                     color = workBlue, style = DshType.xs13m)
                             }
-                            if (expanded && !running && !loading) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("新建分支", Modifier.pressable({ action = row.hash to true }).padding(vertical = 10.dp),
+                            if (!running && !loading) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("新建分支", Modifier.pressable({ detail = null; action = row.hash to true }).padding(vertical = 10.dp),
                                     color = workBlue, style = DshType.xs13m)
-                                Text("恢复副本", Modifier.pressable({ action = row.hash to false }).padding(vertical = 10.dp),
+                                Text("恢复副本", Modifier.pressable({ detail = null; action = row.hash to false }).padding(vertical = 10.dp),
                                     color = workBlue, style = DshType.xs13m)
                             }
-                            if (expanded && row.parents.isNotEmpty()) Text("上版  " + row.parents.joinToString(" · ") { it.take(7) },
+                            if (row.parents.isNotEmpty()) Text("父提交  " + row.parents.joinToString(" · ") { it.take(7) },
                                 style = DshType.xxxs11, color = workMuted)
                         }
                     }
