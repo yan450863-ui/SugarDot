@@ -100,6 +100,8 @@ class RemoteRuntime private constructor(
                             putJsonObject("capabilities") { put("userQuestions", true) }
                         })
                     }
+                } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                    throw RemoteException(RemoteException.Kind.Timeout, "initialize timed out", cause = e)
                 } catch (e: JsonRpcException) {
                     // A closed channel means dsh died while booting (old Node, broken install): its stderr says why.
                     if (!connection.isOpen || e.code == -32000) throw exited(connection, e.message ?: "dsh exited")

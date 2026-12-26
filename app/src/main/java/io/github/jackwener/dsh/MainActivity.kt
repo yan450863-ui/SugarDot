@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var agentExport: io.github.jackwener.dsh.core.workspace.AgentExport
     @Inject lateinit var workspaces: WorkspaceRepository
     @Inject lateinit var engine: EngineManager
+    @Inject lateinit var remoteEngines: io.github.jackwener.dsh.core.remote.RemoteEngines
     @Inject lateinit var ecosystemActivityResults: EcosystemActivityResults
     @Inject lateinit var beta: io.github.jackwener.dsh.core.extensions.BetaAccess
     private var pendingSession by mutableStateOf<String?>(null)
@@ -193,6 +194,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        remoteEngines.onForeground()
         // Provision the private workspace on first launch and retry if creation failed.
         lifecycleScope.launch {
             workspaces.initializeSharedDirectory()
@@ -215,6 +217,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        remoteEngines.onBackground()
         showStartupAnimation = false
         super.onPause()
     }

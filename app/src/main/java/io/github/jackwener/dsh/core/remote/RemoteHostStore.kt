@@ -36,6 +36,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
     private object K {
         val hosts = stringPreferencesKey("hosts_json")
         val workspace = stringPreferencesKey("workspace")
+        val lastConnected = stringPreferencesKey("last_connected_dsh")
     }
 
     val hosts: Flow<List<RemoteHost>> = context.remoteStore.data.map { decode(it[K.hosts]).filter { host -> host.available } }
@@ -44,6 +45,23 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
 
     suspend fun all(): List<RemoteHost> = hosts.first()
     suspend fun get(id: String): RemoteHost? = all().firstOrNull { it.id == id }
+
+    internal suspend fun restoreId(): String? {
+        val prefs = context.remoteStore.data.first()
+        val id = prefs[K.lastConnected] ?: return null
+        return restoreTarget(id, prefs[K.workspace], decode(prefs[K.hosts]))
+    }
+
+    internal suspend fun rememberConnection(host: RemoteHost) {
+        if (!host.canRestoreDsh()) return
+        context.remoteStore.edit { prefs ->
+            if (prefs[K.workspace] == host.id && decode(prefs[K.hosts]).any { it == host }) prefs[K.lastConnected] = host.id
+        }
+    }
+
+    internal suspend fun forgetConnection(id: String) {
+        context.remoteStore.edit { if (it[K.lastConnected] == id) it.remove(K.lastConnected) }
+    }
 
     suspend fun rememberProject(host: RemoteHost, cwd: String) {
         val project = cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\').take(80)
@@ -67,6 +85,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         put(RemoteHost.Secret.Passphrase, s.passphrase)
         put(RemoteHost.Secret.Env, s.env)
         context.remoteStore.edit {
+            if (it[K.lastConnected] == host.id) it.remove(K.lastConnected)
             val cur = decode(it[K.hosts])
             it[K.hosts] = json.encodeToString(hostList, if (cur.any { c -> c.id == host.id }) cur.map { c -> if (c.id == host.id) host else c } else cur + host)
         }
@@ -81,11 +100,15 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         RemoteHost.Secret.entries.forEach { secrets.clear("remote-$id-${it.slot}") }
         context.remoteStore.edit {
             it[K.hosts] = json.encodeToString(hostList, decode(it[K.hosts]).filter { c -> c.id != id })
+            if (it[K.lastConnected] == id) it.remove(K.lastConnected)
             if (it[K.workspace] == id) it.remove(K.workspace)
         }
     }
 
-    suspend fun setWorkspace(id: String?) = context.remoteStore.edit { if (id == null) it.remove(K.workspace) else it[K.workspace] = id }
+    suspend fun setWorkspace(id: String?) = context.remoteStore.edit {
+        if (it[K.workspace] != id) it.remove(K.lastConnected)
+        if (id == null) it.remove(K.workspace) else it[K.workspace] = id
+    }
 
     fun secret(host: RemoteHost, kind: RemoteHost.Secret): String? = secrets.read(host.secretName(kind))
 
