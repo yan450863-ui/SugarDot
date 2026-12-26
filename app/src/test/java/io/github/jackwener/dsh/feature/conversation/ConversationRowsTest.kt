@@ -19,6 +19,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationRowsTest {
+    @Test fun cachedDirectoriesFollowTheVisibleHistoryAcrossEditsAndTruncation() {
+        val seed = conversation(false).turns.single()
+        fun change(name: String) = Block.Notice("dir-$name", name, io.github.jackwener.dsh.core.session.WORKDIR_CHANGE)
+        val first = seed.copy(key = "first", blocks = listOf(change("old"), change("a")) + seed.blocks)
+        val second = seed.copy(key = "second", blocks = listOf(change("b")) + seed.blocks)
+        val cache = ConversationRowCache()
+        fun check(expected: String?, vararg prefix: Turn) {
+            val rows = cache.project(Conversation(prefix.toList() + seed), emptyMap())
+            assertEquals(expected, rows.filterIsInstance<ConversationRow.Text>().last { it.isReply }.directory)
+            assertEquals(expected, rows.filterIsInstance<ConversationRow.Outcome>().last().directory)
+        }
+        check("b", first, second)
+        check("a", first)
+        check("a", first, second.copy(blocks = seed.blocks))
+        check(null)
+    }
+
     @Test fun streamingHistoryMatchesFreshProjectionAcrossChanges() {
         val seed = conversation(false).turns.single()
         val history = List(500) { seed.copy(key = "turn$it") }

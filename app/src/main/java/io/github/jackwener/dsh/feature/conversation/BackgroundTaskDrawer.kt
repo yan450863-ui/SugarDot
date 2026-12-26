@@ -207,9 +207,7 @@ private fun SessionTaskRow(task: SessionTask, projection: Pair<String, Conversat
             }
             TaskMenu(title, { onDelete(task.drawerKey) })
         }
-        val now by androidx.compose.runtime.produceState(System.currentTimeMillis(), task.startedAt) {
-            while (task.startedAt != null) { value = System.currentTimeMillis(); kotlinx.coroutines.delay(1000) }
-        }
+        val now = visibleClock(task.startedAt != null)
         val stats = listOfNotNull(
             task.startedAt?.let { "运行 ${((now - it) / 1000).coerceAtLeast(0)} 秒" }
                 ?: last?.let { "耗时 ${((task.updatedAt - it.startTime) / 1000).coerceAtLeast(0)} 秒" },

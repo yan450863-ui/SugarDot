@@ -43,7 +43,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -128,7 +127,6 @@ import io.github.jackwener.dsh.core.designsystem.MenuDivider
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import androidx.compose.foundation.gestures.detectTapGestures
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -184,7 +182,6 @@ internal fun ChatStream(
     val savedExpansion = expanded.toMap()
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
     val rows = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
-    val artifactDirectories = if (artifacts != null) remember(conv.turns) { artifactDirectoriesByTurn(conv.turns) } else emptyMap()
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
     val restoreKey = remember(listState, following) { anchorKey.takeUnless { follow } }
@@ -342,11 +339,11 @@ internal fun ChatStream(
                     }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
-                        InlineWorkspaceImages(turn, artifacts, artifactDirectories[turn.key])
+                        InlineWorkspaceImages(turn, artifacts, row.directory)
                         if (artifacts != null) {
                             val replies = finalReplyBlocks(turn)
                             if (replies.isNotEmpty() || turn.browserAttachments.isNotEmpty()) TurnFileList(
-                                workspaceTurnFiles(artifacts, replies, turn.endTime, artifactDirectories[turn.key], turn.browserAttachments), artifacts,
+                                workspaceTurnFiles(artifacts, replies, turn.endTime, row.directory, turn.browserAttachments), artifacts,
                             )
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
@@ -381,7 +378,7 @@ internal fun ChatStream(
                                 }
                             }
                             if (row.isReply && artifacts != null) {
-                                WorkspaceReplyLinks(artifacts, turn.endTime, artifactDirectories[turn.key], reply)
+                                WorkspaceReplyLinks(artifacts, turn.endTime, row.directory, reply)
                             } else reply()
                         }
                     }
@@ -492,13 +489,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
                        changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?, showTail: Boolean) {
     val context = LocalContext.current
     val running = turn.status == TurnStatus.Running
-    var now by remember(turn.key) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(turn.key, running) {
-        if (running) while (true) {
-            now = System.currentTimeMillis()
-            delay(1000)
-        }
-    }
+    val now = visibleClock(running)
     val c = Dsh.colors
     val waiting = when (activity?.kind) {
         SessionActivityKind.Unlock, SessionActivityKind.Takeover, SessionActivityKind.Approval,
@@ -844,8 +835,7 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
                      screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute = io.github.jackwener.dsh.core.capability.ScreenRoute.Unknown, docked: Boolean = false) {
     val c = Dsh.colors
     val context = LocalContext.current
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    val now = visibleClock(live.running)
     val start = lastTurn?.takeIf { it.status == TurnStatus.Running }?.let { it.user?.time ?: it.startTime } ?: live.runStartedAt ?: now
     val generating = docked && lastTurn != null && modelRunOutline(lastTurn, live, true) == ModelRunOutline.Generating
     val activity = sessionActivity(live, lastTurn)

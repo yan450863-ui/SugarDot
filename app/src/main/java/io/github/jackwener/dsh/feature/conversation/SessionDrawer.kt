@@ -41,7 +41,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -167,7 +166,7 @@ internal fun SessionDrawer(
     }
     BackHandler(drawerOpen && (searching || layer.workspace)) { layer.dismiss() }
     var filterOpen by remember { mutableStateOf(false) }
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val now = visibleClock(drawerOpen, 30_000L)
     var expanded by remember(workspaceId) { mutableStateOf(setOf(null, projectIndex?.selectedProjectId)) }
     LaunchedEffect(currentId, projectIndex?.selectedProjectId) {
         expanded = expanded + projectIndex?.selectedProjectId
@@ -175,11 +174,17 @@ internal fun SessionDrawer(
     var browsing by remember { mutableStateOf(false) }
     var browsingProject by remember { mutableStateOf<ProjectEntry?>(null) }
 
-    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     val needle = if (searching) query.trim() else ""
-    val shown = sessions.filter {
-        when (filter) { ArchiveFilter.Hide -> !it.archived; ArchiveFilter.All -> true; ArchiveFilter.Only -> it.archived }
-    }.filter { needle.isEmpty() || it.title.contains(needle, ignoreCase = true) }
+    val shown = remember(sessions, filter, needle) {
+        sessions.filter {
+            val included = when (filter) {
+                ArchiveFilter.Hide -> !it.archived
+                ArchiveFilter.All -> true
+                ArchiveFilter.Only -> it.archived
+            }
+            included && (needle.isEmpty() || it.title.contains(needle, ignoreCase = true))
+        }
+    }
 
     Box(Modifier.fillMaxHeight().guardSearch(layer, hit, needle.isNotEmpty())) {
         Column(Modifier.fillMaxHeight().background(c.sidebar).statusBarsPadding().navigationBarsPadding()
@@ -242,9 +247,13 @@ internal fun SessionDrawer(
             var archived by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(archived) { if (archived != null) { delay(5000); archived = null } }
             val archive: (String, Boolean) -> Unit = { id, on -> onArchive(id, on); archived = if (on) id else null }
-            val projects = projectIndex?.projects.orEmpty().sortedByDescending { it.pinned }
-            val projectIds = projects.mapTo(hashSetOf()) { it.id }
-            val grouped = shown.groupBy { projectIndex?.bindings?.get(it.id)?.projectId?.takeIf { id -> id in projectIds } }
+            val projects = remember(projectIndex?.projects) { projectIndex?.projects.orEmpty().sortedByDescending { it.pinned } }
+            val grouped = remember(shown, projects, projectIndex?.bindings, needle.isEmpty()) {
+                if (projectIndex == null || needle.isNotEmpty()) emptyMap() else {
+                    val ids = projects.mapTo(hashSetOf()) { it.id }
+                    shown.groupBy { projectIndex.bindings[it.id]?.projectId?.takeIf(ids::contains) }
+                }
+            }
             val treeState = rememberLazyListState()
             val resultState = rememberLazyListState()
             LaunchedEffect(needle) { if (needle.isNotEmpty()) resultState.scrollToItem(0) }

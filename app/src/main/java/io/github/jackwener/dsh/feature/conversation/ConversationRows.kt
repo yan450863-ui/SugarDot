@@ -5,6 +5,7 @@ import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.session.Turn
 import io.github.jackwener.dsh.core.session.TurnStatus
+import io.github.jackwener.dsh.core.session.WORKDIR_CHANGE
 
 internal sealed interface ConversationRow {
     val key: String
@@ -21,12 +22,12 @@ internal sealed interface ConversationRow {
     data class Step(override val turn: Turn, val block: Block, val live: Boolean, val grouped: Boolean) : ConversationRow {
         override val key = "${turn.key}/block/${block.key}"
     }
-    data class Text(override val turn: Turn, val block: Block.Text, val isReply: Boolean) : ConversationRow {
+    data class Text(override val turn: Turn, val block: Block.Text, val isReply: Boolean, val directory: String?) : ConversationRow {
         override val key = "${turn.key}/block/${block.key}"
     }
     /** A finished turn's files, end card and error, right under its reply (对照稿 v1). */
-    data class Outcome(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/outcome" }
-    data class Footer(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/footer" }
+    data class Outcome(override val turn: Turn, val directory: String?) : ConversationRow { override val key = "${turn.key}/outcome" }
+    data class Footer(override val turn: Turn, val directory: String?) : ConversationRow { override val key = "${turn.key}/footer" }
 }
 
 // Keep the disclosure choice when a running reply finishes.
@@ -67,7 +68,8 @@ internal fun executionSummary(process: List<Block>): ExecutionSummary {
 }
 
 internal fun conversationRows(conversation: Conversation, expanded: Map<String, Boolean>): List<ConversationRow> = buildList {
-    conversation.turns.forEach { appendTurn(it, expanded) }
+    var directory: String? = null
+    conversation.turns.forEach { directory = appendTurn(it, expanded, directory) }
 }
 
 // Retain only the previous projection. Streaming replaces the tail, while edits,
@@ -84,13 +86,15 @@ internal class ConversationRowCache {
             val limit = minOf(turns.size, previous.size)
             while (prefix < limit && turns[prefix] === previous[prefix]) prefix++
         }
-        val next = buildList<ConversationRow> {
+        val next = buildList<ConversationRow>(rows.size) {
             if (prefix > 0) {
                 val last = previous[prefix - 1]
                 val end = rows.indexOfLast { it is ConversationRow.Footer && it.turn === last }
                 if (end >= 0) addAll(rows.subList(0, end + 1)) else prefix = 0
             }
-            for (i in prefix until turns.size) appendTurn(turns[i], expanded)
+            // The last retained footer carries the directory as of that turn, including after edits.
+            var directory = (lastOrNull() as? ConversationRow.Footer)?.directory
+            for (i in prefix until turns.size) directory = appendTurn(turns[i], expanded, directory)
         }
         previous = turns
         expansion = expanded
@@ -99,7 +103,11 @@ internal class ConversationRowCache {
     }
 }
 
-private fun MutableList<ConversationRow>.appendTurn(turn: Turn, expanded: Map<String, Boolean>) {
+private fun MutableList<ConversationRow>.appendTurn(
+    turn: Turn, expanded: Map<String, Boolean>, previousDirectory: String?,
+): String? {
+    val change = turn.blocks.lastOrNull { it is Block.Notice && it.kind == WORKDIR_CHANGE } as? Block.Notice
+    val directory = change?.text ?: previousDirectory
     val running = turn.status == TurnStatus.Running
     val open = expanded[processExpansionKey(turn)] == true
     if (turn.user != null) add(ConversationRow.User(turn))
@@ -122,7 +130,7 @@ private fun MutableList<ConversationRow>.appendTurn(turn: Turn, expanded: Map<St
         while (position < process.size) {
             val block = process[position]
             if (block !is Block.Tool) {
-                if (block is Block.Text) add(ConversationRow.Text(turn, block, isReply = false))
+                if (block is Block.Text) add(ConversationRow.Text(turn, block, isReply = false, directory = null))
                 else add(ConversationRow.Step(turn, block, running && position == process.lastIndex, false))
                 position++
                 continue
@@ -139,7 +147,8 @@ private fun MutableList<ConversationRow>.appendTurn(turn: Turn, expanded: Map<St
         }
     }
     if (open) addProcess()
-    replies.forEach { add(ConversationRow.Text(turn, it, isReply = true)) }
-    if (!running) add(ConversationRow.Outcome(turn))
-    add(ConversationRow.Footer(turn))
+    replies.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory)) }
+    if (!running) add(ConversationRow.Outcome(turn, directory))
+    add(ConversationRow.Footer(turn, directory))
+    return directory
 }

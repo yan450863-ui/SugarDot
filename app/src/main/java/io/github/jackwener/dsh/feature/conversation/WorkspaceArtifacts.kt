@@ -59,8 +59,6 @@ import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.LocalDshMarkdownImages
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.SavedBrowserAttachment
-import io.github.jackwener.dsh.core.session.Turn
-import io.github.jackwener.dsh.core.session.WORKDIR_CHANGE
 import io.github.jackwener.dsh.core.workspace.WorkspaceFiles
 import io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet
 import kotlinx.coroutines.Dispatchers
@@ -83,16 +81,6 @@ internal class WorkspaceArtifacts(
 
     fun resolveLink(link: String, changedFiles: List<String>, workingDirectory: String?): String? =
         WorkspaceArtifactPaths.resolveLink(root, link, changedFiles, workingDirectory)
-}
-
-/** Preserve the working directory at each reply, even after later turns change it. */
-internal fun artifactDirectoriesByTurn(turns: List<Turn>): Map<String, String> = buildMap {
-    var current: String? = null
-    for (turn in turns) {
-        turn.blocks.asSequence().filterIsInstance<Block.Notice>()
-            .lastOrNull { it.kind == WORKDIR_CHANGE }?.let { current = it.text }
-        current?.let { put(turn.key, it) }
-    }
 }
 
 @Composable

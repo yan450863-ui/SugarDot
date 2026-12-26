@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.session.*
-import kotlinx.coroutines.delay
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -134,8 +133,7 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
         null -> R.string.work_none
         else -> R.string.work_stopped
     }
-    var now by remember(last?.key) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(running, last?.key) { while (running) { now = System.currentTimeMillis(); delay(1000) } }
+    val now = visibleClock(running)
     val elapsed = last?.let { turn -> (turn.endTime ?: now.takeIf { running })?.minus(turn.startTime)?.coerceAtLeast(0) }
     val motion = rememberHomeMotion()
     WorkCard(if (detail) Modifier else Modifier.pressable(open, Radius.lg)) {
@@ -159,14 +157,6 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
                 Text(stringResource(R.string.w_dot), style = DshType.xxxs11, color = workMuted)
             }
             val returning = live.assistantPreview != null
-            val phase = remember { mutableFloatStateOf(0f) }
-            LaunchedEffect(motion, running) {
-                if (!motion || !running) { phase.floatValue = 0f; return@LaunchedEffect }
-                while (true) {
-                    phase.floatValue = (android.os.SystemClock.uptimeMillis() % 700) / 700f
-                    delay(67)
-                }
-            }
             val pulse = if (motion && running) rememberInfiniteTransition(label = "request").animateFloat(0f, 1f,
                 infiniteRepeatable(tween(1050, easing = LinearEasing)), label = "link") else null
             val path = remember { Path() }
@@ -176,7 +166,9 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
                     moveTo(0f, center.y - 8.dp.toPx())
                     cubicTo(size.width * .42f, center.y - 8.dp.toPx(), size.width * .55f, center.y + 7.dp.toPx(), size.width, center.y + 7.dp.toPx())
                 }
-                drawPath(path, tint.copy(alpha = .5f), style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()), -phase.floatValue * 8.dp.toPx())))
+                // Use the pulse's frame instead of a separate 67 ms coroutine for the dashes.
+                val phase = if (pulse != null) (android.os.SystemClock.uptimeMillis() % 700) / 700f else 0f
+                drawPath(path, tint.copy(alpha = .5f), style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()), -phase * 8.dp.toPx())))
                 val p = pulse?.value?.let { if (returning) 1f - it else it } ?: .67f
                 val at = Offset(size.width * p, center.y + (p * p * (3f - 2f * p) * 15f - 8f).dp.toPx())
                 drawCircle(tint.copy(alpha = .12f), 6.dp.toPx(), at)

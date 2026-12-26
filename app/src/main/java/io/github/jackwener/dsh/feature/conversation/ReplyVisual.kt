@@ -148,12 +148,19 @@ internal fun ReplyMarkdown(
 ) {
     val prefs = currentVisuals()
     val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
-    val device=androidx.compose.ui.platform.LocalContext.current
-    val budget=if (device.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice==true ||
-        device.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered==true) 6 else 12
-    val parts = remember(text, streaming, prefs.mode,budget) {
-        groupReplyPhotos(replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3),budget)
+    val raw = remember(text, streaming, prefs.mode) {
+        replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3)
     }
+    val photos = remember(raw) {
+        raw.any { it is ReplyPart.Photo || it is ReplyPart.PhotoGallery ||
+            (it is ReplyPart.Deferred && it.payload.contains("photo")) }
+    }
+    val parts = if (photos) {
+        val device = androidx.compose.ui.platform.LocalContext.current
+        val lowRam = remember(device) { device.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true }
+        val metered = lowRam || device.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+        remember(raw, metered) { groupReplyPhotos(raw, if (metered) 6 else 12) }
+    } else raw
     if (parts.isEmpty()) return
     val night = LocalReadingNight.current
     val palette = if (night) DarkDsh else Dsh.colors
