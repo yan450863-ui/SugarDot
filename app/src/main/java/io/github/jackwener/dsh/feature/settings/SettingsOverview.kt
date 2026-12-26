@@ -25,6 +25,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -409,29 +412,43 @@ internal fun LanguagePopup(names: List<String>, selected: Int, select: (Int) -> 
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
     val c = Dsh.colors
     val motion = LocalMotion.current
-    val progress by animateFloatAsState(if (steer) 1f else 0f,
-        if (motion) spring(dampingRatio = .81f, stiffness = 385f) else snap(), label = "busy selection")
+    val target = if (steer) 1f else 0f
+    // The leading edge moves first. Separate springs retain their velocity on reversal.
+    val lead = spring<Float>(dampingRatio = .75f, stiffness = 560f)
+    val trail = spring<Float>(dampingRatio = .62f, stiffness = 245f)
+    val start by animateFloatAsState(target, if (!motion) snap() else if (steer) trail else lead, label = "busy start")
+    val end by animateFloatAsState(target, if (!motion) snap() else if (steer) lead else trail, label = "busy end")
+    val fraction = ((start + end) * .5f).coerceIn(0f, 1f)
     val fontScale = LocalDensity.current.fontScale
     val large = fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
     @Composable fun Control(modifier: Modifier) {
-        BoxWithConstraints(modifier.heightIn(min = 48.dp).selectableGroup(), contentAlignment = Alignment.CenterStart) {
-            val half = maxWidth / 2
-            val fraction = progress.coerceIn(0f, 1f)
-            val tint = lerp(c.kindMessages, c.kindTools, fraction)
-            Box(Modifier.matchParentSize().padding(vertical = 5.dp).background(c.bgLayer3, CircleShape))
-            Box(Modifier.matchParentSize().padding(vertical = 7.dp).offset { IntOffset((half.toPx() * progress).toInt(), 0) }) {
-                Box(Modifier.width(half).fillMaxHeight().padding(horizontal = 2.dp).background(lerp(c.bgLayer1, tint, .20f), CircleShape)
-                    .border(1.dp, tint.copy(.24f), CircleShape))
+        Box(modifier.heightIn(min = 48.dp).selectableGroup(), contentAlignment = Alignment.CenterStart) {
+            Canvas(Modifier.matchParentSize()) {
+                val half = size.width / 2f
+                val inset = 3.dp.toPx()
+                val left = (half * start).coerceAtLeast(-inset) + inset
+                val right = (half * (1f + end)).coerceAtMost(size.width + inset) - inset
+                val squeeze = (end - start).coerceIn(-.12f, .4f)
+                val h = (size.height - 15.dp.toPx()) * (1f - squeeze * .42f)
+                val tint = lerp(c.kindMessages, c.kindTools, fraction)
+                drawRoundRect(lerp(c.bgLayer1, tint, if (c.isDark) .29f else .19f),
+                    topLeft = Offset(if (layoutDirection == LayoutDirection.Ltr) left else size.width - right, (size.height - h) / 2f),
+                    size = androidx.compose.ui.geometry.Size(right - left, h),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f))
             }
             Row(Modifier.fillMaxWidth()) {
                 for (i in 0..1) {
                     val chosen = steer == (i == 1)
-                    val ink = if (chosen) lerp(if (i == 1) c.kindTools else c.kindMessages, c.labelPrimary, .4f) else c.labelSecondary
-                    Row(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                        .selectable(chosen, role = Role.RadioButton) { if (!chosen) change(i == 1) }.padding(vertical = 9.dp),
+                    val active = lerp(if (i == 1) c.kindTools else c.kindMessages, c.labelPrimary, .4f)
+                    val ink = lerp(c.labelSecondary, active, if (i == 1) fraction else 1f - fraction)
+                    val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
+                    Row(Modifier.weight(1f).heightIn(min = 48.dp)
+                        .selectable(selected = chosen, interactionSource = remember { MutableInteractionSource() },
+                            indication = null, role = Role.RadioButton) { if (!chosen) change(i == 1) }
+                        .semantics { contentDescription = hint }.padding(vertical = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                         DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
-                            Modifier.graphicsLayer { scaleX = 1f + .15f * (1f - kotlin.math.abs(2f * fraction - 1f)); scaleY = scaleX }, 14.dp, ink)
+                            size = 14.dp, tint = ink)
                         Text(stringResource(if (i == 0) R.string.busy_queue_short else R.string.busy_steer_short),
                             style = DshType.xxs12m, color = ink)
                     }

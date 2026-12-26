@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.feature.settings
 import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import io.github.jackwener.dsh.core.designsystem.pressable
 import android.content.Intent
-import android.widget.Toast
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
 import io.github.jackwener.dsh.core.platform.AppLanguage
 import android.net.Uri
@@ -475,15 +474,7 @@ private fun LanguageChoice() {
 
 @Composable
 private fun BusySendChoice(behavior: BusySend, onSelect: (BusySend) -> Unit) {
-    val context = LocalContext.current
-    var hint by remember { mutableStateOf<Toast?>(null) }
-    DisposableEffect(Unit) { onDispose { hint?.cancel() } }
-    BusySwitch(behavior == BusySend.Steer) {
-        onSelect(if (it) BusySend.Steer else BusySend.Queue)
-        hint?.cancel()
-        hint = Toast.makeText(context, if (it) R.string.busy_steer_hint else R.string.busy_queue_hint,
-            Toast.LENGTH_SHORT).also { toast -> toast.show() }
-    }
+    BusySwitch(behavior == BusySend.Steer) { onSelect(if (it) BusySend.Steer else BusySend.Queue) }
 }
 
 /** Re-evaluates on every ON_RESUME (coming back from a system settings page). */
