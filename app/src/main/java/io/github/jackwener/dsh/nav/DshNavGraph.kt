@@ -52,7 +52,9 @@ import io.github.jackwener.dsh.feature.settings.SettingsSectionScreen
 fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) {
     val open: (Route) -> Unit = { nav.navigate(it) }
     composable<HomeRoute> { entry ->
-        HomeScreen(home(), onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) },
+        HomeScreen(home(), onRemoteHost = { id ->
+            if (nav.currentBackStackEntry == entry) nav.navigate(RemoteHostRoute(id)) { launchSingleTop = true }
+        }, onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) },
             onSetup = { if (nav.currentBackStackEntry == entry) nav.navigate(OnboardingRoute) { launchSingleTop = true } })
     }
     composable<OnboardingRoute> { entry ->

@@ -43,6 +43,7 @@ internal suspend fun AnchoredDraggableState<HomeMenu>.show(menu: HomeMenu) = ani
 @Composable
 internal fun HomeMenus(
     state: AnchoredDraggableState<HomeMenu>, leftActive: Boolean, rightActive: Boolean, _details: Boolean,
+    dismissLayer: () -> Boolean,
     onBeginSwipe: (Boolean, Boolean) -> Unit,
     left: @Composable () -> Unit, right: @Composable () -> Unit, content: @Composable () -> Unit,
 ) {
@@ -51,7 +52,9 @@ internal fun HomeMenus(
     val dragging by interaction.collectIsDraggedAsState()
     val colors = Dsh.colors
     val close = stringResource(R.string.close)
-    val dismissMenu: () -> Unit = { scope.launch { state.show(HomeMenu.Closed) } }
+    val dismissMenu by rememberUpdatedState<() -> Unit> {
+        if (!leftActive || !dismissLayer()) scope.launch { state.show(HomeMenu.Closed) }
+    }
     // Inside Surface, child controls consume taps first. Scrolling cancels the tap.
     val blankTap = Modifier.fillMaxSize().pointerInput(state) {
         detectTapGestures(onTap = { dismissMenu() })

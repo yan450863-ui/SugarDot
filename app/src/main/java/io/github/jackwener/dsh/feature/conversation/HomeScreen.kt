@@ -104,8 +104,9 @@ import io.github.jackwener.dsh.core.session.RowStatus
  * 对话 / 轨迹 toggle for the same session.
  */
 @Composable
-fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onSetup: () -> Unit) {
+fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onSetup: () -> Unit) {
     val menus = rememberHomeMenus()
+    val drawerLayer = remember { DrawerLayer() }
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -233,6 +234,7 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
     }
     CapsulePreviewHost {
         HomeMenus(menus, leftActive, rightActive, detailView == SessionView.Details,
+            dismissLayer = drawerLayer::dismiss,
             onBeginSwipe = { fromChat, toRightMenu ->
                 focusManager.clearFocus()
                 keyboard?.hide()
@@ -246,12 +248,13 @@ fun HomeScreen(vm: HomeViewModel, onSettings: (String?) -> Unit, onAutomation: (
                 ProjectPicker(vm) { createProject, _, projectFeedback ->
                     val local = host == null
                     SessionDrawer(
-                        sessions, status, currentId,
+                        sessions = sessions, status = status, currentId = currentId,
+                        layer = drawerLayer,
+                        onRemoteHost = { id -> scope.launch { menus.show(HomeMenu.Closed) }; onRemoteHost(id) },
                         onNew = { vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) } },
                         onTemporary = if (local) ({ vm.openTemporary(); scope.launch { menus.show(HomeMenu.Closed) } }) else null,
                         onOpen = { vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
                         onSettings = { section -> scope.launch { menus.show(HomeMenu.Closed) }; onSettings(section) },
-                        onClose = { scope.launch { menus.show(HomeMenu.Closed) } },
                         onRename = vm::rename, onPin = vm::pin, onMute = vm::mute, onArchive = vm::archive, onDelete = vm::delete,
                         projectIndex = projectIndex.takeIf { local },
                         projectRepository = vm.workspaceRepository.takeIf { local },

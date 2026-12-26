@@ -1,0 +1,4 @@
+<resources>
+    <string name="sidebar_clear">Clear search</string>
+    <string name="sidebar_manage">Manage remote workspaces</string>
+</resources>

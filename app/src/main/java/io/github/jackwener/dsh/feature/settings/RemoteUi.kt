@@ -229,7 +229,7 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
 }
 
 @Composable
-private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, onSwitch: (String) -> Unit) {
+internal fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, onSwitch: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }

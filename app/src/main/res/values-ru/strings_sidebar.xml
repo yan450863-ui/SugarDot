@@ -1,0 +1,4 @@
+<resources>
+    <string name="sidebar_clear">Очистить поиск</string>
+    <string name="sidebar_manage">Удалённые рабочие области</string>
+</resources>

@@ -1,0 +1,189 @@
+package io.github.jackwener.dsh.feature.conversation
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.*
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.*
+import io.github.jackwener.dsh.core.remote.RemoteHost
+import io.github.jackwener.dsh.core.remote.RemoteState
+import io.github.jackwener.dsh.feature.settings.*
+
+internal class DrawerLayer {
+    var searching by mutableStateOf(false)
+    var workspace by mutableStateOf(false)
+    fun dismiss(): Boolean {
+        if (!searching && !workspace) return false
+        searching = false
+        workspace = false
+        return true
+    }
+}
+
+internal class SearchBounds {
+    var icon = 0f
+    var field = Rect.Zero
+    var results = Rect.Zero
+    var parent = Rect.Zero
+}
+
+// Consume the first outside gesture before any underlying action can receive it.
+internal fun Modifier.guardSearch(layer: DrawerLayer, hit: SearchBounds, results: Boolean) =
+    onGloballyPositioned { hit.parent = it.boundsInRoot() }.pointerInput(layer, results) {
+        awaitEachGesture {
+            val down = awaitFirstDown(false, PointerEventPass.Initial)
+            val point = down.position + hit.parent.topLeft
+            if (layer.searching && !hit.field.contains(point) && !(results && hit.results.contains(point))) {
+                down.consume()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+                layer.dismiss()
+            }
+        }
+    }
+
+@Composable
+internal fun DrawerSearch(open: Boolean, motion: Boolean, query: String, change: (String) -> Unit,
+    focus: FocusRequester, focused: (Boolean) -> Unit, hit: SearchBounds, controls: @Composable () -> Unit) {
+    val c = Dsh.colors
+    val progress by animateFloatAsState(if (open) 1f else 0f, tween(if (motion) 320 else 0), label = "drawer search")
+    Box(Modifier.fillMaxWidth().height(48.dp).onGloballyPositioned { hit.field = it.boundsInRoot() }) {
+        Box(Modifier.alpha((1f - progress * 2f).coerceAtLeast(0f))
+            .then(if (open) Modifier.clearAndSetSemantics {} else Modifier)) { controls() }
+        if (open || progress > 0f) {
+            val label = stringResource(R.string.search_sessions)
+            Box(Modifier.fillMaxSize().drawWithContent {
+                val origin = (hit.icon - hit.field.left).coerceIn(0f, size.width)
+                val left = (origin - 21.dp.toPx()).coerceAtLeast(0f) * (1f - progress)
+                val right = size.width - (size.width - origin - 21.dp.toPx()).coerceAtLeast(0f) * (1f - progress)
+                val path = Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(
+                    Rect(left, 2.dp.toPx(), right, size.height - 2.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))) }
+                clipPath(path) { this@drawWithContent.drawContent() }
+            }.background(c.floating).clickable(interactionSource = null, indication = null) {
+                if (open) focus.requestFocus()
+            }, contentAlignment = Alignment.CenterStart) {
+                DIcon(R.drawable.dsw_search_outline, Modifier.padding(start = 13.dp).graphicsLayer {
+                    translationX = (hit.icon - hit.field.left - 22.dp.toPx()) * (1f - progress)
+                }, size = 18.dp, tint = c.brandPrimary)
+                Row(Modifier.fillMaxSize().padding(start = 42.dp).alpha(((progress - .38f) / .62f).coerceIn(0f, 1f)),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(query, change, Modifier.weight(1f).focusRequester(focus).onFocusChanged { focused(it.isFocused) }
+                        .semantics { contentDescription = label }, enabled = open, singleLine = true,
+                        cursorBrush = SolidColor(c.brandPrimary), textStyle = DshType.s14.copy(color = c.labelPrimary),
+                        decorationBox = { input ->
+                            Box { if (query.isEmpty()) Text(label, style = DshType.s14, color = c.labelTertiary); input() }
+                        })
+                    if (query.isNotEmpty()) IconBtn(R.drawable.dsw_close_outline, { change(""); focus.requestFocus() },
+                        size = 48.dp, contentDescription = stringResource(R.string.sidebar_clear))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DrawerRunningDot() {
+    val alpha = if (rememberHomeMotion()) rememberInfiniteTransition(label = "active session").animateFloat(
+        .55f, 1f, infiniteRepeatable(tween(950), RepeatMode.Reverse), label = "pulse").value else 1f
+    Box(Modifier.size(11.dp).background(Dsh.colors.brandPrimary.copy(alpha = alpha * .15f), CircleShape),
+        contentAlignment = Alignment.Center) {
+        Box(Modifier.size(6.dp).background(Dsh.colors.brandPrimary.copy(alpha = alpha), CircleShape))
+    }
+}
+
+@Composable
+internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: String?, hosts: List<RemoteHost>,
+    states: Map<String, RemoteState>, switch: (String?) -> Unit, disconnect: (String) -> Unit, edit: (String?) -> Unit) {
+    val open = layer.workspace
+    val progress by animateFloatAsState(if (open) 1f else 0f, tween(if (!motion) 0 else if (open) 400 else 240), label = "workspace")
+    if (!open && progress == 0f) return
+    var manage by remember { mutableStateOf(false) }
+    var tall by remember { mutableStateOf(hosts.size > 2) }
+    LaunchedEffect(open) { if (open) { manage = false; tall = hosts.size > 2 } }
+    val c = Dsh.colors
+    fun finish(action: () -> Unit) { if (layer.workspace) { layer.dismiss(); action() } }
+    val fraction by animateFloatAsState(if (tall || manage) .667f else .35f, tween(if (motion) 340 else 0), label = "sheet height")
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .12f * progress))
+            .clickable(interactionSource = null, indication = null, onClickLabel = stringResource(R.string.close)) { layer.dismiss() })
+        val height = (maxHeight * fraction).coerceAtLeast(minOf(238.dp, maxHeight * .667f))
+        Column(Modifier.fillMaxWidth().height(height).graphicsLayer {
+            translationY = size.height * (1f - progress)
+            transformOrigin = TransformOrigin(.5f, 1f)
+            rotationX = (1f - progress) * 7f
+            cameraDistance = density * 28f
+        }.clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(c.bgLayer2)
+            .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().padding(horizontal = 10.dp)) {
+            val expanded = tall || manage
+            Box(Modifier.fillMaxWidth().height(28.dp).pointerInput(expanded) {
+                var distance = 0f
+                detectVerticalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
+                    if (distance < -18.dp.toPx()) tall = true
+                    if (distance > 18.dp.toPx()) {
+                        if (expanded) { tall = false; manage = false } else layer.dismiss()
+                    }
+                }) { change, delta -> change.consume(); distance += delta }
+            }.clickable(onClickLabel = stringResource(if (expanded) R.string.magpie_collapse else R.string.magpie_expand)) {
+                tall = !expanded; manage = false
+            }, contentAlignment = Alignment.Center) {
+                Box(Modifier.width(38.dp).height(4.dp).background(c.labelTertiary.copy(alpha = .5f), CircleShape))
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (manage) IconBtn(R.drawable.dsw_chevron_right_outline, { manage = false }, Modifier.rotate(180f),
+                    size = 44.dp, contentDescription = stringResource(R.string.back))
+                Text(stringResource(if (manage) R.string.sidebar_manage else R.string.remote_workspace),
+                    Modifier.weight(1f).padding(start = 8.dp), style = DshType.s14m, color = c.labelPrimary)
+                IconBtn(R.drawable.dsw_chevron_down_outline, { layer.dismiss() }, size = 44.dp,
+                    contentDescription = stringResource(R.string.close))
+            }
+            key(manage) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!manage) Box(Modifier.fillMaxWidth().background(if (selected == null) c.selectedFill else c.sidebar, Radius.md)) {
+                        MenuItem(stringResource(R.string.remote_this_phone), { finish { switch(null) } },
+                            R.drawable.sugar_tetrahedron, stringResource(R.string.remote_this_phone_desc), selected = selected == null)
+                    }
+                    hosts.forEach { host -> key(host.id) {
+                        val state = states[host.id] ?: RemoteState.Idle
+                        Column(Modifier.fillMaxWidth().background(if (selected == host.id) c.selectedFill else c.sidebar, Radius.md)) {
+                            MenuItem(host.displayName, { finish { switch(host.id) } },
+                                host.remoteIcon, host.remoteSummary(state), selected = selected == host.id,
+                                trailing = { RemoteStateDot(state) })
+                            if (manage) MenuItem(stringResource(R.string.remote_edit), { finish { edit(host.id) } }, R.drawable.dsw_edit_outline)
+                            if (manage || selected == host.id) RemoteConnectionAction(state,
+                                { finish { switch(host.id) } }, { finish { disconnect(host.id) } })
+                        }
+                    } }
+                    if (manage) {
+                        PairDesktopRow(hiltViewModel(), false) { id -> finish { switch(id) } }
+                        MenuItem(stringResource(R.string.remote_add), { finish { edit(null) } }, R.drawable.dsw_plus_outline)
+                    } else {
+                        MenuDivider()
+                        MenuItem(stringResource(R.string.sidebar_manage), { manage = true }, R.drawable.dsw_settings_outline)
+                    }
+                }
+            }
+        }
+    }
+}
