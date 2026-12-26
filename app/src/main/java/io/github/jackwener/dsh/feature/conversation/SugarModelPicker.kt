@@ -282,7 +282,9 @@ internal fun SugarModelPicker(
                             if (candidate.id == MAGPIE_GROUP_PROVIDER) DIcon(R.drawable.dsw_data_outline, size = icon, tint = colors.info)
                             else ProviderMark(mark, name, icon)
                             Text(name, Modifier.weight(1f), style = DshType.xxs12m.copy(fontSize = (11.5f + 1.5f * t).sp),
-                                color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t),
+                                maxLines = if (active) 2 else 1,
+                                overflow = if (active) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis)
                         }
                     }
                 }

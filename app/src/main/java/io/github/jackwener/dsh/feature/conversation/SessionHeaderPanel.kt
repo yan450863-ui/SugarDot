@@ -357,8 +357,8 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
                             val tokens = conversation.usage.takeUnless { it.isEmpty }?.let { Fmt.tokens(it.total) + " token" }
                             if (magpie) PanelSummary(R.drawable.dsw_gauge_outline, stringResource(R.string.header_usage),
-                                listOfNotNull(if (stale && reading != null) "上次" else balanceName, tokens).joinToString(" · "),
-                                balance, androidx.compose.ui.graphics.Color(0xFF369A83)) { onPage(HeaderPage.Usage) }
+                                tokens ?: balanceName,
+                                if (stale && reading != null) "≈$balance" else balance, androidx.compose.ui.graphics.Color(0xFF369A83)) { onPage(HeaderPage.Usage) }
                             else key(provider) {
                                 SessionBalance(provider, conversation.usage.takeUnless { it.isEmpty }?.let { Fmt.tokens(it.total) }) { onPage(HeaderPage.Usage) }
                             }
