@@ -48,6 +48,7 @@ import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.mainchat.ChatRecord
 import io.github.jackwener.dsh.core.mainchat.ChatRecords
 import io.github.jackwener.dsh.core.mainchat.ChatReminder
@@ -137,7 +138,8 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 toggle("模型提取与整理", recall && write && model, recall && write) { model = it; prefs.edit().putBoolean("review", it).apply() }
                 Text("普通对话读取全局和当前项目的表层记忆及最多 3 条相关记忆。项目对话写入仅供该项目调用。临时对话除外。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                 Text("模型整理会将筛选后的用户原话或临时笔记发给记忆管理模型，可能额外计费。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-                if (onModel != null) Text("记忆管理模型    〉", Modifier.fillMaxWidth().clickable(onClick = onModel).padding(vertical = 6.dp), style = DshType.s14)
+                if (onModel != null) Text("记忆管理模型    〉", Modifier.fillMaxWidth()
+                    .pressable(onModel, onClickLabel = "记忆管理模型").padding(vertical = 6.dp), style = DshType.s14)
                 if (status.isNotBlank()) Text(status, style = DshType.xxs12)
                 var settings by remember { mutableStateOf(false) }
                 val budget = ChatRecords.budget(context)

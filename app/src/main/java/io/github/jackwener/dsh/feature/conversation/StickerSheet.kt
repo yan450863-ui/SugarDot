@@ -35,6 +35,7 @@ import coil3.compose.AsyncImage
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.feature.settings.CapabilitySheet
 import java.io.File
 import java.security.MessageDigest
@@ -139,13 +140,14 @@ internal fun StickerSheet(state: ComposerState, dismiss: () -> Unit) {
             LazyVerticalGrid(GridCells.Adaptive(72.dp), Modifier.weight(1f, fill = false), contentPadding = PaddingValues(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(files, key = { _, file -> file.name }) { index, file ->
-                    AsyncImage(file, stringResource(R.string.sticker_item, index + 1), tile.combinedClickable(enabled = !busy,
-                        onLongClickLabel = stringResource(R.string.delete), onLongClick = { removing = file }, onClick = { attach(file = file) }))
+                    AsyncImage(file, stringResource(R.string.sticker_item, index + 1), tile.pressable(
+                        onClick = { attach(file = file) }, enabled = !busy, onLongClick = { removing = file },
+                        onClickLabel = stringResource(R.string.sticker_item, index + 1)))
                 }
                 itemsIndexed(faces) { index, face ->
                     val label = labels[index]
                     val bitmap = remember(face, label) { stickerBitmap(face, label) }
-                    Image(bitmap.asImageBitmap(), label, tile.clickable(enabled = !busy) { attach(bitmap) })
+                    Image(bitmap.asImageBitmap(), label, tile.pressable({ attach(bitmap) }, enabled = !busy, onClickLabel = label))
                 }
             }
         }

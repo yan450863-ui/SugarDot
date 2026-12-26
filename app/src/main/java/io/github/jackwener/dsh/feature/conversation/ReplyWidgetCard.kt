@@ -160,12 +160,12 @@ private fun WidgetInput(field: WidgetField, value: String, sliderIndex: Int, upd
             val chosen = value.split('\n')
             field.options.forEach { option ->
                 val checked = option in chosen
-                Box(Modifier.clip(Radius.md).background(if (checked) c.selectionAccent else c.bgLayer2)
-                    .semantics { selected = checked }.clickable(role = if (field.kind == "single") Role.RadioButton else Role.Checkbox) {
+                Box(Modifier.choiceTile(checked, Radius.md,
+                    role = if (field.kind == "single") Role.RadioButton else Role.Checkbox, idle = c.bgLayer2) {
                         if (field.kind == "single") update(if (checked && !field.required) "" else option)
                         else update(field.options.filter { (it in chosen) xor (it == option) }.joinToString("\n"))
-                    }.heightIn(min = 42.dp).padding(horizontal = 12.dp,vertical = 8.dp), contentAlignment = Alignment.Center) {
-                    Text(if (checked) "✓ $option" else option, color = if (checked) c.onSelectionAccent else c.labelPrimary, style = DshType.s14m)
+                    }.heightIn(min = 48.dp).padding(horizontal = 12.dp,vertical = 8.dp), contentAlignment = Alignment.Center) {
+                    Text(if (checked) "✓ $option" else option, color = if (checked) c.selectedInk else c.labelPrimary, style = DshType.s14m)
                 }
             }
         }
@@ -178,9 +178,9 @@ private fun SourceList(links: List<WidgetLink>) {
     val context = LocalContext.current
     val c = Dsh.colors
     links.forEachIndexed { i, link ->
-        Column(Modifier.fillMaxWidth().clip(Radius.md).clickable(role = Role.Button, onClickLabel = "打开网页") {
+        Column(Modifier.fillMaxWidth().pressable({
             runCatching { handler.openUri(link.url) }.onFailure { Toast.makeText(context,"暂时无法打开该网页",Toast.LENGTH_SHORT).show() }
-        }.padding(vertical = 6.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        }, Radius.md, onClickLabel = "打开网页").padding(vertical = 6.dp),verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("${i+1}   ${link.host}  ↗",style = DshType.xs13m,color = c.selectionAccent)
             Text(link.label,style = DshType.base16,color = c.labelPrimary)
             if (link.detail.isNotBlank()) Text(link.detail,style = DshType.s14,color = c.labelSecondary)
@@ -210,8 +210,8 @@ private fun PlaceList(places: List<WidgetPlace>) {
                 }
             }
             points.forEachIndexed { i,p ->
-                Box(Modifier.align(Alignment.Center).offset(scale*p.x,scale*p.y).size(42.dp).clip(CircleShape)
-                    .clickable(onClickLabel = places[i].label) { active = i },contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.Center).offset(scale*p.x,scale*p.y).size(48.dp)
+                    .pressable({ active = i }, CircleShape, onClickLabel = places[i].label),contentAlignment = Alignment.Center) {
                     Text("${i+1}", Modifier.background(if (i==active) c.selectionAccent else c.bgModule,CircleShape).padding(8.dp),
                         color = if (i==active) c.onSelectionAccent else c.selectionAccent,style = DshType.s14m)
                 }
@@ -220,8 +220,8 @@ private fun PlaceList(places: List<WidgetPlace>) {
         }
     }
     places.forEachIndexed { i, place ->
-        Row(Modifier.fillMaxWidth().clip(Radius.md).background(if (active == i) c.selectedFill else c.bgModule)
-            .clickable { active = i }.padding(start=9.dp, end=4.dp,top=6.dp,bottom=6.dp),verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().choiceTile(active == i, Radius.md, idle = c.bgModule, onClick = { active = i })
+            .padding(start=9.dp, end=4.dp,top=6.dp,bottom=6.dp),verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${i+1}   ${place.label}",color = c.labelPrimary,style = DshType.s14m)
                 if (place.detail.isNotBlank()) Text(place.detail,style = DshType.xs13,color = c.labelSecondary)

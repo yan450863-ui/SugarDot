@@ -77,12 +77,11 @@ private fun <Option> Options(title: Int, values: List<Option>, selected: Option,
         values.forEach { item ->
             val style = preview(item)
             val checked = item == selected
-            Column(Modifier.clip(Radius.lg).background(if (checked) colors.selectionAccent else colors.selector)
-                .selectable(checked, role = Role.RadioButton) { choose(style) }
-                .widthIn(min = 62.dp).padding(horizontal = 8.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.widthIn(min = 62.dp).choiceTile(checked, Radius.lg, role = Role.RadioButton) { choose(style) }
+                .padding(horizontal = 8.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 BuddyPortrait(style, Modifier.size(36.dp))
                 Text(stringResource(label(item)), style = DshType.xs13,
-                    color = if (checked) colors.onSelectionAccent else colors.labelPrimary)
+                    color = if (checked) colors.selectedInk else colors.labelPrimary)
             }
         }
     }

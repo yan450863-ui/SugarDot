@@ -36,6 +36,8 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
+import io.github.jackwener.dsh.core.designsystem.pressable
+import io.github.jackwener.dsh.core.designsystem.choiceTile
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -76,8 +78,8 @@ internal fun SettingsDisclosureHeader(
     val state = stringResource(if (expanded) R.string.sugar_settings_expanded else R.string.sugar_settings_collapsed)
     val enlarged = LocalDensity.current.fontScale >= 1.2f
     Row(
-        Modifier.fillMaxWidth().heightIn(min = if (group) 44.dp else 48.dp).clip(Radius.md)
-            .semantics { stateDescription = state }.clickable(enabled = enabled, role = Role.Button, onClick = onToggle)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
+            .semantics { stateDescription = state }.pressable(onToggle, Radius.md, enabled)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -114,9 +116,9 @@ internal fun SettingsChoice(
             choices.forEachIndexed { index, label ->
                 val active = index == selected
                 Row(
-                    Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Radius.md)
-                        .then(if (active) Modifier.background(colors.selectedFill) else Modifier)
-                        .selectable(active, role = Role.RadioButton) { close(); if (!active) onSelect(index) }
+                    Modifier.fillMaxWidth().heightIn(min = 52.dp).choiceTile(active, Radius.md, role = Role.RadioButton) {
+                        close(); if (!active) onSelect(index)
+                    }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

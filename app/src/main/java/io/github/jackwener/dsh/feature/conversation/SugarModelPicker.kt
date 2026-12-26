@@ -77,6 +77,8 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.SugarMainBrush
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.choiceTile
+import io.github.jackwener.dsh.core.designsystem.pressMotion
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.extensions.BETA_PROVIDER
 import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
@@ -182,6 +184,8 @@ internal fun SugarModelPicker(
     val keyboard = LocalSoftwareKeyboardController.current
     val confirm = stringResource(R.string.sugar_model_confirm)
     val manage = stringResource(R.string.sugar_manage)
+    val manageSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val confirmSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
     Box(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().height(height).clip(shape).background(ChatPalette.composer)
@@ -207,11 +211,13 @@ internal fun SugarModelPicker(
                     Text(stringResource(R.string.sugar_select_model), Modifier.weight(1f).padding(start = 4.dp),
                         style = DshType.base16m, color = colors.labelPrimary)
                 }
-                IconButton(onClick = onManage, modifier = Modifier.size(48.dp).semantics { contentDescription = manage }) {
+                IconButton(onClick = onManage, modifier = Modifier.size(48.dp).pressMotion(manageSource, CircleShape)
+                    .clip(CircleShape).semantics { contentDescription = manage }, interactionSource = manageSource) {
                     DIcon(R.drawable.dsw_settings_outline, size = 18.dp, tint = colors.labelSecondary)
                 }
                 IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged) },
-                    enabled = validDraft != null, modifier = Modifier.size(48.dp).semantics { contentDescription = confirm }) {
+                    enabled = validDraft != null, modifier = Modifier.size(48.dp).pressMotion(confirmSource, CircleShape)
+                        .clip(CircleShape).semantics { contentDescription = confirm }, interactionSource = confirmSource) {
                     Box(Modifier.size(36.dp).clip(CircleShape)
                         .then(if (validDraft != null) Modifier.background(SugarMainBrush)
                             else Modifier.background(colors.buttonPrimaryDimmed)),
@@ -249,9 +255,8 @@ internal fun SugarModelPicker(
                     items(routes, key = { it.id }) { candidate ->
                         val selected = candidate.id == route.id
                         val candidateName = if (candidate.id == MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups) else candidate.name
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(topStart = 13.dp, bottomStart = 13.dp))
-                            .background(if (selected) colors.selectedFill else Color.Transparent)
-                            .selectable(selected, role = Role.Tab) {
+                        val providerShape = RoundedCornerShape(topStart = 13.dp, bottomStart = 13.dp)
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).choiceTile(selected, providerShape, role = Role.Tab) {
                                 tab = candidate.id
                                 focus.clearFocus()
                                 keyboard?.hide()
@@ -284,10 +289,7 @@ internal fun SugarModelPicker(
                             val card = RoundedCornerShape(10.dp)
                             val window = Fmt.tokens(ModelChoice(route.provider, id).contextWindow)
                                 .replace(".0M", "M").replace(".0K", "K")
-                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(card)
-                                .background(if (selected) colors.selectedFill else colors.floating)
-
-                                .selectable(selected, role = Role.RadioButton) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).choiceTile(selected, card, idle = colors.floating, role = Role.RadioButton) {
                                     if (!selected) {
                                         val level = if (route.id == initial.provider && id == initial.model) {
                                             initial.reasoningOverride ?: initial.effort

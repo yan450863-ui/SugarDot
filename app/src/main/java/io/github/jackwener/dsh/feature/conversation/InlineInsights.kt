@@ -118,11 +118,11 @@ internal fun InlineInsights(data: ReplyPart.Data) {
                                 val item = data.rows[i]
                                 val suffix = unitSuffix(item.unit ?: data.unit)
                                 val open = i == detail
-                                Column(Modifier.weight(1f).clip(Radius.sm)
-                                    .then(if (open) Modifier.background(c.selectedFill) else Modifier)
-                                    .clickable(enabled = item.previous != null || item.history.isNotEmpty(), onClickLabel = "查看指标明细") {
+                                Column(Modifier.weight(1f).pressable({
                                         detail = if (open) -1 else i
-                                    }.padding(3.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    }, Radius.sm, enabled = item.previous != null || item.history.isNotEmpty(), onClickLabel = "查看指标明细")
+                                    .background(if (open) c.selectedFill else Color.Transparent, Radius.sm).padding(3.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(item.label, style = DshType.xs13, color = c.labelSecondary)
                                     Text(item.display + suffix, style = DshType.l20.copy(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
                                     if (item.previous != null || item.history.isNotEmpty()) {

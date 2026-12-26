@@ -78,6 +78,8 @@ import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.MenuDivider
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.MenuSectionTitle
+import io.github.jackwener.dsh.core.designsystem.pressMotion
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.pressable
@@ -278,8 +280,7 @@ fun SessionDrawer(
         if (!searching) Box {
             val selectedHost = hosts.find { it.id == workspaceId }
             val selectedState = remoteStates[workspaceId] ?: RemoteState.Idle
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
-                .clickable(role = Role.Button) { overflow = true }.padding(horizontal = 12.dp),
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable({ overflow = true }, Radius.md).padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DIcon(selectedHost?.remoteIcon ?: R.drawable.sugar_tetrahedron, size = 18.dp, tint = c.labelSecondary)
                 Text(selectedHost?.displayName ?: workspaceId ?: stringResource(R.string.remote_this_phone),
@@ -337,9 +338,7 @@ private fun DrawerProjectRow(
     }
     Column {
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).clickable(
-                indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = onToggle
-            ).padding(horizontal = 8.dp),
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable(onToggle, Radius.md).padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (project == null) Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(20.dp))
                 else DIcon(if (expanded) R.drawable.dsw_folder_open_outline else R.drawable.dsw_folder_close, size = 20.dp, tint = c.labelSecondary)
@@ -349,7 +348,7 @@ private fun DrawerProjectRow(
                     tint = if (project == null) accent else c.labelSecondary)
             }
             if (repository != null) Box {
-                IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 44.dp, iconSize = 18.dp,
+            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 18.dp,
                     contentDescription = stringResource(R.string.sugar_drawer_group_actions, name))
                 if (menu) Popup(ProjectMenuPosition, { menu = false }, PopupProperties(focusable = true)) {
                     Surface(shape = Radius.lg, color = c.bgLayer2, border = BorderStroke(1.dp, c.borderL2), shadowElevation = 8.dp) {
@@ -372,7 +371,7 @@ private fun DrawerProjectRow(
                     }
                 }
             }
-            IconBtn(R.drawable.dsw_edit_outline, onNew, size = 44.dp, iconSize = 18.dp,
+            IconBtn(R.drawable.dsw_edit_outline, onNew, size = 48.dp, iconSize = 18.dp,
                 contentDescription = stringResource(R.string.sugar_drawer_new_in_group, name))
         }
         if (!renaming && !deleting) error?.let { Text(it, style = DshType.xs13, color = c.error) }
@@ -421,9 +420,13 @@ private fun SessionRow(
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md).semantics { this.selected = selected }.background(if (selected) c.selectedFill else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = { menu = true })
-            .padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val source = remember { MutableInteractionSource() }
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).pressMotion(source, Radius.md).clip(Radius.md)
+            .semantics { this.selected = selected }
+            .background(if (selected) c.selectedFill else androidx.compose.ui.graphics.Color.Transparent)
+            .combinedClickable(source, androidx.compose.material3.ripple(color = c.selectionAccent), role = Role.Button,
+                onClick = onClick, onLongClick = { menu = true })
+            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                 when {
                     st == RowStatus.Approval -> Box(Modifier.size(6.dp).clip(CircleShape).background(c.warn))
@@ -434,19 +437,22 @@ private fun SessionRow(
                 }
             }
             Spacer(Modifier.width(6.dp))
-            Text(s.title.ifBlank { stringResource(R.string.untitled) }, Modifier.weight(1f), style = DshType.s14.copy(lineHeight = DshType.xs13.lineHeight),
-                color = if (selected) c.selectedInk else if (s.archived) c.labelSecondary else c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(8.dp))
-            if (s.muted) {
-                DIcon(R.drawable.dsw_bell_off_outline, size = 12.dp, tint = c.labelCaption, contentDescription = stringResource(R.string.session_muted))
-                Spacer(Modifier.width(4.dp))
-            }
             val trailing = when (st) {
                 RowStatus.Approval -> stringResource(R.string.row_approval)
                 RowStatus.Question -> stringResource(R.string.row_answer)
                 else -> Fmt.relative(context, s.updatedAt, now)
             }
-            Text(trailing, style = DshType.tiny10, color = if (st == RowStatus.Approval) c.warnLabel else c.labelTertiary, maxLines = 1)
+            Column(Modifier.weight(1f).padding(start = 2.dp, end = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(s.title.ifBlank { stringResource(R.string.untitled) }, style = DshType.s14.copy(lineHeight = DshType.xs13.lineHeight),
+                    color = if (selected) c.selectedInk else if (s.archived) c.labelSecondary else c.labelPrimary,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(trailing, style = DshType.xxs12,
+                        color = if (st == RowStatus.Approval) c.warnLabel else c.labelTertiary, maxLines = 1)
+                    if (s.muted) DIcon(R.drawable.dsw_bell_off_outline, size = 12.dp, tint = c.labelCaption,
+                        contentDescription = stringResource(R.string.session_muted))
+                }
+            }
             // Explicit "…" (spec §1.2): rename / pin / archive / delete are not long-press-only.
             IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 16.dp, tint = c.labelSecondary,
                 contentDescription = stringResource(R.string.more_actions))

@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.settings
 
 import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
+import io.github.jackwener.dsh.core.designsystem.pressable
 import android.content.Intent
 import android.widget.Toast
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
@@ -190,8 +191,8 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(48.dp).clip(CircleShape)
-                        .clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(48.dp).pressable(onBack, CircleShape, onClickLabel = stringResource(R.string.back)),
+                        contentAlignment = Alignment.Center) {
                         DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
                             contentDescription = stringResource(R.string.back))
                     }

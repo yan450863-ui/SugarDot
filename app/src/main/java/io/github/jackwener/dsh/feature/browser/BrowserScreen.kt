@@ -85,6 +85,7 @@ import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.CapsuleMenuItem as MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.choiceTile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
@@ -332,9 +333,8 @@ internal fun BrowserScreen(
                         val selected = tabId == sessionId
                         val label = if (index == 0) stringResource(R.string.sugar_browser_main_tab)
                             else stringResource(R.string.sugar_browser_numbered_tab, index + 1)
-                        Box(Modifier.widthIn(min = 34.dp).heightIn(min = 32.dp).clip(CircleShape)
-                            .background(if (selected) colors.selector else colors.bgModule)
-                            .selectable(selected, role = Role.Tab) {
+                        Box(Modifier.widthIn(min = 40.dp).heightIn(min = 48.dp)
+                            .choiceTile(selected, CircleShape, role = Role.Tab) {
                                 if (!selected) { leaveCurrentTab(); controller.selectTab(ownerId, tabId) }
                             }
                             .semantics { contentDescription = label }.padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {

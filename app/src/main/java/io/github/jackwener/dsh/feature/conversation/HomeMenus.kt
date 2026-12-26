@@ -42,7 +42,7 @@ internal suspend fun AnchoredDraggableState<HomeMenu>.show(menu: HomeMenu) = ani
 /** One horizontal gesture owns both sides. Positive displacement reveals the left sheet. */
 @Composable
 internal fun HomeMenus(
-    state: AnchoredDraggableState<HomeMenu>, leftActive: Boolean, rightActive: Boolean, details: Boolean,
+    state: AnchoredDraggableState<HomeMenu>, leftActive: Boolean, rightActive: Boolean, _details: Boolean,
     onBeginSwipe: (Boolean, Boolean) -> Unit,
     left: @Composable () -> Unit, right: @Composable () -> Unit, content: @Composable () -> Unit,
 ) {

@@ -4,6 +4,7 @@ import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -41,9 +43,9 @@ internal fun ExtensionTabs(tab: Int, updates: Int, select: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Color(0xFFE4EAF4)).padding(3.dp)) {
         listOf("DSH 市场", "已安装").forEachIndexed { i, label ->
             val selected = tab == i
-            val color = if (selected) Color.White else Dsh.colors.labelSecondary
-            Row(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (selected) MarketInk else Color.Transparent).selectable(selected, role = Role.Tab) { select(i) }
+            val color = if (selected) Dsh.colors.selectedInk else Dsh.colors.labelSecondary
+            Row(Modifier.weight(1f).heightIn(min = 48.dp).choiceTile(selected, RoundedCornerShape(14.dp),
+                role = Role.Tab, onClick = { select(i) })
                 .padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
                 DIcon(if (i == 0) R.drawable.dsw_cordis_plugin_outline else R.drawable.dsw_archive_check_outline, size = 17.dp, tint = color)
@@ -59,13 +61,15 @@ internal fun ExtensionTabs(tab: Int, updates: Int, select: (Int) -> Unit) {
 @Composable
 internal fun ExtensionSearch(tab: Int, text: String, filtered: Boolean, filter: () -> Unit, change: (String) -> Unit) {
     val focus = LocalFocusManager.current
+    var focused by remember { mutableStateOf(false) }
     val prompt = if (tab == 0) "搜索扩展、作者或功能" else "搜索已安装的插件和技能"
     Row(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(17.dp)).background(Dsh.colors.bgLayer1)
+        .border(if (focused) 1.dp else Hairline, if (focused) MarketBlue.copy(alpha = .58f) else Dsh.colors.borderL2, RoundedCornerShape(17.dp))
         .heightIn(min = 48.dp).padding(start = 15.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(R.drawable.dsw_search_outline, size = 17.dp, tint = Dsh.colors.labelSecondary)
         Spacer(Modifier.width(9.dp))
         key(tab) {
-            BasicTextField(text, change, Modifier.weight(1f).semantics { contentDescription = prompt },
+            BasicTextField(text, change, Modifier.weight(1f).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = prompt },
                 singleLine = true, textStyle = DshType.s14.copy(color = MarketInk), cursorBrush = SolidColor(MarketBlue),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                 decorationBox = { field ->
@@ -75,10 +79,10 @@ internal fun ExtensionSearch(tab: Int, text: String, filtered: Boolean, filter: 
                     }
                 })
         }
-        if (text.isNotEmpty()) IconBtn(R.drawable.dsw_close_outline, { change("") }, contentDescription = "清空搜索", size = 36.dp)
+        if (text.isNotEmpty()) IconBtn(R.drawable.dsw_close_outline, { change("") }, contentDescription = "清空搜索", size = 48.dp)
         Spacer(Modifier.width(1.dp).height(18.dp).background(Dsh.colors.borderL2))
         IconBtn(R.drawable.dsw_sliders_two_outline, filter, contentDescription = if (filtered) "筛选已开启" else "筛选",
-            size = 44.dp, iconSize = 19.dp, tint = if (filtered) MarketBlue else MarketInk)
+            size = 48.dp, iconSize = 19.dp, tint = if (filtered) MarketBlue else MarketInk)
     }
 }
 
@@ -112,7 +116,9 @@ internal fun ExtensionCategories(categories: List<String>, selected: String, sel
 @Composable
 private fun Category(text: String, active: Boolean, arrow: Boolean = false, click: () -> Unit) {
     val color = if (active) MarketBlue else Dsh.colors.labelSecondary
-    Column(Modifier.clip(RoundedCornerShape(9.dp)).selectable(active, role = Role.Tab, onClick = click)
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Column(Modifier.heightIn(min = 48.dp).pressMotion(source, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))
+        .selectable(active, source, androidx.compose.material3.ripple(color = MarketBlue), role = Role.Tab, onClick = click)
         .padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 32.dp)) {
             Text(text, color = color, style = if (active) DshType.xs13m else DshType.xs13, maxLines = 1)

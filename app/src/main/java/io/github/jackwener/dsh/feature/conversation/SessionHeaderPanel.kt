@@ -4,14 +4,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import io.github.jackwener.dsh.core.mainchat.RecordKind
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.IconButton
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -106,7 +107,8 @@ internal fun SessionHeaderPanel(
 
 @Composable
 private fun HeaderStatus(label: String, open: () -> Unit, icon: @Composable () -> Unit) {
-    IconButton(open, Modifier.size(38.dp).semantics { contentDescription = label }) { icon() }
+    Box(Modifier.size(48.dp).semantics { contentDescription = label }
+        .pressable(open, CircleShape, onClickLabel = label), contentAlignment = Alignment.Center) { icon() }
 }
 
 @Composable
@@ -185,25 +187,14 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
             if (root) {
-                val pill = RoundedCornerShape(50)
-                Row(Modifier.weight(1f).clip(pill).background(Dsh.colors.selector).padding(3.dp).selectableGroup()) {
-                    listOf(HeaderPage.Menu to R.string.header_info, HeaderPage.Tasks to R.string.header_tasks).forEach { (target, label) ->
-                        val selected = current == target
-                        val enabled = target == HeaderPage.Tasks || (allowInfo && conversation != null)
-                        Box(Modifier.weight(1f).heightIn(min = 46.dp).clip(pill)
-                            .then(if (selected) Modifier.background(Dsh.colors.selectionAccent) else Modifier)
-                            .selectable(selected, enabled = enabled, role = Role.Tab) { onPage(target) }, contentAlignment = Alignment.Center) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Text(stringResource(label), Modifier.weight(1f, fill = false), style = DshType.s14m,
-                                    color = if (!enabled) Dsh.colors.labelTertiary else if (selected) Dsh.colors.onSelectionAccent else Dsh.colors.labelSecondary)
-                                if (target == HeaderPage.Tasks && taskCount > 0) Text(if (taskCount > 99) "99+" else taskCount.toString(),
-                                    Modifier.background(if (selected) Dsh.colors.onSelectionAccent else Dsh.colors.selectionAccent, pill)
-                                        .widthIn(min = 20.dp).padding(horizontal = 5.dp, vertical = 1.dp), textAlign = TextAlign.Center,
-                                    style = DshType.xxs12m, color = if (selected) Dsh.colors.selectionAccent else Dsh.colors.onSelectionAccent)
-                            }
-                        }
-                    }
-                }
+                ChoiceStrip(
+                    labels = listOf(stringResource(R.string.header_info), stringResource(R.string.header_tasks)),
+                    selected = if (current == HeaderPage.Tasks) 1 else 0,
+                    modifier = Modifier.weight(1f), tabs = true,
+                    enabled = { it == 1 || (allowInfo && conversation != null) },
+                    badge = { if (it == 1 && taskCount > 0) if (taskCount > 99) "99+" else taskCount.toString() else null },
+                    onSelect = { onPage(if (it == 1) HeaderPage.Tasks else HeaderPage.Menu) },
+                )
             } else {
                 IconBtn(R.drawable.dsw_chevron_left_outline, ::back, contentDescription = stringResource(R.string.back))
                 Text(when (record) {
@@ -242,7 +233,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 Text(summary, Modifier.padding(start = 14.dp, top = 9.dp, end = 14.dp),
                                     style = DshType.s14m, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 ControlPopup(vm, live, meter, HeaderPage.Context, { details(4) }) { open ->
-                                    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = open)
+                                    Column(Modifier.fillMaxWidth().pressable(open, Radius.md)
                                         .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                             SugarContextRing(meter.fraction, meter.percent, 20.dp)
@@ -375,7 +366,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                 listOf(Triple(HeaderPage.Notes, R.drawable.dsw_flat_list_outline, R.string.chat_note),
                     Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
                     Triple(HeaderPage.Plans, R.drawable.dsw_plan_outline, R.string.header_schedule)).forEach { (page, icon, label) ->
-                    Column(Modifier.weight(1f).clickable(role = Role.Button) { onPage(page) }.padding(vertical = 10.dp),
+                    Column(Modifier.weight(1f).pressable({ onPage(page) }, Radius.md).padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DIcon(icon, size = 20.dp, tint = Dsh.colors.link)
                         Text(stringResource(label), style = DshType.xs13m, color = Dsh.colors.labelPrimary, textAlign = TextAlign.Center)
@@ -423,7 +414,7 @@ private fun CommandCard(command: (String) -> Unit) {
             val color = if (prefix == "/plan") Dsh.colors.link else if (Dsh.colors.isDark)
                 androidx.compose.ui.graphics.Color(0xFFCAB1FF) else androidx.compose.ui.graphics.Color(0xFF7442C7)
             Row(Modifier.weight(1f).clip(Radius.md).background(color.copy(alpha = .09f))
-                .clickable(role = Role.Button) { command("$prefix ") }.padding(horizontal = 5.dp, vertical = 9.dp),
+                .pressable({ command("$prefix ") }, Radius.md).padding(horizontal = 5.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)) {
                 DIcon(icon, size = 21.dp, tint = color)
                 Column {
@@ -480,7 +471,7 @@ private fun SessionBalance(provider: ProviderConfig?, tokens: String?, onUsage: 
         }
     }
     Row(Modifier.fillMaxWidth().padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onUsage)
+            Row(Modifier.weight(1f).heightIn(min = 52.dp).pressable(onUsage, Radius.md)
             .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DIcon(R.drawable.dsw_gauge_outline, size = 20.dp, tint = c.labelSecondary)
@@ -524,8 +515,7 @@ private fun SessionStats(conversation: Conversation, running: Boolean, expanded:
     val steps = remember(conversation.turns) { conversation.turns.sumOf { turn ->
         turn.blocks.count { it is io.github.jackwener.dsh.core.session.Block.Tool }
     } }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button,
-        onClickLabel = stringResource(R.string.sd_trajectory), onClick = onClick).padding(horizontal = 14.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(onClick, Radius.md).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         DIcon(R.drawable.dsw_flat_list_outline, size = 18.dp, tint = Dsh.colors.link)
         Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -550,23 +540,27 @@ private fun PanelGroup(content: @Composable ColumnScope.() -> Unit) {
 /** One stable entry for both workspace roots. The large hit area opens the file viewer,
  * while the small trailing action chooses the external export folder. */
 @Composable
-private fun WorkspaceFolderItem(
+internal fun WorkspaceFolderItem(
     internalName: String, externalName: String, onOpen: () -> Unit, onBrowse: () -> Unit,
 ) {
     val c = Dsh.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(start = 14.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DIcon(R.drawable.dsw_folder_open_outline, size = 20.dp, tint = c.labelSecondary)
-        Column(Modifier.weight(1f).pressable(onOpen, Radius.md).padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(stringResource(R.string.header_workspace_files), style = DshType.s14m, color = c.labelPrimary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(stringResource(R.string.header_workspace_files_summary, internalName, externalName),
-                style = DshType.xxs12, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Row(Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(start = 4.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.weight(1f).heightIn(min = 64.dp).pressable(onOpen, Radius.md).padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DIcon(R.drawable.dsw_folder_open_outline, size = 20.dp, tint = c.labelSecondary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(stringResource(R.string.header_workspace_files), style = DshType.s14m, color = c.labelPrimary,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.header_workspace_internal_summary, internalName),
+                    style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(R.string.header_workspace_external_summary, externalName),
+                    style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
         }
-        IconBtn(R.drawable.dsw_download_outline, onBrowse, size = 48.dp, iconSize = 18.dp, tint = c.link,
+        IconBtn(R.drawable.dsw_upload_outline, onBrowse, size = 48.dp, iconSize = 18.dp, tint = c.link,
             contentDescription = stringResource(R.string.header_external))
-        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
     }
 }
 

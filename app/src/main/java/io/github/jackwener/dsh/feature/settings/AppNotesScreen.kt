@@ -211,25 +211,14 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
 
 @Composable
 private fun ExperienceTabs(tab: ExperienceTab, data: ExperienceLibrary?, onSelect: (ExperienceTab) -> Unit) {
-    Row(Modifier.fillMaxWidth().selectableGroup().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        ExperienceTab.entries.forEach { option ->
-            val selected = option == tab
-            val count = when (option) {
-                ExperienceTab.Pending -> data?.pending?.size
-                ExperienceTab.Saved -> data?.saved?.size
-                ExperienceTab.Learn -> null
-            }
-            Column(Modifier.weight(1f).selectable(selected, role = Role.Tab, onClick = { onSelect(option) })
-                .heightIn(min = 48.dp).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center) {
-                Text(option.title + (count?.let { "  $it" } ?: ""), style = DshType.s14,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) Dsh.colors.selectionAccent else Dsh.colors.labelSecondary)
-                Spacer(Modifier.height(5.dp))
-                Spacer(Modifier.size(20.dp, 3.dp).then(if (selected) Modifier.background(Dsh.colors.selectionAccent, Radius.sm) else Modifier))
-            }
+    ChoiceStrip(ExperienceTab.entries.map { option ->
+        val count = when (option) {
+            ExperienceTab.Pending -> data?.pending?.size
+            ExperienceTab.Saved -> data?.saved?.size
+            ExperienceTab.Learn -> null
         }
-    }
+        option.title + (count?.let { "  $it" } ?: "")
+    }, tab.ordinal, Modifier.fillMaxWidth().padding(vertical = 6.dp), tabs = true) { onSelect(ExperienceTab.entries[it]) }
 }
 
 @Composable

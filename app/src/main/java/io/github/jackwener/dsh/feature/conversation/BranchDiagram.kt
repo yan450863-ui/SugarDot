@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.pressable
 
 @Composable
 internal fun BranchDiagram(graph: KnowledgeGraph, full: Boolean, selected: String?, select: (String) -> Unit) {
@@ -107,7 +109,7 @@ internal fun BranchDiagram(graph: KnowledgeGraph, full: Boolean, selected: Strin
                         }
                         Column(Modifier.absoluteOffset(rect.left.dp, rect.top.dp).size(rect.width.dp, rect.height.dp)
                             .clip(shape).background(fill).border((if (selected == node.id) 2 else 1).dp, accent.copy(alpha = if (tile.end) .58f else .72f), shape)
-                            .clickable(role = Role.Button, onClickLabel = "查看节点") { select(node.id) }
+                            .pressable({ select(node.id) }, Radius.md, onClickLabel = "查看节点")
                             .padding(horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center) {
                             Text(node.label, style = style, color = ink)

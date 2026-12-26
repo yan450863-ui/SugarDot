@@ -246,7 +246,8 @@ private fun UsageDetails(series: List<UsageSeries>, metric: UsageMetric, group: 
     val overall = group == UsageGroup.All
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = 5.dp).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (overall) "用量明细" else group.title + "明细", Modifier.weight(1f), color = ink, style = DshType.base16m)
-        if (!overall) Row(Modifier.clickable(role = Role.Button) { ascending = !ascending }.heightIn(min = 46.dp).padding(horizontal = 6.dp),
+        if (!overall) Row(Modifier.pressable({ ascending = !ascending }, onClickLabel = "切换排序方式")
+            .heightIn(min = 46.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Canvas(Modifier.size(15.dp)) {
                 repeat(3) { i ->
@@ -281,9 +282,9 @@ private fun UsageEntry(series: UsageSeries, data: UsageNumbers, metric: UsageMet
     var expanded by rememberSaveable { mutableStateOf(false) }
     val paint = usageColor(series.index)
     val value = data.value(metric)
-    Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (expanded) "收起明细" else "展开明细") {
-        expanded = !expanded
-    }.padding(horizontal = 15.dp, vertical = 14.dp)) {
+    Column(Modifier.fillMaxWidth().pressable({ expanded = !expanded },
+        onClickLabel = if (expanded) "收起明细" else "展开明细")
+        .padding(horizontal = 15.dp, vertical = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(10.dp).background(paint, RoundedCornerShape(3.dp)))
             Text(series.name, Modifier.weight(1f).padding(horizontal = 8.dp), color = ink, style = DshType.s14m,

@@ -51,11 +51,11 @@ internal fun Modifier.pressMotion(source: MutableInteractionSource, shape: Shape
 @Composable
 internal fun Modifier.choiceTile(
     active: Boolean, shape: Shape = Radius.md, enabled: Boolean = true,
-    role: Role = Role.RadioButton, idle: Color = Color.Transparent, onClick: () -> Unit,
+    role: Role = Role.RadioButton, idle: Color = Color.Transparent, selectedAlpha: Float = .73f, onClick: () -> Unit,
 ): Modifier {
     val c = Dsh.colors
     val source = remember { MutableInteractionSource() }
-    val fill by animateColorAsState(if (active) c.selectedFill.copy(alpha = .73f) else idle,
+    val fill by animateColorAsState(if (active) c.selectedFill.copy(alpha = selectedAlpha) else idle,
         tween(150), label = "choice fill")
     val line by animateColorAsState(if (active) c.selectionAccent.copy(alpha = .48f) else Color.Transparent,
         tween(150), label = "choice edge")

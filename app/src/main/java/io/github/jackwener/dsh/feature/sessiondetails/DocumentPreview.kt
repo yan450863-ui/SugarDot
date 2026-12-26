@@ -128,7 +128,8 @@ private fun ArchiveBrowser(index: ArchiveIndex) {
         LazyColumn(Modifier.fillMaxSize()) {
             items(entries.size) { i ->
                 val item = entries[i]
-                Row(Modifier.fillMaxWidth().clickable(enabled = item.directory) { path += item.name + "/" }
+                Row(Modifier.fillMaxWidth().pressable({ path += item.name + "/" }, enabled = item.directory,
+                    onClickLabel = if (item.directory) "打开文件夹 ${item.name}" else item.name)
                     .padding(14.dp, 13.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(item.name, Modifier.weight(1f).padding(end = 10.dp), style = DshType.s14,
                         color = if (item.directory) c.selectionAccent else c.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)

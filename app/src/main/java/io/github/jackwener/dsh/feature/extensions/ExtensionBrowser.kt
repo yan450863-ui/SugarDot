@@ -246,7 +246,7 @@ private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, install
     val version = entry.installVersion
     val unavailable = version == null || MarketInstall.blocked(entry) != null
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(Dsh.colors.bgLayer1)) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = detail, role = Role.Button)
+        Row(Modifier.fillMaxWidth().pressable(detail, onClickLabel = "查看扩展详情")
             .padding(start = 14.dp, end = 10.dp, top = 13.dp, bottom = 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             Image(painterResource(extensionIcon(entry.name, category)), null, Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)))
@@ -256,7 +256,8 @@ private fun MarketRow(entry: MarketEntry, first: Boolean, last: Boolean, install
                     style = DshType.xs13, color = Dsh.colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val active = update && !unavailable
-            Box(Modifier.clip(CircleShape).clickable(onClick = if (unavailable) detail else action, role = Role.Button)
+            Box(Modifier.clip(CircleShape).pressable(if (unavailable) detail else action, CircleShape, onClickLabel =
+                if (unavailable) "查看扩展详情" else if (update) "更新扩展" else "安装扩展")
                 .padding(4.dp).clip(CircleShape).background(when {
                     active -> MarketBlue
                     installed || unavailable -> Dsh.colors.bgBase
@@ -284,7 +285,7 @@ private fun Highlights(covers: List<Pair<Highlight, MarketEntry>>, open: (Market
         HorizontalPager(state, key = { covers[it].first.name }) { index ->
             val (cover, entry) = covers[index]
             Box(Modifier.fillMaxWidth().heightIn(min = 148.dp).background(Brush.linearGradient(listOf(cover.start, cover.end)))
-                .clickable(role = Role.Button) { open(entry) }) {
+                .pressable({ open(entry) }, RoundedCornerShape(22.dp), onClickLabel = "查看${cover.label}")) {
                 Image(painterResource(cover.image), null, Modifier.align(Alignment.CenterEnd).fillMaxWidth(.45f).height(144.dp))
                 Column(Modifier.fillMaxWidth(.62f).padding(start = 18.dp, top = 17.dp, bottom = 17.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

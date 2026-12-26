@@ -62,6 +62,7 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
@@ -158,7 +159,8 @@ fun SignInDialog(account: AccountRepository, onUseApiKey: () -> Unit) {
                 withStyle(SpanStyle(color = if (url != null) c.link else c.labelCaption)) { append(linkText) }
                 append(stringResource(R.string.acct_browser_desc))
             }
-            Text(text, Modifier.clip(Radius.sm).clickable(enabled = url != null) { url?.let { copyText(context, it); copied = true } },
+            Text(text, Modifier.pressable({ url?.let { copyText(context, it); copied = true } }, Radius.sm,
+                enabled = url != null, onClickLabel = linkText),
                 style = DshType.s14, color = c.labelSecondary)
             Text(stringResource(when (phase) {
                 SignInPhase.Initializing -> R.string.acct_initializing

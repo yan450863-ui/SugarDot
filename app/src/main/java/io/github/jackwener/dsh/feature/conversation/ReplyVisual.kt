@@ -47,6 +47,8 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.ExpandBody
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.CanvasRegion
 import io.github.jackwener.dsh.feature.sessiondetails.SvgPreview
 
@@ -79,7 +81,7 @@ private fun VisualDisclosure(title: String, expanded: Boolean, details: Boolean 
     Row(
         Modifier.fillMaxWidth().clip(Radius.md)
             .background(colors.bgModule.copy(alpha = if (details) .35f else .7f))
-            .clickable(role = Role.Button, onClickLabel = action, onClick = toggle)
+            .pressable(toggle, Radius.md, onClickLabel = action)
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -126,7 +128,7 @@ private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) 
     ) {
         title?.takeIf { it.isNotBlank() }?.let {
             Row(
-                Modifier.fillMaxWidth().clip(Radius.md).clickable(role = Role.Button) { expanded = !expanded }
+                Modifier.fillMaxWidth().pressable({ expanded = !expanded }, Radius.md)
                     .heightIn(min = 48.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -135,7 +137,7 @@ private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) 
                 Chevron(open = expanded)
             }
         }
-        if (expanded) content()
+        ExpandBody(expanded) { content() }
     }
 }
 

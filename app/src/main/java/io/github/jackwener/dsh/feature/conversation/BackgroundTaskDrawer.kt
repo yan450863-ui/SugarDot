@@ -48,6 +48,8 @@ import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.ecosystem.DownloadPhase
@@ -122,21 +124,15 @@ internal fun BackgroundTaskDrawer(
         }) { Text(stringResource(R.string.drawer_clear_body, eligible.size)) }
     }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-            listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done).forEach { group ->
-                val selected = filter == group
-                Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Radius.lg)
-                    .selectable(selected, role = Role.Tab) {
-                        locating = false
-                        filter = group
-                        listState.requestScrollToItem(0)
-                    }, contentAlignment = Alignment.Center) {
-                    Text(stringResource(group?.label ?: R.string.drawer_all),
-                        Modifier.background(if (selected) Dsh.colors.selectedFill else androidx.compose.ui.graphics.Color.Transparent, Radius.lg)
-                            .padding(horizontal = 7.dp, vertical = 7.dp), textAlign = TextAlign.Center,
-                        style = DshType.xs13m, color = if (selected) Dsh.colors.link else Dsh.colors.labelSecondary)
-                }
-            }
+        ChoiceStrip(
+            labels = listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done)
+                .map { stringResource(it?.label ?: R.string.drawer_all) },
+            selected = listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done).indexOf(filter),
+            modifier = Modifier.fillMaxWidth(), tabs = true,
+        ) { index ->
+            locating = false
+            filter = listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done)[index]
+            listState.requestScrollToItem(0)
         }
         if (groups.isEmpty()) {
             Text(stringResource(if (filter == null) R.string.task_center_empty else R.string.drawer_empty),
@@ -195,9 +191,10 @@ private fun SessionTaskRow(task: SessionTask, projection: Pair<String, Conversat
         else -> c.warnLabel
     }
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.floating)) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(R.string.task_open)) {
+        Row(Modifier.fillMaxWidth().pressable({
             onOpenSession(task.session.id)
-        }.padding(start = 14.dp, end = 2.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        }, Radius.md, onClickLabel = stringResource(R.string.task_open))
+            .padding(start = 14.dp, end = 2.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, style = DshType.s14m, color = c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

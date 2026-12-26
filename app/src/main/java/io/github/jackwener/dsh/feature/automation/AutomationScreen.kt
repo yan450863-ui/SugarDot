@@ -68,6 +68,8 @@ import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
+import io.github.jackwener.dsh.core.designsystem.choiceTile
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.StateDot
@@ -141,18 +143,7 @@ private fun taskAccent() = if (Dsh.colors.isDark) Color(0xFFA3C4FF) else Color(0
 
 @Composable
 private fun TaskOptions(labels: List<String>, selected: Int, choose: (Int) -> Unit) {
-    val colors = Dsh.colors
-    Row(Modifier.fillMaxWidth().selectableGroup().background(colors.bgLayer1, Radius.lg).padding(4.dp)) {
-        labels.forEachIndexed { index, label ->
-            val active = index == selected
-            Box(Modifier.weight(1f).clip(Radius.md)
-                .background(if (active) taskAccent() else Color.Transparent)
-                .selectable(active, role = Role.RadioButton) { choose(index) }
-                .heightIn(min = 40.dp).padding(4.dp), contentAlignment = Alignment.Center) {
-                Text(label, style = DshType.xs13m, color = if (active) colors.bgLayer1 else colors.labelSecondary)
-            }
-        }
-    }
+    ChoiceStrip(labels, selected, Modifier.fillMaxWidth(), compact = false, onSelect = choose)
 }
 
 @Composable
@@ -282,9 +273,10 @@ private fun TaskEditor(original: RuleSpec?, vm: AutomationViewModel, close: () -
                     Row(Modifier.fillMaxWidth().background(colors.bgLayer1, Radius.lg).padding(4.dp)) {
                         for (day in 1..7) {
                             val checked = day in days
-                            Box(Modifier.weight(1f).clip(Radius.md).background(if (checked) taskAccent() else Color.Transparent)
-                                .selectable(checked, role = Role.Checkbox) { days = if (checked) days - day else (days + day).sorted() }
-                                .heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                                .choiceTile(checked, Radius.md, role = Role.Checkbox) {
+                                    days = if (checked) days - day else (days + day).sorted()
+                                }, contentAlignment = Alignment.Center) {
                                 Text(weekday(day, zh), style = DshType.xs13m, color = if (checked) colors.bgLayer1 else colors.labelSecondary)
                             }
                         }

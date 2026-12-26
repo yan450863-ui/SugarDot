@@ -81,6 +81,7 @@ import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.copyText
@@ -406,10 +407,11 @@ private fun FilesTab(sessionId: String, binding: WorkspaceBinding?, repository: 
         }
         else LazyColumn(Modifier.weight(1f).padding(top = 8.dp)) {
             items(filtered, key = { it.relativePath }) { entry ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) {
+                Row(Modifier.fillMaxWidth().pressable({
                     if (entry.isDirectory && !entry.isSymlink) directory = entry.relativePath
                     else previewPath = entry.relativePath
-                }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                }, enabled = !busy, onClickLabel = stringResource(if (entry.isDirectory) R.string.sd_open_folder else R.string.sd_open))
+                    .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     DIcon(if (entry.isDirectory) R.drawable.dsw_folder_open_outline else R.drawable.dsw_inspect_outline,
                         size = 20.dp, tint = Dsh.colors.labelSecondary)
                     Spacer(Modifier.width(12.dp))

@@ -27,6 +27,7 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.pressable
 import androidx.compose.foundation.layout.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +60,7 @@ internal fun SentImageGroup(blocks: List<JsonObject>, local: Boolean, modifier: 
             }
             val image = thumb
             val tile = Modifier.size(when (blocks.size) { 1 -> 146.dp; 2 -> 124.dp; else -> 86.dp }).clip(Radius.md)
-                .background(Dsh.colors.bgModule).clickable(role = Role.Button) { selected = i }
+                .background(Dsh.colors.bgModule).pressable({ selected = i }, Radius.md)
             if (image == null) Box(tile, contentAlignment = Alignment.Center) {
                 DIcon(R.drawable.dsw_fullscreen_outline, size = 20.dp, tint = Dsh.colors.labelSecondary,
                     contentDescription = stringResource(R.string.images_n, 1))

@@ -292,7 +292,7 @@ private fun PhotoTile(photo: ReplyPart.Photo, modifier: Modifier, compact: Boole
     val hasSource = item != null || link != null
     val handler = androidx.compose.ui.platform.LocalUriHandler.current
     var info by remember { mutableStateOf(false) }
-    val sourceAction = if (hasSource) Modifier.clickable(role = Role.Button, onClickLabel = "查看图片来源") { info = true }
+    val sourceAction = if (hasSource) Modifier.pressable({ info = true }, Radius.md, onClickLabel = "查看图片来源")
         else Modifier
     Column(modifier.clip(Radius.md).background(colors.bgModule)) {
         Box(Modifier.fillMaxWidth().height(if (compact) 112.dp else 160.dp), contentAlignment = Alignment.Center) {
@@ -300,11 +300,13 @@ private fun PhotoTile(photo: ReplyPart.Photo, modifier: Modifier, compact: Boole
                 var open by remember { mutableStateOf(false) }
                 if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(item.bitmap.asImageBitmap()) { open = false }
                 Image(item.bitmap.asImageBitmap(), item.title,
-                    Modifier.fillMaxSize().clickable { open = true },
+                    Modifier.fillMaxSize().pressable({ open = true }, Radius.md,
+                        onClickLabel = stringResource(R.string.images_n, 1)),
                     contentScale = if (compact) ContentScale.Crop else ContentScale.Fit)
             } else if (failure != 0) {
                 Text(if(failure==-1 && compact) "失效" else if(failure==-1) "引用已失效，请重新打开原网页" else if(photo.imageRef!=null) "原图加载失败 · 重试此图" else stringResource(failure) + " · " + (photo.source ?: mode) + " · " + photo.query,
-                    Modifier.fillMaxWidth().clickable(enabled = failure != -1) { attempt++ }.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
+                    Modifier.fillMaxWidth().pressable({ attempt++ }, Radius.md, enabled = failure != -1)
+                        .padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.s14m, color = colors.info)
             } else {
                 LinearProgressIndicator(Modifier.fillMaxWidth(.55f))
             }

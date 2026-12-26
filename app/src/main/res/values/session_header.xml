@@ -14,7 +14,8 @@
     <string name="header_controls">会话控制</string>
     <string name="header_workspace">工作环境</string>
     <string name="header_workspace_files">工作文件夹</string>
-    <string name="header_workspace_files_summary">内部：%1$s · 外部：%2$s</string>
+    <string name="header_workspace_internal_summary">内部：%1$s</string>
+    <string name="header_workspace_external_summary">外部：%1$s</string>
     <string name="header_schedule">日程计划</string>
     <string name="header_tokens">%1$s 词元</string>
     <string name="drawer_all">全部</string>

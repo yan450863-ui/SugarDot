@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -127,6 +129,7 @@ import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.DCheckbox
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.provider.ModelChoice
 import io.github.jackwener.dsh.BuildConfig
@@ -233,11 +236,11 @@ internal fun SugarComposer(
         compactModelLabel(modelName, model.model)
     }
     val modelSummary = if (modelUnavailable) modelName else stringResource(R.string.sugar_model_with_provider, providerName, modelName)
-    // Keep the editor anchored to the action row while it opens. A slightly longer
-    // ease gives the IME and the editor content time to settle together.
+    // Settle the editor panel against the action row while the IME opens.
     val progress = animateFloatAsState(
         if (editing || focused || modelPicker?.open == true || modelPicker?.returningToEditor == true) 1f else 0f,
-        animationSpec = tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "composer-height",
+        animationSpec = if (motion) spring(dampingRatio = .9f, stiffness = 440f) else snap(),
+        label = "composer-height",
     )
     val openModelPicker = {
         val keyboardHeight = (ime.getBottom(density) - navBars.getBottom(density)).coerceAtLeast(0)
@@ -316,7 +319,13 @@ internal fun SugarComposer(
             if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
                 Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.labelSecondary)
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
-                Column {
+                Column(Modifier.graphicsLayer {
+                    val settled = progress.value.coerceIn(0f, 1f)
+                    alpha = if (motion) .92f + .08f * settled else 1f
+                    scaleX = if (motion) .985f + .015f * settled else 1f
+                    scaleY = if (motion) .985f + .015f * settled else 1f
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
+                }) {
                     state.editing?.let { target ->
                         EditStrip(target, onCancel = { state.editing = null; state.text = "" },
                             onDropAttachments = { state.editing = target.copy(attachments = emptyList()) })
@@ -399,7 +408,7 @@ internal fun SugarComposer(
                                 tooltip = { PlainTooltip { Text(modelSummary) } }, state = rememberTooltipState(),
                             ) {
                                 Box(Modifier.widthIn(max = 200.dp).heightIn(min = 48.dp)
-                                    .clip(Radius.md).clickable(role = Role.Button, onClickLabel = label, onClick = openModelPicker)
+                                    .pressable(openModelPicker, Radius.md, onClickLabel = label)
                                     .semantics { stateDescription = modelSummary }, contentAlignment = Alignment.CenterStart) {
                                     Row(Modifier.clip(CircleShape).background(colors.selector)
                                         .padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -415,7 +424,7 @@ internal fun SugarComposer(
                                 color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (compact) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Radius.md)
-                            .clickable(role = Role.Button) { editing = true }.padding(horizontal = 10.dp),
+                            .pressable({ editing = true }, Radius.md, onClickLabel = placeholder).padding(horizontal = 10.dp),
                             contentAlignment = Alignment.CenterStart) {
                             Text(preview ?: placeholder, style = DshType.chatInput,
                                 color = if (preview == null) colors.labelSecondary else colors.labelPrimary,
@@ -664,7 +673,7 @@ private fun SugarAttachment(label: String, icon: Int, onRemove: () -> Unit) {
 
 @Composable
 private fun SugarMenuLine(icon: Int, title: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = onClick)
+    Row(Modifier.fillMaxWidth().height(48.dp).pressable(onClick, RoundedCornerShape(16.dp), onClickLabel = title)
         .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         DIcon(icon, size = 22.dp)
         Text(title, style = DshType.s14m)

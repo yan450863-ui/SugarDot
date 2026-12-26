@@ -58,6 +58,8 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.EmptyNote
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tone
+import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.extensions.ExtPlugin
 import io.github.jackwener.dsh.core.extensions.ExtStatus
 import io.github.jackwener.dsh.core.extensions.ExtText
@@ -291,7 +293,7 @@ private fun InstalledRow(
     val colors = Dsh.colors
     val compact = LocalConfiguration.current.screenWidthDp <= 365
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.bgLayer1)) {
-        Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "查看详情", onClick = onDetails)
+        Row(Modifier.fillMaxWidth().pressable(onDetails, Radius.md, onClickLabel = "查看详情")
             .heightIn(min = 83.dp).padding(start = if (compact) 10.dp else 15.dp, end = if (compact) 10.dp else 13.dp,
                 top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(icon), null, Modifier.size(if (compact) 40.dp else 46.dp).clip(RoundedCornerShape(if (compact) 12.dp else 14.dp)))
@@ -322,7 +324,7 @@ private fun InstalledSwitch(label: String, checked: Boolean, onChange: (Boolean)
 @Composable
 private fun UpdateButton(title: String, onClick: () -> Unit) {
     val compact = LocalConfiguration.current.screenWidthDp <= 365
-    Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "更新$title", onClick = onClick),
+    Box(Modifier.heightIn(min = 48.dp).pressable(onClick, CircleShape, onClickLabel = "更新$title"),
         contentAlignment = Alignment.Center) {
         Text("更新", Modifier.widthIn(min = if (compact) 54.dp else 62.dp).background(MarketBlue, CircleShape)
             .heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 6.dp), textAlign = TextAlign.Center,

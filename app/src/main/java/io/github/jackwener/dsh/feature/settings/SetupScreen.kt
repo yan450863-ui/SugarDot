@@ -74,7 +74,8 @@ internal fun SetupPage(vm: SetupViewModel, step: Int, finish: () -> Unit, back: 
 @Composable
 internal fun SetupAction(label: Int, enabled: Boolean, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(if (enabled) blue else blue.copy(alpha = .46f))
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(12.dp), contentAlignment = Alignment.Center) {
+        .pressable(onClick, CircleShape, enabled = enabled, onClickLabel = stringResource(label))
+        .padding(12.dp), contentAlignment = Alignment.Center) {
         Text(stringResource(label), color = Color.White, style = DshType.base16m, textAlign = TextAlign.Center)
     }
 }
@@ -84,7 +85,7 @@ internal fun SetupRow(label: String, icon: @Composable () -> Unit, detail: Strin
                       enabled: Boolean = true, onClick: () -> Unit) {
     val c = Dsh.colors
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).clip(panel).background(if (c.isDark) c.bgModule else Color.White)
-        .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp),
+        .pressable(onClick, panel, enabled = enabled, onClickLabel = label).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         icon()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -166,10 +167,11 @@ internal fun SetupModel(vm: SetupViewModel, sessionId: String, service: SetupSer
             if (ready) items(vm.choices, key = { it.id }) { model ->
                 val checked = model.id == vm.selected
                 val c = Dsh.colors
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).clip(panel)
-                    .background(if (c.isDark) c.bgModule else Color.White)
-                    .then(if (checked) Modifier.border(2.dp, c.selectionAccent, panel) else Modifier)
-                    .selectable(checked, enabled = !vm.busy, role = Role.RadioButton) { focus.clearFocus(); vm.select(model.id) }
+                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                    .choiceTile(checked, panel, enabled = !vm.busy,
+                        idle = if (c.isDark) c.bgModule else Color.White, role = Role.RadioButton) {
+                        focus.clearFocus(); vm.select(model.id)
+                    }
                     .padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(model.label, Modifier.weight(1f), color = if (checked) c.selectionAccent else c.labelPrimary, style = DshType.base16m)
                     if (checked) DIcon(R.drawable.dsw_check_circle_fill, size = 23.dp, tint = c.selectionAccent)

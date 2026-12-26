@@ -88,9 +88,10 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
                 data.series.forEachIndexed { i, line ->
                     val enabled = i in visible
                     val color = if (enabled) colors[i] else c.labelTertiary
-                    Row(Modifier.clip(Radius.md).background(color.copy(alpha = if (enabled) .11f else .04f))
-                        .semantics { selected = enabled }.clickable(enabled = !enabled || visible.size > 1) { mask = mask xor (1 shl i) }
-                        .heightIn(min = 32.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    Row(Modifier.heightIn(min = 48.dp).choiceTile(enabled, Radius.md,
+                        enabled = !enabled || visible.size > 1, idle = color.copy(alpha = if (enabled) .08f else .04f), role = Role.Checkbox) {
+                        mask = mask xor (1 shl i)
+                    }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
                         Text(line.label + if (enabled) "  ${line.values[index]}${data.unit}" else "", style = DshType.xs13m,

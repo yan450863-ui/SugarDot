@@ -271,8 +271,9 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
             if (tool in listOf(ImageTool.Arrow, ImageTool.Oval, ImageTool.Box, ImageTool.Label)) {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.Center) {
                     palette.forEachIndexed { i, value ->
-                        Box(Modifier.size(40.dp).semantics { contentDescription = listOf("红色", "蓝色", "绿色", "橙色", "白色")[i] }
-                            .clickable { color = value }.padding(6.dp).border(if (color == value) 2.dp else .5.dp,
+                        Box(Modifier.size(48.dp).choiceTile(color == value, CircleShape, role = androidx.compose.ui.semantics.Role.RadioButton,
+                            onClick = { color = value }).semantics { contentDescription = listOf("红色", "蓝色", "绿色", "橙色", "白色")[i] }
+                            .padding(6.dp).border(if (color == value) 2.dp else .5.dp,
                                 if (color == value) c.selectionAccent else c.borderL2, CircleShape).padding(3.dp).background(Color(value), CircleShape))
                     }
                 }
@@ -282,9 +283,10 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
                     add(ImageTool.Browse); add(ImageTool.Region); if (count > 1) add(ImageTool.Compare)
                     addAll(listOf(ImageTool.Arrow, ImageTool.Box, ImageTool.Oval, ImageTool.Label))
                 }
-                for (item in tools) Text(item.label, Modifier.weight(1f).clip(Radius.lg)
-                    .background(if (item == tool) c.selectedFill else Color.Transparent)
-                    .clickable(enabled = !busy) { tool = item; status = "" }.padding(vertical = 12.dp),
+                for (item in tools) Text(item.label, Modifier.weight(1f).heightIn(min = 48.dp)
+                    .choiceTile(item == tool, Radius.lg, enabled = !busy,
+                        role = androidx.compose.ui.semantics.Role.RadioButton) { tool = item; status = "" }
+                    .padding(vertical = 12.dp),
                     textAlign = TextAlign.Center, style = DshType.xs13m, color = if (item == tool) c.selectedInk else c.labelSecondary)
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),

@@ -56,6 +56,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.session.CanvasElement
 import io.github.jackwener.dsh.core.session.CanvasPoint
@@ -84,7 +85,7 @@ internal fun ReplyCanvas(region: CanvasRegion, expanded: Boolean, onToggle: () -
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val height = if (expanded) (maxWidth * drawing.bounds.height / drawing.bounds.width)
                 .coerceIn(200.dp, 440.dp) else (maxWidth * drawing.bounds.height / drawing.bounds.width).coerceIn(88.dp, 220.dp)
-            Canvas(Modifier.fillMaxWidth().height(height).clickable(role = Role.Button, onClickLabel = toggleLabel, onClick = onToggle)
+            Canvas(Modifier.fillMaxWidth().height(height).pressable(onToggle, Radius.md, onClickLabel = toggleLabel)
                 .semantics { contentDescription = region.fallback }) {
                 val margin = 10.dp.toPx()
                 val fit = min((size.width - margin * 2) / drawing.bounds.width, (size.height - margin * 2) / drawing.bounds.height)

@@ -165,7 +165,7 @@ private fun ExperienceCard(
     val colors = Dsh.colors
     SettingsCard {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)) {
-            Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "查看经验详情", onClick = detail),
+            Column(Modifier.fillMaxWidth().pressable(detail, onClickLabel = "查看经验详情"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExperienceHeader(entry, chevron = true)
                 ExperienceBody(entry.note)

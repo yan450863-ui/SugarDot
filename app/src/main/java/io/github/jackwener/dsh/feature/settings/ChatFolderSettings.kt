@@ -7,14 +7,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
 import io.github.jackwener.dsh.core.designsystem.DshType
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,18 +48,7 @@ internal fun SettingsPill(left: Int, right: Int, second: Boolean, modifier: Modi
 
 @Composable
 internal fun SettingsPill(labels: List<Int>, selected: Int, modifier: Modifier, select: (Int) -> Unit) {
-    val c = Dsh.colors
-    val shape = RoundedCornerShape(50)
-    Row(modifier.clip(shape).background(c.selector).padding(3.dp).selectableGroup()) {
-        labels.forEachIndexed { index, label ->
-            val active = selected == index
-            Box(Modifier.weight(1f).heightIn(min = 40.dp).clip(shape)
-                .then(if (active) Modifier.background(c.selectionAccent) else Modifier)
-                .selectable(active, role = Role.Tab) { if (!active) select(index) }, contentAlignment = Alignment.Center) {
-                Text(stringResource(label), style = DshType.s14m, color = if (active) c.onSelectionAccent else c.labelSecondary)
-            }
-        }
-    }
+    ChoiceStrip(labels.map { stringResource(it) }, selected, modifier, tabs = false, onSelect = select)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -31,6 +31,7 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.ecosystem.BackgroundDownload
 import io.github.jackwener.dsh.core.ecosystem.DownloadPhase
 import kotlinx.coroutines.delay
@@ -65,7 +66,7 @@ private fun DownloadChip(task: BackgroundDownload, modifier: Modifier, onOpen: (
     val attention = !complete && !task.pending
     val tint = if (attention) colors.warn else colors.labelPrimary
     Row(modifier.heightIn(min = 44.dp).clip(CircleShape)
-        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.background_downloads), onClick = onOpen),
+        .pressable(onOpen, CircleShape, onClickLabel = stringResource(R.string.background_downloads)),
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.clip(CircleShape).background(colors.bgModule).padding(horizontal = 8.dp, vertical = 5.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

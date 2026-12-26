@@ -2,13 +2,17 @@ package io.github.jackwener.dsh.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -24,7 +28,11 @@ import io.github.jackwener.dsh.core.designsystem.*
 internal fun SettingsSearch(query: String, change: (String) -> Unit) {
     val c = Dsh.colors
     val hint = stringResource(R.string.settings_search_hint)
-    BasicTextField(query, change, Modifier.fillMaxWidth().clip(Radius.lg).background(c.bgLayer1)
+    val focusedState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val focused = focusedState.value
+    BasicTextField(query, change, Modifier.fillMaxWidth().onFocusChanged { focusedState.value = it.isFocused }
+        .clip(Radius.lg).background(c.bgLayer1)
+        .border(if (focused) 1.dp else Hairline, if (focused) c.info else c.borderL2, Radius.lg)
         .semantics { contentDescription = hint }, singleLine = true,
         textStyle = DshType.base16.copy(color = c.labelPrimary), cursorBrush = SolidColor(c.info),
         decorationBox = { field ->
@@ -44,8 +52,10 @@ internal fun SettingsSearch(query: String, change: (String) -> Unit) {
 @Composable
 internal fun PreferenceRow(title: String, summary: String?, icon: Int?, inlineSummary: Boolean = false, onClick: () -> Unit) {
     val c = Dsh.colors
+    val source = androidx.compose.runtime.remember { MutableInteractionSource() }
     val stacked = !inlineSummary && (LocalDensity.current.fontScale > 1.2f || title.length > 11 || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350)
-    Row(Modifier.settingSearchTarget(title).fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
+    Row(Modifier.settingSearchTarget(title).fillMaxWidth().heightIn(min = 58.dp).pressMotion(source, Radius.md, .992f)
+        .clip(Radius.md).clickable(source, ripple(color = c.selectionAccent), role = Role.Button, onClick = onClick)
         .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         icon?.let { SettingsRowIcon(it) }

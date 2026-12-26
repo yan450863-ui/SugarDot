@@ -19,7 +19,7 @@ private const val pageSize = 8
 
 @Composable
 private fun TableAction(icon: Int, label: String, enabled: Boolean = true, action: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(Radius.md).clickable(enabled = enabled, onClick = action),
+    Box(Modifier.size(48.dp).pressable(action, Radius.md, enabled),
         contentAlignment = Alignment.Center) {
         DIcon(icon, size = 17.dp, tint = if (enabled) Dsh.colors.labelSecondary else Dsh.colors.labelDimmed,
             contentDescription = label)

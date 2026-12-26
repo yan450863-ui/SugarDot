@@ -10,6 +10,7 @@ import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.copyText
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.platform.WorkspaceProvider
 import io.github.jackwener.dsh.feature.sessiondetails.workspaceFileIntent
 import kotlinx.coroutines.CancellationException
@@ -236,7 +237,7 @@ private fun TurnFileRow(file: TurnFile, artifacts: WorkspaceArtifacts, onOpen: (
         }
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clip(Radius.lg).background(colors.bgModule)
-        .clickable(onClickLabel = "预览文件", onClick = onOpen).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+        .pressable(onOpen, Radius.lg, onClickLabel = "预览文件").padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         val painter = if (isWorkspaceImagePath(file.path)) workspaceImagePainter(artifacts, file.path) else null
         if (painter != null) Image(painter, null, Modifier.size(38.dp).clip(Radius.sm), contentScale = ContentScale.Crop)

@@ -10,6 +10,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.*
@@ -59,8 +60,8 @@ private fun BoardColors(palette: Map<String, Color>, current: String, enabled: B
         palette.forEach { (name, tint) ->
             val chosen = current == name
             val ink = if (enabled) tint else tint.copy(alpha = .42f)
-            Box(Modifier.size(44.dp).semantics { contentDescription = boardColorNames.getValue(name); selected = chosen }
-                .clickable(enabled = enabled) { select(name) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).choiceTile(chosen, CircleShape, enabled = enabled, role = Role.RadioButton) { select(name) }
+                .semantics { contentDescription = boardColorNames.getValue(name) }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(29.dp).border(1.5.dp, if (chosen) ink else Color.Transparent, CircleShape))
                 Box(Modifier.size(21.dp).background(ink, CircleShape))
             }

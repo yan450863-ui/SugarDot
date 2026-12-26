@@ -335,10 +335,10 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
                 items(options.size) { index ->
                     val (vendor, model) = options[index]
                     val checked = selected == (vendor.id to model.id)
-                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(Radius.md)
-                        .background(if (checked) Dsh.colors.selectionAccent.copy(alpha = .10f) else Dsh.colors.bgLayer3).clickable(enabled = !busy, role = Role.RadioButton) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).choiceTile(checked, Radius.md,
+                        enabled = !busy, idle = Dsh.colors.bgLayer3, role = Role.RadioButton) {
                         choose(vendor, model)
-                    }.semantics { this.selected = checked }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (!vendor.id.startsWith("@")) {
                             ProviderMark(vendor.icon, vendor.name, 30.dp)
                             Spacer(Modifier.width(10.dp))
@@ -540,9 +540,10 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                                 drawCircle(if (lifted) c.selectionAccent else c.labelTertiary, 1.7.dp.toPx(), center + Offset(x.dp.toPx(), y.dp.toPx()))
                         }
                         Row(Modifier.weight(1f).fillMaxHeight().alpha(if (available) 1f else .46f)
-                            .clickable(enabled = available, role = if (plan.auto) Role.Checkbox else Role.RadioButton) {
+                            .choiceTile(checked, Radius.md, enabled = available,
+                                role = if (plan.auto) Role.Checkbox else Role.RadioButton, selectedAlpha = .1f) {
                                 apply(selection = if (!plan.auto) setOf(item.key) else if (checked) chosen - item.key else chosen + item.key)
-                            }.semantics { selected = checked }, verticalAlignment = Alignment.CenterVertically) {
+                            }, verticalAlignment = Alignment.CenterVertically) {
                             if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 30.dp)
                             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                                 Text(m.name, style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)

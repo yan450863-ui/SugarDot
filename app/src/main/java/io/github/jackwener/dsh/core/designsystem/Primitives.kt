@@ -124,10 +124,11 @@ fun DIcon(@DrawableRes res: Int, modifier: Modifier = Modifier, size: Dp = 16.dp
 
 /** Pressable with a bounded ripple in dsh's translucent hover tint. */
 @Composable
-fun Modifier.pressable(onClick: () -> Unit, shape: Shape = Radius.md, enabled: Boolean = true, onLongClick: (() -> Unit)? = null): Modifier {
+fun Modifier.pressable(onClick: () -> Unit, shape: Shape = Radius.md, enabled: Boolean = true,
+                       onLongClick: (() -> Unit)? = null, onClickLabel: String? = null): Modifier {
     val src = remember { MutableInteractionSource() }
-    return pressMotion(src, shape).clip(shape).combinedClickable(src, ripple(color = Dsh.colors.labelPrimary), enabled = enabled, role = Role.Button,
-        onLongClick = onLongClick, onClick = onClick)
+    return pressMotion(src, shape).clip(shape).combinedClickable(src, ripple(color = Dsh.colors.selectionAccent), enabled = enabled,
+        role = Role.Button, onClickLabel = onClickLabel, onLongClick = onLongClick, onClick = onClick)
 }
 
 /** Compact icon button (dsh R8 icon button): a 40 dp box; Compose extends the touch target to 48 dp. */
@@ -201,7 +202,7 @@ fun DButton(
         .padding(padding), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         CompositionLocalProvider(LocalContentColor provides fg) {
             if (icon != null) {
-                DIcon(icon, size = 16.dp, tint = iconTint ?: fg)
+                DIcon(icon, size = 16.dp, tint = (iconTint ?: fg).copy(alpha = (iconTint ?: fg).alpha * enabledAlpha))
                 Spacer(Modifier.width(6.dp))
             }
             Text(text, style = size.style, maxLines = 2, overflow = TextOverflow.Ellipsis)

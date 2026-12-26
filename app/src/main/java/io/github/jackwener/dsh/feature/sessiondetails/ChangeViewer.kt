@@ -45,9 +45,8 @@ internal fun ChangeViewer(
                 itemsIndexed(files) { index, item ->
                     val duplicate = item.patch != null && files.any { it.path == item.path && it.scope != item.scope }
                     val title = item.path + if (duplicate) " · ${item.scope}" else ""
-                    Text(title, Modifier.widthIn(max = 205.dp).clip(Radius.md)
-                        .background(if (index == selected) c.selectedFill else c.bgModule)
-                        .clickable(enabled = !busy) { onSelect(index) }.padding(10.dp, 9.dp),
+                    Text(title, Modifier.widthIn(max = 205.dp).choiceTile(index == selected, Radius.md, enabled = !busy) { onSelect(index) }
+                        .padding(10.dp, 9.dp),
                         style = DshType.xs13m, color = if (index == selected) c.selectedInk else c.labelSecondary,
                         maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                 }
@@ -120,7 +119,8 @@ internal fun ChangeViewer(
                                 val mark = line.mark
                                 if (mark == '@') {
                                     Text(line.text, Modifier.fillMaxWidth().background(c.selectedFill)
-                                        .clickable(enabled = line.text.startsWith("展开")) { expanded = true }.padding(12.dp, 8.dp),
+                                        .pressable({ expanded = true }, enabled = line.text.startsWith("展开"))
+                                        .padding(12.dp, 8.dp),
                                         color = c.selectedInk, style = DshType.mono11)
                                 } else {
                                     val tint = when (mark) { '+' -> c.success; '-' -> c.error; else -> c.labelSecondary }

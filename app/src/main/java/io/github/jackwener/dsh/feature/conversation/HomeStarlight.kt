@@ -68,6 +68,7 @@ import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
 import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
+import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.feature.startup.LocalStartupMascotHandoff
 import java.util.Calendar
@@ -232,7 +233,7 @@ private fun StarlightQuickStart(
 
 @Composable
 private fun QuickStartRow(title: String, mark: SugarCandy, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(4.dp),
+    Row(Modifier.fillMaxWidth().pressable(onClick, onClickLabel = title).heightIn(min = 48.dp).padding(4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         SugarCandyMark(mark, 18.dp)
         Text(title, style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
