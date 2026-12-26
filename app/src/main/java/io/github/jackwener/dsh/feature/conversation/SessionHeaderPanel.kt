@@ -53,7 +53,6 @@ import io.github.jackwener.dsh.feature.settings.RoutedProviderBalanceViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderBalanceSettings
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
-import io.github.jackwener.dsh.feature.sessiondetails.rememberExternalBrowser
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -172,7 +171,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     fun back() = onPage(if (current == HeaderPage.ConfirmFull || current == HeaderPage.PermissionHelp) HeaderPage.Permission else HeaderPage.Menu)
     val scroll = rememberScrollState()
     val agentsScroll = rememberScrollState()
-    var showChildren by remember(id) { mutableStateOf(false) }
+    val children by remember(vm, id) { vm.subagents(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val view by vm.view.collectAsStateWithLifecycle()
     var expanded by remember(id) { mutableStateOf(false) }
@@ -193,12 +192,15 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
             if (root) {
-                ChoiceStrip(
+                WorkTabs(
                     labels = listOf(stringResource(R.string.work_session), stringResource(R.string.subagent_section), stringResource(R.string.header_tasks)),
                     selected = tabs.indexOf(current),
-                    modifier = Modifier.weight(1f), tabs = true,
+                    modifier = Modifier.weight(1f),
                     enabled = { it == 2 || (allowInfo && conversation != null) },
-                    badge = { if (it == 2 && taskCount > 0) if (taskCount > 99) "99+" else taskCount.toString() else null },
+                    badge = { tab ->
+                        val n = when (tab) { 1 -> children.count { it.running }; 2 -> taskCount; else -> 0 }
+                        if (n == 0) null else if (n > 99) "99+" else n.toString()
+                    },
                     onSelect = { onPage(tabs[it]) },
                 )
             } else {
@@ -209,6 +211,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                     RecordKind.PLAN -> stringResource(R.string.header_schedule)
                     else -> when (current) {
                         HeaderPage.Route -> stringResource(R.string.work_route)
+                        HeaderPage.Controls -> stringResource(R.string.header_controls)
                         HeaderPage.Context -> stringResource(R.string.sd_context)
                         HeaderPage.Usage -> stringResource(R.string.header_usage)
                         HeaderPage.Reasoning -> stringResource(R.string.header_reasoning)
@@ -231,21 +234,21 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         val motion = rememberHomeMotion()
         key(current) {
             val entrance = remember { androidx.compose.animation.core.Animatable(if (motion) 0f else 1f) }
-            LaunchedEffect(current) { if (motion) entrance.animateTo(1f, androidx.compose.animation.core.tween(210)) }
+            LaunchedEffect(current) { if (motion) entrance.animateTo(1f, androidx.compose.animation.core.tween(300, easing = androidx.compose.animation.core.CubicBezierEasing(.32f,.72f,0f,1f))) }
             Column(Modifier.weight(1f).graphicsLayer {
                 alpha = entrance.value
-                translationX = (1f - entrance.value) * 10.dp.toPx()
+                translationX = (1f - entrance.value) * 30.dp.toPx()
             }.verticalScroll(when (current) {
                 HeaderPage.Menu -> scroll
                 HeaderPage.Agents -> agentsScroll
                 else -> rememberScrollState()
             })
-                .padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                .padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (current) {
                     HeaderPage.Menu -> {
-                        Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(title, Modifier.weight(1f), style = DshType.base16m, maxLines = 2,
-                                color = Dsh.colors.labelPrimary, overflow = TextOverflow.Ellipsis)
+                        WorkHeading(title, stringResource(R.string.w_now)) {
+                            IconBtn(R.drawable.dsw_sliders_two_outline, { onPage(HeaderPage.Controls) }, size = 36.dp,
+                                iconSize = 17.dp, tint = workMuted, contentDescription = stringResource(R.string.header_controls))
                             if (local) Row(Modifier.heightIn(min = 44.dp).pressable({ onPage(HeaderPage.Notes) }, Radius.md)
                                 .padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -253,18 +256,43 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 Text(stringResource(R.string.chat_note), style = DshType.xs13m, color = Dsh.colors.link)
                             }
                         }
-                        if (local) WorkContext(summary, meter, conversation, model.choice.contextWindow)
+                        if (local) WorkContext(model.choice.provider?.name ?: if (nativeAvailable) "DeepSeek" else "—",
+                            model.choice.provider?.modelNames?.get(model.choice.model) ?: modelLabel(model.choice.model).ifBlank { summary },
+                            meter, conversation, model.choice.contextWindow)
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
-                        PanelGroup {
-                            SessionStats(conversation, live.running, expanded) { expanded = !expanded }
-                            if (expanded) {
-                                Box(Modifier.fillMaxWidth().height(408.dp)) {
-                                    io.github.jackwener.dsh.feature.trajectory.TrajectoryView(vm, inline = true)
-                                }
+                        WorkTrace(conversation.turns.lastOrNull(), expanded) { expanded = !expanded }
+                        if (expanded) PanelGroup {
+                            Box(Modifier.fillMaxWidth().height(408.dp)) {
+                                io.github.jackwener.dsh.feature.trajectory.TrajectoryView(vm, inline = true)
                             }
                         }
-                        CommandCard(command)
-                        PanelSection(R.string.header_controls) {
+                        WorkCard {
+                            val todo = conversation.turns.lastOrNull()?.todos.orEmpty()
+                            val count = todo.count { it.status == "completed" }
+                            WorkTitle(R.drawable.dsw_checklist_outline, stringResource(R.string.w_progress)) {
+                                if (todo.isNotEmpty()) Text("$count/" + todo.size, style = DshType.xxs12m, color = workBlue)
+                            }
+                            if (todo.isNotEmpty()) {
+                                LinearProgressIndicator(progress = { count.toFloat() / todo.size }, modifier = Modifier.fillMaxWidth(),
+                                    color = Dsh.colors.success, trackColor = workLine, drawStopIndicator = {})
+                                todo.forEach { row ->
+                                    val active = row.status == "in_progress"
+                                    val done = row.status == "completed"
+                                    Row(Modifier.fillMaxWidth().background(workBlue.copy(alpha = if (active) .09f else 0f), Radius.md)
+                                        .padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(if (done) "✓" else if (active) "●" else "○", color = if (done) Dsh.colors.success else workBlue)
+                                        Text(row.content, style = DshType.xxs12, color = if (active) workInk else workMuted)
+                                    }
+                                }
+                            }
+                            CommandCard(command)
+                        }
+                        val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
+                        WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
+                            directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder)
+                    }
+                    HeaderPage.Controls -> {
+                        PanelGroup {
                             if (local) {
                                 key(id, selection) {
                                     StrengthMenu(levels, level) { draft ->
@@ -279,21 +307,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                             }
                             if (local) PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.sd_instructions)) { details(3) }
                         }
-                        PanelSection(R.string.header_workspace) {
-                            if (local) {
-                                val export = hiltViewModel<AgentExportModel>().export
-                                var folder by remember { mutableStateOf(export.destinationLabel()) }
-                                val browse = rememberExternalBrowser({ folder = export.destinationLabel() }) {
-                                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                                WorkspaceFolderItem(
-                                    internalName = directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null }
-                                        ?: stringResource(R.string.sd_project_root),
-                                    externalName = folder ?: stringResource(R.string.header_choose_folder),
-                                    onOpen = { details(2) }, onBrowse = browse,
-                                )
-                                PanelItem(R.drawable.dsw_inspect_outline, stringResource(R.string.sd_changes)) { details(1) }
-                            }
+                        PanelGroup {
                             PanelItem(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_host),
                                 if (local) stringResource(R.string.remote_this_phone) else remote?.label ?: live.hostId) { settingsPage(SettingsSection.Remote) }
                             if (local) {
@@ -310,7 +324,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                     }
                     HeaderPage.Agents -> {
                         key(id) {
-                            val children by remember(vm, id) { vm.subagents(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+                            WorkAgents(children)
 
                             val follow = stringResource(R.string.title_model_follow)
                             val plan = remember(settings, follow) { settings.subagentPlan(follow) }
@@ -339,27 +353,13 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                         }
                                     }
                             }
-                            PanelSection(R.string.subagent_section) {
+                            PanelSection(R.string.w_agent_settings) {
                                 if (local) {
                                     PanelItem(R.drawable.dsw_data_outline, stringResource(R.string.subagent_model),
                                         target?.name ?: stringResource(R.string.function_model_unavailable)) { picking = true }
                                     HDivider(Modifier.padding(horizontal = 14.dp))
                                 }
                                 BuddyLibrary()
-                                HDivider(Modifier.padding(horizontal = 14.dp))
-                                PanelItem(R.drawable.dsw_users_outline, stringResource(R.string.subagent_activity),
-                                    if (children.isEmpty()) stringResource(R.string.subagent_empty)
-                                    else stringResource(R.string.subagent_count, children.count { it.running }, children.size),
-                                    enabled = children.isNotEmpty(), popup = !showChildren) { showChildren = !showChildren }
-                                if (showChildren) children.forEach { child ->
-                                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(child.title.ifBlank { child.id.substringAfterLast('/').takeLast(12) },
-                                            Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = DshType.s14)
-                                        Text(stringResource(if (child.running) R.string.subagent_running else R.string.subagent_idle),
-                                            style = DshType.xs13, color = if (child.running) Dsh.colors.selectionAccent else Dsh.colors.labelSecondary)
-                                    }
-                                }
                             }
                         }
                     }
@@ -373,14 +373,14 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
             }
         }
         if (local && current == HeaderPage.Menu) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(Radius.lg).background(Dsh.colors.floating)) {
-                listOf(Triple(HeaderPage.Files, R.drawable.dsw_workspace_tree_outline, R.string.sd_files),
+            Row(Modifier.fillMaxWidth().background(Dsh.colors.floating)) {
+                listOf(Triple(HeaderPage.Files, R.drawable.dsw_folder_open_outline, R.string.sd_files),
                     Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
-                    Triple(HeaderPage.Plans, R.drawable.dsw_plan_outline, R.string.header_schedule)).forEach { (page, icon, label) ->
+                    Triple(HeaderPage.Plans, R.drawable.dsw_alarm_clock_outline, R.string.header_schedule)).forEach { (page, icon, label) ->
                     Column(Modifier.weight(1f).pressable({ if (page == HeaderPage.Files) details(2) else onPage(page) }, Radius.md).padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DIcon(icon, size = 20.dp, tint = Dsh.colors.link)
-                        Text(stringResource(label), style = DshType.xs13m, color = Dsh.colors.labelPrimary, textAlign = TextAlign.Center)
+                        DIcon(icon, size = 19.dp, tint = workBlue)
+                        Text(stringResource(label), style = DshType.xxxs11, color = workMuted, textAlign = TextAlign.Center)
                     }
                 }
             }
@@ -418,20 +418,18 @@ private fun StrengthMenu(levels: List<Pair<String, String>>, level: String?, con
 
 @Composable
 private fun CommandCard(command: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(Radius.lg).background(Dsh.colors.floating).padding(6.dp),
+    Row(Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(Triple("/plan", R.string.header_plan, R.drawable.dsw_plan_outline),
-            Triple("/goal", R.string.header_goal, R.drawable.dsw_goal_outline)).forEach { (prefix, label, icon) ->
+        listOf(Triple("/plan", R.string.w_plan, R.drawable.dsw_plan_outline),
+            Triple("/goal", R.string.w_goal, R.drawable.dsw_goal_outline)).forEach { (prefix, label, icon) ->
             val color = if (prefix == "/plan") Dsh.colors.link else if (Dsh.colors.isDark)
                 androidx.compose.ui.graphics.Color(0xFFCAB1FF) else androidx.compose.ui.graphics.Color(0xFF7442C7)
             Row(Modifier.weight(1f).clip(Radius.md).background(color.copy(alpha = .09f))
                 .pressable({ command("$prefix ") }, Radius.md).padding(horizontal = 5.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)) {
-                DIcon(icon, size = 21.dp, tint = color)
-                Column {
-                    Text(stringResource(label), style = DshType.s14m, color = color)
-                    Text(prefix, style = DshType.xxs12, color = color)
-                }
+                DIcon(icon, size = 14.dp, tint = color)
+                Text(stringResource(label), Modifier.weight(1f), style = DshType.xxs12m, color = color)
+                Text(prefix + "  +", style = DshType.xxxs11, color = color.copy(alpha = .8f))
             }
         }
     }
@@ -512,32 +510,6 @@ private fun SessionBalance(provider: ProviderConfig?, tokens: String?, onUsage: 
                 }
             }
         }, size = 48.dp, iconSize = 18.dp, tint = c.link, contentDescription = stringResource(R.string.magpie_check_balance))
-    }
-}
-
-@Composable
-private fun SessionStats(conversation: Conversation, running: Boolean, expanded: Boolean, onClick: () -> Unit) {
-    val last = conversation.turns.lastOrNull()
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(running, last?.key) {
-        while (running) { now = System.currentTimeMillis(); delay(1000) }
-    }
-    val elapsed = last?.let { turn -> (turn.endTime ?: now.takeIf { running })?.let { (it - turn.startTime).coerceAtLeast(0) } }
-    val steps = remember(conversation.turns) { conversation.turns.sumOf { turn ->
-        turn.blocks.count { it is io.github.jackwener.dsh.core.session.Block.Tool }
-    } }
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(onClick, Radius.md).padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DIcon(R.drawable.dsw_flat_list_outline, size = 18.dp, tint = Dsh.colors.link)
-        Column(Modifier.weight(1f).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(stringResource(R.string.sd_trajectory), style = DshType.s14m)
-                elapsed?.let { Text(stringResource(R.string.header_last_turn, Fmt.shortDuration(it)),
-                    style = DshType.xxs12, color = Dsh.colors.labelSecondary) }
-            }
-            Text(stringResource(R.string.header_counts, conversation.turns.size, steps), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-        }
-        Chevron(open = expanded)
     }
 }
 

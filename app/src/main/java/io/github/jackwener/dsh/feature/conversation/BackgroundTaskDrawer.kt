@@ -124,11 +124,12 @@ internal fun BackgroundTaskDrawer(
         }) { Text(stringResource(R.string.drawer_clear_body, eligible.size)) }
     }
     Column(Modifier.fillMaxSize()) {
-        ChoiceStrip(
+        WorkHeading(stringResource(R.string.header_tasks), stringResource(R.string.w_background))
+        WorkTabs(
             labels = listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done)
                 .map { stringResource(it?.label ?: R.string.drawer_all) },
             selected = listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done).indexOf(filter),
-            modifier = Modifier.fillMaxWidth(), tabs = true,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
         ) { index ->
             locating = false
             filter = listOf(null, TaskGroup.Active, TaskGroup.Pending, TaskGroup.Done)[index]
@@ -195,8 +196,9 @@ private fun SessionTaskRow(task: SessionTask, projection: Pair<String, Conversat
             onOpenSession(task.session.id)
         }, Radius.md, onClickLabel = stringResource(R.string.task_open))
             .padding(start = 14.dp, end = 2.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, style = DshType.s14m, color = c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            TaskBadge(R.drawable.dsw_code_outline, tone)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = DshType.xs13m, color = workInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Box(Modifier.size(7.dp).background(tone, CircleShape))
                     Text(status, Modifier.weight(1f, fill = false), style = DshType.xxs12m, color = tone)
@@ -278,7 +280,8 @@ private fun BackgroundTaskRow(task: BackgroundDownload, focused: Boolean, onOpen
         .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, Modifier.weight(1f), style = DshType.s14m,
+            TaskBadge(R.drawable.dsw_folder_open_outline, workBlue)
+            Text(name, Modifier.weight(1f), style = DshType.xs13m,
                 color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             TaskMenu(name, onDelete)
         }

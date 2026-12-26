@@ -15,4 +15,25 @@
     <string name="work_legacy_note">Старая · Личная</string>
     <string name="work_model_note">Чат · Ассистент</string>
     <string name="work_user_note">Чат · Вы</string>
+    <string name="w_dot">SugarDot</string>
+    <string name="w_used">Занято</string>
+    <string name="w_free">Свободно</string>
+    <string name="w_time">Время</string>
+    <string name="w_now">Этот чат</string>
+    <string name="w_members">Участники чата</string>
+    <string name="w_background">Фоновые задачи</string>
+    <string name="w_agent_settings">Настройки агентов</string>
+    <string name="w_request">Запрос</string>
+    <string name="w_reply">Ответ</string>
+    <string name="w_think">Анализ</string>
+    <string name="w_tool">Задачи</string>
+    <string name="w_trace">Трассировка</string>
+    <string name="w_turn">Этот ход</string>
+    <string name="w_progress">Ход задачи</string>
+    <string name="w_plan">План</string>
+    <string name="w_goal">Цель</string>
+    <string name="w_external">Внешняя папка</string>
+    <string name="w_unbound">Не подключено</string>
+    <string name="w_workspace">Рабочая папка</string>
+    <string name="w_local">Устройство</string>
 </resources>

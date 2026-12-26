@@ -15,4 +15,25 @@
     <string name="work_legacy_note">原有笔记 · 仅自己可见</string>
     <string name="work_model_note">本对话 · 模型登记</string>
     <string name="work_user_note">本对话 · 手写</string>
+    <string name="w_dot">糖点</string>
+    <string name="w_used">已用</string>
+    <string name="w_free">剩余空间</string>
+    <string name="w_time">耗时</string>
+    <string name="w_now">当前会话</string>
+    <string name="w_members">当前会话的工作成员</string>
+    <string name="w_background">后台运行与待处理事项</string>
+    <string name="w_agent_settings">子代理设置</string>
+    <string name="w_request">请求</string>
+    <string name="w_reply">回复</string>
+    <string name="w_think">分析</string>
+    <string name="w_tool">工具</string>
+    <string name="w_trace">执行轨迹</string>
+    <string name="w_turn">本轮</string>
+    <string name="w_progress">任务进度</string>
+    <string name="w_plan">计划</string>
+    <string name="w_goal">目标</string>
+    <string name="w_external">外部目录</string>
+    <string name="w_unbound">未连接</string>
+    <string name="w_workspace">当前工作区</string>
+    <string name="w_local">本地</string>
 </resources>

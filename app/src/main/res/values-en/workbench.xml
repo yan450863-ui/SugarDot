@@ -15,4 +15,25 @@
     <string name="work_legacy_note">Legacy · Private</string>
     <string name="work_model_note">This chat · Assistant</string>
     <string name="work_user_note">This chat · You</string>
+    <string name="w_dot">SugarDot</string>
+    <string name="w_used">Used</string>
+    <string name="w_free">Free</string>
+    <string name="w_time">Time</string>
+    <string name="w_now">Current chat</string>
+    <string name="w_members">Members in this chat</string>
+    <string name="w_background">Background and pending work</string>
+    <string name="w_agent_settings">Agent settings</string>
+    <string name="w_request">Request</string>
+    <string name="w_reply">Reply</string>
+    <string name="w_think">Analysis</string>
+    <string name="w_tool">Tools</string>
+    <string name="w_trace">Execution trace</string>
+    <string name="w_turn">This turn</string>
+    <string name="w_progress">Task progress</string>
+    <string name="w_plan">Plan</string>
+    <string name="w_goal">Goal</string>
+    <string name="w_external">External folder</string>
+    <string name="w_unbound">Not linked</string>
+    <string name="w_workspace">Workspace</string>
+    <string name="w_local">Local</string>
 </resources>

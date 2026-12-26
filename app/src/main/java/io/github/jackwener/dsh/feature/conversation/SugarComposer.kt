@@ -138,7 +138,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-internal enum class HeaderPage { Menu, Agents, Files, Route, Permission, Context, PermissionHelp, ConfirmFull, Reasoning, Usage, Tasks, Notes, Memory, Plans }
+internal enum class HeaderPage { Menu, Agents, Files, Route, Controls, Permission, Context, PermissionHelp, ConfirmFull, Reasoning, Usage, Tasks, Notes, Memory, Plans }
 
 internal class ComposerOutsideTap {
     var host: LayoutCoordinates? = null

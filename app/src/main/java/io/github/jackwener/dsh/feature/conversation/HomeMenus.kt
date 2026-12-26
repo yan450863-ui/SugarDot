@@ -102,7 +102,7 @@ internal fun HomeMenus(
                 Surface(Modifier.align(AbsoluteAlignment.CenterRight).width(rightWidth).fillMaxHeight()
                     .graphicsLayer { translationX = rightPx + displacement().coerceIn(-rightPx, 0f) }
                     .semantics { paneTitle = info; dismiss { dismissMenu(); true } },
-                    shape = AbsoluteRoundedCornerShape(topLeft = 20.dp, bottomLeft = 20.dp), color = colors.bgBase) { Box(blankTap) { right() } }
+                    shape = AbsoluteRoundedCornerShape(topLeft = 20.dp, bottomLeft = 20.dp), color = workBase) { Box(blankTap) { right() } }
             }
         }
     }
