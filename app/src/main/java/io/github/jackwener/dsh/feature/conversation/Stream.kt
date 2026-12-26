@@ -195,7 +195,7 @@ internal fun ChatStream(
     val turnPicker = remember(live.sessionId) { TurnPickerState() }
     val mascotOutcome = rememberMascotOutcome(live, conv.turns.lastOrNull())
     val followThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
-    val fastScrollThreshold = with(LocalDensity.current) { 100.dp.toPx() }
+    val fastScrollThreshold = with(LocalDensity.current) { 40.dp.toPx() }
     val scrollIntent = remember(listState, following, followThreshold, fastScrollThreshold, turnPicker) {
         object : NestedScrollConnection {
             private var movingTowardBottom = false

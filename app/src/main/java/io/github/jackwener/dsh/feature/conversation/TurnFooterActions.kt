@@ -111,11 +111,6 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
                     contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
                 ReadAloudButton(readAloud, turn.key, size = 40.dp) { replySpeech(turn) }
             }
-            turn.endTime?.let {
-                Spacer(Modifier.weight(1f))
-                Text(Fmt.stamp(context, it), Modifier.padding(horizontal = 8.dp), style = DshType.xxs12,
-                    color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
-            }
             if (onFork != null) Box(contentAlignment = Alignment.Center) {
                 IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 40.dp, iconSize = 17.dp,
                     tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
@@ -145,6 +140,10 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
                         }
                     }
                 }
+            }
+            turn.endTime?.let {
+                Text(Fmt.stamp(context, it), Modifier.padding(start = 11.dp), style = DshType.xxs12,
+                    color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
             }
         }
     }
