@@ -62,6 +62,14 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
     var detail by remember(data.folder) { mutableStateOf<String?>(null) }
     var compare by remember(data.folder) { mutableStateOf<String?>(null) }
     var diff by remember(data.folder) { mutableStateOf<Pair<String, String?>?>(null) }
+    var action by remember(data.folder) { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var receipt by remember(data.folder) { mutableStateOf<String?>(null) }
+    action?.let { (hash, branch) ->
+        GitVersionAction(repository, session, directory, data.folder, hash, branch) { result ->
+            action = null
+            if (result != null) { receipt = result; refresh++ }
+        }
+    }
     diff?.let { (hash, base) ->
         var patch by remember(hash, base) { mutableStateOf("正在读取差异…") }
         LaunchedEffect(hash, base) {
@@ -101,6 +109,7 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                     .padding(horizontal = 9.dp, vertical = 4.dp), color = workBlue, style = DshType.xxs12m,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        receipt?.let { Text(it, style = DshType.xs13, color = workBlue) }
         data.message?.let { Text(it, style = DshType.xs13, color = workMuted) }
         compare?.let { start ->
             Text("从 "+start.take(7)+" 对比 · 点另一版本或取消", Modifier.fillMaxWidth()
@@ -158,6 +167,12 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                         Text("文件差异", Modifier.pressable({ diff = row.hash to null }).padding(vertical = 12.dp),
                             color = workBlue, style = DshType.xs13m)
                         if (lanes.size > 1) Text("选为起点", Modifier.pressable({ compare = row.hash; detail = null }).padding(vertical = 12.dp),
+                            color = workBlue, style = DshType.xs13m)
+                    }
+                    if (expanded && !running && !loading) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("新建分支", Modifier.pressable({ action = row.hash to true }).padding(vertical = 10.dp),
+                            color = workBlue, style = DshType.xs13m)
+                        Text("恢复副本", Modifier.pressable({ action = row.hash to false }).padding(vertical = 10.dp),
                             color = workBlue, style = DshType.xs13m)
                     }
                     if (expanded && row.parents.isNotEmpty()) Text("上版  " + row.parents.joinToString(" · ") { it.take(7) },

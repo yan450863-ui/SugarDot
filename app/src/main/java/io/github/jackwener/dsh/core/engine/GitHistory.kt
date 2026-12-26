@@ -45,8 +45,20 @@ internal fun parseHistory(text: String): Pair<String, List<GitVersion>> {
     return branch to rows
 }
 
+internal data class GitOperation(val branch: Boolean, val name: String) {
+    fun command(context: Context, folder: String, hash: String): String {
+        require(hash.matches(Regex("[0-9a-f]{40}([0-9a-f]{24})?")))
+        require(name.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}")))
+        val script = context.assets.open("git_version.py").bufferedReader().use { it.readText() }
+        val action = if (branch) "branch" else "restore"
+        val location = if (folder == ".") "inside" else "sibling"
+        return HISTORY_COMMAND.substringBefore("historyGit symbolic-ref") +
+            "/usr/bin/python3 -I - $hash $action $name $location <<'PY'\n$script\nPY"
+    }
+}
+
 internal suspend fun readGitHistory(context: Context, repository: WorkspaceRepository, session: String,
-    directory: String?, selected: String?, hash: String? = null, base: String? = null): GitHistory? {
+    directory: String?, selected: String?, hash: String? = null, base: String? = null, operation: GitOperation? = null): GitHistory? {
     val runtime = LinuxRuntimeInstaller.installedRoot(context) ?: return null
     if (ProgrammingKit.state(runtime) != ProgrammingKit.State.Installed) return null
     val binding = repository.binding(session) ?: return GitHistory(message = "请先选择工作目录")
@@ -71,10 +83,17 @@ internal suspend fun readGitHistory(context: Context, repository: WorkspaceRepos
     val folders = repos.map { it.relativeTo(root).path.ifEmpty { "." } }
     val folder = selected?.takeIf { it in folders } ?: folders.first()
     if (hash != null && folder != selected) return GitHistory(message = "仓库已变更，请刷新")
-    val command = if (hash == null) HISTORY_COMMAND else diffCommand(hash, base)
+    val command = if (hash == null) HISTORY_COMMAND else operation?.command(context, folder, hash) ?: diffCommand(hash, base)
     val workspace = LinuxToolWorkspace.resolve(root, null, folder)
     val output = LinuxToolOutput()
-    val exit = withTimeoutOrNull(8000) {
+    if (operation != null) {
+        check(bound.canWrite() && workspace.cwd.canWrite())
+        val git = File(workspace.cwd, ".git")
+        for (part in listOf("refs", "refs/heads", "logs", "logs/refs", "logs/refs/heads")) {
+            check(!Files.isSymbolicLink(File(git, part).toPath()))
+        }
+    }
+    val exit = withTimeoutOrNull(if (operation == null) 8000L else 60000L) {
         runInterruptible {
             LinuxToolsLifecycle.acquire().use {
                 check(repository.binding(session) == binding && isRepo(workspace.cwd))
@@ -84,6 +103,11 @@ internal suspend fun readGitHistory(context: Context, repository: WorkspaceRepos
     }
     val page = output.page(0, 32768)
     val result = GitHistory(folders, folder)
+    if (operation != null) {
+        if (exit == null) return result.copy(message = "操作超时，请刷新检查结果")
+        if (exit == 0 && page.stdout.startsWith("已")) return result.copy(patch = page.stdout.trim())
+        return result.copy(message = page.stderr.trim().take(160).ifBlank { "操作失败，请刷新确认" })
+    }
     if (exit == null) return result.copy(message = "读取超时，请刷新")
     if (exit != 0) return result.copy(message = "无法读取 Git 历史，请检查仓库")
     val text = if (page.more || page.truncated) page.stdout.substringBeforeLast('\n', "") else page.stdout
