@@ -95,10 +95,11 @@ internal fun TurnPicker(state: TurnPickerState, list: LazyListState, rows: List<
                         var event: PointerInputChange
                         do {
                             event = awaitPointerEvent().changes.first { it.id == down.id }
-                            if (event.isConsumed) return@awaitEachGesture
+                            if (event.isConsumed) return@withTimeoutOrNull event
                         } while (event.pressed && abs(event.position.y - down.position.y) < viewConfiguration.touchSlop)
                         event
                     }
+                    if (first?.isConsumed == true) return@awaitEachGesture
                     val start = latest
                     if (first != null && !first.pressed) {
                         first.consume()
