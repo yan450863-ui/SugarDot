@@ -36,4 +36,12 @@
     <string name="w_unbound">Not linked</string>
     <string name="w_workspace">Workspace</string>
     <string name="w_local">Local</string>
+    <string name="w_calendar">Usage calendar</string>
+    <string name="w_calls">Requests</string>
+    <string name="w_refresh">Refresh</string>
+    <string name="w_older">Earlier 14 weeks</string>
+    <string name="w_newer">Later 14 weeks</string>
+    <string name="w_unavailable">Usage unavailable. Tap refresh to retry.</string>
+    <string name="w_less">Less</string>
+    <string name="w_more">More</string>
 </resources>

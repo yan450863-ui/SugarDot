@@ -11,6 +11,20 @@ import org.junit.Test
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.LEGACY)
 @Suppress("DEPRECATION") @org.robolectric.annotation.SQLiteMode(org.robolectric.annotation.SQLiteMode.Mode.LEGACY)
 class UsageReportTest {
+    @Test fun dailyCalendarGroupsModelsAndPagesWithoutOverlapping() {
+        val today = LocalDate.of(2026, 1, 1)
+        val current = CalendarRange(today, 0)
+        assertEquals(today, current.end)
+        assertEquals(current.start.minusDays(1), CalendarRange(today, 1).end)
+        assertEquals(1, current.start.dayOfWeek.value)
+        val result = current.aggregate(JSONObject("""{"rate":7,"points":[
+            {"bucket":"2026-01-01","model":"A","input":12,"output":3,"calls":1},
+            {"bucket":"2026-01-01","model":"B","input":5,"output":4,"calls":2}]}"""))
+        assertEquals(24L, result.getValue(today).tokens)
+        assertEquals(3L, result.getValue(today).calls)
+        assertEquals(listOf(0,1,2,3,4), listOf(null,1.0,30.0,50.0,100.0).map { usageLevel(it, 100.0) })
+    }
+
     private fun range(p: UsagePeriod, offset: Int = 0) = UsageRange(p, offset, LocalDate.of(2024, 3, 10), ZoneId.of("America/New_York"))
     @Test fun calendarPeriods() {
         val day = range(UsagePeriod.Day)

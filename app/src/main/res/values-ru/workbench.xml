@@ -36,4 +36,12 @@
     <string name="w_unbound">Не подключено</string>
     <string name="w_workspace">Рабочая папка</string>
     <string name="w_local">Устройство</string>
+    <string name="w_calendar">Календарь</string>
+    <string name="w_calls">Запросы</string>
+    <string name="w_refresh">Обновить</string>
+    <string name="w_older">Предыдущие 14 недель</string>
+    <string name="w_newer">Следующие 14 недель</string>
+    <string name="w_unavailable">Не удалось загрузить. Обновите данные.</string>
+    <string name="w_less">Меньше</string>
+    <string name="w_more">Больше</string>
 </resources>

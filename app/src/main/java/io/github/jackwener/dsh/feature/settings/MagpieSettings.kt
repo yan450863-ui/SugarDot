@@ -208,6 +208,12 @@ internal class MagpieSettingsViewModel @Inject constructor(
         }
     }
 
+    suspend fun dailyUsage(range: CalendarRange, zone: java.time.ZoneId): Map<java.time.LocalDate, UsageNumbers> {
+        val snapshot = gateway.usage(range.start.atStartOfDay(zone).toEpochSecond(),
+            range.end.plusDays(1).atStartOfDay(zone).toEpochSecond(), "day", zone.id)
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { range.aggregate(snapshot) }
+    }
+
     fun refreshUsage(range: UsageRange) {
         usageJob?.cancel()
         usage.value = UsageState(range)

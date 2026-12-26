@@ -290,6 +290,16 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
                             directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder)
+                        if (local) PanelGroup {
+                            val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
+                                nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
+                            key(provider) {
+                                SessionBalance(provider, if (conversation.usage.isEmpty) null else Fmt.tokens(conversation.usage.total)) {
+                                    onPage(HeaderPage.Usage)
+                                }
+                            }
+                            PanelItem(R.drawable.dsw_code_outline, stringResource(R.string.developer_tools_title)) { details(5) }
+                        }
                     }
                     HeaderPage.Controls -> {
                         PanelGroup {
@@ -310,16 +320,6 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         PanelGroup {
                             PanelItem(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_host),
                                 if (local) stringResource(R.string.remote_this_phone) else remote?.label ?: live.hostId) { settingsPage(SettingsSection.Remote) }
-                            if (local) {
-                                val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
-                                    nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
-                                key(provider) {
-                                    SessionBalance(provider, if (conversation.usage.isEmpty) null else Fmt.tokens(conversation.usage.total)) {
-                                        onPage(HeaderPage.Usage)
-                                    }
-                                }
-                                PanelItem(R.drawable.dsw_code_outline, stringResource(R.string.developer_tools_title)) { details(5) }
-                            }
                         }
                     }
                     HeaderPage.Agents -> {
@@ -365,6 +365,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                     }
                     HeaderPage.Route -> WorkRoute(live, conversation, true, providers) {}
                     HeaderPage.Usage -> {
+                        io.github.jackwener.dsh.feature.settings.UsageCalendar()
                         ProviderBalanceSettings(hiltViewModel()) { settingsPage(SettingsSection.Model) }
                         MagpieUsageSection()
                     }

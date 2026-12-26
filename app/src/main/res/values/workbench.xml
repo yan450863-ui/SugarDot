@@ -36,4 +36,12 @@
     <string name="w_unbound">未连接</string>
     <string name="w_workspace">当前工作区</string>
     <string name="w_local">本地</string>
+    <string name="w_calendar">用量日历</string>
+    <string name="w_calls">请求</string>
+    <string name="w_refresh">刷新</string>
+    <string name="w_older">前 14 周</string>
+    <string name="w_newer">后 14 周</string>
+    <string name="w_unavailable">暂时无法读取用量，点刷新重试</string>
+    <string name="w_less">少</string>
+    <string name="w_more">多</string>
 </resources>

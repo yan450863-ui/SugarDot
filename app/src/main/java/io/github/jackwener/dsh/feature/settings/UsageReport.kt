@@ -122,7 +122,9 @@ internal data class UsageReport(val buckets: List<UsageBucket>, val points: List
             .mapIndexed { i, s -> s.copy(index = i) }
     }
     companion object {
-        fun parse(json: JSONObject, range: UsageRange): UsageReport {
+        fun parse(json: JSONObject, range: UsageRange): UsageReport = parse(json, range::buckets)
+
+        fun parse(json: JSONObject, bucketsFor: (Set<String>) -> List<UsageBucket>): UsageReport {
             val rate = json.getDouble("rate").also { require(it.isFinite() && it > 0) }
             val rows = json.getJSONArray("points")
             val points = List(rows.length()) { i ->
@@ -138,10 +140,31 @@ internal data class UsageReport(val buckets: List<UsageBucket>, val points: List
                         r.optLong("unpriced"), r.optBoolean("partial")), r.optString("feature"))
             }
             val keys = points.mapTo(mutableSetOf()) { it.key }
-            val buckets = range.buckets(keys)
+            val buckets = bucketsFor(keys)
             require(buckets.map { it.key }.containsAll(keys))
             return UsageReport(buckets, points, rate, json.optBoolean("fallback"))
         }
     }
 }
 internal data class UsageState(val range: UsageRange? = null, val report: UsageReport? = null, val error: Int? = null)
+
+internal data class CalendarRange(val today: LocalDate, val page: Int) {
+    init { require(page >= 0) }
+    val start = today.minusDays(today.dayOfWeek.value - 1L).minusWeeks(13L + page * 14L)
+    val end = minOf(today, start.plusDays(97))
+    fun aggregate(snapshot: JSONObject): Map<LocalDate, UsageNumbers> {
+        val report = UsageReport.parse(snapshot) { keys -> keys.map { key ->
+            require(LocalDate.parse(key) in start..end)
+            UsageBucket(key, key, key)
+        } }
+        return report.points.groupingBy { LocalDate.parse(it.key) }.fold(UsageNumbers()) { total, item -> total + item.data }
+    }
+}
+
+internal fun usageLevel(value: Double?, peak: Double): Int = when {
+    value == null || value <= 0.0 || peak <= 0.0 -> 0
+    value <= peak * .10 -> 1
+    value <= peak * .35 -> 2
+    value <= peak * .70 -> 3
+    else -> 4
+}
