@@ -10,6 +10,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProjectorTest {
+    @Test fun firstTokenLatencyUsesOnlyRealFirstMessageTiming() {
+        fun latency(field: String) = Projector.conversation(listOf(
+            ev(1, "turn/start", """{"turn":1}"""),
+            ev(2, "assistant/message", """{"message":{},"firstTokenTime":$field}"""),
+            ev(3, "assistant/message", """{"message":{},"firstTokenTime":2900}"""),
+        ), true).turns.single().firstTokenLatencyMs
+        assertEquals(450L, latency("1450"))
+        assertNull(latency("null"))
+        assertNull(latency("900"))
+        assertNull(latency("2200"))
+    }
+
     private fun ev(seq: Long, type: String, json: String, time: Long = seq * 1000) =
         LoggedEvent(seq, type, time, RpcJson.parseToJsonElement(json) as JsonObject)
 

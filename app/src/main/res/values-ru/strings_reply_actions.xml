@@ -17,8 +17,6 @@
     <string name="reply_usage_reasoning">Токены рассуждения</string>
     <string name="reply_usage_cache_fraction">Из кэша / входные токены с отчётом</string>
     <string name="reply_usage_partial_short">%1$s (част.)</string>
-    <string name="reply_usage_partial">Нет данных о кэше для %1$d запросов. Доля рассчитана по запросам с отчётом.</string>
-    <string name="reply_speed_estimate">Для части запросов скорость оценена с учётом ожидания первого токена.</string>
     <string name="reply_speed_partial">Учтены только запросы с доступным временем.</string>
     <string name="reply_speed_missing">Недостаточно данных для расчёта скорости.</string>
 </resources>

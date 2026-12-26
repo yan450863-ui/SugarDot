@@ -293,8 +293,11 @@ internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, onToggl
     val completedAt = tools.mapNotNull { it.endTime }.maxOrNull()
     val start = tools.minOf { it.startTime }
     val label = if (tools.all { it.name == first.name }) stringResource(info.title) else stringResource(info.sugarActivity().label())
-    SugarActivityRow(info.sugarActivity(), label, "${tools.size} 次", expanded, onToggle, summaryColor = Dsh.colors.labelSecondary) {
-        if (completedAt != null && completedAt >= start) Text(Fmt.shortDuration(completedAt - start),
+    val status = executionSummary(tools)
+    val summary = listOf("×${tools.size}", status.issues).filter { it.isNotEmpty() }.joinToString(" · ")
+    SugarActivityRow(info.sugarActivity(), label, summary, expanded, onToggle, live = status.active > 0,
+        summaryColor = if (status.hasIssues) Dsh.colors.error else Dsh.colors.labelSecondary) {
+        if (status.active == 0 && completedAt != null && completedAt >= start) Text(Fmt.shortDuration(completedAt - start),
             style = DshType.xxs12, color = Dsh.colors.labelSecondary, maxLines = 1)
     }
 }
@@ -384,7 +387,7 @@ internal fun SugarActivityRow(
     }
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(disclosure).padding(horizontal = 4.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (live) Spinner(14.dp, colors.info) else SugarCandyMark(candy.candy, 14.dp, glyph = candy.glyph)
+        ProcessMark(candy.candy, candy.glyph, live)
         if (summary.isNullOrEmpty()) {
             Text(title, Modifier.weight(1f), style = DshType.xxs12, color = summaryColor,
                 maxLines = if (path) 1 else Int.MAX_VALUE, overflow = if (path) TextOverflow.MiddleEllipsis else TextOverflow.Clip)

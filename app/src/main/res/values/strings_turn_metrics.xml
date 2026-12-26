@@ -1,0 +1,7 @@
+<resources>
+    <string name="turn_copy_failed">复制失败</string>
+    <string name="turn_speed">输出速度</string>
+    <string name="turn_first_token">首字延迟</string>
+    <string name="turn_tokens">Token 用量</string>
+    <string name="turn_token_total">合计 %1$s</string>
+</resources>

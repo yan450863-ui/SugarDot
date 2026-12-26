@@ -68,16 +68,20 @@ class ConversationRowsTest {
 
     private fun reply(rows: List<ConversationRow>) = rows.filterIsInstance<ConversationRow.Text>().single { it.isReply }
 
-    @Test fun onlyConsecutiveSuccessfulCallsOfTheSameKindFold() {
+    @Test fun commandGroupsExposeIssuesAndKeepIndividualStates() {
         val events = listOf(tool(1), tool(2), tool(3).copy(state = ToolState.Error),
             tool(4).copy(state = ToolState.Rejected), tool(5).copy(state = ToolState.Stopped),
             tool(6).copy(name = "file_delete"), tool(7).copy(name = "file_move"),
             tool(8).copy(state = ToolState.Running, endTime = null))
         val turn = conversation(true).turns.single().copy(blocks = events)
         val rows = conversationRows(Conversation(listOf(turn)), mapOf(processExpansionKey(turn) to true))
-        assertEquals(events.take(2), rows.filterIsInstance<ConversationRow.Group>().single().tools)
+        val group = rows.filterIsInstance<ConversationRow.Group>().single()
+        assertEquals(events.take(5), group.tools)
+        assertEquals(ExecutionSummary(2, 1, 1, 1, 0), executionSummary(group.tools))
+        val opened = conversationRows(Conversation(listOf(turn)), mapOf(processExpansionKey(turn) to true, group.key to true))
+        assertEquals(events, opened.filterIsInstance<ConversationRow.Step>().map { it.block })
         val visible = rows.filterIsInstance<ConversationRow.Step>()
-        assertEquals(events.drop(2), visible.map { it.block })
+        assertEquals(events.drop(5), visible.map { it.block })
         assertEquals(events.last(), visible.single { it.live }.block)
         assertEquals(ExecutionSummary(4, 1, 1, 1, 1), executionSummary(header(rows).process))
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
@@ -197,12 +201,10 @@ class ConversationRowsTest {
         val liveGroup = expanded.filterIsInstance<ConversationRow.Group>().single()
         assertFalse(liveGroup.expanded)
         val reading = mapOf(runningKey to true, liveGroup.expansionKey to true)
-        val folded = conversationRows(completed, reading)
-        assertEquals(header(defaults).key, header(folded).key)
-        assertFalse(header(folded).expanded)
-        assertFalse(folded.any { it is ConversationRow.Group || it is ConversationRow.Step })
-        val reopened = conversationRows(completed,
-            reading + (processExpansionKey(completed.turns.single()) to true))
+        val reopened = conversationRows(completed, reading)
+        assertEquals(header(defaults).key, header(reopened).key)
+        assertTrue(header(reopened).expanded)
+        assertFalse(header(conversationRows(completed, emptyMap())).expanded)
         val completedGroup = reopened.filterIsInstance<ConversationRow.Group>().single()
         assertEquals(liveGroup.key, completedGroup.key)
         assertTrue(completedGroup.expanded)

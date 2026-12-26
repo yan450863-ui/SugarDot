@@ -805,10 +805,8 @@ private fun ContextTab(conversation: Conversation, model: ResolvedModel, events:
                 KeyValue(stringResource(R.string.sd_total_input), if (lastUsage == null) stringResource(R.string.sd_not_returned) else Fmt.tokens(usage.input))
                 KeyValue(stringResource(R.string.sd_total_output), if (lastUsage == null) stringResource(R.string.sd_not_returned) else Fmt.tokens(usage.output))
                 KeyValue(stringResource(R.string.sd_cache_hit), usage.cacheHitRate?.let {
-                    "${Fmt.percent(it)} (${usage.cacheRead} / ${usage.cacheReportedInput})"
-                } ?: stringResource(R.string.sd_not_returned))
-                if (usage.cachePartial) Text(stringResource(R.string.reply_usage_partial, usage.missingCacheReports),
-                    style = DshType.xxs12, color = Dsh.colors.labelTertiary)
+                    if (usage.cachePartial) "≈${Fmt.percent(it)}" else "${Fmt.percent(it)} (${usage.cacheRead} / ${usage.cacheReportedInput})"
+                } ?: "—")
                 choice.limits?.let { limits -> KeyValue(stringResource(R.string.sd_compaction_threshold), Fmt.tokens(limits.compactionThresholdTokens)) }
             }
         }

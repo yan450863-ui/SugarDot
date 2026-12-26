@@ -1,0 +1,7 @@
+<resources>
+    <string name="turn_copy_failed">Copy failed</string>
+    <string name="turn_speed">Output speed</string>
+    <string name="turn_first_token">First token</string>
+    <string name="turn_tokens">Tokens</string>
+    <string name="turn_token_total">Total %1$s</string>
+</resources>

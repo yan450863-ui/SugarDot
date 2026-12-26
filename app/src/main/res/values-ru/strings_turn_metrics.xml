@@ -1,0 +1,7 @@
+<resources>
+    <string name="turn_copy_failed">Не удалось скопировать</string>
+    <string name="turn_speed">Скорость</string>
+    <string name="turn_first_token">Первый токен</string>
+    <string name="turn_tokens">Токены</string>
+    <string name="turn_token_total">Всего %1$s</string>
+</resources>

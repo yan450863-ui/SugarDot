@@ -296,6 +296,7 @@ data class Turn(
     val outputTokensPerSecond: Double? = null,
     val outputSpeedEstimated: Boolean = false,
     val outputSpeedPartial: Boolean = false,
+    val firstTokenLatencyMs: Long? = null,
 ) {
     val todoCounts: TodoCounts? get() = todos?.let { TodoCounts.of(it) } ?: outcome?.todos
     val endReason: EndReason? get() = endReasonOf(status, outcome, todoCounts)
@@ -342,6 +343,15 @@ object Projector {
         val browserAttachments = mutableListOf<SavedBrowserAttachment>()
         private var timedOutput = 0L
         private var outputDurationMs = 0L
+        private var sawAssistant = false
+        private var firstTokenLatencyMs: Long? = null
+
+        fun recordFirstToken(at: Long?, end: Long) {
+            // Later steps cannot supply a missing timestamp for the first request.
+            if (sawAssistant) return
+            sawAssistant = true
+            firstTokenLatencyMs = at?.takeIf { start >= 0 && it in start..end }?.minus(start)
+        }
         private var estimated = false
         private var incomplete = false
 
@@ -361,7 +371,8 @@ object Projector {
         fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome, todos,
             browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 }
                 ?.let { timedOutput * 1000.0 / it },
-            outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0)
+            outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0,
+            firstTokenLatencyMs = firstTokenLatencyMs)
     }
 
     fun conversation(events: List<LoggedEvent>, running: Boolean): Conversation {
@@ -448,6 +459,7 @@ object Projector {
                 "step/end", "assistant/attempt" -> activeStep = null
                 "assistant/message" -> {
                     val t = current(e.time, e.seq)
+                    t.recordFirstToken(d.l("firstTokenTime"), e.time)
                     val step = activeStep
                     activeStep = null
                     val requestMs = step?.takeIf {

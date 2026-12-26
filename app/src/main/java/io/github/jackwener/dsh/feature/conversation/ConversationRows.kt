@@ -29,14 +29,14 @@ internal sealed interface ConversationRow {
     data class Footer(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/footer" }
 }
 
-// Opening a running process must not carry over to the completed process.
-internal fun processExpansionKey(turn: Turn) =
-    "${turn.key}/process/${if (turn.status == TurnStatus.Running) "running" else "done"}"
+// Keep the disclosure choice when a running reply finishes.
+internal fun processExpansionKey(turn: Turn) = "${turn.key}/process"
 
-// Keep every unresolved call and every non-success visible inside the timeline.
 internal fun Block.Tool.groupsWith(next: Block): Boolean {
-    if (state != ToolState.Done || next !is Block.Tool || next.state != ToolState.Done) return false
+    if (next !is Block.Tool) return false
     val kind = ToolPresentation.info(name).activity
+    if (kind == Activity.Command) return ToolPresentation.info(next.name).activity == Activity.Command
+    if (state != ToolState.Done || next.state != ToolState.Done) return false
     return when (kind) {
         Activity.Other, Activity.Files, Activity.Browser, Activity.System, Activity.Apps,
         Activity.Media, Activity.Messages, Activity.Clipboard, Activity.Notifications, Activity.Rules -> name == next.name
@@ -131,12 +131,11 @@ private fun MutableList<ConversationRow>.appendTurn(turn: Turn, expanded: Map<St
             position++
             while (position < process.size && block.groupsWith(process[position])) position++
             val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
-            val live = running && block.state == ToolState.Running
             val grouped = tools.size >= 2
             val groupKey = "${turn.key}/group/${tools.first().key}"
             val groupOpen = expanded[groupKey] == true
             if (grouped) add(ConversationRow.Group(turn, tools, groupOpen, groupKey))
-            if (!grouped || groupOpen) tools.forEach { add(ConversationRow.Step(turn, it, live, grouped)) }
+            if (!grouped || groupOpen) tools.forEach { add(ConversationRow.Step(turn, it, running && it.state == ToolState.Running, grouped)) }
         }
     }
     if (open) addProcess()

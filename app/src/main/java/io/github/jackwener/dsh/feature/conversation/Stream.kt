@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.border
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
-import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -494,6 +493,11 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         else -> false
     }
     val summary = remember(process) { executionSummary(process) }
+    val current = when {
+        waiting -> SugarActivity.Attention
+        activity?.kind == SessionActivityKind.Thinking -> SugarActivity.Thinking
+        else -> activity?.tool?.sugarActivity() ?: SugarActivity.Tool
+    }
     val (label, candy, tone) = when (turn.status) {
         TurnStatus.Completed -> when {
             turn.endReason == EndReason.NeedsUser -> Triple(R.string.waiting_answer_inline, SugarCandy.Confirm, c.warnLabel)
@@ -506,10 +510,10 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         TurnStatus.Stopped -> Triple(R.string.turn_stopped, SugarCandy.Think, c.labelSecondary)
         TurnStatus.Steered -> Triple(R.string.turn_steered, SugarCandy.Tool, c.labelSecondary)
         TurnStatus.Running -> Triple(activity?.let(::sessionActivityLabel) ?: R.string.reply_process_running,
-            if (waiting) SugarCandy.Confirm else SugarCandy.Tool, if (waiting) c.warnLabel else c.info)
+            current.candy, if (waiting) c.warnLabel else if (c.isDark) current.candy.start else current.candy.ink)
     }
     val duration = (if (running) now else turn.endTime)?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
-    val glyph = when (candy) {
+    val glyph = if (running) current.glyph else when (candy) {
         SugarCandy.Done -> R.drawable.dsw_check_outline
         SugarCandy.Confirm -> R.drawable.dsw_warning_outline
         SugarCandy.Context -> SugarActivity.Context.glyph
@@ -533,22 +537,28 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (running && !waiting) io.github.jackwener.dsh.core.designsystem.Spinner(14.dp, tone)
-            else SugarCandyMark(candy, 16.dp, glyph = glyph)
+            ProcessMark(candy, glyph, running && !waiting)
             FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(label), style = DshType.xs13.copy(fontWeight = FontWeight.SemiBold), color = tone)
-                if (summary.completed > 0) Text(if (running) "已完成 ${summary.completed} 步" else "${summary.completed} 步成功",
-                    style = DshType.xs13, color = muted)
+                if (running && current == SugarActivity.Command) {
+                    val count = process.asReversed().takeWhile { it.sugarActivity() == current }.size
+                    if (count > 1) Text("· $count", style = DshType.xs13m, color = tone)
+                }
                 if (running && summary.active > 1) Text("${summary.active} 步并行", style = DshType.xs13, color = muted)
                 if (todos != null) Text("计划 ${todos.completed}/${todos.total}", style = DshType.xs13, color = muted)
             }
             duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
-            if (onToggle != null) Chevron(open = open, tint = muted)
+            if (onToggle != null) {
+                Text(stringResource(if (open) R.string.magpie_collapse else R.string.magpie_expand),
+                    style = DshType.xxs12, color = muted, maxLines = 1)
+                Chevron(open = open, tint = muted)
+            }
         }
+        if (!open) ProcessTrace(process, running, now, muted)
         if (showTail && !open && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
             turn.blocks.lastOrNull() !is Block.Text) {
-            BuddyProgressTail(process, muted)
-        } else if (!operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
+            BuddyProgressTail(muted)
+        } else if (process.isEmpty() && !operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)
