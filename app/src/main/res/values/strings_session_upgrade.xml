@@ -5,8 +5,8 @@
     <string name="git_skill_trigger">Review changes, create local commits and inspect history</string>
     <string name="git_skill_body">Check the current branch, staged changes and untracked files. Commit only the requested files. Remote updates, rollback and discarding work require explicit instructions. This switch controls guidance only.</string>
     <string name="development_skill_title">Project development</string>
-    <string name="developer_skills_hint">Linux tools, saved versions, and workspace development</string>
-    <string name="developer_skills_body">Check registered tools and versions before installing. Wait for a missing environment to become available, stop polling while it is busy, and inspect receipts and existing files before retrying. Preserve source and storage keys when updating projects.</string>
+    <string name="developer_skills_hint">Software creation, updates, checks and packaging</string>
+    <string name="developer_skills_body">Inspect the project and preserve its package ID, source and user data. Check the optional programming kit for Java debug APKs. Package web files or source separately as ZIPs. Distinguish file creation, signature checks and runtime tests. Review existing outputs before retrying.</string>
     <string name="auto_start_app">Allow automatic startup</string>
     <string name="auto_start_detail">Restore enabled rules and services after boot or an update.</string>
     <string name="auto_start_unknown">Automatic startup is blocked because the system grant could not be confirmed.</string>

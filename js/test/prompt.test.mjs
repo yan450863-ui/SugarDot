@@ -1,4 +1,5 @@
 // node --test js/test/prompt.test.mjs
+import { capabilityGuides } from '../packages/prompts/phone.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -74,6 +75,10 @@ test('Android shell and optional Debian tools are described separately', () => {
   const text = systemPromptSection('zh-CN', tools)
   assert.ok(text.includes('linux_exec for GNU Bash'))
   assert.match(text, /Never probe Linux routinely/)
+  assert.match(text, /sugarapp doctor there first/)
+  assert.match(systemPromptSection('zh-CN', tools, { guide: true }), /sugarapp doctor there, never in Android bash/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', [screen]), /sugarapp/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', tools, { deviceTools: false }), /sugarapp/)
   assert.match(text, /bash for Android, linux_exec only for required Debian tools/)
   assert.doesNotMatch(text, /linux_status|linux_install\b/)
   assert.doesNotMatch(systemPromptSection('zh-CN', tools, { deviceTools: false }), /linux_exec/)
@@ -83,6 +88,25 @@ test('Android shell and optional Debian tools are described separately', () => {
   const linuxOnly = systemPromptSection('zh-CN', tools, { shell: false })
   assert.match(linuxOnly, /linux_not_installed/)
   assert.doesNotMatch(linuxOnly, /toybox utilities|existing bash tool/)
+})
+
+test('software and print guidance stay separate and respect available tools', () => {
+  const tools = [{ name: 'linux_exec' }]
+  const guide = systemPromptSection('zh-CN', tools, { guide: true })
+  assert.match(guide, /do not create or install a sample app/)
+  assert.match(guide, /print: 文印/)
+  assert.doesNotMatch(guide, /androidJavaKit|A4 portrait/)
+  const { build, print } = capabilityGuides(tools, { shell: false })
+  assert.match(build, /androidJavaKit is isolated from PATH/)
+  assert.match(build, /sugarapp apk slug 1.0.0/)
+  assert.match(build, /sugarapp pack slug 1.0.0 separately/)
+  assert.doesNotMatch(build, /--source|A4 portrait/)
+  assert.match(print, /A4 portrait/)
+  assert.match(print, /does not prove printing/)
+  assert.doesNotMatch(print, /sugarapp|androidJavaKit/)
+  const denied = capabilityGuides(tools, { shell: false, deviceTools: false })
+  assert.equal(denied.build, undefined)
+  assert.equal(denied.print, undefined)
 })
 
 test('Linux installation requires user confirmation and a new request in both guidance paths', () => {

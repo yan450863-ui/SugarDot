@@ -27,7 +27,7 @@ class SoftwareSkillBookTest {
             assertEquals(GIT_SKILL, softwareSkillFor("linux_exec", null, command = cmd)?.id)
         }
         assertNull(softwareSkillFor("linux_exec", null, command = "echo git status"))
-        assertNull(softwareSkillFor("linux_exec", null, command = "sugarapp check demo"))
+        assertNull(softwareSkillFor("linux_exec", null, command = "echo sugarapp check demo"))
         assertEquals("development", softwareSkillFor("linux_exec", "linux_not_installed", command = "git status")?.id)
         val guide = checkNotNull(softwareSkillFor("linux_exec", null, command = "git status"))
         book.setEnabled(GIT_SKILL, false)
@@ -35,6 +35,21 @@ class SoftwareSkillBookTest {
         book.setEnabled(GIT_SKILL, true)
         assertTrue(book.guidance("git", "", guide).orEmpty().contains("git diff --cached"))
         assertNull(book.guidance("git", "", guide))
+    }
+
+    @Test fun projectGuidanceLoadsOnceAfterARealHelperCallAndRespectsDisable() {
+        val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
+        val skill = SoftwareSkill("development", "first:sugarapp")
+        for (cmd in listOf("sugarapp doctor", "sugarapp init demo android", "sugarapp check demo", "sugarapp apk demo 1.0.0")) {
+            assertEquals(skill, softwareSkillFor("linux_exec", null, command = cmd))
+        }
+        assertNull(softwareSkillFor("linux_exec", null, command = "sugarapp apkfake demo"))
+        assertEquals("user-handoff", softwareSkillFor("linux_exec", "user_declined", command = "sugarapp doctor")?.id)
+        book.setEnabled(skill.id, false)
+        assertNull(book.guidance("project", "", skill))
+        book.setEnabled(skill.id, true)
+        assertTrue(book.guidance("project", "", skill).orEmpty().contains("androidJavaKit"))
+        assertNull(book.guidance("project", "", skill))
     }
 
     @Test fun linuxExecutionErrorsUseDevelopmentGuidance() {
