@@ -1,0 +1,26 @@
+<resources>
+    <string name="svc_official">Официальные</string>
+    <string name="svc_third">Сторонние</string>
+    <string name="svc_keys">Ключи · %1$d</string>
+    <string name="svc_models">Модели · %1$d</string>
+    <string name="svc_untested">Не проверено</string>
+    <string name="svc_profile">Профиль User-Agent</string>
+    <string name="svc_custom">Свой User-Agent имеет приоритет</string>
+    <string name="svc_unchanged">Сохранить заголовки</string>
+    <string name="svc_follow">Как у сервиса</string>
+    <string name="svc_auto">Авто</string>
+    <string name="svc_quick">Быстрая настройка</string>
+    <string name="svc_all">Все модели чата</string>
+    <string name="svc_active">Включённые модели чата</string>
+    <string name="svc_filtered">Отфильтрованные модели чата</string>
+    <string name="svc_apply">Моделей: %1$d. Вывод и сжатие вернутся в авторежим после сохранения сервиса.</string>
+    <string name="svc_more">Ещё %1$d</string>
+    <string name="svc_advanced">Дополнительно</string>
+    <string name="svc_manual">Вручную</string>
+    <string name="svc_detected">Определено</string>
+    <string name="svc_default">По умолчанию</string>
+    <string name="svc_known">Из списка или настроек сервиса</string>
+    <string name="svc_balance">Баланс</string>
+    <string name="svc_endpoints">Очистите адрес для удаления.</string>
+    <string name="svc_checking">Проверка</string>
+</resources>

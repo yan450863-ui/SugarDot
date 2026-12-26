@@ -327,6 +327,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 locateDownload = locateDownload)
         }
     }
+    io.github.jackwener.dsh.feature.trajectory.TraceHost(vm)
     val memoryNotice by ChatRecords.notice.collectAsStateWithLifecycle()
     memoryNotice?.takeIf { it.session == currentId && temporary == null && !leftActive && !rightActive }?.let { change ->
         LaunchedEffect(change) {
@@ -598,7 +599,7 @@ private fun ConversationBody(
             })
             else -> streams.SaveableStateProvider("chat/$currentId") {
                 BuddyOverlay(vm, currentId, conv.turns.lastOrNull()?.startTime ?: Long.MAX_VALUE) {
-                    ChatStream(conv, live, rememberLazyListState(), onInspect = vm::inspect, onRetry = vm::retry,
+                    ChatStream(conv, live, rememberLazyListState(), onTrace = { vm.openTrace(it) }, onRetry = vm::retry,
                         onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
                         modifier = Modifier.fillMaxSize().layout { measurable, constraints ->
                             // The 44 dp title sits in a 60 dp bar: lift the fade across its 8 dp bottom gap.

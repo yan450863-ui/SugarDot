@@ -1,0 +1,26 @@
+<resources>
+    <string name="svc_official">Official</string>
+    <string name="svc_third">Third party</string>
+    <string name="svc_keys">Keys · %1$d</string>
+    <string name="svc_models">Models · %1$d</string>
+    <string name="svc_untested">Not tested</string>
+    <string name="svc_profile">User-Agent profile</string>
+    <string name="svc_custom">Custom User-Agent takes priority</string>
+    <string name="svc_unchanged">Keep current headers</string>
+    <string name="svc_follow">Inherit</string>
+    <string name="svc_auto">Auto</string>
+    <string name="svc_quick">Quick setup</string>
+    <string name="svc_all">All chat models</string>
+    <string name="svc_active">Enabled chat models</string>
+    <string name="svc_filtered">Filtered chat models</string>
+    <string name="svc_apply">Update context for %1$d models and reset output and compression to automatic. Save the provider to commit.</string>
+    <string name="svc_more">%1$d more</string>
+    <string name="svc_advanced">Advanced parameters</string>
+    <string name="svc_manual">Manual</string>
+    <string name="svc_detected">Detected</string>
+    <string name="svc_default">Default</string>
+    <string name="svc_known">From listing or service configuration</string>
+    <string name="svc_balance">Balance</string>
+    <string name="svc_endpoints">Clear an address to remove that endpoint.</string>
+    <string name="svc_checking">Testing</string>
+</resources>

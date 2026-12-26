@@ -299,7 +299,7 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
             onSignInPrompt()
         }
     }
-    SettingsCard {
+    ServiceCard {
         if (compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Column(Modifier.weight(1f)) {
                 SettingsRow("ChatGPT", divider = false, leading = { ProviderMark("builtin:openai", "ChatGPT") },
@@ -310,15 +310,13 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
             }
         }
         val showChat = !compact && "ChatGPT".contains(filter, true)
-        if (showChat) SettingsRow("ChatGPT", when {
+        if (showChat) ServiceEntry("ChatGPT", "builtin:openai", when {
             state.busy -> stringResource(R.string.chatgpt_working)
             onAccounts == null -> null
             state.accounts.isEmpty() -> stringResource(R.string.ms_signed_out)
             else -> stringResource(R.string.deepseek_official_signed_in)
-        },
-            leading = { ProviderMark("builtin:openai", "ChatGPT", 28.dp) },
-            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = Dsh.colors.labelSecondary) },
-            divider = false, onClick = if (!enabled) null else onAccounts ?: { methods = true })
+        }, false, if (!enabled) null else onAccounts ?: { methods = true },
+            connected = true.takeIf { state.accounts.any { it.active && !it.lapsed } }, badge = state.accounts.firstOrNull { it.active && !it.lapsed }?.plan)
         if (!compact && onAccounts == null) state.accounts.forEach { account ->
             val label = if (account.agent == "codex") "Codex" else "ChatGPT"
             SettingsRow(account.user,
@@ -327,9 +325,8 @@ internal fun MagpieAccountsCard(onChanged: () -> Unit, compact: Boolean = false,
                 onClick = if (enabled) ({ selected = account }) else null,
                 trailing = { if (account.active) DIcon(R.drawable.dsw_check_outline, tint = Dsh.colors.labelSecondary) })
         }
-        if (!compact && onDeepSeek != null && "DeepSeek".contains(filter, true)) SettingsRow("DeepSeek", deepSeekStatus, divider = showChat,
-            leading = { ProviderMark("builtin:deepseek-color", "DeepSeek", 28.dp) }, onClick = onDeepSeek,
-            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = Dsh.colors.labelSecondary) })
+        if (!compact && onDeepSeek != null && "DeepSeek".contains(filter, true))
+            ServiceEntry("DeepSeek", "builtin:deepseek-color", deepSeekStatus, showChat, onDeepSeek, badge = deepSeekStatus.takeIf { it == "API Key" })
         if (signIn != null) {
             SettingsRow(stringResource(R.string.magpie_plugin_sign_in_waiting), signIn.code.ifBlank { null },
                 onClick = { openBrowser(signIn.url) }, trailing = {

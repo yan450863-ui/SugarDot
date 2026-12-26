@@ -2,6 +2,8 @@ package io.github.jackwener.dsh.feature.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -31,7 +33,7 @@ internal fun ServiceAction(label: Int, action: Int, icon: Int, enabled: Boolean,
     }
 }
 
-private enum class ServiceAbility(val wire: String, val label: Int, val icon: Int) {
+internal enum class ServiceAbility(val wire: String, val label: Int, val icon: Int) {
     Chat("chat", R.string.ms_chat, R.drawable.dsw_data_outline),
     Vision("vision", R.string.ms_vision, R.drawable.dsw_browse_outline),
     Image("image", R.string.ms_image, R.drawable.dsw_apps_add_outline),
@@ -56,34 +58,37 @@ internal fun serviceAbilities(initial: JSONObject, snapshot: JSONObject): Map<St
     return result
 }
 
+internal fun serviceKinds(id: String, abilities: Map<String, Set<String>>, images: Set<String>, limit: ModelLimits?): List<ServiceAbility> {
+    val tags = abilities[id].orEmpty().toMutableSet()
+    if (id in images) tags.add("image")
+    if (tags.isEmpty() || tags.all { it == "vision" || it == "search" || it == "tools" }) tags.add("chat")
+    if ("image" in tags || "video" in tags) tags.remove("chat")
+    when (limit?.images ?: limit?.detectedImages) {
+        true -> tags.add("vision")
+        false -> tags.remove("vision")
+        null -> Unit
+    }
+    return ServiceAbility.entries.filter { it.wire in tags }
+}
+
 @Composable
 internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: Map<String, ModelLimits>,
     abilities: Map<String, Set<String>>, images: Set<String>, added: Set<String>, missing: Set<String>, manual: Set<String>,
     results: List<JSONObject>, message: String?, failure: String?, enabled: Boolean, canQuery: Boolean,
+    applyWindow: (List<String>, Long?) -> Unit, testing: Set<String>, fetching: Boolean,
     back: () -> Unit, fetch: () -> Unit, select: (Set<String>) -> Unit, edit: (String) -> Unit,
-    probe: (List<String>) -> Unit, add: (String) -> Unit, remove: (String) -> Unit) {
+    probe: (List<String>) -> Unit, add: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableIntStateOf(0) }
     var capability by remember { mutableStateOf<ServiceAbility?>(null) }
     var batch by remember { mutableStateOf(false) }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     var menu by remember { mutableStateOf(false) }
+    var quick by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    var inspecting by remember { mutableStateOf<String?>(null) }
     val checks = remember(results) { results.associate { it.getString("model") to it.rows("results") } }
     val kinds = remember(models, abilities, images, limits) {
-        models.associateWith { id ->
-            val tags = abilities[id].orEmpty().toMutableSet()
-            if (id in images) tags.add("image")
-            if (tags.isEmpty() || tags.all { it == "vision" || it == "search" || it == "tools" }) tags.add("chat")
-            if ("image" in tags || "video" in tags) tags.remove("chat")
-            when (limits[id]?.images ?: limits[id]?.detectedImages) {
-                true -> tags.add("vision")
-                false -> tags.remove("vision")
-                null -> Unit
-            }
-            ServiceAbility.entries.filter { it.wire in tags }
-        }
+        models.associateWith { serviceKinds(it, abilities, images, limits[it]) }
     }
     val shown = remember(models, selected, query, filter, capability, kinds, missing, checks) {
         val term = query.trim()
@@ -98,11 +103,11 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
     fun finishBatch() { batch = false; menu = false; picked = emptySet() }
     fun leave() { if (batch) finishBatch() else back() }
     BackHandler(batch) { finishBatch() }
-    SettingsPage(stringResource(R.string.ms_manage), ::leave, scrollContent = false, actions = {
+    SettingsPage(stringResource(R.string.ms_manage), ::leave, serviceStyle = true, scrollContent = false, actions = {
         if (batch) DButton(stringResource(R.string.cancel), ::finishBatch, variant = BtnVariant.Ghost)
         else {
-            IconBtn(R.drawable.dsw_refresh_outline, fetch, contentDescription = stringResource(R.string.magpie_fetch_models), enabled = canQuery, size = 44.dp, iconSize = 20.dp)
-            IconBtn(R.drawable.dsw_plus_outline, { adding = true }, contentDescription = stringResource(R.string.magpie_add_model), enabled = enabled, size = 44.dp, iconSize = 24.dp)
+            if (fetching) Spinner(19.dp) else ServiceTool(R.drawable.dsw_refresh_outline, stringResource(R.string.magpie_fetch_models), enabled = canQuery, click = fetch)
+            ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.magpie_add_model), primary = true, enabled = enabled) { adding = true }
         }
     }, footer = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -120,40 +125,49 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
             }
         }
     }) {
-        SettingsSearch(query) { query = it }
+        SettingsSearch(query, hintId = R.string.search_models) { query = it }
+        Spacer(Modifier.height(9.dp))
         Segmented(listOf(R.string.ms_all, R.string.ms_enabled, R.string.ms_disabled, R.string.ms_issues).map { stringResource(it) }, filter, { filter = it }, compact = true, modifier = Modifier.fillMaxWidth())
         Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
             for (item in listOf(null) + ServiceAbility.entries) {
                 val active = item == capability
                 val color = if (active) Dsh.colors.selectionAccent else Dsh.colors.labelSecondary
-                Row(Modifier.heightIn(min = 44.dp).pressable({ capability = item }).padding(horizontal = 7.dp),
+                Row(Modifier.padding(end = 5.dp, top = 9.dp).heightIn(min = 33.dp).background(if (active) serviceBlue.copy(.09f) else Dsh.colors.bgLayer1, Radius.md)
+                    .border(1.dp, serviceBlue.copy(if (active) .28f else .1f), Radius.md).pressable({ capability = item }).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     if (item != null) DIcon(item.icon, size = 15.dp, tint = color)
                     Text(stringResource(item?.label ?: R.string.ms_any), style = DshType.xs13m, color = color)
                 }
             }
         }
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.svc_models, shown.size), Modifier.weight(1f), style = DshType.xs13m, color = serviceMuted)
+            ServiceChip(stringResource(R.string.svc_quick), R.drawable.dsw_sliders_two_outline,
+                enabled && !batch && kinds.values.any { ServiceAbility.Chat in it }) { quick = true }
+        }
         message?.let { Text(it, style = DshType.xs13) }
         failure?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
         if (shown.isEmpty()) Text(stringResource(R.string.ms_empty), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
         LazyColumn(Modifier.fillMaxWidth().background(Dsh.colors.bgLayer1, Radius.lg)) {
             items(shown, key = { it }) { id ->
+                if (id != shown.first()) HDivider(Modifier.padding(horizontal = 14.dp))
                 val tags = kinds.getValue(id)
                 val result = checks[id]
                 val success = result?.firstOrNull { it.optBoolean("ok") }
                 Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f).pressable({ if (batch) toggle(id) else inspecting = id }, enabled = enabled).padding(vertical = 11.dp)) {
-                        Text(id, style = DshType.base16, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Box(Modifier.size(31.dp).background(serviceBlue.copy(.1f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        DIcon(tags.firstOrNull()?.icon ?: R.drawable.dsw_database_outline, size = 17.dp, tint = serviceBlue)
+                    }
+                    Column(Modifier.weight(1f).pressable({ if (batch) toggle(id) else edit(id) }, enabled = enabled).padding(vertical = 11.dp)) {
+                        Text(id, style = DshType.s14m, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            tags.forEach { tag -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                DIcon(tag.icon, size = 13.dp, tint = Dsh.colors.labelSecondary)
-                                Text(stringResource(tag.label), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-                            } }
+                            ModelMarks(tags, limits[id])
                             val state = when {
+                                id in testing -> stringResource(R.string.svc_checking)
                                 id in missing -> stringResource(R.string.ms_missing)
                                 success != null -> "${success.optLong("ms")} ms"
-                                result != null -> stringResource(R.string.ms_issues)
+                                result != null -> result.firstOrNull()?.let { probeSummary(it) } ?: stringResource(R.string.ms_issues)
                                 id in manual -> stringResource(R.string.ms_manual)
                                 id in added -> stringResource(R.string.ms_new)
                                 else -> null
@@ -161,14 +175,18 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
                             if (state != null) Text(state, style = DshType.xxs12, color = if (id in missing || result != null && success == null) Dsh.colors.warn else Dsh.colors.selectionAccent)
                         }
                     }
-                    if (ServiceAbility.Chat in tags) Text(Fmt.tokens(ThirdParty.resolve(limits[id], null, null).contextWindow), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                    if (ServiceAbility.Chat in tags) ModelWindow(limits[id])
                     Box(Modifier.semantics { contentDescription = id }) {
                         if (batch) DCheckbox(id in picked, { toggle(id) })
-                        else DSwitch(id in selected, { select(if (it) selected + id else selected - id) }, enabled)
+                        else ServiceToggle(id, id in selected, enabled) { select(if (it) selected + id else selected - id) }
                     }
                 }
             }
         }
+    }
+    if (quick) WindowBatch(models.filter { ServiceAbility.Chat in kinds.getValue(it) }, selected, shown.toSet(), { quick = false }) { ids, window ->
+        applyWindow(ids, window)
+        quick = false
     }
     if (adding) {
         var id by remember { mutableStateOf("") }
@@ -177,14 +195,6 @@ internal fun ServiceModels(models: List<String>, selected: Set<String>, limits: 
             DButton(stringResource(R.string.ms_add_enable), { add(id.trim()); adding = false; filter = 0; query = ""; capability = null },
                 enabled = id.isNotBlank() && id.trim() !in models)
         }) { SettingsField(id, { id = it }, stringResource(R.string.magpie_manual_model)) }
-    }
-    inspecting?.let { id ->
-        ServiceSheet(id, { inspecting = null }) {
-            SettingsRow(stringResource(R.string.magpie_set_models), divider = false, onClick = { inspecting = null; edit(id) }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline) })
-            checks[id]?.forEachIndexed { i, row -> MagpieProbeResult(row, i > 0) }
-            DButton(stringResource(R.string.ms_probe), { inspecting = null; probe(listOf(id)) }, Modifier.fillMaxWidth(), enabled = canQuery, variant = BtnVariant.Outline)
-            if (id in manual || id in missing) DButton(stringResource(R.string.delete), { inspecting = null; remove(id) }, variant = BtnVariant.Danger)
-        }
     }
     if (menu) ServiceSheet(stringResource(R.string.ms_count, picked.size), { menu = false }) {
         SettingsRow(stringResource(R.string.ms_enable), divider = false, onClick = { select(selected + picked); finishBatch() })

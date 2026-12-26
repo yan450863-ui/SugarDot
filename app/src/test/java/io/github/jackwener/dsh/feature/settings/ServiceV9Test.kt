@@ -1,0 +1,55 @@
+package io.github.jackwener.dsh.feature.settings
+
+import android.app.Application
+import io.github.jackwener.dsh.core.provider.ModelLimits
+import io.github.jackwener.dsh.core.provider.ThirdParty
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class, sdk = [36])
+class ServiceV9Test {
+    @Test fun headersPreserveCustomValuesAndRejectCaseDuplicates() {
+        assertNull(parseServiceHeaders("""{"User-Agent":"a","user-agent":"b"}"""))
+        assertNull(parseServiceHeaders("""{"key":123}"""))
+        assertNull(parseServiceHeaders("[]"))
+        assertEquals("manual", parseServiceHeaders("""{"User-Agent":"manual"}""")?.getString("User-Agent"))
+    }
+
+    @Test fun searchUsesOnlyHostname() {
+        val data = JSONObject().put("chat", "https://example.org/v1?request=hidden").put("id", "test")
+        val row = magpieProviderRows(listOf(data)).single()
+        assertTrue(row.matches("EXAMPLE.ORG"))
+        assertFalse(row.matches("hidden"))
+    }
+
+    @Test fun mediaExcludedFromChatWindowEdits() {
+        val tags = mapOf("movie" to setOf("video"), "picture" to setOf("image"), "reader" to setOf("vision"))
+        val eligible = tags.keys.filter { ServiceAbility.Chat in serviceKinds(it, tags, emptySet(), null) }
+        assertEquals(listOf("reader"), eligible)
+        assertFalse(ServiceAbility.Vision in serviceKinds("picture", tags, emptySet(), null))
+    }
+
+    @Test fun quickWindowPreservesDetectedFactsAndClearsOnlyRuntimeOverrides() {
+        val old = ModelLimits(contextWindow = 200000L, maxTokens = 4096, compactionPercent = 74, detectedContextWindow = 131072L, images = true)
+        val changed = old.withRuntimeWindow(272000)
+        assertEquals(34000, ThirdParty.resolve(changed, null, null).maxTokens)
+        assertNull(changed.compactionPercent)
+        assertNull(changed.maxTokens)
+        assertEquals(true, changed.images)
+        assertEquals(131072L, ThirdParty.resolve(changed.withRuntimeWindow(null), null, null).contextWindow)
+    }
+
+    @Test fun smoothLinePreservesPeaksAndNeverOvershoots() {
+        assertEquals(0f, usageSlope(1f, 10f, 2f), 0f)
+        for (a in listOf(-50f, 0f, 1f, 200f)) for (b in listOf(-80f, 0f, 7f, 99f)) {
+            val l = usageSlope(a, 0f, 1f)/3
+            val r = 1f - usageSlope(0f, 1f, b)/3
+            assertTrue(l in 0f..1f && r in 0f..1f)
+        }
+    }
+}

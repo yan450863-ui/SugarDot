@@ -1,0 +1,26 @@
+<resources>
+    <string name="svc_official">官方</string>
+    <string name="svc_third">第三方</string>
+    <string name="svc_keys">%1$d 个密钥</string>
+    <string name="svc_models">%1$d 个模型</string>
+    <string name="svc_untested">未检测</string>
+    <string name="svc_profile">请求头标识</string>
+    <string name="svc_custom">自定义 User-Agent 优先</string>
+    <string name="svc_unchanged">沿用原请求头</string>
+    <string name="svc_follow">跟随</string>
+    <string name="svc_auto">自动</string>
+    <string name="svc_quick">一键设置</string>
+    <string name="svc_all">全部对话模型</string>
+    <string name="svc_active">已启用的对话模型</string>
+    <string name="svc_filtered">当前筛选的对话模型</string>
+    <string name="svc_apply">将调整 %1$d 个模型的上下文，最大输出和压缩阈值恢复自动。保存供应商后生效。</string>
+    <string name="svc_more">另 %1$d 个</string>
+    <string name="svc_advanced">高级参数</string>
+    <string name="svc_manual">手动</string>
+    <string name="svc_detected">识别</string>
+    <string name="svc_default">默认</string>
+    <string name="svc_known">来自模型列表或服务配置</string>
+    <string name="svc_balance">余额</string>
+    <string name="svc_endpoints">已配置的地址都会保留。清空地址可移除该端点。</string>
+    <string name="svc_checking">检测中</string>
+</resources>

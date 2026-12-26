@@ -208,7 +208,8 @@ class QuickActivity : ComponentActivity() {
                         if (review == null && (!conv.isEmpty || live.running)) {
                             // weight(fill = false): the stream gives way first, so the composer / approval buttons stay on screen.
                             CompositionLocalProvider(LocalImageDraft provides composer.takeIf { it.sessionId == currentId }) {
-                                ChatStream(conv, live, list, onInspect = { open(vm.id) }, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { openSettings(it) },
+                                io.github.jackwener.dsh.feature.trajectory.TraceHost(vm)
+                                ChatStream(conv, live, list, onTrace = { vm.openTrace(it) }, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { openSettings(it) },
                                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp), compact = true)
                             }
                         }

@@ -445,7 +445,8 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		Groups               []provider.Group  `json:"groups"`
 		AccountModelsPending bool              `json:"accountModelsPending"`
 		AccountModelErrors   map[string]string `json:"accountModelErrors,omitempty"`
-	}{gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors})
+		CodexUserAgent       string            `json:"codexUserAgent"`
+	}{gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors, provider.MobileCodexUserAgent()})
 }
 
 func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {

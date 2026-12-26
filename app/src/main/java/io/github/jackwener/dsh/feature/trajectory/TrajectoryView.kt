@@ -1,6 +1,11 @@
 package io.github.jackwener.dsh.feature.trajectory
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.jackwener.dsh.feature.settings.SettingsPage
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +59,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Spinner
-import io.github.jackwener.dsh.core.designsystem.Segmented
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
 import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.designsystem.pressable
@@ -87,14 +92,25 @@ private sealed interface Row_ { val key: String }
 private data class TurnRow(val turn: TrajTurn) : Row_ { override val key get() = "h_" + turn.key }
 private data class RecRow(val rec: TrajRecord, val turn: TrajTurn) : Row_ { override val key get() = "r_" + rec.id + "_" + turn.key }
 
-/**
- * Port of dsh ui-trajectory for the phone: a timeline overview strip (tap to jump), then the
- * ledger grouped by turn — user / context / assistant / tool / subtool / compaction records with
- * duration and tokens. Follows the tail while running; older turns page in on demand. Tapping a
- * record opens the inspector sheet.
- */
 @Composable
-fun TrajectoryView(vm: ConversationController, inline: Boolean = false) {
+internal fun TraceHost(vm: ConversationController) {
+    val request by vm.traceRequest.collectAsStateWithLifecycle()
+    val entry = request ?: return
+    val live by vm.live.collectAsStateWithLifecycle()
+    if (entry.sessionId != live.sessionId) {
+        LaunchedEffect(entry) { vm.traceRequest.compareAndSet(entry, null) }
+        return
+    }
+    Dialog(onDismissRequest = vm::closeDetails,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        SettingsPage(stringResource(R.string.w_trace), vm::closeDetails, scrollContent = false, serviceStyle = true) {
+            TrajectoryView(vm, entry.start, entry.number)
+        }
+    }
+}
+
+@Composable
+fun TrajectoryView(vm: ConversationController, start: Long? = null, number: Int? = null) {
     val c = Dsh.colors
     val traj by vm.trajectory.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
@@ -106,6 +122,11 @@ fun TrajectoryView(vm: ConversationController, inline: Boolean = false) {
     }
     val context = LocalContext.current
     var shownTurns by remember(live.sessionId) { mutableIntStateOf(PAGE_TURNS) }
+    var locating by remember(live.sessionId, start, number) { mutableStateOf(start != null || number != null) }
+    val initial = remember(t, start, number) {
+        t.turns.firstOrNull { it.start == start && it.number == number }
+            ?: number?.let { n -> t.turns.firstOrNull { it.number == n } }
+    }
     val collapsed = remember(live.sessionId) { mutableStateMapOf<String, Boolean>() }
     var inspecting by remember(live.sessionId) { mutableStateOf<TrajRecord?>(null) }
     var filter by remember(live.sessionId) { mutableStateOf(RecordFilter.All) }
@@ -122,11 +143,23 @@ fun TrajectoryView(vm: ConversationController, inline: Boolean = false) {
     var jump by remember(live.sessionId) { mutableStateOf<String?>(null) }
     val hasMore = turns.size > shownTurns
     val offset = if (hasMore) 1 else 0
-    var follow by remember { mutableStateOf(true) }
+    var follow by remember(live.sessionId) { mutableStateOf(!locating) }
     val atBottom by remember { derivedStateOf { !list.canScrollForward } }
-    LaunchedEffect(list.isScrollInProgress) { if (!list.isScrollInProgress) follow = atBottom }
+    LaunchedEffect(list.isScrollInProgress) { if (!locating && !list.isScrollInProgress) follow = atBottom }
+    LaunchedEffect(locating, initial?.key, rows.size, offset) {
+        if (!locating) return@LaunchedEffect
+        if (initial != null && initial in turns) {
+            val index = rows.indexOfFirst { it is TurnRow && it.turn.key == initial.key }
+            if (index < 0) {
+                shownTurns = turns.size - turns.indexOf(initial)
+                return@LaunchedEffect
+            }
+            list.scrollToItem(index + offset)
+        }
+        locating = false
+    }
     val target = focus ?: jump
-    LaunchedEffect(rows.size, live.running, filter) { if (follow && target == null && rows.isNotEmpty()) list.scrollToItem(rows.size - 1 + offset) }
+    LaunchedEffect(rows.size, live.running, filter) { if (!locating && !list.isScrollInProgress && follow && target == null && rows.isNotEmpty()) list.scrollToItem(rows.size - 1 + offset) }
     LaunchedEffect(target, t, rows, offset, filter) {
         val id = target ?: return@LaunchedEffect
         if (focus != null && filter != RecordFilter.All) {
@@ -150,48 +183,56 @@ fun TrajectoryView(vm: ConversationController, inline: Boolean = false) {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        val calls = records.count { it.toolCall }
-        val failed = records.filter { it.issue }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                if (!inline) Text(stringResource(R.string.header_counts, t.turns.count { it.number != null }, calls),
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxHeight < 420.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.45f
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val calls = remember(records) { records.count { it.toolCall } }
+            val failed = remember(records) { records.count { it.issue } }
+            if (!compact) Column(Modifier.fillMaxWidth().background(c.floating, Radius.lg).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.header_counts, t.turns.count { it.number != null }, calls),
                     style = DshType.s14m, color = c.labelPrimary)
-                Text("${Fmt.duration(context, t.end - t.start)} · ${stringResource(R.string.header_tokens, Fmt.tokens(t.usage.total))}",
-                    style = DshType.xxs12, color = c.labelSecondary)
-                if (!t.usage.isEmpty) Text(stringResource(R.string.traj_io_tokens, Fmt.tokens(t.usage.input), Fmt.tokens(t.usage.output)),
-                    style = DshType.xxs12, color = c.labelSecondary)
-            }
-            if (!inline && failed.isNotEmpty()) DButton(stringResource(R.string.traj_issues, failed.size), {
-                filter = RecordFilter.All
-                jump = failed.last().id
-            }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
-        }
-        Timeline(filtered, t.start, t.end, Modifier.padding(horizontal = 16.dp)) { rec ->
-            jump = rec.id
-        }
-        Segmented(listOf(stringResource(R.string.sd_filter_all), stringResource(R.string.traj_tool_filter),
-            stringResource(R.string.traj_issues, failed.size)), filter.ordinal, { index ->
-            filter = RecordFilter.entries[index]
-            jump = null
-            follow = true
-            shownTurns = PAGE_TURNS
-            collapsed.clear()
-        }, Modifier.padding(horizontal = if (inline) 6.dp else 14.dp))
-        LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 24.dp)) {
-            if (hasMore) item(key = "more") {
-                Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                    DButton(stringResource(R.string.traj_load_earlier), { follow = false; shownTurns += PAGE_TURNS }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                val metrics = listOfNotNull(
+                    (t.end - t.start).takeIf { it > 0 }?.let { Fmt.duration(context, it) },
+                    if (!t.usage.isEmpty) stringResource(R.string.traj_io_tokens, Fmt.tokens(t.usage.input), Fmt.tokens(t.usage.output)) else null,
+                    t.usage.cacheHitRate?.let { stringResource(R.string.usage_cache_hit_short, (if (t.usage.cachePartial) "≈" else "") + Fmt.percent(it)) }
+                )
+                if (metrics.isNotEmpty()) Text(metrics.joinToString(" · "), style = DshType.xxs12, color = c.labelSecondary)
+                if (filtered.isNotEmpty()) {
+                    Timeline(filtered, t.start, t.end, Modifier) { rec -> jump = rec.id }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
+                        for (kind in listOf(RecordKind.User, RecordKind.Assistant, RecordKind.Tool)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(7.dp).background(kindColor(kind, c), Radius.sm))
+                                Text(stringResource(kindLabel(kind)), Modifier.padding(start = 5.dp), style = DshType.xxs12, color = c.labelSecondary)
+                            }
+                        }
+                    }
                 }
             }
-            items(rows, key = { it.key }) { r ->
-                when (r) {
-                    is TurnRow -> TurnHeaderRow(r.turn, collapsed[r.turn.key] == true) { collapsed[r.turn.key] = !(collapsed[r.turn.key] ?: false) }
-                    is RecRow -> RecordRow(r.rec, r.turn) { inspecting = r.rec }
-                }
+            ChoiceStrip(listOf(stringResource(R.string.sd_filter_all), stringResource(R.string.traj_tool_filter) + " $calls",
+                stringResource(R.string.traj_issues, failed)), filter.ordinal, Modifier.fillMaxWidth()) { index ->
+                filter = RecordFilter.entries[index]
+                jump = null
+                follow = true
+                shownTurns = PAGE_TURNS
+                collapsed.clear()
             }
-            if (filtered.isEmpty()) item { Text(stringResource(if (records.isEmpty()) R.string.traj_empty else R.string.traj_filter_empty),
-                Modifier.padding(24.dp), style = DshType.xs13, color = c.labelTertiary) }
+            LazyColumn(Modifier.weight(1f), state = list, contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (hasMore) item(key = "more") {
+                    Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
+                        DButton(stringResource(R.string.traj_load_earlier), { follow = false; shownTurns += PAGE_TURNS }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    }
+                }
+                items(rows, key = { it.key }) { r ->
+                    when (r) {
+                        is TurnRow -> TurnHeaderRow(r.turn, collapsed[r.turn.key] == true) { collapsed[r.turn.key] = !(collapsed[r.turn.key] ?: false) }
+                        is RecRow -> RecordRow(r.rec, r.turn) { inspecting = r.rec }
+                    }
+                }
+                if (filtered.isEmpty()) item { Text(stringResource(if (records.isEmpty()) R.string.traj_empty else R.string.traj_filter_empty),
+                    Modifier.padding(24.dp), style = DshType.xs13, color = c.labelTertiary) }
+            }
         }
     }
     inspecting?.let { rec -> Inspector(rec, live.sessionId) { inspecting = null } }
@@ -223,7 +264,7 @@ private fun Timeline(records: List<TrajRecord>, start: Long, end: Long, modifier
     val c = Dsh.colors
     val span = (end - start).coerceAtLeast(1)
     val pick by rememberUpdatedState(onPick)
-    Canvas(modifier.fillMaxWidth().height(40.dp).clip(Radius.sm).background(c.selector).pointerInput(records, start, end) {
+    Canvas(modifier.fillMaxWidth().height(48.dp).clip(Radius.sm).background(c.selector).pointerInput(records, start, end) {
         detectTapGestures { p ->
             val at = start + (p.x / size.width * span).toLong()
             val lane = ((p.y - 4.dp.toPx()) * 3 / (size.height - 8.dp.toPx())).toInt().coerceIn(0, 2)
@@ -235,7 +276,7 @@ private fun Timeline(records: List<TrajRecord>, start: Long, end: Long, modifier
     }) {
         val laneH = (size.height - 8.dp.toPx()) / 3
         records.forEach { r ->
-            val x = (r.start - start).toFloat() / span * size.width
+            val x = ((r.start - start).toFloat() / span * size.width).coerceIn(0f, (size.width - 2.dp.toPx()).coerceAtLeast(0f))
             val w = (((r.end ?: end) - r.start).toFloat() / span * size.width).coerceAtLeast(2.dp.toPx())
             val y = 4.dp.toPx() + r.lane * laneH
             drawRoundRect(kindColor(r.kind, c), Offset(x, y + 1), Size(w, laneH - 2), CornerRadius(2.dp.toPx()))
@@ -247,17 +288,17 @@ private fun Timeline(records: List<TrajRecord>, start: Long, end: Long, modifier
 private fun TurnHeaderRow(turn: TrajTurn, collapsed: Boolean, onToggle: () -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
-    Column(Modifier.padding(top = 10.dp).clip(Radius.md).background(c.floating).padding(horizontal = 6.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).pressable(onToggle, Radius.sm).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Chevron(open = !collapsed)
+    Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Radius.lg)
+        .background(c.brandPrimary.copy(alpha = if (c.isDark) .15f else .08f))
+        .pressable(onToggle, Radius.lg).heightIn(min = 48.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(turn.number?.let { stringResource(R.string.traj_turn, it) } ?: stringResource(R.string.traj_between),
+                Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
+            Text(Fmt.dateTime(turn.start), style = DshType.xxs12, color = c.labelSecondary)
             Spacer(Modifier.width(6.dp))
-            Text(turn.number?.let { stringResource(R.string.traj_turn, it) } ?: stringResource(R.string.traj_between), style = DshType.xs13m, color = c.labelPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text(Fmt.dateTime(turn.start), Modifier.weight(1f), style = DshType.xxs12, color = c.labelSecondary)
-            Text(stringResource(R.string.traj_records_count, turn.records.size), style = DshType.xxs12, color = c.labelSecondary)
+            Chevron(open = !collapsed)
         }
-        if (turn.number != null) Text(turnSummary(context, turn), Modifier.padding(start = 26.dp, end = 4.dp, bottom = 6.dp),
-            style = DshType.xxs12, color = c.labelSecondary)
+        if (turn.number != null) Text(turnSummary(context, turn), style = DshType.xxs12, color = c.labelSecondary)
     }
 }
 
@@ -286,18 +327,24 @@ private fun RecordRow(r: TrajRecord, turn: TrajTurn, onClick: () -> Unit) {
         else -> r.title
     }
     val turnSpan = ((turn.end ?: System.currentTimeMillis()) - turn.start).coerceAtLeast(1)
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).pressable(onClick, Radius.md).padding(start = if (r.kind == RecordKind.Subtool) 22.dp else 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+    val accent = if (r.issue) c.error else kindColor(r.kind, c)
+    Row(Modifier.padding(top = 5.dp, start = if (r.kind == RecordKind.Subtool) 16.dp else 0.dp)
+        .fillMaxWidth().clip(Radius.md).background(c.floating).pressable(onClick, Radius.md)
+        .heightIn(min = 56.dp).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(3.dp).height(28.dp).clip(Radius.xs).background(kindColor(r.kind, c)))
+        Box(Modifier.padding(top = 5.dp).size(8.dp).background(accent, Radius.sm).align(Alignment.Top))
         Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Tag(stringResource(kindLabel(r.kind)), when (r.kind) { RecordKind.Error -> Tone.Error; RecordKind.User -> Tone.Info; RecordKind.Compaction -> Tone.Warn; else -> Tone.Neutral })
                 if (r.step != null && r.kind == RecordKind.Assistant) Text(stringResource(R.string.traj_step, r.step), style = DshType.xxxs11, color = c.labelCaption)
-                Text(Fmt.dateTime(r.start).substringAfter(' '), Modifier.weight(1f), style = DshType.xxxs11, color = c.labelSecondary)
+                Text(Fmt.dateTime(r.start).substringAfter(' '), style = DshType.xxxs11, color = c.labelSecondary)
+                if (r.status == RecordStatus.Pending) Spinner(12.dp)
+                else r.duration?.takeIf { r.kind != RecordKind.User && r.kind != RecordKind.Context }?.let { Text(Fmt.shortDuration(it), style = DshType.mono11, color = c.labelTertiary) }
+                r.usage?.takeIf { !it.isEmpty }?.let { Text("${Fmt.tokens(it.total)} tok", style = DshType.mono11, color = c.labelCaption) }
             }
-            Text(title.replace('\n', ' '), style = DshType.xs13, color = if (r.issue) c.error else c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (r.toolCall) r.output?.trim()?.lineSequence()?.firstOrNull { it.isNotBlank() }?.let {
+            Text(title.take(320).replace('\n', ' '), style = DshType.s14m, color = if (r.issue) c.error else c.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (r.toolCall) r.output?.take(512)?.lineSequence()?.firstOrNull { it.isNotBlank() }?.let {
                 Text(it.take(160), style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             // Relative duration bar inside the turn.
@@ -312,12 +359,6 @@ private fun RecordRow(r: TrajRecord, turn: TrajTurn, onClick: () -> Unit) {
                     }
                 }
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            if (r.status == RecordStatus.Pending) Spinner(12.dp)
-            else r.duration?.takeIf { r.kind != RecordKind.User && r.kind != RecordKind.Context }?.let { Text(Fmt.shortDuration(it), style = DshType.mono11, color = c.labelTertiary) }
-            r.usage?.takeIf { !it.isEmpty }?.let { Text("${Fmt.tokens(it.total)} tok", style = DshType.mono11, color = c.labelCaption) }
         }
     }
 }

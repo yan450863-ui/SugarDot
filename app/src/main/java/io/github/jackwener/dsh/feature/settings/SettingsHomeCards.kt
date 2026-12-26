@@ -25,9 +25,9 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 
 @Composable
-internal fun SettingsSearch(query: String, modifier: Modifier = Modifier, close: (() -> Unit)? = null, change: (String) -> Unit) {
+internal fun SettingsSearch(query: String, modifier: Modifier = Modifier, close: (() -> Unit)? = null, hintId: Int = R.string.settings_search_hint, change: (String) -> Unit) {
     val c = Dsh.colors
-    val hint = stringResource(R.string.settings_search_hint)
+    val hint = stringResource(hintId)
     val focusedState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val focused = focusedState.value
     BasicTextField(query, change, modifier.fillMaxWidth().onFocusChanged { focusedState.value = it.isFocused }

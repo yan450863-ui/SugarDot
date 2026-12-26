@@ -22,13 +22,14 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ServiceSheet(title: String, close: () -> Unit, header: @Composable () -> Unit = {},
+internal fun ServiceSheet(title: String, close: () -> Unit, action: @Composable () -> Unit = {}, done: Boolean = true, header: @Composable () -> Unit = {},
                           content: @Composable ColumnScope.() -> Unit) {
     CapabilitySheet(close) { body ->
         Column(body.imePadding().padding(horizontal = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, Modifier.weight(1f).padding(start = 8.dp), style = DshType.base16)
-                DButton(stringResource(R.string.fr_finish), close, variant = BtnVariant.Ghost)
+                Text(title, Modifier.weight(1f).padding(start = 8.dp), style = DshType.base16m, maxLines = 2, overflow = TextOverflow.Ellipsis, color = Dsh.colors.labelPrimary)
+                action()
+                if (done) DButton(stringResource(R.string.fr_finish), close, variant = BtnVariant.Ghost)
             }
             header()
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp), content = content)
@@ -57,7 +58,9 @@ internal fun ServiceKeys(keys: List<ServiceKey>, routing: String, update: (List<
     fun move(i: Int, target: Int) {
         if (i != target && target in keys.indices) update(keys.toMutableList().apply { add(target, removeAt(i)) })
     }
-    ServiceSheet(stringResource(R.string.magpie_key), close) {
+    ServiceSheet(stringResource(R.string.magpie_key), close, action = {
+        IconBtn(R.drawable.dsw_plus_outline, { editing = keys.size }, size = 48.dp, contentDescription = stringResource(R.string.magpie_add_key))
+    }) {
         keys.forEachIndexed { i, k -> key(k.identity) {
             val primary = k === first && routing in listOf("", "order")
             val c = Dsh.colors
@@ -99,8 +102,6 @@ internal fun ServiceKeys(keys: List<ServiceKey>, routing: String, update: (List<
         SettingsRow(stringResource(R.string.magpie_routing), routes.find { it.first == routing }?.second ?: routing,
             onClick = { strategies = !strategies }, divider = false, trailing = { Chevron(open = strategies) })
         if (strategies) MagpieOptions(routes, routing, false) { route(it); strategies = false }
-        DButton(stringResource(R.string.magpie_add_key), { editing = keys.size }, Modifier.fillMaxWidth(),
-            variant = BtnVariant.Outline, icon = R.drawable.dsw_plus_outline)
     }
     editing?.let { i ->
         val old = keys.getOrNull(i)

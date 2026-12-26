@@ -150,7 +150,13 @@ open class ConversationController(
         }
     }
 
-    fun openDetails(tab: Int = 2) = showDetails(tab)
+    internal data class TraceRequest(val sessionId: String, val start: Long?, val number: Int?)
+    internal val traceRequest = MutableStateFlow<TraceRequest?>(null)
+    internal fun openTrace(turn: io.github.jackwener.dsh.core.session.Turn? = null) {
+        focusRecord.value = null
+        traceRequest.value = TraceRequest(id, turn?.startTime, turn?.number)
+    }
+    fun openDetails(tab: Int = 2) = if (tab == 0) openTrace() else showDetails(tab)
 
     internal fun openTurnReview(targetId: String, turnKey: String) {
         if (id == targetId) showDetails(1, TurnReview(targetId, turnKey))
@@ -164,6 +170,7 @@ open class ConversationController(
     }
 
     internal fun closeDetails() {
+        traceRequest.value = null
         mutableTurnReview.value = null
         focusRecord.value = null
         view.value = SessionView.Chat

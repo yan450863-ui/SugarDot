@@ -176,27 +176,29 @@ enum class SettingsSection(val label: Int, val icon: Int) {
 @Composable
 fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
                  footer: @Composable () -> Unit = {}, header: @Composable () -> Unit = {},
-                 scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true,
+                 scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true, serviceStyle: Boolean = false,
                  content: @Composable () -> Unit) {
     val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides colors) {
         MaterialTheme(colorScheme = schemeOf(colors)) {
-            Column(Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
+            val backdrop = if (serviceStyle) Brush.linearGradient(listOf(
+                androidx.compose.ui.graphics.lerp(colors.bgBase, colors.info, .095f),
+                androidx.compose.ui.graphics.lerp(colors.bgBase, colors.kindTools, .078f), colors.bgBase),
+                end = androidx.compose.ui.geometry.Offset(950f, 620f)) else Brush.verticalGradient(
                     0f to Dsh.colors.brandPrimary.copy(alpha = .045f),
                     .22f to Dsh.colors.bgBase,
                     1f to Dsh.colors.bgBase,
                 )
-            ).statusBarsPadding().imePadding(),
+            Column(Modifier.fillMaxSize().background(colors.bgBase).background(backdrop).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(48.dp).pressable(onBack, CircleShape, onClickLabel = stringResource(R.string.back)),
                         contentAlignment = Alignment.Center) {
                         DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
-                            contentDescription = stringResource(R.string.back))
+                            contentDescription = stringResource(R.string.back), tint = colors.labelPrimary)
                     }
-                    Text(title, Modifier.weight(1f), style = DshType.l20, color = Dsh.colors.labelPrimary,
+                    Text(title, Modifier.weight(1f), style = if (serviceStyle) DshType.xl24.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) else DshType.l20, color = Dsh.colors.labelPrimary,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     actions()
                 }
@@ -228,6 +230,8 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                           target: String? = null, panel: String? = null) {
     val modelServices = section in setOf(SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
         SettingsSection.LegacyProviders, SettingsSection.Routing)
+    var usageInfo by rememberSaveable { mutableStateOf(false) }
+    var searchingServices by rememberSaveable { mutableStateOf(false) }
     var providersOpen by rememberSaveable { mutableStateOf(panel == "addProvider") }
     var chatGptSignIn by remember { mutableStateOf(false) }
     val about = if (section == SettingsSection.About) aboutSearchRoute(LocalContext.current, target, panel) else null
@@ -240,15 +244,13 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             else -> section.label
         }), onBack, actions = {
             if (section == SettingsSection.Extensions) io.github.jackwener.dsh.feature.extensions.ExtensionActions()
+            if (section == SettingsSection.Usage) IconBtn(R.drawable.dsw_info_outline, { usageInfo = true },
+                contentDescription = "统计说明", size = 48.dp, iconSize = 20.dp, tint = Dsh.colors.labelSecondary)
             if (modelServices) {
-                val service: MagpieSettingsViewModel = hiltViewModel()
-                val serviceState by service.state.collectAsStateWithLifecycle()
-                IconBtn(R.drawable.dsw_refresh_outline, service::refresh, size = 44.dp, iconSize = 20.dp,
-                    enabled = !serviceState.loading && !serviceState.working, contentDescription = stringResource(R.string.magpie_refresh))
-                IconBtn(R.drawable.dsw_plus_outline, { providersOpen = true }, size = 44.dp, iconSize = 24.dp,
-                    contentDescription = stringResource(R.string.provider_unified_add))
+                ServiceTool(R.drawable.dsw_search_outline, stringResource(R.string.search_models)) { searchingServices = !searchingServices }
+                ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }
-        }, scrollContent = section != SettingsSection.Extensions && section != SettingsSection.Memory) {
+        }, serviceStyle = modelServices || section == SettingsSection.Usage, scrollContent = section != SettingsSection.Extensions && section != SettingsSection.Memory) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
                 SettingsSection.Memory -> {
@@ -265,7 +267,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
                 SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
                     requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false },
-                    add = { providersOpen = true }, settings = vm)
+                    searching = searchingServices, closeSearch = { searchingServices = false }, settings = vm)
                 SettingsSection.Agent -> {
                     LaunchedEffect(Unit) { open(AppNotesRoute) }
                 }
@@ -276,7 +278,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                     FunctionModelGroup.entries.firstOrNull { it.name == function })
                 SettingsSection.Extensions -> io.github.jackwener.dsh.feature.extensions.ExtensionsSection(open, onTop)
                 SettingsSection.Remote -> RemoteSection(hiltViewModel(), { home.setWorkspace(it) }) { open(io.github.jackwener.dsh.nav.RemoteHostRoute(it)) }
-                SettingsSection.Usage -> MagpieUsageSection()
+                SettingsSection.Usage -> MagpieUsageSection(usageInfo, { usageInfo = false })
                 SettingsSection.Privacy -> PrivacySettings(vm)
                 SettingsSection.Phone -> PhoneSection(vm) { open(NotifAppsRoute) }
                 SettingsSection.About -> AboutSection(

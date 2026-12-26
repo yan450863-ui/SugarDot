@@ -16,21 +16,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.sp
-import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
 import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
-import io.github.jackwener.dsh.core.session.Block
-import io.github.jackwener.dsh.core.session.ToolState
 
 @Composable
 internal fun ProcessMark(candy: SugarCandy, glyph: Int, active: Boolean) {
@@ -42,104 +31,6 @@ internal fun ProcessMark(candy: SugarCandy, glyph: Int, active: Boolean) {
         scaleX = scale?.value ?: 1f
         scaleY = scaleX
     }, glyph)
-}
-
-private const val MaxTraceRows = 6
-
-internal fun traceSteps(process: List<Block>) = process.filter { it.sugarActivity() != null }
-
-@Composable
-internal fun ProcessTrace(process: List<Block>, running: Boolean, now: Long, muted: Color, files: String?) {
-    val steps = remember(process) { traceSteps(process) }
-    if (steps.isEmpty()) {
-        if (files != null) Text(files, Modifier.padding(start = 6.dp), style = DshType.xxs12, color = muted)
-        return
-    }
-    val rows = steps.takeLast(MaxTraceRows)
-    val hidden = steps.size - rows.size
-    val motion = rememberHomeMotion()
-    val stagger = minOf(rows.lastIndex * 32, 150)
-    val duration = 530 + stagger
-    // A finished turn first composed from history starts at its final position.
-    val progress by animateFloatAsState(if (running) 0f else 1f,
-        if (motion && !running) tween(duration, easing = LinearEasing) else snap(), label = "trace fold")
-    val elapsed = duration * progress
-    val rowHeight = with(LocalDensity.current) { maxOf(24.dp, 21.sp.toDp()) }
-    val fade = (1f - elapsed / 220f).coerceIn(0f, 1f)
-    fun travel(index: Int): Float {
-        val t = ((elapsed - 100 - minOf(index * 32, 150)) / 430f).coerceIn(0f, 1f)
-        return 1f - (1f - t) * (1f - t) * (1f - t)
-    }
-    val last = travel(rows.lastIndex)
-    val compactHeight = with(LocalDensity.current) { maxOf(16.dp, 17.sp.toDp()) }
-    val height = rowHeight * (1f + rows.lastIndex * (1f - last)) - (rowHeight - compactHeight) * last
-    Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
-        if (fade > 0f) Column(Modifier.graphicsLayer { alpha = fade }) {
-            rows.forEach { block -> key(block.key) {
-                TraceLine(block, running && block === process.lastOrNull(), now, muted, rowHeight, if (block === rows.first()) hidden else 0)
-            } }
-        }
-        val colors = Dsh.colors
-        Canvas(Modifier.fillMaxSize()) {
-            val stride = rowHeight.toPx()
-            rows.forEachIndexed { index, block ->
-                val fraction = travel(index)
-                val x = 9.dp.toPx() + index * 11.dp.toPx() * kotlin.math.sin(fraction * 1.5707964f)
-                val y = stride / 2f + index * stride * (1f - fraction) - (stride / 2f - compactHeight.toPx() / 2f) * fraction
-                val candy = block.sugarActivity()!!.candy
-                val color = when {
-                    block is Block.Tool && block.state in listOf(ToolState.Error, ToolState.Rejected) -> colors.error
-                    block is Block.Compaction && block.failed -> colors.error
-                    colors.isDark -> candy.start
-                    else -> candy.end
-                }
-                val center = Offset(x, y)
-                if (running && block is Block.Tool && block.state == ToolState.Running)
-                    drawCircle(color.copy(alpha = .16f), 5.5.dp.toPx(), center)
-                drawCircle(color, 2.6.dp.toPx(), center)
-            }
-        }
-        if (progress == 1f && (hidden > 0 || files != null)) {
-            Row(Modifier.padding(start = (18 + 11 * rows.lastIndex).dp).align(Alignment.CenterStart),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (hidden > 0) Text("+$hidden", style = DshType.xxxs11.copy(lineHeight = 14.sp), color = muted)
-                if (files != null) Text(files, style = DshType.xxs12.copy(lineHeight = 15.sp), color = muted,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-private fun TraceLine(block: Block, tail: Boolean, now: Long, muted: Color, rowHeight: androidx.compose.ui.unit.Dp, hidden: Int) {
-    val context = LocalContext.current
-    val tool = block as? Block.Tool
-    val active = tool?.state == ToolState.Running || (tail && block is Block.Reasoning)
-    val kind = block.sugarActivity() ?: return
-    val title = when {
-        tool != null -> stringResource(ToolPresentation.info(tool.name).title)
-        active -> stringResource(R.string.sugar_generating_thinking)
-        else -> stringResource(kind.label())
-    }
-    val subtitle = remember(block, context) { tool?.let { ToolPresentation.summary(context, it)?.take(96) } }
-    val color = when {
-        tool?.state == ToolState.Error || tool?.state == ToolState.Rejected -> Dsh.colors.error
-        !active -> muted
-        Dsh.colors.isDark -> kind.candy.start
-        else -> kind.candy.ink
-    }
-    Row(Modifier.fillMaxWidth().height(rowHeight).padding(start = 21.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        if (hidden > 0) Text("+$hidden", style = DshType.xxxs11, color = muted)
-        Text(if (subtitle.isNullOrBlank()) title else "$title  $subtitle", Modifier.weight(1f),
-            style = if (active) DshType.xxs12m else DshType.xxs12, color = color,
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (tool != null) {
-            val end = tool.endTime ?: now.takeIf { active }
-            if (end != null && end >= tool.startTime) Text(Fmt.shortDuration(end - tool.startTime),
-                style = DshType.xxxs11, color = muted, maxLines = 1)
-        }
-    }
 }
 
 private data class ProgressLine(val id: String, val text: String, val style: BuddyStyle)

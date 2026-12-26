@@ -773,3 +773,6 @@ func containsAny(list []any, s string) bool {
 	}
 	return false
 }
+
+// MobileCodexUserAgent returns the bundled compatibility value without a network lookup.
+func MobileCodexUserAgent() string { return codexUserAgent(codexClientVersion) }

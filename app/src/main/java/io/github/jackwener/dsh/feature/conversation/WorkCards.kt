@@ -260,7 +260,7 @@ internal fun WorkTabs(labels: List<String>, selected: Int, modifier: Modifier, e
 private data class Stage(val label: Int, val icon: Int, val ink: Color, val count: Int = 1, val tool: String? = null)
 
 @Composable
-internal fun WorkTrace(turn: Turn?, open: Boolean, toggle: () -> Unit) {
+internal fun WorkTrace(turn: Turn?, navigate: () -> Unit) {
     val blue = workBlue
     val stages = remember(turn, blue) {
         buildList<Stage> {
@@ -281,10 +281,10 @@ internal fun WorkTrace(turn: Turn?, open: Boolean, toggle: () -> Unit) {
     }
     val running = turn?.status == TurnStatus.Running
     val motion = rememberHomeMotion()
-    WorkCard(Modifier.pressable(toggle, Radius.lg)) {
+    WorkCard(Modifier.pressable(navigate, Radius.lg)) {
         WorkTitle(R.drawable.dsw_data_outline, stringResource(R.string.w_trace)) {
             Text(stringResource(R.string.w_turn), style = DshType.xxxs11, color = workMuted)
-            DIcon(R.drawable.dsw_chevron_down_outline, Modifier.rotate(if (open) 180f else 0f), size = 13.dp, tint = workMuted)
+            DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = workMuted)
         }
         if (stages.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             if (stages.size > 4) Text("+" + (stages.size - 4), color = workMuted, style = DshType.xxxs11)

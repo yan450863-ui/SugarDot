@@ -48,8 +48,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.saveable.mapSaver
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.foundation.gestures.scrollBy
@@ -89,6 +87,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.Chevron
@@ -144,7 +143,7 @@ internal fun ChatStream(
     conv: Conversation,
     live: SessionLive,
     listState: LazyListState,
-    onInspect: (String) -> Unit,
+    onTrace: (Turn) -> Unit,
     onRetry: (TurnError) -> Unit,
     onOpenSettings: (section: String) -> Unit,
     modifier: Modifier = Modifier,
@@ -164,10 +163,6 @@ internal fun ChatStream(
     val scope = rememberCoroutineScope()
     val readAloud = rememberReadAloud(live.sessionId)
     var expandedCanvas by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
-    val expanded = rememberSaveable(live.sessionId, saver = mapSaver(
-        save = { it.toMap() },
-        restore = { restored -> mutableStateMapOf<String, Boolean>().apply { restored.forEach { (key, value) -> put(key, value as Boolean) } } },
-    )) { mutableStateMapOf<String, Boolean>() }
     val following = rememberSaveable(live.sessionId) { mutableStateOf(true) }
     var follow by following
     // Sending another message resumes follow. A layout change, history load or streaming token does not.
@@ -179,9 +174,8 @@ internal fun ChatStream(
             previousMessage = latestMessage
         }
     }
-    val savedExpansion = expanded.toMap()
     val rowCache = remember(live.sessionId) { ConversationRowCache() }
-    val rows = remember(conv.turns, savedExpansion, rowCache) { rowCache.project(conv, savedExpansion) }
+    val rows = remember(conv.turns, rowCache) { rowCache.project(conv, emptyMap()) }
     var anchorKey by rememberSaveable(live.sessionId) { mutableStateOf<String?>(null) }
     var anchorOffset by rememberSaveable(live.sessionId) { mutableStateOf(0) }
     val restoreKey = remember(listState, following) { anchorKey.takeUnless { follow } }
@@ -326,15 +320,11 @@ internal fun ChatStream(
                         if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
-                    is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = if (row.expanded) 4.dp else 0.dp)) {
-                        val onToggle: (() -> Unit)? = if (row.hasProcess) ({
-                            pauseFollowing()
-                            expanded[processExpansionKey(turn)] = !row.expanded
-                        }) else null
+                    is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp)) {
                         val latest = turn.key == conv.turns.lastOrNull()?.key
                         val activity = if (latest && live.running && turn.status == TurnStatus.Running)
                             sessionActivity(live, turn) else null
-                        TurnHeader(turn, row.process, row.expanded, onToggle, activity, artifacts?.changes(turn.endTime),
+                        TurnHeader(turn, row.process, { pauseFollowing(); onTrace(turn) }, activity, artifacts?.changes(turn.endTime),
                             showTail = !showRunStatusInStream)
                     }
                     is ConversationRow.Outcome -> Column {
@@ -348,20 +338,7 @@ internal fun ChatStream(
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
                     }
-                    is ConversationRow.Group -> TimelineItem {
-                        StepGroupHeader(row.tools, row.expanded) {
-                            pauseFollowing()
-                            expanded[row.expansionKey] = !row.expanded
-                        }
-                    }
-                    is ConversationRow.Step -> TimelineItem(row.block, row.grouped) {
-                        when (val block = row.block) {
-                            is Block.Compaction -> CompactionRow(block, pauseFollowing)
-                            is Block.Notice -> NoticeRow(block)
-                            is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, pauseFollowing) }
-                            else -> StepBlock(block, row.live, live.sessionId, onInspect, pauseFollowing)
-                        }
-                    }
+                    is ConversationRow.Group, is ConversationRow.Step -> Unit // Process records live on the trajectory page.
                     is ConversationRow.Text -> Column((if (row.isReply) Modifier else Modifier.timelineTrack())
                         .padding(top = 10.dp, bottom = 2.dp)) {
                         ReplyLinkPreview {
@@ -485,7 +462,7 @@ private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) 
 /** Elapsed time and disclosure of the turn's process. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?, activity: SessionActivity?,
+private fun TurnHeader(turn: Turn, process: List<Block>, onTrace: () -> Unit, activity: SessionActivity?,
                        changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?, showTail: Boolean) {
     val context = LocalContext.current
     val running = turn.status == TurnStatus.Running
@@ -529,13 +506,7 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         operation?.let { ToolPresentation.runningSummary(context, it) }?.take(160)
     }
     val todos = turn.todoCounts?.takeIf { it.total > 0 }
-    val disclosure = if (onToggle == null) Modifier else {
-        val state = stringResource(if (open) R.string.reply_process_expanded else R.string.reply_process_collapsed)
-        Modifier.pressable(onToggle, Radius.lg).semantics {
-            role = androidx.compose.ui.semantics.Role.Button
-            stateDescription = state
-        }
-    }
+    val disclosure = Modifier.pressable(onTrace, Radius.lg, onClickLabel = stringResource(R.string.w_trace))
     val muted = if (c.isDark) c.labelSecondary else ChatPalette.mutedInk
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(if (c.isDark) c.bgModule else ChatPalette.detail)
         .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp)) {
@@ -552,19 +523,14 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
                 if (todos != null) Text("计划 ${todos.completed}/${todos.total}", style = DshType.xs13, color = muted)
             }
             duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
-            if (onToggle != null) {
-                Text(stringResource(if (open) R.string.magpie_collapse else R.string.magpie_expand),
-                    style = DshType.xxs12, color = muted, maxLines = 1)
-                Chevron(open = open, tint = muted)
-            }
+            DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = muted)
         }
         val files = if (!running && changes != null) remember(changes) { changeSummary(changes) } else null
-        if (!open) ProcessTrace(process, running, now, muted, files)
-        else if (files != null) Text(files, Modifier.padding(start = 6.dp), style = DshType.xxs12, color = muted)
-        if (showTail && !open && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
+        if (files != null) Text(files, Modifier.padding(start = 22.dp, bottom = 4.dp), style = DshType.xxs12, color = muted)
+        if (showTail && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
             turn.blocks.lastOrNull() !is Block.Text) {
             BuddyProgressTail(muted)
-        } else if (process.isEmpty() && !operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
+        } else if (running && !operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)

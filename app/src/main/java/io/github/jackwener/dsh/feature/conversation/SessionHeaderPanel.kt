@@ -175,7 +175,6 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     val children by remember(vm, id) { vm.subagents(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
     val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val view by vm.view.collectAsStateWithLifecycle()
-    var expanded by remember(id) { mutableStateOf(false) }
     if (view == SessionView.Details) {
         io.github.jackwener.dsh.feature.sessiondetails.SessionDetailsView(vm, vm.workspaceRepository, vm::closeDetails)
         return
@@ -319,12 +318,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         }
                         if (local) WorkContext(providerName, displayModel, meter, conversation, model.choice.contextWindow, parts)
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
-                        WorkTrace(conversation.turns.lastOrNull(), expanded) { expanded = !expanded }
-                        if (expanded) PanelGroup {
-                            Box(Modifier.fillMaxWidth().height(408.dp)) {
-                                io.github.jackwener.dsh.feature.trajectory.TrajectoryView(vm, inline = true)
-                            }
-                        }
+                        WorkTrace(conversation.turns.lastOrNull()) { vm.openTrace() }
                         WorkCard {
                             val todo = conversation.turns.lastOrNull()?.todos.orEmpty()
                             val count = todo.count { it.status == "completed" }
