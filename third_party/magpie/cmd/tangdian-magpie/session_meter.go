@@ -102,7 +102,10 @@ func sessionQuota(parent context.Context, r *gateway.Route) (string, bool) {
 	}
 	id, user := p.ID, ""
 	if p.Account != nil {
-		id, user = p.Account.Agent, p.Account.User
+		id, user = p.Account.UsageAgent(), p.Account.User
+		if plugin, ok := strings.CutPrefix(id, "plugin:"); ok {
+			id = provider.PluginID(plugin)
+		}
 		if id == "" || user == "" {
 			return "", false
 		}

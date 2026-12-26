@@ -291,7 +291,11 @@ class ConversationRowsTest {
     @Test fun footerShowsOnlyCompleteMetricsAtNarrowWidths() {
         val widths = listOf(42, 31, 58, 34, 16)
         assertEquals(listOf(0, 1, 2, 3), footerSlots(widths, 4, 177))
-        assertEquals(listOf(0, 1, 2), footerSlots(widths, 4, 176))
+        assertEquals(listOf(2, 3), footerSlots(widths, 4, 176))
+        val withTime = listOf(42, 31, 58, 34, 35, 16)
+        assertEquals(listOf(0, 1, 2, 3, 4), footerSlots(withTime, 4, 216))
+        assertEquals(listOf(0, 1, 2, 3), footerSlots(withTime, 4, 215))
+        assertEquals(listOf(2, 3), footerSlots(withTime, 4, 96))
         assertEquals(listOf(2, 3), footerSlots(widths, 4, 96))
         assertEquals(listOf(2), footerSlots(widths, 4, 95))
         assertEquals(listOf(4), footerSlots(widths, 4, 45))

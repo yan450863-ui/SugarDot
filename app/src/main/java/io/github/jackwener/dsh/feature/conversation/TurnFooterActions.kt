@@ -156,6 +156,8 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
     val decimal = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
     val input = compactReplyTokens(turn.usage.input)
     val output = compactReplyTokens(turn.usage.output)
+    val cache = turn.usage.displayHitRate()
+    val cacheLabel = stringResource(R.string.usage_cache_hit)
     val speed = turn.formattedOutputRate(decimal)
     val elapsed = turn.endTime?.let { (it - (turn.user?.time ?: turn.startTime)).coerceAtLeast(0L) }
     val elapsedText = elapsed?.let {
@@ -168,7 +170,7 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
     val speedDescription = speed?.let { stringResource(R.string.reply_usage_tokens_per_second, it) } ?: unknown
     val elapsedDescription = elapsed?.let { stringResource(R.string.run_elapsed, Fmt.duration(context, it)) }
     val summary = listOfNotNull("$inputLabel $input", "$outputLabel $output", "$speedLabel $speedDescription",
-        elapsedDescription).joinToString("，")
+        "$cacheLabel $cache", elapsedDescription).joinToString("，")
 
     // Measure complete values once. In tight spaces leave lower-priority values in the detail dialog.
     Layout(modifier = modifier.heightIn(min = 34.dp).pressable(onClick, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp)
@@ -176,6 +178,7 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
         UsageMetric(R.drawable.dsw_upload_outline, input)
         UsageMetric(R.drawable.dsw_download_outline, output)
         UsageMetric(R.drawable.dsw_bolt_outline, speed?.let { "$it/s" } ?: unknown, accent = speed != null)
+        UsageMetric(R.drawable.dsw_database_outline, cache)
         elapsedText?.let { UsageMetric(R.drawable.dsw_clock_outline, it) }
         DIcon(R.drawable.dsw_bolt_outline, size = 16.dp, tint = ChatPalette.usageIcon)
     }) { children, constraints ->
@@ -204,8 +207,8 @@ internal fun footerSlots(widths: List<Int>, gap: Int, available: Int): List<Int>
     fun fits(slots: List<Int>) = slots.sumOf { widths[it] } + gap * (slots.size - 1) <= available
     return when {
         fits(all) -> all
-        fits(listOf(0, 1, 2)) -> listOf(0, 1, 2)
-        fallback == 4 && fits(listOf(2, 3)) -> listOf(2, 3)
+        fallback >= 5 && fits(listOf(0, 1, 2, 3)) -> listOf(0, 1, 2, 3)
+        fallback >= 4 && fits(listOf(2, 3)) -> listOf(2, 3)
         widths[2] <= available -> listOf(2)
         else -> listOf(fallback)
     }
@@ -236,7 +239,7 @@ internal fun Usage.displayHitRate(): String = cacheHitRate?.let {
     (if (cachePartial) "≈" else "") + NumberFormat.getPercentInstance().apply {
         maximumFractionDigits = 1
     }.format(it)
-} ?: "—"
+} ?: "?"
 
 @Composable
 private fun UsagePair(title: String, value: String, tint: Color = Dsh.colors.labelPrimary) {
