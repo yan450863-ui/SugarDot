@@ -16,6 +16,7 @@ param(
     [switch]$IsolatedTest,
     [switch]$LocalModel,
     [switch]$Publish,
+    [switch]$UnshrunkCandidate,
     [switch]$IncludeDependencies
 )
 
@@ -35,6 +36,8 @@ $python = Join-Path $toolRoot 'python/python.exe'
 $node = (Get-Command node -ErrorAction Stop).Source
 $abi = if ($Architecture -eq 'arm64') { 'arm64-v8a' } else { 'x86_64' }
 $variant = $BuildType.ToLowerInvariant()
+# Keep the published profile unchanged while exercising R8 on release candidates.
+$shrink = $BuildType -eq 'Release' -and !$Publish -and !$UnshrunkCandidate
 if ($Architecture -ne 'arm64') { throw 'SugarDot 4.0 requires the Android ARM64 Node runtime.' }
 if ($Publish -and ($IsolatedTest -or $PrepareEngineOnly)) { throw 'Test builds cannot be published.' }
 $engineOut = Join-Path $toolRoot "out/engine-native-$Architecture"
@@ -244,6 +247,7 @@ try {
         "-Pdsh.abi=$abi", "-Pdsh.bash=$bash", "-Pdsh.engineOut=$engineOut", "-Pdsh.nativeOut=$nativeOut", '--console=plain', '--max-workers=4'
     )
     $gradleArgs += "-Pdsh.magpieAssets=$MagpieAssets"
+    $gradleArgs += "-Pdsh.shrinkCandidate=$($shrink.ToString().ToLowerInvariant())"
     $gradleArgs += '--no-configuration-cache'
     if ($BetaRelayUrl) { $gradleArgs += "-Pdsh.betaRelayUrl=$BetaRelayUrl" }
     if ($BetaModel) { $gradleArgs += "-Pdsh.betaModel=$BetaModel" }
@@ -311,6 +315,7 @@ try {
         abi = $abi
         buildType = $variant
         published = [bool]$Publish
+        shrinkCodeAndResources = $shrink
         source = $sourceAfter
         engineRuntime = 'android-node24-v1'
         engineSha256 = $canvasProvenance.engineSha256.ToUpperInvariant()
@@ -324,6 +329,14 @@ try {
         $record.signingCertificateSha256 = $signingCertificate
     }
     if ($magpieHash) { $record.magpie = @{ sha256 = $magpieHash } }
+    if ($shrink) {
+        $mapping = Join-Path $repo "app/build/outputs/mapping/$variant/mapping.txt"
+        if (!(Test-Path -LiteralPath $mapping -PathType Leaf) -or (Get-Item $mapping).Length -eq 0) {
+            throw 'R8 did not produce a retrace mapping.'
+        }
+        $mappingPath = [IO.Path]::ChangeExtension($target, '.mapping.txt')
+        $record.r8Mapping = @{ file = [IO.Path]::GetFileName($mappingPath); sha256 = (Get-FileHash $mapping).Hash }
+    }
     $stagedApk = Join-Path $delivery ".$([IO.Path]::GetFileName($target)).$temporaryId.tmp"
     $stagedManifest = Join-Path $delivery ".$([IO.Path]::GetFileName($manifestPath)).$temporaryId.tmp"
     $deliveryPrefix = [IO.Path]::GetFullPath($delivery).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
@@ -332,6 +345,7 @@ try {
             throw 'Artifact staging path is outside the selected output directory.'
         }
     }
+    $createdMapping = $false
     $createdManifest = $false
     try {
         Copy-Item -LiteralPath $apk -Destination $stagedApk
@@ -342,10 +356,16 @@ try {
         if ((Test-Path -LiteralPath $target) -or (Test-Path -LiteralPath $manifestPath)) {
             throw 'An output artifact with this name already exists. Use a fresh test directory or a new release version.'
         }
+        if ($shrink) {
+            [IO.File]::Copy($mapping, $mappingPath, $false)
+            $createdMapping = $true
+            if ((Get-FileHash $mappingPath).Hash -ne $record.r8Mapping.sha256) { throw 'R8 mapping checksum mismatch.' }
+        }
         [IO.File]::Move($stagedManifest, $manifestPath)
         $createdManifest = $true
         [IO.File]::Move($stagedApk, $target)
     } catch {
+        if ($createdMapping) { [IO.File]::Delete($mappingPath) }
         if ($createdManifest -and !(Test-Path -LiteralPath $target)) { [IO.File]::Delete($manifestPath) }
         throw
     } finally {
