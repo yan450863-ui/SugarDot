@@ -485,7 +485,7 @@ internal fun SugarComposer(
                             } else DIcon(sendIcon, modifier = Modifier.graphicsLayer {
                                 scaleX = if (ready) readyScale.value else 1f
                                 scaleY = scaleX
-                            }, size = 21.dp, tint = if (sendEnabled) Color.White else colors.labelTertiary,
+                            }, size = 21.dp, tint = if (sendEnabled) colors.labelOnPrimary else colors.labelTertiary,
                                 contentDescription = stringResource(sendLabel))
                         }
                     }

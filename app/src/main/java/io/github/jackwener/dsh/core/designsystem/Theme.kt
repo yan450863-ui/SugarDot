@@ -80,10 +80,16 @@ private val M3Shapes = Shapes(extraSmall = Radius.xs, small = Radius.sm, medium 
 /** The DSH hairline: 0.5 px borders become 0.5 dp. */
 val Hairline = 0.5.dp
 
-/** Keep the persisted theme argument compatible with older installs. Sugar uses one light palette. */
+internal fun ThemeMode.useDarkPalette(systemDark: Boolean): Boolean = when (this) {
+    ThemeMode.System -> systemDark
+    ThemeMode.Light -> false
+    ThemeMode.Dark -> true
+}
+
 @Composable
-fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
-    val colors = SugarDsh
+fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
+    val dark = mode.useDarkPalette(androidx.compose.foundation.isSystemInDarkTheme())
+    val colors = if (dark) NightSugar else SugarDsh
     val context = LocalContext.current
     // System-bar icons follow the in-app theme, not the system night mode (enableEdgeToEdge's default).
     val prefs = context.getSharedPreferences("visual-web", 0)
@@ -100,7 +106,7 @@ fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, c
     val view = LocalView.current
     if (!view.isInEditMode) SideEffect {
         context.findActivity()?.window?.let { w ->
-            WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = true; isAppearanceLightNavigationBars = true }
+            WindowCompat.getInsetsController(w, view).apply { isAppearanceLightStatusBars = !dark; isAppearanceLightNavigationBars = !dark }
         }
     }
     CompositionLocalProvider(
@@ -137,8 +143,9 @@ object Dsh {
 
 @Composable
 internal fun SettingsTheme(content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalDshColors provides SettingsDsh, LocalSugarSettings provides true) {
-        MaterialTheme(colorScheme = schemeOf(SettingsDsh), content = content)
+    val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
+    CompositionLocalProvider(LocalDshColors provides colors, LocalSugarSettings provides true) {
+        MaterialTheme(colorScheme = schemeOf(colors), content = content)
     }
 }
 

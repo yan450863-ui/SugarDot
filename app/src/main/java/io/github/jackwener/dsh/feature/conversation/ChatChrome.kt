@@ -17,15 +17,15 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 
 internal object ChatPalette {
-    val background = SugarChatSurface.background
-    val title = SugarChatSurface.title
-    val composer = SugarChatSurface.composer
-    val detail = SugarChatSurface.detail
-    val mutedInk = Color(0xFF4F5567)
-    val usageInk = Color(0xFF52576A)
-    val usageIcon = Color(0xFF6B7286)
-    val userBubble = Color(0xFF333B4A)
-    val userInk = Color(0xFFE0E5EF)
+    val background: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgBase else SugarChatSurface.background
+    val title: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgLayer1 else SugarChatSurface.title
+    val composer: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.floating else SugarChatSurface.composer
+    val detail: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgModule else SugarChatSurface.detail
+    val mutedInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF4F5567)
+    val usageInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF52576A)
+    val usageIcon: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelTertiary else Color(0xFF6B7286)
+    val userBubble: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bubble else Color(0xFF333B4A)
+    val userInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFFE0E5EF)
 }
 
 @Composable

@@ -22,4 +22,5 @@
     <string name="overview_connected">已连接</string>
     <string name="overview_offline">未连接</string>
     <string name="overview_installed">已安装 %1$d 项</string>
+    <string name="overview_night">夜间模式</string>
 </resources>

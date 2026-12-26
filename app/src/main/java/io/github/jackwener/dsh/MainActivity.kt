@@ -87,7 +87,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: SecretStore, account: AccountRepository) : ViewModel() {
-    val theme = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, ThemeMode.System)
+    val theme = settings.theme.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val boot = settings.settings.map { state ->
         val native = nativeDeepSeekProvider(state.deepSeekProvider, secrets.read() != null)
         val deepSeek = when (state.deepSeekAuth) {
@@ -124,8 +124,12 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: android.content.Context) = super.attachBaseContext(io.github.jackwener.dsh.core.platform.AppLanguage.wrap(newBase))
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        val vm = ViewModelProvider(this)[MainViewModel::class.java]
+        // Give the saved palette a chance to load before drawing the first app frame.
+        val deadline = android.os.SystemClock.uptimeMillis() + 650L
+        splash.setKeepOnScreenCondition { vm.theme.value == null && android.os.SystemClock.uptimeMillis() < deadline }
         ecosystemActivityResults.register(this)
         enableEdgeToEdge()
         val linuxSetup = ViewModelProvider(this)[LinuxSetupViewModel::class.java]
@@ -157,7 +161,7 @@ class MainActivity : ComponentActivity() {
             val vm: MainViewModel = hiltViewModel()
             val boot by vm.boot.collectAsStateWithLifecycle()
             val theme by vm.theme.collectAsStateWithLifecycle()
-            DshTheme(theme) {
+            DshTheme(theme ?: ThemeMode.System) {
                 val c = Dsh.colors
                 LaunchedEffect(c.isDark) { account.darkTheme = c.isDark }
                 // 用浏览器登录 (#49): the authorization page in a Custom Tab on top of this task.

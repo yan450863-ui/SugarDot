@@ -73,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.BusySend
+import io.github.jackwener.dsh.core.data.ThemeMode
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.findActivity
@@ -177,8 +178,9 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                  footer: @Composable () -> Unit = {}, header: @Composable () -> Unit = {},
                  scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true,
                  content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides SettingsDsh) {
-        MaterialTheme(colorScheme = schemeOf(SettingsDsh)) {
+    val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
+    CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides colors) {
+        MaterialTheme(colorScheme = schemeOf(colors)) {
             Column(Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to Dsh.colors.brandPrimary.copy(alpha = .045f),
@@ -214,8 +216,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
 /** Settings overview with related preferences together and destinations for detailed configuration. */
 @Composable
 fun SettingsIndexScreen(home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, vm: SettingsViewModel = hiltViewModel()) {
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    SettingsOverview(settings.theme, onBack) { query ->
+    SettingsOverview(onBack) { query ->
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         SettingsIndex(vm, home, open = { focus.clearFocus(); open(it) }, query = query)
     }
@@ -369,6 +370,13 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
     folderTab?.let { AgentFolderSheet(vm.workspaces, initiallyExternal = it) { folderTab = null } }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
     val installed = installationSummary()
+    val themes = ThemeMode.entries.map { mode ->
+        stringResource(when (mode) {
+            ThemeMode.System -> R.string.theme_system
+            ThemeMode.Light -> R.string.theme_light
+            ThemeMode.Dark -> R.string.theme_dark
+        })
+    }
     val groups = listOf(
         R.string.overview_core to listOf(
             settingsIndexEntry(SettingsSection.Model, onOpen, summary = modelName?.substringAfterLast('/'), keywords = model.model),
@@ -398,6 +406,12 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                 },
         ),
         R.string.settings_group_preferences to listOf(
+                SettingsIndexEntry(stringResource(R.string.overview_night), themes[settings.theme.ordinal],
+                    keywords = "主题 外观 夜间 暗色 深色 浅色 跟随系统 dark night appearance system light theme") {
+                    OverviewChoice(R.string.overview_night, R.drawable.sugar_night, themes, settings.theme.ordinal) {
+                        vm.setTheme(ThemeMode.entries[it])
+                    }
+                },
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.Memory, onOpen, keywords = "长期记忆 表层 深层 做梦 自动提取"),
                 settingsIndexEntry(SettingsSection.VisualReplies, onOpen, summary = stringResource(visualModes[settings.visuals.mode.ordinal]),
@@ -465,7 +479,7 @@ private fun LanguageChoice() {
     val tick = resumeTick()
     val languages = remember(context) { AppLanguage.supported(context) }
     val language = remember(context, tick) { AppLanguage.current(context) }
-    LanguagePopup(
+    OverviewChoice(R.string.set_language, R.drawable.dsw_globe_outline,
         listOf(stringResource(R.string.language_system)) + languages.map(AppLanguage::displayName),
         AppLanguage.selectedIndex(language, languages)) { index ->
         context.findActivity()?.let { AppLanguage.set(it, languages.getOrNull(index - 1)) }

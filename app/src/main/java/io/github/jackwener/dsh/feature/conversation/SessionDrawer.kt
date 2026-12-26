@@ -209,7 +209,7 @@ internal fun SessionDrawer(
                 }
                 onTemporary?.let { open ->
                     Box(Modifier.width(1.dp).height(24.dp).background(c.borderL2))
-                    IconBtn(R.drawable.sugar_eye_off, open, size = 48.dp, iconSize = 20.dp, tint = Color(0xFF50678C),
+                    IconBtn(R.drawable.sugar_eye_off, open, size = 48.dp, iconSize = 20.dp, tint = if (c.isDark) c.labelSecondary else Color(0xFF50678C),
                         contentDescription = stringResource(R.string.temporary_chat_title))
                 }
             }

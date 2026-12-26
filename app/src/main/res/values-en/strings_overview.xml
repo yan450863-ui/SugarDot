@@ -22,4 +22,5 @@
     <string name="overview_connected">Connected</string>
     <string name="overview_offline">Offline</string>
     <string name="overview_installed">%1$d installed</string>
+    <string name="overview_night">Night mode</string>
 </resources>

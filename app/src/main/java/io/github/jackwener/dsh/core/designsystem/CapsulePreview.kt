@@ -64,7 +64,7 @@ internal fun TitleCapsule(
     trailing: @Composable RowScope.() -> Unit = {},
     titleMenu: @Composable () -> Unit = {},
 ) {
-    Surface(modifier, shape = Radius.lg, color = if (plain) Color.Transparent else SugarChatSurface.title,
+    Surface(modifier, shape = Radius.lg, color = if (plain) Color.Transparent else if (Dsh.colors.isDark) Dsh.colors.bgLayer1 else SugarChatSurface.title,
         shadowElevation = if (plain) 0.dp else 1.dp,
         border = if (plain) null else androidx.compose.foundation.BorderStroke(Hairline, Dsh.colors.borderL1)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -195,7 +195,7 @@ internal fun CapsulePreview(
                     alpha = opacity
                     scaleY = expansion.coerceAtLeast(.001f)
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 0f)
-                }, shape = Radius.xl, color = SugarChatSurface.composer, shadowElevation = 0.dp) {
+                }, shape = Radius.xl, color = if (Dsh.colors.isDark) Dsh.colors.floating else SugarChatSurface.composer, shadowElevation = 0.dp) {
                 Column(content = content)
             }
             Box(Modifier.align(Alignment.TopCenter).offset(y = top).width(width).height(height)) {

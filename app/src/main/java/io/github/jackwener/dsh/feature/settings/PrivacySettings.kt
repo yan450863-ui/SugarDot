@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -75,7 +74,6 @@ import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DIcon
-import io.github.jackwener.dsh.core.designsystem.DarkDsh
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.HDivider
@@ -193,7 +191,7 @@ class PrivacySettingsViewModel @Inject constructor(
 
 @Composable
 fun PrivacySettings(settingsViewModel: SettingsViewModel = hiltViewModel(), viewModel: PrivacySettingsViewModel = hiltViewModel()) {
-    val colors = if (isSystemInDarkTheme()) DarkDsh else Dsh.colors
+    val colors = Dsh.colors
     CompositionLocalProvider(LocalDshColors provides colors) {
         MaterialTheme(colorScheme = schemeOf(colors)) {
             PrivacyContent(settingsViewModel, viewModel)

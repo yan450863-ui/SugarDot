@@ -155,6 +155,19 @@ val DarkDsh = DshColors(
     kindSystem = Color(0xFFADB2B8), kindTools = Color(0xFFA78BFA), kindMessages = Color(0xFF4D93F8),
 )
 
+/** Cooler dark surfaces keep the conversation, composer and floating panels distinct. */
+internal val NightSugar = DarkDsh.copy(
+    bgBase = Color(0xFF11151D), sidebar = Color(0xFF161C26), sidebarActive = Color(0xFF303C51),
+    bgLayer1 = Color(0xFF1D2430), bgLayer2 = Color(0xFF222A37), bgLayer3 = Color(0xFF2A3343),
+    bgModule = Color(0xFF1C2330), floating = Color(0xFF222B39), inputMajor = Color(0xFF19212D),
+    menuFill = Color(0xFF232C3B), selector = Color(0xFF303F58), bubble = Color(0xFF2C3C55),
+    labelPrimary = Color(0xFFE4EAF5), labelSecondary = Color(0xFFB2BED2), labelTertiary = Color(0xFF97A6C0),
+    labelCaption = Color(0xFF93A3BD), labelDimmed = Color(0xFF7888A2),
+    brandPrimary = Color(0xFF91B6FF), info = Color(0xFF8EB5FF), business = Color(0xFF8EB5FF),
+    link = Color(0xFF95C2FF), codeBlock = Color(0xFF151C26), codeBanner = Color(0xFF202A39),
+    inlineCode = Color(0xFF263349), success = Color(0xFF62D5AD), error = Color(0xFFFF8986),
+)
+
 internal fun schemeOf(c: DshColors) = if (c.isDark) darkColorScheme(
     primary = c.brandPrimary, onPrimary = c.labelOnPrimary, primaryContainer = c.buttonPrimaryDimmed, onPrimaryContainer = c.labelPrimary,
     secondary = c.business, onSecondary = c.labelOnPrimary, secondaryContainer = c.businessTertiary, onSecondaryContainer = c.labelPrimary,

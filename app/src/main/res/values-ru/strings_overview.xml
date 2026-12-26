@@ -22,4 +22,5 @@
     <string name="overview_connected">Подключено</string>
     <string name="overview_offline">Нет соединения</string>
     <string name="overview_installed">Установлено: %1$d</string>
+    <string name="overview_night">Ночной режим</string>
 </resources>

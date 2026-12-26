@@ -39,7 +39,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.res.stringResource
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.data.ThemeMode
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.engine.LinuxExtension
@@ -62,9 +61,8 @@ private val card = RoundedCornerShape(18.dp)
 private val ease = CubicBezierEasing(.2f, .85f, .3f, 1f)
 
 @Composable
-internal fun SettingsOverview(theme: ThemeMode, back: () -> Unit, content: @Composable (String) -> Unit) {
-    val dark = theme == ThemeMode.Dark || (theme == ThemeMode.System && isSystemInDarkTheme())
-    val c = if (dark) DarkDsh else SettingsDsh
+internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) -> Unit) {
+    val c = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
     val motion = rememberHomeMotion()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -315,7 +313,7 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
     trailing: @Composable () -> Unit = {}) {
     val c = Dsh.colors
     val tone = when (icon) {
-        R.drawable.dsw_skill_outline, R.drawable.dsw_clock_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
+        R.drawable.sugar_night, R.drawable.dsw_skill_outline, R.drawable.dsw_clock_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
         R.drawable.dsw_share_outline, R.drawable.sugar_gallery, R.drawable.dsw_code_outline -> c.success
         R.drawable.dsw_shield_outline, R.drawable.dsw_folder_open_outline -> c.amber
         R.drawable.dsw_info_outline -> c.labelSecondary
@@ -355,7 +353,7 @@ internal fun InstallationRow(state: Installation) {
         }
     }
 }
-private class LanguagePosition(private val gap: Int) : PopupPositionProvider {
+private class ChoicePosition(private val gap: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
         popupContentSize: IntSize): IntOffset {
         val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
@@ -368,14 +366,14 @@ private class LanguagePosition(private val gap: Int) : PopupPositionProvider {
 }
 
 @Composable
-internal fun LanguagePopup(names: List<String>, selected: Int, select: (Int) -> Unit) {
+internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected: Int, select: (Int) -> Unit) {
     val c = Dsh.colors
     val motion = LocalMotion.current
     var show by remember { mutableStateOf(false) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val position = remember(gap) { LanguagePosition(gap) }
+    val position = remember(gap) { ChoicePosition(gap) }
     Box {
-        OverviewRow(stringResource(R.string.set_language), R.drawable.dsw_globe_outline, { show = true }, arrow = false) {
+        OverviewRow(stringResource(title), icon, { show = true }, arrow = false) {
             Text(names.getOrElse(selected) { names.first() }, Modifier.widthIn(max = 128.dp), color = c.labelSecondary,
                 style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
             DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp, tint = c.labelSecondary)

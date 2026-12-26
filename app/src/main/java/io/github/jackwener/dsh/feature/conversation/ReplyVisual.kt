@@ -162,7 +162,7 @@ internal fun ReplyMarkdown(
         remember(raw, metered) { groupReplyPhotos(raw, if (metered) 6 else 12) }
     } else raw
     if (parts.isEmpty()) return
-    val night = LocalReadingNight.current
+    val night = LocalReadingNight.current && !Dsh.colors.isDark
     val palette = if (night) DarkDsh else Dsh.colors
     androidx.compose.runtime.CompositionLocalProvider(LocalDshColors provides palette) {
     val surface = if (night) Modifier.clip(Radius.md).background(palette.bgBase).padding(10.dp) else Modifier
