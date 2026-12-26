@@ -64,7 +64,9 @@ internal class LinuxTools(
     override val tools = listOf(
         object : Tool("linux_exec", ToolGroup.Files, Risk.dangerous, false,
             "Run one non-interactive Debian Bash command (python3, git) in this chat's workspace. " +
-                "For software requests start a linux_exec command with sugarapp init slug blank (or ledger for offline accounts). Edit slug/index.html inline, preserve storage keys. " +
+                "When asked to assess development capabilities, use sugarapp doctor in linux_exec. It reports Linux tools only, not a successful build. " +
+                "For offline web apps start a linux_exec command with sugarapp init slug blank (or ledger for offline accounts). Edit slug/index.html inline, preserve storage keys. " +
+                "For native app requests inspect the project and required toolchain first. Never substitute a web ZIP for an Android APK. " +
                 "Use separate calls sugarapp check slug and sugarapp pack slug 1.0.0. Keep project sources. Verify interactions, reload and data before upgrading. ZIP checks alone do not prove launch or installation. " +
                 "Before downloading a reusable tool, run sugartool list [keyword] then sugartool show id version to verify files and read usage. " +
                 "For a missing tool use sugartool install id version --brief 'purpose, max 64 chars' --usage 'generic usage, max 800 chars' --setup 'install into current directory' --check 'offline smoke test'. " +
