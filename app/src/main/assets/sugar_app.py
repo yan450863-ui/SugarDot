@@ -16,7 +16,7 @@ import zipfile
 
 MANIFEST = 'sugarapp.json'
 LIMIT = 16 * 1024 * 1024
-HELP = ('sugarapp doctor | install-android <kit.zip> | apk <id> <x.y.z> | inspect <folder> | git <folder> status|diff|log|branches|init | init <id> [blank|ledger|web|python|node|android] [--git] | '
+HELP = ('sugarapp doctor | apk <id> <x.y.z> | inspect <folder> | git <folder> status|diff|log|branches|init | init <id> [blank|ledger|web|python|node|android] [--git] | '
         'check <folder> | venv <folder> | snapshot <id> <message> | pack <id> <x.y.z>')
 
 
@@ -35,7 +35,10 @@ KIT_HASH = 'edab22e385fa86b999f84c5e2b87770576ca52538ec6b99ebd8ad701cee89ce9'
 
 def kit_ready():
     marker = KIT / 'ready'
-    return marker.is_file() and marker.read_text() == KIT_HASH
+    return (not KIT.is_symlink() and marker.is_file() and not marker.is_symlink()
+            and marker.stat().st_size == 64 and marker.read_bytes() == KIT_HASH.encode()
+            and all((KIT / f).is_file() and not (KIT / f).is_symlink()
+                    for f in ('android.jar', 'd8.jar', 'apksigner.jar')))
 
 
 def install_kit(source):
@@ -112,7 +115,7 @@ def build_apk(folder, version, data):
     require(code <= 2100000000, 'Version too large')
     target = folder / f'{folder.name}-{version}-debug.apk'
     require(not target.exists(), 'Choose a new version')
-    require(kit_ready(), 'Install the optional Android Java kit first')
+    require(kit_ready(), 'android_kit_missing: 请在设置 → 安装扩展 → 编程工具中导入 SugarDot-Android-Java-1.zip，安装完成后再编译。')
     java = KIT / 'usr/lib/jvm/java-21-openjdk-arm64'
     lib = KIT / 'usr/lib'
     arch = lib / 'aarch64-linux-gnu'
@@ -148,7 +151,9 @@ def build_apk(folder, version, data):
                 if item.endswith('.dex'):
                     apk.writestr(item, dex.read(item))
         run('zipalign', '4', 'base.apk', 'aligned.apk')
-        key = KIT / 'debug.jks'
+        legacy = KIT / 'debug.jks'
+        key = legacy if legacy.exists() else KIT.parent / 'sugar-android-debug.jks'
+        require(not key.is_symlink(), 'Invalid debug key path')
         if not key.exists():
             run('keytool', '-genkeypair', '-keystore', 'new.jks', '-storepass', 'android', '-keypass', 'android',
                 '-alias', 'androiddebugkey', '-keyalg', 'RSA', '-validity', '10000', '-dname', 'CN=Android Debug')
@@ -384,6 +389,7 @@ def pack(folder, version, kind, data):
 def build():
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == 'install-android':
+        require('__file__' in globals(), '请在设置 → 安装扩展 → 编程工具中选择离线包。')
         return install_kit(Path(args[1]))
     if args == ['doctor']:
         return doctor()

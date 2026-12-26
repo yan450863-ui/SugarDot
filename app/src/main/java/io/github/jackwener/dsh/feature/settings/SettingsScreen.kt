@@ -385,8 +385,8 @@ private fun SettingsIndex(vm: SettingsViewModel, open: (Route) -> Unit, query: S
         ),
         R.string.settings_group_capabilities to listOf(
             settingsIndexEntry(SettingsSection.Extensions, onOpen, keywords = "插件 技能 扩展市场 DSH 推荐 导入 安装 已安装 可更新 skills"),
-            SettingsIndexEntry("Linux 扩展", keywords = "Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
-                PreferenceRow("Linux 扩展", null, R.drawable.dsw_code_outline) { LinuxExtension.requestManage() }
+            SettingsIndexEntry("安装扩展", keywords = "Linux 扩展 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
+                PreferenceRow("安装扩展", "Linux · 编程工具", R.drawable.dsw_code_outline) { LinuxExtension.requestManage() }
             },
             SettingsIndexEntry(stringResource(R.string.settings_agent_experience), keywords = "应用经验 学习 记忆 示范 教学 待确认 已保存") {
                 PreferenceRow(stringResource(R.string.settings_agent_experience), null, R.drawable.dsw_skill_outline) { open(AppNotesRoute) }

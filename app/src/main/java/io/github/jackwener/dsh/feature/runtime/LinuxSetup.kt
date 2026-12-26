@@ -53,6 +53,7 @@ import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.engine.LinuxDependencyDownload
 import io.github.jackwener.dsh.core.engine.LinuxExtension
+import io.github.jackwener.dsh.core.engine.ProgrammingKit
 import io.github.jackwener.dsh.core.engine.LinuxV2Manifest
 import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
 import io.github.jackwener.dsh.core.engine.LinuxToolsLifecycle
@@ -70,6 +71,7 @@ import javax.inject.Inject
 internal data class LinuxSetupState(
     val checked: Boolean = false,
     val ready: Boolean = false,
+    val kit: ProgrammingKit.State = ProgrammingKit.State.Missing,
     val busy: Boolean = false,
     val status: String = "",
     val canDownload: Boolean = false,
@@ -96,8 +98,10 @@ internal class LinuxSetupViewModel @Inject constructor(@ApplicationContext priva
     }
 
     private suspend fun inspect() = withContext(Dispatchers.IO) {
-        val installed = LinuxRuntimeInstaller.isRuntimeInstalled(context)
+        val root = LinuxRuntimeInstaller.installedRoot(context)
+        val installed = root != null
         LinuxSetupState(checked = true, ready = installed,
+            kit = runCatching { ProgrammingKit.state(root) }.getOrDefault(ProgrammingKit.State.Broken),
             release = if (installed) LinuxV2Manifest.active(context).release else null,
             cached = !installed && LinuxRuntimeInstaller.isPackageAvailable(context),
             canDownload = LinuxDependencyDownload.isAvailable(context),
@@ -117,6 +121,12 @@ internal class LinuxSetupViewModel @Inject constructor(@ApplicationContext priva
     }
 
     fun remove() = maintain("正在移除扩展…", "已移除 Linux v2") { LinuxExtension.remove(context, confirmed = true) }
+
+    fun importKit(uri: Uri?) {
+        if (uri != null) maintain("正在校验并安装编程工具…", "编程工具已安装") { ProgrammingKit.install(context, uri) }
+    }
+
+    fun removeKit() = maintain("正在移除编程工具…", "编程工具已移除") { ProgrammingKit.remove(context) }
 
     fun importPackage(uri: Uri?) {
         if (uri != null) setup(localUri = uri)
@@ -217,17 +227,20 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     val active by LinuxToolsLifecycle.active.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::importPackage)
+    val kitPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::importKit)
     var confirm by remember(mode) { mutableStateOf<String?>(null) }
     val dismiss = { LinuxExtension.dismiss() }
     confirm?.let { action ->
         val warning = when (action) {
-            "移除扩展" -> "将移除 Linux v2 及其中安装的软件和文件。会话、工作区和原生引擎将保留。"
-            else -> "这会替换 Linux 系统内的软件和文件。请先将需要的文件保存到工作区。会话和工作区将保留。"
+            "移除编程工具" -> "将移除 Android 编译工具，保留 Linux、项目和调试签名。"
+            "移除扩展" -> "将移除 Linux v2、编程工具、调试签名和系统内文件。会话、工作区和原生引擎将保留。"
+            else -> "这会替换 Linux 系统内的软件和文件，包括编程工具和调试签名。请先将需要的文件保存到工作区。会话和工作区将保留。"
         }
         RiskConfirmDialog(action, warning,
             "我已保存需要的文件", "确认操作", "取消", {
                 confirm = null
                 when (action) {
+                    "移除编程工具" -> viewModel.removeKit()
                     "移除扩展" -> viewModel.remove()
                     "更新扩展" -> viewModel.update()
                     "重新安装", "修复环境" -> viewModel.downloadPackage()
@@ -240,7 +253,7 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
         Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().navigationBarsPadding()) {
-            DTopBar("Linux 扩展", dismiss) {
+            DTopBar("安装扩展", dismiss) {
                 if (state.downloading) DButton("取消下载", viewModel::cancelDownload, size = BtnSize.Sm, variant = BtnVariant.Outline)
                 DButton(if (state.busy) "收起" else "关闭", dismiss, size = BtnSize.Sm, variant = BtnVariant.Ghost)
             }
@@ -285,10 +298,32 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                         if (state.repair || state.bytes > 0) DButton("移除扩展", { confirm = "移除扩展" },
                             enabled = active == 0, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), variant = BtnVariant.Ghost)
                     }
+                    Text("编程工具 · 可选", Modifier.padding(start = 5.dp, top = 20.dp, bottom = 8.dp),
+                        style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+                    SettingsCard {
+                        val missing = state.kit == ProgrammingKit.State.Missing
+                        val ready = state.kit == ProgrammingKit.State.Installed
+                        val status = when {
+                            !state.ready -> "先安装 Linux v2"
+                            ready -> "已安装 · Java 8 · API 34"
+                            missing -> "未安装 · 离线包 165 MiB"
+                            else -> "文件不完整，请移除后重新导入"
+                        }
+                        SettingsRow("Android 编译", status, divider = false,
+                            leading = { StateDot(if (ready) DotKind.Done else if (missing) DotKind.Idle else DotKind.Error) })
+                        Text(if (missing && state.ready) "制作调试 APK 时才需要。请选择 SugarDot-Android-Java-1.zip，安装后约占 348 MiB。"
+                            else "用于编译 Java 项目并签名调试 APK。使用 Git 或 Python 无需安装。",
+                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                        if (state.ready) DButton(if (missing) "导入编程工具包" else "移除编程工具", {
+                            if (missing) kitPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                            else confirm = "移除编程工具"
+                        }, enabled = active == 0, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            variant = if (missing) BtnVariant.Outline else BtnVariant.Ghost)
+                    }
                     state.error?.let { detail ->
                         var expanded by remember(detail) { mutableStateOf(false) }
                         SettingsCard(Modifier.padding(top = 10.dp)) {
-                            Text(if ("正在运行" in detail || "v2" in detail)
+                            Text(if ("编程工具" in detail || "正在运行" in detail || "v2" in detail)
                                 detail else setupFailure(detail, state.cached),
                                 Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = DshType.s14, color = Dsh.colors.labelPrimary)
                             DButton(if (expanded) "收起详情" else "查看错误详情", { expanded = !expanded },
@@ -303,13 +338,13 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                 HDivider()
                 Row(Modifier.fillMaxWidth().background(Dsh.colors.bgBase).padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DButton("本地导入", {
+                    DButton("导入 Linux 包", {
                         if (state.repair) confirm = "本地导入" else picker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
                     }, Modifier.weight(1f), enabled = active == 0, variant = BtnVariant.Outline)
                     if (!state.ready && (state.canDownload || state.cached)) DButton(when {
                         state.repair -> "修复环境"
                         state.cached -> "继续安装"
-                        else -> "下载安装"
+                        else -> "下载 Linux"
                     }, {
                         if (state.repair) confirm = "修复环境" else viewModel.downloadPackage()
                     }, Modifier.weight(1f), enabled = active == 0)

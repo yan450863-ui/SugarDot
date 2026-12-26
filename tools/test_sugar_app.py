@@ -31,6 +31,8 @@ class SugarAppTest(unittest.TestCase):
         self.assertEqual(self.call('check', 'demo-app')['kind'], 'android')
         self.assertEqual(self.call('pack', 'demo-app', '1.0.0')['format'], 'source-zip')
         self.call('apk', 'demo-app', '9000.0.0', fail=True)
+        if not self.call('doctor')['androidJavaKit']:
+            self.assertIn('android_kit_missing', self.call('apk', 'demo-app', '1.0.0', fail=True))
         (self.root / 'demo-app/AndroidManifest.xml').write_text('<broken>')
         self.call('apk', 'demo-app', '1.0.0', fail=True)
         self.assertFalse(list(self.root.rglob('*.apk')))
