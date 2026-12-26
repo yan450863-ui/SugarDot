@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
@@ -91,6 +93,7 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
     Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically) {
         val reply = finalReplyBlocks(turn)
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         if (reply.isNotEmpty()) {
             IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
                 val text = reply.joinToString("\n\n") { replyTextForCopy(it.text) }
@@ -102,18 +105,23 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
                     false
                 }
             }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-                size = 32.dp, iconSize = 15.dp, tint = if (copied) colors.success else colors.labelSecondary,
+                size = 40.dp, iconSize = 16.dp, tint = if (copied) colors.success else colors.labelSecondary,
                 contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
-            ReadAloudButton(readAloud, turn.key, size = 32.dp) { replySpeech(turn) }
         }
-        turn.endTime?.let {
-            Text(Fmt.stamp(context, it), Modifier.padding(horizontal = 3.dp), style = DshType.xxxs11,
+        }
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (reply.isNotEmpty()) ReadAloudButton(readAloud, turn.key, size = 40.dp) { replySpeech(turn) }
+        }
+        Box(Modifier.width(72.dp).height(40.dp), contentAlignment = Alignment.Center) {
+            turn.endTime?.let {
+            Text(Fmt.stamp(context, it), style = DshType.xxxs11,
                 color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
+            }
         }
-        if (onFork != null) Box {
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 32.dp, iconSize = 17.dp,
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (onFork != null) IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 40.dp, iconSize = 17.dp,
                 tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
-            if (menuOpen) Popup(alignment = Alignment.BottomStart,
+            if (onFork != null && menuOpen) Popup(alignment = Alignment.BottomStart,
                 onDismissRequest = { menuOpen = false }, properties = PopupProperties(focusable = true)) {
                 val reveal = remember { Animatable(if (motion) 0f else 1f) }
                 LaunchedEffect(motion) {
@@ -142,7 +150,7 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
         }
         }
         if (!turn.usage.isEmpty) {
-            ReplyUsageLine(turn, Modifier.widthIn(max = 190.dp).padding(start = 8.dp), alignEnd = true) { usageOpen = true }
+            ReplyUsageLine(turn, Modifier.weight(1f).padding(start = 8.dp), alignEnd = true) { usageOpen = true }
         }
     }
     if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }
