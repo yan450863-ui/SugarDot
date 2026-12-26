@@ -1,0 +1,178 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+const read = (f) => readFileSync(new URL('../' + f, import.meta.url));
+const upstream = {
+  'vendor/PLUGINS-CONTRACT.md': '20c7038489b416f0d2b6fe939ff23a2270fc1922',
+  'vendor/canvas.js': 'b65da03909e5f798d94fa5fb242233804cce0b69',
+  'vendor/privacy-core.mjs': '3a69305812db937bea0b86826d5c62b76d7f821f',
+  'vendor/data-chart.js': '1224ec2a2a5b42cf28661aa83ca5e48958602baa',
+  'vendor/ic_launcher_fg.xml': 'a943864b91fa26335fa4dd1413ed97d3d79582b2',
+  'vendor/ENGINE-CONTRACT.md': '46984129c24e5898e4d153d7d04ecfb7b60f8232',
+  LICENSE: 'd645695673349e3947e8e5ae42332d0ac3164cd7',
+};
+test('源文件与 SugarDot v3.1.7 Git 对象一致', () => {
+  for (const [file, sha] of Object.entries(upstream)) {
+    const content = read(file);
+    assert.equal(
+      createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex'),
+      sha,
+      file
+    );
+  }
+});
+test('离线资源完整，脚本哈希匹配，不依赖外部 JS', () => {
+  const html = read('entry/src/main/resources/rawfile/index.html')
+    .toString()
+    .replaceAll('\r\n', '\n');
+  const script = html.split('<script>')[1].split('</script>')[0];
+  assert.equal(html.split('<script>').length, 2);
+  assert(html.includes('sha256-' + createHash('sha256').update(script).digest('base64')));
+  assert.doesNotMatch(script, /from 'node:|require\(['"]|\beval\(/);
+  assert.doesNotMatch(html, /<script src|<iframe|SCRIPT_HASH|BRAND_MARK/);
+});
+test('鸿蒙清单、入口、页面和资源存在；只声明联网与使用期间的单次截图权限', () => {
+  for (const f of [
+    'build-profile.json5',
+    'entry/build-profile.json5',
+    'hvigor/hvigor-config.json5',
+    'oh-package.json5',
+    'entry/oh-package.json5',
+    'AppScope/app.json5',
+  ])
+    JSON.parse(read(f));
+  const m = JSON.parse(read('entry/src/main/module.json5')).module;
+  assert.deepEqual(m.requestPermissions, [
+    { name: 'ohos.permission.INTERNET' },
+    {
+      name: 'ohos.permission.CUSTOM_SCREEN_CAPTURE',
+      reason: '$string:capture_reason',
+      usedScene: { abilities: ['EntryAbility'], when: 'inuse' },
+    },
+  ]);
+  assert.deepEqual(m.abilities[0].supportWindowMode, ['fullscreen', 'floating']);
+  assert(
+    JSON.parse(read('AppScope/resources/base/element/string.json')).string.some(
+      (s) => s.name === 'capture_reason' && s.value.includes('一次')
+    )
+  );
+  assert(m.deviceTypes.includes('phone'));
+  assert(read('entry/src/main/' + m.abilities[0].srcEntry).length);
+  assert(read('AppScope/resources/base/media/app_icon.png').length > 500);
+  for (const page of JSON.parse(read('entry/src/main/resources/base/profile/main_pages.json')).src)
+    assert(read('entry/src/main/ets/' + page + '.ets').length);
+});
+
+test('受限权限配置只变更单条声明，可重复、可还原，未知参数不改清单', async (t) => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(), 'sugar-profile-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, 'entry/src/main'), { recursive: true });
+  const f = join(dir, 'entry/src/main/module.json5');
+  const base = JSON.parse(read('entry/src/main/module.json5'));
+  writeFileSync(f, JSON.stringify(base));
+  writeFileSync(join(dir, 'ball-profile.mjs'), read('ball-profile.mjs'));
+  const run = (arg) =>
+    spawnSync(process.execPath, ['ball-profile.mjs', arg], { cwd: dir, encoding: 'utf8' });
+  assert.notEqual(run('invalid').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(f)), base);
+  assert.match(run('local-ball').stdout, /不会授予权限/);
+  assert.equal(
+    JSON.parse(readFileSync(f)).module.requestPermissions.at(-1).name,
+    'ohos.permission.USE_FLOAT_BALL'
+  );
+  for (let i = 0; i < 2; i++) assert.match(run('approved-ball').stdout, /仍需华为审批/);
+  const approved = JSON.parse(readFileSync(f));
+  assert.deepEqual(approved.module.requestPermissions.pop(), {
+    name: 'ohos.permission.USE_FLOAT_BALL',
+  });
+  assert.deepEqual(approved, base);
+  assert.equal(run('standard').status, 0);
+  assert.deepEqual(JSON.parse(readFileSync(f)), base);
+});
+
+test('OCR 三个固定资源哈希与 Worker 入口；原生页不重复嵌入模型', () => {
+  const map = JSON.parse(read('ocr/sha256.json'));
+  const host = read('entry/src/main/resources/rawfile/index.html').toString();
+  for (const [name, digest] of Object.entries(map)) {
+    const data = read(
+      (name.endsWith('.js') ? 'ocr/' : 'entry/src/main/resources/rawfile/guest/') + name
+    );
+    assert.equal(createHash('sha256').update(data).digest('hex'), digest);
+    if (!name.endsWith('.js')) assert(!host.includes(data.toString('base64').slice(0, 1000)));
+  }
+  assert.match(host, /null\/\*ocr-images\*\//);
+  assert.doesNotMatch(host, /OCR_(LENGTHS|WORKER|SAMPLE|EMBED)/);
+  assert.match(read('entry/src/main/ets/pages/Index.ets').toString(), /'studyBackend'/);
+});
+
+test('OpenHarmony 独立编译配置保留桌面入口，移除 ShareKit，不修改或覆盖华为工程', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const tmp = mkdtempSync(join(tmpdir(), 'sugar-oh-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const mod = 'entry/src/main/module.json5',
+    before = read(mod),
+    script = fileURLToPath(new URL('../prepare-openharmony.mjs', import.meta.url));
+  for (const profile of ['standard', 'local-ball']) {
+    const out = join(tmp, profile);
+    const run = () => spawnSync(process.execPath, [script, out, profile], { encoding: 'utf8' });
+    const result = run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.notEqual(run().status, 0);
+    const m = JSON.parse(readFileSync(join(out, mod))).module;
+    const p = JSON.parse(readFileSync(join(out, 'build-profile.json5')));
+    assert.deepEqual(p.app.signingConfigs, []);
+    assert.equal(p.app.products[0].runtimeOS, 'OpenHarmony');
+    assert.equal(p.app.products[0].compileSdkVersion, '26.0.0');
+    assert.deepEqual(m.deviceTypes, ['default']);
+    assert.deepEqual(
+      m.abilities[0].skills.map((s) => s.actions),
+      [['ohos.want.action.home']]
+    );
+    assert.equal(
+      m.requestPermissions.some((v) => v.name.endsWith('USE_FLOAT_BALL')),
+      profile === 'local-ball'
+    );
+    assert.match(
+      readFileSync(join(out, 'entry/src/main/ets/StudyReader.ets'), 'utf8'),
+      /webOCR: boolean = true/
+    );
+  }
+  assert.deepEqual(read(mod), before);
+  assert.equal(JSON.parse(read('build-profile.json5')).app.products[0].runtimeOS, 'HarmonyOS');
+  assert.equal(
+    JSON.parse(read('build-profile.json5')).app.products[0].compileSdkVersion,
+    undefined
+  );
+});
+
+test('直读专版：独立生成，清单及原生代码都不带截屏，保留模型和闪控球', async t => {
+  const {mkdtempSync,rmSync,readdirSync,existsSync}=await import('node:fs');
+  const {join,dirname,resolve}=await import('node:path');const {tmpdir}=await import('node:os');
+  const {spawnSync}=await import('node:child_process');const {fileURLToPath}=await import('node:url');
+  const base=mkdtempSync(join(tmpdir(),'dot-direct-')),out=join(base,'project');
+  t.after(()=>{if(dirname(resolve(base))===resolve(tmpdir()))rmSync(base,{recursive:true,force:true});});
+  const before=read('entry/src/main/module.json5'),script=fileURLToPath(new URL('../prepare-direct.mjs',import.meta.url));
+  const run=()=>spawnSync(process.execPath,[script,out],{encoding:'utf8'});
+  const r=run();assert.equal(r.status,0,r.stderr);assert.notEqual(run().status,0);
+  const text=f=>readFileSync(join(out,f),'utf8');
+  const m=JSON.parse(text('entry/src/main/module.json5')).module;
+  assert.deepEqual(m.requestPermissions.map(x=>x.name).sort(),['ohos.permission.INTERNET','ohos.permission.USE_FLOAT_BALL']);
+  assert.deepEqual(m.extensionAbilities.map(x=>x.name),['StudyAccess']);
+  assert.deepEqual(JSON.parse(text('build-profile.json5')).app.signingConfigs,[]);
+  const root='entry/src/main/ets';
+  for(const name of readdirSync(join(out,root),{recursive:true}).filter(n=>n.endsWith('.ets')))
+    assert.doesNotMatch(text(join(root,name)), /\bscreenshot\s*[,}.]|\bscreenshot\.capture|CUSTOM_SCREEN_CAPTURE|requestPermissionsFromUser|AVScreenCapture|\.startScreenCapture\(/);
+  for(const name of ['StudySolver','StudyAccess','StudyNodes','StudyDirect','StudyGate','StudyBall'])assert(existsSync(join(out,root,name+'.ets')));
+  assert(!existsSync(join(out,root,'StudyShare.ets')));
+  assert.match(text(root+'/ScreenInput.ets'),/directOnly: boolean = true/);
+  assert.deepEqual(read('entry/src/main/module.json5'),before);
+});
