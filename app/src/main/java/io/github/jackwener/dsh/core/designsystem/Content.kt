@@ -60,6 +60,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.mikepenz.markdown.annotator.annotatorSettings
+import com.mikepenz.markdown.annotator.appendMarkdownLink
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.MarkdownSuccess
 import com.mikepenz.markdown.compose.MarkdownElement
@@ -134,7 +135,9 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
     }.copy(color = color)
     fun h(size: Int, line: Int, w: Int) = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(w))
     val code = DshType.mono12.copy(fontSize = if (chat) 14.sp else 11.sp, lineHeight = 21.sp, color = c.labelPrimary)
-    val inlineCode = body.copy(fontFamily = FontFamily.Monospace, fontSize = body.fontSize * 0.875f)
+    val reply = chat && !breaks && !compact
+    val inlineCode = body.copy(fontFamily = FontFamily.Monospace, fontSize = body.fontSize * 0.875f,
+        color = if (reply) c.selectionAccent else body.color)
     val links = TextLinkStyles(SpanStyle(color = if (chat) c.selectionAccent else c.link, textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline, fontWeight = FontWeight.Medium))
     val colors = markdownColor(text = color, codeBackground = c.codeBlock, inlineCodeBackground = c.inlineCode,
         dividerColor = c.borderL2, tableBackground = c.bgModule)
@@ -150,8 +153,18 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             referenceLinkHandler = references,
             highlightSpanStyle = SpanStyle(color = colors.highlightText, background = colors.highlightBackground),
         )
+        val citation = annotatorSettings(
+            linkTextSpanStyle = TextLinkStyles(SpanStyle(color = c.labelSecondary, fontSize = body.fontSize * .84f)),
+            annotator = defaultAnnotator, referenceLinkHandler = references,
+        )
         markdownAnnotator(config) { content, node ->
-            if (node.type != MarkdownElementTypes.STRONG) false
+            if (reply && node.type == MarkdownElementTypes.INLINE_LINK &&
+                isSourceLink(content.substring(node.startOffset, node.endOffset))) {
+                val start = length
+                appendMarkdownLink(content, node, citation)
+                addStringAnnotation(SourceTag, "", start, length)
+                true
+            } else if (node.type != MarkdownElementTypes.STRONG) false
             else {
                 pushStyle(strongStyle)
                 buildMarkdownAnnotatedString(content, node, settings)
@@ -189,7 +202,12 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             textLink = links,
             table = body.copy(fontSize = if (chat) 14.sp else 13.sp, lineHeight = 21.sp),
         ),
-        padding = markdownPadding(block = if (compact) 2.dp else if (chat) 10.dp else 6.dp, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
+        padding = markdownPadding(block = when {
+            compact -> 2.dp
+            reply -> replyGap
+            chat -> 10.dp
+            else -> 6.dp
+        }, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
             codeFence = { MarkdownCodeFence(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
@@ -201,7 +219,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
         ) else markdownComponents(
             codeFence = { MarkdownCodeFence(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
             codeBlock = { MarkdownCodeBlock(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
-            paragraph = { TechnicalParagraph(it.content, it.node, it.typography.paragraph) },
+            paragraph = { TechnicalParagraph(it.content, it.node, it.typography.paragraph, reply) },
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },
             table = { DshTable(it.content, it.node, it.typography.table, inline = chat && !breaks) },
         ),
@@ -225,13 +243,13 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
                 state.node.children.forEachIndexed { index, node ->
                     if (index > 0) {
                         val extra = when (node.type) {
-                            MarkdownElementTypes.ATX_1 -> 14
-                            MarkdownElementTypes.ATX_2 -> 10
-                            MarkdownElementTypes.ATX_3 -> 8
-                            MarkdownElementTypes.ATX_4 -> 4
-                            else -> 0
+                            MarkdownElementTypes.ATX_1 -> if (reply) headingExtra(1) else 14.dp
+                            MarkdownElementTypes.ATX_2 -> if (reply) headingExtra(2) else 10.dp
+                            MarkdownElementTypes.ATX_3 -> if (reply) headingExtra(3) else 8.dp
+                            MarkdownElementTypes.ATX_4 -> if (reply) headingExtra(4) else 4.dp
+                            else -> 0.dp
                         }
-                        if (extra > 0) androidx.compose.foundation.layout.Spacer(Modifier.height(extra.dp))
+                        if (extra > 0.dp) Spacer(Modifier.height(extra))
                     }
                     val heading = node.type == MarkdownElementTypes.ATX_2 || node.type == MarkdownElementTypes.ATX_3
                     val tight = afterHeading && node.type == MarkdownElementTypes.PARAGRAPH

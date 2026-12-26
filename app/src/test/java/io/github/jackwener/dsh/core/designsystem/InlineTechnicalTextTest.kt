@@ -10,6 +10,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class InlineTechnicalTextTest {
+    @Test fun onlySourceLabelsUsePills() {
+        assertEquals(true, isSourceLink("[cpolar](https://www.cpolar.com/help)"))
+        assertEquals(true, isSourceLink("[2](https://example.org/article)"))
+        assertEquals(false, isSourceLink("[查看原文](https://example.org)"))
+        assertEquals(false, isSourceLink("[example.org](https://example.org.other.com)"))
+        assertEquals(false, isSourceLink("[1](file:///tmp/test)"))
+        assertEquals(false, isSourceLink("[1](https://example.org"))
+    }
+
     private fun marked(source: AnnotatedString): List<String> {
         val result = technicalText(source)
         assertEquals(source.text, result.text)

@@ -24,13 +24,26 @@ import com.mikepenz.markdown.compose.elements.MarkdownText
 import org.intellij.markdown.ast.ASTNode
 
 private const val Technical = "dsh.technical"
+internal const val SourceTag = "dsh.source"
+
+// Keep descriptive links and mismatched host labels visibly underlined.
+internal fun isSourceLink(markdown: String): Boolean {
+    val split = markdown.indexOf("](")
+    if (split !in 2..25 || !markdown.startsWith('[') || !markdown.endsWith(')')) return false
+    val label = markdown.substring(1, split).lowercase()
+    val uri = runCatching { java.net.URI(markdown.substring(split + 2, markdown.lastIndex)) }.getOrNull() ?: return false
+    if (uri.scheme !in setOf("https", "http") || uri.userInfo != null) return false
+    val host = uri.host?.lowercase()?.removePrefix("www.") ?: return false
+    return label.toIntOrNull() in 1..999 || label.removePrefix("www.") == host ||
+        (host.count { it == '.' } == 1 && label == host.substringBefore('.'))
+}
 private const val Segment = """[\p{L}\p{N}_.@+~-]+"""
 private const val File = """(?:[a-z0-9_.+~-]*|(?<!\p{L})[\u3400-\u9fff0-9_-]+)\.(?:kt[s]?|java|py|sh|bat|ps1|tsx?|jsx?|mjs|css|html?|xml|ya?ml|toml|json|md|txt|log|sql|db|apk|aab|jar|zip|tar|gz|7z|pdf|docx?|xlsx?|pptx?|png|jpe?g|webp|svg|gif|mp[34]|wav|csv|env|gitignore|gradle|rs|go|cpp|hpp|c|h|dart|swift|exe|dll|so)"""
 private const val Path = """(?:[a-z]:[\\/]|(?:\.{1,2}|~)?/|[a-z_.~-][a-z0-9_.~-]*[\\/])(?:(?!$File[\u3400-\u9fff])$Segment[\\/])*+(?:$File(?=[\u3400-\u9fff])|$Segment)"""
 private const val Command = """(?:git|npm|pnpm|yarn|npx|python3?|pip3?|node|adb|gradle|(?:\./)?gradlew|docker|cargo|curl|cd|ls|cat|mkdir|bash|sh)(?:[ \t]+[a-z0-9_./~:@=+\\-]+)++"""
 private val tokens = Regex("""(?:[a-z]+://|www\.)[^\s，。；]+|(?<![a-z0-9_@./\\-])(?:$Command|$Path|$File|pwd|ls|whoami)(?![a-z0-9_])""", RegexOption.IGNORE_CASE)
 
-internal fun technicalText(source: AnnotatedString): AnnotatedString {
+internal fun technicalText(source: AnnotatedString, ink: Color = Color(0xff242932)): AnnotatedString {
     val code = source.spanStyles.filter { it.item.fontFamily == FontFamily.Monospace }
     val ranges = code.map { it.start until it.end }.toMutableList()
     for (match in tokens.findAll(source.text)) {
@@ -39,7 +52,7 @@ internal fun technicalText(source: AnnotatedString): AnnotatedString {
         if (code.none { it.start < end && it.end > match.range.first }) ranges.add(match.range.first until end)
     }
     if (ranges.isEmpty()) return source
-    val mono = SpanStyle(fontFamily = FontFamily.Monospace, color = Color(0xff242932), background = Color.Transparent)
+    val mono = SpanStyle(fontFamily = FontFamily.Monospace, color = ink, background = Color.Transparent)
     return buildAnnotatedString {
         append(source)
         for (range in ranges) {
@@ -75,40 +88,44 @@ internal inline fun technicalBounds(text: String, start: Int, end: Int, box: (In
 }
 
 @Composable
-internal fun TechnicalParagraph(content: String, node: ASTNode, style: TextStyle) {
+internal fun TechnicalParagraph(content: String, node: ASTNode, style: TextStyle, reply: Boolean = false) {
     val source = remember(content, node) { content.substring(node.startOffset, node.endOffset) }
     val ranges = remember(source) { formulaRanges(source) }
     if (ranges.isNotEmpty() && "](" !in source && "][" !in source && "://" !in source) {
-        FormulaParagraph(source, ranges, style) { FormattedParagraph(content, node, style) }
-    } else FormattedParagraph(content, node, style)
+        FormulaParagraph(source, ranges, style) { FormattedParagraph(content, node, style, reply) }
+    } else FormattedParagraph(content, node, style, reply)
 }
 
 @Composable
-private fun FormattedParagraph(content: String, node: ASTNode, style: TextStyle) {
+private fun FormattedParagraph(content: String, node: ASTNode, style: TextStyle, reply: Boolean) {
     val settings = annotatorSettings()
     val raw = buildAnnotatedString {
         pushStyle(style.toSpanStyle())
         buildMarkdownAnnotatedString(content, node, settings)
         pop()
     }
-    val text = remember(raw) { technicalText(raw) }
+    val colors = Dsh.colors
+    val ink = if (reply) colors.selectionAccent else if (colors.isDark) colors.labelPrimary else Color(0xff242932)
+    val fill = if (colors.isDark) Color(0xff30343b) else Color(0xfff2f4f7)
+    val text = remember(raw, ink) { technicalText(raw, ink) }
     val layout = remember { mutableStateOf<TextLayoutResult?>(null) }
-    val background = if (text === raw) Modifier else Modifier.drawBehind {
+    val background = if (text === raw && text.getStringAnnotations(SourceTag, 0, text.length).isEmpty()) Modifier else Modifier.drawBehind {
         val result = layout.value ?: return@drawBehind
         val rendered = result.layoutInput.text
-        val radius = CornerRadius(4.dp.toPx())
-        for (span in rendered.getStringAnnotations(Technical, 0, rendered.length)) {
+        for (tag in listOf(Technical, SourceTag)) for (span in rendered.getStringAnnotations(tag, 0, rendered.length)) {
+            val source = tag == SourceTag
+            val radius = CornerRadius((if (source) 12.dp else 4.dp).toPx())
             if (span.start >= span.end) continue
             for (line in result.getLineForOffset(span.start)..result.getLineForOffset(span.end - 1)) {
                 val start = maxOf(span.start, result.getLineStart(line))
                 val end = minOf(span.end, result.getLineEnd(line))
                 if (start >= end) continue
                 val bounds = technicalBounds(rendered.text, start, end, result::getBoundingBox) ?: continue
-                val inset = bounds.height * .09f
+                val inset = bounds.height * (if (source) .05f else .09f)
                 val origin = Offset(bounds.left - 1.dp.toPx(), bounds.top + inset)
                 val box = Size(bounds.width + 2.dp.toPx(), bounds.height - 2 * inset)
-                drawRoundRect(Color(0xfff3f4f6), origin, box, radius)
-                drawRoundRect(Color(0xffb9bec7), origin, box, radius, style = Stroke(.5f))
+                drawRoundRect(fill, origin, box, radius)
+                drawRoundRect(colors.labelPrimary.copy(alpha = if (source) .18f else .08f), origin, box, radius, style = Stroke(.5.dp.toPx()))
             }
         }
     }

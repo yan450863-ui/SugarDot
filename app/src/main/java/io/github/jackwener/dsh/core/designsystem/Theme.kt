@@ -115,10 +115,19 @@ fun DshTheme(@Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.System, c
 
 internal val LocalReadingNight = androidx.compose.runtime.compositionLocalOf { false }
 internal val LocalReading = androidx.compose.runtime.compositionLocalOf { 1 }
+internal val replyGap = 6.dp
+internal fun headingExtra(level: Int) = when (level) {
+    1 -> 8.dp
+    2 -> 6.dp
+    3 -> 4.dp
+    4 -> 2.dp
+    else -> 0.dp
+}
+
 internal fun readingStyle(index: Int) = when (index) {
     0 -> DshType.body.copy(fontSize = 15.sp, lineHeight = 22.sp)
     2 -> DshType.body.copy(fontSize = 17.sp, lineHeight = 28.sp)
-    else -> DshType.body.copy(lineHeight = 25.sp)
+    else -> DshType.body.copy(lineHeight = 24.sp)
 }
 
 object Dsh {

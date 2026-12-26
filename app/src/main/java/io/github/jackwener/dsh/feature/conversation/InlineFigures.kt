@@ -39,14 +39,14 @@ internal fun proseBlocks(text: String): List<String> {
 @Composable
 internal fun ReplyProse(text: String) {
     val blocks = remember(text) { proseBlocks(text) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(replyGap)) {
         blocks.forEachIndexed { i, block ->
             DshMarkdown(block, Modifier.padding(top = when {
                 i == 0 -> 0.dp
-                block.startsWith("# ") -> 14.dp
-                block.startsWith("## ") -> 10.dp
-                block.startsWith("### ") -> 8.dp
-                block.startsWith("#### ") -> 4.dp
+                block.startsWith("# ") -> headingExtra(1)
+                block.startsWith("## ") -> headingExtra(2)
+                block.startsWith("### ") -> headingExtra(3)
+                block.startsWith("#### ") -> headingExtra(4)
                 else -> 0.dp
             }), chat = true)
         }

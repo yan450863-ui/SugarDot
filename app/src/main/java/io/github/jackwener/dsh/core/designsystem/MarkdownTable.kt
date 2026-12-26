@@ -80,7 +80,11 @@ internal fun TableGrid(
         Box(Modifier.clipToBounds().horizontalScroll(scroll)) {
             Layout(content = {
                 repeat(count) { r -> repeat(cols) { col ->
-                    Box(if (col == 0 && pin) Modifier.background(c.bgBase) else Modifier) { cell(r, col) }
+                    Box(when {
+                        r == 0 -> Modifier.background(c.selectedFill)
+                        col == 0 && pin -> Modifier.background(c.bgBase)
+                        else -> Modifier
+                    }) { cell(r, col) }
                 } }
                 repeat(count - 1) { Box(Modifier.background(c.borderL2)) }
             }) { measurables, _ ->

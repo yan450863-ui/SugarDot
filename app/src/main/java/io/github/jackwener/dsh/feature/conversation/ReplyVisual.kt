@@ -96,7 +96,7 @@ private fun VisualDisclosure(title: String, expanded: Boolean, details: Boolean 
 private fun ChartBody(data: ReplyPart.Data) {
     var query by rememberSaveable(data) { mutableStateOf("") }
     val filtered = if (query.isBlank()) data else data.copy(rows = data.rows.filter { it.label.contains(query.trim(), true) })
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (data.options.filter) androidx.compose.material3.OutlinedTextField(query, { query = it.take(80) },
             Modifier.fillMaxWidth(), placeholder = { Text("按名称筛选") }, singleLine = true)
         if (filtered.rows.isEmpty() || (data.kind == "trend" && filtered.rows.size < 2) ||
@@ -121,13 +121,13 @@ private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) 
         Modifier.fillMaxWidth().clip(Radius.lg)
             .background(colors.bgModule.copy(alpha = .52f))
             .border(Hairline, colors.borderL2, Radius.lg)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         title?.takeIf { it.isNotBlank() }?.let {
             Row(
-                Modifier.fillMaxWidth().clip(Radius.md).clickable { expanded = !expanded }
-                    .heightIn(min = 44.dp).padding(horizontal = 2.dp),
+                Modifier.fillMaxWidth().clip(Radius.md).clickable(role = Role.Button) { expanded = !expanded }
+                    .heightIn(min = 48.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -157,7 +157,7 @@ internal fun ReplyMarkdown(
     val palette = if (night) DarkDsh else Dsh.colors
     androidx.compose.runtime.CompositionLocalProvider(LocalDshColors provides palette) {
     val surface = if (night) Modifier.clip(Radius.md).background(palette.bgBase).padding(10.dp) else Modifier
-    Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         parts.forEachIndexed { index, source ->
             val part = if (source is ReplyPart.Deferred) {
                 var show by rememberSaveable(source.number, source.payload) { mutableStateOf(false) }
