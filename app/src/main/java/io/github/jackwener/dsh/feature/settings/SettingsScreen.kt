@@ -51,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -179,7 +180,13 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                  content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides SettingsDsh) {
         MaterialTheme(colorScheme = schemeOf(SettingsDsh)) {
-            Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().imePadding(),
+            Column(Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to Dsh.colors.brandPrimary.copy(alpha = .045f),
+                    .22f to Dsh.colors.bgBase,
+                    1f to Dsh.colors.bgBase,
+                )
+            ).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

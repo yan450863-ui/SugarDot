@@ -4,6 +4,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -176,6 +180,9 @@ internal fun SugarComposer(
     nativeDeepSeekAvailable: Boolean,
 ) {
     val colors = Dsh.colors
+    val motion = rememberHomeMotion()
+    val launchScale = remember(state, motion) { Animatable(1f) }
+    val plusScale = remember(state, motion) { Animatable(1f) }
     var attachmentsOpen by remember(state) { mutableStateOf(false) }
     var stickersOpen by remember(state) { mutableStateOf(false) }
     var focused by remember(state) { mutableStateOf(false) }
@@ -226,16 +233,20 @@ internal fun SugarComposer(
         compactModelLabel(modelName, model.model)
     }
     val modelSummary = if (modelUnavailable) modelName else stringResource(R.string.sugar_model_with_provider, providerName, modelName)
+    // Keep the editor anchored to the action row while it opens. A slightly longer
+    // ease gives the IME and the editor content time to settle together.
     val progress = animateFloatAsState(
         if (editing || focused || modelPicker?.open == true || modelPicker?.returningToEditor == true) 1f else 0f,
-        animationSpec = tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "composer-height",
+        animationSpec = tween(360, easing = androidx.compose.animation.core.FastOutSlowInEasing), label = "composer-height",
     )
     val openModelPicker = {
         val keyboardHeight = (ime.getBottom(density) - navBars.getBottom(density)).coerceAtLeast(0)
         modelPicker?.show(keyboardHeight, with(density) { 320.dp.roundToPx() })
         closeEditor()
     }
-    val compact by remember(progress) { derivedStateOf { progress.value < 0.5f } }
+    // The compact preview should leave only after the expanded editor is almost in
+    // place. Switching at the midpoint made the placeholder visibly jump.
+    val compact by remember(progress) { derivedStateOf { progress.value < 0.88f } }
     val preview = when {
         state.text.isNotBlank() -> state.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
         state.pending > 0 -> "正在准备附件…"
@@ -292,12 +303,13 @@ internal fun SugarComposer(
     }
 
     Surface(
-        modifier = Modifier.onGloballyPositioned { outsideTap?.bounds = it.boundsInRoot() },
+        modifier = Modifier.onGloballyPositioned { outsideTap?.bounds = it.boundsInRoot() }
+            .editorFlash(editing || focused, motion),
         shape = Radius.panel,
         color = ChatPalette.composer,
         contentColor = colors.labelPrimary,
         shadowElevation = 2.dp,
-        border = androidx.compose.foundation.BorderStroke(Hairline, colors.borderL1),
+        border = androidx.compose.foundation.BorderStroke(Hairline, if (editing || focused) colors.info.copy(alpha = .4f) else colors.borderL1),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
             QuoteChip(state)
@@ -367,9 +379,16 @@ internal fun SugarComposer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { attachmentsOpen = true },
+                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                        attachmentsOpen = true
+                        if (motion) scope.launch { plusScale.buttonPulse(.82f) }
+                    },
                         contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_plus_outline, size = 22.dp, tint = colors.labelPrimary,
+                        DIcon(R.drawable.dsw_plus_outline, modifier = Modifier.graphicsLayer {
+                            scaleX = plusScale.value
+                            scaleY = scaleX
+                            rotationZ = (1f - scaleX) * 80f
+                        }, size = 22.dp, tint = colors.labelPrimary,
                             contentDescription = stringResource(R.string.plus_hint))
                     }
                     Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -420,22 +439,36 @@ internal fun SugarComposer(
                         editingMessage -> R.string.edit_resend
                         else -> R.string.send_message
                     }
-                    val sendFill = when {
-                        stop -> Modifier.background(colors.labelPrimary)
-                        sendEnabled -> Modifier.background(colors.brandPrimary)
-                        else -> Modifier.background(colors.buttonPrimaryDimmed)
+                    val ready = sendEnabled && !stop
+                    val readyScale = remember(state, motion) { Animatable(1f) }
+                    LaunchedEffect(state, ready, motion) {
+                        if (ready && motion) readyScale.buttonPulse(.8f) else readyScale.snapTo(1f)
                     }
+                    val targetFill = when {
+                        stop -> colors.labelPrimary
+                        ready -> colors.brandPrimary
+                        else -> colors.buttonPrimaryDimmed
+                    }
+                    val fill = animateColorAsState(targetFill, tween(if (motion && !stop) 220 else 0), label = "send-fill")
                     IconButton(onClick = {
                         if (stop) onStop() else {
                             if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
+                            if (motion) scope.launch { launchScale.buttonPulse(.88f) }
                             closeEditor()
                             onSend()
                         }
                     }, enabled = sendEnabled, modifier = Modifier.size(48.dp)) {
-                        Box(Modifier.size(38.dp).clip(CircleShape).then(sendFill), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(38.dp).graphicsLayer {
+                            scaleX = if (stop) 1f else launchScale.value
+                            scaleY = scaleX
+                        }.clip(CircleShape).drawBehind { drawCircle(if (stop) targetFill else fill.value) },
+                            contentAlignment = Alignment.Center) {
                             if (state.pending > 0) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
                                 Spinner(20.dp, colors.info)
-                            } else DIcon(sendIcon, size = 21.dp, tint = if (sendEnabled) Color.White else colors.labelTertiary,
+                            } else DIcon(sendIcon, modifier = Modifier.graphicsLayer {
+                                scaleX = if (ready) readyScale.value else 1f
+                                scaleY = scaleX
+                            }, size = 21.dp, tint = if (sendEnabled) Color.White else colors.labelTertiary,
                                 contentDescription = stringResource(sendLabel))
                         }
                     }
@@ -749,7 +782,15 @@ private fun SugarPopup(width: Dp, maxHeight: Dp, alignRight: Boolean, onDismiss:
     }
     // Keep the editor's input connection and composing text when a popup item is tapped.
     Popup(position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = false)) {
-        Surface(Modifier.width(width), shape = RoundedCornerShape(24.dp), color = colors.floating,
+        val animate = rememberHomeMotion()
+        val enter = remember(animate) { Animatable(if (animate) 0f else 1f) }
+        LaunchedEffect(enter) { if (animate) enter.animateTo(1f, tween(190)) }
+        Surface(Modifier.width(width).graphicsLayer {
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)
+            alpha = enter.value
+            scaleX = .94f + .06f * enter.value
+            scaleY = scaleX
+        }, shape = RoundedCornerShape(24.dp), color = colors.floating,
             contentColor = colors.labelPrimary, shadowElevation = 12.dp) {
             Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(8.dp)) { content() }
         }

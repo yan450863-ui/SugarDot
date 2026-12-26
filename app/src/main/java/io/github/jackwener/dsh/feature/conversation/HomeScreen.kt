@@ -496,8 +496,10 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
             browserOpen = true
         },
     ) {
-    Box(Modifier.fillMaxSize().chatBackground().statusBarsPadding().navigationBarsPadding()
-        .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
+    Box(Modifier.fillMaxSize()) {
+        HomeBackdrop(welcome = empty && live.hostId == null)
+        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+            .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
     val bottomSpace = when {
         drawerOpen -> Modifier
         pickerOpen -> Modifier.padding(bottom = pickerHeight)
@@ -519,7 +521,8 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
             ConversationBody(vm, currentId, live, conv, empty, composer, actions,
-                lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth())
+                lineage, artifacts, streams, onSettings, Modifier.weight(1f).fillMaxWidth(),
+                animateHome = !drawerOpen && !browserOpen && !pickerOpen && boardId == null && !waitingOnUser)
         }
         if (conv != null) {
             if (!empty) Spacer(Modifier.height(6.dp))
@@ -541,6 +544,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
             },
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
     }
     }
     }
@@ -578,12 +582,13 @@ private fun ConversationBody(
     empty: Boolean, composer: ComposerState, actions: MessageActions,
     lineage: io.github.jackwener.dsh.core.session.Lineage, artifacts: WorkspaceArtifacts?,
     streams: androidx.compose.runtime.saveable.SaveableStateHolder, onSettings: (String?) -> Unit, modifier: Modifier,
+    animateHome: Boolean,
 ) {
     // Each conversation's list position and tail-following outlive 轨迹 and switching away (#76).
     Box(modifier) {
         when {
             conv == null -> Unit
-            empty -> EmptyHero(vm, onQuickStart = { text ->
+            empty -> EmptyHero(vm, animateHome, onQuickStart = { text ->
                 composer.text = text
                 composer.focusRequest++
             })
@@ -610,7 +615,7 @@ private fun ConversationBody(
 }
 
 @Composable
-private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
+private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, onQuickStart: (String) -> Unit) {
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
@@ -622,7 +627,7 @@ private fun EmptyHero(vm: HomeViewModel, onQuickStart: (String) -> Unit) {
     val recentStatus = recent?.let { status[it.id] } ?: RowStatus.Idle
     if (remote == null) {
         androidx.compose.runtime.key(currentId) {
-            HomeStarlight(recent, recentStatus, onOpen = vm::open, onQuickStart = onQuickStart)
+            HomeStarlight(recent, recentStatus, animateHome = animateHome, onOpen = vm::open, onQuickStart = onQuickStart)
         }
     } else {
         HomeHero(remote.host?.name, recent, recentStatus, onOpen = vm::open, onQuickStart = onQuickStart)

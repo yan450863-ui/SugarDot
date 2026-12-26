@@ -83,6 +83,7 @@ import kotlin.random.Random
 internal fun HomeStarlight(
     recent: SessionEntity?, recentStatus: RowStatus, onOpen: (String) -> Unit,
     onQuickStart: (String) -> Unit,
+    animateHome: Boolean = true,
 ) {
     val scene = remember { StarlightScene() }
     val handoff = LocalStartupMascotHandoff.current
@@ -90,9 +91,11 @@ internal fun HomeStarlight(
     DisposableEffect(handoff) { onDispose { handoff?.clear(handoffOwner) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var quickStart by remember { mutableStateOf(false) }
-    LaunchedEffect(scene, lifecycle, quickStart, handoff) {
+    val motion = rememberHomeMotion() && handoff == null
+    val playing = motion && animateHome && !quickStart && androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(scene, lifecycle, playing) {
         // Don't animate two full-screen particle fields simultaneously during startup.
-        if (!quickStart && handoff == null) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+        if (playing) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var previous = withFrameMillis { it }
             while (true) withFrameMillis {
                 scene.advance((it - previous).coerceIn(0L, 50L).toFloat())
@@ -116,7 +119,8 @@ internal fun HomeStarlight(
         val paintedHeight = mascotWidth * (170f / 188f)
         val geometry = remember(scene) { StarlightLayout() }
         Canvas(Modifier.fillMaxSize().onGloballyPositioned { geometry.field = it }
-            .pointerInput(scene, mascotWidth) {
+            .pointerInput(scene, mascotWidth, playing) {
+                if (!playing) return@pointerInput
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                     while (true) {
@@ -145,7 +149,7 @@ internal fun HomeStarlight(
             Box(Modifier.size(width = maxOf(48.dp, mascotWidth), height = maxOf(48.dp, paintedHeight))
                 .onGloballyPositioned { geometry.candy = it }
                 .clickable(interactionSource = null, indication = null, onClickLabel = ripple, role = Role.Button) {
-                    geometry.hub(pixelsPerDp)?.let { point ->
+                    if (playing) geometry.hub(pixelsPerDp)?.let { point ->
                         scene.touch(point, point, mascotWidth.value)
                     }
                 }, contentAlignment = Alignment.Center) {
@@ -153,8 +157,11 @@ internal fun HomeStarlight(
                     Modifier.size(mascotWidth, paintedHeight)
                         .onGloballyPositioned { handoff?.setBounds(handoffOwner, it.boundsInRoot()) }
                         .graphicsLayer {
-                            scaleX = scene.candyScale
-                            scaleY = scaleX
+                            val pose = if (motion) scene.pose(mascotWidth.value) else null
+                            scaleX = pose?.sx ?: 1f
+                            scaleY = pose?.sy ?: 1f
+                            translationY = (pose?.dy ?: 0f) * density
+                            rotationZ = pose?.tilt ?: 0f
                             alpha = handoff?.homeAlpha ?: 1f
                         })
             }
@@ -251,10 +258,7 @@ private class StarlightScene {
     private var previousStar = -1
     private var arrivedAt = -2_000f
 
-    val candyScale: Float get() {
-        val elapsed = time - arrivedAt
-        return 1f + .025f * smooth(elapsed, 0f, 190f) * (1f - smooth(elapsed, 190f, 520f))
-    }
+    fun pose(width: Float) = crystalPose(time, time - arrivedAt, width)
 
     fun advance(delta: Float) { time += delta }
 
@@ -281,8 +285,9 @@ private class StarlightScene {
         apps.removeAll { app ->
             (t - app.start >= 2240f).also { expired -> if (expired) stars[app.star].start += 2240f }
         }
-        val auraRadius = width * .33f
+        val auraRadius = min(width * .41f, candyWidth * 1.85f)
         if (auraRadius > 0f) drawCircle(Brush.radialGradient(AuraColors, hub, auraRadius), auraRadius, hub)
+        crystalOrbits(hub, candyWidth, width, height, t)
         crests.clear()
         val iterator = waves.iterator()
         while (iterator.hasNext()) {
