@@ -24,6 +24,7 @@ internal data class RecordDraft(
     val folder: String = "通用",
     val fromChat: Boolean = false,
     val projectId: String? = null,
+    val notebookSession: String? = null,
 ) {
     fun reminderAt(): Long? {
         if (kind != RecordKind.PLAN || date == null || time == null || done) return null
@@ -143,3 +144,7 @@ internal fun memoryConflict(a: RecordDraft, b: RecordDraft): Boolean {
     fun key(s: String) = memoryKey(s).split('：', ':', '=', limit = 2).takeIf { it.size == 2 }?.firstOrNull()?.takeIf { it.isNotBlank() }
     return key(a.text) != null && key(a.text) == key(b.text) && memoryKey(a.text) != memoryKey(b.text)
 }
+
+internal fun List<ChatRecord>.notebookEntries(session: String) = filter {
+    it.draft.notebookSession == session && it.draft.kind in listOf(RecordKind.NOTE, RecordKind.CAUTION)
+}.sortedWith(compareByDescending<ChatRecord> { it.draft.pinned }.thenByDescending { it.updatedAt })

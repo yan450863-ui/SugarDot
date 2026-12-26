@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import io.github.jackwener.dsh.core.mainchat.RecordKind
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -170,6 +171,9 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     fun settingsPage(section: SettingsSection) { close(); onSettings(section.name) }
     fun back() = onPage(if (current == HeaderPage.ConfirmFull || current == HeaderPage.PermissionHelp) HeaderPage.Permission else HeaderPage.Menu)
     val scroll = rememberScrollState()
+    val agentsScroll = rememberScrollState()
+    var showChildren by remember(id) { mutableStateOf(false) }
+    val savedTabs = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     val view by vm.view.collectAsStateWithLifecycle()
     var expanded by remember(id) { mutableStateOf(false) }
     if (view == SessionView.Details) {
@@ -177,7 +181,9 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         return
     }
     val context = LocalContext.current
-    val root = current == HeaderPage.Menu || current == HeaderPage.Tasks
+    val providers = remember(settings.providers) { settings.providers.associate { it.id to it.name } }
+    val tabs = listOf(HeaderPage.Menu, HeaderPage.Agents, HeaderPage.Tasks)
+    val root = current in tabs
     val record = when (current) {
         HeaderPage.Notes -> RecordKind.NOTE
         HeaderPage.Memory -> RecordKind.MEMORY
@@ -188,12 +194,12 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         Row(Modifier.fillMaxWidth().heightIn(min = 62.dp), verticalAlignment = Alignment.CenterVertically) {
             if (root) {
                 ChoiceStrip(
-                    labels = listOf(stringResource(R.string.header_info), stringResource(R.string.header_tasks)),
-                    selected = if (current == HeaderPage.Tasks) 1 else 0,
+                    labels = listOf(stringResource(R.string.work_session), stringResource(R.string.subagent_section), stringResource(R.string.header_tasks)),
+                    selected = tabs.indexOf(current),
                     modifier = Modifier.weight(1f), tabs = true,
-                    enabled = { it == 1 || (allowInfo && conversation != null) },
-                    badge = { if (it == 1 && taskCount > 0) if (taskCount > 99) "99+" else taskCount.toString() else null },
-                    onSelect = { onPage(if (it == 1) HeaderPage.Tasks else HeaderPage.Menu) },
+                    enabled = { it == 2 || (allowInfo && conversation != null) },
+                    badge = { if (it == 2 && taskCount > 0) if (taskCount > 99) "99+" else taskCount.toString() else null },
+                    onSelect = { onPage(tabs[it]) },
                 )
             } else {
                 IconBtn(R.drawable.dsw_chevron_left_outline, ::back, contentDescription = stringResource(R.string.back))
@@ -202,6 +208,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                     RecordKind.MEMORY -> stringResource(R.string.chat_memory)
                     RecordKind.PLAN -> stringResource(R.string.header_schedule)
                     else -> when (current) {
+                        HeaderPage.Route -> stringResource(R.string.work_route)
                         HeaderPage.Context -> stringResource(R.string.sd_context)
                         HeaderPage.Usage -> stringResource(R.string.header_usage)
                         HeaderPage.Reasoning -> stringResource(R.string.header_reasoning)
@@ -210,44 +217,45 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                     }
                 }, Modifier.weight(1f), style = DshType.base16m, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp, contentDescription = stringResource(R.string.close))
+            if (!root) IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp, contentDescription = stringResource(R.string.close))
         }
-        if (current == HeaderPage.Tasks) { tasks(); return@Column }
+        if (current == HeaderPage.Tasks) { savedTabs.SaveableStateProvider("tasks/$id") { tasks() }; return@Column }
         if (record != null) {
-            key(record, id) { ChatRecordsPanel(ChatRecordsRequest(record, id = recordId), projectId = vm.workspaceRepository.binding(id)?.projectId, projectName = { vm.workspaceRepository.project(it)?.name }, review = { vm.reviewMemory() }) { receipt ->
+            key(record, id) { ChatRecordsPanel(ChatRecordsRequest(record, id = recordId, notebookSession = id.takeIf { record == RecordKind.NOTE }), projectId = vm.workspaceRepository.binding(id)?.projectId, projectName = { vm.workspaceRepository.project(it)?.name }, review = { vm.reviewMemory() }) { receipt ->
                 val message = listOfNotNull(receipt.label, receipt.detail).joinToString(" · ") { context.getString(it) }
                 android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
             } }
             return@Column
         }
         if (conversation == null) return@Column
+        val motion = rememberHomeMotion()
         key(current) {
-            Column(Modifier.weight(1f).verticalScroll(if (current == HeaderPage.Menu) scroll else rememberScrollState())
+            val entrance = remember { androidx.compose.animation.core.Animatable(if (motion) 0f else 1f) }
+            LaunchedEffect(current) { if (motion) entrance.animateTo(1f, androidx.compose.animation.core.tween(210)) }
+            Column(Modifier.weight(1f).graphicsLayer {
+                alpha = entrance.value
+                translationX = (1f - entrance.value) * 10.dp.toPx()
+            }.verticalScroll(when (current) {
+                HeaderPage.Menu -> scroll
+                HeaderPage.Agents -> agentsScroll
+                else -> rememberScrollState()
+            })
                 .padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (current) {
                     HeaderPage.Menu -> {
-                        Text(title, Modifier.padding(horizontal = 8.dp), style = DshType.base16m, maxLines = 2,
-                            color = Dsh.colors.labelPrimary, overflow = TextOverflow.Ellipsis)
-                        PanelGroup {
-                            if (local) {
-                                Text(summary, Modifier.padding(start = 14.dp, top = 9.dp, end = 14.dp),
-                                    style = DshType.s14m, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                ControlPopup(vm, live, meter, HeaderPage.Context, { details(4) }) { open ->
-                                    Column(Modifier.fillMaxWidth().pressable(open, Radius.md)
-                                        .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                            SugarContextRing(meter.fraction, meter.percent, 20.dp)
-                                            Text(stringResource(R.string.sd_context), Modifier.weight(1f), style = DshType.s14m)
-                                            Text("${Fmt.tokens(meter.tokens)} / ${Fmt.tokens(model.choice.contextWindow)}",
-                                                style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-                                            Text("${meter.percent}%", style = DshType.xxs12m, color = Dsh.colors.info)
-                                        }
-                                        LinearProgressIndicator(progress = { meter.fraction }, modifier = Modifier.fillMaxWidth(),
-                                            color = Dsh.colors.info, trackColor = Dsh.colors.selector, drawStopIndicator = {})
-                                    }
-                                }
-                                HDivider(Modifier.padding(horizontal = 14.dp))
+                        Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(title, Modifier.weight(1f), style = DshType.base16m, maxLines = 2,
+                                color = Dsh.colors.labelPrimary, overflow = TextOverflow.Ellipsis)
+                            if (local) Row(Modifier.heightIn(min = 44.dp).pressable({ onPage(HeaderPage.Notes) }, Radius.md)
+                                .padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                DIcon(R.drawable.dsw_flat_list_outline, size = 17.dp, tint = Dsh.colors.link)
+                                Text(stringResource(R.string.chat_note), style = DshType.xs13m, color = Dsh.colors.link)
                             }
+                        }
+                        if (local) WorkContext(summary, meter, conversation, model.choice.contextWindow)
+                        WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
+                        PanelGroup {
                             SessionStats(conversation, live.running, expanded) { expanded = !expanded }
                             if (expanded) {
                                 Box(Modifier.fillMaxWidth().height(408.dp)) {
@@ -255,9 +263,55 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 }
                             }
                         }
+                        CommandCard(command)
+                        PanelSection(R.string.header_controls) {
+                            if (local) {
+                                key(id, selection) {
+                                    StrengthMenu(levels, level) { draft ->
+                                        vm.confirmModelSelection(live.sessionId, selection.provider, selection.model, draft, true)
+                                    }
+                                }
+                            }
+                            ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
+                                PanelItem(R.drawable.dsw_shield_outline, stringResource(R.string.sugar_permission_menu_title),
+                                    stringResource(sugarPermissionLabel(live.preset)), popup = true,
+                                    leading = { SugarShield(live.preset) }, onClick = open)
+                            }
+                            if (local) PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.sd_instructions)) { details(3) }
+                        }
+                        PanelSection(R.string.header_workspace) {
+                            if (local) {
+                                val export = hiltViewModel<AgentExportModel>().export
+                                var folder by remember { mutableStateOf(export.destinationLabel()) }
+                                val browse = rememberExternalBrowser({ folder = export.destinationLabel() }) {
+                                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                WorkspaceFolderItem(
+                                    internalName = directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null }
+                                        ?: stringResource(R.string.sd_project_root),
+                                    externalName = folder ?: stringResource(R.string.header_choose_folder),
+                                    onOpen = { details(2) }, onBrowse = browse,
+                                )
+                                PanelItem(R.drawable.dsw_inspect_outline, stringResource(R.string.sd_changes)) { details(1) }
+                            }
+                            PanelItem(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_host),
+                                if (local) stringResource(R.string.remote_this_phone) else remote?.label ?: live.hostId) { settingsPage(SettingsSection.Remote) }
+                            if (local) {
+                                val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
+                                    nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
+                                key(provider) {
+                                    SessionBalance(provider, if (conversation.usage.isEmpty) null else Fmt.tokens(conversation.usage.total)) {
+                                        onPage(HeaderPage.Usage)
+                                    }
+                                }
+                                PanelItem(R.drawable.dsw_code_outline, stringResource(R.string.developer_tools_title)) { details(5) }
+                            }
+                        }
+                    }
+                    HeaderPage.Agents -> {
                         key(id) {
                             val children by remember(vm, id) { vm.subagents(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
-                            var showChildren by remember { mutableStateOf(false) }
+
                             val follow = stringResource(R.string.title_model_follow)
                             val plan = remember(settings, follow) { settings.subagentPlan(follow) }
                             val saved = settings.sessionSubagents[id]
@@ -308,51 +362,8 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                                 }
                             }
                         }
-                        CommandCard(command)
-                        PanelSection(R.string.header_controls) {
-                            if (local) {
-                                key(id, selection) {
-                                    StrengthMenu(levels, level) { draft ->
-                                        vm.confirmModelSelection(live.sessionId, selection.provider, selection.model, draft, true)
-                                    }
-                                }
-                            }
-                            ControlPopup(vm, live, meter, HeaderPage.Permission) { open ->
-                                PanelItem(R.drawable.dsw_shield_outline, stringResource(R.string.sugar_permission_menu_title),
-                                    stringResource(sugarPermissionLabel(live.preset)), popup = true,
-                                    leading = { SugarShield(live.preset) }, onClick = open)
-                            }
-                            if (local) PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.sd_instructions)) { details(3) }
-                        }
-                        PanelSection(R.string.header_workspace) {
-                            if (local) {
-                                val export = hiltViewModel<AgentExportModel>().export
-                                var folder by remember { mutableStateOf(export.destinationLabel()) }
-                                val browse = rememberExternalBrowser({ folder = export.destinationLabel() }) {
-                                    android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                                WorkspaceFolderItem(
-                                    internalName = directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null }
-                                        ?: stringResource(R.string.sd_project_root),
-                                    externalName = folder ?: stringResource(R.string.header_choose_folder),
-                                    onOpen = { details(2) }, onBrowse = browse,
-                                )
-                                PanelItem(R.drawable.dsw_inspect_outline, stringResource(R.string.sd_changes)) { details(1) }
-                            }
-                            PanelItem(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_host),
-                                if (local) stringResource(R.string.remote_this_phone) else remote?.label ?: live.hostId) { settingsPage(SettingsSection.Remote) }
-                            if (local) {
-                                val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
-                                    nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
-                                key(provider) {
-                                    SessionBalance(provider, if (conversation.usage.isEmpty) null else Fmt.tokens(conversation.usage.total)) {
-                                        onPage(HeaderPage.Usage)
-                                    }
-                                }
-                                PanelItem(R.drawable.dsw_code_outline, stringResource(R.string.developer_tools_title)) { details(5) }
-                            }
-                        }
                     }
+                    HeaderPage.Route -> WorkRoute(live, conversation, true, providers) {}
                     HeaderPage.Usage -> {
                         ProviderBalanceSettings(hiltViewModel()) { settingsPage(SettingsSection.Model) }
                         MagpieUsageSection()
@@ -363,10 +374,10 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         }
         if (local && current == HeaderPage.Menu) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).clip(Radius.lg).background(Dsh.colors.floating)) {
-                listOf(Triple(HeaderPage.Notes, R.drawable.dsw_flat_list_outline, R.string.chat_note),
+                listOf(Triple(HeaderPage.Files, R.drawable.dsw_workspace_tree_outline, R.string.sd_files),
                     Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
                     Triple(HeaderPage.Plans, R.drawable.dsw_plan_outline, R.string.header_schedule)).forEach { (page, icon, label) ->
-                    Column(Modifier.weight(1f).pressable({ onPage(page) }, Radius.md).padding(vertical = 10.dp),
+                    Column(Modifier.weight(1f).pressable({ if (page == HeaderPage.Files) details(2) else onPage(page) }, Radius.md).padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         DIcon(icon, size = 20.dp, tint = Dsh.colors.link)
                         Text(stringResource(label), style = DshType.xs13m, color = Dsh.colors.labelPrimary, textAlign = TextAlign.Center)

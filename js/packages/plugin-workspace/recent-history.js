@@ -85,3 +85,27 @@ export function smallerHistory(messages, body, rejected, purpose) {
   if (!rejected && Buffer.byteLength(body) < 3 * 1024 * 1024) return messages
   return reduceHistory(messages, true, purpose, rejected)
 }
+
+// A notebook result is only for the turn that explicitly requested it. Never
+// send its payload to a compactor or replay it for subsequent user turns.
+export function notebookMessages(messages, purpose) {
+  const ids = new Set()
+  let lastUser = -1
+  for (const [i, message] of messages.entries()) {
+    if (message.role === 'user') lastUser = i
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue
+    for (const block of message.content) {
+      if (block.type === 'tool-call' && ['notebook_read', 'notebook_add'].includes(block.name)) ids.add(block.id)
+    }
+  }
+  if (!ids.size) return messages
+  return messages.map((message, i) => {
+    if (!purpose && i >= lastUser) return message
+    if (message.role === 'tool' && ids.has(message.toolCallId)) {
+      return { ...message, content: [{ type: 'text', text: '[notebook omitted]' }] }
+    }
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) return message
+    return { ...message, content: message.content.map(block =>
+      block.type === 'tool-call' && ids.has(block.id) ? { ...block, arguments: '{}' } : block) }
+  })
+}

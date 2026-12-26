@@ -70,7 +70,7 @@ const EXTENSION_HINT_MAX = 80
  * a third-party plugin.
  */
 export function deferredGroup(toolName, descriptorOf = () => undefined, isExtension = () => false) {
-  if (toolName === LOADER || toolName === 'memory_update') return undefined
+  if (toolName === LOADER || toolName === 'memory_update' || toolName === 'notebook_read' || toolName === 'notebook_add') return undefined
   // Gateways may pin the first request tool schema for the whole chat.
   if (['browser_open','browser_read','browser_images','browser_choose','browser_release'].includes(toolName) && descriptorOf(toolName)?.group === 'browser') return undefined
   const device = descriptorOf(toolName)

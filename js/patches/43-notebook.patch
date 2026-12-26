@@ -1,0 +1,13 @@
+--- a/@deepseek-ai/dsh-llm/lib/index.js
++++ b/@deepseek-ai/dsh-llm/lib/index.js
+@@ -1,2 +1,3 @@
++import { notebookMessages } from "@dsh-android/plugin-workspace/recent-history";
+ import { createRequire } from "node:module";
+ import { Remote, RemoteError, TypertRemoteService } from "@deepseek-ai/dsh-typert-protocol";
+@@ -2444,5 +2445,5 @@
+ 					...resolvedConfig
+ 				};
+-				let projectedMessages = resolvedOptions.messages;
++				let projectedMessages = notebookMessages(resolvedOptions.messages, resolvedOptions.purpose);
+ 				if (projectedMessages.some((message) => contentHasFile(message.content))) projectedMessages = projectFilesToText(projectedMessages, (ref) => this.fileReadPath(ref));
+ 				if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) projectedMessages = projectImagesForTextModel(projectedMessages);

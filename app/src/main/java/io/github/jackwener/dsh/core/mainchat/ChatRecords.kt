@@ -131,7 +131,8 @@ internal object ChatRecords {
                     ZoneId.of(item.getString("zone")), item.getBoolean("pinned"), item.getBoolean("done"),
                     item.optString("category", "偏好"), item.optBoolean("locked"),
                     if (memory) MemoryLayer.valueOf(item.getString("layer")) else MemoryLayer.Deep,
-                    if (memory) item.getString("folder") else "通用", item.optBoolean("fromChat"), item.optString("projectId").takeIf(String::isNotBlank)),
+                    if (memory) item.getString("folder") else "通用", item.optBoolean("fromChat"), item.optString("projectId").takeIf(String::isNotBlank),
+                    item.optString("notebookSession").takeIf(String::isNotBlank)),
                 item.getLong("created"), item.getLong("updated"),
                 item.optString("original").takeIf(String::isNotEmpty),
                 item.optLong("delivered").takeIf { it > 0 },
@@ -149,7 +150,7 @@ internal object ChatRecords {
             val d = row.draft
             array.put(JSONObject().put("id", row.id).put("kind", d.kind.name).put("text", d.text)
                 .put("date", d.date?.toString()).put("time", d.time?.toString()).put("zone", d.zone.id)
-                .put("folder", d.folder).put("fromChat", d.fromChat).put("projectId", d.projectId).put("layer", d.layer.name).put("category", d.category).put("locked", d.locked)
+                .put("notebookSession", d.notebookSession).put("folder", d.folder).put("fromChat", d.fromChat).put("projectId", d.projectId).put("layer", d.layer.name).put("category", d.category).put("locked", d.locked)
                 .put("pinned", d.pinned).put("done", d.done).put("created", row.createdAt)
                 .put("updated", row.updatedAt).put("original", row.original).put("delivered", row.deliveredAt))
         }
@@ -174,6 +175,11 @@ internal object ChatRecords {
 
     suspend fun list(context: Context, sessionId: String): List<ChatRecord> = inChat(sessionId) {
         (read(context) + read(context, true)).sortedWith(compareByDescending<ChatRecord> { it.draft.pinned }.thenByDescending { it.updatedAt })
+    }
+
+    suspend fun notebookPage(context: Context, session: String, offset: Int) = inChat(MainConversation.ID) {
+        require(session.isNotBlank() && offset >= 0)
+        read(context).notebookEntries(session).drop(offset).take(6)
     }
 
     private var index: MemoryIndex? = null
@@ -255,7 +261,7 @@ internal object ChatRecords {
         val sameReminder = old != null && old.draft.date == draft.date && old.draft.time == draft.time && old.draft.zone == draft.zone
         require(draft.valid(now, allowPast = sameReminder && old.draft.done == draft.done) && (original == null || !containsSecret(original)))
         if (id == null) {
-            val matching = rows.firstOrNull { it.draft.kind == draft.kind && it.draft.text == draft.text &&
+            val matching = rows.firstOrNull { it.draft.kind == draft.kind && it.draft.text == draft.text && it.draft.notebookSession == draft.notebookSession &&
                 (draft.kind != RecordKind.MEMORY || it.draft == draft) &&
                 it.draft.date == draft.date && it.draft.time == draft.time &&
                 (draft.time == null || it.draft.zone == draft.zone) && !it.draft.done }

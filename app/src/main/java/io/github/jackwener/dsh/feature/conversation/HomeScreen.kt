@@ -215,7 +215,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     BackHandler(rightActive) {
         if (detailView == SessionView.Details) vm.closeDetails()
         else when (panelPage) {
-            HeaderPage.Menu, HeaderPage.Tasks -> scope.launch { menus.show(HomeMenu.Closed) }
+            HeaderPage.Menu, HeaderPage.Agents, HeaderPage.Tasks -> scope.launch { menus.show(HomeMenu.Closed) }
             HeaderPage.PermissionHelp, HeaderPage.ConfirmFull -> panelPage = HeaderPage.Permission
             else -> panelPage = HeaderPage.Menu
         }

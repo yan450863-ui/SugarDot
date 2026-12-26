@@ -65,7 +65,7 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-internal data class ChatRecordsRequest(val kind: RecordKind? = null, val query: String = "", val id: String? = null)
+internal data class ChatRecordsRequest(val kind: RecordKind? = null, val query: String = "", val id: String? = null, val notebookSession: String? = null)
 internal data class ChatRecordReceipt(@StringRes val label: Int, val record: ChatRecord? = null,
                                       @StringRes val detail: Int? = null, val undo: Boolean = false)
 
@@ -115,12 +115,15 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
         val id = request.id ?: return@LaunchedEffect
         if (focusHandled || failed || rows == null) return@LaunchedEffect
         focusHandled = true
-        val selected = rows?.firstOrNull { it.id == id }
+        val selected = rows?.firstOrNull { it.id == id && (it.draft.notebookSession == null || it.draft.notebookSession == request.notebookSession) }
         if (selected != null) {
             edit = selected
         } else onReceipt(ChatRecordReceipt(R.string.chat_missing))
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (kindFilter == RecordKind.NOTE && request.notebookSession != null) {
+                Text(stringResource(R.string.work_note_hint), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+            }
             if (kindFilter == RecordKind.MEMORY) {
                 val prefs = remember { context.getSharedPreferences("dream-memory", 0) }
                 var recall by remember { mutableStateOf(prefs.getBoolean("recall", false)) }
@@ -171,7 +174,8 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
             val memory = kindFilter == RecordKind.MEMORY
             val shown = remember(rows, query, dateFilter, kindFilter, projectId, allProjects) { rows.orEmpty().filter { rec ->
                 val d = rec.draft
-                (allProjects || d.projectId == null || d.projectId == projectId) &&
+                (d.notebookSession == null || d.notebookSession == request.notebookSession) &&
+                    (allProjects || d.projectId == null || d.projectId == projectId) &&
                     (d.kind == kindFilter || kindFilter == RecordKind.NOTE && d.kind == RecordKind.CAUTION) &&
                     (dateFilter == null || d.date == dateFilter) && (d.text.contains(query.trim(), ignoreCase = true) ||
                         memory && "${d.category}/${d.folder}".contains(query.trim(), ignoreCase = true))
@@ -193,6 +197,13 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                     }
                     if (path !in collapsed) items(records, key = { it.id }) { row ->
                     Column(Modifier.fillMaxWidth().clickable { edit = row }.padding(vertical = 10.dp)) {
+                        if (kindFilter == RecordKind.NOTE) {
+                            Text(stringResource(when {
+                                row.draft.notebookSession == null -> R.string.work_legacy_note
+                                row.draft.fromChat -> R.string.work_model_note
+                                else -> R.string.work_user_note
+                            }), style = DshType.xxs12m, color = Dsh.colors.link)
+                        }
                         if (row.draft.kind == RecordKind.MEMORY) {
                             val date = java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date(row.updatedAt))
                             val source = if (row.draft.fromChat) "对话" else "手动添加"
@@ -217,7 +228,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
     val current = edit
     val kind = current?.draft?.kind ?: create
     if (kind != null) {
-        RecordEditor(kind, current, dateFilter, projectId, onClose = { edit = null; create = null }, onReceipt = onReceipt)
+        RecordEditor(kind, current, dateFilter, projectId, request.notebookSession, onClose = { edit = null; create = null }, onReceipt = onReceipt)
     }
 }
 
@@ -234,7 +245,7 @@ private fun RecordDatePicker(date: LocalDate?, onSelect: (LocalDate) -> Unit, on
 }
 
 @Composable
-private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: LocalDate?, projectId: String?, onClose: () -> Unit,
+private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: LocalDate?, projectId: String?, notebookSession: String?, onClose: () -> Unit,
                          onReceipt: (ChatRecordReceipt) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -271,7 +282,8 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                         val actualKind = if (kind == RecordKind.PLAN || kind == RecordKind.MEMORY) kind else if (caution) RecordKind.CAUTION else RecordKind.NOTE
                         val saved = ChatRecords.save(context, MainConversation.ID, RecordDraft(actualKind, text.trim(),
                             d.takeIf { actualKind == RecordKind.PLAN }, t.takeIf { actualKind == RecordKind.PLAN },
-                            record?.draft?.zone ?: ZoneId.systemDefault(), pinned, done, category, locked, layer, folder.trim().ifBlank { "通用" }, record?.draft?.fromChat == true, if (record == null && actualKind == RecordKind.MEMORY) projectId else record?.draft?.projectId), id = record?.id)
+                            record?.draft?.zone ?: ZoneId.systemDefault(), pinned, done, category, locked, layer, folder.trim().ifBlank { "通用" }, record?.draft?.fromChat == true, if (record == null && actualKind == RecordKind.MEMORY) projectId else record?.draft?.projectId,
+                            if (record == null) notebookSession else record.draft.notebookSession), id = record?.id)
                         onReceipt(if (record == null && !saved.inserted) saved.receipt().copy(label = R.string.chat_duplicate) else saved.receipt())
                         onClose()
                     } catch (cancelled: CancellationException) { throw cancelled }

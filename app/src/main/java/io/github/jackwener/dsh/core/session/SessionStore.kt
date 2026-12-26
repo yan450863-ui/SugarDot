@@ -248,6 +248,14 @@ class SessionStore @Inject constructor(
         }
         scope.launch { settings.defaultPermissions.collect { refreshPermissionDefaults() } }
     }
+    internal suspend fun notebookPrompt(id: String): String? {
+        val row = dao.get(id) ?: return null
+        val live = states[id]?.value ?: return null
+        if (!live.running || row.parentId != null || row.hostId != null || row.ruleId != null || ruleIdOfSession(id) != null) return null
+        val user = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return null
+        return textOf(user.data["content"]).takeUnless { it.startsWith(APP_PROMPT_PREFIX) }
+    }
+
     internal suspend fun canWriteMemory(id: String): Boolean {
         val row = dao.get(id) ?: return false
         val live = states[id]?.value ?: return false

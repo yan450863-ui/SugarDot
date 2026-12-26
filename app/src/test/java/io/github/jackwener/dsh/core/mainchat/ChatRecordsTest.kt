@@ -23,6 +23,20 @@ class ChatRecordsTest {
     private val main = MainConversation.ID
     private val notice = app.getSystemService(NotificationManager::class.java)
     private val alarm = app.getSystemService(AlarmManager::class.java)
+    @Test fun notebookIsScopedDeduplicatedAndIndependentOfMemory() = runBlocking {
+        val personal = RecordDraft(RecordKind.NOTE, "下次核对排版")
+        ChatRecords.save(app, main, personal)
+        val a = personal.copy(notebookSession = "a")
+        assertTrue(ChatRecords.save(app, main, a).inserted)
+        assertFalse(ChatRecords.save(app, main, a.copy(fromChat = true)).inserted)
+        val b = a.copy(notebookSession = "b", fromChat = true)
+        assertTrue(ChatRecords.save(app, main, b).inserted)
+        assertEquals(listOf(a), ChatRecords.notebookPage(app, "a", 0).map { it.draft })
+        assertEquals(listOf(b), ChatRecords.notebookPage(app, "b", 0).map { it.draft })
+        assertTrue(ChatRecords.notebookPage(app, "c", 0).isEmpty())
+        assertTrue(ChatRecords.prompt(app, "排版").none { personal.text in it })
+    }
+
     private fun plan(): RecordDraft {
         val future = ZonedDateTime.now().plusHours(1).withSecond(0).withNano(0)
         return RecordDraft(RecordKind.PLAN, "test reminder, private", future.toLocalDate(), future.toLocalTime(), future.zone)

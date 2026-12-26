@@ -1,0 +1,18 @@
+<resources>
+    <string name="work_session">Chat</string>
+    <string name="work_cache">Cache hit</string>
+    <string name="work_route">Request route</string>
+    <string name="work_active">Running</string>
+    <string name="work_finished">Complete</string>
+    <string name="work_failed">Failed</string>
+    <string name="work_none">No record</string>
+    <string name="work_stopped">Stopped</string>
+    <string name="work_first">First token</string>
+    <string name="work_elapsed">Turn time</string>
+    <string name="work_redirect">Reroutes</string>
+    <string name="work_route_hint">Shows the provider and model recorded for the latest reply. A dash means no data.</string>
+    <string name="work_note_hint">Notes stay in this chat’s notebook and are read on demand, outside compaction.</string>
+    <string name="work_legacy_note">Legacy · Private</string>
+    <string name="work_model_note">This chat · Assistant</string>
+    <string name="work_user_note">This chat · You</string>
+</resources>

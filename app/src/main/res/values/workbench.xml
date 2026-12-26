@@ -1,0 +1,18 @@
+<resources>
+    <string name="work_session">会话</string>
+    <string name="work_cache">缓存命中</string>
+    <string name="work_route">请求链路</string>
+    <string name="work_active">进行中</string>
+    <string name="work_finished">已完成</string>
+    <string name="work_failed">失败</string>
+    <string name="work_none">暂无记录</string>
+    <string name="work_stopped">已停止</string>
+    <string name="work_first">首字</string>
+    <string name="work_elapsed">本轮耗时</string>
+    <string name="work_redirect">改道</string>
+    <string name="work_route_hint">显示最近一次回复记录的供应商和模型。未记录的耗时与改道次数用 — 表示。</string>
+    <string name="work_note_hint">本对话笔记独立保存，按需查阅，不参与压缩。</string>
+    <string name="work_legacy_note">原有笔记 · 仅自己可见</string>
+    <string name="work_model_note">本对话 · 模型登记</string>
+    <string name="work_user_note">本对话 · 手写</string>
+</resources>

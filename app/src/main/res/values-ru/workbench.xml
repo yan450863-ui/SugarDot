@@ -1,0 +1,18 @@
+<resources>
+    <string name="work_session">Чат</string>
+    <string name="work_cache">Кэш</string>
+    <string name="work_route">Маршрут</string>
+    <string name="work_active">В работе</string>
+    <string name="work_finished">Готово</string>
+    <string name="work_failed">Ошибка</string>
+    <string name="work_none">Нет данных</string>
+    <string name="work_stopped">Остановлено</string>
+    <string name="work_first">До ответа</string>
+    <string name="work_elapsed">Время</string>
+    <string name="work_redirect">Смены</string>
+    <string name="work_route_hint">Показаны данные последнего ответа. Прочерк означает отсутствие данных.</string>
+    <string name="work_note_hint">Заметки хранятся отдельно от сжатия и читаются по запросу.</string>
+    <string name="work_legacy_note">Старая · Личная</string>
+    <string name="work_model_note">Чат · Ассистент</string>
+    <string name="work_user_note">Чат · Вы</string>
+</resources>

@@ -96,7 +96,7 @@ internal fun BackgroundTaskDrawer(
     onClearRead: (List<String>) -> Unit,
     onInspectDownload: (BackgroundDownload) -> Unit,
 ) {
-    var filter by remember(focusedId) { mutableStateOf<TaskGroup?>(null) }
+    var filter by androidx.compose.runtime.saveable.rememberSaveable(focusedId) { mutableStateOf<TaskGroup?>(null) }
     val groups = remember(entries, filter) { entries.filter { filter == null || it.group == filter }.groupBy { it.group } }
     val visibleRead = readKeys.intersect(groups.values.flatten().map { it.key }.toSet()).toList()
     val listState = rememberLazyListState()
