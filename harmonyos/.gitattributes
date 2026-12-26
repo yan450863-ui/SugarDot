@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.png binary
+# This upstream file is checked against its exact v3.1.7 Git object ID.
+vendor/ENGINE-CONTRACT.md whitespace=-blank-at-eof

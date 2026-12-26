@@ -1,0 +1,52 @@
+SugarDot (糖点Dot)
+
+This project modifies DSH-Android by jackwener and contributors:
+https://github.com/jackwener/DSH-Android
+Upstream baseline: 283a6eafeba171f744951c0d4f3182e47f8f197f.
+
+SugarDot and SugarDot Memory are distributed under Apache License 2.0.
+Third-party components retain their own license and attribution terms.
+See docs/THIRD_PARTY-LINUX.md and third_party/magpie/THIRD_PARTY_NOTICES.
+
+SugarDot for nova 13 — independent HarmonyOS port, 2026-12-18.
+Based on https://github.com/yan450863-ui/SugarDot/tree/v3.1.7 (Apache-2.0).
+This is a community port, not an upstream signed binary or Huawei product.
+Unmodified inputs retained in vendor/: js/packages/bundle-android/privacy-core.mjs,
+js/packages/plugin-workspace/{canvas,data-chart}.js, docs/{ENGINE-CONTRACT,PLUGINS-CONTRACT}.md,
+app/src/main/res/drawable/ic_launcher_fg.xml. Generated mobile artifacts adapt the
+Node APIs, provider boundary, canvas persistence and prompts, CSV input and chart
+storage for a local Web runtime. The vector mark and launcher PNG adapt the upstream
+Android foreground. See build.mjs for transforms. The original DeepSeek Harness SDK
+is accessed through an existing installation, and is not bundled in this distribution.
+
+0.2.0 additions: in-device disposable x86 emulator with Debian packages, MCP
+Streamable HTTP and offline Python stdio, scoped plugins, HarmonyOS system panels,
+App Linking and system share target. These are independent implementations, not
+the original Android accessibility service or npm plugin manager. VM licenses,
+source locations and input pins: linux/THIRD_PARTY.txt, linux/sources.tsv,
+linux/assets.json and linux/debs.json. The project's Apache-2.0 license does not
+replace any guest software, firmware or emulator license.
+
+0.3.0 additions: main-window floating layout, companion reading view, optional
+user-authorized single-screen capture with local region selection, contextual
+mobile helpers and a separate desktop-only USB gesture test utility. Not an
+endorsement by Huawei or the publishers of the example third-party apps.
+
+0.4.0 additions: standalone practice preview, local answer-key playback, optional
+confirmed AI explanations for self-provided material, and a HarmonyOS StudyBall
+adapter with on-device Core Vision text recognition. The system floating-ball
+feature is off by default, checks privileges at runtime, and requires a supported
+installation and device. No platform grants, credentials or signing assets are
+provided. The browser study button is not a system overlay. This version does not
+implement global input control or automatic interaction with other applications.
+
+0.5.0 additions: isolated OpenHarmony compilation profile, capability and grant
+preflight, opt-in batch image recognition and an offline Chinese OCR adapter.
+Tesseract.js-core and tessdata_fast are independent third-party components.
+See ocr/THIRD_PARTY.txt, ocr/LICENSE, ocr/DATA-LICENSE and ocr/sha256.json.
+The OpenHarmony build omits Huawei ShareKit and substitutes a local WebAssembly
+reader for Core Vision. It is not a signed Huawei phone build.
+
+0.6.0: Huawei HarmonyOS phone SDK build and an opt-in, in-memory practice set
+for local, single-capture lookup. The ball displays only a matching reference
+letter. No continuous capture, third-party input automation or provision grants.

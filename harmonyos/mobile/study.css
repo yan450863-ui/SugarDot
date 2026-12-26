@@ -1,0 +1,426 @@
+#sheet.studySheet {
+  width: min(100%, 540px);
+  max-height: 100dvh;
+  min-height: min(100dvh, 730px);
+  background: linear-gradient(165deg, var(--start), var(--bg) 53%);
+  padding: 20px clamp(14px, 4.8vw, 25px) calc(18px + env(safe-area-inset-bottom));
+  border-radius: 24px;
+  margin: auto;
+}
+.studySheet .sheetTitle {
+  margin-bottom: 2px;
+}
+.studySheet h2 {
+  font-size: 24px;
+  letter-spacing: -0.6px;
+}
+.studyStrap,
+.studyHead,
+.studyDock,
+.studyTools,
+.studyFoot,
+.studyDevice,
+.studyBrand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.studyStrap {
+  margin-bottom: 12px;
+}
+.studyBrand,
+.studyLeave,
+.studyHead,
+.studyLink,
+.studyDock small {
+  font-size: 13px;
+  color: var(--muted);
+}
+.studyBrand {
+  gap: 4px;
+}
+.studyBrand i {
+  color: var(--blue);
+}
+.studyBrand svg {
+  width: 16px;
+  height: 16px;
+}
+.studyLink,
+.studyLeave {
+  padding: 4px 0;
+  min-height: 34px;
+  color: var(--blue);
+}
+.studyTabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 4px;
+  border-radius: 16px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--blue) 6%, transparent);
+}
+.studyTabs button {
+  font-size: 14px;
+  padding: 6px 2px;
+  border-radius: 12px;
+  min-height: 38px;
+  color: var(--muted);
+}
+.studyTabs [aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--blue);
+  font-weight: 650;
+  box-shadow: var(--shadow);
+}
+.studyHead {
+  margin-top: 23px;
+  font-variant-numeric: tabular-nums;
+}
+.studyHead strong {
+  color: var(--blue);
+  font-size: 14px;
+}
+.studyMeter {
+  margin: 10px 0 17px;
+  height: 5px;
+  border-radius: 6px;
+  background: var(--line);
+}
+.studyMeter div {
+  height: 100%;
+  background: linear-gradient(90deg, #4182f7, #23b6ae);
+  border-radius: 6px;
+}
+.studyQuestion h3,
+.studyBody h3 {
+  font-size: 18px;
+  line-height: 1.64;
+  font-weight: 650;
+  margin: 14px 0 16px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.studyOpts {
+  display: grid;
+  gap: 9px;
+}
+.studyOption {
+  background: var(--surface);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-start;
+  gap: 14px;
+  text-align: left;
+  min-height: 52px;
+}
+.studyOption:disabled {
+  opacity: 1;
+}
+.studyOption b {
+  font-size: 15px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.studyOption span {
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--muted);
+  flex: 0 0 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+}
+.studyOption em {
+  font-style: normal;
+  font-size: 20px;
+  margin-left: auto;
+}
+.studyOption.yes {
+  background: color-mix(in srgb, #0cbd93 10%, var(--surface));
+  border-color: #1db698;
+}
+.studyOption.yes span {
+  background: #0b977d;
+  color: white;
+}
+.studyOption.yes em {
+  color: #0b977d;
+}
+.studyOption.no {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.studyDock {
+  margin: 18px 0;
+  flex-direction: row-reverse;
+}
+.studyDock[data-side='left'] {
+  flex-direction: row;
+}
+.studyDot {
+  touch-action: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 19%, #559bff, #216af0 46%, #204bbf);
+  color: white;
+  box-shadow:
+    0 0 0 5px #337ef419,
+    0 6px 15px #1c59b82b;
+  flex-shrink: 0;
+}
+.dotIcon {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+}
+.dotIcon svg {
+  height: 25px;
+  width: 25px;
+}
+.studyDock {
+  padding-inline: 5px;
+}
+.studyDock small {
+  line-height: 1.65;
+}
+.studyFoot {
+  position: sticky;
+  bottom: 0;
+  background: var(--bg);
+  border-radius: 16px;
+  box-shadow: 0 0 10px var(--bg);
+}
+.studyExplain,
+.studyResult:not(:empty),
+.studyEnd {
+  background: var(--surface);
+  border-radius: 17px;
+  border: 1px solid var(--line);
+  padding: 16px;
+  box-shadow: var(--shadow);
+  line-height: 1.7;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.studyExplain strong {
+  display: block;
+  color: var(--blue);
+  margin-bottom: 6px;
+}
+.studyFoot {
+  margin: 18px 0 10px;
+}
+.studyFoot button,
+.studyFull {
+  min-height: 46px;
+  flex: 1;
+  font-weight: 600;
+  font-size: 15px;
+}
+.studyAuto {
+  background: var(--tint);
+  color: var(--blue);
+}
+.studyFull {
+  width: 100%;
+  margin-top: 12px;
+}
+.studyDevice {
+  margin-top: 14px;
+  flex-wrap: wrap;
+}
+.studyEnd {
+  margin: 24px auto;
+  display: grid;
+  gap: 10px;
+}
+.studyEnd strong {
+  font-size: 21px;
+}
+.studyBody .editbox {
+  min-height: 130px;
+  max-height: 260px;
+}
+.studyBody .studyTools {
+  justify-content: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.studyBody .studyTools button:last-child {
+  margin-left: auto;
+}
+.studySheet #panel .studyBody > .note {
+  margin-top: 14px;
+}
+@media (max-width: 560px) {
+  #sheet.studySheet {
+    border-radius: 0;
+    height: 100dvh;
+    min-height: 0;
+    padding-top: calc(15px + env(safe-area-inset-top));
+  }
+}
+@media (max-height: 690px) {
+  .studyStrap {
+    margin-bottom: 4px;
+  }
+  .studyHead {
+    margin-top: 12px;
+  }
+  .studyDock,
+  .studyFoot {
+    margin: 10px 0;
+  }
+  .studyOption {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+  .studyQuestion h3 {
+    font-size: 16px;
+    margin: 9px 0 12px;
+  }
+  .studyMeter {
+    margin-bottom: 12px;
+  }
+}
+
+.studyReader {
+  margin: 14px 0;
+  padding: 13px 16px;
+  border-radius: 16px;
+  background: var(--tint);
+}
+.studyReader .studyTools {
+  margin: 0;
+}
+.studyReader strong {
+  font-size: 15px;
+}
+.studyReader summary {
+  cursor: pointer;
+  font-size: 14px;
+  padding: 6px 0;
+}
+.studyReader img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  margin: 6px 0;
+}
+.studyReader button.studyAuto {
+  width: 100%;
+  background: #175dcc;
+  color: white;
+  font-weight: 600;
+  margin: 6px 0;
+}
+.studyReader .note {
+  margin: 4px 0 0;
+}
+
+/* Flash Ball controls live above the manual OCR tools. */
+.ballPanel {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.ballPanel .studyDevice {
+  margin: 0;
+}
+.ballPanel strong {
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ballPanel strong::before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.ballPanel [data-on='yes'] strong::before {
+  background: #18a77c;
+  box-shadow: 0 0 0 4px #18a77c20;
+}
+.ballBadge {
+  font-size: 12px;
+  color: var(--blue);
+  font-weight: 600;
+}
+.ballPanel .note {
+  margin: 10px 0 0;
+  line-height: 1.6;
+}
+.ballModes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.ballModes button {
+  min-height: 42px;
+  border-radius: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+.ballModes button[aria-pressed='true'] {
+  color: var(--blue);
+  background: var(--tint);
+  font-weight: 650;
+}
+.ballPanel .ballStop {
+  color: var(--bad);
+  background: var(--bg);
+}
+.ballHelp {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 12px;
+}
+.ballHelp summary {
+  padding: 4px 0;
+  cursor: pointer;
+}
+.ballInput { margin-top: 8px; grid-template-columns: none; grid-auto-columns: 1fr; grid-auto-flow: column; }
+.ballInput button { min-height: 38px; font-size: 13px; }
+.ballOptions, .ballSearch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ballOptions { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.ballOptions .ballModel {
+  font-size: 13px;
+  font-weight: 600;
+  flex: 1 1 114px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ballOptions .ballSearch { margin: 0; min-height: 36px; font-size: 13px; cursor: pointer; }
+.ballSearch input { width: 18px; height: 18px; accent-color: var(--blue); }
+.manualStudy { margin-top: 14px; padding: 10px; }
+.manualStudy summary { color: var(--muted); cursor: pointer; font-size: 14px; line-height: 24px; }
+
+.ballPanel .ballVision { margin: 10px 0 0; min-height: 36px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.ballPanel .ballPrecheck { min-height: 36px; padding-left: 12px; font-size: 13px; color: var(--muted); cursor: pointer; }
+.ballPanel .ballVision[hidden], .ballPanel .ballSearch[hidden] { display: none; }

@@ -1,0 +1,24 @@
+{
+  "string": [
+    {
+      "name": "app_name",
+      "value": "SugarDot 小点"
+    },
+    {
+      "name": "capture_reason",
+      "value": "点球取题或随屏看图时获取一次画面。闪控球默认只发题目文字；确认 AI 看图后发送截图，极速模式不做本机预检。"
+    },
+    {
+      "name": "study_share_name",
+      "value": "小点闪控球"
+    },
+    {
+      "name": "study_access_name",
+      "value": "小点闪控球直读"
+    },
+    {
+      "name": "study_access_reason",
+      "value": "只在点球时读取练习页可见文字，用已配置的模型解答一道题。不截图、不代点击。"
+    }
+  ]
+}
