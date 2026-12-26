@@ -27,7 +27,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipAnchorPosition
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -158,6 +164,7 @@ internal fun reasoningSteps(options: List<Pair<String, String>>) = options.filte
 private data class ModelRoute(val id: String, val name: String, val provider: ProviderConfig?, val models: List<String>)
 private data class ModelDraft(val provider: String, val model: String, val level: String?, val effortChanged: Boolean = false)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SugarModelPicker(
     current: ResolvedModel,
@@ -268,23 +275,31 @@ internal fun SugarModelPicker(
                             }
                         val t by pickerProgress(active, motion)
                         val tile = RoundedCornerShape(10.dp)
-                        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        Row(Modifier.fillMaxWidth().heightIn(min = (37 + 17 * t).dp).clip(tile)
-                            .background(colors.floating.copy(alpha = t)).border(1.dp, workBlue.copy(alpha = .16f * t), tile)
-                            .pressMotion(press, tile, .98f)
-                            .selectable(active, role = Role.Tab, interactionSource = press) {
-                                tab = candidate.id
-                                focus.clearFocus()
-                                keyboard?.hide()
-                            }.padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                            val icon = (20 + 8 * t).dp
-                            if (candidate.id == MAGPIE_GROUP_PROVIDER) DIcon(R.drawable.dsw_data_outline, size = icon, tint = colors.info)
-                            else ProviderMark(mark, name, icon)
-                            Text(name, Modifier.weight(1f), style = DshType.xxs12m.copy(fontSize = (11.5f + 1.5f * t).sp),
-                                color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t),
-                                maxLines = if (active) 2 else 1,
-                                overflow = if (active) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis)
+                        TooltipBox(
+                            positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+                            tooltip = { PlainTooltip { Text(name) } }, state = rememberTooltipState(),
+                        ) {
+                            Row(Modifier.fillMaxWidth().heightIn(min = (37 + 17 * t).dp).clip(tile)
+                                .background(colors.floating.copy(alpha = t)).border(1.dp, workBlue.copy(alpha = .16f * t), tile)
+                                .selectable(active, role = Role.Tab) {
+                                    tab = candidate.id
+                                    focus.clearFocus()
+                                    keyboard?.hide()
+                                }.padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                // Scale the artwork inside a fixed slot so selection never reflows the label.
+                                Box(Modifier.size(28.dp).graphicsLayer {
+                                    scaleX = (20f + 8f * t) / 28f
+                                    scaleY = scaleX
+                                }, contentAlignment = Alignment.Center) {
+                                    if (candidate.id == MAGPIE_GROUP_PROVIDER) {
+                                        DIcon(R.drawable.dsw_data_outline, size = 28.dp, tint = colors.info)
+                                    } else ProviderMark(mark, name, 28.dp)
+                                }
+                                Text(name, Modifier.weight(1f), style = DshType.xxs12m,
+                                    color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t),
+                                    softWrap = false, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                            }
                         }
                     }
                 }
