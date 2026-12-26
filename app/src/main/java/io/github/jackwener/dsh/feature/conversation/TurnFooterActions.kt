@@ -1,6 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.layout.Layout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -24,11 +24,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Surface
+import io.github.jackwener.dsh.core.designsystem.pressable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -90,7 +91,7 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
         }
     }
     val reply = remember(turn) { finalReplyBlocks(turn) }
-    // One center line for every action and metric. Measure actions before assigning remaining width.
+    // Actions keep their touch targets. Metrics share the remaining space without scrolling.
     Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
         if (reply.isNotEmpty()) {
             IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
@@ -103,18 +104,18 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
                     false
                 }
             }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-                size = 36.dp, iconSize = 16.dp, tint = if (copied) colors.success else colors.labelSecondary,
+                size = 34.dp, iconSize = 16.dp, tint = if (copied) colors.success else colors.labelSecondary,
                 contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
-            ReadAloudButton(readAloud, turn.key, size = 36.dp) { replySpeech(turn) }
-        } else Spacer(Modifier.width(72.dp))
-        Box(Modifier.width(56.dp), contentAlignment = Alignment.Center) {
+            ReadAloudButton(readAloud, turn.key, size = 34.dp) { replySpeech(turn) }
+        }
+        Box(Modifier.padding(horizontal = 3.dp), contentAlignment = Alignment.Center) {
             turn.endTime?.let {
                 Text(Fmt.stamp(context, it), style = DshType.xxxs11,
                     color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
             }
         }
         if (onFork != null) Box(contentAlignment = Alignment.Center) {
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 36.dp, iconSize = 16.dp,
+            IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 34.dp, iconSize = 16.dp,
                 tint = colors.labelSecondary, contentDescription = stringResource(R.string.reply_more))
             if (menuOpen) Popup(alignment = Alignment.BottomStart,
                 onDismissRequest = { menuOpen = false }, properties = PopupProperties(focusable = true)) {
@@ -170,24 +171,49 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
     val summary = listOfNotNull("$inputLabel $input", "$outputLabel $output", "$speedLabel $speedDescription",
         elapsedDescription).joinToString("，")
 
-    Box(modifier, contentAlignment = Alignment.CenterEnd) {
-        Surface(onClick = onClick, shape = RoundedCornerShape(10.dp), color = Color.Transparent,
-            contentColor = ChatPalette.usageInk) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).heightIn(min = 40.dp)
-                .clearAndSetSemantics { contentDescription = summary },
-                horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                UsageMetric(R.drawable.dsw_upload_outline, input)
-                UsageMetric(R.drawable.dsw_download_outline, output)
-                UsageMetric(R.drawable.dsw_bolt_outline, speed?.let { "$it/s" } ?: unknown, accent = speed != null)
-                elapsedText?.let { UsageMetric(R.drawable.dsw_clock_outline, it) }
+    // Measure complete values once. In tight spaces leave lower-priority values in the detail dialog.
+    Layout(modifier = modifier.heightIn(min = 44.dp).pressable(onClick, RoundedCornerShape(10.dp))
+        .semantics(mergeDescendants = true) { contentDescription = summary }, content = {
+        UsageMetric(R.drawable.dsw_upload_outline, input)
+        UsageMetric(R.drawable.dsw_download_outline, output)
+        UsageMetric(R.drawable.dsw_bolt_outline, speed?.let { "$it/s" } ?: unknown, accent = speed != null)
+        elapsedText?.let { UsageMetric(R.drawable.dsw_clock_outline, it) }
+        DIcon(R.drawable.dsw_bolt_outline, size = 16.dp, tint = ChatPalette.usageIcon)
+    }) { children, constraints ->
+        val items = children.map { it.measure(Constraints()) }
+        val gap = 4.dp.roundToPx()
+        val width = constraints.maxWidth
+        val chosen = footerSlots(items.map { it.width }, gap, width)
+        val height = chosen.maxOf { items[it].height }.coerceIn(constraints.minHeight, constraints.maxHeight)
+        layout(width, height) {
+            var end = width
+            for (slot in chosen.reversed()) {
+                val item = items[slot]
+                end -= item.width
+                item.placeRelative(end, (height - item.height) / 2)
+                end -= gap
             }
         }
     }
 }
 
+// Last slot is a compact button for the full breakdown. Input and output stay together.
+internal fun footerSlots(widths: List<Int>, gap: Int, available: Int): List<Int> {
+    val fallback = widths.lastIndex
+    val all = (0 until fallback).toList()
+    fun fits(slots: List<Int>) = slots.sumOf { widths[it] } + gap * (slots.size - 1) <= available
+    return when {
+        fits(all) -> all
+        fits(listOf(0, 1, 2)) -> listOf(0, 1, 2)
+        fallback == 4 && fits(listOf(2, 3)) -> listOf(2, 3)
+        widths[2] <= available -> listOf(2)
+        else -> listOf(fallback)
+    }
+}
+
 @Composable
 private fun UsageMetric(icon: Int, value: String, accent: Boolean = false) {
-    Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clearAndSetSemantics {}, horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
         DIcon(icon, size = 12.dp, tint = ChatPalette.usageIcon)
         Text(value, style = if (accent) DshType.xxs12m else DshType.xxxs11,
             color = if (accent) Dsh.colors.brandPrimary else ChatPalette.usageInk, maxLines = 1, softWrap = false)

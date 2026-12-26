@@ -15,7 +15,11 @@ class WorkspaceArtifactPathsTest {
         val changes = WorkspaceChangeSet("id", "chat", "/workspace", 1, 2, listOf(
             WorkspaceChange("private.txt", "modified"), WorkspaceChange("gone", "deleted"),
             WorkspaceChange("a", "added"), WorkspaceChange("b", "added")), true, "")
-        assertEquals("工作区部分变更 · 新增 2 · 修改 1 · 删除 1", changeSummary(changes))
+        assertEquals("≈文件 +2 −1 修改", changeSummary(changes))
+        fun single(kind: String) = changeSummary(changes.copy(partial = false, changes = listOf(WorkspaceChange("a", kind))))
+        assertEquals("文件 +1", single("added"))
+        assertEquals("文件 −1", single("deleted"))
+        assertEquals("文件修改", single("modified"))
         assertNull(changeSummary(changes.copy(changes = emptyList())))
     }
 

@@ -567,7 +567,9 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
                 Chevron(open = open, tint = muted)
             }
         }
-        if (!open) ProcessTrace(process, running, now, muted)
+        val files = if (!running && changes != null) remember(changes) { changeSummary(changes) } else null
+        if (!open) ProcessTrace(process, running, now, muted, files)
+        else if (files != null) Text(files, Modifier.padding(start = 6.dp), style = DshType.xxs12, color = muted)
         if (showTail && !open && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
             turn.blocks.lastOrNull() !is Block.Text) {
             BuddyProgressTail(muted)
@@ -575,9 +577,6 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
             style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
         if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)
-        if (!running && changes != null) remember(changes) { changeSummary(changes) }?.let { text ->
-            Text(text, Modifier.padding(start = 22.dp, bottom = 5.dp), style = DshType.xxs12, color = muted)
-        }
     }
 }
 

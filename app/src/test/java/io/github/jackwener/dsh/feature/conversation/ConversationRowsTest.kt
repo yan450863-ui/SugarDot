@@ -287,4 +287,14 @@ class ConversationRowsTest {
         assertEquals(SugarActivity.Command, ToolPresentation.info("adb_shell").sugarActivity())
         assertEquals(SugarActivity.Tool, ToolPresentation.info("browser_open").sugarActivity())
     }
+
+    @Test fun footerShowsOnlyCompleteMetricsAtNarrowWidths() {
+        val widths = listOf(42, 31, 58, 34, 16)
+        assertEquals(listOf(0, 1, 2, 3), footerSlots(widths, 4, 177))
+        assertEquals(listOf(0, 1, 2), footerSlots(widths, 4, 176))
+        assertEquals(listOf(2, 3), footerSlots(widths, 4, 96))
+        assertEquals(listOf(2), footerSlots(widths, 4, 95))
+        assertEquals(listOf(4), footerSlots(widths, 4, 45))
+        assertEquals(listOf(2), footerSlots(listOf(42, 31, 58, 16), 4, 96))
+    }
 }

@@ -49,9 +49,12 @@ private const val MaxTraceRows = 6
 internal fun traceSteps(process: List<Block>) = process.filter { it.sugarActivity() != null }
 
 @Composable
-internal fun ProcessTrace(process: List<Block>, running: Boolean, now: Long, muted: Color) {
+internal fun ProcessTrace(process: List<Block>, running: Boolean, now: Long, muted: Color, files: String?) {
     val steps = remember(process) { traceSteps(process) }
-    if (steps.isEmpty()) return
+    if (steps.isEmpty()) {
+        if (files != null) Text(files, Modifier.padding(start = 6.dp), style = DshType.xxs12, color = muted)
+        return
+    }
     val rows = steps.takeLast(MaxTraceRows)
     val hidden = steps.size - rows.size
     val motion = rememberHomeMotion()
@@ -68,7 +71,7 @@ internal fun ProcessTrace(process: List<Block>, running: Boolean, now: Long, mut
         return 1f - (1f - t) * (1f - t) * (1f - t)
     }
     val last = travel(rows.lastIndex)
-    val compactHeight = with(LocalDensity.current) { maxOf(14.dp, 15.sp.toDp()) }
+    val compactHeight = with(LocalDensity.current) { maxOf(16.dp, 17.sp.toDp()) }
     val height = rowHeight * (1f + rows.lastIndex * (1f - last)) - (rowHeight - compactHeight) * last
     Box(Modifier.fillMaxWidth().height(height).clipToBounds()) {
         if (fade > 0f) Column(Modifier.graphicsLayer { alpha = fade }) {
@@ -96,8 +99,14 @@ internal fun ProcessTrace(process: List<Block>, running: Boolean, now: Long, mut
                 drawCircle(color, 2.6.dp.toPx(), center)
             }
         }
-        if (hidden > 0 && progress == 1f) Text("+$hidden", Modifier.padding(start = 75.dp),
-            style = DshType.xxxs11.copy(lineHeight = 14.sp), color = muted)
+        if (progress == 1f && (hidden > 0 || files != null)) {
+            Row(Modifier.padding(start = (18 + 11 * rows.lastIndex).dp).align(Alignment.CenterStart),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (hidden > 0) Text("+$hidden", style = DshType.xxxs11.copy(lineHeight = 14.sp), color = muted)
+                if (files != null) Text(files, style = DshType.xxs12.copy(lineHeight = 15.sp), color = muted,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

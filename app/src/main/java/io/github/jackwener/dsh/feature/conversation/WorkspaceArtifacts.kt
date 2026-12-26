@@ -202,10 +202,14 @@ internal data class TurnFile(val path: String, val bytes: Long)
 
 internal fun changeSummary(changes: WorkspaceChangeSet): String? {
     val counts = changes.changes.groupingBy { it.kind }.eachCount()
-    val parts = listOfNotNull(counts["added"]?.let { "新增 $it" }, counts["modified"]?.let { "修改 $it" },
-        counts["deleted"]?.let { "删除 $it" })
+    val parts = listOfNotNull(
+        counts["added"]?.let { "+$it" },
+        counts["deleted"]?.let { "−$it" },
+        counts["modified"]?.let { if (it == 1) "修改" else "修改$it" },
+    )
     if (parts.isEmpty()) return null
-    return (if (changes.partial) "工作区部分变更" else "工作区变更") + " · " + parts.joinToString(" · ")
+    val prefix = if (changes.partial) "≈文件" else "文件"
+    return prefix + (if (parts.first().startsWith("修改")) "" else " ") + parts.joinToString(" ")
 }
 
 @Composable
