@@ -441,7 +441,7 @@ private fun SessionRow(
     var deleting by remember { mutableStateOf(false) }
     Box {
         val source = remember { MutableInteractionSource() }
-        val activeFill = if (c.isDark) Color(0xFF414247) else Color(0xFFD4D5D8)
+        val activeFill = if (c.isDark) c.sidebarActive else Color(0xFFD4D5D8)
         val fill by animateColorAsState(if (selected) activeFill else activeFill.copy(alpha = 0f),
             tween(140), label = "session selection")
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressMotion(source, Radius.md).clip(Radius.md)

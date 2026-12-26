@@ -338,7 +338,7 @@ internal fun SugarModelPicker(
                                     .padding(horizontal = 5.dp, vertical = 2.dp), style = DshType.mono11.copy(fontSize = (9 + t).sp),
                                     color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t), maxLines = 1)
                                 if (t > 0f) Box(Modifier.size((16 * t).dp).graphicsLayer { alpha = t }.background(workBlue, CircleShape), contentAlignment = Alignment.Center) {
-                                    DIcon(R.drawable.dsw_check_outline, size = 11.dp, tint = Color.White)
+                                    DIcon(R.drawable.dsw_check_outline, size = 11.dp, tint = colors.labelOnPrimary)
                                 }
                             }
                         }

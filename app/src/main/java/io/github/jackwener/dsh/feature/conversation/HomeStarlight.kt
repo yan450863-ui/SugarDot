@@ -140,7 +140,7 @@ internal fun HomeStarlight(
             val height = size.height / density
             val center = geometry.hub(density) ?: Offset(width * .5f, height * .44f)
             scale(density, density, pivot = Offset.Zero) {
-                scene.draw(this, width, height, center, mascotWidth.value)
+                scene.draw(this, width, height, center, mascotWidth.value, colors.isDark)
             }
         }
         // The vertical layout keeps the greeting and quick actions out of the particle field.
@@ -163,7 +163,7 @@ internal fun HomeStarlight(
                             scaleY = pose?.sy ?: 1f
                             translationY = (pose?.dy ?: 0f) * density
                             rotationZ = pose?.tilt ?: 0f
-                            alpha = handoff?.homeAlpha ?: 1f
+                            alpha = (handoff?.homeAlpha ?: 1f) * (if (colors.isDark) .82f else 1f)
                         })
             }
             Spacer(Modifier.weight(if (compact) .58f else .49f))
@@ -281,7 +281,7 @@ private class StarlightScene {
         waves += Wave(point, if (inside) 0f else distance * width, time)
     }
 
-    fun draw(scope: DrawScope, width: Float, height: Float, hub: Offset, candyWidth: Float) = with(scope) {
+    fun draw(scope: DrawScope, width: Float, height: Float, hub: Offset, candyWidth: Float, night: Boolean) = with(scope) {
         val t = time
         apps.removeAll { app ->
             (t - app.start >= 2240f).also { expired -> if (expired) stars[app.star].start += 2240f }
@@ -306,7 +306,7 @@ private class StarlightScene {
                 val strength = smooth(elapsed, 0f, 80f) * (1f - smooth(radius, maxOf(55f, wave.hit - 34f), end)) *
                     if (i == 0) 1f else .43f
                 if (strength <= 0f) continue
-                drawRipple(wave.origin, radius, strength)
+                drawRipple(wave.origin, radius, if (night) strength * .32f else strength)
                 crests += Crest(wave.origin, radius, strength)
             }
             if (age > 170f && radius(age - 170f) >= end) iterator.remove()
@@ -319,7 +319,7 @@ private class StarlightScene {
             val twinkle = .59f + .41f * (.5f + .5f * sin(phase * 2.35f))
             val glow = if (app != null) smooth(appAge, 0f, 68f) * (1f - smooth(appAge, 110f, 400f)) else 0f
             val covered = if (app != null) smooth(appAge, 120f, 425f) * (1f - smooth(appAge, 1810f, 2240f)) else 0f
-            val alpha = (star.alpha * fade(star, app?.start ?: t) * twinkle + glow * .73f).coerceIn(0f, 1f) * (1f - covered)
+            val alpha = (star.alpha * fade(star, app?.start ?: t) * twinkle + glow * .73f).coerceIn(0f, 1f) * (1f - covered) * (if (night) .58f else 1f)
             if (alpha <= 0f) continue
             val point = app?.position ?: displace(star.position(t, width, height, hub, candyWidth))
             val radius = star.radius * (.86f + .14f * twinkle + glow * .83f)

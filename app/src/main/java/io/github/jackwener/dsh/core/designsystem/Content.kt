@@ -151,7 +151,8 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             codeSpanStyle = inlineCode.copy(background = if (chat) Color.Transparent else c.inlineCode, fontWeight = FontWeight.Medium).toSpanStyle(),
             annotator = defaultAnnotator,
             referenceLinkHandler = references,
-            highlightSpanStyle = SpanStyle(color = colors.highlightText, background = colors.highlightBackground),
+            highlightSpanStyle = if (c.isDark) SpanStyle(color = c.labelPrimary, background = Color(0xFF53442E))
+                else SpanStyle(color = colors.highlightText, background = colors.highlightBackground),
         )
         // Markdown provides its typography and colors only inside its content below.
         val citation = annotatorSettings(

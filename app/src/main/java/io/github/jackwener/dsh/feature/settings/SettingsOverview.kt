@@ -77,7 +77,7 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
         LocalDshColors provides c) {
         MaterialTheme(colorScheme = schemeOf(c)) {
             Column(Modifier.fillMaxSize().background(c.bgBase).background(Brush.verticalGradient(
-                0f to c.kindMessages.copy(.11f), .38f to Color.Transparent)).statusBarsPadding().imePadding()
+                0f to c.kindMessages.copy(if (c.isDark) .055f else .11f), .38f to Color.Transparent)).statusBarsPadding().imePadding()
                 .navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 64.dp).padding(start = 6.dp, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -239,7 +239,7 @@ internal fun CoreTiles(open: (SettingsSection) -> Unit) {
             for ((section, hint, tone) in pair) {
                 val ink = lerp(tone, c.labelPrimary, .22f)
                 Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 104.dp).clip(card)
-                    .background(Brush.linearGradient(listOf(lerp(c.bgLayer1, tone, .055f), lerp(c.bgLayer1, tone, if (c.isDark) .24f else .16f))))
+                    .background(Brush.linearGradient(listOf(lerp(c.bgLayer1, tone, .055f), lerp(c.bgLayer1, tone, if (c.isDark) .13f else .16f))))
                     .border(1.dp, tone.copy(.19f), card).pressable({ open(section) }, card)
                     .padding(horizontal = 12.dp, vertical = 10.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {

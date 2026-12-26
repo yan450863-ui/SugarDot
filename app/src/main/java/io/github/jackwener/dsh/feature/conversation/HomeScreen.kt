@@ -670,7 +670,7 @@ private fun HomeHero(
                 style = DshType.xs13, color = c.labelSecondary) }
             Spacer(Modifier.weight(1.5f))
             if (!compact) Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(top = 20.dp)
-                .background(Color.White, RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
+                .background(if (c.isDark) c.bgLayer1 else Color.White, RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) {
                 recent?.let { session ->
                     val candy = when (recentStatus) {
                         RowStatus.Running -> SugarCandy.Tool

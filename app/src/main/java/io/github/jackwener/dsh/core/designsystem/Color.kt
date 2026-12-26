@@ -155,17 +155,23 @@ val DarkDsh = DshColors(
     kindSystem = Color(0xFFADB2B8), kindTools = Color(0xFFA78BFA), kindMessages = Color(0xFF4D93F8),
 )
 
-/** Cooler dark surfaces keep the conversation, composer and floating panels distinct. */
+/** Low-glare reading surfaces, with a separate accent range for controls and code. */
 internal val NightSugar = DarkDsh.copy(
-    bgBase = Color(0xFF11151D), sidebar = Color(0xFF161C26), sidebarActive = Color(0xFF303C51),
+    bgBase = Color(0xFF13161B), sidebar = Color(0xFF161C26), sidebarActive = Color(0xFF303C51),
     bgLayer1 = Color(0xFF1D2430), bgLayer2 = Color(0xFF222A37), bgLayer3 = Color(0xFF2A3343),
     bgModule = Color(0xFF1C2330), floating = Color(0xFF222B39), inputMajor = Color(0xFF19212D),
-    menuFill = Color(0xFF232C3B), selector = Color(0xFF303F58), bubble = Color(0xFF2C3C55),
-    labelPrimary = Color(0xFFE4EAF5), labelSecondary = Color(0xFFB2BED2), labelTertiary = Color(0xFF97A6C0),
+    menuFill = Color(0xFF232C3B), selector = Color(0xFF303D51), bubble = Color(0xFF29384C),
+    labelPrimary = Color(0xFFDADBDD), labelSecondary = Color(0xFFB6BCC6), labelTertiary = Color(0xFFA2ACBA),
     labelCaption = Color(0xFF93A3BD), labelDimmed = Color(0xFF7888A2),
-    brandPrimary = Color(0xFF91B6FF), info = Color(0xFF8EB5FF), business = Color(0xFF8EB5FF),
-    link = Color(0xFF95C2FF), codeBlock = Color(0xFF151C26), codeBanner = Color(0xFF202A39),
-    inlineCode = Color(0xFF263349), success = Color(0xFF62D5AD), error = Color(0xFFFF8986),
+    brandPrimary = Color(0xFF93B1DD), info = Color(0xFF98B7E4), business = Color(0xFF98B7E4),
+    link = Color(0xFFA5C4E5), codeBlock = Color(0xFF151C26), codeBanner = Color(0xFF202A39),
+    menuIcon = Color(0xFFC1C9D6), labelShimmer = Color(0x35D6DFED),
+    hover = Color(0x1196AFD0), pressed = Color(0x2196AFD0), hoverSolid = Color(0xFF2C3645),
+    buttonPrimaryDimmed = Color(0xFF313B4B), toastBg = Color(0xFF303B4C),
+    kindTools = Color(0xFFB9A6DE), kindMessages = Color(0xFF94B4E0), kindSystem = Color(0xFFA4B0C0),
+    warn = Color(0xFFE1B477), warnLabel = Color(0xFFE3BD88), amber = Color(0xFFDCB176),
+    diffAdded = Color(0x247ACBAE), diffDeleted = Color(0x27ED9692),
+    inlineCode = Color(0xFF293343), success = Color(0xFF7ACBAE), error = Color(0xFFED9692),
 )
 
 internal fun schemeOf(c: DshColors) = if (c.isDark) darkColorScheme(
