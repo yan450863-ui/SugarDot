@@ -153,8 +153,11 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             referenceLinkHandler = references,
             highlightSpanStyle = SpanStyle(color = colors.highlightText, background = colors.highlightBackground),
         )
+        // Markdown provides its typography and colors only inside its content below.
         val citation = annotatorSettings(
             linkTextSpanStyle = TextLinkStyles(SpanStyle(color = c.labelSecondary, fontSize = body.fontSize * .84f)),
+            codeSpanStyle = settings.codeSpanStyle,
+            highlightSpanStyle = settings.highlightSpanStyle,
             annotator = defaultAnnotator, referenceLinkHandler = references,
         )
         markdownAnnotator(config) { content, node ->
