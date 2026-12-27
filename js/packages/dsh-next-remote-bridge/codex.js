@@ -3,6 +3,7 @@ import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
+import { codexMetrics } from './metrics.js'
 
 async function executable() {
   const shell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
@@ -116,12 +117,17 @@ export function codexChannel(root, allowed, signal, start = appServer) {
       server = undefined
       for (const state of known.values()) {
         state.loaded = false
+        state.usage = undefined
         state.running = false
         state.revision++
       }
     }
     const state = known.get(params.threadId)
     if (!state) return
+    if (method === 'thread/tokenUsage/updated' && authorized()) {
+      state.usage = params.tokenUsage
+      state.revision++
+    }
     if (method === 'turn/started') state.running = true
     if (method === 'turn/completed') state.running = false
     if (['turn/started', 'turn/completed', 'item/completed'].includes(method)) state.revision++
@@ -146,9 +152,9 @@ export function codexChannel(root, allowed, signal, start = appServer) {
       const page = await call('model/list', { limit: 100, cursor })
       for (const item of page.data) {
         if (!item.model || item.hidden) continue
-        entries.push({ provider: 'codex', model: item.model, name: item.displayName || item.model,
+        entries.push({ provider: 'codex', providerName: 'Codex', model: item.model, name: item.displayName || item.model,
           efforts: (item.supportedReasoningEfforts ?? []).map(option => ({ id: option.reasoningEffort, name: option.reasoningEffort })),
-          effort: item.defaultReasoningEffort ?? '', isDefault: item.isDefault })
+          effort: item.defaultReasoningEffort ?? '', defaultEffort: item.defaultReasoningEffort ?? '', isDefault: item.isDefault })
       }
       cursor = page.nextCursor
     } while (cursor && entries.length < 500)
@@ -199,7 +205,9 @@ export function codexChannel(root, allowed, signal, start = appServer) {
         const model = last?.model || config.model || (models ?? await catalog()).find(item => item.isDefault)?.model
         if (model) state.selected = { provider: 'codex', model, effort: last?.effort ?? config.model_reasoning_effort ?? '' }
       }
-      return { ...history(thread, params.before ?? Infinity), running, cursor, selected: state.selected }
+      const summary = params.metrics === 1 && params.before == null ? codexMetrics(thread, state.usage) : undefined
+      const permissions = params.workspace === 1 ? { current: 'read-only', options: [], writable: false } : undefined
+      return { ...history(thread, params.before ?? Infinity), running, cursor, selected: state.selected, summary, permissions }
     }
     if (running || writing.has(id)) return { error: 'busy' }
     if (action === 'select') {

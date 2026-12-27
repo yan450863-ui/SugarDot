@@ -2,7 +2,7 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">Remote hosts</string>
-    <string name="remote_intro">Open the DSH NEXT connection plugin on your computer and scan its code on the same local network. Tap a saved workspace to reconnect.</string>
+    <string name="remote_intro">On the same local network, scan the code in the DSH NEXT plugin. Keep that workspace selected to reconnect when you reopen SugarDot. After a manual disconnect, tap the host to reconnect.</string>
     <string name="remote_scope_note">Remote tasks run on the computer and cannot operate your phone. Manual Linux or macOS connections need SSH and dsh 0.2.2 or later.</string>
     <string name="remote_scan">Scan to connect DSH NEXT</string>
     <string name="remote_scan_prompt">Scan the SugarDot pairing code on your computer</string>
@@ -14,9 +14,13 @@
     <string name="remote_state_offline">Offline</string>
     <string name="remote_tap_connect">Tap to connect</string>
     <string name="remote_tap_retry">Tap to retry</string>
+    <string name="remote_dsh_pair_again">Pairing failed. Open Connect phone on your computer and scan again.</string>
+    <string name="remote_dsh_check_address">Check the DSH plugin. Scan again if the computer address changed.</string>
     <string name="remote_reconnect">Reconnect</string>
     <string name="remote_cancel_connect">Cancel connection</string>
     <string name="remote_workspace">Workspace</string>
+    <string name="remote_refresh_connection">Refresh connection</string>
+    <string name="remote_refresh_connection_desc">Check the saved computer address and fixed port, then restore this workspace when reachable</string>
     <string name="remote_this_phone">This phone</string>
     <string name="remote_this_phone_desc">Runs on the phone and can operate it</string>
     <string name="remote_hosts">Hosts</string>

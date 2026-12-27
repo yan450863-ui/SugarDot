@@ -36,6 +36,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
     private object K {
         val hosts = stringPreferencesKey("hosts_json")
         val workspace = stringPreferencesKey("workspace")
+        val desktopSession = stringPreferencesKey("desktop_session_id")
         val lastConnected = stringPreferencesKey("last_connected_dsh")
     }
 
@@ -52,15 +53,34 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         return restoreTarget(id, prefs[K.workspace], decode(prefs[K.hosts]))
     }
 
+    // Only a pointer to the current paired workspace. Contents and titles stay on the PC.
+    internal suspend fun desktopSession(host: RemoteHost): String? {
+        val prefs = context.remoteStore.data.first()
+        return prefs[K.desktopSession]?.takeIf {
+            prefs[K.lastConnected] == host.id && host.matchesSelection(prefs[K.workspace], decode(prefs[K.hosts]))
+        }
+    }
+
+    internal suspend fun selectDesktop(host: RemoteHost, id: String?) {
+        context.remoteStore.edit { prefs ->
+            if (!host.matchesSelection(prefs[K.workspace], decode(prefs[K.hosts]))) return@edit
+            if (id.isNullOrBlank() || id == "codex:new") prefs.remove(K.desktopSession)
+            else prefs[K.desktopSession] = id
+        }
+    }
+
     internal suspend fun rememberConnection(host: RemoteHost) {
         if (!host.canRestoreDsh()) return
         context.remoteStore.edit { prefs ->
-            if (prefs[K.workspace] == host.id && decode(prefs[K.hosts]).any { it == host }) prefs[K.lastConnected] = host.id
+            if (host.matchesSelection(prefs[K.workspace], decode(prefs[K.hosts]))) prefs[K.lastConnected] = host.id
         }
     }
 
     internal suspend fun forgetConnection(id: String) {
-        context.remoteStore.edit { if (it[K.lastConnected] == id) it.remove(K.lastConnected) }
+        context.remoteStore.edit {
+            if (it[K.lastConnected] == id) it.remove(K.lastConnected)
+            if (it[K.workspace] == id) it.remove(K.desktopSession)
+        }
     }
 
     suspend fun rememberProject(host: RemoteHost, cwd: String) {
@@ -85,6 +105,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         put(RemoteHost.Secret.Passphrase, s.passphrase)
         put(RemoteHost.Secret.Env, s.env)
         context.remoteStore.edit {
+            if (it[K.workspace] == host.id) it.remove(K.desktopSession)
             if (it[K.lastConnected] == host.id) it.remove(K.lastConnected)
             val cur = decode(it[K.hosts])
             it[K.hosts] = json.encodeToString(hostList, if (cur.any { c -> c.id == host.id }) cur.map { c -> if (c.id == host.id) host else c } else cur + host)
@@ -101,12 +122,18 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         context.remoteStore.edit {
             it[K.hosts] = json.encodeToString(hostList, decode(it[K.hosts]).filter { c -> c.id != id })
             if (it[K.lastConnected] == id) it.remove(K.lastConnected)
-            if (it[K.workspace] == id) it.remove(K.workspace)
+            if (it[K.workspace] == id) {
+                it.remove(K.desktopSession)
+                it.remove(K.workspace)
+            }
         }
     }
 
     suspend fun setWorkspace(id: String?) = context.remoteStore.edit {
-        if (it[K.workspace] != id) it.remove(K.lastConnected)
+        if (it[K.workspace] != id) {
+            it.remove(K.lastConnected)
+            it.remove(K.desktopSession)
+        }
         if (id == null) it.remove(K.workspace) else it[K.workspace] = id
     }
 

@@ -96,4 +96,8 @@
     <string name="remote_err_host_missing">Этот удалённый хост удалён.</string>
     <string name="remote_fork_unsupported">dsh на компьютере не поддерживает ветвление</string>
     <string name="remote_err_other">Ошибка удалённого подключения: %1$s</string>
+    <string name="remote_refresh_connection">Обновить соединение</string>
+    <string name="remote_refresh_connection_desc">Проверить адрес и восстановить рабочую среду</string>
+    <string name="remote_dsh_pair_again">Повторите сопряжение с помощью QR-кода на компьютере</string>
+    <string name="remote_dsh_check_address">Проверьте модуль DSH и адрес компьютера</string>
 </resources>

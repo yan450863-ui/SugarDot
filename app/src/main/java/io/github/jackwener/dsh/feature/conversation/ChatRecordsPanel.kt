@@ -65,7 +65,10 @@ import java.time.ZoneOffset
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-internal data class ChatRecordsRequest(val kind: RecordKind? = null, val query: String = "", val id: String? = null, val notebookSession: String? = null)
+internal data class ChatRecordsRequest(val kind: RecordKind? = null, val query: String = "", val id: String? = null, val notebookSession: String? = null,
+    val includeLegacy: Boolean = true) {
+    fun includes(session: String?) = session == notebookSession || (includeLegacy && session == null)
+}
 internal data class ChatRecordReceipt(@StringRes val label: Int, val record: ChatRecord? = null,
                                       @StringRes val detail: Int? = null, val undo: Boolean = false)
 
@@ -115,7 +118,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
         val id = request.id ?: return@LaunchedEffect
         if (focusHandled || failed || rows == null) return@LaunchedEffect
         focusHandled = true
-        val selected = rows?.firstOrNull { it.id == id && (it.draft.notebookSession == null || it.draft.notebookSession == request.notebookSession) }
+        val selected = rows?.firstOrNull { it.id == id && request.includes(it.draft.notebookSession) }
         if (selected != null) {
             edit = selected
         } else onReceipt(ChatRecordReceipt(R.string.chat_missing))
@@ -172,9 +175,9 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 }
             }
             val memory = kindFilter == RecordKind.MEMORY
-            val shown = remember(rows, query, dateFilter, kindFilter, projectId, allProjects) { rows.orEmpty().filter { rec ->
+            val shown = remember(rows, query, dateFilter, request, projectId, allProjects) { rows.orEmpty().filter { rec ->
                 val d = rec.draft
-                (d.notebookSession == null || d.notebookSession == request.notebookSession) &&
+                request.includes(d.notebookSession) &&
                     (allProjects || d.projectId == null || d.projectId == projectId) &&
                     (d.kind == kindFilter || kindFilter == RecordKind.NOTE && d.kind == RecordKind.CAUTION) &&
                     (dateFilter == null || d.date == dateFilter) && (d.text.contains(query.trim(), ignoreCase = true) ||

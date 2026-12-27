@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import io.github.jackwener.dsh.core.session.Usage
+import io.github.jackwener.dsh.core.remote.DesktopStats
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,13 +71,10 @@ internal fun finalReplyBlocks(turn: Turn): List<Block.Text> {
 }
 
 @Composable
-internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAloud, forkEnabled: Boolean = true) {
+internal fun ReplyTextActions(messageKey: String, readAloud: ReadAloud, copy: () -> String, speech: () -> String) {
     val colors = Dsh.colors
     val context = LocalContext.current
-    var usageOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
-    var menuOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
-
-    var copied by remember(turn.key) { mutableStateOf(false) }
+    var copied by remember(messageKey) { mutableStateOf(false) }
     val motion = rememberHomeMotion()
     val scale = remember { Animatable(1f) }
     LaunchedEffect(copied, motion) {
@@ -90,26 +88,35 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
             copied = false
         }
     }
+    IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
+        val text = copy()
+        copied = try {
+            copyText(context, text)
+            true
+        } catch (_: RuntimeException) {
+            android.widget.Toast.makeText(context, R.string.turn_copy_failed, android.widget.Toast.LENGTH_SHORT).show()
+            false
+        }
+    }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
+        size = 40.dp, iconSize = 17.dp, tint = if (copied) colors.success else colors.labelSecondary,
+        contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
+    ReadAloudButton(readAloud, messageKey, size = 40.dp, text = speech)
+}
+
+@Composable
+internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAloud, forkEnabled: Boolean = true) {
+    val colors = Dsh.colors
+    val context = LocalContext.current
+    var menuOpen by rememberSaveable(turn.key) { mutableStateOf(false) }
+
+    val motion = rememberHomeMotion()
     val reply = remember(turn) { finalReplyBlocks(turn) }
     Column(Modifier.fillMaxWidth()) {
-        if (!turn.usage.isEmpty) {
-            ReplyUsageLine(turn, Modifier.fillMaxWidth()) { usageOpen = true }
-        }
+        if (!turn.usage.isEmpty) ReplyUsage(turn.key, turn.metrics())
         Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             if (reply.isNotEmpty()) {
-                IconBtn(if (copied) R.drawable.dsw_check_outline else R.drawable.dsw_copy_outline, {
-                    val text = reply.joinToString("\n\n") { replyTextForCopy(it.text) }
-                    copied = try {
-                        copyText(context, text)
-                        true
-                    } catch (_: RuntimeException) {
-                        android.widget.Toast.makeText(context, R.string.turn_copy_failed, android.widget.Toast.LENGTH_SHORT).show()
-                        false
-                    }
-                }, modifier = Modifier.graphicsLayer { scaleX = scale.value; scaleY = scale.value },
-                    size = 40.dp, iconSize = 17.dp, tint = if (copied) colors.success else colors.labelSecondary,
-                    contentDescription = stringResource(if (copied) R.string.copied else R.string.reply_copy_full))
-                ReadAloudButton(readAloud, turn.key, size = 40.dp) { replySpeech(turn) }
+                ReplyTextActions(turn.key, readAloud,
+                    copy = { reply.joinToString("\n\n") { replyTextForCopy(it.text) } }, speech = { replySpeech(turn) })
             }
             if (onFork != null) Box(contentAlignment = Alignment.Center) {
                 IconBtn(R.drawable.dsw_ellipsis_outline, { menuOpen = true }, size = 40.dp, iconSize = 17.dp,
@@ -147,11 +154,31 @@ internal fun ReplyActions(turn: Turn, onFork: (() -> Unit)?, readAloud: ReadAlou
             }
         }
     }
-    if (usageOpen) ReplyUsageDialog(turn) { usageOpen = false }
+}
+
+internal data class ReplyMetrics(
+    val usage: Usage, val elapsed: Long?, val firstTokenLatencyMs: Long?,
+    val rate: Double?, val approximate: Boolean, val calls: Int = 0, val tools: Int = 0,
+)
+
+private fun Turn.metrics() = ReplyMetrics(usage, endTime?.minus(user?.time ?: startTime)?.takeIf { it >= 0 },
+    firstTokenLatencyMs, outputTokensPerSecond, outputSpeedEstimated || outputSpeedPartial)
+
+internal fun DesktopStats.metrics() = ReplyMetrics(usage.asUsage(),
+    if (start != null && end != null && end >= start) end - start else null, latency?.takeIf { it >= 0 },
+    if (ms >= 250 && timed in 1..usage.output) timed * 1000.0 / ms else null,
+    estimated || partial || timed < usage.output, calls, tools)
+
+@Composable
+internal fun ReplyUsage(key: String, metrics: ReplyMetrics) {
+    if (metrics.usage.isEmpty) return
+    var open by rememberSaveable(key) { mutableStateOf(false) }
+    ReplyUsageLine(metrics, Modifier.fillMaxWidth()) { open = true }
+    if (open) ReplyUsageDialog(metrics) { open = false }
 }
 
 @Composable
-private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) {
+private fun ReplyUsageLine(turn: ReplyMetrics, modifier: Modifier, onClick: () -> Unit) {
     val context = LocalContext.current
     val decimal = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
     val input = compactReplyTokens(turn.usage.input)
@@ -159,7 +186,7 @@ private fun ReplyUsageLine(turn: Turn, modifier: Modifier, onClick: () -> Unit) 
     val cache = turn.usage.displayHitRate()
     val cacheLabel = stringResource(R.string.usage_cache_hit)
     val speed = turn.formattedOutputRate(decimal)
-    val elapsed = turn.endTime?.let { (it - (turn.user?.time ?: turn.startTime)).coerceAtLeast(0L) }
+    val elapsed = turn.elapsed
     val elapsedText = elapsed?.let {
         if (it < 60_000) "${decimal.format(it / 1_000.0)}s" else Fmt.duration(context, it)
     }
@@ -223,12 +250,14 @@ private fun UsageMetric(icon: Int, value: String, accent: Boolean = false) {
     }
 }
 
-internal fun Turn.formattedOutputRate(format: NumberFormat): String? = outputTokensPerSecond?.let {
-    val prefix = if (outputSpeedEstimated || outputSpeedPartial) "≈" else ""
+internal fun Turn.formattedOutputRate(format: NumberFormat): String? = metrics().formattedOutputRate(format)
+
+internal fun ReplyMetrics.formattedOutputRate(format: NumberFormat): String? = rate?.let {
+    val prefix = if (approximate) "≈" else ""
     prefix + format.format(it)
 }
 
-private fun compactReplyTokens(tokens: Long): String {
+internal fun compactReplyTokens(tokens: Long): String {
     if (tokens < 1000) return tokens.toString()
     val millions = tokens >= 999_950
     val number = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 }
@@ -259,11 +288,11 @@ private fun PerformanceMetric(title: String, value: String, tint: Color, modifie
 }
 
 @Composable
-private fun ReplyUsageDialog(turn: Turn, onDismiss: () -> Unit) {
+private fun ReplyUsageDialog(turn: ReplyMetrics, onDismiss: () -> Unit) {
     val usage = turn.usage
     val numbers = NumberFormat.getIntegerInstance()
     val rate = turn.formattedOutputRate(NumberFormat.getNumberInstance().apply { maximumFractionDigits = 1 })
-    val elapsed = turn.endTime?.minus(turn.user?.time ?: turn.startTime)?.takeIf { it >= 0 }
+    val elapsed = turn.elapsed
     val colors = Dsh.colors
     val cacheColor = if (colors.isDark) Color(0xFF62D8C0) else Color(0xFF087C69)
     val unknown = stringResource(R.string.reply_usage_unknown_short)
@@ -280,6 +309,8 @@ private fun ReplyUsageDialog(turn: Turn, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(8.dp))
             UsagePair(stringResource(R.string.turn_first_token), turn.firstTokenLatencyMs?.let(Fmt::shortDuration) ?: unknown)
+            if (turn.calls > 0) UsagePair(stringResource(R.string.desktop_requests), numbers.format(turn.calls))
+            if (turn.tools > 0) UsagePair(stringResource(R.string.desktop_tools), numbers.format(turn.tools))
         }
         Column {
             UsagePair(stringResource(R.string.turn_tokens), stringResource(R.string.turn_token_total, numbers.format(usage.total)))

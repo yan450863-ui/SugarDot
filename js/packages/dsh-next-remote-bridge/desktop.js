@@ -1,5 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import path from 'node:path'
+import { desktopMetrics } from './metrics.js'
+import { desktopPreview, insideRoot as inside } from './previews.js'
 
 const commands = new Set(['compact', 'goal'])
 
@@ -51,16 +53,32 @@ function availableCommands(ctx, agent) {
   ).map(command => command.name)
 }
 
-function inside(root, directory) {
-  if (!directory || !path.isAbsolute(directory)) return false
-  const relative = path.relative(root, directory)
-  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`)
+// Only offer presets whose real sandbox and approval contract matches the phone label.
+function sessionPermissions(service, agent, projection, canControl) {
+  try {
+    const current = (agent && service?.current?.(agent.session)) ?? projection?.currentValue
+    if (typeof current !== 'string' || !current) return
+    const options = []
+    if (service?.setPreset && service?.resolve) {
+      for (const { value } of service.catalog().options) {
+        if (!['read-only', 'workspace-write', 'danger-full-access'].includes(value)) continue
+        const spec = service.resolve(value)
+        if (spec.sandbox === value && (value === 'read-only' ||
+          spec.approval === (value === 'workspace-write' ? 'ask' : 'never'))) options.push(value)
+      }
+    }
+    return { current: ['read-only', 'workspace-write', 'danger-full-access', 'auto'].includes(current) ? current : 'custom',
+      options, writable: !!(canControl && options.length) }
+  } catch { return undefined }
 }
+
+const safeName = name => typeof name === 'string' && !name.includes('://') && name.trim() ? name.trim().slice(0, 100) : undefined
 
 export function desktopChannel(ctx, root, authorized, signal, options = {}) {
   const known = new Set()
   const writing = new Set()
   const cached = new Map()
+  const labels = new Map()
   let catalogRequest
   const allSessions = options.allSessions ?? (() => false)
 
@@ -70,7 +88,7 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
 
   function visible(id, origin) {
     const archived = ctx.get('workspaceRegistry')?.archivedSessionIds
-    return Array.isArray(archived) && !archived.includes(id) && origin !== 'subagent' &&
+    return Array.isArray(archived) && !archived.includes(id) && origin !== 'subagent' && origin !== 'side' &&
       typeof id === 'string' && !id.startsWith('sugardot_')
   }
 
@@ -83,10 +101,15 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     requireDesktop(inScope(directory) && inScope(resolved), 'hidden')
   }
 
+  function listable(row) {
+    return !row.blank && visible(row.sessionId, row.origin) && inScope(row.cwd) &&
+      (!row.parentSessionId || row.origin === 'rewind')
+  }
+
   async function list(controller, query, offset) {
     requireDesktop(Number.isSafeInteger(offset) && offset >= 0)
     const { items } = await controller.list({}, signal)
-    const matching = items.filter(row => !row.blank && visible(row.sessionId, row.origin) && inScope(row.cwd))
+    const matching = items.filter(listable)
     const page = matching.slice(offset, offset + 40)
     const titles = await query.readTitleSnapshots(page.map(row => row.sessionId), signal)
     const sessions = []
@@ -104,24 +127,80 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     return { sessions, next: offset + page.length < matching.length ? offset + page.length : null }
   }
 
-  async function read(query, id, before) {
-    const observation = await query.observeSession(id, { projectionMode: 'none', signal })
+  async function describe(selected) {
+    if (!selected) return
+    const entry = cached.get(selected.provider)?.find(item => item.model === selected.model)
+    if (entry) return Object.assign(selected, { name: entry.name, providerName: entry.providerName,
+      window: entry.window, defaultEffort: entry.defaultEffort })
+    const llm = ctx.get('llm')
+    if (!llm?.resolveModelInfo) return
+    const key = JSON.stringify([selected.provider, selected.model])
+    const hit = labels.get(key)
+    if (hit && Date.now() - hit.at < 30000) return Object.assign(selected, hit.label)
+    let timer
+    try {
+      // Resolve only the active model. The full catalog is fetched when the picker opens.
+      const [info, providers] = await Promise.race([
+        Promise.all([llm.resolveModelInfo(selected.provider, selected.model), llm.listProviders?.()]),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('metadata timeout')), 700) }),
+      ])
+      const provider = Array.isArray(providers) && providers.find(p => p.id === selected.provider)
+      const window = info?.contextWindow ?? info?.context?.contextWindow
+      const label = { name: safeName(info?.name) ?? selected.model, providerName: safeName(provider?.name ?? provider?.displayName),
+        window: Number.isSafeInteger(window) && window > 0 ? window : undefined,
+        defaultEffort: safeName(info?.reasoning?.defaultEffort) }
+      if (labels.size >= 64) labels.delete(labels.keys().next().value)
+      labels.set(key, { label, at: Date.now() })
+      Object.assign(selected, label)
+    } catch { /* a missing display label must never block reading the original thread */ }
+    finally { clearTimeout(timer) }
+  }
+
+  async function read(query, id, before, metrics = false, client = {}) {
+    // Ask for native pressure and composition only for a new client's latest page.
+    // Older SDKs may support events but not projections.
+    let observation
+    if (metrics && before === Infinity) {
+      try { observation = await query.observeSession(id, { projectionMode: 'all', signal }) }
+      catch { check() }
+    }
+    observation ??= await query.observeSession(id, { projectionMode: 'none', signal })
     try {
       const { header, events } = observation
       requireDesktop(header.id === id && visible(id, header.origin), 'hidden')
       const paths = new Set([header.cwd])
+      let lastFolder = header.cwd
       let route
       for (const event of events) {
-        if (event.type === 'working-directory/change') paths.add(event.data.cwd)
+        if (event.type === 'working-directory/change') { lastFolder = event.data.cwd; paths.add(lastFolder) }
         if (event.type === 'model/selection') route = event.data
-        if (event.type === 'request/header') route = event.data.header?.config
+        if (event.type === 'request/header' && event.data.header?.config?.model) route = event.data.header.config
       }
       for (const directory of paths) await checkPath(directory)
       const agent = ctx.agents.get(id)
-      if (agent) await checkPath(ctx.workingDirectory.get(agent.session))
+      const folder = agent ? ctx.workingDirectory.get(agent.session) : lastFolder
+      if (agent) await checkPath(folder)
       requireDesktop(visible(id, header.origin), 'hidden')
-      return { ...history(events, before), running: agent?.status === 'running', cursor: observation.cursor,
-        selected: selection(agent?.model.current() ?? route ?? ctx.get('agentDefaultModel')?.currentSelection()) }
+      check()
+      // Sharing all conversations never implies access to all folders, or control of their permissions.
+      const withinProject = inside(root, header.cwd) && inside(root, folder) &&
+        inside(root, await realpath(header.cwd)) && inside(root, await realpath(folder))
+      if (before === scopeOnly) return { folder, withinProject, origin: header.origin }
+      const page = history(events, before)
+      if (metrics) {
+        const summary = desktopMetrics(events, observation.projections?.values, page.messages, before === Infinity ? client.zone : undefined)
+        if (before === Infinity) page.summary = summary
+      }
+      const selected = selection(agent?.model.current() ?? route ?? ctx.get('agentDefaultModel')?.currentSelection())
+      if (metrics && before === Infinity) await describe(selected)
+      if (client.workspace === 1 && before === Infinity) {
+        const grants = options.controls?.() && withinProject
+        page.permissions = sessionPermissions(ctx.get('permissionPresets'), agent, observation.projections?.values?.permissions, grants)
+        page.preview = withinProject ? (options.files?.() ? 'available' : 'grant') : 'outside'
+        page.folder = path.basename(folder) || undefined
+      }
+      requireDesktop(visible(id, header.origin), 'hidden')
+      return { ...page, running: agent?.status === 'running', cursor: observation.cursor, selected }
     } finally { observation[Symbol.dispose]() }
   }
 
@@ -140,15 +219,23 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
         })
         const entries = direct ? await Promise.race([llm.listModels(provider.id), timeout]) : provider.models
         const group = await Promise.all(entries.filter(model => typeof model?.id === 'string' && model.id).map(async model => {
-          let reasoning = model.reasoning
+          let reasoning = model.reasoning, name = model.name
+          let window = model.contextWindow ?? model.context?.contextWindow
           if (direct && llm.resolveModelInfo) {
             try {
               const info = await Promise.race([llm.resolveModelInfo(provider.id, model.id), timeout])
               reasoning = info?.reasoning ?? reasoning
+              name = info?.name ?? name
+              window = info?.contextWindow ?? info?.context?.contextWindow ?? window
             } catch { failures.push({ provider: provider.id, model: model.id }) }
           }
           const efforts = Array.isArray(reasoning?.efforts) ? reasoning.efforts : []
-          return { provider: provider.id, model: model.id, name: typeof model.name === 'string' && model.name || model.id,
+          const display = provider.name ?? provider.displayName
+          return { provider: provider.id,
+            ...(typeof display === 'string' && display.trim() && !display.includes('://') ? { providerName: display.trim().slice(0, 80) } : {}),
+            ...(Number.isSafeInteger(window) && window > 0 ? { window } : {}),
+            ...(typeof reasoning?.defaultEffort === 'string' ? { defaultEffort: reasoning.defaultEffort } : {}),
+            model: model.id, name: typeof name === 'string' && name || model.id,
             efforts: efforts.map(item => typeof item === 'string' ? { id: item } : item)
               .filter(item => typeof item?.id === 'string').map(item => ({ id: item.id, name: typeof item.name === 'string' && item.name || item.id })) }
         }))
@@ -169,6 +256,7 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     return catalogRequest
   }
 
+  const scopeOnly = Symbol('validated project')
   async function run(action, params) {
     check()
     const controller = ctx.get('sessionController')
@@ -184,17 +272,42 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       return { id: sessionId }
     }
     const { id } = params
+    if (action === 'read' && params.before != null) requireDesktop(Number.isSafeInteger(params.before) && params.before >= 0, 'hidden')
+    // A new SSH channel has an empty page cache. Revalidate a restored conversation
+    // against the host's current list before accepting its first read, never a write.
+    if (action === 'read' && !known.has(id) && visible(id)) {
+      const { items } = await controller.list({}, signal)
+      const row = items.find(item => item.sessionId === id && listable(item))
+      requireDesktop(row, 'hidden')
+      await checkPath(row.cwd)
+      check()
+      const result = await read(query, id, params.before ?? Infinity, params.metrics === 1, params)
+      check()
+      known.add(id)
+      return result
+    }
     requireDesktop(known.has(id) && visible(id), 'hidden')
     if (action === 'status') {
       const agent = ctx.agents.get(id)
-      return { running: agent?.status === 'running', cursor: agent ? agent.session.seq - 1 : null }
+      return { running: agent?.status === 'running', cursor: agent ? agent.session.seq - 1 : null,
+        filesAllowed: Boolean(options.files?.()), controlsAllowed: Boolean(options.controls?.()) }
     }
-    if (action === 'read') return read(query, id, params.before ?? Infinity)
-    requireDesktop(['send', 'select', 'commands', 'execute'].includes(action), 'unsupported')
+    if (action === 'read') return read(query, id, params.before ?? Infinity, params.metrics === 1, params)
+    if (action === 'files' || action === 'preview') {
+      requireDesktop(options.files?.(), 'files-locked')
+      const scope = await read(query, id, scopeOnly)
+      requireDesktop(scope.withinProject, 'files-locked')
+      const allowed = () => !signal.aborted && authorized() && options.files?.() && visible(id, scope.origin) &&
+        (!ctx.agents.get(id) || ctx.workingDirectory.get(ctx.agents.get(id).session) === scope.folder)
+      return desktopPreview(scope.folder, action, params, allowed)
+    }
+    requireDesktop(['send', 'select', 'commands', 'execute', 'permission'].includes(action), 'unsupported')
+    if (action === 'permission') requireDesktop(options.controls?.(), 'permission')
     requireDesktop(!writing.has(id), 'busy')
     writing.add(id)
     try {
-      await read(query, id, 0)
+      const scope = await read(query, id, scopeOnly)
+      if (action === 'permission') requireDesktop(scope.withinProject, 'permission')
       check()
       const { agent } = await controller.resolveAgent(id)
       requireDesktop(agent && agent.id === id)
@@ -207,6 +320,20 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       await checkPath(ctx.workingDirectory.get(agent.session))
       ready()
       if (action === 'commands') return { commands: availableCommands(ctx, agent) }
+      if (action === 'permission') {
+        const service = ctx.get('permissionPresets')
+        const gate = sessionPermissions(service, agent, null, options.controls?.())
+        requireDesktop(gate?.writable && gate.options.includes(params.preset) && gate.current === params.expected &&
+          scope.folder === ctx.workingDirectory.get(agent.session), 'permission')
+        requireDesktop(params.preset !== 'danger-full-access' || params.confirmFull === true, 'permission')
+        if (gate.current !== params.preset) {
+          ready()
+          await service.setPreset({ sessionId: id, preset: params.preset })
+        }
+        const permissions = sessionPermissions(service, agent, null, options.controls?.())
+        requireDesktop(permissions?.current === params.preset, 'permission')
+        return { permissions }
+      }
       if (action === 'select') {
         const { provider, model, effort } = params
         const entry = (await catalog(controller)).models.find(item => !item.stale && item.provider === provider && item.model === model)

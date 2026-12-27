@@ -100,6 +100,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -184,46 +185,25 @@ internal fun SugarComposer(
 ) {
     val colors = Dsh.colors
     val motion = rememberHomeMotion()
-    val launchScale = remember(state, motion) { Animatable(1f) }
     val plusScale = remember(state, motion) { Animatable(1f) }
     var attachmentsOpen by remember(state) { mutableStateOf(false) }
     var stickersOpen by remember(state) { mutableStateOf(false) }
-    var focused by remember(state) { mutableStateOf(false) }
-    var editing by remember(state) { mutableStateOf(false) }
-    var keyboardWasVisible by remember(state) { mutableStateOf(false) }
     var largeTextRequestPending by remember(state) { mutableStateOf(false) }
-    var handledFocusRequest by remember(state) { mutableIntStateOf(state.focusRequest) }
     LaunchedEffect(running, largeTextRequestPending) {
         if (!running && largeTextRequestPending) {
             delay(1_500)
             if (!running) largeTextRequestPending = false
         }
     }
-    val focus = remember(state) { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val density = LocalDensity.current
-    val imeTo = WindowInsets.imeAnimationTarget
-    val ime = WindowInsets.ime
-    val navBars = WindowInsets.navigationBars
-    // Observe the visibility edge here. Only layout needs the keyboard height on every frame.
-    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val modelPicker = LocalModelPickerDock.current
-    val closeEditor = remember(state, focusManager, keyboard, modelPicker) {
-        {
-            editing = false
-            focusManager.clearFocus()
-            keyboard?.hide()
-            modelPicker?.finishReturn()
-            Unit
-        }
-    }
-    val outsideTap = LocalComposerOutsideTap.current
-    SideEffect { outsideTap?.dismiss = closeEditor.takeIf { (editing || focused) && !attachmentsOpen && modelPicker?.open != true } }
-    DisposableEffect(outsideTap, state) {
-        onDispose { outsideTap?.dismiss = null; outsideTap?.bounds = null }
+    fun closeEditor() {
+        focusManager.clearFocus()
+        keyboard?.hide()
+        modelPicker?.finishReturn()
     }
     val closeOverlay = { attachmentsOpen = false }
     BackHandler(attachmentsOpen) { closeOverlay() }
@@ -236,22 +216,15 @@ internal fun SugarComposer(
         compactModelLabel(modelName, model.model)
     }
     val modelSummary = if (modelUnavailable) modelName else stringResource(R.string.sugar_model_with_provider, providerName, modelName)
-    // Settle the editor panel against the action row while the IME opens.
-    val progress = animateFloatAsState(
-        if (editing || focused || modelPicker?.open == true || modelPicker?.returningToEditor == true) 1f else 0f,
-        animationSpec = if (motion) spring(dampingRatio = .9f, stiffness = 440f) else snap(),
-        label = "composer-height",
-    )
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val navBars = WindowInsets.navigationBars
     val openModelPicker = {
         val keyboardHeight = (ime.getBottom(density) - navBars.getBottom(density)).coerceAtLeast(0)
         modelPicker?.show(keyboardHeight, with(density) { 320.dp.roundToPx() })
         closeEditor()
     }
-    // The compact preview should leave only after the expanded editor is almost in
-    // place. Switching at the midpoint made the placeholder visibly jump.
-    val compact by remember(progress) { derivedStateOf { progress.value < 0.88f } }
-    val preview = when {
-        state.text.isNotBlank() -> state.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim()
+    val attachmentPreview = when {
         state.pending > 0 -> "正在准备附件…"
         state.files.isNotEmpty() -> state.files.first().name
         state.images.isNotEmpty() -> "${state.images.size} 张图片"
@@ -283,9 +256,153 @@ internal fun SugarComposer(
         actions.onPlan?.let { add(ComposerCommand("plan", stringResource(R.string.chat_plan), R.drawable.dsw_plan_outline, run = it)) }
         actions.onGoal?.let { add(ComposerCommand("goal", stringResource(R.string.chat_goal), R.drawable.dsw_goal_outline, run = it)) }
     }
-    LaunchedEffect(state.focusRequest) {
-        if (state.focusRequest != handledFocusRequest) {
-            handledFocusRequest = state.focusRequest
+    val editingMessage = state.editing != null
+    val stop = running && state.isEmpty && !editingMessage && state.pending == 0
+    SugarComposerFrame(
+        value = state.editorValue, onChange = { state.editorValue = it }, focusRequest = state.focusRequest,
+        placeholder = placeholder, attachmentPreview = attachmentPreview, menuOpen = attachmentsOpen,
+        editingMessage = editingMessage, stop = stop, pending = state.pending > 0,
+        canSend = !state.isEmpty && !(running && editingMessage),
+        onSend = {
+            if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
+            onSend()
+        }, onStop = onStop,
+        header = {
+            QuoteChip(state)
+            if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
+                Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.labelSecondary)
+        },
+        attachments = {
+            state.editing?.let { target ->
+                EditStrip(target, onCancel = { state.editing = null; state.text = "" },
+                    onDropAttachments = { state.editing = target.copy(attachments = emptyList()) })
+            }
+            if (state.images.isNotEmpty() || state.files.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                state.images.forEachIndexed { index, image ->
+                    Box(Modifier.size(98.dp).clip(RoundedCornerShape(14.dp))) {
+                        Image(image.thumb.asImageBitmap(), "${stringResource(R.string.menu_image)} ${index + 1}",
+                            Modifier.fillMaxWidth().height(98.dp), contentScale = ContentScale.Crop)
+                        Box(Modifier.padding(4.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f))
+                            .clickable { state.images.remove(image) }, contentAlignment = Alignment.Center) {
+                            DIcon(R.drawable.dsw_close_outline, size = 13.dp, tint = Color.White,
+                                contentDescription = stringResource(R.string.remove_attachment))
+                        }
+                    }
+                }
+                state.files.forEach { attachment ->
+                    SugarAttachment(attachment.name, R.drawable.sugar_doc_outline) { state.files.remove(attachment) }
+                }
+            }
+            if ((state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
+                stringResource(if (model.isDeepSeek) R.string.images_text_only_deepseek else R.string.images_text_only, modelName),
+                Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.warn,
+            )
+            modelNotice?.let { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.warn) }
+        },
+        imagesReady = { compact -> draftImagesReady(state, showProgress = !compact) },
+        leading = {
+            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
+                attachmentsOpen = true
+                if (motion) scope.launch { plusScale.buttonPulse(.82f) }
+            },
+                contentAlignment = Alignment.Center) {
+                DIcon(R.drawable.dsw_plus_outline, modifier = Modifier.graphicsLayer {
+                    scaleX = plusScale.value
+                    scaleY = scaleX
+                    rotationZ = (1f - scaleX) * 80f
+                }, size = 22.dp, tint = colors.labelPrimary,
+                    contentDescription = stringResource(R.string.plus_hint))
+            }
+        },
+        controls = {
+            if (remoteLabel == null && modelPicker != null) {
+                SugarModelChip(compactModelName, modelSummary, modelPicker.open, true, openModelPicker)
+            } else if (remoteLabel != null) {
+                if (phonePicker != null) phonePicker() else Text(remoteLabel, Modifier.padding(horizontal = 8.dp), style = DshType.xs13m,
+                    color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        trailing = {
+            if (remoteLabel == null && BuildConfig.HAS_MAGPIE) PrivacyImageControl(compact = true)
+        },
+        popup = { actionsTop ->
+            val popupHeight = with(density) {
+                (actionsTop - WindowInsets.statusBars.getTop(density)).toDp().minus(18.dp).coerceIn(64.dp, 340.dp)
+            }
+            if (attachmentsOpen) {
+                SugarPopup(168.dp, popupHeight + 42.dp, false, closeOverlay, coverActions = true) {
+                    commands.forEach { command ->
+                        SugarMenuLine(command.icon, command.label) { closeOverlay(); command.run() }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/** The same dock for local conversations and original desktop threads. Only supported actions are supplied. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SugarComposerFrame(
+    value: TextFieldValue, onChange: (TextFieldValue) -> Unit, focusRequest: Int,
+    placeholder: String, canSend: Boolean, onSend: () -> Unit,
+    leading: @Composable () -> Unit, controls: @Composable () -> Unit,
+    readOnly: Boolean = false, menuOpen: Boolean = false,
+    attachmentPreview: String? = null, editingMessage: Boolean = false, stop: Boolean = false,
+    pending: Boolean = false, onStop: () -> Unit = {},
+    header: @Composable () -> Unit = {}, attachments: @Composable () -> Unit = {},
+    imagesReady: @Composable (Boolean) -> Boolean = { true },
+    trailing: @Composable () -> Unit = {}, popup: @Composable (Int) -> Unit = {},
+) {
+    val colors = Dsh.colors
+    val motion = rememberHomeMotion()
+    val scope = rememberCoroutineScope()
+    val launchScale = remember(motion) { Animatable(1f) }
+    var focused by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    var keyboardWasVisible by remember { mutableStateOf(false) }
+    var handledFocusRequest by remember { mutableIntStateOf(focusRequest) }
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val density = LocalDensity.current
+    val imeTo = WindowInsets.imeAnimationTarget
+    val ime = WindowInsets.ime
+    val keyboardVisible by remember(ime, density) { derivedStateOf { ime.getBottom(density) > 0 } }
+    val focusManager = LocalFocusManager.current
+    val modelPicker = LocalModelPickerDock.current
+    val closeEditor = remember(focusManager, keyboard, modelPicker) {
+        {
+            editing = false
+            focusManager.clearFocus()
+            keyboard?.hide()
+            modelPicker?.finishReturn()
+            Unit
+        }
+    }
+    val outsideTap = LocalComposerOutsideTap.current
+    SideEffect { outsideTap?.dismiss = closeEditor.takeIf { (editing || focused) && !menuOpen && modelPicker?.open != true } }
+    DisposableEffect(outsideTap) {
+        onDispose { outsideTap?.dismiss = null; outsideTap?.bounds = null }
+    }
+    // Settle the editor panel against the action row while the IME opens.
+    val progress = animateFloatAsState(
+        if (editing || focused || modelPicker?.open == true || modelPicker?.returningToEditor == true) 1f else 0f,
+        animationSpec = if (motion) spring(dampingRatio = .9f, stiffness = 440f) else snap(),
+        label = "composer-height",
+    )
+    // The compact preview should leave only after the expanded editor is almost in
+    // place. Switching at the midpoint made the placeholder visibly jump.
+    val compact by remember(progress) { derivedStateOf { progress.value < 0.88f } }
+
+    val preview = remember(value.text, attachmentPreview) {
+        value.text.lineSequence().firstOrNull { it.isNotBlank() }?.trim() ?: attachmentPreview
+    }
+    LaunchedEffect(focusRequest) {
+        if (focusRequest != handledFocusRequest) {
+            handledFocusRequest = focusRequest
             editing = true
         }
     }
@@ -301,7 +418,7 @@ internal fun SugarComposer(
         else if (keyboardVisible && (editing || focused)) keyboardWasVisible = true
         else if (!keyboardVisible && keyboardWasVisible) {
             keyboardWasVisible = false
-            if ((editing || focused) && !attachmentsOpen && imeTo.getBottom(density) == 0) closeEditor()
+            if ((editing || focused) && !menuOpen && imeTo.getBottom(density) == 0) closeEditor()
         }
     }
 
@@ -315,9 +432,7 @@ internal fun SugarComposer(
         border = androidx.compose.foundation.BorderStroke(Hairline, if (editing || focused) colors.info.copy(alpha = .4f) else colors.borderL1),
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp)) {
-            QuoteChip(state)
-            if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
-                Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.labelSecondary)
+            header()
             Layout(modifier = Modifier.fillMaxWidth().clipToBounds(), content = {
                 Column(Modifier.graphicsLayer {
                     val settled = progress.value.coerceIn(0f, 1f)
@@ -326,47 +441,19 @@ internal fun SugarComposer(
                     scaleY = if (motion) .985f + .015f * settled else 1f
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(.5f, 1f)
                 }) {
-                    state.editing?.let { target ->
-                        EditStrip(target, onCancel = { state.editing = null; state.text = "" },
-                            onDropAttachments = { state.editing = target.copy(attachments = emptyList()) })
-                    }
-                    if (state.images.isNotEmpty() || state.files.isNotEmpty()) Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        state.images.forEachIndexed { index, image ->
-                            Box(Modifier.size(98.dp).clip(RoundedCornerShape(14.dp))) {
-                                Image(image.thumb.asImageBitmap(), "${stringResource(R.string.menu_image)} ${index + 1}",
-                                    Modifier.fillMaxWidth().height(98.dp), contentScale = ContentScale.Crop)
-                                Box(Modifier.padding(4.dp).size(28.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f))
-                                    .clickable { state.images.remove(image) }, contentAlignment = Alignment.Center) {
-                                    DIcon(R.drawable.dsw_close_outline, size = 13.dp, tint = Color.White,
-                                        contentDescription = stringResource(R.string.remove_attachment))
-                                }
-                            }
-                        }
-                        state.files.forEach { attachment ->
-                            SugarAttachment(attachment.name, R.drawable.sugar_doc_outline) { state.files.remove(attachment) }
-                        }
-                    }
-                    if ((state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
-                        stringResource(if (model.isDeepSeek) R.string.images_text_only_deepseek else R.string.images_text_only, modelName),
-                        Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.warn,
-                    )
-                    modelNotice?.let { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.warn) }
+                    attachments()
                     BasicTextField(
-                        value = state.editorValue,
-                        onValueChange = { state.editorValue = it },
+                        value = value, onValueChange = onChange, readOnly = readOnly,
                         textStyle = DshType.chatInput.copy(color = colors.labelPrimary),
                         cursorBrush = SolidColor(colors.info),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 160.dp).padding(horizontal = 10.dp, vertical = 6.dp)
                             .focusRequester(focus).onFocusChanged { next ->
-                                if (focused && !next.isFocused && !attachmentsOpen) editing = false
+                                if (focused && !next.isFocused && !menuOpen) editing = false
                                 focused = next.isFocused
                             },
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.CenterStart) {
-                                if (state.text.isEmpty()) Text(placeholder, style = DshType.chatInput, color = colors.labelSecondary)
+                                if (value.text.isEmpty()) Text(placeholder, style = DshType.chatInput, color = colors.labelSecondary)
                                 inner()
                             }
                         },
@@ -380,7 +467,7 @@ internal fun SugarComposer(
                     else if (editing || focused) panel.placeRelative(0, -panel.height)
                 }
             }
-            val imagesReady = draftImagesReady(state, showProgress = !compact)
+            val attachmentsReady = imagesReady(compact)
             var actionsTop by remember { mutableIntStateOf(0) }
             Box(Modifier.fillMaxWidth().onGloballyPositioned { actionsTop = it.boundsInRoot().top.roundToInt() }) {
                 Row(
@@ -388,64 +475,20 @@ internal fun SugarComposer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
-                        attachmentsOpen = true
-                        if (motion) scope.launch { plusScale.buttonPulse(.82f) }
-                    },
-                        contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_plus_outline, modifier = Modifier.graphicsLayer {
-                            scaleX = plusScale.value
-                            scaleY = scaleX
-                            rotationZ = (1f - scaleX) * 80f
-                        }, size = 22.dp, tint = colors.labelPrimary,
-                            contentDescription = stringResource(R.string.plus_hint))
-                    }
-                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        if (!compact && remoteLabel == null && modelPicker != null) {
-                            val label = stringResource(R.string.sugar_select_model)
-                            TooltipBox(
-                                positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-                                tooltip = { PlainTooltip { Text(modelSummary) } }, state = rememberTooltipState(),
-                            ) {
-                                Box(Modifier.widthIn(max = 200.dp).heightIn(min = 48.dp)
-                                    .pressable(openModelPicker, Radius.md, onClickLabel = label)
-                                    .semantics { stateDescription = modelSummary }, contentAlignment = Alignment.CenterStart) {
-                                    val opened by animateFloatAsState(if (modelPicker.open) 1f else 0f,
-                                        if (motion) tween(250) else snap(), label = "model chip")
-                                    val accent = if (colors.isDark) colors.link else Color(0xFF4E70A4)
-                                    Row(Modifier.clip(CircleShape).background(lerp(colors.selector, workBlue.copy(.14f), opened))
-                                        .padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Box(Modifier.size(10.dp).background(accent.copy(.18f), CircleShape).padding(2.dp)
-                                            .background(accent.copy(.68f), CircleShape))
-                                        androidx.compose.animation.Crossfade(compactModelName, Modifier.weight(1f, fill = false),
-                                            animationSpec = if (motion) tween(210) else snap(), label = "model label") { name ->
-                                            Text(name, style = DshType.xxs12m, color = accent, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-                                        }
-                                        DIcon(R.drawable.dsw_chevron_down_outline, Modifier.graphicsLayer { rotationZ = 180f * opened },
-                                            size = 12.dp, tint = accent.copy(.72f))
-                                    }
-                                }
-                            }
-                        } else if (!compact && remoteLabel != null) {
-                            if (phonePicker != null) Box(Modifier.weight(1f)) { phonePicker() } else Text(remoteLabel, Modifier.weight(1f).padding(horizontal = 8.dp), style = DshType.xs13m,
-                                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (compact) Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(Radius.md)
+                    leading()
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (!compact) controls()
+                        else Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
                             .pressable({ editing = true }, Radius.md, onClickLabel = placeholder).padding(horizontal = 10.dp),
                             contentAlignment = Alignment.CenterStart) {
                             Text(preview ?: placeholder, style = DshType.chatInput,
                                 color = if (preview == null) colors.labelSecondary else colors.labelPrimary,
-                                maxLines = 1, overflow = if (state.files.isNotEmpty() && state.text.isBlank())
+                                maxLines = 1, overflow = if (attachmentPreview != null && value.text.isBlank())
                                     TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
                         }
                     }
-                    if (!compact && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
-                        PrivacyImageControl(compact = true)
-                    }
-                    val editingMessage = state.editing != null
-                    val stop = running && state.isEmpty && !editingMessage && state.pending == 0
-                    val sendEnabled = stop || (imagesReady && !state.isEmpty && state.pending == 0 && !(running && editingMessage))
+                    if (!compact) trailing()
+                    val sendEnabled = stop || (attachmentsReady && canSend && !pending && !readOnly)
                     val sendIcon = when {
                         stop -> R.drawable.dsw_stop_fill
                         editingMessage -> R.drawable.sugar_resend
@@ -457,8 +500,8 @@ internal fun SugarComposer(
                         else -> R.string.send_message
                     }
                     val ready = sendEnabled && !stop
-                    val readyScale = remember(state, motion) { Animatable(1f) }
-                    LaunchedEffect(state, ready, motion) {
+                    val readyScale = remember(motion) { Animatable(1f) }
+                    LaunchedEffect(ready, motion) {
                         if (ready && motion) readyScale.buttonPulse(.8f) else readyScale.snapTo(1f)
                     }
                     val targetFill = when {
@@ -469,7 +512,6 @@ internal fun SugarComposer(
                     val fill = animateColorAsState(targetFill, tween(if (motion && !stop) 220 else 0), label = "send-fill")
                     IconButton(onClick = {
                         if (stop) onStop() else {
-                            if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
                             if (motion) scope.launch { launchScale.buttonPulse(.88f) }
                             closeEditor()
                             onSend()
@@ -480,7 +522,7 @@ internal fun SugarComposer(
                             scaleY = scaleX
                         }.clip(CircleShape).drawBehind { drawCircle(if (stop) targetFill else fill.value) },
                             contentAlignment = Alignment.Center) {
-                            if (state.pending > 0) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
+                            if (pending) Box(Modifier.semantics { contentDescription = "正在准备附件" }) {
                                 Spinner(20.dp, colors.info)
                             } else DIcon(sendIcon, modifier = Modifier.graphicsLayer {
                                 scaleX = if (ready) readyScale.value else 1f
@@ -491,16 +533,7 @@ internal fun SugarComposer(
                     }
                 }
 
-                val popupHeight = with(density) {
-                    (actionsTop - WindowInsets.statusBars.getTop(density)).toDp().minus(18.dp).coerceIn(64.dp, 340.dp)
-                }
-                if (attachmentsOpen) {
-                    SugarPopup(168.dp, popupHeight + 42.dp, false, closeOverlay, coverActions = true) {
-                        commands.forEach { command ->
-                            SugarMenuLine(command.icon, command.label) { closeOverlay(); command.run() }
-                        }
-                    }
-                }
+                popup(actionsTop)
             }
         }
     }
@@ -508,11 +541,18 @@ internal fun SugarComposer(
 
 @Composable
 internal fun SessionControlCard(
-    page: HeaderPage, preset: PermissionPreset, onPreset: (PermissionPreset) -> Unit,
-    local: Boolean, model: ModelChoice, meter: ContextMeter, modelSummary: String,
+    page: HeaderPage, preset: PermissionPreset?, onPreset: (PermissionPreset) -> Unit,
+    local: Boolean, model: ModelChoice?, meter: ContextMeter, modelSummary: String,
     onPage: (HeaderPage) -> Unit, closeOverlay: () -> Unit,
+    choices: List<PermissionPreset> = PermissionPreset.entries, writable: Boolean = true,
+    approximate: Boolean = false, desktop: Boolean = false,
 ) {
     val colors = Dsh.colors
+    fun description(candidate: PermissionPreset) = if (!desktop) PresetUi.desc(candidate) else when (candidate) {
+        PermissionPreset.ReadOnly -> R.string.desktop_readonly_desc
+        PermissionPreset.Ask -> R.string.desktop_ask_desc
+        PermissionPreset.Full -> R.string.desktop_full_desc
+    }
     when (page) {
         HeaderPage.Permission -> {
             SugarPermissionHeader(showPrivacy = local, onHelp = { onPage(HeaderPage.PermissionHelp) })
@@ -520,11 +560,11 @@ internal fun SessionControlCard(
                 Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) { PrivacyImageControl(refresh = false) }
             }
             Column(Modifier.selectableGroup()) {
-                PermissionPreset.entries.forEach { candidate ->
+                choices.forEach { candidate ->
                     val selected = preset == candidate
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
                         .background(if (selected) colors.selector else colors.floating)
-                        .selectable(selected, role = Role.RadioButton) {
+                        .selectable(selected, enabled = writable, role = Role.RadioButton) {
                             if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
                                 onPage(HeaderPage.ConfirmFull)
                             } else {
@@ -537,7 +577,7 @@ internal fun SessionControlCard(
                         SugarShield(candidate)
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
-                            Text(stringResource(PresetUi.desc(candidate)), style = DshType.xxs12, color = colors.labelSecondary)
+                            Text(stringResource(description(candidate)), style = DshType.xxs12, color = colors.labelSecondary)
                         }
                         if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.labelPrimary)
                     }
@@ -545,11 +585,12 @@ internal fun SessionControlCard(
             }
         }
         HeaderPage.Context -> {
-            val contextDescription = stringResource(R.string.sugar_context_percent, meter.percent)
+            val prefix = if (approximate) "≈" else ""
+            val contextDescription = prefix + stringResource(R.string.sugar_context_percent, meter.percent)
             Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(contextDescription, Modifier.weight(1f), style = DshType.base16m)
-                    Text(stringResource(R.string.sugar_context_counts, Fmt.tokens(meter.tokens), Fmt.tokens(model.contextWindow)),
+                    Text(stringResource(R.string.sugar_context_counts, prefix + Fmt.tokens(meter.tokens), Fmt.tokens(meter.window)),
                         color = colors.labelSecondary, style = DshType.xxs12)
                 }
                 Text(modelSummary,
@@ -558,8 +599,8 @@ internal fun SessionControlCard(
                 Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(6.dp).clip(CircleShape).background(colors.selector)) {
                     Box(Modifier.fillMaxWidth(meter.fraction).height(6.dp).clip(CircleShape).background(colors.info))
                 }
-                model.contextSource?.let { source ->
-                    Text(stringResource(R.string.context_window_src, Fmt.tokens(model.contextWindow),
+                model?.contextSource?.let { source ->
+                    Text(stringResource(R.string.context_window_src, Fmt.tokens(meter.window),
                         stringResource(io.github.jackwener.dsh.feature.settings.limitSourceLabel(source))),
                         color = colors.labelSecondary, style = DshType.xxs12)
                 }
@@ -568,9 +609,9 @@ internal fun SessionControlCard(
         HeaderPage.PermissionHelp -> {
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.sugar_permission_title), style = DshType.base16m)
-                PermissionPreset.entries.forEach { candidate ->
+                choices.forEach { candidate ->
                     Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
-                    Text(stringResource(PresetUi.desc(candidate)), style = DshType.xs13)
+                    Text(stringResource(description(candidate)), style = DshType.xs13)
                 }
                 if (local) {
                     Text(stringResource(R.string.privacy_enabled), style = DshType.s14m)
@@ -584,7 +625,7 @@ internal fun SessionControlCard(
             val openedAt = remember { android.os.SystemClock.uptimeMillis() }
             Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.full_confirm_title), style = DshType.base16m)
-                Text(stringResource(R.string.full_confirm_body), style = DshType.xs13, color = colors.labelSecondary)
+                Text(stringResource(if (desktop) R.string.desktop_full_desc else R.string.full_confirm_body), style = DshType.xs13, color = colors.labelSecondary)
                 Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).toggleable(checked, role = Role.Checkbox) {
                     if (android.os.SystemClock.uptimeMillis() - openedAt >= 500) checked = it
                 }, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -593,7 +634,7 @@ internal fun SessionControlCard(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = { onPage(HeaderPage.Permission) }) { Text(stringResource(R.string.cancel)) }
-                    TextButton(enabled = checked, onClick = {
+                    TextButton(enabled = checked && writable && PermissionPreset.Full in choices, onClick = {
                         onPreset(PermissionPreset.Full)
                         closeOverlay()
                     }) {
@@ -810,6 +851,39 @@ private fun SugarPopup(width: Dp, maxHeight: Dp, alignRight: Boolean, onDismiss:
         }, shape = RoundedCornerShape(24.dp), color = colors.floating,
             contentColor = colors.labelPrimary, shadowElevation = 12.dp) {
             Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(8.dp)) { content() }
+        }
+    }
+}
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun SugarModelChip(compactModelName: String, modelSummary: String, expanded: Boolean,
+                            enabled: Boolean, onClick: () -> Unit) {
+    val colors = Dsh.colors
+    val motion = rememberHomeMotion()
+    val label = stringResource(R.string.sugar_select_model)
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(modelSummary) } }, state = rememberTooltipState(),
+    ) {
+        Box(Modifier.widthIn(max = 200.dp).heightIn(min = 48.dp)
+            .pressable(onClick, Radius.md, enabled = enabled, onClickLabel = label)
+            .semantics { stateDescription = modelSummary }, contentAlignment = Alignment.CenterStart) {
+            val opened by animateFloatAsState(if (expanded) 1f else 0f,
+                if (motion) tween(250) else snap(), label = "model chip")
+            val accent = if (colors.isDark) colors.link else Color(0xFF4E70A4)
+            Row(Modifier.clip(CircleShape).background(lerp(colors.selector, workBlue.copy(.14f), opened))
+                .padding(horizontal = 9.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(10.dp).background(accent.copy(.18f), CircleShape).padding(2.dp)
+                    .background(accent.copy(.68f), CircleShape))
+                androidx.compose.animation.Crossfade(compactModelName, Modifier.weight(1f, fill = false),
+                    animationSpec = if (motion) tween(210) else snap(), label = "model label") { name ->
+                    Text(name, style = DshType.xxs12m, color = accent, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+                DIcon(R.drawable.dsw_chevron_down_outline, Modifier.graphicsLayer { rotationZ = 180f * opened },
+                    size = 12.dp, tint = accent.copy(.72f))
+            }
         }
     }
 }

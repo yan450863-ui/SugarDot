@@ -374,6 +374,12 @@ class HomeViewModel @Inject constructor(
     val hosts: StateFlow<List<RemoteHost>> = remoteHosts.hosts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val remoteStates: StateFlow<Map<String, RemoteState>> = remotes.states
 
+    internal suspend fun desktopSession(host: RemoteHost) = remoteHosts.desktopSession(host)
+
+    internal fun selectDesktop(host: RemoteHost, id: String?) {
+        viewModelScope.launch { remoteHosts.selectDesktop(host, id) }
+    }
+
     internal fun desktopChat(hostId: String, connection: RemoteState.Connected) =
         io.github.jackwener.dsh.core.remote.DesktopChat(remotes.engine(hostId), connection)
 

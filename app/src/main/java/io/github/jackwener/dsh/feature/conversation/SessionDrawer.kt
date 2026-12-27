@@ -81,6 +81,7 @@ import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.EmptyNote
 import io.github.jackwener.dsh.core.designsystem.Fmt
@@ -138,6 +139,7 @@ internal fun SessionDrawer(
     onSwitchWorkspace: (String?) -> Unit = {},
     onDisconnectHost: (String) -> Unit = {},
     drawerOpen: Boolean = true,
+    desktop: DesktopDrawer? = null,
 ) {
     val c = Dsh.colors
     val taskBySession = remember(tasks) { tasks.associateBy { it.session.id } }
@@ -222,6 +224,11 @@ internal fun SessionDrawer(
                     }
                     Text(groupLabel, Modifier.weight(1f),
                         style = DshType.xs13m, color = c.labelSecondary)
+                    desktop?.let { feed ->
+                        if (feed.loading) Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { Spinner(16.dp) }
+                        else IconBtn(R.drawable.dsw_refresh_outline, feed.refresh, size = 40.dp, iconSize = 17.dp,
+                            contentDescription = stringResource(R.string.desktop_refresh))
+                    }
                     onCreateProject?.let { create ->
                         IconBtn(R.drawable.dsw_plus_outline, create, size = 40.dp, iconSize = 17.dp, tint = c.labelSecondary,
                             contentDescription = stringResource(R.string.drawer_create_project))
@@ -254,14 +261,24 @@ internal fun SessionDrawer(
                     shown.groupBy { projectIndex.bindings[it.id]?.projectId?.takeIf(ids::contains) }
                 }
             }
+            var folded by remember(workspaceId) { mutableStateOf(emptySet<String>()) }
             val treeState = rememberLazyListState()
             val resultState = rememberLazyListState()
             LaunchedEffect(needle) { if (needle.isNotEmpty()) resultState.scrollToItem(0) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { hit.results = it.boundsInRoot() },
                 state = if (needle.isEmpty()) treeState else resultState) {
+                if (desktop != null && filter != ArchiveFilter.Only) {
+                    desktopSessions(desktop, needle, now, folded) { group ->
+                        folded = if (group in folded) folded - group else folded + group
+                    }
+                    if (shown.isNotEmpty()) item("phone-origin") {
+                        Text(stringResource(R.string.desktop_from_phone), Modifier.padding(start = 9.dp, top = 14.dp, bottom = 6.dp),
+                            style = DshType.xs13m, color = c.labelSecondary)
+                    }
+                }
                 if (projectIndex == null || needle.isNotEmpty()) {
                     items(shown, key = { it.id }) { s ->
-                        SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
+                        SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
                     }
                 } else {
                     (listOf(null) + projects).forEach { project ->
@@ -284,13 +301,13 @@ internal fun SessionDrawer(
                                 val x = if (layoutDirection == LayoutDirection.Ltr) 11.dp.toPx() else size.width - 11.dp.toPx()
                                 drawLine(c.labelTertiary.copy(alpha = .32f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                             }.padding(start = 18.dp)) {
-                                SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId, now, { onOpen(s.id) },
+                                SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) },
                                     onRename, onPin, onMute, archive, onDelete)
                             }
                         }
                     }
                 }
-                if (shown.isEmpty() && (needle.isNotEmpty() || projects.isEmpty() || filter == ArchiveFilter.Only)) item("empty") {
+                if (shown.isEmpty() && (desktop == null || filter == ArchiveFilter.Only) && (needle.isNotEmpty() || projects.isEmpty() || filter == ArchiveFilter.Only)) item("empty") {
                     EmptyNote(stringResource(if (needle.isEmpty()) R.string.no_sessions else R.string.no_matching_sessions))
                 }
             }
@@ -326,13 +343,36 @@ internal fun SessionDrawer(
 }
 
 @Composable
+internal fun DrawerGroupHeader(name: String, expanded: Boolean, onToggle: () -> Unit, branded: Boolean = false,
+                           actions: @Composable () -> Unit = {}) {
+    val c = Dsh.colors
+    val toggleLabel = stringResource(if (expanded) R.string.magpie_collapse else R.string.magpie_expand)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(onToggle, Radius.md, onClickLabel = toggleLabel),
+        verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (branded) Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(20.dp))
+            else DIcon(if (expanded) R.drawable.dsw_folder_open_outline else R.drawable.dsw_folder_close, size = 20.dp, tint = c.labelSecondary)
+            Text(name, Modifier.weight(1f), style = DshType.s14m, color = if (branded) c.brandPrimary else c.labelPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        actions()
+        val angle by animateFloatAsState(if (expanded) 90f else 0f,
+            tween(if (rememberHomeMotion()) 210 else 0), label = "project arrow")
+        // The chevron shares the row's hit target and ripple. Its siblings own their actions.
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            DIcon(R.drawable.dsw_chevron_right_outline, Modifier.rotate(angle), size = 14.dp, tint = c.labelSecondary)
+        }
+    }
+}
+
+@Composable
 private fun DrawerProjectRow(
     project: ProjectEntry?, expanded: Boolean, repository: WorkspaceRepository?, onToggle: () -> Unit,
     onOpenFiles: () -> Unit, canChangeDirectory: () -> Boolean, onNew: () -> Unit,
 ) {
     val c = Dsh.colors
     val name = project?.name ?: stringResource(R.string.sugar_drawer_default_group)
-    val accent = c.brandPrimary
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
@@ -351,16 +391,7 @@ private fun DrawerProjectRow(
         }
     }
     Column {
-        val toggleLabel = stringResource(if (expanded) R.string.magpie_collapse else R.string.magpie_expand)
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(onToggle, Radius.md, onClickLabel = toggleLabel),
-            verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (project == null) Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(20.dp))
-                else DIcon(if (expanded) R.drawable.dsw_folder_open_outline else R.drawable.dsw_folder_close, size = 20.dp, tint = c.labelSecondary)
-                Text(name, Modifier.weight(1f), style = DshType.s14m, color = if (project == null) accent else c.labelPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        DrawerGroupHeader(name, expanded, onToggle, branded = project == null) {
             if (repository != null) Box {
                 IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 40.dp, iconSize = 17.dp,
                     contentDescription = stringResource(R.string.sugar_drawer_group_actions, name))
@@ -387,12 +418,6 @@ private fun DrawerProjectRow(
             }
             IconBtn(R.drawable.dsw_edit_outline, onNew, size = 40.dp, iconSize = 17.dp,
                 contentDescription = stringResource(R.string.sugar_drawer_new_in_group, name))
-            val angle by animateFloatAsState(if (expanded) 90f else 0f,
-                tween(if (rememberHomeMotion()) 210 else 0), label = "project arrow")
-            // The chevron shares the row's hit target and ripple. Its siblings own their actions.
-            Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                DIcon(R.drawable.dsw_chevron_right_outline, Modifier.rotate(angle), size = 14.dp, tint = c.labelSecondary)
-            }
         }
         if (!renaming && !deleting) error?.let { Text(it, style = DshType.xs13, color = c.error) }
     }
@@ -429,68 +454,77 @@ private object ProjectMenuPosition : PopupPositionProvider {
 }
 
 @Composable
+internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: Boolean, now: Long,
+                         onClick: () -> Unit, marker: Pair<Color, Int>? = null, onMore: (() -> Unit)? = null,
+                         archived: Boolean = false, pinned: Boolean = false, muted: Boolean = false) {
+    val c = Dsh.colors
+    val context = LocalContext.current
+    val source = remember { MutableInteractionSource() }
+    val activeFill = if (c.isDark) c.sidebarActive else Color(0xFFD4D5D8)
+    val fill by animateColorAsState(if (selected) activeFill else activeFill.copy(alpha = 0f),
+        tween(140), label = "session selection")
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressMotion(source, Radius.md).clip(Radius.md)
+        .semantics { this.selected = selected }
+        .background(fill)
+        .combinedClickable(source, androidx.compose.material3.ripple(color = c.selectionAccent), role = Role.Button,
+            onClick = onClick, onLongClick = onMore)
+        .padding(start = 9.dp, end = if (onMore == null) 9.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        val slot by animateFloatAsState(if (marker == null) 0f else 13f, tween(150), label = "session marker")
+        if (marker != null || slot > 0f) {
+            Box(Modifier.width(slot.dp), contentAlignment = Alignment.CenterStart) {
+                if (marker != null) {
+                    val label = stringResource(marker.second)
+                    Box(Modifier.size(6.dp).background(marker.first, CircleShape).semantics { stateDescription = label })
+                }
+            }
+        }
+        val trailing = when (st) {
+            RowStatus.Approval -> stringResource(R.string.row_approval)
+            RowStatus.Question -> stringResource(R.string.row_answer)
+            RowStatus.Running -> if (onMore == null) stringResource(R.string.desktop_active) else Fmt.relative(context, updated, now)
+            else -> if (updated > 0) Fmt.relative(context, updated, now) else ""
+        }
+        val title = name.ifBlank { stringResource(R.string.untitled) }
+        val stacked = LocalDensity.current.fontScale > 1.18f
+        val ink = if (st == RowStatus.Approval) c.warnLabel else if (st == RowStatus.Question) c.business else c.labelSecondary
+        Column(Modifier.weight(1f).padding(end = 6.dp, top = 3.dp, bottom = 3.dp)) {
+            Text(title, style = if (selected) DshType.s14m else DshType.s14,
+                color = if (archived && !selected) c.labelSecondary else c.labelPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (stacked) Text(trailing, style = DshType.xxs12, color = ink, maxLines = 1)
+        }
+        if (pinned) DIcon(R.drawable.dsw_pin_outline, Modifier.padding(end = 3.dp), size = 12.dp, tint = c.labelSecondary,
+            contentDescription = null)
+        if (muted) DIcon(R.drawable.dsw_bell_off_outline, size = 12.dp, tint = c.labelCaption,
+            contentDescription = stringResource(R.string.session_muted))
+        if (!stacked) Text(trailing, Modifier.padding(start = 3.dp), style = DshType.xxs12, color = ink, maxLines = 1)
+        // Explicit "…" (spec §1.2): rename / pin / archive / delete are not long-press-only.
+        if (onMore != null) IconBtn(R.drawable.dsw_ellipsis_outline, onMore, size = 48.dp, iconSize = 16.dp, tint = c.labelSecondary,
+            contentDescription = stringResource(R.string.more_actions))
+    }
+}
+
+@Composable
 private fun SessionRow(
     s: SessionEntity, task: SessionTask?, st: RowStatus, selected: Boolean, now: Long, onClick: () -> Unit,
     onRename: (String, String) -> Unit, onPin: (String, Boolean) -> Unit, onMute: (String, Boolean) -> Unit,
     onArchive: (String, Boolean) -> Unit, onDelete: (String) -> Unit,
 ) {
     val c = Dsh.colors
-    val context = LocalContext.current
     var menu by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     Box {
-        val source = remember { MutableInteractionSource() }
-        val activeFill = if (c.isDark) c.sidebarActive else Color(0xFFD4D5D8)
-        val fill by animateColorAsState(if (selected) activeFill else activeFill.copy(alpha = 0f),
-            tween(140), label = "session selection")
-        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).pressMotion(source, Radius.md).clip(Radius.md)
-            .semantics { this.selected = selected }
-            .background(fill)
-            .combinedClickable(source, androidx.compose.material3.ripple(color = c.selectionAccent), role = Role.Button,
-                onClick = onClick, onLongClick = { menu = true })
-            .padding(start = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            val marker = when {
-                st == RowStatus.Approval -> c.warnSecondary to R.string.row_approval
-                st == RowStatus.Question -> c.business to R.string.row_answer
-                st == RowStatus.Running -> null
-                task?.paused == true -> c.warnSecondary to R.string.sidebar_paused
-                task?.phase == TaskPhase.Waiting -> c.business to R.string.task_waiting
-                task?.phase == TaskPhase.Complete && s.unread -> c.success to R.string.reply_status_done_short
-                else -> null
-            }
-            val slot by animateFloatAsState(if (marker == null) 0f else 13f, tween(150), label = "session marker")
-            if (marker != null || slot > 0f) {
-                Box(Modifier.width(slot.dp), contentAlignment = Alignment.CenterStart) {
-                    if (marker != null) {
-                        val label = stringResource(marker.second)
-                        Box(Modifier.size(6.dp).background(marker.first, CircleShape).semantics { stateDescription = label })
-                    }
-                }
-            }
-            val trailing = when (st) {
-                RowStatus.Approval -> stringResource(R.string.row_approval)
-                RowStatus.Question -> stringResource(R.string.row_answer)
-                else -> Fmt.relative(context, s.updatedAt, now)
-            }
-            val title = s.title.ifBlank { stringResource(R.string.untitled) }
-            val stacked = LocalDensity.current.fontScale > 1.18f
-            val ink = if (st == RowStatus.Approval) c.warnLabel else if (st == RowStatus.Question) c.business else c.labelSecondary
-            Column(Modifier.weight(1f).padding(end = 6.dp, top = 3.dp, bottom = 3.dp)) {
-                Text(title, style = if (selected) DshType.s14m else DshType.s14,
-                    color = if (s.archived && !selected) c.labelSecondary else c.labelPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (stacked) Text(trailing, style = DshType.xxs12, color = ink, maxLines = 1)
-            }
-            if (s.pinned) DIcon(R.drawable.dsw_pin_outline, Modifier.padding(end = 3.dp), size = 12.dp, tint = c.labelSecondary,
-                contentDescription = null)
-            if (s.muted) DIcon(R.drawable.dsw_bell_off_outline, size = 12.dp, tint = c.labelCaption,
-                contentDescription = stringResource(R.string.session_muted))
-            if (!stacked) Text(trailing, Modifier.padding(start = 3.dp), style = DshType.xxs12, color = ink, maxLines = 1)
-            // Explicit "…" (spec §1.2): rename / pin / archive / delete are not long-press-only.
-            IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 48.dp, iconSize = 16.dp, tint = c.labelSecondary,
-                contentDescription = stringResource(R.string.more_actions))
+        val marker = when {
+            st == RowStatus.Approval -> c.warnSecondary to R.string.row_approval
+            st == RowStatus.Question -> c.business to R.string.row_answer
+            st == RowStatus.Running -> null
+            task?.paused == true -> c.warnSecondary to R.string.sidebar_paused
+            task?.phase == TaskPhase.Waiting -> c.business to R.string.task_waiting
+            task?.phase == TaskPhase.Complete && s.unread -> c.success to R.string.reply_status_done_short
+            else -> null
         }
+        SessionLine(s.title, s.updatedAt, st, selected, now, onClick, marker, { menu = true }, s.archived, s.pinned, s.muted)
         DMenu(menu, { menu = false }) {
             MenuItem(stringResource(if (s.pinned) R.string.unpin_session else R.string.pin_session), { menu = false; onPin(s.id, !s.pinned) }, R.drawable.dsw_pin_outline)
             MenuItem(stringResource(if (s.muted) R.string.unmute_session else R.string.mute_session), { menu = false; onMute(s.id, !s.muted) }, R.drawable.dsw_bell_off_outline)

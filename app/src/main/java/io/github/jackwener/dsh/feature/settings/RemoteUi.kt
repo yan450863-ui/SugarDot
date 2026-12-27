@@ -195,7 +195,12 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
     Text(stringResource(R.string.remote_intro), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xs13, color = c.labelTertiary)
     SettingsGroupTitle(stringResource(R.string.remote_workspace))
     SettingsCard {
-        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = false, onClick = { onSwitchWorkspace(null) },
+        val selectedHost = workspace?.let { id -> hosts.firstOrNull { it.id == id } }
+        if (selectedHost != null) {
+            SettingsRow(stringResource(R.string.remote_refresh_connection), stringResource(R.string.remote_refresh_connection_desc), divider = false,
+                onClick = { onSwitchWorkspace(selectedHost.id) }, leading = { SettingsRowIcon(R.drawable.dsw_refresh_outline) })
+        }
+        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = selectedHost == null, onClick = { onSwitchWorkspace(null) },
             leading = { SettingsRowIcon(R.drawable.sugar_tetrahedron) },
             trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
         hosts.forEach { h ->
@@ -289,7 +294,7 @@ fun remoteStateText(st: RemoteState): String = when (st) {
 }
 
 internal val RemoteHost.remoteIcon: Int get() = when (displayKind) {
-    RemoteKind.DshNext -> R.drawable.deepseek_official_mark
+    RemoteKind.DshNext -> R.drawable.sugar_desktop
     RemoteKind.Ssh, RemoteKind.Codex -> R.drawable.dsw_workspace_tree_outline
 }
 
@@ -299,12 +304,16 @@ internal fun RemoteHost.remoteSummary(state: RemoteState): String {
     val hint = when (state) {
         RemoteState.Idle -> stringResource(R.string.remote_tap_connect)
         is RemoteState.Failed -> when (state.error.kind) {
-            RemoteException.Kind.Auth, RemoteException.Kind.HostKeyChanged, RemoteException.Kind.HostKeyUnknown -> RemoteErrors.message(LocalContext.current, state.error)
+            RemoteException.Kind.Auth -> if (displayKind == RemoteKind.DshNext) stringResource(R.string.remote_dsh_pair_again)
+                else RemoteErrors.message(LocalContext.current, state.error)
+            RemoteException.Kind.HostKeyChanged, RemoteException.Kind.HostKeyUnknown -> RemoteErrors.message(LocalContext.current, state.error)
+            RemoteException.Kind.Refused, RemoteException.Kind.Unreachable, RemoteException.Kind.Timeout ->
+                stringResource(if (displayKind == RemoteKind.DshNext) R.string.remote_dsh_check_address else R.string.remote_tap_retry)
             else -> stringResource(R.string.remote_tap_retry)
         }
         else -> ""
     }
-    return listOf(remoteStateText(state), project, hint, endpoint.takeUnless { displayName.contains(host) }.orEmpty())
+    return listOf(remoteStateText(state), project, hint, endpoint.takeUnless { displayKind == RemoteKind.DshNext || displayName.contains(host) }.orEmpty())
         .filter(String::isNotBlank).joinToString(" · ")
 }
 

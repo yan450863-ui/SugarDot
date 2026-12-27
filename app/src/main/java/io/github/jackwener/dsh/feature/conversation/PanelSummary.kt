@@ -67,14 +67,19 @@ internal fun PanelSummary(icon: Int, title: String, sub: String?, value: String?
 
 @Composable
 internal fun PanelShortcuts(onSelect: (HeaderPage) -> Unit) {
+    PanelShortcutRow(listOf(Triple(HeaderPage.Files, R.drawable.dsw_folder_open_outline, R.string.sd_files),
+        Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
+        Triple(HeaderPage.Plans, R.drawable.dsw_alarm_clock_outline, R.string.header_schedule)), onSelect)
+}
+
+@Composable
+internal fun <T> PanelShortcutRow(items: List<Triple<T, Int, Int>>, onSelect: (T) -> Unit) {
     val shape = RoundedCornerShape(25.dp)
     Row(Modifier.fillMaxWidth().padding(top = 7.dp, bottom = 8.dp)
         .shadow(5.dp, shape, ambientColor = workInk.copy(.16f), spotColor = workInk.copy(.12f))
         .background(Dsh.colors.floating, shape).border(1.dp, workLine, shape).padding(5.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        listOf(Triple(HeaderPage.Files, R.drawable.dsw_folder_open_outline, R.string.sd_files),
-            Triple(HeaderPage.Memory, R.drawable.dsw_context_injection_outline, R.string.chat_memory),
-            Triple(HeaderPage.Plans, R.drawable.dsw_alarm_clock_outline, R.string.header_schedule)).forEachIndexed { i, (page, icon, label) ->
+        items.forEachIndexed { i, (page, icon, label) ->
             val accent = listOf(workBlue, Color(0xFF9376CE), Color(0xFF419C8B))[i]
             if (i != 0) Box(Modifier.width(1.dp).height(23.dp).background(workLine))
             Column(Modifier.weight(1f).heightIn(min = 54.dp).pressable({ onSelect(page) }, RoundedCornerShape(19.dp))

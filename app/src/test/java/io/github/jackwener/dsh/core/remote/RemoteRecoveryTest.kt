@@ -18,6 +18,17 @@ class RemoteRecoveryTest {
         assertFalse(host.copy(hostKeyFingerprint = null).canRestoreDsh())
     }
 
+    @Test fun reselectLivePairingAfterProjectLabelRefresh() {
+        val stored = host.copy(lastProject = "project")
+        assertFalse(host.matchesSelection(null, listOf(stored)))
+        assertFalse(host.matchesSelection("b", listOf(stored)))
+        assertTrue(host.matchesSelection("a", listOf(stored)))
+        assertFalse(host.matchesSelection("a", listOf(stored.copy(host = "another"))))
+        assertFalse(host.matchesSelection("a", listOf(stored.copy(user = "new-pairing"))))
+        assertFalse(host.matchesSelection("a", listOf(stored.copy(hostKey = "changed"))))
+        assertFalse(host.matchesSelection("a", emptyList()))
+    }
+
     @Test fun lateAndExpectedClosuresAreIgnored() {
         assertTrue(currentLoss(3, 3, 2, true))
         assertFalse(currentLoss(2, 3, -1, true))

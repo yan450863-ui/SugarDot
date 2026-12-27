@@ -1,6 +1,11 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.remote.RemoteKind
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -34,18 +39,30 @@ import io.github.jackwener.dsh.feature.settings.remoteSummary
 
 /** Top bar of a remote conversation (#51): 远程 · host and its link; tap for disconnect / host settings. */
 @Composable
-fun RemoteBadge(remote: RemoteView, onDisconnect: (String) -> Unit, onConnect: (String) -> Unit, onHostSettings: () -> Unit) {
+fun RemoteBadge(remote: RemoteView, onDisconnect: (String) -> Unit, onConnect: (String) -> Unit, onDesktop: (() -> Unit)?, onHostSettings: () -> Unit) {
     val c = Dsh.colors
     var open by remember { mutableStateOf(false) }
     Box {
-        Row(Modifier.widthIn(max = 150.dp).heightIn(min = 32.dp).pressable({ open = true }, Radius.sm).padding(horizontal = 6.dp),
+        if (onDesktop != null && remote.host?.displayKind == RemoteKind.DshNext) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).pressable(onDesktop, CircleShape), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(38.dp).background(ChatPalette.title, CircleShape), contentAlignment = Alignment.Center) {
+                        DIcon(R.drawable.sugar_desktop, size = 21.dp, tint = c.labelPrimary,
+                            contentDescription = stringResource(R.string.desktop_chats))
+                        Box(Modifier.align(Alignment.TopEnd).padding(3.dp)) { RemoteStateDot(remote.state) }
+                    }
+                }
+                IconBtn(R.drawable.dsw_ellipsis_outline, { open = true }, size = 42.dp, iconSize = 19.dp,
+                    contentDescription = stringResource(R.string.remote_workspace))
+            }
+        } else Row(Modifier.widthIn(max = 150.dp).heightIn(min = 32.dp).pressable({ open = true }, Radius.sm).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             RemoteStateDot(remote.state)
             remote.host?.let { DIcon(it.remoteIcon, size = 15.dp, tint = c.labelSecondary) }
             Text(remote.host?.displayName ?: "?", style = DshType.xxs12m, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DMenu(open, { open = false }) {
-            MenuSectionTitle(remote.host?.remoteSummary(remote.state) ?: remoteStateText(remote.state))
+            MenuSectionTitle(remote.host?.let { it.displayName + " · " + it.remoteSummary(remote.state) } ?: remoteStateText(remote.state))
             if (remote.host != null) RemoteConnectionAction(remote.state, { open = false; onConnect(remote.hostId) },
                 { open = false; onDisconnect(remote.hostId) })
             MenuItem(stringResource(R.string.remote_host_settings), { open = false; onHostSettings() }, R.drawable.dsw_settings_outline)

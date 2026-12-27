@@ -58,7 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-internal class ContextMeter(val tokens: Long, window: Long) {
+internal class ContextMeter(val tokens: Long, val window: Long) {
     val fraction = (tokens.toFloat() / window.coerceAtLeast(1)).coerceIn(0f, 1f)
     val percent = (fraction * 100).toInt().coerceAtLeast(if (tokens > 0) 1 else 0)
 }
@@ -70,7 +70,7 @@ internal fun planDraft(text: String, enabled: Boolean): String = if (enabled) {
 @Composable
 internal fun SessionHeaderPanel(
     vm: HomeViewModel, title: String, live: SessionLive, conversation: Conversation?,
-    onMenu: () -> Unit, onSettings: (String?) -> Unit, openBrowser: (() -> Unit)?,
+    onMenu: () -> Unit, onSettings: (String?) -> Unit, openBrowser: (() -> Unit)?, onDesktop: (() -> Unit)? = null,
 ) {
     val model by vm.model.collectAsStateWithLifecycle()
     val remote by vm.remote.collectAsStateWithLifecycle()
@@ -100,14 +100,14 @@ internal fun SessionHeaderPanel(
             iconSize = 20.dp, contentDescription = stringResource(R.string.browser_title))
         else remote?.let {
             Box(Modifier.widthIn(max = 96.dp)) {
-                RemoteBadge(it, vm::disconnectRemote, vm::connectRemote) { onSettings(SettingsSection.Remote.name) }
+                RemoteBadge(it, vm::disconnectRemote, vm::connectRemote, onDesktop) { onSettings(SettingsSection.Remote.name) }
             }
         }
     }
 }
 
 @Composable
-private fun HeaderStatus(label: String, open: () -> Unit, icon: @Composable () -> Unit) {
+internal fun HeaderStatus(label: String, open: () -> Unit, icon: @Composable () -> Unit) {
     Box(Modifier.size(48.dp).semantics { contentDescription = label }
         .pressable(open, CircleShape, onClickLabel = label), contentAlignment = Alignment.Center) { icon() }
 }
@@ -341,7 +341,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         }
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
-                            directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder)
+                            directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder, showExternal = local)
                         if (local) key(id, directory) {
                             GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
                         }
@@ -576,7 +576,7 @@ private fun SessionBalance(provider: ProviderConfig?, tokens: String?, onUsage: 
 }
 
 @Composable
-private fun PanelGroup(content: @Composable ColumnScope.() -> Unit) {
+internal fun PanelGroup(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = Radius.lg, color = Dsh.colors.floating, contentColor = Dsh.colors.labelPrimary) {
         Column(Modifier.padding(vertical = 4.dp), content = content)
     }

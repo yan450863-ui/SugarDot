@@ -42,7 +42,8 @@ sealed interface RemoteState {
     data object Idle : RemoteState
     data object Connecting : RemoteState
     data class Connected(val cwd: String, val desktop: Boolean = false, val generation: Int = 0,
-                         val phoneModels: Boolean = false, val assistants: Boolean = false) : RemoteState
+                         val phoneModels: Boolean = false, val assistants: Boolean = false,
+                         val metrics: Boolean = false) : RemoteState
     /** The last connection attempt failed, or the link dropped ([RemoteException.Kind.Disconnected]). */
     data class Failed(val error: RemoteException) : RemoteState
 }
@@ -69,6 +70,7 @@ class RemoteEngine internal constructor(
     private val _state = MutableStateFlow<RemoteState>(RemoteState.Idle)
     val state: StateFlow<RemoteState> = _state.asStateFlow()
     @Volatile private var runtime: RemoteRuntime? = null
+    private var connectedHost: RemoteHost? = null // Bound to runtime under mutex.
     @Volatile override var generation: Int = 0; private set
     @Volatile override var retiredGeneration: Int = 0; private set
     @Volatile private var expectedExit = -1
@@ -91,13 +93,18 @@ class RemoteEngine internal constructor(
     /** A ready channel, connecting first when needed. Throws [RemoteException]. */
     suspend fun sdk(): JsonRpcPeer = sdk(stopEpoch.get(), false)
 
-    private suspend fun sdk(epoch: Long, automatic: Boolean): JsonRpcPeer {
+    private suspend fun sdk(epoch: Long, automatic: Boolean, selecting: Boolean = false): JsonRpcPeer {
         return mutex.withLock {
             if (epoch != stopEpoch.get()) throw CancellationException("Remote connection cancelled")
             if (automatic && (hosts.restoreId() != hostId || !recoveryAllowed(epoch, stopEpoch.get(), paused, foreground(), state.value)))
                 throw CancellationException("Automatic recovery disabled")
             if (!automatic) paused = false
-            sdkIfReady() ?: supervisorScope {
+            sdkIfReady()?.let { peer ->
+                // Selecting this workspace again can reuse a live link after the previous
+                // workspace switch cleared last_connected_dsh. Do not reopen the SDK.
+                if (selecting) connectedHost?.let { hosts.rememberConnection(it) }
+                peer
+            } ?: supervisorScope {
                 if (runtime != null) lostLocked(generation, recover = false)
                 val attempt = async(start = kotlinx.coroutines.CoroutineStart.LAZY) { connectLocked(epoch) }
                 connecting = attempt
@@ -117,7 +124,7 @@ class RemoteEngine internal constructor(
         scope.launch {
             try {
                 if (paired && runtime != null) probe(epoch)
-                sdk(epoch, false)
+                sdk(epoch, false, selecting = true)
                 if (!sessions.get().hasRunning(hostId)) scheduleIdleShutdown()
             } catch (_: RemoteException) {
                 // A manual failure remains visible. Only a saved pairing may resume automatically.
@@ -186,9 +193,10 @@ class RemoteEngine internal constructor(
                 throw e
             }
             runtime = rt
+            connectedHost = host
             generation = gen
             Log.i(TAG, "host $hostId gen $gen connected in ${System.currentTimeMillis() - t0} ms (cwd ${rt.cwd})")
-            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen, rt.phoneModels, rt.assistants))
+            setState(RemoteState.Connected(rt.cwd, rt.desktop, gen, rt.phoneModels, rt.assistants, rt.metrics))
             scope.launch { hosts.rememberProject(host, rt.cwd) }
             watchNetwork()
             RemoteService.start(context)
@@ -290,6 +298,7 @@ class RemoteEngine internal constructor(
         retiredGeneration = maxOf(retiredGeneration, gen)
         val rt = runtime
         runtime = null
+        connectedHost = null
         rt?.peer?.cancelRequests(EngineCallCancelled("remote generation $gen ended"))
         unwatchNetwork()
         if (rt != null) scope.launch(Dispatchers.IO) { rt.close() }

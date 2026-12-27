@@ -1,0 +1,102 @@
+// Separate from conversation sharing. Only the device's explicitly granted project may be read.
+import { lstat, open, opendir, realpath } from 'node:fs/promises'
+import path from 'node:path'
+
+const text = new Set(('txt md markdown mdown rst log csv tsv json jsonl xml toml yaml yml html htm css scss less js jsx mjs cjs ts tsx vue svelte kt kts java rs go py rb swift m mm h hpp c cpp cs dart ets sql sh bat cmd ps1 gradle properties ini diff patch').split(' '))
+const images = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'])
+const blocked = /(?:^|[. _-])(?:secrets?|credentials?|tokens?|passwords?|private[-_]?key|id_rsa|id_ed25519|keystore|signing|auth|env)(?:[. _-]|$)/i
+const windowsDevice = /^(?:con|nul|prn|aux|com[0-9¹²³]|lpt[0-9¹²³])(?:[. ]|$)/i
+const limit = { text: 192 * 1024, image: 1536 * 1024, pdf: 1536 * 1024 }
+export const insideRoot = (root, candidate) => {
+  if (!candidate || !path.isAbsolute(candidate)) return false
+  const relative = path.relative(root, candidate)
+  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)
+}
+function permitted(name) {
+  return name.length > 0 && name.length <= 240 && !name.startsWith('.') && !/[. ]$/.test(name) &&
+    !/[\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]/.test(name) && !windowsDevice.test(name) &&
+    !blocked.test(name) && !/^(?:local\.properties|node_modules|__pycache__|desktop\.ini)$/i.test(name)
+}
+function format(name) {
+  const ext = path.extname(name).slice(1).toLowerCase()
+  if (text.has(ext) || /^(?:readme|license|makefile|dockerfile)$/i.test(name)) return 'text'
+  if (images.has(ext)) return 'image'
+  if (ext === 'pdf') return 'pdf'
+}
+const bad = () => { throw new Error('preview unavailable') }
+const same = (left, right) => left.ino === right.ino && left.dev === right.dev && left.nlink === right.nlink
+async function checkNode(root, candidate, directory) {
+  const stat = await lstat(candidate)
+  if (stat.isSymbolicLink() || !(directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1)) bad()
+  const canonical = await realpath(candidate)
+  if (!insideRoot(root, canonical) || path.relative(candidate, canonical) !== '') bad()
+  return stat
+}
+
+// The caller supplies a trusted, revalidated session folder. Never accept an absolute phone path.
+export async function desktopPreview(root, action, params, allowed) {
+  try {
+    if (!allowed()) return { error: 'files-locked' }
+    const relative = params.path ?? ''
+    if (typeof relative !== 'string' || relative.length > 2048) bad()
+    const parts = relative === '' ? [] : relative.split('/')
+    if (parts.length > 48 || !parts.every(permitted)) bad()
+    const listing = action === 'files'
+    if (!listing && (action !== 'preview' || !parts.length)) bad()
+    let target = root
+    let stat = await checkNode(root, root, true)
+    for (const [i, name] of parts.entries()) {
+      target = path.join(target, name)
+      stat = await checkNode(root, target, listing || i < parts.length - 1)
+    }
+    if (!allowed()) return { error: 'files-locked' }
+    if (listing) {
+      const offset = params.offset ?? 0
+      if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5000) bad()
+      const entries = []
+      let scanned = 0
+      const directory = await opendir(target)
+      for await (const item of directory) {
+        if (++scanned > 5000) break
+        if (!permitted(item.name) || item.isSymbolicLink()) continue
+        const kind = item.isDirectory() ? 'folder' : item.isFile() && format(item.name)
+        if (kind) entries.push({ name: item.name, kind })
+      }
+      entries.sort((a, b) => Number(b.kind === 'folder') - Number(a.kind === 'folder') || a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))
+      const files = []
+      for (const item of entries.slice(offset, offset + 80)) {
+        try {
+          const info = await checkNode(root, path.join(target, item.name), item.kind === 'folder')
+          files.push({ ...item, size: item.kind === 'folder' ? 0 : info.size })
+        } catch { /* a directory can change while it is being listed */ }
+      }
+      if (!same(stat, await checkNode(root, target, true)) || !allowed()) bad()
+      return { files, next: entries.length > offset + 80 ? offset + 80 : null, limited: scanned > 5000 }
+    }
+    const kind = format(parts.at(-1))
+    if (!kind) bad()
+    if (kind !== 'text' && stat.size > limit[kind]) return { error: 'files-size' }
+    const handle = await open(target, 'r')
+    try {
+      const info = await handle.stat()
+      if (!same(stat, info) || !info.isFile() || !same(info, await checkNode(root, target, false))) bad()
+      const buffer = Buffer.alloc(Math.min(limit[kind], info.size))
+      let used = 0
+      while (used < buffer.length) {
+        const { bytesRead } = await handle.read(buffer, used, buffer.length - used, used)
+        if (!bytesRead) bad()
+        used += bytesRead
+      }
+      const current = await checkNode(root, target, false)
+      if (!allowed() || !same(info, current) || info.size !== current.size || info.mtimeMs !== current.mtimeMs) bad()
+      const truncated = used < info.size
+      if (kind === 'text') {
+        if (buffer.includes(0)) bad()
+        const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer, { stream: truncated })
+        return { document: { kind, content, truncated } }
+      }
+      if (truncated || !used) bad()
+      return { document: { kind, content: buffer.toString('base64') } }
+    } finally { await handle.close() }
+  } catch { return { error: allowed() ? 'files-unavailable' : 'files-locked' } }
+}

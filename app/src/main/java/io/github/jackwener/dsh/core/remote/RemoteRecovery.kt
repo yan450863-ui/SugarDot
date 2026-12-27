@@ -3,6 +3,10 @@ package io.github.jackwener.dsh.core.remote
 internal fun RemoteHost.canRestoreDsh() = displayKind == RemoteKind.DshNext &&
     !hostKey.isNullOrBlank() && !hostKeyFingerprint.isNullOrBlank()
 
+// The project label is refreshed after connection. All connection settings must still match.
+internal fun RemoteHost.matchesSelection(workspace: String?, stored: List<RemoteHost>) =
+    id == workspace && canRestoreDsh() && stored.any { it.id == id && it.copy(lastProject = lastProject) == this }
+
 internal fun RemoteException.Kind.transientLinkError() = when (this) {
     RemoteException.Kind.Offline, RemoteException.Kind.Dns, RemoteException.Kind.Timeout,
     RemoteException.Kind.Refused, RemoteException.Kind.Unreachable, RemoteException.Kind.Disconnected -> true

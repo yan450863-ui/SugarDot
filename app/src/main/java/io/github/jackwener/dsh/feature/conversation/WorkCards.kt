@@ -73,15 +73,24 @@ internal fun WorkContext(provider: String, model: String, meter: ContextMeter, c
     val usage = conversation.turns.lastOrNull { it.usage.cacheHitRate != null }?.usage
     val liveText = (conversation.turns.lastOrNull()?.blocks?.lastOrNull() as? Block.Text)?.takeIf { it.streaming }?.text
     val extra = ((liveText?.length ?: 0) + 2L) / 3L
+    WorkContextCard(provider, model, meter, usage, window, parts, extra)
+}
+
+@Composable
+internal fun WorkContextCard(provider: String, model: String, meter: ContextMeter, usage: Usage?, window: Long,
+                             parts: Map<String, Int>, extra: Long = 0, estimated: Boolean = false,
+                             openModel: (() -> Unit)? = null) {
     val baseline = meter.tokens.takeIf { it > 0 } ?: parts.values.sumOf { it.toLong() }
     val known = window > 0 && baseline + extra > 0
     val fraction = if (known) ((baseline + extra).toFloat() / window).coerceIn(0f, 1f) else 0f
-    val prefix = if (extra > 0 || meter.tokens == 0L) "≈" else ""
+    val prefix = if (estimated || extra > 0 || meter.tokens == 0L) "≈" else ""
     WorkCard {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().then(if (openModel == null) Modifier else Modifier.pressable(openModel, Radius.md)
+            .heightIn(min = 48.dp)), verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Box(Modifier.size(6.dp).background(workBlue.copy(alpha = .7f), CircleShape))
-                Text(provider, style = DshType.xxxs11, color = workMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(provider, Modifier.weight(1f), style = DshType.xxxs11, color = workMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (openModel != null) DIcon(R.drawable.dsw_chevron_down_outline, size = 12.dp, tint = workMuted)
             }
             Text(model, style = DshType.base16m, fontWeight = FontWeight.Bold, color = workInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
@@ -95,7 +104,7 @@ internal fun WorkContext(provider: String, model: String, meter: ContextMeter, c
 }
 
 @Composable
-private fun RowScope.WorkMetric(label: String, value: String, fraction: Float, tint: Color) {
+internal fun RowScope.WorkMetric(label: String, value: String, fraction: Float, tint: Color) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = DshType.xxxs11, color = workMuted, fontWeight = FontWeight.SemiBold)
         Text(buildAnnotatedString {
@@ -134,63 +143,8 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
     }
     val now = visibleClock(running)
     val elapsed = last?.let { turn -> (turn.endTime ?: now.takeIf { running })?.minus(turn.startTime)?.coerceAtLeast(0) }
-    val motion = rememberHomeMotion()
     WorkCard(if (detail) Modifier else Modifier.pressable(open, Radius.lg)) {
-        val tint = workBlue
-        val accent = when (last?.status) {
-            TurnStatus.Completed -> sea
-            TurnStatus.Failed -> Dsh.colors.error
-            TurnStatus.Running -> tint
-            else -> workMuted
-        }
-        WorkTitle(R.drawable.dsw_globe_outline, stringResource(R.string.work_route)) {
-            Box(Modifier.size(5.dp).background(accent, CircleShape))
-            Text(stringResource(status), style = DshType.xxxs11, color = accent)
-            if (!detail) DIcon(R.drawable.dsw_chevron_down_outline, Modifier.rotate(-90f), size = 12.dp, tint = workMuted)
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min = 80.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.width(62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(48.dp).background(tint.copy(alpha = .11f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                    BuddyPortrait(BuddyStyle(BuddyRole.Ocean, BuddyHat.None, BuddyFace.Plain), Modifier.size(41.dp), active = motion && running)
-                }
-                Text(stringResource(R.string.w_dot), style = DshType.xxxs11, color = workMuted)
-            }
-            val returning = live.assistantPreview != null
-            val pulse = if (motion && running) rememberInfiniteTransition(label = "request").animateFloat(0f, 1f,
-                infiniteRepeatable(tween(1050, easing = LinearEasing)), label = "link") else null
-            val path = remember { Path() }
-            Canvas(Modifier.weight(.55f).height(60.dp).graphicsLayer {}) {
-                path.apply {
-                    rewind()
-                    moveTo(0f, center.y - 8.dp.toPx())
-                    cubicTo(size.width * .42f, center.y - 8.dp.toPx(), size.width * .55f, center.y + 7.dp.toPx(), size.width, center.y + 7.dp.toPx())
-                }
-                // Use the pulse's frame instead of a separate 67 ms coroutine for the dashes.
-                val phase = if (pulse != null) (android.os.SystemClock.uptimeMillis() % 700) / 700f else 0f
-                drawPath(path, tint.copy(alpha = .5f), style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()), -phase * 8.dp.toPx())))
-                val p = pulse?.value?.let { if (returning) 1f - it else it } ?: .67f
-                val at = Offset(size.width * p, center.y + (p * p * (3f - 2f * p) * 15f - 8f).dp.toPx())
-                drawCircle(tint.copy(alpha = .12f), 6.dp.toPx(), at)
-                if (returning || !running) drawCircle(accent, 3.dp.toPx(), at, style = Stroke(1.6.dp.toPx()))
-                else drawCircle(tint, 2.5.dp.toPx(), at)
-            }
-            Row(Modifier.weight(1f).background(tint.copy(alpha = .08f), Radius.md).border(1.dp, tint.copy(alpha = .14f), Radius.md)
-                .padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                DIcon(R.drawable.dsw_data_outline, size = 17.dp, tint = tint)
-                Column(Modifier.weight(1f)) {
-                    Text(provider ?: "—", maxLines = 2, overflow = TextOverflow.Ellipsis, style = DshType.xxs12m, color = workInk)
-                    Text(stringResource(status), style = DshType.xxxs11, color = accent)
-                }
-                Box(Modifier.size(6.dp).background(accent, CircleShape))
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(workLine))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            listOf(R.string.work_first to last?.firstTokenLatencyMs, R.string.w_time to elapsed, R.string.work_redirect to null).forEach { (label, ms) ->
-                Text(stringResource(label) + " " + (ms?.let { Fmt.shortDuration(it) } ?: "—"), style = DshType.xxxs11, color = workMuted)
-            }
-        }
+        WorkRouteOverview(provider, status, running, live.assistantPreview != null, detail, last?.firstTokenLatencyMs, elapsed)
         if (detail) {
             Text(route?.s("model")?.takeIf { it.length <= 100 && !it.contains("://") } ?: stringResource(R.string.work_none),
                 style = DshType.s14, color = Dsh.colors.labelSecondary)
@@ -218,6 +172,66 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
                 }
             }
             Text(stringResource(R.string.work_route_hint), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+        }
+    }
+}
+
+@Composable
+internal fun WorkRouteOverview(provider: String?, status: Int, running: Boolean, returning: Boolean,
+                               detail: Boolean, first: Long?, elapsed: Long?) {
+    val motion = rememberHomeMotion()
+    val tint = workBlue
+    val accent = when (status) {
+        R.string.work_finished -> sea
+        R.string.work_failed -> Dsh.colors.error
+        R.string.work_active -> tint
+        else -> workMuted
+    }
+    WorkTitle(R.drawable.dsw_globe_outline, stringResource(R.string.work_route)) {
+        Box(Modifier.size(5.dp).background(accent, CircleShape))
+        Text(stringResource(status), style = DshType.xxxs11, color = accent)
+        if (!detail) DIcon(R.drawable.dsw_chevron_down_outline, Modifier.rotate(-90f), size = 12.dp, tint = workMuted)
+    }
+    Row(Modifier.fillMaxWidth().heightIn(min = 80.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.width(62.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(48.dp).background(tint.copy(alpha = .11f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                BuddyPortrait(BuddyStyle(BuddyRole.Ocean, BuddyHat.None, BuddyFace.Plain), Modifier.size(41.dp), active = motion && running)
+            }
+            Text(stringResource(R.string.w_dot), style = DshType.xxxs11, color = workMuted)
+        }
+        val pulse = if (motion && running) rememberInfiniteTransition(label = "request").animateFloat(0f, 1f,
+            infiniteRepeatable(tween(1050, easing = LinearEasing)), label = "link") else null
+        val path = remember { Path() }
+        Canvas(Modifier.weight(.55f).height(60.dp).graphicsLayer {}) {
+            path.apply {
+                rewind()
+                moveTo(0f, center.y - 8.dp.toPx())
+                cubicTo(size.width * .42f, center.y - 8.dp.toPx(), size.width * .55f, center.y + 7.dp.toPx(), size.width, center.y + 7.dp.toPx())
+            }
+            // Use the pulse's frame instead of a separate 67 ms coroutine for the dashes.
+            val phase = if (pulse != null) (android.os.SystemClock.uptimeMillis() % 700) / 700f else 0f
+            drawPath(path, tint.copy(alpha = .5f), style = Stroke(1.3.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 5.dp.toPx()), -phase * 8.dp.toPx())))
+            val p = pulse?.value?.let { if (returning) 1f - it else it } ?: .67f
+            val at = Offset(size.width * p, center.y + (p * p * (3f - 2f * p) * 15f - 8f).dp.toPx())
+            drawCircle(tint.copy(alpha = .12f), 6.dp.toPx(), at)
+            if (returning || !running) drawCircle(accent, 3.dp.toPx(), at, style = Stroke(1.6.dp.toPx()))
+            else drawCircle(tint, 2.5.dp.toPx(), at)
+        }
+        Row(Modifier.weight(1f).background(tint.copy(alpha = .08f), Radius.md).border(1.dp, tint.copy(alpha = .14f), Radius.md)
+            .padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            DIcon(R.drawable.dsw_data_outline, size = 17.dp, tint = tint)
+            Column(Modifier.weight(1f)) {
+                Text(provider ?: "—", maxLines = 2, overflow = TextOverflow.Ellipsis, style = DshType.xxs12m, color = workInk)
+                Text(stringResource(status), style = DshType.xxxs11, color = accent)
+            }
+            Box(Modifier.size(6.dp).background(accent, CircleShape))
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(workLine))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        listOf(R.string.work_first to first, R.string.w_time to elapsed, R.string.work_redirect to null).forEach { (label, ms) ->
+            Text(stringResource(label) + " " + (ms?.let { Fmt.shortDuration(it) } ?: "—"), style = DshType.xxxs11, color = workMuted)
         }
     }
 }
@@ -299,8 +313,9 @@ internal fun TaskBadge(icon: Int, tone: Color) {
 }
 
 @Composable
-internal fun WorkEnvironment(host: String, directory: String, external: String?) {
-    WorkCard {
+internal fun WorkEnvironment(host: String, directory: String, external: String?, showExternal: Boolean = true,
+                             onOpen: (() -> Unit)? = null) {
+    WorkCard(if (onOpen == null) Modifier else Modifier.pressable(onOpen, Radius.lg)) {
         WorkTitle(R.drawable.dsw_workspace_tree_outline, stringResource(R.string.header_workspace)) {
             Text(host, Modifier.widthIn(max = 110.dp).background(sea.copy(alpha = .13f), CircleShape)
                 .padding(horizontal = 9.dp, vertical = 4.dp), color = workInk, style = DshType.xxxs11, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -311,9 +326,10 @@ internal fun WorkEnvironment(host: String, directory: String, external: String?)
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(directory, style = DshType.s14m, color = workInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.w_external) + " · " + (external ?: stringResource(R.string.w_unbound)),
+                if (showExternal) Text(stringResource(R.string.w_external) + " · " + (external ?: stringResource(R.string.w_unbound)),
                     style = DshType.xxs12, color = workMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+            if (onOpen != null) DIcon(R.drawable.dsw_chevron_right_outline, size = 13.dp, tint = workMuted)
         }
     }
 }

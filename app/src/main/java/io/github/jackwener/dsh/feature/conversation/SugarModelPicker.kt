@@ -161,8 +161,13 @@ internal fun reasoningSteps(options: List<Pair<String, String>>) = options.filte
     it.first.isBlank() || it.first.equals("default", ignoreCase = true)
 }.distinctBy { it.first }
 
-private data class ModelRoute(val id: String, val name: String, val provider: ProviderConfig?, val models: List<String>)
-private data class ModelDraft(val provider: String, val model: String, val level: String?, val effortChanged: Boolean = false)
+internal data class ModelRoute(
+    val id: String, val name: String, val models: List<String>, val mark: String = "",
+    val grouped: Boolean = false, val label: (String) -> String = ::modelLabel,
+    val window: (String) -> Long? = { null }, val levels: (String) -> List<Pair<String, String>> = { emptyList() },
+    val defaultLevel: (String) -> String? = { null },
+)
+internal data class ModelDraft(val provider: String, val model: String, val level: String?, val effortChanged: Boolean = false)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -176,15 +181,37 @@ internal fun SugarModelPicker(
     onConfirm: (String, String, String?, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = Dsh.colors
     val officialDeepSeek = stringResource(R.string.deepseek_official_title)
-    val routes = remember(settings.providers, nativeAvailable, officialDeepSeek) {
-        val configured = settings.providers.filter { it.enabled && it.models.isNotEmpty() }
-            .map { ModelRoute(it.id, it.name, it, it.models) }
-        if (nativeAvailable) configured + ModelRoute("", officialDeepSeek, null, Models.map { it.first }) else configured
+    val routes = remember(settings, nativeAvailable, officialDeepSeek) {
+        val configured = settings.providers.filter { it.enabled && it.models.isNotEmpty() }.map { provider ->
+            ModelRoute(provider.id, provider.name, provider.models, provider.displayIcon.orEmpty(),
+                grouped = provider.id == MAGPIE_GROUP_PROVIDER,
+                label = { provider.modelNames[it] ?: modelLabel(it) },
+                window = { ModelChoice(provider, it).contextWindow },
+                levels = { id -> ReasoningLevels.of(provider, id, settings.reasoningCatalog)?.levels.orEmpty().map { it.id to it.name } },
+                defaultLevel = { id -> SessionModels.configuredEffort(SessionModel(provider.id, id), settings).effort })
+        }
+        if (nativeAvailable) configured + ModelRoute("", officialDeepSeek, Models.map { it.first }, "builtin:deepseek-color",
+            window = { ModelChoice(null, it).contextWindow }, levels = { Effort.entries.map { it.id to it.label } },
+            defaultLevel = { id -> SessionModels.configuredEffort(SessionModel("", id), settings).effort })
+        else configured
     }
     val initial = current.selection
-    var draft by remember { mutableStateOf(ModelDraft(initial.provider, initial.model, initial.reasoningOverride ?: initial.effort)) }
+    SugarPickerContent(routes, ModelDraft(initial.provider, initial.model, initial.reasoningOverride ?: initial.effort),
+        height, onConfirm, modifier, onManage = onManage, modelPending = modelPending)
+}
+
+/** One keyboard dock and one set of controls. A route carries only the capabilities of its source. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SugarPickerContent(
+    routes: List<ModelRoute>, initial: ModelDraft, height: Dp,
+    onConfirm: (String, String, String?, Boolean) -> Unit,
+    modifier: Modifier = Modifier, onManage: (() -> Unit)? = null,
+    onDismiss: () -> Unit = {}, modelPending: Boolean = false,
+) {
+    val colors = Dsh.colors
+    var draft by remember { mutableStateOf(initial) }
     var tab by remember { mutableStateOf(initial.provider) }
     val route = routes.firstOrNull { it.id == tab } ?: routes.firstOrNull()
     // Browsing providers must never apply a model from a different column.
@@ -192,7 +219,7 @@ internal fun SugarModelPicker(
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val confirm = stringResource(R.string.sugar_model_confirm)
-    val manage = stringResource(R.string.sugar_manage)
+    val manage = stringResource(if (onManage == null) R.string.close else R.string.sugar_manage)
     val manageSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val confirmSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
@@ -208,12 +235,7 @@ internal fun SugarModelPicker(
             .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            val reasoningOptions = reasoningSteps(when {
-                validDraft == null -> emptyList()
-                validDraft.id.isEmpty() -> Effort.entries.map { it.id to it.label }
-                else -> validDraft.provider?.let { ReasoningLevels.of(it, draft.model, settings.reasoningCatalog) }
-                    ?.levels.orEmpty().map { it.id to it.name }
-            })
+            val reasoningOptions = reasoningSteps(validDraft?.levels?.invoke(draft.model).orEmpty())
             Row(Modifier.fillMaxWidth().zIndex(1f).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (reasoningOptions.isNotEmpty()) {
@@ -226,10 +248,10 @@ internal fun SugarModelPicker(
                     Text(stringResource(R.string.sugar_select_model), Modifier.weight(1f).padding(start = 4.dp),
                         style = DshType.base16m, color = colors.labelPrimary)
                 }
-                IconButton(onClick = onManage, modifier = Modifier.size(48.dp).pressMotion(manageSource, CircleShape)
+                IconButton(onClick = onManage ?: onDismiss, modifier = Modifier.size(48.dp).pressMotion(manageSource, CircleShape)
                     .clip(CircleShape).semantics { contentDescription = manage }, interactionSource = manageSource) {
                     Box(Modifier.size(36.dp).background(colors.selector, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
-                        DIcon(R.drawable.dsw_settings_outline, size = 18.dp, tint = colors.labelSecondary)
+                        DIcon(if (onManage == null) R.drawable.dsw_close_outline else R.drawable.dsw_settings_outline, size = 18.dp, tint = colors.labelSecondary)
                     }
                 }
                 IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged) },
@@ -247,7 +269,7 @@ internal fun SugarModelPicker(
                 Column(Modifier.fillMaxWidth().weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center) {
                     Text("还没有可用模型", style = DshType.s14, color = colors.labelSecondary)
-                    androidx.compose.material3.TextButton(onClick = onManage) { Text("去配置模型服务") }
+                    if (onManage != null) androidx.compose.material3.TextButton(onClick = onManage) { Text("去配置模型服务") }
                 }
                 return@Column
             }
@@ -255,7 +277,7 @@ internal fun SugarModelPicker(
             val listState = key(route.id) {
                 rememberLazyListState(if (draft.provider == route.id) route.models.indexOf(draft.model).coerceAtLeast(0) else 0)
             }
-            fun label(id: String) = route.provider?.modelNames?.get(id) ?: modelLabel(id)
+            fun label(id: String) = route.label(id)
             val selectedInk = if (colors.isDark) workBlue else Color(0xFF456BA6)
             val left = rememberLazyListState((routes.indexOfFirst { it.id == route.id } - 1).coerceAtLeast(0))
             val mutedInk = if (colors.isDark) workMuted else Color(0xFF586F90)
@@ -266,10 +288,10 @@ internal fun SugarModelPicker(
                     verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(4.dp)) {
                     items(routes, key = { it.id }) { candidate ->
                         val active = candidate.id == route.id
-                        val name = if (candidate.id == MAGPIE_GROUP_PROVIDER) stringResource(R.string.magpie_groups) else candidate.name
-                        val mark = candidate.provider?.displayIcon.orEmpty().takeUnless { it.isBlank() || it == "builtin:" }
+                        val name = if (candidate.grouped) stringResource(R.string.magpie_groups) else candidate.name
+                        val mark = candidate.mark.takeUnless { it.isBlank() || it == "builtin:" }
                             ?: when {
-                                candidate.provider == null || name.contains("deepseek", true) -> "builtin:deepseek-color"
+                                name.contains("deepseek", true) -> "builtin:deepseek-color"
                                 name.contains("chatgpt", true) || name.contains("openai", true) -> "builtin:openai"
                                 else -> ""
                             }
@@ -292,7 +314,7 @@ internal fun SugarModelPicker(
                                     scaleX = (20f + 8f * t) / 28f
                                     scaleY = scaleX
                                 }, contentAlignment = Alignment.Center) {
-                                    if (candidate.id == MAGPIE_GROUP_PROVIDER) {
+                                    if (candidate.grouped) {
                                         DIcon(R.drawable.dsw_data_outline, size = 28.dp, tint = colors.info)
                                     } else ProviderMark(mark, name, 28.dp)
                                 }
@@ -315,8 +337,7 @@ internal fun SugarModelPicker(
                             val t by pickerProgress(active, motion)
                             val card = RoundedCornerShape(11.dp)
                             val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                            val window = Fmt.tokens(ModelChoice(route.provider, id).contextWindow)
-                                .replace(".0M", "M").replace(".0K", "K")
+                            val window = route.window(id)?.let { Fmt.tokens(it).replace(".0M", "M").replace(".0K", "K") }
                             Row(Modifier.fillMaxWidth().heightIn(min = (38 + 18 * t).dp).clip(card)
                                 .background(Brush.horizontalGradient(listOf(workBlue.copy(.14f * t), workBlue.copy(.06f * t))))
                                 .border(1.dp, workBlue.copy(.18f * t), card)
@@ -324,8 +345,8 @@ internal fun SugarModelPicker(
                                 .selectable(active, role = Role.RadioButton, interactionSource = press) {
                                     if (!active) {
                                         val level = if (route.id == initial.provider && id == initial.model) {
-                                            initial.reasoningOverride ?: initial.effort
-                                        } else SessionModels.configuredEffort(SessionModel(route.id, id), settings).effort
+                                            initial.level
+                                        } else route.defaultLevel(id)
                                         draft = ModelDraft(route.id, id, level)
                                     }
                                     focus.clearFocus()
@@ -334,7 +355,7 @@ internal fun SugarModelPicker(
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(label(id), Modifier.weight(1f), style = DshType.xs13m.copy(fontSize = (11.5f + t * 1.5f).sp),
                                     color = androidx.compose.ui.graphics.lerp(workInk, selectedInk, t), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(window, Modifier.background(androidx.compose.ui.graphics.lerp(rail, workBlue.copy(.12f), t), CircleShape)
+                                if (window != null) Text(window, Modifier.background(androidx.compose.ui.graphics.lerp(rail, workBlue.copy(.12f), t), CircleShape)
                                     .padding(horizontal = 5.dp, vertical = 2.dp), style = DshType.mono11.copy(fontSize = (9 + t).sp),
                                     color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t), maxLines = 1)
                                 if (t > 0f) Box(Modifier.size((16 * t).dp).graphicsLayer { alpha = t }.background(workBlue, CircleShape), contentAlignment = Alignment.Center) {
@@ -348,7 +369,7 @@ internal fun SugarModelPicker(
 
             if (modelPending) Text(stringResource(R.string.model_applies_next), color = colors.labelSecondary,
                 style = DshType.xxs12, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (validDraft?.id == BETA_PROVIDER) {
+            if (onManage != null && validDraft?.id == BETA_PROVIDER) {
                 Box(Modifier.fillMaxWidth().height(42.dp), contentAlignment = Alignment.CenterStart) {
                     Text(stringResource(R.string.beta_effort), color = colors.labelSecondary, style = DshType.xs13m)
                 }

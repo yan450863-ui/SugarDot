@@ -63,7 +63,7 @@ internal class TurnPickerState {
 
 @Composable
 internal fun TurnPicker(state: TurnPickerState, list: LazyListState, boundaries: Lazy<List<Int>>,
-    modifier: Modifier, jump: (Int) -> Unit) {
+    modifier: Modifier, chronologicalIndex: (Int) -> Int = { it }, jump: (Int) -> Unit) {
     var preview by remember(state) { mutableStateOf<Int?>(null) }
     var held by remember(state) { mutableStateOf(false) }
     var opened by remember(state) { mutableStateOf(false) }
@@ -81,8 +81,8 @@ internal fun TurnPicker(state: TurnPickerState, list: LazyListState, boundaries:
         // Expanded tools, multiline answers and the optional lineage header do not count as turns.
         val starts = boundaries.value
         if (starts.size < 2) return@AnimatedVisibility
-        val current by remember(list, starts) { derivedStateOf {
-            starts.turnAt(list.firstVisibleItemIndex)
+        val current by remember(list, starts, chronologicalIndex) { derivedStateOf {
+            starts.turnAt(chronologicalIndex(list.firstVisibleItemIndex))
         } }
         val index = (preview ?: current).coerceIn(starts.indices)
         val select by rememberUpdatedState<(Int) -> Unit> { target ->

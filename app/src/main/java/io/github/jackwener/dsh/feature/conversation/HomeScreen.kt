@@ -58,6 +58,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.jackwener.dsh.core.remote.DesktopRow
+import io.github.jackwener.dsh.core.remote.RemoteState
 import io.github.jackwener.dsh.core.remote.RemoteKind
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -157,11 +159,33 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val host by vm.workspace.collectAsStateWithLifecycle()
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
-    var desktopHost by rememberSaveable { mutableStateOf<String?>(null) }
     val desktop = hosts.firstOrNull { it.id == host && it.displayKind == RemoteKind.DshNext }
-    if (desktop != null && desktopHost == desktop.id) {
-        val connection = remoteStates[desktop.id]
-        DesktopChatDialog(vm, desktop, connection) { desktopHost = null }
+    val browser = remember(desktop?.id) { DesktopBrowse() }
+    val inDesktop = desktop != null && browser.id != null
+    fun showDesktop(row: DesktopRow) {
+        if (desktop == null) return
+        focusManager.clearFocus()
+        keyboard?.hide()
+        browser.select(row)
+        vm.selectDesktop(desktop, row.id)
+        scope.launch { menus.show(HomeMenu.Closed) }
+    }
+    fun openDesktop() {
+        desktop ?: return
+        focusManager.clearFocus()
+        keyboard?.hide()
+        scope.launch { menus.show(HomeMenu.Left) }
+    }
+    fun leaveDesktop() {
+        browser.select(null)
+        desktop?.let { vm.selectDesktop(it, null) }
+    }
+    LaunchedEffect(desktop?.id) {
+        desktop ?: return@LaunchedEffect
+        val saved = vm.desktopSession(desktop) ?: return@LaunchedEffect
+        if (!browser.navigated) {
+            browser.restore(saved)
+        }
     }
     val projectIndex by vm.workspaceRepository.state.collectAsStateWithLifecycle()
     val downloads by vm.downloads.tasks.collectAsStateWithLifecycle()
@@ -212,8 +236,12 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
         }
         hadRightDrawer = rightActive
     }
+    BackHandler(inDesktop && !leftActive && !rightActive) {
+        leaveDesktop()
+    }
     BackHandler(rightActive) {
-        if (detailView == SessionView.Details) vm.closeDetails()
+        if (inDesktop) scope.launch { menus.show(HomeMenu.Closed) }
+        else if (detailView == SessionView.Details) vm.closeDetails()
         else when (panelPage) {
             HeaderPage.Menu, HeaderPage.Agents, HeaderPage.Tasks -> scope.launch { menus.show(HomeMenu.Closed) }
             HeaderPage.PermissionHelp, HeaderPage.ConfirmFull -> panelPage = HeaderPage.Permission
@@ -226,11 +254,11 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
         scope.launch { menus.show(HomeMenu.Closed) }
     }
     // Back in front with a conversation open (e.g. from the launcher after a background run): it is seen now.
-    LifecycleResumeEffect(currentId) { vm.markSeen(); onPauseOrDispose {} }
+    LifecycleResumeEffect(currentId, inDesktop) { if (!inDesktop) vm.markSeen(); onPauseOrDispose {} }
     // Leaving the app: the floating ball / quick panel continues this conversation (#83); a new empty one is nothing to continue.
     val context = androidx.compose.ui.platform.LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        io.github.jackwener.dsh.core.session.PanelSession.leftApp(context, vm.id.takeIf { !vm.conversation.value.isEmpty })
+        io.github.jackwener.dsh.core.session.PanelSession.leftApp(context, vm.id.takeIf { !inDesktop && !vm.conversation.value.isEmpty })
     }
     CapsulePreviewHost {
         HomeMenus(menus, leftActive, rightActive, detailView == SessionView.Details,
@@ -252,9 +280,9 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                         tasks = if (local) visibleTasks else emptyList(),
                         layer = drawerLayer,
                         onRemoteHost = { id -> scope.launch { menus.show(HomeMenu.Closed) }; onRemoteHost(id) },
-                        onNew = { vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) } },
+                        onNew = { leaveDesktop(); vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) } },
                         onTemporary = if (local) ({ vm.openTemporary(); scope.launch { menus.show(HomeMenu.Closed) } }) else null,
-                        onOpen = { vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
+                        onOpen = { leaveDesktop(); vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
                         onSettings = { section -> scope.launch { menus.show(HomeMenu.Closed) }; onSettings(section) },
                         onRename = vm::rename, onPin = vm::pin, onMute = vm::mute, onArchive = vm::archive, onDelete = vm::delete,
                         projectIndex = projectIndex.takeIf { local },
@@ -264,28 +292,38 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                             scope.launch { menus.show(HomeMenu.Closed) }
                         },
                         onCreateProject = createProject.takeIf { local },
-                        projectFeedback = {
-                            if (local) projectFeedback()
-                            else if (desktop != null) DesktopEntry {
-                                desktopHost = desktop.id
-                                vm.connectRemote(desktop.id)
-                                scope.launch { menus.show(HomeMenu.Closed) }
-                            }
+                        projectFeedback = { if (local) projectFeedback() },
+                        desktop = desktop?.let { selected ->
+                            rememberDesktopDrawer(vm, selected, remoteStates[selected.id] ?: RemoteState.Idle,
+                                browser, leftActive, ::showDesktop)
                         },
                         workspaceId = host,
                         hosts = hosts,
                         remoteStates = remoteStates,
                         onSwitchWorkspace = { target ->
-                            desktopHost = hosts.firstOrNull { it.id == target && it.displayKind == RemoteKind.DshNext }?.id
+                            if (target != host) browser.select(null)
                             vm.setWorkspace(target)
-                            if (desktopHost != null) scope.launch { menus.show(HomeMenu.Closed) }
                         },
-                        onDisconnectHost = vm::disconnectRemote,
+                        onDisconnectHost = { id ->
+                            if (desktop?.id == id) leaveDesktop()
+                            vm.disconnectRemote(id)
+                        },
                         drawerOpen = menus.settledValue == HomeMenu.Left,
                     )
                 }
             },
-            right = {
+            right = right@{
+                if (desktop != null && inDesktop) {
+                    val state = remoteStates[desktop.id] ?: RemoteState.Idle
+                    val chat = remember(desktop.id, state) {
+                        (state as? RemoteState.Connected)?.takeIf { it.desktop }?.let { vm.desktopChat(desktop.id, it) }
+                    }
+                    DesktopPanel(desktop, state, browser, chat, rightActive,
+                        onExit = ::leaveDesktop,
+                        onRefresh = { vm.connectRemote(desktop.id); browser.refresh++ },
+                        close = { scope.launch { menus.show(HomeMenu.Closed) } })
+                    return@right
+                }
                 val entries = remember(visibleDownloads, visibleTasks) { drawerTasks(visibleDownloads, visibleTasks) }
                 SessionPanel(vm, panelPage, recordId, temporary == null,
                     command = { prefix ->
@@ -316,7 +354,16 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 }
             },
         ) {
-            if (temporary != null) androidx.compose.runtime.key(temporary) {
+            if (desktop != null && inDesktop) androidx.compose.runtime.key(desktop.id) {
+                fun reveal(menu: HomeMenu) {
+                    focusManager.clearFocus()
+                    keyboard?.hide()
+                    scope.launch { menus.show(menu) }
+                }
+                DesktopPane(vm, desktop, remoteStates[desktop.id] ?: RemoteState.Idle, browser,
+                    onMenu = { reveal(HomeMenu.Left) }, onPanel = { reveal(HomeMenu.Right) },
+                    drawerOpen = leftActive || rightActive)
+            } else if (temporary != null) androidx.compose.runtime.key(temporary) {
                 temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { menus.show(HomeMenu.Left) } }) }
             } else ConversationPane(vm, panelComposer, leftActive || rightActive, onMenu = {
                 focusManager.clearFocus()
@@ -324,11 +371,11 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 scope.launch { menus.show(HomeMenu.Left) }
             }, onSettings = onSettings, onAutomation = onAutomation, onSetup = onSetup,
                 downloads = visibleDownloads.filter { it.binding.sessionId == currentId },
-                locateDownload = locateDownload)
+                locateDownload = locateDownload, onDesktop = if (desktop != null) ::openDesktop else null)
         }
     }
     val memoryNotice by ChatRecords.notice.collectAsStateWithLifecycle()
-    memoryNotice?.takeIf { it.session == currentId && temporary == null && !leftActive && !rightActive }?.let { change ->
+    memoryNotice?.takeIf { it.session == currentId && temporary == null && !inDesktop && !leftActive && !rightActive }?.let { change ->
         LaunchedEffect(change) {
             kotlinx.coroutines.delay(12000)
             ChatRecords.notice.compareAndSet(change, null)
@@ -366,9 +413,39 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+internal fun composerBottomSpace(modelPicker: ModelPickerDock, pickerOpen: Boolean, drawerOpen: Boolean): Modifier {
+    val density = LocalDensity.current
+    val pickerHeight = with(density) { modelPicker.heightPx.toDp() }
+    val ime = WindowInsets.ime
+    val imeTarget = WindowInsets.imeAnimationTarget
+    val navBars = WindowInsets.navigationBars
+    LaunchedEffect(modelPicker, modelPicker.returningToEditor, density) {
+        if (modelPicker.returningToEditor) {
+            // Keep the old IME space through the gap before the next keyboard finishes opening.
+            // A hardware keyboard (or a refused IME request) must not leave a blank area behind.
+            withTimeoutOrNull(750L) {
+                snapshotFlow {
+                    val target = imeTarget.getBottom(density)
+                    target > navBars.getBottom(density) && ime.getBottom(density) >= target
+                }.first { it }
+            }
+            modelPicker.finishReturn()
+        }
+    }
+    return when {
+        drawerOpen -> Modifier
+        pickerOpen -> Modifier.padding(bottom = pickerHeight)
+        modelPicker.returningToEditor -> Modifier.windowInsetsPadding(
+            ime.union(navBars.add(WindowInsets(bottom = modelPicker.reservedHeightPx))),
+        )
+        else -> Modifier.imePadding()
+    }
+}
+
+@Composable
 private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerOpen: Boolean,
                              onMenu: () -> Unit, onSettings: (String?) -> Unit, onAutomation: () -> Unit, onSetup: () -> Unit,
-                             downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
+                             downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit, onDesktop: (() -> Unit)?) {
     val c = Dsh.colors
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val live by vm.live.collectAsStateWithLifecycle()
@@ -413,9 +490,6 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     val pickerOpen = pickerAllowed && modelPicker.open
     val density = LocalDensity.current
     val pickerHeight = with(density) { modelPicker.heightPx.toDp() }
-    val ime = WindowInsets.ime
-    val imeTarget = WindowInsets.imeAnimationTarget
-    val navBars = WindowInsets.navigationBars
     val closeModelPicker = {
         focusManager.clearFocus()
         keyboard?.hide()
@@ -457,19 +531,6 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     LaunchedEffect(pickerAllowed) {
         if (!pickerAllowed && (modelPicker.open || modelPicker.returningToEditor)) closeModelPicker()
     }
-    LaunchedEffect(modelPicker, modelPicker.returningToEditor, density) {
-        if (modelPicker.returningToEditor) {
-            // Keep the old IME space through the gap before the next keyboard finishes opening.
-            // A hardware keyboard (or a refused IME request) must not leave a blank area behind.
-            withTimeoutOrNull(750L) {
-                snapshotFlow {
-                    val target = imeTarget.getBottom(density)
-                    target > navBars.getBottom(density) && ime.getBottom(density) >= target
-                }.first { it }
-            }
-            modelPicker.finishReturn()
-        }
-    }
     var boardId by rememberSaveable(currentId) { mutableStateOf<String?>(null) }
     val boardContext = androidx.compose.ui.platform.LocalContext.current
     boardId?.let { id ->
@@ -504,21 +565,14 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         HomeBackdrop(welcome = empty && live.hostId == null)
         Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
             .onSizeChanged { modelPicker.viewportHeightPx = it.height }) {
-    val bottomSpace = when {
-        drawerOpen -> Modifier
-        pickerOpen -> Modifier.padding(bottom = pickerHeight)
-        modelPicker.returningToEditor -> Modifier.windowInsetsPadding(
-            ime.union(navBars.add(WindowInsets(bottom = modelPicker.reservedHeightPx))),
-        )
-        else -> Modifier.imePadding()
-    }
+    val bottomSpace = composerBottomSpace(modelPicker, pickerOpen, drawerOpen)
     Column(with(composerOutsideTap) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
         val title = live.title.takeIf { live.sessionId == currentId && !empty }.orEmpty().ifBlank {
             conv?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.sugar_new_conversation)
         }
         androidx.compose.runtime.key(currentId) {
-            SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable })
+            SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
         val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
@@ -539,7 +593,15 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         val nativeAvailable by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
         val modelPending by vm.modelChangePending.collectAsStateWithLifecycle()
         ModelPickerBackdrop(composerOutsideTap, onEdit = returnToEditor, onDismiss = closeModelPicker)
-        SugarModelPicker(
+        val remote by vm.remote.collectAsStateWithLifecycle()
+        val connection = remote?.state as? RemoteState.Connected
+        val remoteId = live.hostId
+        if (remoteId != null) {
+            if (!live.running && remoteId == remote?.hostId && connection?.phoneModels == true) {
+                PhoneModelPanel(vm, remoteId, currentId, connection, pickerHeight, Modifier.align(Alignment.BottomCenter),
+                    closeModelPicker) { if (modelPicker.reservedHeightPx > 0) returnToEditor() else closeModelPicker() }
+            } else LaunchedEffect(Unit) { closeModelPicker() }
+        } else SugarModelPicker(
             current, settings, pickerHeight, nativeAvailable, modelPending,
             onManage = { closeModelPicker(); onSettings("Model") },
             onConfirm = { provider, model, effort, effortChanged ->

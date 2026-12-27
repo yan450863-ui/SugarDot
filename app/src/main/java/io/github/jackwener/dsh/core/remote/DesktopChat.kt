@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.remote
 
+import io.github.jackwener.dsh.core.session.Usage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -13,8 +14,49 @@ import kotlinx.serialization.json.put
 @Serializable
 internal data class DesktopRow(val id: String, val title: String, val project: String, val running: Boolean, val updated: Long, val assistant: String = "dsh")
 
+// The v2 multiplexer adds a source prefix. The Android header already names the source.
+internal fun DesktopRow.withoutBridgePrefix(): DesktopRow = if (assistant == "dsh")
+    copy(project = project.removePrefix("DSH · ")) else this
+
 @Serializable
-internal data class DesktopMessage(val seq: Long, val role: String, val text: String)
+internal data class DesktopMessage(val seq: Long, val role: String, val text: String, val stats: DesktopStats? = null)
+
+@Serializable
+internal data class DesktopUsage(
+    val uncached: Long = 0, val output: Long = 0, val read: Long = 0, val write: Long = 0, val reasoning: Long = 0,
+    val reportedInput: Long = 0, val missing: Int = 0, val writtenReports: Int = 0,
+) {
+    fun asUsage() = Usage(uncached, output, read, reasoning, write, cacheReported = reportedInput > 0,
+        cacheWriteReported = writtenReports > 0, cacheReportedInput = reportedInput, missingCacheReports = missing)
+}
+
+@Serializable
+internal data class DesktopStats(
+    val usage: DesktopUsage, val start: Long? = null, val end: Long? = null, val latency: Long? = null,
+    val timed: Long = 0, val ms: Long = 0, val estimated: Boolean = false, val partial: Boolean = false,
+    val calls: Int = 0, val tools: Int = 0,
+)
+
+@Serializable
+internal data class DesktopMetrics(
+    val usage: DesktopUsage = DesktopUsage(), val turns: Int? = null, val calls: Int? = null,
+    val tools: Int? = null, val compactions: Int? = null, val tasks: Int? = null, val done: Int? = null,
+    val contextTokens: Long? = null, val window: Long? = null, val estimated: Boolean = false,
+    val parts: Map<String, Long> = emptyMap(),
+    val days: List<DesktopDay> = emptyList(), val route: DesktopModel? = null, val result: String? = null,
+)
+
+@Serializable
+internal data class DesktopDay(val day: String, val input: Long, val output: Long, val calls: Long, val partial: Boolean = false)
+
+@Serializable
+internal data class DesktopPermissions(val current: String, val options: List<String> = emptyList(), val writable: Boolean = false)
+
+@Serializable
+internal data class DesktopFile(val name: String, val kind: String, val size: Long = 0)
+
+@Serializable
+internal data class DesktopDocument(val kind: String, val content: String, val truncated: Boolean = false)
 
 @Serializable
 internal data class DesktopEffort(val id: String, val name: String)
@@ -23,6 +65,7 @@ internal data class DesktopEffort(val id: String, val name: String)
 internal data class DesktopModel(
     val provider: String, val model: String, val name: String = model, val effort: String = "",
     val efforts: List<DesktopEffort> = emptyList(), val stale: Boolean = false,
+    val providerName: String = "", val window: Long? = null, val defaultEffort: String = "",
 )
 
 @Serializable
@@ -33,6 +76,10 @@ internal data class DesktopReply(
     val cursor: Long? = null, val running: Boolean = false, val accepted: Boolean = false,
     val models: List<DesktopModel> = emptyList(), val selected: DesktopModel? = null,
     val commands: List<String> = emptyList(),
+    val summary: DesktopMetrics? = null,
+    val permissions: DesktopPermissions? = null, val preview: String? = null, val folder: String? = null,
+    val filesAllowed: Boolean? = null, val controlsAllowed: Boolean? = null,
+    val files: List<DesktopFile> = emptyList(), val document: DesktopDocument? = null, val limited: Boolean = false,
 )
 
 internal class DesktopFailure(val reason: String) : Exception(reason)
@@ -49,6 +96,11 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
             val response = withTimeout(if (action == "execute") 180_000L else 45_000L) {
                 peer.request("desktop/$action", buildJsonObject {
                     if (id != null) put("id", id)
+                    if (action == "read" && connection.metrics) {
+                        put("metrics", 1)
+                        put("workspace", 1)
+                        put("zone", java.time.ZoneId.systemDefault().id)
+                    }
                     params()
                 })
             }
@@ -57,4 +109,20 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
             reply.error?.let { throw DesktopFailure(it) }
             reply
         }
+}
+
+/** The request identity survives a transport change, but never silently resends a prompt. */
+internal data class DesktopDraft(val text: String = "", val requestId: String? = null) {
+    fun edit(value: String) = if (value.trim() == text.trim()) copy(text = value) else DesktopDraft(value)
+    fun submitting() = if (requestId != null) this else copy(requestId = java.util.UUID.randomUUID().toString())
+}
+
+internal fun DesktopReply.mergePage(page: DesktopReply, older: Boolean): DesktopReply {
+    if (older) return copy(messages = (page.messages + messages).distinctBy { it.seq }, more = page.more)
+    val first = page.messages.firstOrNull()?.seq ?: return page
+    // A busy desktop may have produced more than one page while the phone was away.
+    // Never splice the old page onto a disjoint tail and hide the gap from the user.
+    if (!page.more || messages.none { it.seq == first }) return page
+    val prefix = messages.takeWhile { it.seq < first }
+    return if (prefix.isEmpty()) page else page.copy(messages = prefix + page.messages, more = more)
 }

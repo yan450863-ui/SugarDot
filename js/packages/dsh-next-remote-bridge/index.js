@@ -1,6 +1,7 @@
 import { createHash, generateKeyPairSync } from 'node:crypto'
 import { pairingManager } from './pairing.js'
 import { assistants, phoneModels } from './assistants.js'
+import { channelRegistry, lanListener } from './connections.js'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -14,10 +15,10 @@ import ssh2 from 'ssh2'
 
 export const name = 'sugardot-remote-bridge'
 export const inject = ['agents', 'workingDirectory', 'credentials']
+const FIXED_PORT = 2222
 
 export const Config = Schema.object({
   listenAddress: Schema.string().default(''),
-  port: Schema.number().default(2222),
   username: Schema.string().default('sugardot'),
   allowedRoot: Schema.string().default(''),
 })
@@ -53,13 +54,6 @@ function privateAddresses() {
   return Object.values(os.networkInterfaces()).flatMap(values => values ?? [])
     .filter(value => (value.family === 'IPv4' || value.family === 4) && !value.internal && isPrivateIpv4(value.address))
     .map(value => value.address)
-}
-
-function resolveListenAddress(config) {
-  const address = config.listenAddress.trim()
-  const selected = address || privateAddresses().find(value => value.startsWith('192.168.')) || privateAddresses()[0]
-  if (!selected || !isPrivateIpv4(selected)) throw new Error('No private IPv4 address is available for the bridge')
-  return selected
 }
 
 function createAccessRecord() {
@@ -149,31 +143,33 @@ function readPreamble(channel, onReady, onFailure) {
   channel.on('close', () => finish(new Error('SSH channel closed before its preamble completed')))
 }
 
-function installSdkChannel(ctx, channel, variables, bufferedData, servers, manager, username) {
+async function installSdkChannel(ctx, channel, variables, bufferedData, registry, manager, username, valid) {
   const allowedRoot = manager.root
   const remoteId = variables.DSH_REMOTE_ID
   if (!remoteId || remoteId.length > 80 || /[\r\n]/.test(remoteId)) throw new Error('Invalid SugarDot host id')
   const requested = variables.DSH_REMOTE_WORKDIR?.trim() || allowedRoot
   const requestedPath = path.resolve(allowedRoot, requested)
-  return fs.realpath(requestedPath).then(cwd => fs.stat(cwd).then(stat => {
-    if (!stat.isDirectory()) throw new Error('The requested work directory is not a directory')
-    if (!withinAllowedRoot(allowedRoot, cwd)) throw new Error('The requested work directory is outside the allowed DSH workspace')
-    if (channel.destroyed || channel.closed) return
+  const cwd = await fs.realpath(requestedPath)
+  if (!(await fs.stat(cwd)).isDirectory()) throw new Error('The requested work directory is not a directory')
+  if (!withinAllowedRoot(allowedRoot, cwd)) throw new Error('The requested work directory is outside the allowed DSH workspace')
+  if (!valid() || allowedRoot !== manager.root) return channel.close()
+  await registry.open(username, remoteId, channel, signal => {
+    if (!valid() || allowedRoot !== manager.root) throw new Error('Device or directory changed')
     const namespace = `sugardot_${createHash('sha256').update(remoteId).digest('hex').slice(0, 12)}_`
     const transport = new JsonRpcLineTransport(channel, channel)
     const sdk = new HarnessSdkJsonRpcServer(ctx, sessionPeer(transport, namespace))
-    const lifetime = new AbortController()
-    const desktop = assistants(ctx, cwd, manager, username, lifetime.signal)
-    const phone = phoneModels(ctx, desktop, lifetime.signal)
+    const desktop = assistants(ctx, cwd, manager, username, signal)
+    const phone = phoneModels(ctx, desktop, signal)
     let initialized = false
-    servers.add(sdk)
     transport.onRequest(async (method, params) => {
+      signal.throwIfAborted()
       if (method === 'initialize') {
         await ctx.get('loader')?.await()
+        signal.throwIfAborted()
         params = { ...params, ...ctx.get('agentDefaultModel')?.currentSelection(), cwd, approvalRequests: true }
         const result = await sdk.handleRequest(method, params)
         initialized = true
-        return { ...result, sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1 }
+        return { ...result, sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotPhoneModels: 1, sugarDotMetrics: 1 }
       }
       if (initialized && method === 'phone/models') return desktop('phoneModels')
       if (initialized && method === 'phone/select') {
@@ -193,31 +189,25 @@ function installSdkChannel(ctx, channel, variables, bufferedData, servers, manag
       }
       return sdk.handleRequest(method, params)
     })
-    const close = () => {
-      lifetime.abort()
-      channel.off('end', close)
-      channel.off('close', close)
-      transport.close()
-      void sdk.shutdown().catch(error => console.error(`[${name}] SDK session cleanup failed`, error))
-        .finally(() => servers.delete(sdk))
-    }
-    channel.once('close', close)
-    channel.once('end', close)
+    signal.addEventListener('abort', () => transport.close(), { once: true })
     channel.write(`DSH-REMOTE-OK ${cwd}\n`)
     if (bufferedData.length) channel.unshift(bufferedData)
     transport.start()
     channel.resume()
-  }))
+    return () => sdk.shutdown()
+  })
 }
 
 function rejectChannel(channel, kind, error) {
+  if (channel.destroyed || channel.closed || channel.writableEnded) return
   const detail = String(error?.message ?? error).replace(/[\r\n]/g, ' ').slice(0, 240)
   channel.end(`DSH-REMOTE-ERR ${kind} ${detail}\n`)
 }
 
-function connectClient(sshClient, ctx, manager, clients, servers) {
+function connectClient(sshClient, ctx, manager, clients, registry) {
   let identity
   sshClient.on('authentication', auth => {
+    if (!clients.has(sshClient)) return auth.reject()
     if (auth.method === 'password' && typeof auth.password === 'string') {
       identity = manager.authenticate(auth.username, auth.password)
     }
@@ -227,10 +217,12 @@ function connectClient(sshClient, ctx, manager, clients, servers) {
   })
   sshClient.on('ready', () => {
     sshClient.on('session', (accept, reject) => {
+      if (!clients.has(sshClient)) return reject?.()
       const session = accept()
       session.on('shell', (_accept, decline) => decline?.())
       session.on('subsystem', (_accept, decline) => decline?.())
       session.on('exec', (acceptExec, rejectExec, info) => {
+        if (!clients.has(sshClient)) return rejectExec?.()
         const command = typeof info.command === 'string' ? info.command : ''
         if (identity.ticket) {
           if (command !== 'sugardot-pair-v1') return rejectExec?.()
@@ -246,7 +238,8 @@ function connectClient(sshClient, ctx, manager, clients, servers) {
         const channel = acceptExec()
         channel.on('error', () => channel.destroy())
         readPreamble(channel, (variables, extra) => {
-          Promise.resolve().then(() => installSdkChannel(ctx, channel, variables, extra, servers, manager, identity.username))
+          installSdkChannel(ctx, channel, variables, extra, registry, manager, identity.username,
+            () => clients.get(sshClient) === identity.username && manager.paired(identity.username))
             .catch(error => rejectChannel(channel, 'workdir', error))
         }, error => rejectChannel(channel, 'nodsh', error))
       })
@@ -256,19 +249,23 @@ function connectClient(sshClient, ctx, manager, clients, servers) {
 }
 
 export async function apply(ctx, config) {
-  if (!Number.isInteger(config.port) || config.port < 1024 || config.port > 65535) throw new Error('Port must be between 1024 and 65535')
   if (!/^[A-Za-z0-9._-]{1,32}$/.test(config.username)) throw new Error('Username contains unsupported characters')
 
-  const listenAddress = resolveListenAddress(config)
+  const preferred = config.listenAddress.trim()
+  if (preferred && !isPrivateIpv4(preferred)) throw new Error('Use a private IPv4 address for the bridge')
   if (process.platform !== 'win32') throw new Error('此版本的扫码配对窗口需要 Windows')
-  const servers = new Set()
   const clients = new Map()
 
   await ctx.effect(async () => {
-    let sshServer
+    let listener
     let manager
+    const registry = channelRegistry((username, active) => manager.connected(username, active))
     const disconnect = username => {
-      for (const [client, owner] of clients) if (!username || owner === username) client.end()
+      void registry.disconnect(username)
+      for (const [client, owner] of clients) if (!username || owner === username) {
+        clients.delete(client)
+        client.end()
+      }
     }
     const start = async () => {
       const record = await accessRecord(ctx)
@@ -285,29 +282,42 @@ export async function apply(ctx, config) {
         })
       }
       const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
-      manager = pairingManager({ record, host: listenAddress, port: config.port, user: config.username,
+      manager = pairingManager({ record, host: null, port: FIXED_PORT, user: config.username,
         key, root: canonicalRoot, save, disconnect })
-      sshServer = new ssh2.Server({ hostKeys: [record.privateKey] }, client => {
-        clients.set(client, undefined)
-        connectClient(client, ctx, manager, clients, servers)
-        client.once('close', () => clients.delete(client))
+      listener = lanListener({
+        preferred, addresses: privateAddresses,
+        changed: manager.endpoint,
+        detach(server) {
+          disconnect()
+          server.close()
+        },
+        async listen(address) {
+          const server = new ssh2.Server({
+            hostKeys: [record.privateKey], keepaliveInterval: 15000, keepaliveCountMax: 3,
+          }, client => {
+            clients.set(client, undefined)
+            connectClient(client, ctx, manager, clients, registry)
+            client.once('close', () => clients.delete(client))
+          })
+          await new Promise((resolve, reject) => {
+            server.once('error', reject)
+            server.listen(FIXED_PORT, address, () => {
+              server.off('error', reject)
+              server.on('error', error => console.warn(`[${name}] SSH listener error`, error.message))
+              resolve()
+            })
+          })
+          console.info(`[${name}] SSH bridge listening on ${address}:${FIXED_PORT}`)
+          return server
+        },
       })
-      sshServer.on('error', error => console.error(`[${name}] SSH listener failed`, error.message))
-      await new Promise((resolveListen, rejectListen) => {
-        sshServer.once('error', rejectListen)
-        sshServer.listen(config.port, listenAddress, () => {
-          sshServer.off('error', rejectListen)
-          resolveListen()
-        })
-      })
+      await listener.start()
       new PairingPanel(ctx, manager)
-      console.info(`[${name}] SSH bridge listening on ${listenAddress}:${config.port}`)
     }
     const stop = async () => {
-      disconnect()
+      await listener?.stop()
+      await registry.stop()
       await manager?.close()
-      for (const server of servers) await server.shutdown().catch(error => console.error(`[${name}] SDK cleanup failed`, error.message))
-      if (sshServer) await new Promise(resolveClose => sshServer.close(resolveClose))
     }
     try {
       await start()

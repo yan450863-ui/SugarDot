@@ -30,6 +30,14 @@ import kotlinx.coroutines.CancellationException
 
 @Composable
 internal fun UsageCalendar(vm: MagpieSettingsViewModel = hiltViewModel()) {
+    UsageCalendarBody(null, { period, zone -> vm.dailyUsage(period, zone) })
+}
+
+/** A shared calendar view; computer sessions supply their own days and never query the phone account. */
+@Composable
+internal fun UsageCalendarBody(source: Map<LocalDate, UsageNumbers>?,
+    load: (suspend (CalendarRange, ZoneId) -> Map<LocalDate, UsageNumbers>)? = null,
+    onRefresh: (() -> Unit)? = null) {
     var page by rememberSaveable { mutableIntStateOf(0) }
     var calls by rememberSaveable { mutableStateOf(false) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -43,9 +51,9 @@ internal fun UsageCalendar(vm: MagpieSettingsViewModel = hiltViewModel()) {
     val metric = if (calls) UsageMetric.Calls else UsageMetric.Tokens
     val palette = if (Dsh.colors.isDark) listOf(Color(0xFF29343D), Color(0xFF175236), Color(0xFF24844B), Color(0xFF40B362), Color(0xFF85E599))
         else listOf(Color(0xFFEDF1F4), Color(0xFFACEBBE), Color(0xFF55C977), Color(0xFF2EA44F), Color(0xFF12652C))
-    LaunchedEffect(period, refresh, zone) {
+    LaunchedEffect(period, refresh, zone, source) {
         failed = false
-        try { daily = vm.dailyUsage(period, zone) }
+        try { daily = source?.filterKeys { it in period.start..period.end } ?: load?.invoke(period, zone) }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { failed = true }
     }
@@ -59,10 +67,10 @@ internal fun UsageCalendar(vm: MagpieSettingsViewModel = hiltViewModel()) {
         WorkTitle(R.drawable.dsw_data_outline, stringResource(R.string.w_calendar)) {
             Text(if (calls) stringResource(R.string.w_calls) else "Token", color = workBlue, style = DshType.xxs12m,
                 modifier = Modifier.pressable({ calls = !calls }, Radius.md).padding(7.dp))
-            IconBtn(R.drawable.dsw_refresh_outline, { refresh++ }, size = 34.dp, iconSize = 15.dp, contentDescription = stringResource(R.string.w_refresh))
+            IconBtn(R.drawable.dsw_refresh_outline, { onRefresh?.invoke() ?: run { refresh++ } }, size = 34.dp, iconSize = 15.dp, contentDescription = stringResource(R.string.w_refresh))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBtn(R.drawable.dsw_chevron_left_outline, { page++ }, size = 36.dp, iconSize = 15.dp, contentDescription = stringResource(R.string.w_older))
+            IconBtn(R.drawable.dsw_chevron_left_outline, { page++ }, enabled = source == null || source.keys.any { it < period.start }, size = 36.dp, iconSize = 15.dp, contentDescription = stringResource(R.string.w_older))
             Text(period.start.year.toString() + "/" + date.format(period.start) + " – " + period.end.year + "/" + date.format(period.end),
                 Modifier.weight(1f), style = DshType.xxs12m, color = workInk, textAlign = TextAlign.Center)
             IconBtn(R.drawable.dsw_chevron_right_outline, { if (page > 0) page-- }, size = 36.dp, iconSize = 15.dp, enabled = page > 0,

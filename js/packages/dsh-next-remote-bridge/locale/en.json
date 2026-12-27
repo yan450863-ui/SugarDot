@@ -2,7 +2,7 @@
   "meta": {
     "icon": "icon.png",
     "title": "SugarDot LAN bridge",
-    "description": "Connect SugarDot to this DSH NEXT profile over an authenticated SSH channel.",
+    "description": "Pair SugarDot over LAN, check device status and reconnect paired phones.",
     "detail": "docs/DETAIL.md"
   }
 }

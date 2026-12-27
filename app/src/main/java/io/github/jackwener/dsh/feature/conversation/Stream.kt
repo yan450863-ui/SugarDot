@@ -641,7 +641,7 @@ private fun Modifier.longPress(onLongPress: () -> Unit): Modifier =
  * keeps its shape. A long one (#76) is folded to [USER_FOLD_LINES] lines with 展开全部 / 收起.
  */
 @Composable
-internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, onDisclosure: () -> Unit) {
+internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress: (() -> Unit)? = null, offline: Boolean = false, onDisclosure: () -> Unit) {
     val c = Dsh.colors
     val bubble = ChatPalette.userBubble
     val foreground = ChatPalette.userInk
@@ -671,8 +671,8 @@ internal fun UserBubble(text: String, modifier: Modifier = Modifier, onLongPress
                 layout(p.width, if (isLong && !expanded) foldPx else p.height) { p.place(0, 0) }
             }) {
             CompositionLocalProvider(LocalDshColors provides bubbleColors) {
-                if (onLongPress != null) DshMarkdown(text, breaks = true, chat = true)
-                else ChatSelection { DshMarkdown(text, breaks = true, chat = true) }
+                if (onLongPress != null) DshMarkdown(text, breaks = true, chat = true, offlinePreview = offline)
+                else ChatSelection { DshMarkdown(text, breaks = true, chat = true, offlinePreview = offline) }
             }
         }
         if (long) Text(stringResource(if (expanded) R.string.user_msg_collapse else R.string.user_msg_expand),

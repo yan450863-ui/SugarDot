@@ -2,7 +2,7 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">远程主机</string>
-    <string name="remote_intro">打开电脑上的 DSH NEXT 连接插件，在同一局域网扫码。配对后，点工作区里的主机即可重连。</string>
+    <string name="remote_intro">手机和电脑连到同一局域网后，扫描 DSH NEXT 插件里的二维码。保持电脑工作区选中，重开糖点时会自动尝试重连。主动断开后，点主机重新连接。</string>
     <string name="remote_scope_note">远程任务在电脑上运行，无法操作手机。手动添加 Linux 或 macOS 主机需开启 SSH 并安装 dsh 0.2.2 或更高版本。</string>
     <string name="remote_scan">扫码连接 DSH NEXT</string>
     <string name="remote_scan_prompt">请扫描电脑上的 SugarDot 配对码</string>
@@ -14,9 +14,13 @@
     <string name="remote_state_offline">离线</string>
     <string name="remote_tap_connect">点击连接</string>
     <string name="remote_tap_retry">点击重试</string>
+    <string name="remote_dsh_pair_again">配对验证失败，请在电脑上点「连接手机」重新扫码</string>
+    <string name="remote_dsh_check_address">检查 DSH 插件，电脑地址变更后请重新扫码</string>
     <string name="remote_reconnect">重新连接</string>
     <string name="remote_cancel_connect">取消连接</string>
     <string name="remote_workspace">工作区</string>
+    <string name="remote_refresh_connection">刷新连接</string>
+    <string name="remote_refresh_connection_desc">检查已保存的电脑地址和固定端口，能连接时恢复当前工作区</string>
     <string name="remote_this_phone">本机</string>
     <string name="remote_this_phone_desc">在手机上运行，可操作手机</string>
     <string name="remote_hosts">主机</string>

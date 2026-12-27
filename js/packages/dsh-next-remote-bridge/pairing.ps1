@@ -19,7 +19,7 @@ function Add-PairControl($type, $label, $left, $top, $width, $height) {
 }
 $title = Add-PairControl Label '扫码连接电脑' 26 20 400 36
 $title.Font = [Drawing.Font]::new('Microsoft YaHei UI', 16, [Drawing.FontStyle]::Bold)
-$hint = Add-PairControl Label '手机和电脑连接同一 Wi-Fi，在远程主机页扫码' 28 63 420 26
+$hint = Add-PairControl Label '扫码即共享下方目录的 DSH 对话、文件预览和权限切换' 28 63 420 26
 $picture = Add-PairControl PictureBox '' 74 91 312 312
 $picture.SizeMode = 'CenterImage'
 $picture.AccessibleName = 'SugarDot 五分钟配对码'
@@ -37,6 +37,12 @@ $remove.Enabled = $false
 $share = Add-PairControl Button '共享 DSH 对话' 28 594 199 36
 $codexShare = Add-PairControl Button '共享 Codex 对话' 237 594 199 36
 $allShare = Add-PairControl Button '共享全部 DSH' 28 636 199 36
+$disconnect = Add-PairControl Button '断开连接' 237 636 199 36
+$script:previews = @()
+$script:controls = @()
+$disconnect.Visible = $false
+$script:online = @()
+$script:address = ''
 $codexShare.Visible = $false
 $allShare.Visible = $false
 $script:codex = @()
@@ -44,12 +50,18 @@ $share.Visible = $false
 $script:shared = @()
 $script:sharedAll = @()
 function Update-DesktopShare {
+    $connected = $script:online -contains $devices.SelectedItem
+    $disconnect.Enabled = $connected
+    $state = if ($connected) { '在线' } else { '离线' }
+    $network.Text = if ($devices.SelectedItem) { "$script:address    ·    所选手机$state" } else { $script:address }
     $share.Enabled = $null -ne $devices.SelectedItem
-    $share.Text = if ($script:shared -contains $devices.SelectedItem) { '停止共享 DSH 对话' } else { '共享 DSH 对话' }
     $allShare.Enabled = $share.Enabled
     $allShare.Text = if ($script:sharedAll -contains $devices.SelectedItem) { '停止共享全部 DSH' } else { '共享全部 DSH' }
     $codexShare.Enabled = $share.Enabled
     $codexShare.Text = if ($script:codex -contains $devices.SelectedItem) { '停止共享 Codex 对话' } else { '共享 Codex 对话' }
+    $share.Text = if ($script:sharedAll -contains $devices.SelectedItem -or $script:shared -contains $devices.SelectedItem) {
+        if (($script:previews -contains $devices.SelectedItem) -and ($script:controls -contains $devices.SelectedItem)) { '停止远程工作' } else { '一键开启远程工作' }
+    } else { '一键开启远程工作' }
 }
 $codexShare.Add_Click({
     $device = $devices.SelectedItem
@@ -66,13 +78,11 @@ $devices.Add_SelectedIndexChanged({ Update-DesktopShare })
 $share.Add_Click({
     $device = $devices.SelectedItem
     if (!$device) { return }
-    $directory = $folder.Text
-    $enable = $script:shared -notcontains $device
-    $message = if ($enable) { "允许 $device 查看并续聊此目录及其子目录中的 DSH 对话、切换模型和运行支持的命令？`n`n$directory`n`n对话可能包含敏感信息。请只授权自己的手机。" } else { "停止向 $device 共享电脑对话并断开该手机？" }
-    if ([Windows.Forms.MessageBox]::Show($form, $message, $share.Text, 'YesNo') -eq 'Yes') {
-        $request = @{ username = $device; directory = $directory; enable = $enable; scope = 'root' } | ConvertTo-Json -Compress
-        [Console]::WriteLine('desktop:' + $request)
-    }
+    $enable = $share.Text -ne '停止远程工作'
+    $scope = if ($script:sharedAll -contains $device) { 'all' } else { 'root' }
+    $request = @{ username = $device; directory = $folder.Text; enable = $enable; scope = $scope } | ConvertTo-Json -Compress
+    $share.Enabled = $false
+    [Console]::WriteLine('desktop:' + $request)
 })
 $allShare.Add_Click({
     $device = $devices.SelectedItem
@@ -82,6 +92,11 @@ $allShare.Add_Click({
     if ([Windows.Forms.MessageBox]::Show($form, $message, $allShare.Text, 'YesNo') -eq 'Yes') {
         $request = @{ username = $device; directory = $folder.Text; enable = $enable; scope = 'all' } | ConvertTo-Json -Compress
         [Console]::WriteLine('desktop:' + $request)
+    }
+})
+$disconnect.Add_Click({
+    if ($devices.SelectedItem -and [Windows.Forms.MessageBox]::Show($form, '断开该手机的当前连接？保留配对和共享设置，手机可以重新连接。', '断开连接', 'YesNo') -eq 'Yes') {
+        [Console]::WriteLine('disconnect:' + $devices.SelectedItem)
     }
 })
 $refresh.Add_Click({ [Console]::WriteLine('refresh') })
@@ -127,17 +142,22 @@ $timer.Add_Tick({
             $folder.Width = 408
             $hint.Text = '远程主机页扫码 · 关闭窗口即停止连接'
         } else {
-            $form.ClientSize = [Drawing.Size]::new(460, 694)
+            $form.ClientSize = [Drawing.Size]::new(460, 688)
             $share.Visible = $true
             $allShare.Visible = $true
+            $disconnect.Visible = $true
             $codexShare.Visible = $true
-            $hint.Text = '同一 Wi-Fi 扫码，配对后在下方选择要共享的助手'
+            $hint.Text = '扫码即共享下方目录的 DSH 对话、文件预览和权限切换'
         }
         $folder.Text = $data.root
-        $network.Text = "$($data.host):$($data.port)    ·    已配对 $($data.devices.Count) 台设备"
+        $script:address = if ($data.host) { "$($data.host):$($data.port)    ·    已配对 $($data.devices.Count) 台" } else { $data.networkStatus }
+        $script:online = @($data.online)
+        $refresh.Enabled = [bool]$data.host
         $previous = $devices.SelectedItem
         $script:shared = @($data.shared)
         $script:sharedAll = @($data.sharedAll)
+        $script:previews = @($data.previews)
+        $script:controls = @($data.controls)
         $script:codex = @($data.codex)
         $devices.Items.Clear()
         foreach ($device in $data.devices) { [void]$devices.Items.Add($device) }
