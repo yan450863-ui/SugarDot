@@ -109,6 +109,10 @@ footer { position: relative; }
   body:not(.multiline) .tools .spacer { display: none; }
   #sheet:not([data-side]):not(.companionSheet):not(.studySheet) { margin: auto; border-radius: 24px; max-height: 95dvh; }
 }
+@media (max-height: 300px) {
+  #footnote { display: none; }
+  #sheet:not(.studySheet):not(.companionSheet) { padding-block: 6px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

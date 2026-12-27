@@ -83,8 +83,33 @@ if (profile === 'sdk23') {
   // Composite the Web view with ArkUI on the x86 software renderer. Keep the phone default.
   const page = join(out, 'entry/src/main/ets/pages/Index.ets');
   const original = readFileSync(page, 'utf8');
-  const adapted = original.replace('Web({ src:', 'Web({ renderMode: RenderMode.SYNC_RENDER, src:');
-  if (adapted === original) throw Error('Review the SDK 23 Web render mode adapter');
+  // Let ArkUI size the outer Column above the IME. Offsetting the entire view
+  // moves its title behind the system status bar in short landscape windows.
+  const adapted = "import { KeyboardAvoidMode } from '@kit.ArkUI';\n" + original
+    .replace('Web({ src:', 'Web({ renderMode: RenderMode.SYNC_RENDER, src:')
+    .replace('aboutToAppear(): void {', 'aboutToAppear(): void {\n    this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);')
+    // Align the x86 raster surface to complete 16px tiles. The standard 800x500
+    // window has 438 usable pixels after accounting for both system bars.
+    .replace('struct Index {', [
+      'struct Index {',
+      "  @State private viewWidth: string = '100%';",
+      "  @State private viewHeight: string = '100%';",
+      '  private fitSurface(value: Length): string {',
+      '    const px = this.getUIContext().vp2px(Number(value));',
+      "    return px >= 16 ? String(Math.floor(px / 16) * 16) + 'px' : '100%';",
+      '  }',
+    ].join('\n'))
+    .replace(".width('100%')", '.width(this.viewWidth)')
+    .replace(".height('100%')", '.height(this.viewHeight)')
+    .replace("}.height('100%')", [
+      '}.onAreaChange((oldArea: Area, area: Area) => {',
+      '      this.viewWidth = this.fitSurface(area.width);',
+      '      this.viewHeight = this.fitSurface(area.height);',
+      "    }).height('100%')",
+    ].join('\n'));
+  if (!['KeyboardAvoidMode.RESIZE','RenderMode.SYNC_RENDER','fitSurface(area.height)','width(this.viewWidth)',
+    'height(this.viewHeight)'].every(part => adapted.includes(part)))
+    throw Error('Review the SDK 23 Web render mode adapter');
   writeFileSync(page, adapted);
 }
 for (const name of ['StudyReader.ets', 'ShareInbox.ets', ...(profile === 'sdk23' ? ['StudyBall.ets'] : [])])

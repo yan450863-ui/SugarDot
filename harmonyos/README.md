@@ -1,6 +1,15 @@
 # SugarDot · HarmonyOS 手机端（实验性移植）
 
-本工程在 SugarDot 4.1.0 上接入社区适配层，使用 ArkTS 和本地 ArkWeb。构建时对照仓库的 tools/release.properties 检查版本声明。华为 HarmonyOS 工程和 OpenHarmony 测试目标分别构建。移植版未包含 Android 的 Node/JNI 引擎、完整 DSH SDK、Magpie 路由或 APK 打包工具。
+本工程在 SugarDot 4.1.0 上接入社区适配层，使用 ArkTS 和本地 ArkWeb。构建时对照仓库的 tools/release.properties 检查版本声明。华为 HarmonyOS 工程和 OpenHarmony 测试目标分别构建。移植版未包含 Android 的 Node/JNI 引擎、完整 DSH SDK、本地 Magpie 服务端或 APK 打包工具。
+
+## 连接电脑上的喜鹊
+
+1. 让手机和电脑接入同一可信局域网。在电脑 Magpie 开启局域网共享，确认显示的 IPv4 地址和端口。
+2. 点对话顶部模型名，选择「Magpie 局域网」。输入电脑私网 IPv4 和端口，默认端口为 3425。支持完整的 /v1 基址，未写协议时使用 HTTP。HTTP 不加密，公共网络请勿使用。普通兼容接口仍要求 HTTPS。
+3. 输入喜鹊网关密钥，点「读取喜鹊模型」，搜索并选择具体路由，保存设置。选用本机安全保存时，密钥按服务地址校验并存入系统资产库，与普通接口分开保存。修改地址需要重新输入密钥。
+4. 可以在新对话中发送简短测试消息。请求与模型清单由原生网络层访问，不跟随重定向。模型可使用的工具由当前工作模式决定。
+
+工作台的「GitHub 版本」支持正式版、最近版本、附件链接及摘要。模型调用公开版本查询前会请用户确认。此入口不读取模型密钥，也不提供后台自动发布。
 
 ## 从源码构建
 
@@ -30,7 +39,7 @@ hvigorw assembleHap --mode module -p module=entry@default -p product=default -p 
 
     node prepare-openharmony.mjs C:/SugarDotTest/oh23 sdk23
 
-使用公共 SDK 23 和兼容的 Hvigor 编译该目录。这个目标适配 OpenHarmony 7.0 的横屏模拟器，使用全屏窗口、同步 ArkWeb 渲染和离线 OCR，关闭浮球和华为分享。SDK 测试签名只用于本地验收。保留原手机工程的窗口模式。
+使用公共 SDK 23 和兼容的 Hvigor 编译该目录。这个目标适配 OpenHarmony 7.0 的横屏模拟器，使用全屏窗口、同步 ArkWeb 渲染和离线 OCR，关闭浮球和华为分享。键盘弹出时由 ArkUI 重新布局，网页绘制区域按 16 物理像素向下对齐，避开 x86 软件绘制时的崩溃。SDK 测试签名只用于本地验收。保留原手机工程的窗口模式与视觉效果。
 
 ## 实现与边界
 

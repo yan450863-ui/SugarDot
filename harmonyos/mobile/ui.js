@@ -1391,9 +1391,26 @@
       send();
     }
   };
+  // ArkWeb can resize its surface after the focused input was already scrolled
+  // into view. Keep the field and its label visible inside the current panel.
+  function revealFocusedField() {
+    const field = document.activeElement;
+    if (!sheet.open || !panel.contains(field) || !field.matches('input:not([type=checkbox]), textarea')) return;
+    const frame = panel.getBoundingClientRect();
+    const rect = field.getBoundingClientRect();
+    const label = field.labels?.[0]?.getBoundingClientRect();
+    const top = label && rect.bottom - label.top < frame.height - 12 ? label.top : rect.top;
+    if (rect.bottom > frame.bottom - 5 || top < frame.top + 5) {
+      panel.scrollTop += top - frame.top - Math.max(5, (frame.height - (rect.bottom - top)) / 2);
+    }
+  }
+  new ResizeObserver(revealFocusedField).observe(panel);
   if (window.visualViewport) {
     const fit = () => {
-      if (visualViewport.scale === 1) $('shell').style.height = visualViewport.height + 'px';
+      if (visualViewport.scale !== 1) return;
+      const follow = document.activeElement === $('draft') && nearBottom();
+      $('shell').style.height = visualViewport.height + 'px';
+      if (follow) bottom();
     };
     visualViewport.addEventListener('resize', fit);
     fit();

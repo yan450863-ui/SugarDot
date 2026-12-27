@@ -247,6 +247,13 @@ const { pathToFileURL } = require('url');
     await byText('Magpie 局域网').click();
     await page.getByLabel('喜鹊局域网地址').fill('192.168.20.10');
     await page.getByLabel('喜鹊网关密钥').fill('test-key-only');
+    await page.setViewportSize({width:800,height:240});
+    await page.waitForFunction(() => {
+      const input = document.activeElement.getBoundingClientRect();
+      const frame = document.getElementById('panel').getBoundingClientRect();
+      return input.top >= frame.top && input.bottom <= frame.bottom;
+    });
+    await page.setViewportSize({width:340,height:640});
     await byText('读取喜鹊模型').click();
     await page.getByLabel('搜索喜鹊模型').fill('DeepSeek');
     assert.equal(await loc('.modelChoice').count(),1);

@@ -127,6 +127,10 @@ test('OpenHarmony 独立编译配置保留桌面入口，移除 ShareKit，不�
     if (profile === 'sdk23') {
       assert.deepEqual(m.abilities[0].supportWindowMode, ['fullscreen']);
       assert.match(readFileSync(join(out, 'entry/src/main/ets/pages/Index.ets'), 'utf8'), /RenderMode.SYNC_RENDER/);
+      const sdkPage = readFileSync(join(out, 'entry/src/main/ets/pages/Index.ets'), 'utf8');
+      assert.match(sdkPage, /KeyboardAvoidMode.RESIZE/);
+      assert.match(sdkPage, /fitSurface\(area.height\)/);
+      assert.doesNotMatch(read('entry/src/main/ets/pages/Index.ets').toString(), /fitSurface/);
       assert.equal(p.app.products[0].compatibleSdkVersion, 23);
       assert.match(readFileSync(join(out, 'entry/src/main/ets/StudyBall.ets'), 'utf8'), /return 'unsupported'/);
     }
