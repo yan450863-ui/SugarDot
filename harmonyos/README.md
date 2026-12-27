@@ -1,6 +1,6 @@
 # SugarDot · HarmonyOS 手机端（实验性移植）
 
-SugarDot 4.1.1（156）使用 ArkTS 和本地 ArkWeb。版本跟随同仓库的安卓发行配置。华为 HarmonyOS 手机源码和 OpenHarmony 测试目标分别构建。移植版未包含 Android 的 Node/JNI 引擎、完整 DSH SDK、本地 Magpie 服务端或 APK 打包工具。
+SugarDot 4.1.2（157）使用 ArkTS 和本地 ArkWeb。版本跟随同仓库的安卓发行配置。华为 HarmonyOS 手机源码和 OpenHarmony 测试目标分别构建。移植版未包含 Android 的 Node/JNI 引擎、完整 DSH SDK、本地 Magpie 服务端或 APK 打包工具。
 
 ## 连接电脑上的喜鹊
 
@@ -13,7 +13,7 @@ SugarDot 4.1.1（156）使用 ArkTS 和本地 ArkWeb。版本跟随同仓库的�
 
 ## 版本与分发
 
-工作台的「版本与更新」支持手动查询 GitHub 公开记录并打开发布页。正式版使用 [GitHub](https://github.com/yan450863-ui/SugarDot/releases) 与 [AtomGit](https://atomgit.com/yan450863-ui/sugardot-releases/releases)，测试版仅使用 GitHub。正式标签为 `v4.1.1`。通用 GitHub 资料可单独查看附件名和摘要。此客户端没有安装包下载器、后台下载任务或安装入口。附件扩展名和摘要无法证明目标平台、应用标识、架构和签名相符，APK 和未核验的 HAP 不会被列为可安装更新。
+工作台的「版本与更新」支持手动查询 GitHub 公开记录并打开发布页。正式版使用 [GitHub](https://github.com/yan450863-ui/SugarDot/releases) 与 [AtomGit](https://atomgit.com/yan450863-ui/sugardot-releases/releases)，测试版仅使用 GitHub。正式标签为 `v4.1.2`。通用 GitHub 资料可单独查看附件名和摘要。此客户端没有安装包下载器、后台下载任务或安装入口。附件扩展名和摘要无法证明目标平台、应用标识、架构和签名相符，APK 和未核验的 HAP 不会被列为可安装更新。
 
 独立 ArkWeb 浏览器通过右上角按钮或回复来源打开。仅允许公开 HTTPS 地址，使用单独的无痕控制器，不提供本地 JS 桥、文件选择和网页权限。聊天页面继续阻断联网。标题胶囊内可查看工作模式和上下文，点标题进入工作台。右栏文件只读，编辑与导入保留在输入栏的「＋」。回复用量缺失显示 ?，部分统计或含请求延迟的估算速度加 ≈。本地 96,000 字符历史预算与模型 token 窗口分别计算。
 
@@ -55,7 +55,7 @@ hvigorw assembleHap --mode module -p module=entry@default -p product=default -p 
 
     node prepare-openharmony.mjs C:/SugarDotTest/oh23 sdk23
 
-输出目录中以 release 模式编译。4.1.1 的公共 SDK 23 包没有原生 .so，已知验收目标为 OpenHarmony 7.0 x86_64。SDK 的 Application Release 测试证书仅供本地覆盖安装。Release 编译模式不代表华为商用签名。向华为手机分发须使用原 HarmonyOS 手机工程、匹配的华为 SDK、注册应用标识、合法的发布证书和发行 Profile，核对已有安装的签名连续性、所需权限和上架资格，并在目标 ARM64 真机验收后按对应渠道提交。请勿上传本地验收 HAP。
+输出目录中以 release 模式编译。4.1.2 的公共 SDK 23 包没有原生 .so，已知验收目标为 OpenHarmony 7.0 x86_64。SDK 的 Application Release 测试证书仅供本地覆盖安装。Release 编译模式不代表华为商用签名。向华为手机分发须使用原 HarmonyOS 手机工程、匹配的华为 SDK、注册应用标识、合法的发布证书和发行 Profile，核对已有安装的签名连续性、所需权限和上架资格，并在目标 ARM64 真机验收后按对应渠道提交。请勿上传本地验收 HAP。
 
 使用公共 SDK 23 和兼容的 Hvigor 编译该目录。这个目标适配 OpenHarmony 7.0 的横屏模拟器，使用全屏窗口、同步 ArkWeb 渲染和离线 OCR，关闭浮球和华为分享。键盘弹出时由 ArkUI 重新布局，网页绘制区域按 16 物理像素向下对齐，避开 x86 软件绘制时的崩溃。SDK 测试签名只用于本地验收。保留原手机工程的窗口模式与视觉效果。
 

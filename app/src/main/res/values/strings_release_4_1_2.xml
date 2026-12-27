@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_1_2">修复 4.1.1 缺少内置文件导致消息发送失败的问题。直接覆盖安装即可，已有对话和设置会保留。</string>
+</resources>

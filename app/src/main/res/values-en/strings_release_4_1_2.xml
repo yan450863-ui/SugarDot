@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_1_2">Fixed a missing built-in file that blocked sending messages in 4.1.1. Install this update over the current app to keep chats and settings.</string>
+</resources>
