@@ -262,6 +262,8 @@ try {
     $canvasCheck = & $python (Join-Path $PSScriptRoot 'verify-canvas-bundle.py') --apk $apk --source-root $repo --staged-engine (Join-Path $engineOut 'engine.zip')
     if ($LASTEXITCODE -ne 0) { throw 'Embedded engine or canvas source verification failed. Rebuild the engine without -SkipEngine.' }
     $canvasProvenance = $canvasCheck | ConvertFrom-Json
+    & $python (Join-Path $PSScriptRoot 'verify-phone-prompts.py') --apk $apk --node $node
+    if ($LASTEXITCODE -ne 0) { throw 'Packaged phone prompts failed to load. Check js/packages/prompts/package.json and rebuild the engine.' }
     if ($BuildType -eq 'Release') {
         $apksigner = Get-ChildItem -Path (Join-Path $toolRoot 'sdk/build-tools/*/apksigner.bat') |
             Sort-Object FullName -Descending | Select-Object -First 1
