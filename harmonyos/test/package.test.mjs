@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { readRelease, syncRelease, verifyReleaseAssets } from '../release-version.mjs';
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url));
 test('鸿蒙构建使用当前发行版本和共享模块', () => {
-  const release = read('../tools/release.properties').toString();
+  const release = process.env.SUGARDOT_RELEASE_PROPERTIES
+    ? readFileSync(process.env.SUGARDOT_RELEASE_PROPERTIES, 'utf8') : read('../tools/release.properties').toString();
   const app = JSON.parse(read('AppScope/app.json5')).app;
   assert.equal(app.versionName, release.match(/^versionName=(.+)$/m)[1]);
   assert.equal(String(app.versionCode), release.match(/^versionCode=(.+)$/m)[1]);
@@ -13,6 +15,60 @@ test('鸿蒙构建使用当前发行版本和共享模块', () => {
   assert.ok(built.includes('function registerCanvas('));
   assert.ok(built.includes('function tabular('));
   assert.ok(built.includes('function createVault('));
+  const html = read('entry/src/main/resources/rawfile/index.html').toString();
+  assert.ok(html.includes("const buildVersion = '" + app.versionName + "';"));
+  assert.ok(html.includes('const buildCode = ' + app.versionCode + ';'));
+  assert.ok(html.includes("const buildChannel = '" + (release.match(/^releaseChannel=(.+)$/m)?.[1] || 'formal') + "';"));
+});
+test('发行版本从安卓同步，拒绝重复字段、外部冲突、旧清单和旧页面', async t => {
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+  const { join, dirname } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const root = mkdtempSync(join(tmpdir(), 'sugar-version-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const dir = join(root, 'harmonyos'), canonical = join(root, 'tools/release.properties');
+  const override = join(root, 'alternate.properties');
+  const write = (path, data) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, data);
+  };
+  const release = 'versionName=8.0.2\nversionCode=300\nreleaseChannel=preview\n';
+  const model = { versionName: '8.0.2', versionCode: 300, channel: 'preview' };
+  assert.deepEqual(readRelease(release), model);
+  for (const bad of [release + 'versionName=8.0.3', release.replace('300', '0'), release.replace('300','2147483648'),
+      release.replace('8.0.2', '8.x'), release.replace('preview',''), release.replace('preview','unknown')])
+    assert.throws(() => readRelease(bad));
+  for (const file of ['AppScope/app.json5', 'oh-package.json5', 'entry/oh-package.json5'])
+    write(join(dir, file), read(file));
+  assert.throws(() => syncRelease(false, dir, ''), /Missing tools/);
+  write(override, release);
+  assert.throws(() => syncRelease(false, dir, override), /out of sync/);
+  assert.deepEqual(syncRelease(true, dir, override), model);
+  write(canonical, release.replace('300', '301'));
+  assert.throws(() => syncRelease(true, dir, override), /conflicts/);
+  write(canonical, release);
+  assert.deepEqual(syncRelease(false, dir, ''), model);
+  const web = join(dir, 'entry/src/main/resources/rawfile/index.html');
+  const html = "const buildVersion = '8.0.2'; const buildCode = 300; const buildChannel = 'preview';";
+  for (const stale of [html.replace('preview', 'formal'), html.replace('8.0.2', '8.0.1'), html.replace('300','299')]) {
+    write(web, stale);
+    assert.throws(() => verifyReleaseAssets(dir, ''), /Stale/);
+  }
+  write(web, html);
+  assert.deepEqual(verifyReleaseAssets(dir, ''), model);
+});
+test('官方更新仅指向规定仓库，预览版不能出现 AtomGit', async () => {
+  const src=readFileSync(new URL('../mobile/session-data.js',import.meta.url),'utf8').replace(/^import .*$/gm,'').replace(/^export /gm,'');
+  const vm=await import('node:vm');
+  const context=vm.createContext({URL,Map,Error});
+  vm.runInContext(src+';globalThis.release=officialReleases;',context);
+  const formal=JSON.parse(JSON.stringify(context.release(false,'v4.1.1')));
+  assert.deepEqual(formal.map(x=>x.name),['GitHub','AtomGit']);
+  assert.equal(formal[0].url,'https://github.com/yan450863-ui/SugarDot/releases/tag/v4.1.1');
+  assert.equal(formal[1].url,'https://atomgit.com/yan450863-ui/sugardot-releases/releases/v4.1.1');
+  assert.deepEqual(JSON.parse(JSON.stringify(context.release(true,'v4.1.1'))),[
+    {name:'GitHub',url:'https://github.com/yan450863-ui/SugarDot/releases'}]);
+  assert.throws(()=>context.release(true,'latest'),/标签/);
 });
 test('离线资源完整，脚本哈希匹配，不依赖外部 JS', () => {
   const html = read('entry/src/main/resources/rawfile/index.html')

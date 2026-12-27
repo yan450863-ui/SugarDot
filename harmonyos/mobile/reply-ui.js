@@ -1,10 +1,16 @@
 // Parse the 4.1 reply protocol as data. Never insert model HTML, CSS, scripts or URLs.
 function inlineText(text, parent) {
-  for (const part of text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60)/g)) {
+  for (const part of text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60|\[[^\]\n]{1,160}\]\(https:\/\/[^()\s]{1,2048}\))/gi)) {
     if (part.length > 4 && part.startsWith('**') && part.endsWith('**')) node('strong', part.slice(2,-2), '', parent);
     else if (part.length > 2 && part.charCodeAt(0) === 96 && part.charCodeAt(part.length - 1) === 96)
       node('code', part.slice(1,-1), '', parent);
-    else parent.append(document.createTextNode(part));
+    else if (part.startsWith('[') && part.endsWith(')') && part.includes('](')) {
+      const split=part.indexOf(']('), url=A.sourceUrl(part.slice(split+2,-1));
+      if (!url) {parent.append(document.createTextNode(part));continue;}
+      node('span',part.slice(1,split),'',parent);
+      const source=btn(url.hostname.replace(/^www\./,''),()=>browserPage(url.href),'sourceChip',parent);
+      source.setAttribute('aria-label','查看来源 '+url.hostname);source.title=url.href;
+    } else parent.append(document.createTextNode(part));
   }
 }
 // Parse only structural Markdown. Model text always enters the DOM through text nodes.
@@ -168,6 +174,12 @@ function renderReply(content, parent) {
       const changes = node('details', null, 'fileChanges', parent);
       node('summary', '查看代码变更', '', changes);
       node('pre', code, '', changes);
-    } else node('pre', code, '', parent);
+    } else {
+      const block=node('div',null,'codeBox',parent);
+      const bar=node('div',null,'codeHeader',block);
+      node('small',part.match(/^([\w.+-]{1,28})\r?\n/)?.[1] || '代码','',bar);
+      btn('复制代码',()=>copy(code),'link',bar);
+      node('pre',code,'',block);
+    }
   });
 }

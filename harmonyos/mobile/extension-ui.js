@@ -135,6 +135,7 @@ function extensions() {
   link('插件与技能', `${enabled} / ${db.plugins.length} 已启用 · SKILL.md、Python、Bash`, plugins);
   switchRow('安全模式 · 暂停所有扩展工具', db.safeMode, (v) => {
     db.safeMode = v;
+    update();
     extensions();
   });
   if (db.safeMode) note('已暂停智能体扩展调用。你仍可手动管理、测试和运行。');

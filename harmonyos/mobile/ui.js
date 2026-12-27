@@ -1,12 +1,20 @@
 (() => {
   'use strict';
   const buildVersion = 'BUILD_VERSION';
+  const buildCode = BUILD_CODE;
+  const buildChannel = 'BUILD_CHANNEL';
   const $ = (id) => document.getElementById(id),
     A = globalThis.Sugar;
   const hosted = location.origin === 'http://127.0.0.1:39617',
     native = typeof globalThis.NovaHost !== 'undefined';
   const svgNS = 'http://www.w3.org/2000/svg';
+  const platformLabel = native && typeof NovaHost.platformLabel === 'function' ? NovaHost.platformLabel() : '';
   const paths = {
+    check: 'M5 12l4 4L19 6',
+    gear: 'M11 3h2l1 2 2 1 3-.4 1 2-1 2 1 2 2 1-1 3-2 .4-2 2-.3 2-3 1-1-2H10l-2 1-2-2 .5-2-1-2L3 13v-3l2-1 1-2-.5-2L8 4l2 1zM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+    web: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3c5 5 5 13 0 18-5-5-5-13 0-18Z',
+    branch: 'M6 3v13M6 21a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M18 8a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5M18 8c0 7-12 3-12 8',
+    steps: 'M3 6l2 2 3-4M12 6h9M3 13l2 2 3-4M12 13h9M4 20h3m5 0h9',
     menu: 'M3 6h18M3 12h13M3 18h8',
     back: 'M15 5l-7 7 7 7',
     grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
@@ -96,6 +104,9 @@
   }
   function show(title) {
     if (busy || foreground) return false;
+    clearPanelTask();
+    $('manageModels').hidden = $('applyModel').hidden = true;
+    $('manageModels').onclick = $('applyModel').onclick = null;
     panel.replaceChildren();
     sheet.removeAttribute('data-view');
     sheet.removeAttribute('data-side');
@@ -109,7 +120,7 @@
   }
   let noticeTimer;
   function toast(t) {
-    if (sheet.open && t === '已复制') {
+    if (sheet.open && ['已复制','已导出'].includes(t)) {
       const old = $('copyNotice');
       old?.remove();
       const notice = node('div', t, 'copyNotice', sheet);
@@ -203,6 +214,7 @@
         if (last?.role === 'user') {
           item.messages.push({ role: 'info', content: '上次回复中断，未自动重发。', trace: item.pending });
           item.pending.state = 'interrupted';
+          item.pending.duration = Math.max(0,(item.pending.checkpoint || item.pending.start) - item.pending.start);
           for (const event of item.pending.events) if (event.state === 'running') event.state = 'interrupted';
         }
         delete item.pending;
@@ -284,10 +296,12 @@
   const labels = { agent: '智能体', readonly: '只读', chat: '纯对话', pc: '电脑引擎' };
   function update() {
     const pc = s.mode === 'pc';
-    $('route').textContent = hasModelKey() ? (pc ? db.pcModel : db.model) : 'SugarDot';
-    $('model').setAttribute('aria-label', '模型与隐私 · ' + $('route').textContent);
+    $('route').textContent = hasModelKey() ? (pc ? db.pcModel : db.model) : '选择模型';
+    $('model').setAttribute('aria-label', '选择模型 · ' + $('route').textContent);
+    $('sessionTitle').textContent = s.title || '新对话';
+    $('workspace').setAttribute('aria-label', '工作台 · ' + $('sessionTitle').textContent);
+    updateIndicators();
     $('send').classList.toggle('empty', !busy && !attached && !$('draft').value.trim());
-    $('mode').querySelector('span').textContent = labels[s.mode];
     $('footnote').textContent = !available
       ? '存储不可用 · 仅保留本次内容'
       : !hasModelKey()
@@ -322,7 +336,7 @@
         $('attachment')
       );
     }
-    for (const id of ['history', 'new', 'model', 'files', 'mode', 'canvas', 'footnote', 'workspace'])
+    for (const id of ['history', 'model', 'files', 'permission', 'context', 'browser', 'canvas', 'footnote', 'workspace'])
       $(id).disabled = busy;
     icon($('send'), busy ? 'stop' : 'send');
     $('send').setAttribute('aria-label', busy ? '停止' : '发送');
@@ -333,6 +347,8 @@
         const data = await bridge('githubRelease', A.releaseParameters(args), signal);
         return A.releaseSummary(args, JSON.parse(data));
       } : null;
+  const webSearch = native && typeof NovaHost.webSearch === 'function'
+    ? (term,signal)=>A.searchPublic(term,(engine,q,abort)=>bridge('webSearch',[q,engine],abort),signal) : null;
   const nearBottom = () => main.scrollHeight - main.scrollTop - main.clientHeight < 80;
   let scrollFrame = 0, previewFrame = 0, streamingText = '';
   function bottom() {
@@ -358,6 +374,7 @@
       if (follow) main.scrollTop = main.scrollHeight;
     });
   }
+  /* turns-ui */
   /* reply-ui */
   function message(m) {
     const el = node('div', null, 'turn ' + m.role, $('feed'));
@@ -368,13 +385,30 @@
     }
     if (m.role === 'assistant') {
       renderReply(m.content, el);
-      if (Array.isArray(m.trace?.events) && usageLine(m.trace)) node('div', usageLine(m.trace), 'usageLine', el);
+      if (m.sources?.length) {
+        const refs=node('details',null,'answerRefs',el);
+        node('summary',m.sources.length+' 个搜索来源','',refs);
+        for (const source of m.sources) {
+          const url=A.sourceUrl(source.url);
+          if (!url) continue;
+          const chip=btn('',()=>browserPage(url.href),'sourceRef',refs);
+          node('span',source.title,'',chip);
+          node('small',url.hostname+' · 查看网页','',chip);
+          chip.title=source.title;chip.setAttribute('aria-label','查看来源 '+source.title);
+        }
+      }
+      replyUsage(m.trace, el);
       const tools = node('div', null, 'messageActions', el);
       const copyButton = btn('', () => copy(m.content), 'copy', tools);
       icon(node('i', null, '', copyButton), 'copy');
       node('span', '复制', '', copyButton);
       btn('随屏阅读', () => showReading(m.content), 'copy', tools);
-    } else el.append(document.createTextNode(m.content));
+    } else {
+      el.append(document.createTextNode(m.content));
+      if (m.role==='info' && m===s.messages.at(-1) && ['interrupted','failed','stopped'].includes(m.trace?.state)) {
+        btn('继续前检查',()=>resumeTask(m),'link resumeTask',el);
+      }
+    }
     return el;
   }
   async function copy(text) {
@@ -391,6 +425,7 @@
     }
   }
   function render() {
+    resetPicker();
     $('toBottom').hidden = true;
     $('feed').replaceChildren();
     s.messages.forEach(message);
@@ -413,13 +448,12 @@
     db.sessions.unshift(item);
     switchTo(item);
   }
-  $('new').onclick = () => {
-    if (!s.messages.length && !s.files.length && !s.draft && !attached && !s.notebook)
-      return toast('当前已经是新对话');
-    create();
-  };
+  /* project-ui */
   /* workspace-ui */
   /* progress-ui */
+  /* session-ui */
+  /* browser-ui */
+  const relayCatalogue = native && typeof NovaHost.modelCatalogue === 'function';
   const lanAvailable = native && typeof NovaHost.magpieModels === 'function';
   const address = () => s.mode === 'pc' ? 'pc' : db.magpie && lanAvailable ? A.magpieEndpoint(db.base) : A.endpoint(db.base);
   // No secret or token substitute in localStorage. A restored key stays on the native side.
@@ -442,7 +476,7 @@
     sheet.dataset.view = 'model';
     if (!keyFor) restoreModelKey();
     const pc = s.mode === 'pc';
-    let base, code, preview, provider, catalog, refresh, fetchModels;
+    let base, code, preview, provider, catalog, refresh, fetchModels, fetched;
     let lan = !pc && lanAvailable && !!db.magpie;
     // New bare relay origins normally use /v1. Never move a saved key to a new
     // endpoint: existing configurations and explicitly supplied paths stay exact.
@@ -489,33 +523,36 @@
     const remember = secure ? tick('在本机安全保存密钥', saved || db.rememberModelKey !== false) : null;
     if (secure) note('仅用于上方服务地址。更换地址需重新输入，取消勾选并保存会清除已存密钥。');
     const invalidateModels = () => {
+      fetched = undefined;
       fetchModels?.abort();
       fetchModels = null;
       catalog?.replaceChildren();
       if (refresh) refresh.disabled = false;
     };
-    if (provider) {
-      refresh = btn('读取喜鹊模型', async () => {
+    if (provider || (!pc && relayCatalogue)) {
+      refresh = btn(db.magpie ? '读取喜鹊模型' : '读取模型列表', async () => {
         let target;
-        try { target = A.magpieEndpoint(base.value); }
+        try { target = lan ? A.magpieEndpoint(base.value) : A.endpoint(relayBase()); }
         catch (error) { toast(error.message); return; }
         const typed = secret.value.trim();
-        if (!typed && savedFor !== target) return toast('请先填写喜鹊网关密钥');
+        if (!typed && savedFor !== target) return toast(lan ? '请先填写喜鹊网关密钥' : '请先填写当前服务的 API 密钥');
         invalidateModels();
         const task = new AbortController();
         fetchModels = task;
         refresh.disabled = true;
         note('正在读取模型…', catalog);
         try {
-          const result = await bridge('magpieModels', [target, typed], task.signal);
+          const result = await bridge(lan ? 'magpieModels' : 'modelCatalogue', [target, typed], task.signal);
           if (fetchModels !== task || !catalog.isConnected) return;
-          const ids = A.modelIds(JSON.parse(result));
+          const data = JSON.parse(result);
+          const ids = A.modelIds(data);
+          fetched = { target, rows: A.modelCatalogue(data) };
           catalog.replaceChildren();
-          if (!ids.length) return note('喜鹊没有返回可用模型。', catalog);
+          if (!ids.length) return note('当前服务没有返回可用模型。', catalog);
           const search = node('input', null, '', catalog);
           search.type = 'search';
           search.placeholder = '搜索 ' + ids.length + ' 个模型';
-          search.setAttribute('aria-label', '搜索喜鹊模型');
+          search.setAttribute('aria-label', lan ? '搜索喜鹊模型' : '搜索模型');
           const choices = node('div', null, 'modelChoices', catalog);
           const drawOptions = () => {
             choices.replaceChildren();
@@ -546,11 +583,12 @@
         base.labels[0].textContent = lan ? '喜鹊局域网地址' : '兼容 Chat Completions 的 HTTPS 地址';
         base.placeholder = lan ? '电脑 IP:3425' : 'https://api.example.com/v1';
         secret.labels[0].textContent = lan ? '喜鹊网关密钥' : 'API 密钥';
-        refresh.hidden = catalog.hidden = !lan;
-        for (const [i, option] of [...provider.children].entries()) option.setAttribute('aria-pressed', String(i === Number(lan)));
+        refresh.textContent = lan ? '读取喜鹊模型' : '读取模型列表';
+        refresh.hidden = catalog.hidden = !lan && !relayCatalogue;
+        if (provider) for (const [i, option] of [...provider.children].entries()) option.setAttribute('aria-pressed', String(i === Number(lan)));
         showEndpoint();
       };
-      for (const [i, title] of ['兼容接口', 'Magpie 局域网'].entries()) {
+      if (provider) for (const [i, title] of ['兼容接口', 'Magpie 局域网'].entries()) {
         btn(title, () => {
           if (lan === Boolean(i)) return;
           lan = Boolean(i);
@@ -574,7 +612,7 @@
       }
       providerState();
       secret.oninput = invalidateModels;
-      sheet.addEventListener('close', invalidateModels, { once: true });
+      panelCleanup = invalidateModels;
     }
     if (base)
       base.oninput = () => {
@@ -630,6 +668,8 @@
           db.base = relayBase();
           db.model = model.value.trim();
         }
+        if (fetched?.target === url) rememberCatalogue(url, fetched.rows);
+        else if (keyFor !== url || typed) catalogue = null;
         if (key !== typed || keyFor !== url || previousModel !== model.value.trim())
           globalThis.NovaHost?.studyAISession?.('disable');
         key = remember?.checked ? '' : typed;
@@ -665,6 +705,7 @@
           }
         }
         globalThis.NovaHost?.studyAISession?.('disable');
+        catalogue = null;
         key = keyFor = pair = '';
         secret.value = '';
         sheet.close();
@@ -675,7 +716,8 @@
     if (!pc) btn('长期记忆', memory, 'link');
     btn('切换模式', modes, 'link');
   }
-  $('model').onclick = $('footnote').onclick = settings;
+  $('model').onclick = () => modelPicker();
+  $('footnote').onclick = () => settings();
   function modes() {
     if (!show('工作模式')) return;
     for (const [mode, desc] of Object.entries({
@@ -685,7 +727,6 @@
       pc: '连接电脑上的 DeepSeek Harness',
     })) {
       if (mode === 'pc' && !hosted) {
-        note('需要电脑工具？在电脑运行配套启动器，通过 USB 在手机浏览器打开指定地址。');
         continue;
       }
       btn(
@@ -704,9 +745,11 @@
         'item ' + (s.mode === mode ? 'active' : '')
       );
     }
-    note('电脑与独立模式切换时新建会话，防止将旧对话发送到另一端。');
+    if (hosted) note('切换电脑引擎时新建会话，防止旧对话发往另一端。');
+    else note('权限仅用于本机对话。电脑 DSH 共享会话尚未接入。');
+    if (buildChannel === 'preview') btn('测试版只在 GitHub', releasePage, 'link');
   }
-  $('mode').onclick = modes;
+  $('permission').onclick = modes;
   function memory() {
     if (!show('长期记忆')) return;
     note('只写希望小点记住的内容。此处信息会随每次独立模式请求发给所选模型，不会同步到电脑引擎。');
@@ -853,6 +896,7 @@
     if (!show(file ? '查看与编辑' : '新建文本文件')) return;
     const name = field('文件名', file?.name || '笔记.md'),
       body = field('内容', file?.text || '', 'textarea');
+    name.placeholder='例如 src/main.py';name.maxLength=240;
     body.maxLength = 120000;
     btn(
       '保存到工作区',
@@ -860,11 +904,10 @@
         try {
           const n = A.validName(name.value.trim());
           if (s.files.some((f) => f.name === n && f !== file)) return toast('同名文件已存在');
-          if (!file && s.files.length >= 30) return toast('文件数量已达上限');
           const old = s.files;
           const next = { name: n, text: body.value };
-          s.files = file ? old.map(item => item === file ? next : item) : [...old, next];
-          if (!save()) { s.files = old; return; }
+          const files = A.checkProject(file ? old.map(item => item === file ? next : item) : [...old, next]);
+          A.persistPatch(s,{files},save);
           if (file && attached === file) { attached = next; update(); }
           $('panelBack').click();
         } catch (e) {
@@ -874,7 +917,7 @@
       'primary'
     );
     if (file) {
-      btn('导出', () => exportText(file.name, file.text), 'link');
+      btn('导出', () => exportText(file.name.split('/').at(-1).replace(/^\./,'_'), file.text), 'link');
       btn('复制', () => copy(body.value), 'link');
       btn(
         '删除文件',
@@ -897,10 +940,8 @@
     name = A.validName(name);
     if (s.files.some((f) => f.name === name))
       throw Error('当前工作区已存在同名文件，请重命名后再试');
-    if (s.files.length >= 30) throw Error('最多 30 个文件');
     const file = { name, text };
-    s.files.push(file);
-    save();
+    A.persistPatch(s,{files:A.checkProject([...s.files,file])},save);
     attach(file);
   }
   function attach(f) {
@@ -969,8 +1010,14 @@
       btn('随屏助手', companion, 'item active');
       btn('工具与扩展', extensions);
     }
-    for (const f of s.files) {
-      const r = node('div', null, 'row', panel);
+    const query = s.files.length>4 ? field('查找文件或内容') : null;
+    const list = node('div',null,'fileList',panel);
+    const drawFiles=()=>{
+    list.replaceChildren();
+    const term=query?.value.trim().toLowerCase()||'';
+    for (const f of s.files.slice().sort((a,b)=>a.name.localeCompare(b.name,'zh-CN'))) {
+      if (term && !f.name.toLowerCase().includes(term) && !f.text.toLowerCase().includes(term)) continue;
+      const r = node('div', null, 'row projectFile', list);
       btn(f.name, openFile(f), 'item', r);
       btn('附加', () => attach(f), 'link', r);
       if (s.mode !== 'pc' && f.name.toLowerCase().endsWith('.csv'))
@@ -986,9 +1033,12 @@
               toast(e.message);
             }
           },
-          'link'
+          'link',list
         );
     }
+    if (term && !list.childElementCount) note('没有匹配的文件',list);
+    };
+    drawFiles();if(query) query.oninput=drawFiles;
     if (s.mode !== 'pc') note('图片仅在本轮发送，需要支持图片输入的模型。');
   }
   $('files').onclick = $('startFile').onclick = files;
@@ -1217,6 +1267,7 @@
     }, onUsage);
   }
   const operations = {
+    web_search:'搜索公开网页',
     github_release: '查询 GitHub 版本',
     read_github_guide: '读取 GitHub 指南',
     read_visual_guide: '读取可视化指南',
@@ -1224,6 +1275,13 @@
     inspect_data_table: '检查表头和列类型',
     file_read: '请求读取文件',
     file_write: '请求写入文件',
+    file_search: '搜索工作区',
+    workspace_apply: '修改项目文件',
+    read_plan: '读取任务进度',
+    update_plan: '保存任务进度',
+    version_status: '检查分支和变更',
+    version_save: '保存本地版本',
+    project_run: '运行项目',
     file_list: '查看工作区',
     memory_add: '更新记忆',
     canvas_read: '读取画布',
@@ -1283,6 +1341,8 @@
     const previousCharts = s.charts?.length || 0,
       previousCanvas = s.canvas.length;
     const trace = { state: 'running', model: pc ? db.pcModel : db.model, start: Date.now(), events: [] };
+    const sources=new Map();
+    const onSources=rows=>{for (const {title,url} of rows) if(sources.size<8) sources.set(url,{title,url});};
     s.pending = trace;
     if (pc) startEvent(trace, 'remote', '电脑引擎');
     const msg = { role: 'user', content: text };
@@ -1300,7 +1360,9 @@
     save();
     resize();
     update();
+    $('feed').querySelector('.resumeTask')?.remove();
     const submitted = message(msg);
+    resetPicker();
     const nextMessage = s.messages.length;
     preview = message({ role: 'info', content: pc ? '等待电脑引擎…' : '正在思考…' });
     bottom();
@@ -1322,6 +1384,8 @@
             model: db.model,
             includeUsage: db.magpie || ['api.openai.com', 'api.deepseek.com'].includes(new URL(db.base).hostname),
             github,
+            search:webSearch,
+            onSources,
             tokens,
             transport,
             device,
@@ -1332,8 +1396,16 @@
             chatOnly: s.mode === 'chat' || !!attachNow?.guided,
             image: attachNow?.image,
             call: (req) => trackedCall(trace, req, signal),
-            toolStart: name => startEvent(trace, 'tool', name),
-            toolDone: failed => finishEvent(trace.events.at(-1), failed ? 'failed' : 'done'),
+            toolStart: name => {
+              startEvent(trace, 'tool', name);
+              trace.checkpoint=Date.now();
+              if (!save()) throw Error('无法保存操作进度，未执行新工具。');
+            },
+            toolDone: failed => {
+              finishEvent(trace.events.at(-1), failed ? 'failed' : 'done');
+              trace.checkpoint=Date.now();
+              if (!save()) throw Error('无法保存操作记录，请先检查已完成的步骤。');
+            },
             status: (name) => {
               cancelAnimationFrame(previewFrame);
               previewFrame = 0;
@@ -1342,7 +1414,7 @@
           });
       signal.throwIfAborted();
       finishEvent(trace, 'done');
-      s.messages.push({ role: 'assistant', content: reply, trace });
+      s.messages.push({ role: 'assistant', content: reply, trace, sources:sources.size?[...sources.values()]:undefined });
       if ((s.charts?.length || 0) > previousCharts || s.canvas.length > previousCanvas)
         s.messages.push({ role: 'info', content: '查看本次图表与画布 ›', action: 'canvas' });
     } catch (e) {
@@ -1351,10 +1423,11 @@
         : e.name === 'TypeError'
           ? '无法连接服务。请检查网络；若浏览器不允许跨域，请使用配套电脑通道或原生工程。'
           : (key ? String(e.message).replaceAll(key, '***') : String(e.message)).slice(0, 280);
-      if (s.messages.at(-1) === msg) s.messages.pop();
+      const started = trace.events.some(event=>event.kind==='tool');
+      if (!started && s.messages.at(-1) === msg) s.messages.pop();
       finishEvent(trace, signal.aborted ? 'stopped' : 'failed');
       s.messages.push({ role: 'info', content: error, trace });
-      if (!$('draft').value) {
+      if (!started && !$('draft').value) {
         s.draft = text.split('\n[附件：')[0];
         attached = attachNow;
       }
@@ -1368,7 +1441,7 @@
       const follow = nearBottom();
       preview.remove();
       const failed = s.messages[nextMessage - 1] !== msg;
-      if (failed) submitted.remove();
+      if (failed) { submitted.remove(); resetPicker(); }
       preview = null;
       streamingText = '';
       controller.abort();
@@ -1416,6 +1489,8 @@
     fit();
   }
   window.addEventListener('pagehide', () => {
+    catalogue = null;
+    clearPanelTask();
     controller?.abort();
     activeAsk?.();
     globalThis.NovaHost?.studyAISession?.('disable');

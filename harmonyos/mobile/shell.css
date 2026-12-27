@@ -1,12 +1,6 @@
 /* Phone and short landscape windows share the same controls and DOM order. */
 header { gap: 6px; }
 header .circle { background: transparent; box-shadow: none; }
-#model { min-width: 0; margin-inline: auto; }
-#model i { flex: none; }
-.headActions { display: flex; background: var(--surface); border-radius: 24px; box-shadow: var(--shadow); }
-.headActions button { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
-.headActions button:active, .circle:active { background: var(--tint); }
-header .headActions svg { width: 20px; }
 footer { position: relative; }
 .composer { transition: border-color 180ms, box-shadow 220ms; }
 .composer:focus-within { border-color: color-mix(in srgb, var(--blue) 42%, var(--line)); box-shadow: 0 6px 26px #346ab41a; }
@@ -17,7 +11,6 @@ footer { position: relative; }
 .messageActions { align-items: center; gap: 12px; }
 .messageActions .copy { min-height: 44px; padding: 0 4px; margin: 0; gap: 5px; }
 .messageActions svg { width: 18px; height: 18px; }
-.usageLine { margin-top: 10px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; line-height: 1.55; white-space: normal; }
 #sheet:not(.companionSheet):not(.studySheet)[open] { display: flex; flex-direction: column; overflow: hidden; }
 #sheet:not(.companionSheet):not(.studySheet) #panel { overflow-y: auto; min-height: 0; overscroll-behavior: contain; padding: 2px; }
 #sheet[data-view], #sheet[data-side] { padding: 14px 16px max(16px,env(safe-area-inset-bottom)); background: var(--bg); }

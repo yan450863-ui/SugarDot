@@ -1,19 +1,20 @@
 // Local ArkWeb build. No package install, remote script, eval or code loading at run time.
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { syncRelease, verifyReleaseAssets } from './release-version.mjs';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const read = (f) => readFileSync(join(root, f), 'utf8').replaceAll('\r\n', '\n');
-const shared = (file) => read('../js/packages/' + file);
-const release = Object.fromEntries(read('../tools/release.properties').trim().split('\n').map(line => line.split('=')));
-const version = JSON.parse(read('AppScope/app.json5')).app;
-if (version.versionName !== release.versionName || version.versionCode !== Number(release.versionCode) ||
-    ['oh-package.json5','entry/oh-package.json5'].some(name => JSON.parse(read(name)).version !== release.versionName))
-  throw Error('Update the HarmonyOS app version to match tools/release.properties.');
-const behavior = (await import('../js/packages/prompts/behavior.js')).agentBehavior.replaceAll('Android', 'HarmonyOS');
-const { canvasSkill, visualSkill } = await import('../js/packages/prompts/reply-visual.js');
-const { githubGuide } = await import('../js/packages/prompts/github.js');
+const upstream = resolve(process.env.SUGARDOT_SHARED_ROOT || join(root, '..'));
+const shared = (file) => readFileSync(join(upstream,'js/packages',file),'utf8').replaceAll('\r\n','\n');
+const prompt = name => import(pathToFileURL(join(upstream,'js/packages/prompts',name + '.js')).href);
+syncRelease(true);
+const version = syncRelease(), channel = version.channel;
+console.log('HarmonyOS v' + version.versionName + ' (' + version.versionCode + ') · ' + channel);
+const behavior = (await prompt('behavior')).agentBehavior.replaceAll('Android', 'HarmonyOS');
+const { canvasSkill, visualSkill } = await prompt('reply-visual');
+const { githubGuide } = await prompt('github');
 const releaseGuide = githubGuide({ release: true }) + '\n本机只能查询公开发布信息。工作台的 GitHub 版本入口可复制原始附件地址和 SHA-256。不要声称已经下载、推送或发布。';
 // Offer only the supported portion of the platform-independent visual contract.
 const visualIntro = visualSkill.content.split('For bars, progress and trend')[0];
@@ -24,7 +25,11 @@ const guides = {
   [visualSkill.name]: visualIntro + 'Use bars (1–12), progress (1–8 values 0 to 100), trend (2–24), metrics (1–6) or steps (2–6 items with title and optional text). Use label and numeric value per data item. Never invent missing values. Other types must use plain text. Limit JSON to 8192 characters.',
 };
 const write = (f, s) => writeFileSync(join(root, f), s);
+const project = ['project','versions','project-tools','search','session-data'].map(name=>read('mobile/'+name+'.js')).join('\n');
 const mobile = (src) => src.replace(/^import .*$/gm, '').replace(/^export /gm, '');
+// Reuse the Android public-source filters, never its API provider or key transport.
+const freeSearch = ['public-sources','query','results'].map(name=>mobile(shared('plugin-search/'+name+'.js'))).join('\n');
+if (/\b(?:process|fetch|require|Buffer)\b/.test(freeSearch)) throw Error('Public search adapters must stay transport-free.');
 const privacy = mobile(shared('bundle-android/privacy-core.mjs'))
   .replace('Buffer.byteLength(value)', 'new TextEncoder().encode(value).length')
   .replace(
@@ -66,7 +71,7 @@ const guest = read('mobile/guest.js')
     JSON.stringify(Object.fromEntries(guestFiles.map((n) => [n, assets[n].length])))
   )
   .replace('EMBEDDED_GUEST', 'null/*guest-images*/');
-const agent = `// Generated from upstream Apache-2.0 files + mobile/core.js by build.mjs. See NOTICE.\n(()=>{\n'use strict';\nconst createVault=(()=>{${privacy}\nreturn createVault})()\nconst canvasPlugin=(()=>{${canvas}\nreturn {registerCanvas,connectorPoints,inspectLayout,restorePatch,canvasEvent}})()\nconst chartEngine=(()=>{${chart}\n delete planSchema.properties.sheet;delete planSchema.properties.source_type;planSchema.properties.source.description='A CSV file in this session.';return {schema:planSchema,tabular,result}})()\n${read('mobile/data.js')}\n${guest}\n${read('mobile/extensions.js')}\nconst agentBehavior = ${JSON.stringify(behavior)};\nconst guides = ${JSON.stringify(guides)};\nconst releaseGuide = ${JSON.stringify(releaseGuide)};\n${read('mobile/github.js')}\n${read('mobile/core.js')}\n})();`;
+const agent = `// Generated from upstream Apache-2.0 files + mobile/core.js by build.mjs. See NOTICE.\n(()=>{\n'use strict';\nconst createVault=(()=>{${privacy}\nreturn createVault})()\nconst canvasPlugin=(()=>{${canvas}\nreturn {registerCanvas,connectorPoints,inspectLayout,restorePatch,canvasEvent}})()\nconst chartEngine=(()=>{${chart}\n delete planSchema.properties.sheet;delete planSchema.properties.source_type;planSchema.properties.source.description='A CSV file in this session.';return {schema:planSchema,tabular,result}})()\n${read('mobile/data.js')}\n${guest}\n${read('mobile/extensions.js')}\nconst agentBehavior = ${JSON.stringify(behavior)};\nconst guides = ${JSON.stringify(guides)};\nconst releaseGuide = ${JSON.stringify(releaseGuide)};\n${read('mobile/github.js')}\nconst publicPlugin=(()=>{class SearchError extends Error{}\n${freeSearch}\nreturn {parseQuery,rankSearchResults,publicSearchRoutes,publicSearchUrl,duckResults,ianaHelpResults,catalogueResults};})();\n${project}\n${read('mobile/core.js')}\n})();`;
 write('mobile/agent.js', agent);
 
 const ocrFiles = ['reader.wasm', 'chi_sim.traineddata'];
@@ -102,9 +107,15 @@ const original =
   agent +
   '\n' +
   read('mobile/ui.js')
+    .replace('/* turns-ui */', () => read('mobile/turns-ui.js'))
     .replace('/* reply-ui */', () => read('mobile/reply-ui.js'))
     .replace('/* progress-ui */', () => read('mobile/progress-ui.js'))
+    .replace('/* session-ui */', () => read('mobile/session-ui.js'))
+    .replace('/* browser-ui */', () => read('mobile/browser-ui.js'))
     .replace('BUILD_VERSION', version.versionName)
+    .replace('BUILD_CODE', String(version.versionCode))
+    .replace('BUILD_CHANNEL', channel)
+    .replace('/* project-ui */', () => read('mobile/project-ui.js'))
     .replace('/* workspace-ui */', () => read('mobile/workspace-ui.js'))
     .replace('/* companion-ui */', () => read('mobile/companion-ui.js'))
     .replace('/* ocr-ui */', () => ocr)
@@ -124,7 +135,7 @@ function publish(dest, script) {
   const html = read('mobile/index.html')
     .replace(
       '<!--STYLE-->',
-      () => `<style>${read('mobile/style.css')}\n${read('mobile/study.css')}\n${read('mobile/shell.css')}</style>`
+      () => `<style>${read('mobile/style.css')}\n${read('mobile/study.css')}\n${read('mobile/shell.css')}\n${read('mobile/project.css')}\n${read('mobile/session.css')}</style>`
     )
     .replace('<!--SCRIPT-->', () => `<script>${script}</script>`)
     .replace('SCRIPT_HASH', hash)
@@ -142,6 +153,7 @@ function publish(dest, script) {
   console.log(`Built ${Buffer.byteLength(html)} bytes, JS SHA-256 ${hash}`);
 }
 publish(join(root, 'entry/src/main/resources/rawfile/index.html'), original);
+verifyReleaseAssets();
 if (process.argv[3]) {
   const trial = original.replace(/false\s*\/\*trial-start\*\//, 'true/*trial-start*/');
   if (trial === original || !trial.includes('function studyRoom('))

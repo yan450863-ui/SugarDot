@@ -40,8 +40,10 @@ function openHistory() {
   search.placeholder = '搜索标题、消息和草稿';
   search.setAttribute('aria-label', '搜索会话');
   const start = btn('', () => create(), 'startChat', panel);
+  start.id = 'new';
   icon(node('i', null, '', start), 'edit');
   node('span', '新对话', '', start);
+  node('h3', '本机会话', '', panel);
   const list = node('div', null, 'historyList', panel);
   const items = db.sessions.slice().sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   const draw = () => {
@@ -54,7 +56,9 @@ function openHistory() {
       const open = btn('', () => switchTo(item), 'sessionTitle', row);
       const title = item.messages.length ? item.title : item.draft?.trim() || item.notebook?.trim() || item.title;
       node('span', title, 'ellipsis', open);
-      node('small', [item.draft ? '草稿' : labels[item.mode], readableTime(item.updatedAt)].filter(Boolean).join(' · '), '', open);
+      const state = item.messages.at(-1)?.trace?.state;
+      node('small', [item.draft ? '草稿' : state === 'interrupted' ? '已中断' : labels[item.mode],
+        readableTime(item.updatedAt)].filter(Boolean).join(' · '), '', open);
       if (s === item) open.setAttribute('aria-current', 'true');
       const remove = btn('', async () => {
         if (!(await ask('删除本地会话？', '会话、草稿、笔记、画布和本地工作区文件将一起删除。电脑上的项目和记录需单独删除。', null, '删除', '取消'))) return;
@@ -105,20 +109,68 @@ function appearance() {
   document.documentElement.dataset.palette = theme === 'system' ? (nightPreference.matches ? 'dark' : 'light') : theme;
 }
 function conversationStats() {
-  const turns = s.messages.filter(m => Array.isArray(m.trace?.events));
-  const requests = turns.flatMap(m => m.trace.events.filter(e => e.kind === 'model'));
-  if (!requests.length) return;
-  const stats = usageStats(requests);
-  const card = node('section', null, 'usageCard', panel);
-  const title = node('div', null, 'row', card);
-  node('strong', '本次会话', '', title);
-  node('small', requests.length + ' 次模型请求', '', title);
-  const metrics = node('div', null, 'metrics', card);
-  for (const [name, value] of [['输入 token', stats.input], ['输出 token', stats.output], ['缓存命中', stats.hit]]) {
-    const item = node('div', null, '', metrics);
-    node('small', name, '', item);
-    node('strong', value, '', item);
+  if (s.mode !== 'pc') contextCard();
+  const events = s.messages.flatMap(m => Array.isArray(m.trace?.events) ? m.trace.events : []);
+  const last = s.messages.findLast(m => m.role === 'assistant');
+  if (last || events.length) usageCard(events, last);
+  else panelLink('用量日历', 'clock', usagePage, grouped(), '查看本机记录');
+}
+function usagePage() {
+  if (!projectPage('用量日历',openWorkspace)) return;
+  const dateId=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].join('-');
+  const days=new Map(),all=[];
+  for (const item of db.sessions) for(const m of item.messages) for (const e of m.trace?.events||[]) {
+    if (e.kind!=='model' || !Number.isFinite(e.start)) continue;
+    const key=dateId(new Date(e.start));
+    if (!days.has(key)) days.set(key,[]);
+    days.get(key).push(e); all.push(e);
   }
+  const header=node('div',null,'projectHeading',panel);
+  node('strong','最近 16 周','',header);node('small','本机全部会话','',header);
+  const card=node('div',null,'usageCard',panel);
+  const months=node('div',null,'calendarMonths',card);
+  const grid=node('div',null,'dayGrid',card);
+  const today=new Date();today.setHours(12,0,0,0);
+  const date=new Date(today);date.setDate(today.getDate()-105-(today.getDay()+6)%7);
+  const summary=node('div',null,'usageCard',panel);
+  const display=(title,rows)=>{
+    summary.replaceChildren();
+    const stats=usageStats(rows);
+    node('strong',title+' · '+rows.length+' 次请求','',summary);
+    const metrics=node('div',null,'metrics',summary);
+    for (const [name,value] of [['输入 token',stats.input],['输出 token',stats.output],['缓存命中',stats.hit]]) {
+      const item=node('div',null,'',metrics);node('small',name,'',item);node('strong',value,'',item);
+    }
+  };
+  const period=[];
+  const choose=cell=>{for(const item of grid.children)item.setAttribute('aria-pressed',String(item===cell));};
+  let week=0, lastMonth=-1;
+  while (date<=today) {
+    if (date.getDay()===1) {
+      week++;
+      if (date.getMonth()!==lastMonth && week<=15) {
+        node('small',(date.getMonth()+1)+' 月','',months).style.gridColumn=week+' / span 2';
+        lastMonth=date.getMonth();
+      }
+    }
+    const key=dateId(date),rows=days.get(key)||[];
+    for(const row of rows)period.push(row);
+    const total=rows.reduce((sum,r)=>sum+(r.input||0)+(r.output||0),0);
+    const b=btn('',()=>{choose(b);display(key,rows);},'dayCell',grid);
+    b.setAttribute('aria-label',key+' · '+rows.length+' 次请求');
+    b.dataset.level=!rows.length?0:total<5000?1:total<20000?2:total<80000?3:4;
+    date.setDate(date.getDate()+1);
+  }
+  const legend=node('div',null,'calendarLegend',card);
+  node('small','周一至周日','',legend).style.marginRight='auto';
+  node('small','少','',legend);
+  for(let level=0;level<=4;level++)node('i',null,'dayCell',legend).dataset.level=level;
+  node('small','多','',legend);
+  const range=node('div',null,'segmented',panel);
+  for (const [title,rows] of [['今天',days.get(dateId(today))||[]],['近 16 周',period],['全部记录',all]])
+    btn(title,()=>{choose(null);display(title,rows);},'',range);
+  display('近 16 周',period);
+  note('点日期方格看当天数据。按本地时间与已保存的模型用量统计，删除会话会移除对应记录。');
 }
 function githubPage() {
   if (!github || !show('GitHub 版本')) return;
@@ -127,13 +179,13 @@ function githubPage() {
   repo.autocapitalize = 'none';
   repo.spellcheck = false;
   const actions = node('div', null, 'releaseActions', panel);
-  const message = note('仅查询公开版本。复制链接后可在浏览器下载。');
+  const message = note('查询公开仓库的发行资料。这里的附件不用于更新 SugarDot。');
   const results = node('div', null, 'releaseResults', panel);
   let current;
   const lock = busy => { for (const button of actions.children) button.disabled = busy; };
   const cancel = () => { current?.abort(); current = null; lock(false); };
   const clear = () => { cancel(); results.replaceChildren(); message.textContent = ''; };
-  sheet.addEventListener('close', cancel, { once: true });
+  panelCleanup = cancel;
   repo.oninput = clear;
   const lookup = async options => {
     clear();
@@ -183,24 +235,33 @@ function githubPage() {
   };
   btn('查正式版', () => lookup({}), 'primary', actions);
   btn('最近版本', () => lookup({ channel: 'recent' }), 'item', actions);
-  // Closures installed by openChild run after the page was constructed.
-  $('panelBack').addEventListener('click', cancel, { once: true });
 }
 function openWorkspace() {
   if (!show('工作台')) return;
-  sheet.dataset.view = 'workspace';
-  sheet.dataset.side = 'right';
+  sheet.dataset.view = 'workspace'; sheet.dataset.side = 'right';
+  const heading = node('div', null, 'workHeading', panel);
+  node('strong', s.title || '新对话', 'ellipsis', heading);
+  btn('会话笔记', openChild(notebook, openWorkspace), 'link', heading);
   conversationStats();
-  const current = grouped();
-  const go = action => openChild(action, openWorkspace);
-  panelLink('会话笔记', 'note', go(notebook), current, s.notebook ? '已保存' : '仅本地');
-  panelLink('工作区文件', 'paper', go(files), current, s.files.length + ' 个文件');
+  const current = grouped(), go = action => openChild(action, openWorkspace);
   if (s.mode !== 'pc') {
+    const plan = s.plan || [];
+    panelLink('任务进度', 'steps', taskPage, current,
+      plan.length ? plan.filter(t => t.state === 'done').length + ' / ' + plan.length + ' 步已完成' : '规划下一步');
+  }
+  panelLink('工作区文件', 'paper', () => readOnlyFiles(), current, '只读 · ' + s.files.length + ' 个文件');
+  if (s.mode !== 'pc') {
+    const { history, changes } = A.workspaceStatus(s);
+    panelLink('版本管理', 'branch', versionsPage, current, history.branch + ' · ' + history.commits.length + ' 个版本' +
+      (changes.length ? ' · ' + changes.length + ' 项变更' : ''));
+    if (db.linux && A.hasGuest() && !db.safeMode && s.mode === 'agent')
+      panelLink('运行项目', 'bolt', runList, current, '离线 Python · Bash');
     panelLink('会话画布', 'flow', go(() => $('canvas').click()), current);
   }
   const tools = grouped();
   panelLink('模型与隐私', 'shield', go(settings), tools, hasModelKey() ? $('route').textContent : '待配置');
-  if (github) panelLink('GitHub 版本', 'grid', go(githubPage), tools, '查更新与附件');
+  panelLink('版本与更新', 'web', releasePage, tools, 'v' + buildVersion);
+  if (github) panelLink('GitHub 版本', 'grid', go(githubPage), tools, '公开仓库资料');
   if (s.mode !== 'pc') {
     panelLink('长期记忆', 'star', go(memory), tools);
     panelLink('工具与扩展', 'bolt', go(extensions), tools);

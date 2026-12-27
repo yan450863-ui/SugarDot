@@ -1,5 +1,5 @@
 import { asset } from '@kit.AssetStoreKit';
-import { BusinessError } from '@kit.BasicServicesKit';
+import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { ScreenInput } from './ScreenInput';
 import { common } from '@kit.AbilityKit';
 import { webview } from '@kit.ArkWeb';
@@ -13,6 +13,13 @@ import { StudyDirect } from './StudyDirect';
 import { studyReader } from './StudyReader';
 import { inbox } from './ShareInbox';
 import { openPanel } from './Panels';
+
+// The external reader never shares the trusted resource:// document or its host proxy.
+export function isWebAddress(address: string): boolean {
+  if (!address || address.length > 2048 || /[\u0000-\u0020\u007f\\]/.test(address)) return false;
+  const match = /^https:\/\/((?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63})(?:[/?#]|$)/i.exec(address);
+  return !!match && !/\.(local|internal|localhost|lan|home|onion)$/i.test(match[1]);
+}
 
 // Parse the same narrow endpoint format as the trusted settings form. No DNS or redirect hops.
 function magpieEndpoint(url: string): boolean {
@@ -43,6 +50,8 @@ class Selection {
 
 // No general filesystem or command API is exposed to the page. Only system pickers return URIs.
 export class NovaHost {
+  private browse?: (address: string) => void;
+  private product: string = 'HarmonyOS';
   private context?: common.UIAbilityContext;
   private web: webview.WebviewController;
   private requests: Map<string, http.HttpRequest> = new Map();
@@ -58,6 +67,19 @@ export class NovaHost {
 
   constructor(web: webview.WebviewController) {
     this.web = web;
+  }
+  bindBrowser(product: string, browse: (address: string) => void): void {
+    this.product = product;
+    this.browse = browse;
+  }
+  platformLabel(): string {
+    if (!this.active) return '';
+    return this.product + ' · ' + (deviceInfo.abiList || '?') + ' · API ' + deviceInfo.sdkApiVersion;
+  }
+  openPage(address: string): boolean {
+    if (!this.active || !this.browse || !isWebAddress(address)) return false;
+    this.browse(address);
+    return true;
   }
   attach(context: common.UIAbilityContext): void {
     this.context = context;
@@ -84,6 +106,7 @@ export class NovaHost {
     return this.active ? inbox.take() : '';
   }
   shutdown(): void {
+    this.browse = undefined;
     this.studyJobs.clear();
     studyBall.unbind();
     studyBall.disableAI();
@@ -395,15 +418,57 @@ export class NovaHost {
       if (this.requests.has(id)) this.reply(id, false, '无法连接 GitHub 或返回内容过大。');
     }).finally(() => this.cancel(id));
   }
-  magpieModels(id: string, url: string, supplied: string): void {
+  // No model credentials or arbitrary destination. Return only the search page to the local parser.
+  webSearch(id: string, query: string, engine: string = 'ddg'): void {
     if (!this.valid(id)) return;
-    if (!magpieEndpoint(url) || this.requests.size > 0) {
-      this.reply(id, false, '请检查喜鹊局域网地址和当前请求状态。');
+    if (this.requests.size > 0 || typeof query !== 'string' || (!query.trim() && engine !== 'iana') || query.length > 240 || /[\x00-\x1f\x7f]/.test(query)) {
+      this.reply(id, false, '请检查搜索词和当前请求状态。');
+      return;
+    }
+    let url = '';
+    const q = encodeURIComponent(query);
+    switch (engine) {
+      case 'ddg': url = 'https://html.duckduckgo.com/html/?q=' + q; break;
+      case 'bing': url = 'https://www.bing.com/search?format=rss&q=' + q; break;
+      case 'bingNews': url = 'https://www.bing.com/news/search?format=rss&q=' + q; break;
+      case 'iana': url = 'https://www.iana.org/help'; break;
+      case 'mdn': url = 'https://developer.mozilla.org/api/v1/search?locale=en-US&q=' + q; break;
+      case 'npm': url = 'https://registry.npmjs.org/-/v1/search?size=10&text=' + q; break;
+      default: this.reply(id, false, '不支持的公开搜索源。'); return;
+    }
+    const request = http.createHttp();
+    this.requests.set(id, request);
+    const headers: Record<string, string> = {};
+    headers['Accept'] = 'text/html, application/rss+xml, application/json, */*';
+    headers['User-Agent'] = 'SugarDot-Harmony';
+    request.request(url, {
+      method: http.RequestMethod.GET, header: headers, usingCache: false, maxRedirects: 0,
+      maxLimit: 524288, readTimeout: 12000, connectTimeout: 7000, expectDataType: http.HttpDataType.STRING,
+    }).then((r: http.HttpResponse) => {
+      if (!this.requests.has(id)) return;
+      if (r.responseCode === 200 && typeof r.result === 'string') this.reply(id, true, r.result);
+      else this.reply(id, false, '搜索服务暂不可用，HTTP ' + r.responseCode);
+    }).catch(() => {
+      if (this.requests.has(id)) this.reply(id, false, '无法连接搜索服务或结果过大。');
+    }).finally(() => this.cancel(id));
+  }
+  magpieModels(id: string, url: string, supplied: string): void {
+    this.readCatalogue(id, url, supplied, true);
+  }
+  modelCatalogue(id: string, url: string, supplied: string): void {
+    this.readCatalogue(id, url, supplied, false);
+  }
+  private readCatalogue(id: string, url: string, supplied: string, lan: boolean): void {
+    if (!this.valid(id)) return;
+    const permitted = lan ? magpieEndpoint(url) : modelEndpoint(url) && url.startsWith('https://') &&
+      !magpieEndpoint(url) && !url.endsWith('/responses/chat/completions') && !url.endsWith('/messages/chat/completions');
+    if (!permitted || this.requests.size > 0) {
+      this.reply(id, false, lan ? '请检查喜鹊局域网地址和当前请求状态。' : '请检查 HTTPS 模型接口和当前请求状态。');
       return;
     }
     const key = this.requestKey(url, supplied);
     if (!/^[!-~]{1,1024}$/.test(key)) {
-      this.reply(id, false, '请填写喜鹊局域网密钥。');
+      this.reply(id, false, lan ? '请填写喜鹊局域网密钥。' : '请填写当前服务的 API 密钥。');
       return;
     }
     const request = http.createHttp();
@@ -417,10 +482,13 @@ export class NovaHost {
     }).then((r: http.HttpResponse) => {
       if (!this.requests.has(id)) return;
       if (r.responseCode === 200 && typeof r.result === 'string') this.reply(id, true, r.result);
-      else if (r.responseCode === 401 || r.responseCode === 403) this.reply(id, false, '喜鹊拒绝访问，请检查网关密钥和共享权限。');
-      else this.reply(id, false, '喜鹊模型列表请求失败，HTTP ' + r.responseCode);
+      else if (r.responseCode === 401 || r.responseCode === 403) this.reply(id, false,
+        (lan ? '喜鹊拒绝访问，请检查网关密钥和共享权限。' : '请检查当前服务的 API 密钥和访问权限。') + ' HTTP ' + r.responseCode);
+      else if (r.responseCode === 404 || r.responseCode === 405)
+        this.reply(id, false, '该地址不支持读取模型列表，可在设置中手动填写模型名称。HTTP ' + r.responseCode);
+      else this.reply(id, false, '模型列表请求失败，HTTP ' + r.responseCode);
     }).catch(() => {
-      if (this.requests.has(id)) this.reply(id, false, '连接不到喜鹊，请核对同一局域网、端口、协议和电脑共享设置。');
+      if (this.requests.has(id)) this.reply(id, false, lan ? '连接不到喜鹊，请核对同一局域网、端口、协议和电脑共享设置。' : '无法连接模型服务或列表过大。');
     }).finally(() => this.cancel(id));
   }
   complete(id: string, url: string, supplied: string, payload: string): void {

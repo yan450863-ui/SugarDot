@@ -25,6 +25,15 @@ const { chromium } = require('playwright'),
       r.abort();
     });
     await p.goto(pathToFileURL(path.resolve(process.argv[2])).href);
+    const project = await p.evaluate(async () => {
+      const files = [{name:'src/demo.py',text:'from calc import add\nprint(add(32,10),"项目验证")'},
+        {name:'src/calc.py',text:'def add(a,b): return a+b'}];
+      const {code,input}=Sugar.projectRunner(files,'src/demo.py',files.map(f=>f.name));
+      return Sugar.runGuest('python3',code,input);
+    });
+    assert.equal(project.exitCode,0,project.output);
+    assert.match(project.output,/42 项目验证/);
+    console.log('PASS multi-file offline Python project',project.output);
     let x = await p.evaluate(() =>
       Sugar.runGuest(
         'bash',

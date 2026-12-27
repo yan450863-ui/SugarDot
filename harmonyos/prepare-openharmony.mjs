@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync, copyFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyReleaseAssets } from './release-version.mjs';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const [, , dest, profile = 'standard'] = process.argv;
 if (!dest || !['standard', 'local-ball', 'sdk23'].includes(profile))
@@ -10,6 +11,7 @@ const out = resolve(dest);
 if (existsSync(out))
   throw Error('Choose a NEW directory; existing projects are never overwritten.');
 const read = (name) => JSON.parse(readFileSync(join(root, name), 'utf8'));
+verifyReleaseAssets();
 const build = read('build-profile.json5');
 const product = build.app.products[0];
 if (build.app.signingConfigs.length || product.signingConfig || build.app.products.length !== 1)
@@ -49,6 +51,7 @@ const files = [
     'ScreenInput',
     'CompanionWindow',
     'NovaHost',
+    'BrowserPane',
     'Panels',
     'StudyBall',
     'StudyGate',
@@ -79,6 +82,10 @@ for (const name of files) {
   mkdirSync(dirname(join(out, name)), { recursive: true });
   copyFileSync(join(root, name), join(out, name));
 }
+const indexPath = join(out, 'entry/src/main/ets/pages/Index.ets');
+const indexText = readFileSync(indexPath, 'utf8');
+if (!indexText.includes("bindBrowser('HarmonyOS'")) throw Error('Missing phone platform label');
+writeFileSync(indexPath, indexText.replace("bindBrowser('HarmonyOS'", "bindBrowser('OpenHarmony'"));
 if (profile === 'sdk23') {
   // Composite the Web view with ArkUI on the x86 software renderer. Keep the phone default.
   const page = join(out, 'entry/src/main/ets/pages/Index.ets');
@@ -100,6 +107,7 @@ if (profile === 'sdk23') {
       '  }',
     ].join('\n'))
     .replace(".width('100%')", '.width(this.viewWidth)')
+    .replace('closePage: () => this.closePage() })', 'closePage: () => this.closePage() }).width(this.viewWidth).height(this.viewHeight)')
     .replace(".height('100%')", '.height(this.viewHeight)')
     .replace("}.height('100%')", [
       '}.onAreaChange((oldArea: Area, area: Area) => {',

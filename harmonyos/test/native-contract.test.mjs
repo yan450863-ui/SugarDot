@@ -144,6 +144,60 @@ test('模拟 Network Kit：MCP 允许协议消息、关闭跳转、不复用模�
   assert.equal(host.requests.size, 0);
 });
 
+test('兼容服务的模型目录只请求当前 HTTPS 端点，区分认证失败和不支持列表', async () => {
+  const requests = [], replies = [], id = '00000000-0000-4000-8000-000000000001';
+  const endpoint = 'https://relay.test/v1/chat/completions';
+  let code = 200;
+  const Host = evaluate(['ScreenInput', 'NovaHost'], 'NovaHost', {
+    util: { Base64Helper: class {} },
+    http: { RequestMethod: { GET: 'GET' }, HttpDataType: { STRING: 1 }, createHttp: () => ({
+      destroy() {}, async request(url, opts) {
+        requests.push([url, opts]);
+        return { responseCode: code, result: '{"data":[]}' };
+      },
+    }) },
+  });
+  const host = new Host({ runJavaScript: async script => replies.push(script) });
+  host.attach({});
+  host.readModelKey = url => url === endpoint ? 'unit-only' : '';
+  for (const bad of ['http://10.0.0.2:3425/v1/chat/completions', 'https://relay.test/v1/models',
+    endpoint + '?key=x', endpoint.replace('/v1/', '/messages/'), endpoint.replace('relay.test', 'a@relay.test')])
+    host.modelCatalogue(id, bad, 'unit-only');
+  host.modelCatalogue(id, endpoint.replace('relay.test', 'other.test'), '');
+  assert.equal(requests.length, 0);
+  for (code of [200, 401, 403, 404, 405]) {
+    host.modelCatalogue(id, endpoint, '');
+    await new Promise(resolve => setImmediate(resolve));
+    const [url, opts] = requests.at(-1);
+    assert.equal(url, 'https://relay.test/v1/models');
+    assert.equal(opts.method, 'GET');
+    assert.equal(opts.maxRedirects, 0);
+    assert.equal(opts.usingCache, false);
+    assert.equal(opts.header.Authorization, 'Bearer unit-only');
+    if (code !== 200) {
+      assert.match(replies.at(-1), code < 404 ? /密钥和访问权限/ : /不支持读取模型列表/);
+      assert.ok(replies.at(-1).includes(String(code)));
+    }
+  }
+  assert.equal(requests.length, 5);
+  assert(!replies.some(s => s.includes('unit-only')));
+  assert.ok(src('pages/Index').includes("'modelCatalogue'"));
+});
+
+test('独立网页没有本地桥、文件访问或权限，主聊天保持离线', () => {
+  const allow = evaluate(['ScreenInput', 'NovaHost'], 'isWebAddress', {});
+  assert(allow('https://github.com/yan450863-ui/SugarDot/releases'));
+  for (const value of ['file:///tmp/x', 'resource://rawfile/index.html', 'http://example.org',
+    'https://example.org@host.test', 'https://host.local', 'https://10.0.0.1/', 'https://host.test:8000'])
+    assert.equal(allow(value), false);
+  const web = src('BrowserPane');
+  assert(!web.includes('.javaScriptProxy('));
+  for (const policy of ['incognitoMode: true', '.fileAccess(false)', '.multiWindowAccess(false)',
+    'event.request.deny()', 'event.handler.handleCancel()', '.onDownloadStart(']) assert(web.includes(policy));
+  assert(src('pages/Index').includes('.blockNetwork(true)'));
+  assert(src('pages/Index').includes("'studyAvailability'"), 'Keep the existing read-only capability probe');
+});
+
 test('Magpie 原生网络仅访问私网模型目录，GitHub 查询不携带模型密钥', async () => {
   const requests = [], replies = [], id = '00000000-0000-4000-8000-000000000001';
   const Host = evaluate(['ScreenInput','NovaHost'], 'NovaHost', {
@@ -172,6 +226,14 @@ test('Magpie 原生网络仅访问私网模型目录，GitHub 查询不携带模
   assert.equal(requests[1][0],'https://api.github.com/repos/owner/repo/releases/tags/v1.0');
   assert.equal(requests[1][1].header.Authorization,undefined);
   assert.equal(requests[1][1].maxRedirects,0);
+  host.webSearch(id,'OpenHarmony & /#');
+  await new Promise(r=>setImmediate(r));
+  assert.equal(requests[2][0],'https://html.duckduckgo.com/html/?q=OpenHarmony%20%26%20%2F%23');
+  assert.equal(requests[2][1].header.Authorization,undefined);
+  assert.equal(requests[2][1].maxRedirects,0);
+  assert.equal(requests[2][1].usingCache,false);
+  host.webSearch(id,'');
+  assert.equal(requests.length,3);
   assert.equal(host.requests.size,0);
 });
 

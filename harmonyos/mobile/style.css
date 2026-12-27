@@ -234,16 +234,6 @@ footer {
 .spacer {
   flex: 1;
 }
-#mode {
-  border-radius: 22px;
-  color: var(--blue);
-  font-size: 14px;
-  font-weight: 550;
-  background: var(--tint);
-  min-height: 36px;
-  padding: 7px 12px;
-  gap: 5px;
-}
 #send,
 .primary {
   background: var(--accent);
@@ -735,9 +725,6 @@ button:focus-visible {
   }
   .tools {
     gap: 4px;
-  }
-  #mode {
-    padding: 4px;
   }
   .compLine button {
     min-width: 60px;

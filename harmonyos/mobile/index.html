@@ -17,14 +17,13 @@
   <body>
     <div id="shell">
       <header>
-        <button id="history" aria-label="历史会话" class="circle"><i data-i="menu"></i></button
-        ><button id="model" class="pill">
-          <span id="route">SugarDot</span><i data-i="down"></i></button
-        ><button id="quickCompanion" class="pill" hidden>随屏</button
-        ><div class="headActions">
-          <button id="new" aria-label="新对话"><i data-i="edit"></i></button>
-          <button id="workspace" aria-label="工作台"><i data-i="grid"></i></button>
+        <button id="history" aria-label="历史会话" class="circle"><i data-i="menu"></i></button>
+        <div class="sessionCapsule">
+          <button id="workspace" aria-label="工作台"><span id="sessionTitle" class="ellipsis">新对话</span></button>
+          <button id="permission" class="circle" aria-label="工作权限"><i data-i="shield"></i></button>
+          <button id="context" class="circle" aria-label="上下文"><span class="contextRing">?</span></button>
         </div>
+        <button id="browser" class="circle" aria-label="浏览器"><i data-i="web"></i></button>
       </header>
       <main id="main">
         <section id="welcome">
@@ -56,6 +55,9 @@
         </section>
         <section id="feed" aria-live="polite"></section>
       </main>
+      <div id="roundPicker" role="slider" tabindex="0" aria-label="切换对话轮次" aria-orientation="vertical" hidden>
+        <span></span><strong></strong><span></span>
+      </div>
       <footer>
         <button id="toBottom" class="circle" aria-label="回到最新消息" hidden><i data-i="down"></i></button>
         <div id="attachment" hidden></div>
@@ -70,7 +72,8 @@
           <div class="tools">
             <button class="circle" id="files" aria-label="工作区和附件">
               <i data-i="plus"></i></button
-            ><button id="mode"><i data-i="bolt"></i><span>智能体</span></button
+            ><button id="model"><span id="route" class="ellipsis">选择模型</span><i data-i="down"></i></button
+            ><button id="quickCompanion" class="pill" hidden>随屏</button
             ><span class="spacer"></span
             ><button class="circle" id="canvas" aria-label="会话画布"><i data-i="flow"></i></button
             ><button id="send" aria-label="发送"><i data-i="send"></i></button>
@@ -89,6 +92,8 @@
       <div class="sheetTitle">
         <button aria-label="返回" id="panelBack" class="circle" hidden><i data-i="back"></i></button>
         <h2 id="title"></h2>
+        <button aria-label="模型与隐私" id="manageModels" class="circle" hidden><i data-i="gear"></i></button>
+        <button aria-label="确认选择" id="applyModel" class="circle" hidden><i data-i="check"></i></button>
         <button aria-label="关闭" id="close" class="circle"><i data-i="close"></i></button>
       </div>
       <div id="panel"></div>

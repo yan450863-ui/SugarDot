@@ -3,7 +3,7 @@ const traceStates = {
   running: '进行中', done: '已完成', stopped: '已停止', failed: '失败', interrupted: '已中断',
 };
 function elapsed(ms) {
-  if (!Number.isFinite(ms) || ms < 0) return '—';
+  if (!Number.isFinite(ms) || ms < 0) return '?';
   return ms < 1000 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(1) + ' 秒';
 }
 function traceSummary(trace) {
@@ -23,14 +23,9 @@ function startEvent(trace, kind, name) {
 async function trackedCall(trace, req, signal) {
   const event = startEvent(trace, 'model', '模型请求');
   try {
-    const message = await modelCall(req, signal, previewText, usage => {
-      const count = value => Number.isSafeInteger(value) && value >= 0 ? value : undefined;
-      // Usage is sometimes split across multiple SSE frames, including an empty final one.
-      event.input = count(usage.prompt_tokens ?? usage.input_tokens) ?? event.input;
-      event.output = count(usage.completion_tokens ?? usage.output_tokens) ?? event.output;
-      event.cached = count(usage.prompt_tokens_details?.cached_tokens ?? usage.prompt_cache_hit_tokens ?? usage.input_tokens_details?.cached_tokens) ?? event.cached;
-      if (event.cached > event.input) delete event.cached;
-    });
+    const limit = currentModelWindow();
+    if (limit) event.windowSize = limit;
+    const message = await modelCall(req, signal, previewText, usage => A.usageSample(event, usage));
     signal.throwIfAborted();
     finishEvent(event, 'done');
     return message;
@@ -40,29 +35,37 @@ async function trackedCall(trace, req, signal) {
   }
 }
 function compactNumber(value) {
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return '?';
   const unit = value >= 1e6 ? 1e6 : value >= 1e3 ? 1e3 : 1;
   return String(+(value / unit).toFixed(1)) + (unit === 1 ? '' : unit === 1e3 ? 'K' : 'M');
 }
-function usageStats(requests) {
-  const total = (items, key) => items.reduce((sum, e) => sum + e[key], 0);
-  const value = key => {
-    const items = requests.filter(e => e[key] !== undefined);
-    if (!items.length) return '—';
-    return (items.length === requests.length ? '' : '≈') + compactNumber(total(items, key));
-  };
-  const cache = requests.filter(e => e.input > 0 && e.cached !== undefined);
-  const hit = cache.length ? (cache.length === requests.length ? '' : '≈') +
-    +(total(cache, 'cached') * 100 / total(cache, 'input')).toFixed(1) + '%' : '—';
-  const timed = requests.filter(e => e.output > 0 && e.duration > 0);
-  const speed = timed.length ? '≈' + (1000 * total(timed, 'output') / total(timed, 'duration')).toFixed(1) : '—';
-  return { input: value('input'), output: value('output'), hit, speed };
+function percent(ratio) {
+  if (!Number.isFinite(ratio)) return '?';
+  return ratio > 0 && ratio < .001 ? '<0.1%' : +(ratio * 100).toFixed(1) + '%';
 }
-function usageLine(trace) {
-  const requests = trace.events.filter(e => e.kind === 'model');
-  if (!requests.length) return '';
-  const { input, output, hit, speed } = usageStats(requests);
-  return '↑ ' + input + '　↓ ' + output + '　命中 ' + hit + '　' + speed + ' token/s';
+function usageStats(events, exact = false) {
+  const values = A.sessionMetrics(events);
+  const format = (key, render = exact ? n => n.toLocaleString('zh-CN') : compactNumber) => {
+    const item = values[key];
+    if (!Number.isFinite(item.value)) return '?';
+    return (item.partial ? '≈' : '') + render(item.value);
+  };
+  return { input: format('input'), output: format('output'), cached: format('cached'),
+    hit: format('hit', percent), uncached: format('uncached'), reasoning: format('reasoning'),
+    cacheWrite: format('cacheWrite'), speed: format('speed', n => n.toFixed(1) + ' token/s'),
+    calls: values.calls, tools: values.tools };
+}
+function replyUsage(trace, parent) {
+  const events = Array.isArray(trace?.events) ? trace.events : [];
+  const stats = usageStats(events);
+  const line = btn('', () => usageDetails(trace), 'usageLine', parent);
+  const values = [['输入', stats.input], ['输出', stats.output], ['命中', stats.hit], ['速度', stats.speed]];
+  for (const [label, value] of values) {
+    const item = node('span', null, '', line);
+    node('small', label, '', item);
+    node('strong', value, '', item);
+  }
+  line.setAttribute('aria-label', '本轮用量 · ' + values.map(row => row.join(' ')).join('，'));
 }
 function progressRow(trace, parent) {
   const row = node('div', null, 'progressRow', parent);

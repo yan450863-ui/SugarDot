@@ -3,9 +3,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { verifyReleaseAssets } from './release-version.mjs';
 const root = fileURLToPath(new URL('.', import.meta.url));
 
 export function directInputs() {
+  verifyReleaseAssets();
   const files = new Map();
   const pins = JSON.parse(readFileSync(join(root,'desktop/phone-inputs.json'),'utf8'));
   for (const [name,digest] of Object.entries(pins)) {
