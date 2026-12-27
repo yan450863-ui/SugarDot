@@ -103,8 +103,13 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
     }, open = open)
 }
 
+internal fun desktopProjects(rows: List<DesktopRow>, query: String): Map<Pair<String, String>, List<DesktopRow>> =
+    rows.asSequence().filter { it.title.contains(query, true) || it.project.contains(query, true) }
+        .sortedByDescending { it.updated }
+        .groupBy { it.assistant to if (it.assistant == "codex") it.project.removePrefix("Codex · ") else it.project }
+
 internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, now: Long, folded: Set<String>, toggle: (String) -> Unit) {
-    val matches = feed.rows.filter { it.title.contains(query, true) || it.project.contains(query, true) }
+    val projects = desktopProjects(feed.rows, query)
     item("desktop:source") {
         val c = Dsh.colors
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -128,19 +133,29 @@ internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, n
             }
         }
         if (feed.error != null) DesktopWarning(feed.error)
-        else if (!feed.loading && matches.isEmpty() && feed.connection is RemoteState.Connected) {
+        else if (!feed.loading && projects.isEmpty() && feed.connection is RemoteState.Connected) {
             Text(stringResource(if (query.isEmpty()) R.string.desktop_empty else R.string.desktop_no_match),
                 Modifier.padding(10.dp), style = DshType.xs13, color = c.labelSecondary)
         }
     }
-    val projects = matches.groupBy { if (it.assistant == "codex") "Codex · " + it.project else it.project }
-    for ((project, entries) in projects) {
-        val expanded = query.isNotEmpty() || project !in folded
-        if (query.isEmpty()) item("desktop:project:" + project) {
-            DrawerGroupHeader(project.ifBlank { stringResource(R.string.remote_workspace) }, expanded, { toggle(project) })
+    val mixed = projects.keys.map { it.first }.distinct().size > 1
+    val duplicates = projects.keys.groupingBy { it.second.desktopFolder() }.eachCount()
+    for ((source, entries) in projects) {
+        val (assistant, path) = source
+        val group = "$assistant:$path"
+        val leaf = path.desktopFolder()
+        val label = if ((duplicates[leaf] ?: 0) > 1) path else leaf
+        val expanded = query.isNotEmpty() || group !in folded
+        item("desktop:project:$group") {
+            val title = label.ifBlank { stringResource(R.string.remote_workspace) }
+            val name = if (!mixed) title else (if (assistant == "codex") "Codex · " else "DSH · ") + title
+            if (query.isEmpty()) DrawerGroupHeader(name, expanded, { toggle(group) }) {
+                Text(entries.size.toString(), style = DshType.xxs12m, color = Dsh.colors.labelSecondary)
+            } else Text("$name · "+entries.size, Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                style = DshType.xs13m, color = Dsh.colors.labelSecondary)
         }
         if (expanded) items(entries, key = { "desktop:session:" + it.id }) { row ->
-            Box(Modifier.padding(start = if (query.isEmpty()) 16.dp else 0.dp)) {
+            Box(Modifier.padding(start = 16.dp)) {
                 SessionLine(row.title, row.updated, if (row.running) RowStatus.Running else RowStatus.Idle,
                     row.id == feed.selected, now, { feed.open(row) },
                     marker = if (row.running) Dsh.colors.info to R.string.desktop_active else null)

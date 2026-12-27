@@ -1,6 +1,6 @@
 package io.github.jackwener.dsh.core.remote
 
-internal fun RemoteHost.canRestoreDsh() = displayKind == RemoteKind.DshNext &&
+internal fun RemoteHost.canRestoreDsh() = desktopBridge &&
     !hostKey.isNullOrBlank() && !hostKeyFingerprint.isNullOrBlank()
 
 // The project label is refreshed after connection. All connection settings must still match.

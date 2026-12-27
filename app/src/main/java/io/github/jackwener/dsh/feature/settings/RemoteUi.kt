@@ -104,7 +104,7 @@ class RemoteViewModel @Inject constructor(
 
     fun newId() = store.newId()
     internal suspend fun pair(code: RemotePairing): String {
-        val existing = store.all().firstOrNull { it.hostKeyFingerprint == code.fingerprint && it.displayKind == RemoteKind.DshNext }
+        val existing = store.all().firstOrNull { it.hostKeyFingerprint == code.fingerprint && it.displayKind == code.kind }
         val (host, secrets) = code.exchange(existing?.id ?: newId(), existing)
         if (existing != null) sessions.stopRemote(existing.id)
         store.save(host, secrets.copy(env = "", privateKey = "", passphrase = ""))
@@ -295,7 +295,7 @@ fun remoteStateText(st: RemoteState): String = when (st) {
 
 internal val RemoteHost.remoteIcon: Int get() = when (displayKind) {
     RemoteKind.DshNext -> R.drawable.sugar_desktop
-    RemoteKind.Ssh, RemoteKind.Codex -> R.drawable.dsw_workspace_tree_outline
+    RemoteKind.CodexBridge, RemoteKind.Ssh, RemoteKind.Codex -> R.drawable.dsw_workspace_tree_outline
 }
 
 @Composable
@@ -304,16 +304,16 @@ internal fun RemoteHost.remoteSummary(state: RemoteState): String {
     val hint = when (state) {
         RemoteState.Idle -> stringResource(R.string.remote_tap_connect)
         is RemoteState.Failed -> when (state.error.kind) {
-            RemoteException.Kind.Auth -> if (displayKind == RemoteKind.DshNext) stringResource(R.string.remote_dsh_pair_again)
+            RemoteException.Kind.Auth -> if (desktopBridge) stringResource(R.string.remote_dsh_pair_again)
                 else RemoteErrors.message(LocalContext.current, state.error)
             RemoteException.Kind.HostKeyChanged, RemoteException.Kind.HostKeyUnknown -> RemoteErrors.message(LocalContext.current, state.error)
             RemoteException.Kind.Refused, RemoteException.Kind.Unreachable, RemoteException.Kind.Timeout ->
-                stringResource(if (displayKind == RemoteKind.DshNext) R.string.remote_dsh_check_address else R.string.remote_tap_retry)
+                stringResource(if (desktopBridge) R.string.remote_dsh_check_address else R.string.remote_tap_retry)
             else -> stringResource(R.string.remote_tap_retry)
         }
         else -> ""
     }
-    return listOf(remoteStateText(state), project, hint, endpoint.takeUnless { displayKind == RemoteKind.DshNext || displayName.contains(host) }.orEmpty())
+    return listOf(remoteStateText(state), project, hint, endpoint.takeUnless { desktopBridge || displayName.contains(host) }.orEmpty())
         .filter(String::isNotBlank).joinToString(" · ")
 }
 

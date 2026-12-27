@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_1_3">Send files and follow tools in remote chats. Bridge 1.11.0 supports sharing several folders and syncing Codex permissions. Removing the app from Recents now stops the floating overlay.</string>
+</resources>

@@ -86,6 +86,11 @@ import kotlin.math.abs
  */
 @AndroidEntryPoint
 class FloatingBallService : Service() {
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        io.github.jackwener.dsh.core.platform.AutoStart.taskRemoved(this, rootIntent)
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
     @Inject lateinit var store: SessionStore
     @Inject lateinit var settings: SettingsRepository
@@ -138,7 +143,7 @@ class FloatingBallService : Service() {
             .setSmallIcon(R.drawable.ic_stat_dsh).setContentTitle(getString(R.string.ball_running)).setOngoing(true).setSilent(true)
             .setContentIntent(Notifications.openRunning(this)).build(),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
+        if (io.github.jackwener.dsh.core.platform.AutoStart.stopped(this) || !Settings.canDrawOverlays(this)) { stopSelf(); return }
         wm = getSystemService(WindowManager::class.java)
         val size = dp(BALL_TOUCH_SIZE_DP)
         val usableHeight = overlaySize().second
@@ -664,7 +669,7 @@ class FloatingBallService : Service() {
 
         fun setEnabled(context: Context, on: Boolean) {
             val i = Intent(context, FloatingBallService::class.java)
-            if (!on || !Settings.canDrawOverlays(context)) {
+            if (!on || io.github.jackwener.dsh.core.platform.AutoStart.stopped(context) || !Settings.canDrawOverlays(context)) {
                 context.stopService(i)
                 return
             }

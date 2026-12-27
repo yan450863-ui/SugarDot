@@ -328,6 +328,7 @@
         <receiver android:name=".core.platform.TermuxResultReceiver" android:exported="false" />
         <!-- The wireless-debugging pairing notification's code reply and 取消 (#71). -->
         <receiver android:name=".core.platform.adb.AdbPairingReceiver" android:exported="false" />
+        <receiver android:name=".core.platform.UserExitReceiver" android:exported="false" />
         <receiver android:name=".core.trigger.BootReceiver" android:enabled="false" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

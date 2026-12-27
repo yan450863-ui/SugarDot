@@ -546,6 +546,7 @@ internal fun SessionControlCard(
     onPage: (HeaderPage) -> Unit, closeOverlay: () -> Unit,
     choices: List<PermissionPreset> = PermissionPreset.entries, writable: Boolean = true,
     approximate: Boolean = false, desktop: Boolean = false,
+    codex: Boolean = false, requestAccess: Boolean = false, directPolicy: Boolean = false,
 ) {
     val colors = Dsh.colors
     fun description(candidate: PermissionPreset) = if (!desktop) PresetUi.desc(candidate) else when (candidate) {
@@ -560,12 +561,18 @@ internal fun SessionControlCard(
                 Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) { PrivacyImageControl(refresh = false) }
             }
             Column(Modifier.selectableGroup()) {
-                choices.forEach { candidate ->
+                (if (codex) PermissionPreset.entries else choices).forEach { candidate ->
                     val selected = preset == candidate
+                    val available = candidate in choices
+                    val requestable = requestAccess && !available && !selected && candidate != PermissionPreset.ReadOnly
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))
+                        .graphicsLayer { alpha = if (available || selected) 1f else .55f }
                         .background(if (selected) colors.selector else colors.floating)
-                        .selectable(selected, enabled = writable, role = Role.RadioButton) {
-                            if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
+                        .selectable(selected, enabled = writable && (available || requestable), role = Role.RadioButton) {
+                            if (requestable) {
+                                onPreset(candidate)
+                                closeOverlay()
+                            } else if (!(codex && directPolicy) && candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
                                 onPage(HeaderPage.ConfirmFull)
                             } else {
                                 if (!selected) onPreset(candidate)
@@ -576,8 +583,15 @@ internal fun SessionControlCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         SugarShield(candidate)
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(sugarPermissionLabel(candidate)), style = DshType.s14m)
-                            Text(stringResource(description(candidate)), style = DshType.xxs12, color = colors.labelSecondary)
+                            Text(stringResource(if (codex && candidate == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(candidate)), style = DshType.s14m)
+                            val detail = when {
+                                requestable -> R.string.desktop_request_access
+                                codex && !available && candidate == PermissionPreset.Full -> R.string.desktop_full_locked
+                                codex && !available && candidate == PermissionPreset.Ask -> R.string.desktop_grant_help
+                                codex && candidate == PermissionPreset.Ask -> R.string.desktop_codex_write
+                                else -> description(candidate)
+                            }
+                            Text(stringResource(detail), style = DshType.xs13, color = colors.labelSecondary)
                         }
                         if (selected) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = colors.labelPrimary)
                     }

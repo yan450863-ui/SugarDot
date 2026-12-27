@@ -1,7 +1,24 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.font.FontFamily
+import io.github.jackwener.dsh.core.remote.DesktopApproval
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -45,6 +62,8 @@ import io.github.jackwener.dsh.core.remote.DesktopModel
 import io.github.jackwener.dsh.core.remote.DesktopReply
 import io.github.jackwener.dsh.core.remote.RemoteState
 import io.github.jackwener.dsh.core.remote.mergePage
+import io.github.jackwener.dsh.core.remote.withLive
+import io.github.jackwener.dsh.core.remote.DesktopLive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -70,9 +89,15 @@ internal fun DesktopWarning(reason: String) {
             "unsupported" -> R.string.desktop_upgrade
             "hidden" -> R.string.desktop_hidden
             "busy" -> R.string.desktop_busy
+            "writer" -> R.string.desktop_writer
+            "inbox_denied" -> R.string.desktop_inbox_denied
+            "upload_failed" -> R.string.desktop_upload_failed
+            "upload_size" -> R.string.desktop_upload_size
+            "turn_failed" -> R.string.desktop_turn_failed
             "command" -> R.string.desktop_command_error
             "model" -> R.string.desktop_model_error
             "permission" -> R.string.desktop_permission_failed
+            "expired" -> R.string.desktop_request_expired
             "uncertain" -> R.string.desktop_uncertain
             else -> R.string.desktop_failed
         }), style = DshType.xs13, color = c.labelPrimary)
@@ -95,7 +120,33 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     var menu by remember { mutableStateOf("") }
     val lifecycle = LocalLifecycleOwner.current
     val codex = id.startsWith("codex:")
+    val expanded = remember(id) { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
+    var live by remember(id, chat) { mutableStateOf<DesktopLive?>(null) }
+    LaunchedEffect(id, chat, lifecycle) {
+        if (codex) lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            chat.listen(id) { live = it }
+        }
+    }
     val draft = browser.drafts[id] ?: DesktopDraft()
+    val resolverContext = androidx.compose.ui.platform.LocalContext.current
+    val resolver = resolverContext.contentResolver
+    var transferred by remember(id) { mutableStateOf<Long?>(null) }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null && !busy && browser.id == id) scope.launch {
+            try {
+                val file = selectedUpload(resolver, uri)
+                if (browser.id == id && !busy && browser.verifiedGeneration == connection.generation) {
+                    browser.drafts[id] = (browser.drafts[id] ?: DesktopDraft()).copy(file = file, requestId = null)
+                    error = null
+                }
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                error = (e as? DesktopFailure)?.reason ?: "upload_failed"
+            }
+        }
+    }
     fun edit(value: String) {
         if (!sendingDraft && value.length <= 32_000) browser.drafts[id] = (browser.drafts[id] ?: DesktopDraft()).edit(value)
     }
@@ -103,6 +154,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     suspend fun read(older: Boolean = false) {
         val current = history
         val page = chat.request("read", id) {
+            if (codex && !older) { put("stream", 1); put("syncPolicy", 1) }
             if (older) put("before", current?.messages?.firstOrNull()?.seq ?: 0L)
         }
         currentCoroutineContext().ensureActive()
@@ -166,8 +218,12 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         val target = browser.jumpTo ?: return@LaunchedEffect
         browser.jumpTo = null
         val latest = history ?: return@LaunchedEffect
-        val index = latest.messages.indexOfFirst { it.seq == target }
-        if (index >= 0) scroll.requestScrollToItem(latest.messages.lastIndex - index + if (latest.running) 1 else 0)
+        val rows = desktopReplyRows(latest.messages, codex)
+        val index = rows.indexOfFirst { it.contains(target) }
+        if (index >= 0) {
+            if (rows[index].process.any { it.seq == target }) expanded[rows[index].key] = true
+            scroll.requestScrollToItem(rows.lastIndex - index + if (latest.running) 1 else 0)
+        }
     }
     // New transports have no trusted history. Never queue a write in the resume path.
     LaunchedEffect(chat, browser.refresh, lifecycle) {
@@ -207,10 +263,15 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                                 browser.session = browser.session?.copy(preview = "grant")
                             }
                             if (previous == null || status.running != previous.running || status.cursor != null && status.cursor != previous.cursor ||
+                                previous.preview != "outside" && status.uploadAllowed != previous.uploadAllowed ||
                                 status.filesAllowed != null && previous.preview in listOf("available", "grant") &&
                                     status.filesAllowed != (previous.preview == "available") ||
-                                status.controlsAllowed == false && previous.permissions?.writable == true) read()
+                                status.controlsAllowed == false && previous.permissions?.writable == true ||
+                                codex && status.fullAllowed != null && status.fullAllowed !=
+                                    (previous.permissions?.options?.contains(PermissionPreset.Full.id) == true) ||
+                                codex && status.controlsAllowed == true && previous.permissions?.writable != true) read()
                             if (error == "offline" || error == "unavailable") error = null
+                            if (error == "inbox_denied" && status.uploadAllowed == true) error = null
                         }
                     } catch (e: Exception) {
                         val reason = desktopError(e)
@@ -221,7 +282,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
             } catch (failure: Exception) { fail(failure, false) }
         }
     }
-    val page = history
+    val page = history?.withLive(live)
     val route = page?.selected?.let { selected ->
         models.firstOrNull { it.model == selected.model && it.provider == selected.provider }?.copy(effort = selected.effort) ?: selected
     }
@@ -233,9 +294,13 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     val permissions = page?.permissions
     DisposableEffect(browser, id, connection.generation, enabled, permissions) {
         val setter: ((PermissionPreset) -> Unit)? =
-            if (enabled && permissions?.writable == true) ({ preset ->
+            if (enabled && permissions != null && (permissions.writable || permissions.requestAccess)) ({ preset ->
                 if (!busy && browser.id == id && browser.verifiedGeneration == connection.generation &&
-                    permissions == history?.permissions && preset.id in permissions.options && preset.id != permissions.current) {
+                    permissions == history?.permissions && preset.id != permissions.current) {
+                    if (preset.id !in permissions.options && permissions.requestAccess) action {
+                        check(chat.request("requestAccess", id) { put("preset", preset.id) }.accepted)
+                        android.widget.Toast.makeText(resolverContext, R.string.desktop_check_pc, android.widget.Toast.LENGTH_LONG).show()
+                    } else
                     action(write = true) {
                         chat.request("permission", id) {
                             put("preset", preset.id)
@@ -312,13 +377,13 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
             if (enabled) choose(request)
         }
     }
-    if (page == null || error != null) DesktopStrip(browser.row?.project?.takeIf { page != null && it.isNotBlank() } ?: connection.cwd,
+    if (page == null || (error != null && error != "writer")) DesktopStrip(browser.row?.project?.takeIf { page != null && it.isNotBlank() } ?: connection.cwd,
         busy || page == null && error == null, page?.running == true, codex, onPanel, {
             error = null
             browser.refresh++
         }, shared = page != null)
     else if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
-    error?.let { DesktopWarning(it) }
+    (error ?: page?.failure)?.let { DesktopWarning(it) }
     if (page == null) {
         DesktopEmpty(stringResource(if (error == null) R.string.loading else R.string.desktop_chats), Modifier.weight(1f)) {
             if (error != null) DButton(stringResource(R.string.back), onList, variant = BtnVariant.Outline)
@@ -332,24 +397,98 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         CompositionLocalProvider(LocalComposerOutsideTap provides outside, LocalModelPickerDock provides dock) {
             Column(with(outside) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
                 if (page.messages.isEmpty() && !page.running) {
-                    DesktopEmpty(stringResource(if (codex) R.string.desktop_codex_scope else R.string.desktop_approval), Modifier.weight(1f))
-                } else DesktopMessages(page, scroll, speaker, busy, Modifier.weight(1f)) { action { read(true) } }
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        HomeBackdrop(welcome = true)
+                        HomeStarlight(null, io.github.jackwener.dsh.core.session.RowStatus.Idle, onOpen = {},
+                            onQuickStart = { edit(if (draft.text.isBlank()) it else draft.text + "\n" + it) },
+                            animateHome = !drawerOpen && !pickerOpen)
+                    }
+                } else DesktopMessages(page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
+                if (codex && !pickerOpen && (permissions != null || page.interruptible)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (page.interruptible && page.liveTurn != null) {
+                            val turn = page.liveTurn
+                            DButton(stringResource(R.string.desktop_stop_own), {
+                                if (history?.liveTurn == turn) action { chat.request("interrupt", id) { put("turn", turn) }; read() }
+                            }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy)
+                        }
+                        if (permissions != null) {
+                            var open by remember(permissions, page.running) { mutableStateOf(false) }
+                            var menuPage by remember(open) { mutableStateOf(HeaderPage.Permission) }
+                            val current = PermissionPreset.of(permissions.current)
+                            Box {
+                                DButton(stringResource(R.string.desktop_access_label, stringResource(if (current == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(current))),
+                                    { open = true }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                                DMenu(open, { open = false }, Modifier.width(296.dp)) {
+                                    val choices = permissions.presets()
+                                    SessionControlCard(menuPage, current, { if (enabled) browser.onPermission?.invoke(it) },
+                                        false, null, ContextMeter(0, 0), "", { menuPage = it }, { open = false },
+                                        choices = choices, writable = enabled && (permissions.writable || permissions.requestAccess), desktop = true, codex = true, directPolicy = permissions.persistent, requestAccess = permissions.requestAccess)
+                                    if (menuPage == HeaderPage.Permission) DesktopPolicyNote(permissions)
+                                }
+                            }
+                        }
+                    }
+                }
+                if (codex && page.approval != null && page.running) {
+                    val request = page.approval
+                    key(request.key) {
+                        ApprovalCard(request, !busy && error == null) { decision ->
+                            if (history?.approval?.key == request.key && browser.id == id && !busy) action {
+                                try {
+                                    chat.request("approve", id) {
+                                        put("key", request.key)
+                                        put("decision", decision)
+                                    }
+                                } finally { read() }
+                            }
+                        }
+                    }
+                } else {
+                if (draft.file != null) DesktopUploadChip(draft.file, transferred, busy) {
+                    browser.drafts[id] = draft.copy(file = null, requestId = null)
+                    if (error in listOf("upload_failed", "upload_size", "inbox_denied")) error = null
+                }
                 DesktopComposer(draft.text, ::edit, route, enabled, sendingDraft, codex, { choose("models") }, { choose("commands") },
-                    commands.takeIf { menu == "commands" }.orEmpty(), { menu = "" }, focusRequest, { focusRequest++ }) {
+                    commands.takeIf { menu == "commands" }.orEmpty(), { menu = "" }, focusRequest, { focusRequest++ },
+                    pickFile = if (page.uploadAllowed != null && page.preview != "outside") ({
+                        if (page.uploadAllowed == true) picker.launch(arrayOf("*/*")) else error = "inbox_denied"
+                    }) else null, hasFile = draft.file != null) {
                     val sending = draft.submitting()
                     val text = sending.text.trim()
-                    if (!enabled || text.isEmpty() || busy) return@DesktopComposer
+                    if (!enabled || text.isEmpty() && sending.file == null || busy || browser.id != id) return@DesktopComposer
+                    if (sending.file != null && page.uploadAllowed != true) {
+                        error = "inbox_denied"
+                        return@DesktopComposer
+                    }
                     browser.drafts[id] = sending
                     action(write = true, sending = true) {
+                        var file = sending.file
+                        if (file != null && file.receipt == null) {
+                            transferred = 0L
+                            try {
+                                file = chat.transferFile(id, resolver, file) { transferred = it }
+                                browser.drafts[id] = sending.copy(file = file)
+                            } catch (e: Exception) {
+                                currentCoroutineContext().ensureActive()
+                                throw (e as? DesktopFailure ?: DesktopFailure("upload_failed"))
+                            } finally { transferred = null }
+                        }
+                        if (browser.id != id || browser.verifiedGeneration != connection.generation) return@action
                         val result = chat.request(if (text.startsWith('/')) "execute" else "send", id) {
+                            file?.let { put("uploadId", checkNotNull(it.receipt)) }
                             put("text", text)
                             put("requestId", checkNotNull(sending.requestId))
+                            if (codex && permissions?.persistent == true) put("expectedPolicy", permissions.current)
+                            if (codex && permissions?.current == PermissionPreset.Full.id) put("confirmFull", true)
                         }
                         check(result.accepted)
                         browser.drafts.remove(id)
                         read()
                         scroll.scrollToItem(0)
                     }
+                }
                 }
             }
         }
@@ -389,16 +528,42 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     }
 }
 
-/** Short threads start under the header. Long threads open at their newest message. */
+@Composable
+private fun ApprovalCard(request: DesktopApproval, enabled: Boolean, decide: (String) -> Unit) {
+    val colors = Dsh.colors
+    val title = if (request.kind == "file") R.string.desktop_review_file else R.string.desktop_review_command
+    Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).padding(horizontal = 12.dp, vertical = 6.dp)
+        .background(colors.selectedFill, Radius.lg).verticalScroll(rememberScrollState()).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(title), color = colors.labelPrimary, style = DshType.xs13m)
+        Text(request.cwd, color = colors.labelSecondary, style = DshType.xxs12m)
+        if (request.reason.isNotBlank()) Text(request.reason, color = colors.labelPrimary, style = DshType.xs13)
+        Text(request.detail, fontFamily = FontFamily.Monospace, color = colors.labelPrimary, style = DshType.xs13)
+        if (request.network.isNotBlank()) Text(request.network, color = colors.labelPrimary, style = DshType.xs13)
+        if (request.grantRoot.isNotBlank()) Text(stringResource(R.string.desktop_review_root, request.grantRoot),
+            color = colors.labelPrimary, style = DshType.xs13)
+        Text(stringResource(R.string.desktop_review_warning), color = colors.labelSecondary, style = DshType.xs13)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DButton(stringResource(R.string.desktop_review_deny), { decide("decline") }, Modifier.weight(1f),
+                variant = BtnVariant.Outline, enabled = enabled)
+            DButton(stringResource(R.string.desktop_review_once), { decide("accept") }, Modifier.weight(1f), enabled = enabled)
+        }
+        if (request.session) DButton(stringResource(R.string.desktop_review_session), { decide("acceptForSession") },
+            Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = enabled)
+    }
+}
+
 @Composable
 internal fun DesktopMessages(page: DesktopReply, scroll: LazyListState, speaker: ReadAloud,
+                             codex: Boolean, expanded: MutableMap<Long, Boolean>,
                              busy: Boolean, modifier: Modifier, older: () -> Unit) {
     val scope = rememberCoroutineScope()
     val picker = remember(scroll) { TurnPickerState() }
     // The wheel numbers turns in chronological order. The list keeps its newest item at index zero.
-    val newest = page.messages.lastIndex + if (page.running) 1 else 0
-    val starts = remember(page.messages, page.more) { lazy {
-        if (page.more) emptyList() else page.messages.indices.filter { page.messages[it].role == "user" }
+    val rows = remember(page.messages, codex) { desktopReplyRows(page.messages, codex) }
+    val newest = rows.lastIndex + if (page.running) 1 else 0
+    val starts = remember(rows, page.more) { lazy {
+        if (page.more) emptyList() else rows.indices.filter { rows[it].message.role == "user" }
     } }
     val track = remember(scroll, starts, newest) { object : NestedScrollConnection {
         private var before = 0
@@ -415,9 +580,18 @@ internal fun DesktopMessages(page: DesktopReply, scroll: LazyListState, speaker:
     Box(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize().nestedScroll(track), state = scroll, reverseLayout = true, verticalArrangement = Arrangement.Top,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            if (page.running) item { Text(stringResource(R.string.desktop_running), Modifier.padding(vertical = 10.dp),
-                style = DshType.xs13, color = ChatPalette.mutedInk) }
-            items(page.messages.asReversed(), key = { it.seq }) { DesktopBubble(it, speaker) }
+            if (page.running) item {
+                val tool = page.activeTools.lastOrNull()
+                if (tool != null) DesktopToolLine(tool)
+                else Text(stringResource(R.string.desktop_running), Modifier.padding(vertical = 10.dp),
+                    style = DshType.xs13, color = ChatPalette.mutedInk)
+            }
+            items(rows.asReversed(), key = { it.key }) { row ->
+                val open = expanded[row.key] == true
+                DesktopBubble(row, speaker, page.running && row === rows.lastOrNull(), open) {
+                    expanded[row.key] = !open
+                }
+            }
             if (page.more) item {
                 DButton(stringResource(R.string.desktop_older), older, Modifier.fillMaxWidth(), BtnVariant.Ghost, enabled = !busy)
             }

@@ -144,7 +144,7 @@ private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) 
 @Composable
 internal fun ReplyMarkdown(
     text: String, streaming: Boolean = false, canvas: Map<String, CanvasRegion> = emptyMap(),
-    expandedRegion: String? = null, onCanvasToggle: (String) -> Unit = {},
+    expandedRegion: String? = null, onCanvasToggle: (String) -> Unit = {}, offlinePreview: Boolean = false,
 ) {
     val prefs = currentVisuals()
     val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
@@ -176,15 +176,15 @@ internal fun ReplyMarkdown(
                 remember(source) { resolveVisual(source.payload) }
             } else source
             if ((simple && part !is ReplyPart.Markdown && part !is ReplyPart.Unrendered) ||
-                (!prefs.widgets && part is ReplyPart.Widget)) {
+                ((!prefs.widgets || offlinePreview) && part is ReplyPart.Widget)) {
                 val summary = part.readableText().trim()
                 if (summary.isNotEmpty()) Text(summary, style = DshType.s14, color = Dsh.colors.labelPrimary)
                 return@forEachIndexed
             }
             when (part) {
-                is ReplyPart.Photo -> if (prefs.images && !streaming) NetworkPhoto(part)
+                is ReplyPart.Photo -> if (!offlinePreview && prefs.images && !streaming) NetworkPhoto(part)
                     else Text(cleanPhotoCaption(part.caption), style = DshType.s14, color = Dsh.colors.labelPrimary)
-                is ReplyPart.PhotoGallery -> if (prefs.images && !streaming) NetworkPhotoGallery(part)
+                is ReplyPart.PhotoGallery -> if (!offlinePreview && prefs.images && !streaming) NetworkPhotoGallery(part)
                     else Text(cleanPhotoCaption(part.fallback), style = DshType.s14, color = Dsh.colors.labelPrimary)
                 is ReplyPart.Deferred -> Unit
                 is ReplyPart.Graph -> KnowledgeCard(part.graph)
@@ -198,7 +198,7 @@ internal fun ReplyMarkdown(
                         if (show) io.github.jackwener.dsh.core.designsystem.CodeCard(part.raw, label = "原文")
                     } else Text(part.error, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
-                is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text)
+                is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text, offlinePreview)
                 is ReplyPart.Data -> VisualizationBlock(if (source is ReplyPart.Deferred) null else part.afterHeading(parts.getOrNull(index - 1)).title) { ChartBody(part) }
                 is ReplyPart.Matrix -> VisualizationBlock(part.title.takeUnless { source is ReplyPart.Deferred || matchesHeading(parts.getOrNull(index - 1), it, "matrix") }) { Column {
                     ChartDetail(part.title, part::readableText) { InlineMatrix(part, false) }

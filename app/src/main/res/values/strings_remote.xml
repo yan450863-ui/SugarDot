@@ -2,9 +2,9 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">远程主机</string>
-    <string name="remote_intro">手机和电脑连到同一局域网后，扫描 DSH NEXT 插件里的二维码。保持电脑工作区选中，重开糖点时会自动尝试重连。主动断开后，点主机重新连接。</string>
+    <string name="remote_intro">手机和电脑连到同一局域网，分别扫描 DSH NEXT 或 Codex 插件的配对码。在左侧栏底部切换主机。</string>
     <string name="remote_scope_note">远程任务在电脑上运行，无法操作手机。手动添加 Linux 或 macOS 主机需开启 SSH 并安装 dsh 0.2.2 或更高版本。</string>
-    <string name="remote_scan">扫码连接 DSH NEXT</string>
+    <string name="remote_scan">扫码连接 DSH / Codex</string>
     <string name="remote_scan_prompt">请扫描电脑上的 SugarDot 配对码</string>
     <string name="remote_scan_camera">请允许相机权限后重新扫码</string>
     <string name="remote_scan_expired">配对码已失效，请在电脑上刷新</string>

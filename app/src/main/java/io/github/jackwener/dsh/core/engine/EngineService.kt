@@ -35,9 +35,18 @@ class EngineService : Service() {
             .onFailure { Log.w(TAG, "startForeground refused", it) }
     }
 
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        io.github.jackwener.dsh.core.platform.AutoStart.taskRemoved(this, rootIntent)
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // A null intent is Android re-creating a 引擎常驻 (sticky) service after its process was killed:
         // the process has no Node yet, so ask :main (cold-starting it if needed) to start the engine again.
+        if (io.github.jackwener.dsh.core.platform.AutoStart.stopped(this)) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         if (intent == null) {
             if (!io.github.jackwener.dsh.core.platform.AutoStart.allowed(this)) {
                 stopSelfResult(startId)

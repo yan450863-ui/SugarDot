@@ -19,7 +19,7 @@ function Add-PairControl($type, $label, $left, $top, $width, $height) {
 }
 $title = Add-PairControl Label '扫码连接电脑' 26 20 400 36
 $title.Font = [Drawing.Font]::new('Microsoft YaHei UI', 16, [Drawing.FontStyle]::Bold)
-$hint = Add-PairControl Label '扫码即共享下方目录的 DSH 对话、文件预览和权限切换' 28 63 420 26
+$hint = Add-PairControl Label '扫码即共享下方目录的 DSH 对话、文件收发和权限切换' 28 63 420 26
 $picture = Add-PairControl PictureBox '' 74 91 312 312
 $picture.SizeMode = 'CenterImage'
 $picture.AccessibleName = 'SugarDot 五分钟配对码'
@@ -35,17 +35,15 @@ $devices.AccessibleName = '已配对设备'
 $remove = Add-PairControl Button '解除配对' 330 545 106 36
 $remove.Enabled = $false
 $share = Add-PairControl Button '共享 DSH 对话' 28 594 199 36
-$codexShare = Add-PairControl Button '共享 Codex 对话' 237 594 199 36
-$allShare = Add-PairControl Button '共享全部 DSH' 28 636 199 36
-$disconnect = Add-PairControl Button '断开连接' 237 636 199 36
+$allShare = Add-PairControl Button '共享全部 DSH' 237 594 199 36
+$disconnect = Add-PairControl Button '断开连接' 28 636 408 36
+$script:uploads = @()
 $script:previews = @()
 $script:controls = @()
 $disconnect.Visible = $false
 $script:online = @()
 $script:address = ''
-$codexShare.Visible = $false
 $allShare.Visible = $false
-$script:codex = @()
 $share.Visible = $false
 $script:shared = @()
 $script:sharedAll = @()
@@ -55,29 +53,29 @@ function Update-DesktopShare {
     $state = if ($connected) { '在线' } else { '离线' }
     $network.Text = if ($devices.SelectedItem) { "$script:address    ·    所选手机$state" } else { $script:address }
     $share.Enabled = $null -ne $devices.SelectedItem
+    if ($script:fixed) {
+        $share.Text = if ($script:controls -contains $devices.SelectedItem) { '撤销手机审批并恢复只读' } else { '允许手机切换权限和审批' }
+        $allShare.Enabled = $script:controls -contains $devices.SelectedItem
+        $allShare.Text = if ($script:full -contains $devices.SelectedItem) { '撤销完全访问' } else { '允许切换完全访问' }
+        return
+    }
     $allShare.Enabled = $share.Enabled
     $allShare.Text = if ($script:sharedAll -contains $devices.SelectedItem) { '停止共享全部 DSH' } else { '共享全部 DSH' }
-    $codexShare.Enabled = $share.Enabled
-    $codexShare.Text = if ($script:codex -contains $devices.SelectedItem) { '停止共享 Codex 对话' } else { '共享 Codex 对话' }
     $share.Text = if ($script:sharedAll -contains $devices.SelectedItem -or $script:shared -contains $devices.SelectedItem) {
-        if (($script:previews -contains $devices.SelectedItem) -and ($script:controls -contains $devices.SelectedItem)) { '停止远程工作' } else { '一键开启远程工作' }
-    } else { '一键开启远程工作' }
+        if (($script:uploads -contains $devices.SelectedItem) -and ($script:previews -contains $devices.SelectedItem) -and ($script:controls -contains $devices.SelectedItem)) { '停止远程工作' } else { '开启远程工作和文件收发' }
+    } else { '开启远程工作和文件收发' }
 }
-$codexShare.Add_Click({
-    $device = $devices.SelectedItem
-    if (!$device) { return }
-    $directory = $folder.Text
-    $enable = $script:codex -notcontains $device
-    $message = if ($enable) { "允许 $device 查看此目录的 Codex 历史、新建和续聊空闲对话、切换模型？`n`n$directory`n`n使用电脑的 Codex 账户和额度。仅限自己的手机。请勿同时在电脑操作同一对话。" } else { "停止共享 Codex 并断开该手机？" }
-    if ([Windows.Forms.MessageBox]::Show($form, $message, $codexShare.Text, 'YesNo') -eq 'Yes') {
-        $request = @{ username = $device; directory = $directory; enable = $enable } | ConvertTo-Json -Compress
-        [Console]::WriteLine('codex:' + $request)
-    }
-})
 $devices.Add_SelectedIndexChanged({ Update-DesktopShare })
 $share.Add_Click({
     $device = $devices.SelectedItem
     if (!$device) { return }
+    if ($script:fixed) {
+        $enable = $script:controls -notcontains $device
+        if ($enable -and [Windows.Forms.MessageBox]::Show($form, "允许所选手机切换权限（含完全访问）、确认命令和文件变更？获批的命令可能越过项目沙箱。仅授权你信任的手机。", '允许手机审批', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+        $share.Enabled = $false
+        [Console]::WriteLine('control:' + (@{username=$device; enable=$enable; directory=$folder.Text} | ConvertTo-Json -Compress))
+        return
+    }
     $enable = $share.Text -ne '停止远程工作'
     $scope = if ($script:sharedAll -contains $device) { 'all' } else { 'root' }
     $request = @{ username = $device; directory = $folder.Text; enable = $enable; scope = $scope } | ConvertTo-Json -Compress
@@ -87,6 +85,12 @@ $share.Add_Click({
 $allShare.Add_Click({
     $device = $devices.SelectedItem
     if (!$device) { return }
+    if ($script:fixed) {
+        $enable = $script:full -notcontains $device
+        if ($enable -and [Windows.Forms.MessageBox]::Show($form, "允许 $device 在手机确认后让 Codex 完全访问电脑？可访问项目外文件、联网和执行命令，无需逐次批准。只允许自己信任的手机。", '完全访问电脑', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+        [Console]::WriteLine('full:' + (@{username=$device; enable=$enable; directory=$folder.Text} | ConvertTo-Json -Compress))
+        return
+    }
     $enable = $script:sharedAll -notcontains $device
     $message = if ($enable) { "允许 $device 查看此电脑上 DSH 的全部非归档对话，并在空闲时继续对话？`n`n包含不同工作目录的项目。对话内容可能包含敏感信息，只授权自己的手机。" } else { "停止向 $device 共享全部 DSH 对话并断开该手机？" }
     if ([Windows.Forms.MessageBox]::Show($form, $message, $allShare.Text, 'YesNo') -eq 'Yes') {
@@ -135,19 +139,25 @@ $timer.Add_Tick({
             $form.WindowState = 'Normal'
             $form.Activate()
         }
+        $script:fixed = $data.fixedRoot
         if ($data.fixedRoot) {
+            $form.ClientSize = [Drawing.Size]::new(460, 688)
+            $allShare.SetBounds(28,636,408,36)
+            $allShare.Visible = $true
+            $share.Visible = $true
+            $share.Width = 408
             $form.Text = 'SugarDot · Codex 手机连接'
             $title.Text = '扫码连接 Codex'
             $choose.Visible = $false
             $folder.Width = 408
-            $hint.Text = '远程主机页扫码 · 关闭窗口即停止连接'
+            $hint.Text = "扫码共享 $(@($data.extraRoots).Count + 1) 个文件夹，手机可切换至完全访问电脑"
         } else {
             $form.ClientSize = [Drawing.Size]::new(460, 688)
+            $title.Text = '扫码连接 DSH NEXT'
             $share.Visible = $true
             $allShare.Visible = $true
             $disconnect.Visible = $true
-            $codexShare.Visible = $true
-            $hint.Text = '扫码即共享下方目录的 DSH 对话、文件预览和权限切换'
+            $hint.Text = '扫码即共享下方目录的 DSH 对话、文件收发和权限切换'
         }
         $folder.Text = $data.root
         $script:address = if ($data.host) { "$($data.host):$($data.port)    ·    已配对 $($data.devices.Count) 台" } else { $data.networkStatus }
@@ -156,16 +166,19 @@ $timer.Add_Tick({
         $previous = $devices.SelectedItem
         $script:shared = @($data.shared)
         $script:sharedAll = @($data.sharedAll)
+        $script:uploads = @($data.uploads)
         $script:previews = @($data.previews)
         $script:controls = @($data.controls)
-        $script:codex = @($data.codex)
+        $script:full = @($data.full)
         $devices.Items.Clear()
         foreach ($device in $data.devices) { [void]$devices.Items.Add($device) }
         $remove.Enabled = $devices.Items.Count -gt 0
-        if ($previous -and $devices.Items.Contains($previous)) { $devices.SelectedItem = $previous }
+        if ($data.requestedDevice -and $devices.Items.Contains($data.requestedDevice)) { $devices.SelectedItem = $data.requestedDevice }
+        elseif ($previous -and $devices.Items.Contains($previous)) { $devices.SelectedItem = $previous }
         elseif ($remove.Enabled) { $devices.SelectedIndex = $devices.Items.Count - 1 }
         Update-DesktopShare
         $status.Text = $data.status
+        $script:statusUntil = [DateTime]::UtcNow.AddSeconds($(if ($data.requestedDevice) { 30 } else { 4 }))
         $script:expires = $data.expires
         if ($picture.Image) { $picture.Image.Dispose(); $picture.Image = $null }
         if ($data.qr) {
@@ -177,7 +190,7 @@ $timer.Add_Tick({
     }
     if ($picture.Image) {
         $seconds = [Math]::Ceiling(($script:expires - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000)
-        $status.Text = "配对码剩余 $seconds 秒 · 请勿分享"
+        if (!$status.Text -or [DateTime]::UtcNow -ge $script:statusUntil) { $status.Text = "配对码剩余 $seconds 秒 · 请勿分享" }
         if ($seconds -le 0) { $picture.Image.Dispose(); $picture.Image = $null; $status.Text = '配对码已过期，请刷新' }
     }
 })

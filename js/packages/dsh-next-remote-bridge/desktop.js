@@ -1,5 +1,6 @@
 import { realpath } from 'node:fs/promises'
 import path from 'node:path'
+import { mobileInbox } from './mobile-inbox.js'
 import { desktopMetrics } from './metrics.js'
 import { desktopPreview, insideRoot as inside } from './previews.js'
 
@@ -31,13 +32,33 @@ function message(event) {
   if (text) return { seq, role: user ? 'user' : 'assistant', text }
 }
 
-function history(events, before) {
+function history(events, before, tools, running) {
+  // DSH exposes tool names and lifecycle only. Keep raw arguments and output on the desktop.
+  const results = new Map()
   const messages = []
   let remaining = 100_000
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]
-    if (event.seq >= before) continue
-    const item = message(event)
+    if (tools && ['turn/end','turn/start','app/stopped','app/error'].includes(event.type)) {
+      running = false
+      results.clear()
+    }
+    if (event.seq >= before && event.type !== 'tool/result') continue
+    if (tools && event.type === 'tool/result' && event.data?.message?.toolCallId) {
+      const {message, error} = event.data
+      results.set(message.toolCallId, error || message.isError ? 'failed' : 'done')
+      continue
+    }
+    let item = message(event)
+    if (tools && event.type === 'tool/call') {
+      const {name, callId} = event.data
+      if (!results.has(callId) && !running) continue
+      const title = String(name || 'tool').slice(0, 128)
+      const kind = ['shell','bash','exec'].includes(title) ? 'command' : 'tool'
+      item = {seq:event.seq, role:'tool', text:'', tool:{kind,title,status:results.get(callId) || 'running'}}
+      results.delete(callId)
+    }
+    if (tools && item?.role === 'assistant' && messages[0]?.role === 'tool') item.phase = 'commentary'
     if (!item) continue
     if (messages.length === 40 || messages.length && item.text.length > remaining) return { messages, more: true }
     if (item.text.length > remaining) item.text = item.text.slice(0, remaining) + '…'
@@ -76,6 +97,8 @@ const safeName = name => typeof name === 'string' && !name.includes('://') && na
 
 export function desktopChannel(ctx, root, authorized, signal, options = {}) {
   const known = new Set()
+  const canUpload = () => authorized() && Boolean(options.uploads?.())
+  const inbox = mobileInbox(signal, canUpload)
   const writing = new Set()
   const cached = new Map()
   const labels = new Map()
@@ -186,7 +209,8 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       const withinProject = inside(root, header.cwd) && inside(root, folder) &&
         inside(root, await realpath(header.cwd)) && inside(root, await realpath(folder))
       if (before === scopeOnly) return { folder, withinProject, origin: header.origin }
-      const page = history(events, before)
+      const page = history(events, before, client.tools === 1, agent?.status === 'running')
+      if (before === Infinity && options.uploads && client.workspace === 1) page.uploadAllowed = withinProject && canUpload()
       if (metrics) {
         const summary = desktopMetrics(events, observation.projections?.values, page.messages, before === Infinity ? client.zone : undefined)
         if (before === Infinity) page.summary = summary
@@ -290,9 +314,23 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     if (action === 'status') {
       const agent = ctx.agents.get(id)
       return { running: agent?.status === 'running', cursor: agent ? agent.session.seq - 1 : null,
-        filesAllowed: Boolean(options.files?.()), controlsAllowed: Boolean(options.controls?.()) }
+        ...(options.uploads ? { uploadAllowed: canUpload() } : {}), filesAllowed: Boolean(options.files?.()), controlsAllowed: Boolean(options.controls?.()) }
     }
     if (action === 'read') return read(query, id, params.before ?? Infinity, params.metrics === 1, params)
+    if (['uploadStart','uploadChunk','uploadFinish','uploadCancel'].includes(action)) {
+      requireDesktop(canUpload(), 'inbox_denied')
+      let cwd
+      if (action === 'uploadStart' || action === 'uploadFinish') {
+        const scope = await read(query, id, scopeOnly)
+        requireDesktop(scope.withinProject && !writing.has(id), 'files-locked')
+        const agent = ctx.agents.get(id)
+        requireDesktop(!agent || agent.status === 'idle' && !agent.inbox?.hasPending, 'busy')
+        cwd = await realpath(scope.folder)
+        requireDesktop(inside(root,cwd) && visible(id,scope.origin), 'hidden')
+      }
+      try { return await inbox.transfer(action, params, cwd) }
+      catch { return {error:canUpload() ? 'upload_failed' : 'inbox_denied'} }
+    }
     if (action === 'files' || action === 'preview') {
       requireDesktop(options.files?.(), 'files-locked')
       const scope = await read(query, id, scopeOnly)
@@ -344,8 +382,9 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
         await agent.model.select(route)
         return { selected: selection(agent.model.current()) }
       }
-      const { text, requestId } = params
-      requireDesktop(typeof text === 'string' && text.trim() && text.length <= 32_000)
+      const { text, requestId, uploadId } = params
+      requireDesktop(!uploadId || action === 'send', 'command')
+      requireDesktop(typeof text === 'string' && (text.trim() || uploadId) && text.length <= 32_000)
       if (action === 'execute') {
         const name = /^\/([a-z]+)(?:\s|$)/.exec(text)?.[1]
         requireDesktop(availableCommands(ctx, agent).includes(name), 'command')
@@ -355,8 +394,17 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       }
       requireDesktop(!text.trimStart().startsWith('/'), 'command')
       requireDesktop(typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
-      const reply = await controller.prompt({ sessionId: id, requestId, mode: 'queue', content: [{ type: 'text', text }] }, signal)
+      let prompt = text
+      if (uploadId) {
+        requireDesktop(scope.withinProject && canUpload(), 'inbox_denied')
+        try { prompt = await inbox.prompt(id, await realpath(scope.folder), uploadId, text) }
+        catch { return {error:'upload_failed'} }
+        ready()
+        requireDesktop(scope.folder === ctx.workingDirectory.get(agent.session) && canUpload(), 'hidden')
+      }
+      const reply = await controller.prompt({ sessionId: id, requestId, mode: 'queue', content: [{ type: 'text', text: prompt }] }, signal)
       requireDesktop(reply?.accepted)
+      if (uploadId) inbox.consume(uploadId)
       return { accepted: true }
     } finally { writing.delete(id) }
   }

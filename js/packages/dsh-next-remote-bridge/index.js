@@ -1,11 +1,11 @@
-import { createHash, generateKeyPairSync } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { pairingManager } from './pairing.js'
 import { assistants, phoneModels } from './assistants.js'
 import { channelRegistry, lanListener } from './connections.js'
-import { promises as fs } from 'node:fs'
+import { promises as fs, watch } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { isIPv4 } from 'node:net'
+import { connectClient, createAccessRecord, privateAddresses, isPrivateIpv4 } from './transport.js'
 import Schema from '@deepseek-ai/schemastery'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { HarnessSdkJsonRpcServer } from '@deepseek-ai/dsh-sdk-jsonrpc-server'
@@ -43,28 +43,6 @@ Remote(PairingPanel.prototype.open, {
   kind: 'method',
   addInitializer(initialize) { initialize.call(Object.create(PairingPanel.prototype)) },
 })
-
-function isPrivateIpv4(address) {
-  if (!isIPv4(address)) return false
-  const [first, second] = address.split('.').map(Number)
-  return first === 10 || first === 192 && second === 168 || first === 172 && second >= 16 && second <= 31
-}
-
-function privateAddresses() {
-  return Object.values(os.networkInterfaces()).flatMap(values => values ?? [])
-    .filter(value => (value.family === 'IPv4' || value.family === 4) && !value.internal && isPrivateIpv4(value.address))
-    .map(value => value.address)
-}
-
-function createAccessRecord() {
-  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 })
-  const privateKeyPem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString()
-  const parsed = ssh2.utils.parseKey(privateKeyPem)
-  if (parsed instanceof Error || Array.isArray(parsed)) throw new Error('Could not create the SSH host key')
-  const publicKey = parsed.getPublicSSH()
-  const fingerprint = `SHA256:${createHash('sha256').update(publicKey).digest('base64').replace(/=+$/, '')}`
-  return { kind: 'grant', payload: { devices: [], privateKey: privateKeyPem, fingerprint } }
-}
 
 async function accessRecord(ctx) {
   const existing = await ctx.credentials.readRecord(secretKey)
@@ -106,41 +84,6 @@ function sessionPeer(transport, prefix) {
       return transport.request(method, external(params), signal)
     },
   }
-}
-
-function readPreamble(channel, onReady, onFailure) {
-  let buffer = Buffer.alloc(0)
-  let finished = false
-  const timer = setTimeout(() => finish(new Error('SSH preamble timed out')), 20_000)
-  const onData = chunk => {
-    if (finished) return
-    buffer = Buffer.concat([buffer, chunk])
-    if (buffer.length > 65_536) return finish(new Error('SSH preamble exceeded its size limit'))
-    const boundary = buffer.indexOf('\n\n')
-    if (boundary < 0) return
-    const variables = Object.create(null)
-    for (const line of buffer.subarray(0, boundary).toString('utf8').split('\n')) {
-      if (!line) continue
-      const separator = line.indexOf('=')
-      if (separator <= 0) return finish(new Error('Invalid SSH preamble'))
-      const key = line.slice(0, separator)
-      if (!/^[A-Z_][A-Z0-9_]*$/.test(key)) return finish(new Error('Invalid SSH environment name'))
-      variables[key] = line.slice(separator + 1)
-    }
-    channel.pause()
-    const extra = buffer.subarray(boundary + 2)
-    finish(undefined, variables, extra)
-  }
-  function finish(error, variables, extra) {
-    if (finished) return
-    finished = true
-    clearTimeout(timer)
-    channel.off('data', onData)
-    if (error) onFailure(error)
-    else onReady(variables, extra)
-  }
-  channel.on('data', onData)
-  channel.on('close', () => finish(new Error('SSH channel closed before its preamble completed')))
 }
 
 async function installSdkChannel(ctx, channel, variables, bufferedData, registry, manager, username, valid) {
@@ -198,58 +141,8 @@ async function installSdkChannel(ctx, channel, variables, bufferedData, registry
   })
 }
 
-function rejectChannel(channel, kind, error) {
-  if (channel.destroyed || channel.closed || channel.writableEnded) return
-  const detail = String(error?.message ?? error).replace(/[\r\n]/g, ' ').slice(0, 240)
-  channel.end(`DSH-REMOTE-ERR ${kind} ${detail}\n`)
-}
-
-function connectClient(sshClient, ctx, manager, clients, registry) {
-  let identity
-  sshClient.on('authentication', auth => {
-    if (!clients.has(sshClient)) return auth.reject()
-    if (auth.method === 'password' && typeof auth.password === 'string') {
-      identity = manager.authenticate(auth.username, auth.password)
-    }
-    if (!identity) return auth.reject(['password'])
-    clients.set(sshClient, identity.username)
-    auth.accept()
-  })
-  sshClient.on('ready', () => {
-    sshClient.on('session', (accept, reject) => {
-      if (!clients.has(sshClient)) return reject?.()
-      const session = accept()
-      session.on('shell', (_accept, decline) => decline?.())
-      session.on('subsystem', (_accept, decline) => decline?.())
-      session.on('exec', (acceptExec, rejectExec, info) => {
-        if (!clients.has(sshClient)) return rejectExec?.()
-        const command = typeof info.command === 'string' ? info.command : ''
-        if (identity.ticket) {
-          if (command !== 'sugardot-pair-v1') return rejectExec?.()
-          const channel = acceptExec()
-          channel.on('error', () => channel.destroy())
-          void manager.issue(identity.ticket, channel)
-          return
-        }
-        if (command.length > 8192 || !command.startsWith("sh -c 'while IFS= read -r l") || !command.includes('--profile sdk')) {
-          rejectExec?.()
-          return
-        }
-        const channel = acceptExec()
-        channel.on('error', () => channel.destroy())
-        readPreamble(channel, (variables, extra) => {
-          installSdkChannel(ctx, channel, variables, extra, registry, manager, identity.username,
-            () => clients.get(sshClient) === identity.username && manager.paired(identity.username))
-            .catch(error => rejectChannel(channel, 'workdir', error))
-        }, error => rejectChannel(channel, 'nodsh', error))
-      })
-    })
-  })
-  sshClient.on('error', error => console.warn(`[${name}] SSH client error`, error.message))
-}
-
 export async function apply(ctx, config) {
-  if (!/^[A-Za-z0-9._-]{1,32}$/.test(config.username)) throw new Error('Username contains unsupported characters')
+  if (config.username === 'sugardot-codex' || !/^[A-Za-z0-9._-]{1,32}$/.test(config.username)) throw new Error('Username contains unsupported characters')
 
   const preferred = config.listenAddress.trim()
   if (preferred && !isPrivateIpv4(preferred)) throw new Error('Use a private IPv4 address for the bridge')
@@ -257,6 +150,7 @@ export async function apply(ctx, config) {
   const clients = new Map()
 
   await ctx.effect(async () => {
+    let trayWatcher
     let listener
     let manager
     const registry = channelRegistry((username, active) => manager.connected(username, active))
@@ -296,7 +190,7 @@ export async function apply(ctx, config) {
             hostKeys: [record.privateKey], keepaliveInterval: 15000, keepaliveCountMax: 3,
           }, client => {
             clients.set(client, undefined)
-            connectClient(client, ctx, manager, clients, registry)
+            connectClient(client, installSdkChannel.bind(null, ctx), manager, clients, registry)
             client.once('close', () => clients.delete(client))
           })
           await new Promise((resolve, reject) => {
@@ -313,8 +207,23 @@ export async function apply(ctx, config) {
       })
       await listener.start()
       new PairingPanel(ctx, manager)
+      // Local, one-way signal only. No code, grants or device data cross this boundary.
+      if (process.env.LOCALAPPDATA && !process.env.NODE_TEST_CONTEXT) {
+        try {
+          const tray = path.join(process.env.LOCALAPPDATA, 'SugarDot', 'Bridge')
+          await fs.mkdir(tray, { recursive: true })
+          const request = path.join(tray, 'show-dsh')
+          trayWatcher = watch(tray, { persistent: false }, async (_, file) => {
+            if (file !== 'show-dsh') return
+            try { await fs.unlink(request) } catch { return }
+            try { await manager.show() } catch { console.warn('SugarDot pairing panel unavailable') }
+          })
+          trayWatcher.on('error', () => trayWatcher.close())
+        } catch { console.warn('SugarDot tray integration unavailable') }
+      }
     }
     const stop = async () => {
+      trayWatcher?.close()
       await listener?.stop()
       await registry.stop()
       await manager?.close()

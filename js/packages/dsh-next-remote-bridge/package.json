@@ -1,7 +1,7 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.6.0",
-  "description": "Provides an authenticated SSH SDK channel from SugarDot to this DSH NEXT profile.",
+  "version": "1.11.0",
+  "description": "Pair SugarDot with DSH NEXT or Codex through the active client.",
   "private": true,
   "type": "module",
   "main": "./index.js",
@@ -19,6 +19,9 @@
     "previews.js",
     "metrics.js",
     "codex.js",
+    "projects.js",
+    "mobile-tools.js",
+    "mobile-inbox.js",
     "assistants.js",
     "connections.js",
     "pairing.js",
@@ -27,21 +30,33 @@
     "cordis.patch.yml",
     "icon.png",
     "locale/*.json",
-    "docs/DETAIL.md"
+    "docs/DETAIL.md",
+    "transport.js",
+    "codex-host.js",
+    "desktop-server.js",
+    "protect.ps1",
+    ".codex-plugin/plugin.json",
+    "skills/"
   ],
   "icon": "./icon.png",
   "dependencies": {
     "qrcode-generator": "1.4.4",
     "ssh2": "1.17.0"
   },
-  "bundleDependencies": ["ssh2", "qrcode-generator"],
+  "bundleDependencies": [
+    "ssh2",
+    "qrcode-generator"
+  ],
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
       "platform": "web",
-      "inject": ["@deepseek-ai/dsh-client-ui-slots", "@deepseek-ai/dsh-client-connection"]
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-connection"
+      ]
     }
   }
 }

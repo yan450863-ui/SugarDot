@@ -8,6 +8,18 @@ import org.junit.Test
 class DesktopDrawerTest {
     private fun row(id: String) = DesktopRow(id, id, "DSH · demo", false, 123L)
 
+    @Test fun separatesSourceAndPathAndSortsByActivity() {
+        val rows = listOf(row("a").copy(project = "Codex · work/demo", assistant = "codex"),
+            row("b").copy(project = "Codex · other/demo", assistant = "codex"),
+            row("c").copy(project = "work/demo"),
+            row("d").copy(project = "Codex · work/demo", assistant = "codex", updated = 999))
+        val groups = desktopProjects(rows, "")
+        assertEquals(3, groups.size)
+        assertEquals(listOf("d", "a"), groups.values.first().map { it.id })
+        assertEquals(2, desktopProjects(rows, "work/").size)
+        assertEquals("b", desktopProjects(rows, "other").values.single().single().id)
+    }
+
     @Test fun followsPaginationDeduplicatesAndExcludesCreateAction() = runBlocking {
         val calls = mutableListOf<Int>()
         val rows = readDesktopRows(true) { offset ->

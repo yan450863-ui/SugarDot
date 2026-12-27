@@ -69,6 +69,7 @@ class RemoteEngine internal constructor(
     private val mutex = Mutex()
     private val _state = MutableStateFlow<RemoteState>(RemoteState.Idle)
     val state: StateFlow<RemoteState> = _state.asStateFlow()
+    internal val desktopLive = kotlinx.coroutines.flow.MutableSharedFlow<Pair<Int, kotlinx.serialization.json.JsonObject>>()
     @Volatile private var runtime: RemoteRuntime? = null
     private var connectedHost: RemoteHost? = null // Bound to runtime under mutex.
     @Volatile override var generation: Int = 0; private set
@@ -181,7 +182,10 @@ class RemoteEngine internal constructor(
             val t0 = System.currentTimeMillis()
             val rt = RemoteRuntime.start(hosts.target(host), hosts.launch(host), scope,
                 onRequest = { m, p -> sessions.get().onServerRequest(m, p) },
-                onNotification = { m, p -> sessions.get().onNotification(m, p, gen, this) },
+                onNotification = { m, p ->
+                    if (m == "desktop/live") desktopLive.emit(gen to p)
+                    else sessions.get().onNotification(m, p, gen, this)
+                },
                 onClosed = { onGone(gen) })
             try {
                 if (paired) hosts.rememberConnection(host)

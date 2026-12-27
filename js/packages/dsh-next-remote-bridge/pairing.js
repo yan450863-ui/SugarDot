@@ -9,19 +9,24 @@ import qrcode from 'qrcode-generator'
 const digest = value => createHash('sha256').update(value).digest('hex')
 const randomSecret = () => randomBytes(24).toString('base64url')
 
-export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, fixedRoot = false }) {
+export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, background = false, fixedRoot = false, extraRoots = [] }) {
   let devices = record.devices ?? []
   const connections = new Map()
   const paired = username => devices.some(device => device.username === username)
   let networkStatus = ''
   const canUseDesktop = username => !fixedRoot && devices.some(device => device.username === username && device.desktopRoot === root)
   const canUseDesktopAll = username => !fixedRoot && devices.some(device => device.username === username && device.desktopScope === 'all')
-  const canUseCodex = username => !fixedRoot && devices.some(device => device.username === username && device.codexRoot === root)
+  const canUseCodex = username => fixedRoot && paired(username)
+  const canUpload = username => fixedRoot ? canUseCodex(username) : canPreview(username) && devices.some(d => d.username === username && d.uploadRoot === root)
   const shared = username => canUseDesktop(username) || canUseDesktopAll(username)
   const canPreview = username => shared(username) && devices.some(d => d.username === username && d.previewRoot === root)
-  const canControl = username => shared(username) && devices.some(d => d.username === username && d.controlRoot === root)
+  // An explicit device restriction always wins, including after a restart.
+  const canControl = username => devices.some(d => d.username === username && (fixedRoot
+    ? d.controlRoot === undefined || d.controlRoot === root
+    : shared(username) && d.controlRoot === root))
+  const canFull = username => fixedRoot && canControl(username) && devices.some(d => d.username === username && d.allowFull !== false)
   const workAccess = scope => ({ desktopScope: scope, desktopRoot: scope === 'root' ? root : null,
-    previewRoot: root, controlRoot: root })
+    uploadRoot: root, previewRoot: root, controlRoot: root })
   let invite
   let window
   let opening
@@ -30,15 +35,26 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     pending = pending.then(action).catch(() => render('操作失败，请重试'))
     return pending
   }
-  function render(status = '', activate = false) {
+  let lastRequest = 0
+  async function requestAccess(username, preset) {
+    if (!background || !canUseCodex(username) || !["workspace-write", "danger-full-access"].includes(preset) || Date.now() - lastRequest < 5000) return false
+    lastRequest = Date.now()
+    await show()
+    if (!window?.stdin.writable || !canUseCodex(username)) return false
+    render(preset === "workspace-write" ? "手机申请项目写入和审批" : "手机申请完全访问，请核对设备", true, username)
+    return true
+  }
+  function render(status = '', activate = false, requestedDevice) {
     if (!window?.stdin.writable) return
-    window.stdin.write(JSON.stringify({ host, port, root, fixedRoot, activate, devices: devices.map(device => device.username),
+    window.stdin.write(JSON.stringify({ host, port, root, extraRoots, fixedRoot, background, activate, requestedDevice, devices: devices.map(device => device.username),
       online: [...connections.keys()].filter(paired), networkStatus,
       shared: devices.map(device => device.username).filter(canUseDesktop),
       sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
+      uploads: devices.map(device => device.username).filter(canUpload),
       previews: devices.map(device => device.username).filter(canPreview),
       controls: devices.map(device => device.username).filter(canControl),
-      codex: devices.map(device => device.username).filter(canUseCodex),
+      full: devices.map(device => device.username).filter(canFull),
+
       qr: invite?.image ?? '', expires: invite?.expires ?? 0, status }) + '\n')
   }
   function refresh() {
@@ -82,7 +98,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       ticket.used = true
       const username = 'sd-' + randomBytes(8).toString('hex')
       const password = randomSecret()
-      const updated = [...devices, { username, hash: digest(password), ...(fixedRoot ? {} : workAccess('root')) }]
+      const updated = [...devices, { username, hash: digest(password), ...(fixedRoot ? {controlRoot:root,allowFull:true} : workAccess('root')) }]
       await save(updated, root)
       devices = updated
       channel.end(JSON.stringify({ username, password, key }) + '\n')
@@ -93,25 +109,40 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   function handle(action) {
     if (action === 'ready') return onReady?.()
     if (action === 'refresh') return refresh()
+    if (fixedRoot && action.startsWith('full:')) return enqueue(async () => {
+      const { username, enable, directory } = JSON.parse(action.slice(5))
+      if (!canControl(username) || typeof enable !== 'boolean' || directory !== root) throw new Error('Invalid grant')
+      const updated = devices.map(d => d.username === username ? {...d,allowFull:enable} : d)
+      await save(updated, root)
+      devices = updated
+      if (!enable) disconnect(username)
+      render(enable ? '已允许切换完全访问' : '已撤销完全访问')
+    })
+    if (fixedRoot && action.startsWith('control:')) return enqueue(async () => {
+      const { username, enable, directory } = JSON.parse(action.slice(8))
+      if (!paired(username) || typeof enable !== 'boolean' || directory !== root) throw new Error('Invalid grant')
+      const updated = devices.map(d => d.username === username ? { ...d, controlRoot: enable ? root : null } : d)
+      await save(updated, root)
+      devices = updated
+      if (!enable) disconnect(username)
+      render(enable ? '已允许手机切换权限' : '已恢复只读')
+    })
     if (!fixedRoot && action.startsWith('disconnect:')) {
       const username = action.slice(11)
       if (paired(username)) disconnect(username)
       return
     }
-    if (!fixedRoot && /^(desktop|codex):/.test(action)) return enqueue(async () => {
-      const codex = action.startsWith('codex:')
-      const { username, enable, directory, scope: requestedScope = 'root' } = JSON.parse(action.slice(action.indexOf(':') + 1))
-      const scope = codex ? 'root' : requestedScope
-      if (directory !== root || typeof enable !== 'boolean' || !['root', 'all'].includes(scope) || codex && scope !== 'root' ||
+    if (!fixedRoot && action.startsWith('desktop:')) return enqueue(async () => {
+      const { username, enable, directory, scope = 'root' } = JSON.parse(action.slice(action.indexOf(':') + 1))
+      if (directory !== root || typeof enable !== 'boolean' || !['root', 'all'].includes(scope) ||
           !devices.some(device => device.username === username)) throw new Error('Device or directory changed')
-      const narrowed = !codex && scope === 'root' && canUseDesktopAll(username)
-      const change = codex ? { codexRoot: enable ? root : null }
-        : enable ? workAccess(scope) : { desktopRoot: null, desktopScope: null, previewRoot: null, controlRoot: null }
+      const narrowed = scope === 'root' && canUseDesktopAll(username)
+      const change = enable ? workAccess(scope) : { desktopRoot: null, desktopScope: null, uploadRoot: null, previewRoot: null, controlRoot: null }
       const updated = devices.map(device => device.username === username ? { ...device, ...change } : device)
       await save(updated, root)
       devices = updated
       if (!enable || narrowed) disconnect(username)
-      render(`${enable ? '已共享' : '已停止共享'} ${codex ? 'Codex' : scope === 'all' ? '全部 DSH' : 'DSH'} 对话`)
+      render(`${enable ? '已共享' : '已停止共享'} ${scope === 'all' ? '全部 DSH' : 'DSH'} 对话`)
     })
     if (action.startsWith('remove:')) {
       const username = action.slice(7)
@@ -126,7 +157,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (!fixedRoot && action.startsWith('folder:')) return enqueue(async () => {
       const target = await realpath(action.slice(7))
       if (!path.isAbsolute(target) || !(await stat(target)).isDirectory()) throw new Error('Invalid directory')
-      const updated = devices.map(device => ({ ...device, desktopRoot: null, desktopScope: null, codexRoot: null, previewRoot: null, controlRoot: null }))
+      const updated = devices.map(device => ({ ...device, desktopRoot: null, desktopScope: null, codexRoot: null, uploadRoot: null, previewRoot: null, controlRoot: null }))
       await save(updated, target)
       devices = updated
       root = target
@@ -136,6 +167,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   }
   function show() {
     if (window) {
+      if (!invite || invite.expires <= Date.now()) refresh()
       render('', true)
       return opening
     }
@@ -170,8 +202,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return opening
     }
   }
-  return { show, refresh, authenticate, issue, handle, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl,
-    paired, endpoint, connected, get root() { return root }, async close() {
+  return { requestAccess: background && fixedRoot ? requestAccess : undefined, show, refresh, authenticate, issue, handle, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
+    paired, endpoint, connected, get online() { return connections.size }, get root() { return root }, async close() {
     invite = undefined
     window?.stdin.end()
     await pending

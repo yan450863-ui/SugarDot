@@ -16,6 +16,19 @@ import io.github.jackwener.dsh.core.remote.DesktopPermissions
 internal fun DesktopPermissions.presets(): List<PermissionPreset> = PermissionPreset.entries.filter { it.id in options }
 
 @Composable
+internal fun DesktopPolicyNote(policy: DesktopPermissions) {
+    val applied = PermissionPreset.entries.firstOrNull { it.id == policy.applied }
+    val note = when {
+        !policy.persistent && policy.current == PermissionPreset.Full.id -> stringResource(R.string.desktop_full_once)
+        applied == null -> stringResource(R.string.desktop_phone_policy)
+        policy.current != applied.id -> stringResource(R.string.desktop_next_policy,
+            stringResource(if (applied == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(applied)))
+        else -> return
+    }
+    Text(note, Modifier.padding(10.dp), style = DshType.xs13, color = workMuted)
+}
+
+@Composable
 internal fun DesktopControls(session: DesktopSummary, change: ((PermissionPreset) -> Unit)?) {
     val policy = session.permissions
     val preset = PermissionPreset.entries.firstOrNull { it.id == policy?.current }
@@ -23,15 +36,16 @@ internal fun DesktopControls(session: DesktopSummary, change: ((PermissionPreset
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (policy != null && preset != null) key(policy, session.running) {
             var page by remember { mutableStateOf<HeaderPage?>(null) }
-            val canChange = policy.writable && !session.running && change != null
+            val canChange = (policy.writable || policy.requestAccess) && !session.running && change != null
             Box {
-                HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(sugarPermissionLabel(preset))),
+                HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(if (policy.codex && preset == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(preset))),
                     { page = HeaderPage.Permission }) { SugarShield(preset) }
                 DMenu(page != null, { page = null }, Modifier.width(296.dp)) {
                     SessionControlCard(page ?: HeaderPage.Permission, preset, { if (canChange) change(it) },
                         false, null, meter ?: ContextMeter(0, 0), "", { page = it }, { page = null },
-                        choices = if (canChange) policy.presets() else listOf(preset), writable = canChange, desktop = true)
-                    if (!policy.writable || session.running) Text(stringResource(if (session.running) R.string.desktop_busy
+                        choices = if (policy.codex || canChange) policy.presets() else listOf(preset), writable = canChange, desktop = true, codex = policy.codex, directPolicy = policy.persistent, requestAccess = policy.requestAccess)
+                    if (policy.codex && page == HeaderPage.Permission) DesktopPolicyNote(policy)
+                    else if (!policy.writable || session.running) Text(stringResource(if (session.running) R.string.desktop_busy
                         else R.string.desktop_control_locked), Modifier.padding(10.dp), style = DshType.xs13, color = workMuted)
                 }
             }

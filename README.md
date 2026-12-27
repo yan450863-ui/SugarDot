@@ -1,5 +1,9 @@
 # SugarDot 糖点
 
+[Windows 连接助手](https://github.com/yan450863-ui/SugarDot/releases/latest/download/SugarDotBridge.exe) · [文件夹共享与手机配对说明](js/packages/dsh-next-remote-bridge/docs/DETAIL.md)
+
+仅配对自己的可信手机。升级连接助手前请检查已配对设备。Codex 已配对手机可直接将对话切换至完全访问，允许执行命令和修改共享文件夹之外的文件。可在电脑「配对与设备」中限制或移除设备。
+
 **Android 手机上的开源 AI Agent。** 让小点查网页、整理文件，或在你授权后打开其他 App、读取页面、点按和输入。你可以自选模型，在同一个会话里查看执行步骤和结果。
 
 [下载最新正式版 APK（进入发行页）](https://github.com/yan450863-ui/SugarDot/releases/latest) · [安装](#安装) · [手机自动化](#手机自动化) · [隐私与权限](#隐私与权限) · [维护与反馈](#维护与反馈)

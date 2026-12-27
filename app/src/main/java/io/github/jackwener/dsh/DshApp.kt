@@ -47,7 +47,7 @@ class DshApp : Application() {
     }
 
     private fun initializeFeatures() {
-        if (initialized) return
+        if (initialized || io.github.jackwener.dsh.core.platform.AutoStart.stopped(this)) return
         initialized = true
         importDebugKey()
         TriggerEvents.init(this)

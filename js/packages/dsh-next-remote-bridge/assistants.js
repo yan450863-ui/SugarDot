@@ -43,11 +43,11 @@ export function assistants(ctx, cwd, manager, username, signal) {
     (manager.canUseDesktop(username) || manager.canUseDesktopAll(username))
   const codexAllowed = () => !signal.aborted && manager.root === root && manager.canUseCodex(username)
   const dsh = desktopChannel(ctx, cwd, dshAllowed, signal, {
-    allSessions: dshAllAllowed, files: () => dshAllowed() && manager.canPreview?.(username),
+    allSessions: dshAllAllowed, uploads: () => dshAllowed() && manager.canUpload?.(username), files: () => dshAllowed() && manager.canPreview?.(username),
     controls: () => dshAllowed() && manager.canControl?.(username),
   })
   const phone = desktopChannel(ctx, cwd, () => manager.root === root, signal)
-  const codex = codexChannel(cwd, codexAllowed, signal)
+  const codex = codexChannel(cwd, codexAllowed, signal, manager.codexStart, () => manager.canControl?.(username), () => manager.canFull?.(username), () => manager.canUpload?.(username), manager.extraRoots)
   let selected
   let generation = 0
   const pages = new Map()
@@ -120,6 +120,11 @@ export function assistants(ctx, cwd, manager, username, signal) {
       const created = await draft
       if (created.error) { draft = undefined; return created }
       id = created.id
+    }
+    if (action === "requestAccess" && manager.requestAccess) {
+      const state = await codex("status", { id })
+      if (state.error || state.running || !codexAllowed()) return { error: state.error || "busy" }
+      return await manager.requestAccess(username, params.preset) ? { accepted: true } : { error: "busy" }
     }
     const result = await codex(action, { ...params, id })
     if (result.error) return result

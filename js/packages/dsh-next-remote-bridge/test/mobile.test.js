@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {mkdtemp,readFile,rm,realpath,readdir} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import path from 'node:path'
+import {randomUUID,createHash} from 'node:crypto'
+import {codexChannel} from '../codex.js'
+import {mobileTool} from '../mobile-tools.js'
+import {pairingManager} from '../pairing.js'
+
+async function fixture(t,items=[]) {
+  const cwd=await realpath(await mkdtemp(path.join(tmpdir(),'sugardot-inbox-')))
+  const ctrl=new AbortController(), sent=[]
+  t.after(async()=>{ctrl.abort();await rm(cwd,{recursive:true,force:true})})
+  let granted=false, notify
+  const chat=codexChannel(cwd,()=>true,ctrl.signal,async (_,event)=>{
+    notify=event
+    return async (method,p)=>{
+      if(method==='config/read')return {config:{model:'test'}}
+      if(method==='turn/start'){sent.push(p);return {turn:{id:'new'}}}
+      return {thread:{id:p.threadId,cwd,updatedAt:1,turns:[{id:'t',items}]}}
+    }
+  },()=>false,()=>false,()=>granted)
+  const call=(action,p={})=>chat(action,{id:'thread',...p})
+  await call('read')
+  return {call,cwd,sent,notify,allow:()=>{granted=true}}
+}
+
+test('paired Codex phone can select all three policies unless restricted',async()=>{
+  const manager=pairingManager({fixedRoot:true,root:process.cwd(),record:{devices:[{username:'a'}]},save:async()=>{},disconnect:()=>{}})
+  assert.equal(manager.canUpload('a'),true)
+  assert.equal(manager.canUpload('other'),false)
+  assert.equal(manager.canControl('a'),true)
+  assert.equal(manager.canFull('a'),true)
+  assert.equal(manager.canFull('other'),false)
+})
+
+test('real binary chunks and Chinese file name, exact digest, caption and request deduplication',async t=>{
+  const {call,cwd,sent,allow}=await fixture(t)
+  const data=Buffer.concat([Buffer.from([137,80,78,71]),Buffer.alloc(540000,0x71)])
+  const name='手机 截图.png',start={name,size:data.length}
+  assert.equal((await call('uploadStart',start)).error,'inbox_denied')
+  allow()
+  const {uploadId}=await call('uploadStart',start)
+  for(let offset=0;offset<data.length;offset+=300000){
+    const block=data.subarray(offset,offset+300000)
+    assert.equal((await call('uploadChunk',{uploadId,offset,data:block.toString('base64')})).offset,offset+block.length)
+  }
+  const {uploadPath}=await call('uploadFinish',{uploadId,offset:data.length,sha256:createHash('sha256').update(data).digest('hex')})
+  assert.equal(path.dirname(path.dirname(uploadPath)),path.join(cwd,'SugarDot-Inbox'))
+  assert.equal(path.basename(uploadPath),name)
+  assert.deepEqual(await readFile(uploadPath),data)
+  assert.equal(sent.length,0)
+  const send={text:'查看',requestId:randomUUID(),uploadId}
+  assert.ok((await call('send',send)).accepted)
+  assert.ok((await call('send',send)).accepted)
+  assert.equal(sent.length,1)
+  assert.equal(sent[0].sandboxPolicy.type,'readOnly')
+  assert.ok(sent[0].input[0].text.includes(name+': '+uploadPath))
+})
+
+test('failed checksum, path, size and mismatched offsets cannot publish or send',async t=>{
+  const {call,cwd,sent,allow}=await fixture(t);allow()
+  for(const name of ['../a','..\\x','NUL.txt','a:b','.git','x\n.txt'])assert.equal((await call('uploadStart',{name,size:2})).error,'upload_failed')
+  assert.equal((await call('uploadStart',{name:'x',size:536870913})).error,'upload_failed')
+  const first=await call('uploadStart',{name:'x.txt',size:1})
+  assert.equal((await call('uploadChunk',{uploadId:first.uploadId,offset:1,data:'YQ=='})).error,'upload_failed')
+  const {uploadId}=await call('uploadStart',{name:'x.txt',size:0})
+  assert.equal((await call('uploadFinish',{uploadId,offset:0,sha256:'wrong'})).error,'upload_failed')
+  assert.deepEqual(await readdir(path.join(cwd,'SugarDot-Inbox')),[])
+  assert.equal((await call('send',{text:'不要单发',requestId:randomUUID(),uploadId})).error,'upload_failed')
+  assert.equal(sent.length,0)
+})
+
+test('history and live tools keep phase, exit and bounded output, preserve legacy reads',async t=>{
+  const cmd={type:'commandExecution',id:'1',command:'echo test',exitCode:1,aggregatedOutput:'token=private '+ 'x'.repeat(3000)}
+  const {call,notify}=await fixture(t,[{type:'agentMessage',phase:'commentary',text:'checking'},cmd,{type:'reasoning'},
+    {type:'fileChange',changes:[{path:'a.js',kind:{type:'add'}}]},{type:'webSearch',query:'example'},
+    {type:'agentMessage',phase:'final_answer',text:'done'}])
+  assert.equal((await call('read')).messages.length,2)
+  const page=await call('read',{tools:1})
+  assert.deepEqual(page.messages.map(x=>x.phase||x.tool.kind),['commentary','command','create','search','final_answer'])
+  assert.equal(page.messages[1].tool.exit,1)
+  assert.equal(page.messages[1].tool.output.length,1800)
+  assert.ok(!page.messages[1].tool.output.includes('private'))
+  notify('turn/started',{threadId:'thread',turn:{id:'live'}})
+  const p={threadId:'thread',turnId:'live',item:cmd}
+  notify('item/started',p)
+  assert.equal((await call('read',{tools:1})).activeTools[0].status,'running')
+  notify('item/completed',p)
+  assert.deepEqual((await call('read',{tools:1})).activeTools,[])
+  assert.equal(mobileTool({type:'mcpToolCall',tool:'lookup'}).kind,'tool')
+})

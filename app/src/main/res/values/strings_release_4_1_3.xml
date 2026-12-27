@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_1_3">远程对话支持发送文件、查看工具进度。搭配连接助手 1.11.0，可共享多个文件夹，直接发送消息并同步 Codex 会话权限。修复从最近任务划掉应用后悬浮球可能重新出现的问题。</string>
+</resources>

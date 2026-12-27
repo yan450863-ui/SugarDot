@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 
 enum class RemoteAuth { Password, Key }
 
-enum class RemoteKind { Ssh, DshNext, Codex }
+enum class RemoteKind { Ssh, DshNext, Codex, CodexBridge }
 
 /**
  * A computer the app drives over SSH (remote mode, #51): `ssh user@host -p port`, then the dsh installed
@@ -45,6 +45,7 @@ data class RemoteHost(
 
     // Keep retired pairings in storage for compatibility, never offer them as a workspace.
     val available: Boolean get() = displayKind != RemoteKind.Codex
+    val desktopBridge: Boolean get() = displayKind == RemoteKind.DshNext || displayKind == RemoteKind.CodexBridge
     val displayName: String get() = name
 
     val endpoint: String get() = if (displayKind == RemoteKind.Ssh) address else "${RemoteAddress.display(host)}:$port"

@@ -2,9 +2,9 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">Remote hosts</string>
-    <string name="remote_intro">On the same local network, scan the code in the DSH NEXT plugin. Keep that workspace selected to reconnect when you reopen SugarDot. After a manual disconnect, tap the host to reconnect.</string>
+    <string name="remote_intro">Scan each plugin’s code on the same local network. Switch hosts at the bottom of the sidebar.</string>
     <string name="remote_scope_note">Remote tasks run on the computer and cannot operate your phone. Manual Linux or macOS connections need SSH and dsh 0.2.2 or later.</string>
-    <string name="remote_scan">Scan to connect DSH NEXT</string>
+    <string name="remote_scan">Scan DSH / Codex code</string>
     <string name="remote_scan_prompt">Scan the SugarDot pairing code on your computer</string>
     <string name="remote_scan_camera">Allow camera access and scan again</string>
     <string name="remote_scan_expired">Pairing code expired. Refresh it on your computer.</string>

@@ -27,6 +27,11 @@ class RemoteLaunchTest {
     @Test fun `retired pairing codes are rejected and DSH codes still parse`() {
         val code = """SugarDot/1 {"host":"192.168.1.2","port":2222,"user":"sugardot","fingerprint":"SHA256:${"A".repeat(43)}","token":"${"T".repeat(32)}"}"""
         assertEquals("DSH NEXT", RemotePairing.parse(code).label)
+        val pairing = RemotePairing.parse(code.replace("sugardot", "sugardot-codex").replace("2222", "2223"))
+        val host = pairing.pairedHost("codex-id", "sd-0123456789abcdef", "key", null)
+        assertEquals("Codex · 192.168.1.2", host.displayName)
+        assertTrue(host.available && host.desktopBridge && host.canRestoreDsh())
+        assertFalse(host.shareApiKey)
         assertTrue(runCatching { RemotePairing.parse(code.replace("sugardot", "codex")) }.isFailure)
     }
 

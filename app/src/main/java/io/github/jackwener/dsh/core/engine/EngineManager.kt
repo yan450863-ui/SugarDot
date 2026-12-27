@@ -542,6 +542,7 @@ class EngineManager @Inject constructor(
     }
 
     private suspend fun startLocked(): JsonRpcPeer {
+        check(!io.github.jackwener.dsh.core.platform.AutoStart.stopped(context)) { "Application closed" }
         val t0 = SystemClock.elapsedRealtime()
         // Reserve the generation even if install, binding, or initialization fails.
         val gen = maxOf(generation, retiredGeneration) + 1
@@ -745,7 +746,7 @@ class EngineManager @Inject constructor(
     }
 
     private suspend fun mayStartAutomatically() = withContext(Dispatchers.Main.immediate) {
-        AppVisibility.isForeground || io.github.jackwener.dsh.core.platform.AutoStart.allowed(context)
+        !io.github.jackwener.dsh.core.platform.AutoStart.stopped(context) && (AppVisibility.isForeground || io.github.jackwener.dsh.core.platform.AutoStart.allowed(context))
     }
 
     /** The 引擎常驻 switch: on starts the engine now; off lets it stop after the usual idle time. */
@@ -771,6 +772,14 @@ class EngineManager @Inject constructor(
     override fun cancelIdleShutdown() { idleJob?.cancel() }
 
     /** Hard stop: the SDK has no cancel method, so stopping a turn means stopping the process. */
+    suspend fun stopAfterExit() = mutex.withLock {
+        if (io.github.jackwener.dsh.core.platform.AutoStart.stopped(context)) {
+            warmUpJob?.cancel()
+            if (connection != null) shutdownLocked()
+            else context.stopService(Intent(context, EngineService::class.java))
+        }
+    }
+
     override suspend fun stop() { mutex.withLock { shutdownLocked() }; keepAlive(); warmUp() }
 
     /** Doctor's explicit restart can try once even after automatic recovery hit the crash limit. */

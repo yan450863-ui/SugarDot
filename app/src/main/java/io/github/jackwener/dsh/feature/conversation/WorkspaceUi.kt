@@ -43,7 +43,7 @@ fun RemoteBadge(remote: RemoteView, onDisconnect: (String) -> Unit, onConnect: (
     val c = Dsh.colors
     var open by remember { mutableStateOf(false) }
     Box {
-        if (onDesktop != null && remote.host?.displayKind == RemoteKind.DshNext) {
+        if (onDesktop != null && remote.host?.desktopBridge == true) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).pressable(onDesktop, CircleShape), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(38.dp).background(ChatPalette.title, CircleShape), contentAlignment = Alignment.Center) {

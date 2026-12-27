@@ -37,7 +37,7 @@ internal fun proseBlocks(text: String): List<String> {
 }
 
 @Composable
-internal fun ReplyProse(text: String) {
+internal fun ReplyProse(text: String, offlinePreview: Boolean = false) {
     val blocks = remember(text) { proseBlocks(text) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(replyGap)) {
         blocks.forEachIndexed { i, block ->
@@ -48,7 +48,7 @@ internal fun ReplyProse(text: String) {
                 block.startsWith("### ") -> headingExtra(3)
                 block.startsWith("#### ") -> headingExtra(4)
                 else -> 0.dp
-            }), chat = true)
+            }), chat = true, offlinePreview = offlinePreview)
         }
     }
 }

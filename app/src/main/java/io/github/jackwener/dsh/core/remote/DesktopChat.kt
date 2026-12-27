@@ -19,7 +19,27 @@ internal fun DesktopRow.withoutBridgePrefix(): DesktopRow = if (assistant == "ds
     copy(project = project.removePrefix("DSH · ")) else this
 
 @Serializable
-internal data class DesktopMessage(val seq: Long, val role: String, val text: String, val stats: DesktopStats? = null)
+internal data class DesktopMessage(val seq: Long, val role: String, val text: String, val stats: DesktopStats? = null,
+                                  val itemId: String? = null, val turnId: String? = null,
+                                  val phase: String? = null, val tool: DesktopTool? = null)
+
+@Serializable
+internal data class DesktopTool(val kind: String, val status: String, val title: String = "",
+    val detail: String = "", val output: String = "", val exit: Int? = null, val ms: Long? = null)
+
+@Serializable
+internal data class DesktopLive(val id: String, val turn: String, val item: String, val text: String)
+
+internal fun DesktopReply.withLive(frame: DesktopLive?): DesktopReply {
+    if (!running || frame == null || frame.turn != liveTurn || frame.text.isBlank()) return this
+    val last = messages.lastOrNull() ?: return this
+    if (last.itemId == frame.item) {
+        if (last.text.length >= frame.text.length) return this
+        return copy(messages = messages.dropLast(1) + last.copy(text = frame.text))
+    }
+    if (messages.any { it.itemId == frame.item }) return this
+    return copy(messages = messages + DesktopMessage(last.seq + 1, "assistant", frame.text, itemId = frame.item, turnId = frame.turn))
+}
 
 @Serializable
 internal data class DesktopUsage(
@@ -50,7 +70,8 @@ internal data class DesktopMetrics(
 internal data class DesktopDay(val day: String, val input: Long, val output: Long, val calls: Long, val partial: Boolean = false)
 
 @Serializable
-internal data class DesktopPermissions(val current: String, val options: List<String> = emptyList(), val writable: Boolean = false)
+internal data class DesktopPermissions(val current: String, val options: List<String> = emptyList(), val writable: Boolean = false,
+                                      val codex: Boolean = false, val applied: String? = null, val requestAccess: Boolean = false, val persistent: Boolean = false)
 
 @Serializable
 internal data class DesktopFile(val name: String, val kind: String, val size: Long = 0)
@@ -69,7 +90,19 @@ internal data class DesktopModel(
 )
 
 @Serializable
+internal data class DesktopApproval(
+    val key: String, val kind: String, val detail: String, val cwd: String,
+    val reason: String = "", val network: String = "", val grantRoot: String = "", val session: Boolean = false,
+)
+
+@Serializable
 internal data class DesktopReply(
+    val activeTools: List<DesktopTool> = emptyList(), val uploadAllowed: Boolean? = null,
+    val uploadId: String? = null, val uploadPath: String? = null, val offset: Long? = null,
+    val liveTurn: String? = null, val failure: String? = null,
+    val attached: Boolean? = null, val interruptible: Boolean = false,
+    val fullAllowed: Boolean? = null,
+    val approval: DesktopApproval? = null,
     val error: String? = null, val dsh: Boolean = false, val codex: Boolean = false, val version: Int = 0,
     val sessions: List<DesktopRow> = emptyList(), val next: Int? = null, val id: String? = null,
     val messages: List<DesktopMessage> = emptyList(), val more: Boolean = false,
@@ -86,6 +119,14 @@ internal class DesktopFailure(val reason: String) : Exception(reason)
 
 internal class DesktopChat(private val engine: RemoteEngine, private val connection: RemoteState.Connected) {
     val assistants get() = connection.assistants
+    suspend fun listen(id: String, receive: (DesktopLive) -> Unit) {
+        engine.desktopLive.collect { (generation, data) ->
+            if (generation == connection.generation && engine.state.value == connection) {
+                val frame = runCatching { json.decodeFromJsonElement<DesktopLive>(data) }.getOrNull()
+                if (frame?.id == id) receive(frame)
+            }
+        }
+    }
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun request(action: String, id: String? = null, params: JsonObjectBuilder.() -> Unit = {}): DesktopReply =
@@ -93,9 +134,10 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
             val peer = engine.sdkIfReady() ?: throw DesktopFailure("offline")
             if (!connection.desktop || engine.state.value != connection) throw DesktopFailure("offline")
             engine.scheduleIdleShutdown()
-            val response = withTimeout(if (action == "execute") 180_000L else 45_000L) {
+            val response = withTimeout(if (action in listOf("execute", "send", "attach")) 180_000L else 45_000L) {
                 peer.request("desktop/$action", buildJsonObject {
                     if (id != null) put("id", id)
+                    if (action == "read") put("tools", 1)
                     if (action == "read" && connection.metrics) {
                         put("metrics", 1)
                         put("workspace", 1)
@@ -112,8 +154,10 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
 }
 
 /** The request identity survives a transport change, but never silently resends a prompt. */
-internal data class DesktopDraft(val text: String = "", val requestId: String? = null) {
-    fun edit(value: String) = if (value.trim() == text.trim()) copy(text = value) else DesktopDraft(value)
+internal data class DesktopUpload(val uri: String, val name: String, val size: Long, val receipt: String? = null, val path: String? = null)
+
+internal data class DesktopDraft(val text: String = "", val requestId: String? = null, val file: DesktopUpload? = null) {
+    fun edit(value: String) = if (value.trim() == text.trim()) copy(text = value) else copy(text = value, requestId = null)
     fun submitting() = if (requestId != null) this else copy(requestId = java.util.UUID.randomUUID().toString())
 }
 

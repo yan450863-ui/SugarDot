@@ -286,7 +286,7 @@ internal fun DesktopPanel(host: RemoteHost, state: RemoteState, browser: Desktop
 internal fun desktopMatches(items: List<DesktopMessage>, keyword: String): List<DesktopMessage> {
     val query = keyword.trim()
     return items.asReversed().filter { item ->
-        if (query.isEmpty()) item.role == "user" || item.role == "command" else item.text.contains(query, ignoreCase = true)
+        if (query.isEmpty()) item.role == "user" || item.role == "command" else item.mobileText().contains(query, ignoreCase = true)
     }
 }
 
@@ -308,8 +308,9 @@ private fun ColumnScope.DesktopFinder(session: DesktopSummary, loading: Boolean,
                         Text(compactReplyTokens(stats.usage.asUsage().total) + " Token", style = DshType.xxxs11, color = workMuted)
                     }
                 }
-                val start = (item.text.indexOf(query.trim(), ignoreCase = true) - 18).coerceAtLeast(0)
-                val text = item.text.substring(start, minOf(start + 200, item.text.length)).replace('\n', ' ')
+                val display = remember(item) { item.mobileText() }
+                val start = (display.indexOf(query.trim(), ignoreCase = true) - 18).coerceAtLeast(0)
+                val text = display.substring(start, minOf(start + 200, display.length)).replace('\n', ' ')
                 Text((if (start > 0) "…" else "") + text, style = DshType.s14, color = workInk,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
             }

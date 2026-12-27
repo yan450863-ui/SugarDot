@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DesktopStateTest {
+    @Test fun liveFramesStayInOneTurnAndNeverDuplicatePersistedText() {
+        val user = DesktopMessage(1L, "user", "test")
+        val page = DesktopReply(messages = listOf(user), liveTurn = "t", running = true)
+        val frame = DesktopLive("codex:x", "t", "i", "abc")
+        val partial = page.withLive(frame)
+        assertEquals(listOf("test", "abc"), partial.messages.map { it.text })
+        assertEquals(partial, partial.withLive(frame.copy(text = "ab")))
+        assertEquals(page, page.withLive(frame.copy(turn = "old")))
+        assertEquals(2, partial.withLive(frame.copy(text = "abcd")).messages.size)
+        assertEquals(page.copy(running = false), page.copy(running = false).withLive(frame))
+    }
     private fun page(vararg ids: Long, more: Boolean = true) = DesktopReply(
         messages = ids.map { DesktopMessage(it, "assistant", "reply $it") }, more = more, cursor = ids.lastOrNull())
 

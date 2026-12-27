@@ -1,0 +1,111 @@
+import { createHash, generateKeyPairSync } from 'node:crypto'
+import os from 'node:os'
+import { isIPv4 } from 'node:net'
+import ssh2 from 'ssh2'
+
+export function isPrivateIpv4(address) {
+  if (!isIPv4(address)) return false
+  const [first, second] = address.split('.').map(Number)
+  return first === 10 || first === 192 && second === 168 || first === 172 && second >= 16 && second <= 31
+}
+
+export function privateAddresses() {
+  return Object.values(os.networkInterfaces()).flatMap(values => values ?? [])
+    .filter(value => (value.family === 'IPv4' || value.family === 4) && !value.internal && isPrivateIpv4(value.address))
+    .map(value => value.address)
+}
+
+export function createAccessRecord() {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 3072 })
+  const privateKeyPem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString()
+  const parsed = ssh2.utils.parseKey(privateKeyPem)
+  if (parsed instanceof Error || Array.isArray(parsed)) throw new Error('Could not create the SSH host key')
+  const publicKey = parsed.getPublicSSH()
+  const fingerprint = `SHA256:${createHash('sha256').update(publicKey).digest('base64').replace(/=+$/, '')}`
+  return { kind: 'grant', payload: { devices: [], privateKey: privateKeyPem, fingerprint } }
+}
+
+function readPreamble(channel, onReady, onFailure) {
+  let buffer = Buffer.alloc(0)
+  let finished = false
+  const timer = setTimeout(() => finish(new Error('SSH preamble timed out')), 20_000)
+  const onData = chunk => {
+    if (finished) return
+    buffer = Buffer.concat([buffer, chunk])
+    if (buffer.length > 65_536) return finish(new Error('SSH preamble exceeded its size limit'))
+    const boundary = buffer.indexOf('\n\n')
+    if (boundary < 0) return
+    const variables = Object.create(null)
+    for (const line of buffer.subarray(0, boundary).toString('utf8').split('\n')) {
+      if (!line) continue
+      const separator = line.indexOf('=')
+      if (separator <= 0) return finish(new Error('Invalid SSH preamble'))
+      const key = line.slice(0, separator)
+      if (!/^[A-Z_][A-Z0-9_]*$/.test(key)) return finish(new Error('Invalid SSH environment name'))
+      variables[key] = line.slice(separator + 1)
+    }
+    channel.pause()
+    const extra = buffer.subarray(boundary + 2)
+    finish(undefined, variables, extra)
+  }
+  function finish(error, variables, extra) {
+    if (finished) return
+    finished = true
+    clearTimeout(timer)
+    channel.off('data', onData)
+    if (error) onFailure(error)
+    else onReady(variables, extra)
+  }
+  channel.on('data', onData)
+  channel.on('close', () => finish(new Error('SSH channel closed before its preamble completed')))
+}
+
+function rejectChannel(channel, kind, error) {
+  if (channel.destroyed || channel.closed || channel.writableEnded) return
+  const detail = String(error?.message ?? error).replace(/[\r\n]/g, ' ').slice(0, 240)
+  channel.end(`DSH-REMOTE-ERR ${kind} ${detail}\n`)
+}
+
+export function connectClient(sshClient, install, manager, clients, registry) {
+  let identity
+  sshClient.on('authentication', auth => {
+    if (!clients.has(sshClient)) return auth.reject()
+    if (auth.method === 'password' && typeof auth.password === 'string') {
+      identity = manager.authenticate(auth.username, auth.password)
+    }
+    if (!identity) return auth.reject(['password'])
+    clients.set(sshClient, identity.username)
+    auth.accept()
+  })
+  sshClient.on('ready', () => {
+    sshClient.on('session', (accept, reject) => {
+      if (!clients.has(sshClient)) return reject?.()
+      const session = accept()
+      session.on('shell', (_accept, decline) => decline?.())
+      session.on('subsystem', (_accept, decline) => decline?.())
+      session.on('exec', (acceptExec, rejectExec, info) => {
+        if (!clients.has(sshClient)) return rejectExec?.()
+        const command = typeof info.command === 'string' ? info.command : ''
+        if (identity.ticket) {
+          if (command !== 'sugardot-pair-v1') return rejectExec?.()
+          const channel = acceptExec()
+          channel.on('error', () => channel.destroy())
+          void manager.issue(identity.ticket, channel)
+          return
+        }
+        if (command.length > 8192 || !command.startsWith("sh -c 'while IFS= read -r l") || !command.includes('--profile sdk')) {
+          rejectExec?.()
+          return
+        }
+        const channel = acceptExec()
+        channel.on('error', () => channel.destroy())
+        readPreamble(channel, (variables, extra) => {
+          install(channel, variables, extra, registry, manager, identity.username,
+            () => clients.get(sshClient) === identity.username && manager.paired(identity.username))
+            .catch(error => rejectChannel(channel, 'workdir', error))
+        }, error => rejectChannel(channel, 'nodsh', error))
+      })
+    })
+  })
+  sshClient.on('error', error => console.warn(`[sugardot-remote-bridge] SSH client error`, error.message))
+}

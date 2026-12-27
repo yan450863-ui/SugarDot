@@ -17,8 +17,18 @@ object AutoStart {
 
     fun requested(c: Context) = c.packageManager.getComponentEnabledSetting(receiver(c)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
+    // A file is visible immediately to both the UI and :engine processes.
+    private fun marker(c: Context) = java.io.File(c.noBackupFilesDir, "user-exited")
+    fun stopped(c: Context) = marker(c).exists()
+    fun reopen(c: Context) { marker(c).delete() }
+    fun taskRemoved(c: Context, root: android.content.Intent?) {
+        if (root?.component?.className != io.github.jackwener.dsh.MainActivity::class.java.name) return
+        if (!marker(c).createNewFile()) return
+        c.sendBroadcast(android.content.Intent(c, UserExitReceiver::class.java))
+    }
+
     fun allowed(c: Context): Boolean {
-        return requested(c) && systemAllows(c)
+        return !stopped(c) && requested(c) && systemAllows(c)
     }
 
     fun systemAllows(c: Context): Boolean {

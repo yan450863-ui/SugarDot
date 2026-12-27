@@ -215,6 +215,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
+            paragraph = { TechnicalParagraph(it.content, it.node, it.typography.paragraph, reply) },
             codeFence = { MarkdownCodeFence(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
             codeBlock = { MarkdownCodeBlock(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },
             checkbox = { MarkdownCheckBox(it.content, it.node, it.typography.text) },

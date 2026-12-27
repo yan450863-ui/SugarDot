@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        io.github.jackwener.dsh.core.platform.AutoStart.reopen(this)
         val vm = ViewModelProvider(this)[MainViewModel::class.java]
         // Give the saved palette a chance to load before drawing the first app frame.
         val deadline = android.os.SystemClock.uptimeMillis() + 650L
@@ -209,6 +210,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        io.github.jackwener.dsh.core.platform.AutoStart.reopen(this)
         showStartupAnimation = false
         setIntent(intent)
         if (intent.action == io.github.jackwener.dsh.core.update.UpdateDownloadService.VIEW_UPDATE) updater.showPrompt()
