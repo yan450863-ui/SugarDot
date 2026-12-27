@@ -172,7 +172,7 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
 
 /** One execution event. Keep its timing and raw arguments attached to this block, even when call IDs repeat. */
 @Composable
-fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, onInspect: (String) -> Unit) {
+fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}) {
     val context = LocalContext.current
     val c = Dsh.colors
     val info = remember(t.name) { ToolPresentation.info(t.name) }
@@ -208,21 +208,10 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, onI
                 Text("$timestamp · ${t.name}", style = DshType.xxs12, color = c.labelSecondary)
                 ToolBody(t, info.body)
                 shots.forEach { Screenshot(it) }
-                InspectPill { onInspect(t.callId) }
             }
         }
         // Screenshots are the point of capture tools: keep them visible without expanding.
         if (!open && shots.isNotEmpty() && info.body == BodyKind.Screen) Box(Modifier.padding(start = 22.dp, top = 4.dp, bottom = 4.dp)) { Screenshot(shots.first(), maxHeight = 200.dp) }
-    }
-}
-
-@Composable
-fun InspectPill(onClick: () -> Unit) {
-    val c = Dsh.colors
-    Row(Modifier.heightIn(min = 28.dp).clip(Radius.sm).border(Hairline, c.borderL3, Radius.sm).pressable(onClick, Radius.sm).padding(horizontal = 10.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        DIcon(R.drawable.dsw_inspect_outline, size = 12.dp, tint = c.labelTertiary)
-        Text(stringResource(R.string.inspect), style = DshType.xxs12, color = c.labelTertiary)
     }
 }
 
@@ -303,10 +292,10 @@ internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, onToggl
 }
 
 @Composable
-internal fun StepBlock(b: Block, live: Boolean, sessionId: String, onInspect: (String) -> Unit, onDisclosure: () -> Unit) {
+internal fun StepBlock(b: Block, live: Boolean, sessionId: String, onDisclosure: () -> Unit) {
     when (b) {
         is Block.Reasoning -> ReasoningRow(b, live, onDisclosure)
-        is Block.Tool -> ToolRow(b, sessionId, onDisclosure, onInspect)
+        is Block.Tool -> ToolRow(b, sessionId, onDisclosure)
         else -> {}
     }
 }

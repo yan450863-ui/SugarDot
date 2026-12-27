@@ -17,7 +17,6 @@
     <string name="sd_make_project_note">当前文件夹将加入项目列表，后续新对话可选择此项目继续工作。</string>
     <string name="sd_back">返回对话</string>
     <string name="sd_refresh">刷新</string>
-    <string name="sd_trajectory">轨迹</string>
     <string name="sd_changes">改动</string>
     <string name="sd_files">文件</string>
     <string name="sd_instructions">对话指令</string>

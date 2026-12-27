@@ -4,11 +4,6 @@
     <string name="header_external">External folder</string>
     <string name="header_choose_folder">Choose folder</string>
     <string name="header_goal">Goal mode</string>
-    <string name="traj_io_tokens">In %1$s · Out %2$s</string>
-    <string name="traj_tool_filter">Tools</string>
-    <string name="traj_filter_empty">No matching records</string>
-    <string name="traj_records_count">Records %1$d</string>
-    <string name="traj_issues">Issues %1$d</string>
     <string name="header_last_turn">Last turn %1$s</string>
     <string name="header_info">Session info</string>
     <string name="header_controls">Session controls</string>
@@ -24,7 +19,6 @@
     <string name="header_agent">Agent presets</string>
     <string name="header_host">Host</string>
     <string name="header_usage">Balance and usage</string>
-    <string name="header_counts">Turns %1$d · Tool calls %2$d</string>
     <string name="drawer_all">All</string>
     <string name="drawer_active">Active</string>
     <string name="drawer_pending">Pending</string>

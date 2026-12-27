@@ -67,7 +67,7 @@ data class SessionEntity(
 
 /**
  * Raw dsh `session.event` payloads plus app-local records (type `app/...`, negative seq), in
- * arrival order. Both the conversation and the trajectory view are projections of this log.
+ * arrival order. The conversation is projected from this log.
  */
 @Entity(tableName = "events", primaryKeys = ["sessionId", "seq"])
 @Serializable

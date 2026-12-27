@@ -73,7 +73,7 @@ data class DshColors(
     val diffAdded: Color,
     val diffDeleted: Color,
     val scrim: Color,
-    // trajectory kinds (dsh context-meter segment colors)
+    // Context meter segment colors
     val kindSystem: Color,
     val kindTools: Color,
     val kindMessages: Color,

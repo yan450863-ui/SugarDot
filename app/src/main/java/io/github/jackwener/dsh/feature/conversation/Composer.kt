@@ -244,7 +244,6 @@ object SlashCommands {
 /** Actions reachable from the "+" button (the same menu as "/"). */
 data class ComposerActions(
     val onNewSession: (() -> Unit)? = null,
-    val onTrajectory: (() -> Unit)? = null,
     val onAutomation: (() -> Unit)? = null,
     val onPlan: (() -> Unit)? = null,
     val onGoal: (() -> Unit)? = null,
@@ -332,7 +331,6 @@ fun Composer(
             if (remoteLabel == null) add(ComposerCommand("model", stringResource(R.string.cmd_model), R.drawable.dsw_data_outline, stringResource(R.string.cmd_model_desc)) { modelOpen = true })
         }
         actions.onNewSession?.let { add(ComposerCommand("new", stringResource(R.string.new_session), R.drawable.dsw_new_chat_outline, run = it)) }
-        actions.onTrajectory?.let { add(ComposerCommand("trajectory", stringResource(R.string.view_trajectory), R.drawable.dsw_inspect_outline, stringResource(R.string.cmd_trajectory_desc), run = it)) }
         actions.onWorkingDirectory?.let { add(ComposerCommand("cwd", stringResource(R.string.workdir_cmd), R.drawable.dsw_folder_open_outline,
             stringResource(R.string.workdir_cmd_desc, actions.workingDirectory ?: "~"), run = it)) }
         actions.onAutomation?.let { add(ComposerCommand("automation", stringResource(R.string.automation), R.drawable.dsw_clock_outline, run = it)) }

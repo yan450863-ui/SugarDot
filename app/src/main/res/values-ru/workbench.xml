@@ -24,11 +24,7 @@
     <string name="w_background">Фоновые задачи</string>
     <string name="w_agent_settings">Настройки агентов</string>
     <string name="w_request">Запрос</string>
-    <string name="w_reply">Ответ</string>
-    <string name="w_think">Анализ</string>
     <string name="w_tool">Задачи</string>
-    <string name="w_trace">Трассировка</string>
-    <string name="w_turn">Этот ход</string>
     <string name="w_progress">Ход задачи</string>
     <string name="w_plan">План</string>
     <string name="w_goal">Цель</string>

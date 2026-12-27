@@ -29,7 +29,6 @@ import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.core.session.TakeoverAnswer
-import io.github.jackwener.dsh.core.session.Trajectory
 import io.github.jackwener.dsh.core.session.TurnError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -38,7 +37,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
@@ -65,9 +63,8 @@ import javax.inject.Inject
 enum class SessionView { Chat, Details }
 
 /**
- * One conversation: live state, its projections (conversation + trajectory, both derived from
- * the same event log), and every action the composer slot can take. Shared by the home screen
- * and the quick panel.
+ * Live state, the conversation projected from its event log, and composer actions.
+ * Shared by the home screen and the quick panel.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 open class ConversationController(
@@ -150,13 +147,7 @@ open class ConversationController(
         }
     }
 
-    internal data class TraceRequest(val sessionId: String, val start: Long?, val number: Int?)
-    internal val traceRequest = MutableStateFlow<TraceRequest?>(null)
-    internal fun openTrace(turn: io.github.jackwener.dsh.core.session.Turn? = null) {
-        focusRecord.value = null
-        traceRequest.value = TraceRequest(id, turn?.startTime, turn?.number)
-    }
-    fun openDetails(tab: Int = 2) = if (tab == 0) openTrace() else showDetails(tab)
+    fun openDetails(tab: Int = 2) = showDetails(tab)
 
     internal fun openTurnReview(targetId: String, turnKey: String) {
         if (id == targetId) showDetails(1, TurnReview(targetId, turnKey))
@@ -170,9 +161,7 @@ open class ConversationController(
     }
 
     internal fun closeDetails() {
-        traceRequest.value = null
         mutableTurnReview.value = null
-        focusRecord.value = null
         view.value = SessionView.Chat
     }
 
@@ -245,17 +234,6 @@ open class ConversationController(
         .stateIn(viewModelScope, SharingStarted.Eagerly, io.github.jackwener.dsh.core.session.Lineage())
 
     val view = MutableStateFlow(SessionView.Chat)
-    /** Trajectory record to scroll to and inspect (set by a tool row's 查看 pill). */
-    val focusRecord = MutableStateFlow<String?>(null)
-
-    val trajectory: StateFlow<Trajectory?> = live.distinctUntilChangedBy { Triple(it.sessionId, it.events.size, it.running) }
-        .conflate()
-        .flatMapLatest { l ->
-            flow<Trajectory?> { emit(Projector.trajectory(l.events, store.childEvents(l.sessionId), l.running)) }
-        }
-        .flowOn(Dispatchers.Default)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), null)
-
     init {
         store.setViewing(this, id)
         // The conversation shown here was deleted (here, in the app's drawer while the quick panel shows it, …):
@@ -366,8 +344,6 @@ open class ConversationController(
 
     /** The screen is in front again: its session counts as seen (unread dot, notification). */
     fun markSeen() = store.setViewing(this, id)
-
-    fun inspect(callId: String) { openDetails(0); focusRecord.value = "k$callId" }
 
     /** The conversation's working directory (#76): chosen for its first message, else its own; null = home. */
     val workingDirectory: StateFlow<String?> = combine(currentId, conversation, store.pendingWorkingDirectories, workspaceRepository.state) { id, c, p, index -> p[id] ?: c.cwd ?: index.bindings[id]?.rootPath }

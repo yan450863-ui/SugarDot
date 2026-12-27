@@ -17,7 +17,6 @@
     <string name="sd_make_project_note">Add this workspace to the project list so new conversations can continue working here.</string>
     <string name="sd_back">Back to chat</string>
     <string name="sd_refresh">Refresh</string>
-    <string name="sd_trajectory">Trace</string>
     <string name="sd_changes">Changes</string>
     <string name="sd_files">Files</string>
     <string name="sd_instructions">Chat instructions</string>

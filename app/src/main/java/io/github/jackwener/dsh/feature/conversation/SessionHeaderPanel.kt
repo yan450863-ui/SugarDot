@@ -318,7 +318,6 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         }
                         if (local) WorkContext(providerName, displayModel, meter, conversation, model.choice.contextWindow, parts)
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
-                        WorkTrace(conversation.turns.lastOrNull()) { vm.openTrace() }
                         WorkCard {
                             val todo = conversation.turns.lastOrNull()?.todos.orEmpty()
                             val count = todo.count { it.status == "completed" }

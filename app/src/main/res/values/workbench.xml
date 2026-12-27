@@ -24,11 +24,7 @@
     <string name="w_background">后台运行与待处理事项</string>
     <string name="w_agent_settings">子代理设置</string>
     <string name="w_request">请求</string>
-    <string name="w_reply">回复</string>
-    <string name="w_think">分析</string>
     <string name="w_tool">工具</string>
-    <string name="w_trace">执行轨迹</string>
-    <string name="w_turn">本轮</string>
     <string name="w_progress">任务进度</string>
     <string name="w_plan">计划</string>
     <string name="w_goal">目标</string>
