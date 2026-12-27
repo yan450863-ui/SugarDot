@@ -47,7 +47,10 @@ sealed interface UpdateState {
     data object None : UpdateState
     /** [signerOk] false: the release is signed by another key than this install (a self-built / debug build): manual download only. */
     data class Available(val m: UpdateManifest, val signerOk: Boolean) : UpdateState
-    data class Downloading(val m: UpdateManifest, val done: Long, val total: Long) : UpdateState
+    data class Downloading(val m: UpdateManifest, val done: Long, val total: Long,
+                           val source: String? = null, val retry: Boolean = false) : UpdateState {
+        val percent get() = if (total > 0) (done.coerceIn(0, total) * 100 / total).toInt() else null
+    }
     data class Verifying(val m: UpdateManifest) : UpdateState
     /** Downloaded and verified; [cancelled]: the system install dialog was dismissed once. */
     data class Ready(val m: UpdateManifest, val file: File, val cancelled: Boolean = false) : UpdateState
@@ -115,7 +118,8 @@ class AppUpdater @Inject constructor(
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs = context.getSharedPreferences("app_update", Context.MODE_PRIVATE)
     private val net by lazy { HttpUpdateNet(appUserAgent(BuildConfig.VERSION_NAME)) }
-    private val downloader by lazy { ApkDownloader(net) }
+    private val downloader by lazy { ApkDownloader(HttpUpdateNet(appUserAgent(BuildConfig.VERSION_NAME),
+        connectMs = 8_000, readMs = 20_000, releaseOnly = true), retries = 2) }
     private val dir get() = File(context.cacheDir, "update")
     private val localFile get() = File(context.cacheDir, "selected-update.apk")
     private var download: Job? = null
@@ -154,7 +158,17 @@ class AppUpdater @Inject constructor(
             return
         }
         if (m.versionCode == skippedCode()) return
-        _state.value = UpdateState.Available(m, signerOk(m))
+        val offer = UpdateState.Available(m, signerOk(m))
+        _state.value = offer
+        if (offer.signerOk) scope.launch(Dispatchers.IO) {
+            // A process restart must not discard a finished download or install it automatically.
+            val file = downloader.finalFile(dir, m.apk)
+            if (file.isFile && file.length() == m.apk.size && runCatching {
+                    Sha256.of(file) == m.apk.sha256 && LocalApkUpdate.verify(context, file, m.versionCode).isNotBlank()
+                }.getOrDefault(false)) {
+                _state.compareAndSet(offer, UpdateState.Ready(m, file))
+            }
+        }
     }
 
     private fun skippedCode(): Long? = prefs.getLong(KEY_SKIPPED, 0L).takeIf { it > 0 }
@@ -172,7 +186,7 @@ class AppUpdater @Inject constructor(
         _state.value.manifest?.takeIf(::signerOk)?.versionCode ?: 0L)
 
     private suspend fun latestManifest(): UpdateManifest {
-        val manifest = fetchAppManifest(minimumCode(), indexUrl = BuildConfig.UPDATE_INDEX_URL, acceptWebsite = ::signerOk, verifyIndex = { raw ->
+        val manifest = fetchAppManifest(minimumCode(), indexUrl = BuildConfig.UPDATE_INDEX_URL, acceptMirror = ::signerOk, verifyIndex = { raw ->
             withContext(Dispatchers.IO) { verifyUpdateIndex(raw, updateSigningKeys(context)) }
         }) { url, accept ->
             val read = io.async { net.text(url, accept) }
@@ -197,17 +211,17 @@ class AppUpdater @Inject constructor(
     }
 
     private suspend fun check(manual: Boolean) {
-        if (_checking.value) return
+        if (_checking.value || _state.value.transferring) return
+        if (!manual && (_state.value is UpdateState.Ready || _state.value is UpdateState.Failed)) return
         _checking.value = true
         try {
             val m = latestManifest()
             val offer = recordOffer(m, manual)
             // A download / install of this version in progress stays; a newer release replaces an older offer.
             val cur = _state.value
-            if (cur is UpdateState.Installing || cur is UpdateState.AwaitingUnknownSources) return
+            if (cur.transferring || cur is UpdateState.Installing || cur is UpdateState.AwaitingUnknownSources) return
             if (offer != Offer.Offer) {
                 if (cur.manifest?.matchesOffer(m) == false) {
-                    cancelDownload()
                     prefs.edit().remove(KEY_MANIFEST).apply()
                     _state.value = UpdateState.None
                     _prompt.value = false
@@ -216,7 +230,6 @@ class AppUpdater @Inject constructor(
             }
             prefs.edit().putString(KEY_MANIFEST, m.raw).apply()
             if (cur.manifest?.matchesOffer(m) != true || cur is UpdateState.Available) {
-                if (cur is UpdateState.Downloading || cur is UpdateState.Verifying) cancelDownload()
                 _state.value = UpdateState.Available(m, signerOk(m))
             }
             val show = if (manual) true else {
@@ -225,7 +238,7 @@ class AppUpdater @Inject constructor(
                     preferences.patchUpdateReminder else preferences.autoUpdateCheck
                 enabled && UpdatePolicy.promptDue(prefs.getLong(KEY_SNOOZED, 0L), System.currentTimeMillis())
             }
-            if (show) {
+            if (show && !_state.value.transferring) {
                 _prompt.value = true
                 if (!manual && !AppVisibility.isForeground) notifyFound(m)
             }
@@ -245,16 +258,19 @@ class AppUpdater @Inject constructor(
     }
 
     // ── prompt ──
-    fun showPrompt() { _prompt.value = true }
+    fun showPrompt() {
+        if (_state.value == UpdateState.None) return
+        _prompt.value = true
+        context.getSystemService(android.app.NotificationManager::class.java).cancel(Notifications.ID_UPDATE)
+    }
     /** 稍后: leave the update in settings and suppress the automatic prompt for a day. */
     fun later() { _prompt.value = false; prefs.edit().putLong(KEY_SNOOZED, System.currentTimeMillis()).apply() }
     /** Hides the dialog without snoozing (a download keeps going; 设置 → 关于 shows it). */
     fun hidePrompt() { _prompt.value = false }
     /** 跳过此版本: never offered automatically again (检查更新 still shows it). */
     fun skip() {
-        val m = _state.value.manifest ?: return
+        val m = (_state.value as? UpdateState.Available)?.m ?: return
         prefs.edit().putLong(KEY_SKIPPED, m.versionCode).remove(KEY_MANIFEST).apply()
-        cancelDownload()
         _state.value = UpdateState.None
         _prompt.value = false
         record(CheckResult.Skipped(m.versionName))
@@ -281,7 +297,7 @@ class AppUpdater @Inject constructor(
         if (fresh.matchesOffer(approved)) return true
         prefs.edit().putString(KEY_MANIFEST, fresh.raw).apply()
         _state.value = UpdateState.Available(fresh, signerOk(fresh))
-        _prompt.value = true
+        // A changed offer always needs fresh consent. Keep a minimized download minimized.
         return false
     }
 
@@ -289,29 +305,36 @@ class AppUpdater @Inject constructor(
         val cur = _state.value
         val m = cur.manifest ?: return
         if (cur !is UpdateState.Available && cur !is UpdateState.Failed) return
-        if (!signerOk(m)) return
+        if (localOnly || !signerOk(m) || download?.isCompleted == false) return
+        _state.value = UpdateState.Downloading(m, 0, m.apk.size)
+        // Start while this tap still gives us foreground-service launch eligibility.
+        UpdateDownloadService.start(context)
         download = scope.launch {
-            _state.value = UpdateState.Downloading(m, 0, m.apk.size)
             try {
                 if (!confirmLatest(m)) return@launch
-                val part = downloader.partFile(dir, m.apk).length()
+                val part = withContext(Dispatchers.IO) {
+                    downloader.partFile(dir, m.releaseApk()).length().takeIf { it in 0..m.apk.size } ?: 0L
+                }
+                _state.value = UpdateState.Downloading(m, part, m.apk.size)
                 val needed = m.apk.size + (m.apk.size - part).coerceAtLeast(0) + SPACE_MARGIN
                 if (withContext(Dispatchers.IO) { freeBytes() } < needed) { _state.value = UpdateState.Failed(m, UpdateFailure.NoSpace(needed)); return@launch }
-                var shown = -1L
                 val file = withContext(Dispatchers.IO) {
-                    val mirror = runCatching {
-                        val probe = HttpUpdateNet(appUserAgent(BuildConfig.VERSION_NAME), 3000, 3000)
-                        UpdateManifest.parseGitHub(probe.text(WEBSITE_INDEX)).matchesOffer(m)
-                    }.getOrDefault(false)
-                    val apk = if (mirror) m.apk.copy(urls = listOf(WEBSITE_APK) + m.apk.urls) else m.apk
-                    downloader.download(apk, dir) { done, total ->
-                        // About 200 steps: enough for the bar, few enough for recomposition.
-                        if (done == total || done - shown >= total / 200) {
-                            shown = done
-                            val current = _state.value as? UpdateState.Downloading
-                            if (current?.m === m) _state.compareAndSet(current, UpdateState.Downloading(m, done, total))
+                    var shownAt = 0L
+                    var firstBuffer = true
+                    downloader.download(m.releaseApk(), dir, onProgress = { done, total ->
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        val current = _state.value as? UpdateState.Downloading
+                        if (current?.m === m && (firstBuffer || done <= current.done || done == total || now - shownAt >= 200)) {
+                            shownAt = now
+                            if (done > current.done) firstBuffer = false
+                            _state.compareAndSet(current, current.copy(done = done, total = total))
                         }
-                    }
+                    }, onAttempt = { url, attempt ->
+                        firstBuffer = true
+                        val current = _state.value as? UpdateState.Downloading
+                        val name = if (url.startsWith(ATOM_ASSETS)) "AtomGit" else "GitHub"
+                        if (current?.m === m) _state.compareAndSet(current, current.copy(source = name, retry = attempt > 0))
+                    })
                 }
                 _state.value = UpdateState.Verifying(m)
                 try {
@@ -323,14 +346,17 @@ class AppUpdater @Inject constructor(
                     return@launch
                 }
                 _state.value = UpdateState.Ready(m, file)
-                _prompt.value = true
             } catch (e: CancellationException) {
                 // 取消 goes back to the offer; skip() / a newer release have set their own state already.
                 if (_state.value.let { it is UpdateState.Downloading || it is UpdateState.Verifying }) _state.value = UpdateState.Available(m, true)
                 throw e
             } catch (e: Throwable) {
                 Log.w(TAG, "update download failed", e)
-                _state.value = UpdateState.Failed(m, UpdateFailure.Network(e.message ?: e.javaClass.simpleName))
+                val detail = if (e is AllSourcesFailed && e.failures.any { it.second is DigestMismatch })
+                    context.getString(R.string.upd_bad_digest) else appCheckError(e)
+                _state.value = UpdateState.Failed(m, UpdateFailure.Network(detail))
+            } finally {
+                if (!_prompt.value || !AppVisibility.isForeground) notifyTransferResult(_state.value)
             }
         }
     }
@@ -345,7 +371,27 @@ class AppUpdater @Inject constructor(
     }
 
     /** 取消: stops the transfer; the part stays, so 更新 later resumes it. */
-    fun cancelDownload() { download?.cancel(); download = null }
+    fun cancelDownload() { if (_state.value is UpdateState.Downloading) download?.cancel() }
+
+    internal fun transferTimeout() {
+        val cur = _state.value
+        if (!cur.transferring) return
+        _state.value = UpdateState.Failed(requireNotNull(cur.manifest), UpdateFailure.Network(context.getString(R.string.upd_interrupted)))
+        download?.cancel()
+    }
+
+    private fun notifyTransferResult(result: UpdateState) {
+        val title = when (result) {
+            is UpdateState.Ready -> context.getString(R.string.upd_ready_title, result.m.versionName)
+            is UpdateState.Failed -> context.getString(R.string.upd_failed_title)
+            else -> return
+        }
+        runCatching {
+            Notifications.post(context, Notifications.CHANNEL_UPDATES, Notifications.ID_UPDATE, title,
+                context.getString(if (result is UpdateState.Ready) R.string.upd_open_install else R.string.upd_open_retry),
+                null, UpdateDownloadService.open(context))
+        }
+    }
 
     // ── local update ──
     fun selectLocalApk(uri: Uri) {
@@ -533,7 +579,7 @@ class AppUpdater @Inject constructor(
             return
         }
         val m = _state.value.manifest ?: return
-        val file = downloader.finalFile(dir, m.apk)
+            val file = downloader.finalFile(dir, m.releaseApk())
         when (status) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> if (!launchSystemConfirm(i)) {
                 _state.value = UpdateState.Failed(m, UpdateFailure.Install(status, message))

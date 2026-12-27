@@ -8,8 +8,38 @@ import java.net.SocketTimeoutException
 private const val API = "https://api.github.com/repos/yan450863-ui/SugarDot/releases"
 private const val JSON = "application/json"
 private const val MANIFEST = "sugardot-update-arm64.json"
-internal const val WEBSITE_INDEX = "https://jian.sugardot.top/updates/sugardot.json"
-internal const val WEBSITE_APK = "https://jian.sugardot.top/download/sugardot"
+private const val ATOM_REPO = "yan450863-ui/sugardot-releases"
+internal const val ATOM_INDEX = "https://api.atomgit.com/api/v5/repos/$ATOM_REPO/releases/latest"
+internal const val ATOM_ASSETS = "https://atomgit.com/$ATOM_REPO/releases/download"
+
+/** Keep the installed verifier's format-1 manifest compatible. Derive both locations locally. */
+internal fun UpdateManifest.releaseApk(): UpdateManifest.Apk {
+    val verified = UpdateManifest.parseGitHub(raw)
+    require(verified.matchesOffer(this))
+    return apk.copy(urls = listOf("$ATOM_ASSETS/v$versionName/${apk.name}", apk.urls.single()))
+}
+
+/** Never follow an asset URL from JSON. Only release tags and exact artifact names are accepted. */
+private suspend fun readAtomRelease(text: String, request: suspend (String, String) -> String): UpdateManifest {
+    val release = Json.parseToJsonElement(text).jsonObject
+    require(release["prerelease"] == JsonPrimitive(false) && (release["draft"] ?: JsonPrimitive(false)) == JsonPrimitive(false))
+    val tag = release.getValue("tag_name").jsonPrimitive.content
+    require(Regex("v[0-9]+(?:\\.[0-9]+){1,3}").matches(tag))
+    val assets = release.getValue("assets").jsonArray.map { it.jsonObject }
+    fun asset(name: String) = assets.single { it["name"] == JsonPrimitive(name) }.also {
+        require(it["browser_download_url"] == JsonPrimitive("$ATOM_ASSETS/$tag/$name"))
+    }
+    val index = asset(MANIFEST)
+    val size = index.getValue("size").jsonPrimitive.long
+    require(size in 1L..HttpUpdateNet.MAX_MANIFEST.toLong())
+    val raw = request("$ATOM_ASSETS/$tag/$MANIFEST", "application/octet-stream")
+    require(raw.toByteArray().size.toLong() == size)
+    val manifest = UpdateManifest.parseGitHub(raw)
+    require(tag == "v${manifest.versionName}")
+    val apk = asset(manifest.apk.name)
+    require(apk.getValue("size").jsonPrimitive.long == manifest.apk.size)
+    return manifest
+}
 
 /** A slow release redirect can finish while the API is being tried. Both paths share one deadline. */
 internal suspend fun fetchAppManifest(
@@ -18,15 +48,15 @@ internal suspend fun fetchAppManifest(
     deadlineMs: Long = 25_000,
     indexUrl: String = "",
     verifyIndex: suspend (String) -> SignedUpdateIndex = { error("No signed index configured") },
-    acceptWebsite: (UpdateManifest) -> Boolean = { true },
+    acceptMirror: (UpdateManifest) -> Boolean = { true },
     request: suspend (url: String, accept: String) -> String,
 ): UpdateManifest = withTimeoutOrNull(deadlineMs) {
-    val sources = listOf(UpdateManifest.GITHUB_SOURCE, indexUrl, WEBSITE_INDEX, "$API/latest").filter { it.isNotBlank() }.distinct()
+    val sources = listOf(UpdateManifest.GITHUB_SOURCE, indexUrl, ATOM_INDEX, "$API/latest").filter { it.isNotBlank() }.distinct()
     firstSuccess(sources, staggerMs) { url ->
         val text = request(url, JSON)
         val manifest = when (url) {
             UpdateManifest.GITHUB_SOURCE -> UpdateManifest.parseGitHub(text)
-            WEBSITE_INDEX -> UpdateManifest.parseGitHub(text).also { require(acceptWebsite(it)) }
+            ATOM_INDEX -> readAtomRelease(text, request).also { require(acceptMirror(it)) }
             "$API/latest" -> readReleaseAsset(text, request)
             else -> verifyIndex(text).app
         }

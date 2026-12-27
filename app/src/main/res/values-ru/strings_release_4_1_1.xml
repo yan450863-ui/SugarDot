@@ -1,0 +1,22 @@
+<resources>
+    <string name="upd_bad_digest">Проверка пакета не удалась. Повторите попытку.</string>
+    <string name="upd_received">Загружено %1$s</string>
+    <string name="upd_preparing">Проверяем версию…</string>
+    <string name="upd_reconnecting">Подключение к %1$s…</string>
+    <string name="upd_interrupted">Загрузка прервана. Можно продолжить.</string>
+    <string name="upd_open_install">Нажмите для проверки и установки</string>
+    <string name="upd_open_retry">Нажмите для подробностей и повтора</string>
+    <string name="desktop_permission_failed">Проверьте доступ и состояние сеанса на компьютере.</string>
+    <string name="release_note_sugar_4_1_1">Открывайте общие чаты компьютера из бокового меню. Контекст, расход и рабочая папка доступны справа. Файлы доступны в общей беседе.\nПри загрузке обновлений с AtomGit или GitHub видны размер и процент. Загрузка продолжается после закрытия окна.\nДобавлен бесплатный веб-поиск, улучшены чтение длинных чатов и переподключение.</string>
+    <string name="desktop_readonly_desc">Только чтение данных на компьютере.</string>
+    <string name="desktop_ask_desc">Запись в рабочую и временную папки. Для остальных действий действуют правила компьютера.</string>
+    <string name="desktop_full_desc">Чат сможет выполнять команды, менять и удалять файлы на компьютере без подтверждения.</string>
+    <string name="desktop_control_locked">Только просмотр. Разрешите этому устройству смену прав в плагине на компьютере и обновите данные.</string>
+    <string name="desktop_preview_locked">Включите просмотр файлов для устройства в плагине на компьютере и обновите данные.</string>
+    <string name="desktop_preview_size">Размер изображения или PDF больше 1,5 МиБ.</string>
+    <string name="desktop_preview_error">Проверьте файл и настройки доступа на компьютере.</string>
+    <string name="desktop_preview_empty">Нет файлов для просмотра.</string>
+    <string name="desktop_preview_limited">Показана только часть содержимого</string>
+    <string name="desktop_preview_more">Загрузить ещё файлы</string>
+    <string name="desktop_preview_label">Только просмотр</string>
+</resources>

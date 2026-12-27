@@ -196,10 +196,26 @@ class UpdateFetchTest {
         assertEquals(listOf("https://evil/x" to 0L, "https://good/x" to 0L), net.requests)
     }
 
-    @Test fun failingUrlsAreRetriedThenTheNextIsTried() = runBlocking {
+    @Test fun failingUrlTriesTheSecondRepositoryBeforeAnExpensiveRetry() = runBlocking {
         val net = FakeNet(mapOf("https://b/x" to data), failing = setOf("https://a/x"))
         downloader(net).download(apk("https://a/x", "https://b/x"), tmp.root) { _, _ -> }
-        assertEquals(3, net.requests.count { it.first == "https://a/x" }) // first try + 2 retries
+        assertEquals(listOf("https://a/x" to 0L, "https://b/x" to 0L), net.requests)
+    }
+
+    @Test fun repositoryChangePreservesVerifiedOffsetAndReportsActualBytes() = runBlocking {
+        val net = FakeNet(mapOf("atom" to data, "github" to data), cutAfter = mutableListOf(90_000))
+        val events = mutableListOf<Long>()
+        val origins = mutableListOf<String>()
+        val file = downloader(net).download(apk("atom", "github"), tmp.root, onProgress = { done, total ->
+            assertEquals(data.size.toLong(), total)
+            events += done
+        }, onAttempt = { source, _ -> origins += source })
+        assertEquals(listOf("atom", "github"), origins)
+        assertEquals(listOf("atom" to 0L, "github" to 90_000L), net.requests)
+        assertTrue(events.zipWithNext().all { it.first <= it.second })
+        assertEquals(0L, events.first())
+        assertEquals(data.size.toLong(), events.last())
+        assertArrayEquals(data, file.readBytes())
     }
 
     @Test fun allUrlsFailing() = runBlocking {

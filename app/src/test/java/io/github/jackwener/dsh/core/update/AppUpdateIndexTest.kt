@@ -82,7 +82,7 @@ class AppUpdateIndexTest {
         )) {
             val error = assertThrows(AllSourcesFailed::class.java) {
                 runBlocking { fetchAppManifest(115) { url, _ -> when (url) {
-                    UpdateManifest.GITHUB_SOURCE, WEBSITE_INDEX -> throw UnknownHostException()
+                    UpdateManifest.GITHUB_SOURCE, ATOM_INDEX -> throw UnknownHostException()
                     "$api/latest" -> bad
                     else -> raw
                 } } }
@@ -91,18 +91,35 @@ class AppUpdateIndexTest {
         }
     }
 
-    @Test fun websiteSupportsOfflineGithubAndRejectsChangedLocations() = runBlocking {
-        val offer = fetchAppManifest(116) { url, _ -> if (url == WEBSITE_INDEX) raw else throw UnknownHostException() }
-        assertTrue(offer.matchesOffer(UpdateManifest.parseGitHub(raw)))
-        for (copy in listOf(raw.replace("github.com", "other.invalid"), raw.replace("116", "115"), raw)) {
-            val result = fetchAppManifest(116, acceptWebsite = { false }) { url, _ -> when (url) {
-                WEBSITE_INDEX -> copy
-                "$api/latest" -> release
-                "$api/assets/48" -> raw
-                else -> throw UnknownHostException()
-            } }
-            assertEquals(raw, result.raw)
+    @Test fun atomUsesPinnedTagAndSameManifestWhenGithubIsOffline() = runBlocking {
+        val base = "$ATOM_ASSETS/v3.1.15"
+        val manifest = "sugardot-update-arm64.json"
+        val atom = """{"prerelease":false,"tag_name":"v3.1.15","assets":[
+            {"name":"$manifest","size":${raw.toByteArray().size},"browser_download_url":"$base/$manifest"},
+            {"name":"$name","size":5678,"browser_download_url":"$base/$name"}]}"""
+        suspend fun offer(response: String, accept: Boolean = true) = fetchAppManifest(116, acceptMirror = { accept }) { url, _ -> when (url) {
+            ATOM_INDEX -> response
+            "$base/$manifest" -> raw
+            else -> throw UnknownHostException()
+        } }
+        val result = offer(atom)
+        assertEquals(listOf("$base/$name", result.apk.urls.single()), result.releaseApk().urls)
+        assertTrue(runCatching { offer(atom, false) }.isFailure)
+        for (bad in listOf(atom.replace("false", "true"), atom.replace("5678", "8888"), atom.replace("3.1.15", "3.1.14"),
+            atom.replace("atomgit.com", "example.invalid"), atom.replace("sugardot-releases", "another"))) {
+            assertTrue(runCatching { offer(bad) }.isFailure)
         }
+        val cdn = "https://file-cdn.gitcode.com/releases/test?signature=temporary"
+        assertTrue(allowedReleaseLocation("$base/$name", cdn))
+        assertFalse(allowedReleaseLocation("$base/$name", cdn.replace("https:", "http:")))
+        assertFalse(allowedReleaseLocation("$base/$name", cdn.replace(".com/", ".com.example/")))
+        assertFalse(allowedReleaseLocation(result.apk.urls.single(), cdn))
+        assertTrue(allowedReleaseLocation(result.apk.urls.single(), "https://release-assets.githubusercontent.com/asset"))
+        val state = UpdateState.Downloading(result, 1417, 5678)
+        assertEquals(24, state.percent)
+        assertNull(state.copy(total = 0).percent)
+        assertTrue(state.transferring)
+        assertFalse(UpdateState.Available(result, true).transferring)
     }
 
     @Test fun networkErrorsAndDeadlineDoNotReportUpToDate() {

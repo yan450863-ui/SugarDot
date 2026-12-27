@@ -96,7 +96,8 @@ fun totalLength(code: Int, contentRange: String?, contentLength: Long): Long? =
  * the same proxy the engine is given (EngineProxy). Redirects (github.com → its asset CDN) are
  * followed within https; the Range header goes along.
  */
-class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 15_000, private val readMs: Int = 30_000) : UpdateNet {
+class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 15_000, private val readMs: Int = 30_000,
+                    private val releaseOnly: Boolean = false) : UpdateNet {
     private fun connect(url: String, configure: HttpURLConnection.() -> Unit = {}): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = connectMs; c.readTimeout = readMs; c.instanceFollowRedirects = true
@@ -118,14 +119,25 @@ class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 
         } finally { c.disconnect() }
     }
 
-    override fun open(url: String, from: Long): RangeBody {
+    override fun open(url: String, from: Long): RangeBody = open(url, from, url, 0)
+
+    private fun open(url: String, from: Long, origin: String, redirects: Int): RangeBody {
+        if (releaseOnly && (redirects > 5 || !allowedReleaseLocation(origin, url))) throw IOException("Unexpected update location")
         val c = connect(url) {
+            if (releaseOnly) instanceFollowRedirects = false
             setRequestProperty("Accept-Encoding", "identity")
             if (from > 0) setRequestProperty("Range", "bytes=$from-")
         }
         try {
             val code = c.responseCode
+            if (releaseOnly && code in setOf(301, 302, 303, 307, 308)) {
+                val location = c.getHeaderField("Location") ?: throw IOException("Missing release location")
+                val target = URL(c.url, location).toExternalForm()
+                c.disconnect()
+                return open(target, from, origin, redirects + 1)
+            }
             if (code == 416) throw RangeNotSatisfiable()
+            if (code !in 200..299) throw UpdateHttpException(code, direct = redirects == 0)
             if (c.url.protocol != "https") throw IOException("redirected off https")
             val range = c.getHeaderField("Content-Range")
             val start = rangeStart(code, range, from) ?: throw IOException("HTTP $code${range?.let { " ($it)" } ?: ""}")
@@ -135,6 +147,19 @@ class HttpUpdateNet(private val userAgent: String, private val connectMs: Int = 
 
     companion object { const val MAX_MANIFEST = 256 * 1024 }
 }
+
+/** Release assets may redirect to their host's file CDN. Other repositories and schemes are excluded. */
+internal fun allowedReleaseLocation(origin: String, target: String): Boolean = runCatching {
+    val url = java.net.URI(target)
+    if (url.scheme != "https" || url.port !in setOf(-1, 443) || url.userInfo != null || url.fragment != null) return false
+    val cdn = when {
+        origin.startsWith("$ATOM_ASSETS/v") -> setOf("file-cdn.gitcode.com", "file-cdn.atomgit.com")
+        origin.startsWith("https://github.com/yan450863-ui/SugarDot/releases/download/v") ->
+            setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com")
+        else -> return false
+    }
+    target == origin || url.host in cdn
+}.getOrDefault(false)
 
 private fun InputStream.readNBytesCompat(max: Int): ByteArray {
     val out = java.io.ByteArrayOutputStream()
@@ -184,6 +209,10 @@ class ApkDownloader(
     fun partFile(dir: File, apk: UpdateManifest.Apk) = downloader.partFile(dir, asset(apk))
     suspend fun download(apk: UpdateManifest.Apk, dir: File, onProgress: (Long, Long) -> Unit): File =
         downloader.download(asset(apk), dir, onProgress)
+
+    suspend fun download(apk: UpdateManifest.Apk, dir: File, onProgress: (Long, Long) -> Unit,
+                         onAttempt: (String, Int) -> Unit): File =
+        downloader.download(asset(apk), dir, onProgress, onAttempt)
 }
 
 /**
@@ -202,19 +231,31 @@ internal class ReleaseDownloader(
     fun partFile(dir: File, asset: ReleaseAsset) = File(dir, "${asset.sha256}.part")
 
     /** [onProgress] (bytes on disk, total) runs on the caller's thread after every buffer. */
-    suspend fun download(asset: ReleaseAsset, dir: File, onProgress: (Long, Long) -> Unit): File {
+    suspend fun download(asset: ReleaseAsset, dir: File, onProgress: (Long, Long) -> Unit): File =
+        download(asset, dir, onProgress) { _, _ -> }
+
+    suspend fun download(asset: ReleaseAsset, dir: File, onProgress: (Long, Long) -> Unit, onAttempt: (String, Int) -> Unit): File {
         dir.mkdirs()
         val done = finalFile(dir, asset)
-        if (done.isFile && done.length() == asset.size && Sha256.of(done) == asset.sha256) return done
+        if (done.isFile && done.length() == asset.size && Sha256.of(done) == asset.sha256) {
+            onProgress(asset.size, asset.size)
+            return done
+        }
         done.delete()
         // Leftovers of other releases.
         dir.listFiles()?.forEach { if (it.name != partFile(dir, asset).name) it.delete() }
         val part = partFile(dir, asset)
         val failures = mutableListOf<Pair<String, Throwable>>()
-        for (url in asset.urls) {
-            var attempt = 0
-            while (true) {
+        // Try each repository before backing off. All mirrors are pinned to the same bytes.
+        val invalid = mutableSetOf<String>()
+        for (attempt in 0..retries) {
+            if (attempt > 0) delay(backoffMs(attempt - 1))
+            for (url in asset.urls.distinct()) {
+                if (url in invalid) continue
                 currentCoroutineContext().ensureActive()
+                onAttempt(url, attempt)
+                val cached = part.length().takeIf { it in 0..asset.size } ?: 0L
+                onProgress(cached, asset.size)
                 try {
                     fetchInto(url, asset, part, onProgress)
                     val actual = Sha256.of(part)
@@ -226,12 +267,14 @@ internal class ReleaseDownloader(
                     if (!part.renameTo(done)) throw IOException("cannot move the download into place")
                     return done
                 } catch (e: CancellationException) { throw e }
-                catch (e: DigestMismatch) { failures += url to e; break } // a retry would fetch the same bytes: next URL
+                catch (e: DigestMismatch) { failures += url to e; invalid += url }
                 catch (e: Throwable) {
-                    if (++attempt > retries) { failures += url to e; break }
-                    delay(backoffMs(attempt - 1))
+                    currentCoroutineContext().ensureActive()
+                    if (e is UpdateHttpException && e.code in setOf(401, 403, 404, 410)) invalid += url
+                    if (attempt == retries || url in invalid) failures += url to e
                 }
             }
+            if (asset.urls.all { it in invalid }) break
         }
         throw AllSourcesFailed(failures)
     }
@@ -243,7 +286,7 @@ internal class ReleaseDownloader(
         val body = try { net.open(url, have) } catch (e: RangeNotSatisfiable) {
             // The part is stale or the server cannot resume it: start over once from zero.
             if (have == 0L) throw e
-            part.delete(); have = 0; net.open(url, 0)
+            part.delete(); have = 0; onProgress(0, asset.size); net.open(url, 0)
         }
         // A cancel closes the stream, so a read stalled on a dead connection ends now, not at its timeout.
         coroutineScope {
@@ -260,6 +303,7 @@ internal class ReleaseDownloader(
         val append = body.start > 0
         if (!append) have = 0
         FileOutputStream(part, append).use { out ->
+            if (had > 0 && !append) onProgress(0, asset.size)
             val buf = ByteArray(1 shl 16)
             val ctx = currentCoroutineContext()
             while (true) {

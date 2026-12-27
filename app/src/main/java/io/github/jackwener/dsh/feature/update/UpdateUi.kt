@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import io.github.jackwener.dsh.core.update.CheckResult
 import io.github.jackwener.dsh.core.update.UpdateFailure
 import io.github.jackwener.dsh.core.update.UpdateManifest
 import io.github.jackwener.dsh.core.update.UpdateState
+import io.github.jackwener.dsh.core.update.amount
 
 private fun size(context: Context, bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
@@ -77,6 +79,8 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
         return
     }
     val title = when (state) {
+        is UpdateState.Downloading -> stringResource(R.string.upd_downloading, m.versionName)
+        is UpdateState.Verifying -> stringResource(R.string.upd_verifying)
         is UpdateState.Ready, is UpdateState.Installing, is UpdateState.AwaitingUnknownSources -> stringResource(R.string.upd_ready_title, m.versionName)
         is UpdateState.Failed -> stringResource(R.string.upd_failed_title)
         else -> stringResource(
@@ -108,16 +112,20 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
         }
     }) {
         when (state) {
-            is UpdateState.Available -> if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.labelSecondary)
-            is UpdateState.Downloading -> Progress(state.done, state.total)
-            is UpdateState.Verifying -> Busy(stringResource(R.string.upd_verifying))
+            is UpdateState.Available -> {
+                Text(stringResource(R.string.upd_sizes, BuildConfig.VERSION_NAME, size(context, m.apk.size)),
+                    style = DshType.xs13m, color = c.labelSecondary)
+                if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.labelSecondary)
+            }
+            is UpdateState.Downloading -> UpdateProgress(state)
+            is UpdateState.Verifying -> Busy(size(context, m.apk.size))
             is UpdateState.Ready -> Text(stringResource(if (state.cancelled) R.string.upd_install_cancelled else R.string.upd_ready_body), style = DshType.s14, color = c.labelSecondary)
             is UpdateState.AwaitingUnknownSources -> Text(stringResource(R.string.upd_awaiting), style = DshType.s14, color = c.labelSecondary)
             is UpdateState.Installing -> Busy(stringResource(R.string.upd_installing))
             is UpdateState.Failed -> Text(failureText(context, state.failure), style = DshType.s14, color = c.error)
             UpdateState.None -> {}
         }
-        if (state is UpdateState.Available || state is UpdateState.Downloading || state is UpdateState.Ready) {
+        if (state is UpdateState.Available) {
             Notes(m)
         }
     }
@@ -131,13 +139,21 @@ private fun Notes(m: UpdateManifest) {
 }
 
 @Composable
-private fun Progress(done: Long, total: Long) {
+internal fun UpdateProgress(state: UpdateState.Downloading) {
     val context = LocalContext.current
     val c = Dsh.colors
-    val f = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.fillMaxWidth().height(4.dp).circleBg(c.bgModule)) { Box(Modifier.fillMaxWidth(f).height(4.dp).circleBg(c.brandPrimary)) }
-        Text(stringResource(R.string.upd_progress, size(context, done), size(context, total)) + "  ·  ${(f * 100).toInt()}%", style = DshType.xxs12, color = c.labelTertiary)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(state.amount(context), style = DshType.base16m, color = c.labelPrimary)
+        val bar = Modifier.fillMaxWidth().height(6.dp)
+        if (state.total > 0 && (state.source != null || state.done > 0)) {
+            LinearProgressIndicator(progress = { (state.done.toFloat() / state.total).coerceIn(0f, 1f) },
+                modifier = bar, color = c.brandPrimary, trackColor = c.bgModule, gapSize = 0.dp, drawStopIndicator = {})
+        } else LinearProgressIndicator(modifier = bar, color = c.brandPrimary, trackColor = c.bgModule)
+        Text(when {
+            state.source == null -> stringResource(R.string.upd_preparing)
+            state.retry -> stringResource(R.string.upd_reconnecting, state.source)
+            else -> state.source
+        }, style = DshType.xs13, color = c.labelSecondary)
     }
 }
 
@@ -169,8 +185,8 @@ fun UpdateSettingsRows(updater: AppUpdater, releaseReminder: Boolean, patchRemin
     val checking by updater.checking.collectAsStateWithLifecycle()
     val last by updater.lastCheck.collectAsStateWithLifecycle()
     val detail = when (val s = state) {
-        is UpdateState.Downloading -> stringResource(R.string.upd_downloading, s.m.versionName) + " · " +
-            stringResource(R.string.upd_progress, size(context, s.done), size(context, s.total))
+        is UpdateState.Downloading -> s.amount(context)
+        is UpdateState.Verifying -> stringResource(R.string.upd_verifying)
         is UpdateState.Ready -> stringResource(R.string.upd_ready_title, s.m.versionName)
         is UpdateState.Failed -> failureText(context, s.failure)
         else -> {

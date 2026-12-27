@@ -17,6 +17,7 @@ internal data class ReleaseNote(val version: String, val date: String?, @StringR
 
 // Entries track shipped mobile packages; internal build 40 never shipped independently.
 internal val releaseNotes = listOf(
+    ReleaseNote("4.1.1", "2026-12-27", R.string.release_note_sugar_4_1_1),
     ReleaseNote("4.1.0", "2026-12-27", R.string.release_note_sugar_4_1_0),
     ReleaseNote("4.0.35", "2026-12-25", R.string.release_note_sugar_4_0_35),
     ReleaseNote("4.0.33", "2026-12-25", R.string.release_note_sugar_4_0_33),

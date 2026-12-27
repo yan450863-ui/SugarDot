@@ -133,6 +133,7 @@ class MainActivity : ComponentActivity() {
         ecosystemActivityResults.register(this)
         enableEdgeToEdge()
         val linuxSetup = ViewModelProvider(this)[LinuxSetupViewModel::class.java]
+        if (savedInstanceState == null && intent.action == io.github.jackwener.dsh.core.update.UpdateDownloadService.VIEW_UPDATE) updater.showPrompt()
         engine.warmUp()
         // Only for a fresh launch: after recreation (rotation, theme) the user may have moved on.
         if (savedInstanceState == null) {
@@ -210,6 +211,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         showStartupAnimation = false
         setIntent(intent)
+        if (intent.action == io.github.jackwener.dsh.core.update.UpdateDownloadService.VIEW_UPDATE) updater.showPrompt()
         intent.getStringExtra(io.github.jackwener.dsh.core.mainchat.ChatReminder.EXTRA_RECORD)?.let {
             io.github.jackwener.dsh.core.mainchat.ChatReminder.pendingRecord.value = it
         }

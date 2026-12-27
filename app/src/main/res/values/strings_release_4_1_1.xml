@@ -1,0 +1,22 @@
+<resources>
+    <string name="upd_bad_digest">安装包校验失败，请重试。</string>
+    <string name="upd_received">已下载 %1$s</string>
+    <string name="upd_preparing">正在核对版本…</string>
+    <string name="upd_reconnecting">重新连接 %1$s…</string>
+    <string name="upd_interrupted">下载中断，可继续下载。</string>
+    <string name="upd_open_install">点按查看并确认安装</string>
+    <string name="upd_open_retry">点按查看详情并重试</string>
+    <string name="desktop_permission_failed">未能切换权限，请核对电脑端授权和当前会话状态。</string>
+    <string name="release_note_sugar_4_1_1">电脑共享对话可从左栏直接打开。右栏按电脑提供的数据展示上下文、用量和工作环境，扫码后可预览共享目录中的文件。\n更新包从 AtomGit 或 GitHub 下载，显示已下载大小、总量和百分比，收起弹窗后仍可继续。\n内置免费网页搜索，修复长对话阅读和电脑重连问题。</string>
+    <string name="desktop_readonly_desc">只允许读取电脑上的信息，禁止修改。</string>
+    <string name="desktop_ask_desc">可写入电脑工作目录和临时目录，其他操作按电脑端规则审批。</string>
+    <string name="desktop_full_desc">此对话可以在电脑上执行命令、修改或删除文件，无需逐次确认。</string>
+    <string name="desktop_control_locked">仅可查看，权限由电脑端控制。</string>
+    <string name="desktop_preview_locked">在电脑配对窗口点「一键开启远程工作」后刷新。</string>
+    <string name="desktop_preview_size">图片或 PDF 超出 1.5 MiB 预览限制。</string>
+    <string name="desktop_preview_error">暂时无法预览，请检查电脑端文件和共享状态。</string>
+    <string name="desktop_preview_empty">此目录没有可预览的文件。</string>
+    <string name="desktop_preview_limited">仅显示部分内容</string>
+    <string name="desktop_preview_more">加载更多文件</string>
+    <string name="desktop_preview_label">只读预览</string>
+</resources>

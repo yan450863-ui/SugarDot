@@ -1,0 +1,22 @@
+<resources>
+    <string name="upd_bad_digest">Package verification failed. Please retry.</string>
+    <string name="upd_received">Downloaded %1$s</string>
+    <string name="upd_preparing">Checking the version…</string>
+    <string name="upd_reconnecting">Reconnecting to %1$s…</string>
+    <string name="upd_interrupted">Download interrupted. Tap to resume.</string>
+    <string name="upd_open_install">Tap to review and install</string>
+    <string name="upd_open_retry">Tap for details and retry</string>
+    <string name="desktop_permission_failed">Check permission sharing and the session status on your computer.</string>
+    <string name="release_note_sugar_4_1_1">Open shared computer chats in the sidebar. View context, usage and workspace details, with file previews on shared chats.\nUpdates from AtomGit or GitHub show downloaded bytes, total size and percentage. Downloads continue when you close the dialog.\nBuilt-in free web search and improvements to long chats and reconnection.</string>
+    <string name="desktop_readonly_desc">Read information on the computer without changing it.</string>
+    <string name="desktop_ask_desc">Allow writes to the project and temporary folders. Other actions follow computer approval rules.</string>
+    <string name="desktop_full_desc">This chat can run commands, edit and delete files on the computer without further approval.</string>
+    <string name="desktop_control_locked">View only. Allow permission changes for this device in the computer plugin, then refresh.</string>
+    <string name="desktop_preview_locked">Enable file previews for this device in the computer plugin, then refresh.</string>
+    <string name="desktop_preview_size">This image or PDF exceeds the 1.5 MiB preview limit.</string>
+    <string name="desktop_preview_error">Preview unavailable. Check the file and sharing settings on the computer.</string>
+    <string name="desktop_preview_empty">No files to preview here.</string>
+    <string name="desktop_preview_limited">Showing partial contents</string>
+    <string name="desktop_preview_more">Load more files</string>
+    <string name="desktop_preview_label">Read-only preview</string>
+</resources>
