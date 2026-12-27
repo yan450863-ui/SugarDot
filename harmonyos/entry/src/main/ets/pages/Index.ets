@@ -41,7 +41,7 @@ struct Index {
         .multiWindowAccess(false)
         .javaScriptProxy({
           object: this.host, name: 'NovaHost', controller: this.controller,
-          methodList: ['modelKey', 'complete', 'cancel', 'pickFile', 'saveFile', 'mcp', 'handoff', 'guestChunk', 'takeSharedText', 'snapshotOnce', 'studyControl', 'studyBeginAI', 'studyAISession', 'studyBackend', 'studyAvailability', 'studyDirectStatus']
+          methodList: ['modelKey', 'complete', 'magpieModels', 'githubRelease', 'cancel', 'pickFile', 'saveFile', 'mcp', 'handoff', 'guestChunk', 'takeSharedText', 'snapshotOnce', 'studyControl', 'studyBeginAI', 'studyAISession', 'studyBackend', 'studyAvailability', 'studyDirectStatus']
         })
         .onPageEnd(() => { this.host.pageReady(); })
         .onOverrideUrlLoading((request: WebResourceRequest) => {

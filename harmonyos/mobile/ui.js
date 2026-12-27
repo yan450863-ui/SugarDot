@@ -109,6 +109,15 @@
   }
   let noticeTimer;
   function toast(t) {
+    if (sheet.open && t === '已复制') {
+      const old = $('copyNotice');
+      old?.remove();
+      const notice = node('div', t, 'copyNotice', sheet);
+      notice.id = 'copyNotice';
+      notice.setAttribute('role', 'status');
+      setTimeout(() => notice.remove(), 1400);
+      return;
+    }
     if (sheet.open) {
       let el = $('warning') || node('p', null, 'danger', panel);
       el.id = 'warning';
@@ -319,6 +328,11 @@
     $('send').setAttribute('aria-label', busy ? '停止' : '发送');
   }
   const main = $('main');
+  const github = native && typeof NovaHost.githubRelease === 'function'
+    ? async (args, signal) => {
+        const data = await bridge('githubRelease', A.releaseParameters(args), signal);
+        return A.releaseSummary(args, JSON.parse(data));
+      } : null;
   const nearBottom = () => main.scrollHeight - main.scrollTop - main.clientHeight < 80;
   let scrollFrame = 0, previewFrame = 0, streamingText = '';
   function bottom() {
@@ -406,7 +420,8 @@
   };
   /* workspace-ui */
   /* progress-ui */
-  const address = () => (s.mode === 'pc' ? 'pc' : A.endpoint(db.base));
+  const lanAvailable = native && typeof NovaHost.magpieModels === 'function';
+  const address = () => s.mode === 'pc' ? 'pc' : db.magpie && lanAvailable ? A.magpieEndpoint(db.base) : A.endpoint(db.base);
   // No secret or token substitute in localStorage. A restored key stays on the native side.
   const secureKeys = native && !hosted && typeof globalThis.NovaHost.modelKey === 'function';
   function vault(action, url, value = '') {
@@ -427,11 +442,13 @@
     sheet.dataset.view = 'model';
     if (!keyFor) restoreModelKey();
     const pc = s.mode === 'pc';
-    let base, code, preview;
+    let base, code, preview, provider, catalog, refresh, fetchModels;
+    let lan = !pc && lanAvailable && !!db.magpie;
     // New bare relay origins normally use /v1. Never move a saved key to a new
     // endpoint: existing configurations and explicitly supplied paths stay exact.
     function relayBase() {
       const input = base.value.trim();
+      if (lan) return A.magpieEndpoint(input).replace(/\/chat\/completions$/, '');
       const u = new URL(input);
       if (u.pathname === '/' && input !== db.base && !u.search && !u.hash && !u.username && !u.password)
         return input.replace(/\/+$/, '') + '/v1';
@@ -439,16 +456,21 @@
     }
     function showEndpoint() {
       try {
-        const target = A.endpoint(relayBase());
+        const target = lan ? A.magpieEndpoint(base.value) : A.endpoint(relayBase());
+        if (lan) {
+          preview.textContent = target.startsWith('http:') ? 'HTTP 不加密。仅在信任的局域网内使用喜鹊网关密钥。' : '通过 HTTPS 连接局域网喜鹊。';
+          return;
+        }
         preview.textContent = /\/(?:responses|messages)\/chat\/completions$/.test(target)
           ? '此处需要 Chat Completions 地址，不能使用 Responses 或 Messages。' : '请求地址：' + target;
-      } catch { preview.textContent = '请填写不含账号或查询参数的 HTTPS 地址。'; }
+      } catch { preview.textContent = lan ? '输入电脑私网 IP，默认端口 3425。HTTP 不加密，仅限可信局域网。' : '请填写不含账号或查询参数的 HTTPS 地址。'; }
     }
     if (pc) {
       code = field('电脑窗口中的 10 位配对码', pair, 'password');
       code.inputMode = 'numeric';
       note('仅通过本机 HDC 回环通道连接。电脑端运行原版 Harness，使用独立工作目录。');
     } else {
+      if (lanAvailable) provider = node('div', null, 'segmented providerModes', panel);
       base = field('兼容 Chat Completions 的 HTTPS 地址', db.base, 'url');
       base.placeholder = 'https://api.example.com/v1';
       preview = note('');
@@ -462,11 +484,101 @@
       );
     const secure = !pc && secureKeys;
     const saved = secure && !key && hasModelKey();
+    let savedFor = saved ? keyFor : '';
     secret.placeholder = saved ? '已安全保存 · 留空不更换' : secure ? '首次输入后在本机安全保存' : '仅在本次打开期间使用';
     const remember = secure ? tick('在本机安全保存密钥', saved || db.rememberModelKey !== false) : null;
     if (secure) note('仅用于上方服务地址。更换地址需重新输入，取消勾选并保存会清除已存密钥。');
+    const invalidateModels = () => {
+      fetchModels?.abort();
+      fetchModels = null;
+      catalog?.replaceChildren();
+      if (refresh) refresh.disabled = false;
+    };
+    if (provider) {
+      refresh = btn('读取喜鹊模型', async () => {
+        let target;
+        try { target = A.magpieEndpoint(base.value); }
+        catch (error) { toast(error.message); return; }
+        const typed = secret.value.trim();
+        if (!typed && savedFor !== target) return toast('请先填写喜鹊网关密钥');
+        invalidateModels();
+        const task = new AbortController();
+        fetchModels = task;
+        refresh.disabled = true;
+        note('正在读取模型…', catalog);
+        try {
+          const result = await bridge('magpieModels', [target, typed], task.signal);
+          if (fetchModels !== task || !catalog.isConnected) return;
+          const ids = A.modelIds(JSON.parse(result));
+          catalog.replaceChildren();
+          if (!ids.length) return note('喜鹊没有返回可用模型。', catalog);
+          const search = node('input', null, '', catalog);
+          search.type = 'search';
+          search.placeholder = '搜索 ' + ids.length + ' 个模型';
+          search.setAttribute('aria-label', '搜索喜鹊模型');
+          const choices = node('div', null, 'modelChoices', catalog);
+          const drawOptions = () => {
+            choices.replaceChildren();
+            const term = search.value.trim().toLowerCase();
+            for (const id of ids.filter(value => value.toLowerCase().includes(term))) {
+              const pick = btn(id, () => {
+                model.value = id;
+                catalog.replaceChildren();
+                note('已选择 ' + id, catalog);
+                apply.scrollIntoView({ block: 'nearest' });
+              }, 'modelChoice', choices);
+              pick.setAttribute('aria-pressed', String(model.value === id));
+            }
+            if (!choices.childElementCount) note('没有符合条件的模型', choices);
+          };
+          search.oninput = drawOptions;
+          drawOptions();
+          catalog.scrollIntoView({block:'nearest'});
+        } catch (error) {
+          if (fetchModels === task) {
+            catalog.replaceChildren();
+            note(error instanceof SyntaxError ? '模型列表格式异常。' : error.message, catalog);
+          }
+        } finally { if (fetchModels === task) refresh.disabled = false; }
+      }, 'item active');
+      catalog = node('div', null, 'modelCatalog', panel);
+      const providerState = () => {
+        base.labels[0].textContent = lan ? '喜鹊局域网地址' : '兼容 Chat Completions 的 HTTPS 地址';
+        base.placeholder = lan ? '电脑 IP:3425' : 'https://api.example.com/v1';
+        secret.labels[0].textContent = lan ? '喜鹊网关密钥' : 'API 密钥';
+        refresh.hidden = catalog.hidden = !lan;
+        for (const [i, option] of [...provider.children].entries()) option.setAttribute('aria-pressed', String(i === Number(lan)));
+        showEndpoint();
+      };
+      for (const [i, title] of ['兼容接口', 'Magpie 局域网'].entries()) {
+        btn(title, () => {
+          if (lan === Boolean(i)) return;
+          lan = Boolean(i);
+          const same = lan === !!db.magpie;
+          const profile = same ? db : lan ? db.lanProfile : db.relayProfile;
+          base.value = profile?.base || '';
+          model.value = profile?.model || '';
+          secret.value = same && keyFor === address() ? key : '';
+          savedFor = '';
+          if (secure && profile && !secret.value) {
+            try {
+              const target = lan ? A.magpieEndpoint(profile.base) : A.endpoint(profile.base);
+              if (vault('status', target) === 'ready') savedFor = target;
+            } catch { /* Never reuse credentials for an invalid address. */ }
+          }
+          if (remember) remember.checked = !!savedFor || profile?.rememberModelKey !== false;
+          secret.placeholder = savedFor ? '已安全保存 · 留空不更换' : lan ? '仅使用喜鹊网关密钥' : '输入 API 密钥';
+          invalidateModels();
+          providerState();
+        }, '', provider);
+      }
+      providerState();
+      secret.oninput = invalidateModels;
+      sheet.addEventListener('close', invalidateModels, { once: true });
+    }
     if (base)
       base.oninput = () => {
+        invalidateModels();
         showEndpoint();
         if (secure) secret.placeholder = '更换服务需重新输入密钥';
         secret.value = '';
@@ -477,22 +589,22 @@
         ? '密钥通过 USB 转发给本机引擎。脱敏只覆盖发出的提示文本，不覆盖电脑工具结果、文件或日志。'
         : '请求将发往上方服务。密钥不写入会话存储；历史和工作区保存在本地，未单独加密。图片不做文本脱敏。'
     );
-    btn(
+    const apply = btn(
       pc ? '验证配对并保存' : '保存设置',
       async (e) => {
         const previousModel = db.model;
         let url;
         try {
-          url = pc ? 'pc' : A.endpoint(relayBase());
+          url = pc ? 'pc' : lan ? A.magpieEndpoint(base.value) : A.endpoint(relayBase());
           if (!pc && /\/(?:responses|messages)\/chat\/completions$/.test(url))
             return toast('请使用中转的 Chat Completions 地址，例如以 /v1 结尾的基址。');
         } catch {
-          return toast('请输入有效的 HTTPS 模型地址');
+          return toast(lan ? '请输入有效的喜鹊私网地址和端口' : '请输入有效的 HTTPS 模型地址');
         }
         const typed = secret.value.trim();
-        const reuse = saved && remember.checked && keyFor === url && !typed;
-        if (saved && !remember.checked && !typed) return toast('请重新输入仅本次使用的密钥，或点下方清除已保存密钥。');
-        if (!model.value.trim() || (!typed && !reuse)) return toast('请填写模型名和 API 密钥');
+        const reuse = savedFor === url && remember?.checked && !typed;
+        if (savedFor === url && !remember.checked && !typed) return toast('请重新输入仅本次使用的密钥，或点下方清除已保存密钥。');
+        if (!model.value.trim() || (!typed && !reuse)) return toast(lan ? '请选择模型并填写喜鹊网关密钥' : '请填写模型名和 API 密钥');
         if (secure) {
           const result = remember.checked ? vault(reuse ? 'status' : 'save', url, typed) : vault('clear', url);
           if (result !== (remember.checked ? 'ready' : 'empty'))
@@ -510,6 +622,11 @@
           }
           db.pcModel = model.value.trim();
         } else {
+          if (lan !== !!db.magpie) {
+            db[lan ? 'relayProfile' : 'lanProfile'] = { base: db.base, model: db.model, rememberModelKey: db.rememberModelKey };
+            delete db[lan ? 'lanProfile' : 'relayProfile'];
+          }
+          db.magpie = lan;
           db.base = relayBase();
           db.model = model.value.trim();
         }
@@ -528,14 +645,25 @@
         }
         sheet.close();
         toast('设置已保存，点击发送即可');
-        $('draft').focus();
+        if (s.draft?.trim()) $('draft').focus();
       },
       'primary'
     );
     btn(
       secure ? '清除已保存密钥' : '清除本次密钥',
       () => {
-        if (secure && vault('clear', address()) !== 'empty') return toast('未能清除密钥，请解锁手机后重试。');
+        if (secure) {
+          const profile = lan === !!db.magpie ? db : lan ? db.lanProfile : db.relayProfile;
+          if (!profile) return toast('此服务没有已保存的密钥');
+          const target = lan ? A.magpieEndpoint(profile.base) : A.endpoint(profile.base);
+          if (vault('clear', target) !== 'empty') return toast('未能清除密钥，请解锁手机后重试。');
+          if (lan !== !!db.magpie) {
+            savedFor = secret.value = '';
+            secret.placeholder = '首次输入后在本机安全保存';
+            invalidateModels();
+            return toast('已清除此服务的密钥');
+          }
+        }
         globalThis.NovaHost?.studyAISession?.('disable');
         key = keyFor = pair = '';
         secret.value = '';
@@ -732,13 +860,13 @@
         try {
           const n = A.validName(name.value.trim());
           if (s.files.some((f) => f.name === n && f !== file)) return toast('同名文件已存在');
-          if (file) Object.assign(file, { name: n, text: body.value });
-          else {
-            if (s.files.length >= 30) return toast('文件数量已达上限');
-            s.files.push({ name: n, text: body.value });
-          }
-          save();
-          files();
+          if (!file && s.files.length >= 30) return toast('文件数量已达上限');
+          const old = s.files;
+          const next = { name: n, text: body.value };
+          s.files = file ? old.map(item => item === file ? next : item) : [...old, next];
+          if (!save()) { s.files = old; return; }
+          if (file && attached === file) { attached = next; update(); }
+          $('panelBack').click();
         } catch (e) {
           toast(e.message);
         }
@@ -752,9 +880,11 @@
         '删除文件',
         async () => {
           if (await ask('删除工作区文件？', file.name, null, '删除', '取消')) {
+            const old = s.files;
             s.files = s.files.filter((f) => f !== file);
-            save();
-            files();
+            if (!save()) { s.files = old; return; }
+            if (attached === file) { attached = null; update(); }
+            $('panelBack').click();
           }
         },
         'danger'
@@ -821,7 +951,19 @@
         : '这里只保存你选择或创建的副本。模型读取或修改文件时会询问你。'
     );
     btn(s.mode === 'pc' ? '＋ 导入文本文件' : '＋ 导入文本文件或图片', pick, 'item active');
-    btn('新建文本文件', () => editFile());
+    const openFile = file => () => {
+      const back = $('panelBack').onclick;
+      const side = sheet.dataset.side;
+      openChild(() => editFile(file), () => {
+        files();
+        if (back) {
+          if (side) sheet.dataset.side = side;
+          $('panelBack').hidden = false;
+          $('panelBack').onclick = back;
+        }
+      })();
+    };
+    btn('新建文本文件', openFile());
     if (s.mode !== 'pc') {
       btn('小点识题', () => studyRoom(), 'item active');
       btn('随屏助手', companion, 'item active');
@@ -829,7 +971,7 @@
     }
     for (const f of s.files) {
       const r = node('div', null, 'row', panel);
-      btn(f.name, () => editFile(f), 'item', r);
+      btn(f.name, openFile(f), 'item', r);
       btn('附加', () => attach(f), 'link', r);
       if (s.mode !== 'pc' && f.name.toLowerCase().endsWith('.csv'))
         btn(
@@ -1044,7 +1186,7 @@
     return reply;
   }
   async function modelCall(req, signal, progress, onUsage) {
-    const url = A.endpoint(db.base);
+    const url = address();
     if (url !== keyFor) throw Error('服务地址改变，请重新设置密钥');
     if (native) return nativeModel(url, key, req, signal, progress, onUsage);
     const r = await fetch(url, {
@@ -1075,6 +1217,8 @@
     }, onUsage);
   }
   const operations = {
+    github_release: '查询 GitHub 版本',
+    read_github_guide: '读取 GitHub 指南',
     read_visual_guide: '读取可视化指南',
     generate_data_chart: '生成数据图表',
     inspect_data_table: '检查表头和列类型',
@@ -1176,7 +1320,8 @@
         : await A.turn(s, db, {
             signal,
             model: db.model,
-            includeUsage: ['api.openai.com', 'api.deepseek.com'].includes(new URL(db.base).hostname),
+            includeUsage: db.magpie || ['api.openai.com', 'api.deepseek.com'].includes(new URL(db.base).hostname),
+            github,
             tokens,
             transport,
             device,

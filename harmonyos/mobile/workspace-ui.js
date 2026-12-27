@@ -120,6 +120,72 @@ function conversationStats() {
     node('strong', value, '', item);
   }
 }
+function githubPage() {
+  if (!github || !show('GitHub 版本')) return;
+  const repo = field('公开仓库', 'yan450863-ui/SugarDot');
+  repo.placeholder = 'owner/repo';
+  repo.autocapitalize = 'none';
+  repo.spellcheck = false;
+  const actions = node('div', null, 'releaseActions', panel);
+  const message = note('仅查询公开版本。复制链接后可在浏览器下载。');
+  const results = node('div', null, 'releaseResults', panel);
+  let current;
+  const lock = busy => { for (const button of actions.children) button.disabled = busy; };
+  const cancel = () => { current?.abort(); current = null; lock(false); };
+  const clear = () => { cancel(); results.replaceChildren(); message.textContent = ''; };
+  sheet.addEventListener('close', cancel, { once: true });
+  repo.oninput = clear;
+  const lookup = async options => {
+    clear();
+    const slug = repo.value.trim().replace(/^https:\/\/github\.com\//i, '').replace(/\/$/, '').replace(/\.git$/i, '');
+    const args = { repo: slug, ...options };
+    const task = new AbortController();
+    current = task;
+    lock(true);
+    message.textContent = '正在查询 GitHub…';
+    try {
+      const result = await github(args, task.signal);
+      if (task !== current || !results.isConnected || !sheet.open) return;
+      if (result.recent) {
+        message.textContent = result.recent.length ? '选择版本查看附件' : '尚无公开版本';
+        const group = node('div', null, 'linkGroup', results);
+        for (const release of result.recent) {
+          const detail = [release.prerelease ? '预发布' : '正式版', release.published?.slice(0,10)].filter(Boolean).join(' · ');
+          panelLink(release.tag, 'paper', () => lookup({ tag: release.tag }), group, detail);
+        }
+        return;
+      }
+      message.textContent = [result.tag, result.prerelease ? '预发布' : '正式版', result.published?.slice(0,10),
+        result.matches + ' 个可用附件'].filter(Boolean).join(' · ');
+      const nav = node('div', null, 'row', results);
+      btn('复制发布页', () => copy(result.url), 'link', nav);
+      if (!result.assets.length) note('此版本没有可直接下载的公开附件。', results);
+      for (const asset of result.assets) {
+        const box = node('article', null, 'assetRow', results);
+        node('strong', asset.name, '', box);
+        const row = node('div', null, 'row', box);
+        node('small', asset.bytes == null ? '—' : asset.bytes < 1048576 ? Math.ceil(asset.bytes / 1024) + ' KiB' :
+          (asset.bytes / 1048576).toFixed(1) + ' MiB', '', row);
+        if (asset.sha256) btn('复制 SHA-256', () => copy(asset.sha256), 'link', row);
+        btn('复制链接', () => copy(asset.url), 'link', row);
+      }
+      if (args.page > 1) btn('上一页', () => lookup({ tag: result.tag, page: args.page - 1 }), 'link', nav);
+      if (result.nextPage) btn('下一页', () => lookup({ tag: result.tag, page: result.nextPage }), 'link', nav);
+    } catch (error) {
+      if (current === task && results.isConnected) {
+        message.textContent = error.message;
+        try {
+          const [validRepo] = A.releaseParameters(args);
+          btn('复制 GitHub 版本页地址', () => copy('https://github.com/' + validRepo + '/releases'), 'link', results);
+        } catch { /* Never suggest a link for invalid input. */ }
+      }
+    } finally { if (current === task) { current = null; lock(false); } }
+  };
+  btn('查正式版', () => lookup({}), 'primary', actions);
+  btn('最近版本', () => lookup({ channel: 'recent' }), 'item', actions);
+  // Closures installed by openChild run after the page was constructed.
+  $('panelBack').addEventListener('click', cancel, { once: true });
+}
 function openWorkspace() {
   if (!show('工作台')) return;
   sheet.dataset.view = 'workspace';
@@ -134,6 +200,7 @@ function openWorkspace() {
   }
   const tools = grouped();
   panelLink('模型与隐私', 'shield', go(settings), tools, hasModelKey() ? $('route').textContent : '待配置');
+  if (github) panelLink('GitHub 版本', 'grid', go(githubPage), tools, '查更新与附件');
   if (s.mode !== 'pc') {
     panelLink('长期记忆', 'star', go(memory), tools);
     panelLink('工具与扩展', 'bolt', go(extensions), tools);

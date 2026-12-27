@@ -124,10 +124,19 @@ const { pathToFileURL } = require('url');
     await page.screenshot({ path: 'test-results/workspace.png' });
     const drawerWidth = await loc('#sheet').evaluate(el => el.offsetWidth);
     assert(!await loc('#panel').innerText().then(t => t.includes('执行轨迹')));
+    assert.equal(await page.getByText('GitHub 版本',{exact:true}).count(), 0);
     await page.getByText('会话笔记',{exact:true}).click();
     assert.equal(await loc('#sheet').evaluate(el => el.offsetWidth), drawerWidth);
     await fill('.notebook','LOCAL_NOTE_NEVER_SEND');
     await click('#panel>.primary');
+    await page.getByText('工作区文件', {exact:true}).click();
+    await page.getByText('新建文本文件', {exact:true}).click();
+    assert.equal(await loc('#sheet').evaluate(el => el.offsetWidth), drawerWidth);
+    await fill('#panel .editbox','local only');
+    await click('#panel>.primary');
+    await page.getByText('笔记.md', {exact:true}).waitFor();
+    await click('#panelBack');
+    assert.equal(await loc('#title').innerText(), '工作台');
     await page.getByText('夜间',{exact:true}).click();
     assert.equal(await loc('html').getAttribute('data-palette'),'dark');
     await page.getByText('跟随系统',{exact:true}).click();
@@ -211,6 +220,56 @@ const { pathToFileURL } = require('url');
     await click('#new');
     assert.equal(await page.evaluate(store=>localStorage.getItem(store),storage),'{broken');
     await check();
+    // Exercise the native-only settings UI with test doubles, separate from real device tests.
+    await page.evaluate(() => localStorage.clear());
+    await page.addInitScript(() => {
+      const reply = (id, result) => queueMicrotask(() => window.onSugarReply(id, true, JSON.stringify(result)));
+      window.NovaHost = {
+        modelKey(action,url,value) {
+          if (action === 'clear') { sessionStorage.removeItem(url); return 'empty'; }
+          if (action === 'save' && value === 'test-key-only') sessionStorage.setItem(url, 'ready');
+          return sessionStorage.getItem(url) || 'empty';
+        },
+        cancel() {}, takeSharedText() { return ''; },
+        magpieModels(id,url,value) {
+          if (url !== 'http://192.168.20.10:3425/v1/chat/completions' || value !== 'test-key-only') throw Error('unexpected route');
+          reply(id,{data:[{id:'auto/deepseek-v4.1-flash'},{id:'other'}]});
+        },
+        githubRelease(id,repo,channel) {
+          if (repo !== 'yan450863-ui/SugarDot' || channel !== 'stable') throw Error('unexpected repo');
+          reply(id,{tag_name:'v1',draft:false,prerelease:false,assets:[]});
+        },
+      };
+    });
+    await page.reload();
+    const byText = text => page.getByText(text,{exact:true});
+    await click('#model');
+    await byText('Magpie 局域网').click();
+    await page.getByLabel('喜鹊局域网地址').fill('192.168.20.10');
+    await page.getByLabel('喜鹊网关密钥').fill('test-key-only');
+    await byText('读取喜鹊模型').click();
+    await page.getByLabel('搜索喜鹊模型').fill('DeepSeek');
+    assert.equal(await loc('.modelChoice').count(),1);
+    await loc('.modelChoice').click();
+    await byText('保存设置').click();
+    await page.reload();
+    assert.equal(await loc('#route').innerText(),'auto/deepseek-v4.1-flash');
+    assert(!await page.evaluate(() => JSON.stringify(localStorage).includes('test-key-only')));
+    await click('#model');
+    await byText('兼容接口').click();
+    assert.equal(await loc('#panel input[type=url]').inputValue(),'https://api.deepseek.com/v1');
+    await byText('Magpie 局域网').click();
+    assert.equal(await page.getByLabel('喜鹊网关密钥').inputValue(),'');
+    await page.getByLabel('喜鹊局域网地址').fill('192.168.20.11');
+    await byText('读取喜鹊模型').click();
+    assert.match(await loc('#warning').innerText(),/先填写喜鹊网关密钥/);
+    await click('#close');
+    await click('#workspace');
+    await byText('GitHub 版本').click();
+    await byText('查正式版').click();
+    await page.getByText(/v1 · 正式版/).waitFor();
+    await check();
+    console.log('PASS Magpie selection, scoped credential reuse, GitHub workbench (mock native bridge).');
     console.log(
       'PASS mock stream, tools, file/diagram, session persistence, no key in storage, phone layout.'
     );

@@ -13,6 +13,8 @@ if (version.versionName !== release.versionName || version.versionCode !== Numbe
   throw Error('Update the HarmonyOS app version to match tools/release.properties.');
 const behavior = (await import('../js/packages/prompts/behavior.js')).agentBehavior.replaceAll('Android', 'HarmonyOS');
 const { canvasSkill, visualSkill } = await import('../js/packages/prompts/reply-visual.js');
+const { githubGuide } = await import('../js/packages/prompts/github.js');
+const releaseGuide = githubGuide({ release: true }) + '\n本机只能查询公开发布信息。工作台的 GitHub 版本入口可复制原始附件地址和 SHA-256。不要声称已经下载、推送或发布。';
 // Offer only the supported portion of the platform-independent visual contract.
 const visualIntro = visualSkill.content.split('For bars, progress and trend')[0];
 if (!visualIntro.includes('sugardot-visual') || visualIntro.length === visualSkill.content.length)
@@ -64,7 +66,7 @@ const guest = read('mobile/guest.js')
     JSON.stringify(Object.fromEntries(guestFiles.map((n) => [n, assets[n].length])))
   )
   .replace('EMBEDDED_GUEST', 'null/*guest-images*/');
-const agent = `// Generated from upstream Apache-2.0 files + mobile/core.js by build.mjs. See NOTICE.\n(()=>{\n'use strict';\nconst createVault=(()=>{${privacy}\nreturn createVault})()\nconst canvasPlugin=(()=>{${canvas}\nreturn {registerCanvas,connectorPoints,inspectLayout,restorePatch,canvasEvent}})()\nconst chartEngine=(()=>{${chart}\n delete planSchema.properties.sheet;delete planSchema.properties.source_type;planSchema.properties.source.description='A CSV file in this session.';return {schema:planSchema,tabular,result}})()\n${read('mobile/data.js')}\n${guest}\n${read('mobile/extensions.js')}\nconst agentBehavior = ${JSON.stringify(behavior)};\nconst guides = ${JSON.stringify(guides)};\n${read('mobile/core.js')}\n})();`;
+const agent = `// Generated from upstream Apache-2.0 files + mobile/core.js by build.mjs. See NOTICE.\n(()=>{\n'use strict';\nconst createVault=(()=>{${privacy}\nreturn createVault})()\nconst canvasPlugin=(()=>{${canvas}\nreturn {registerCanvas,connectorPoints,inspectLayout,restorePatch,canvasEvent}})()\nconst chartEngine=(()=>{${chart}\n delete planSchema.properties.sheet;delete planSchema.properties.source_type;planSchema.properties.source.description='A CSV file in this session.';return {schema:planSchema,tabular,result}})()\n${read('mobile/data.js')}\n${guest}\n${read('mobile/extensions.js')}\nconst agentBehavior = ${JSON.stringify(behavior)};\nconst guides = ${JSON.stringify(guides)};\nconst releaseGuide = ${JSON.stringify(releaseGuide)};\n${read('mobile/github.js')}\n${read('mobile/core.js')}\n})();`;
 write('mobile/agent.js', agent);
 
 const ocrFiles = ['reader.wasm', 'chi_sim.traineddata'];

@@ -14,6 +14,18 @@ import { studyReader } from './StudyReader';
 import { inbox } from './ShareInbox';
 import { openPanel } from './Panels';
 
+// Parse the same narrow endpoint format as the trusted settings form. No DNS or redirect hops.
+function magpieEndpoint(url: string): boolean {
+  const parts = /^https?:\/\/((?:[0-9]{1,3}\.){3}[0-9]{1,3}):([1-9][0-9]{0,4})\/v1\/chat\/completions$/.exec(url);
+  if (!parts || Number(parts[2]) > 65535) return false;
+  const ip = parts[1].split('.').map((v: string): number => Number(v));
+  if (ip.join('.') !== parts[1] || ip.some((v: number): boolean => v > 255)) return false;
+  return ip[0] === 10 || (ip[0] === 172 && ip[1] >= 16 && ip[1] <= 31) || (ip[0] === 192 && ip[1] === 168);
+}
+function modelEndpoint(url: string): boolean {
+  return url.length <= 1024 && (/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?(\/[a-zA-Z0-9_~%.:-]+)*\/chat\/completions$/.test(url) || magpieEndpoint(url));
+}
+
 interface McpMessage {
   jsonrpc: string;
   method: string;
@@ -34,6 +46,7 @@ export class NovaHost {
   private context?: common.UIAbilityContext;
   private web: webview.WebviewController;
   private requests: Map<string, http.HttpRequest> = new Map();
+  private releaseResumeAt: number = 0;
   private codec: util.Base64Helper = new util.Base64Helper();
   private active: boolean = false;
 
@@ -152,15 +165,15 @@ export class NovaHost {
     }
     return studyReader.webOCR ? JSON.stringify(sizes) : texts.join('\n\n');
   }
-  // One app-scoped, local-only system asset. The service URL is authenticated metadata.
+  // Separate local-only assets for compatible providers and the LAN gateway.
   // The page can check, replace or erase the credential; it cannot read it back.
-  private assetQuery(): asset.AssetMap {
+  private assetQuery(url: string): asset.AssetMap {
     const query: asset.AssetMap = new Map();
-    query.set(asset.Tag.ALIAS, new util.TextEncoder().encodeInto('sugardot.model.v1'));
+    query.set(asset.Tag.ALIAS, new util.TextEncoder().encodeInto(magpieEndpoint(url) ? 'sugardot.magpie.v1' : 'sugardot.model.v1'));
     return query;
   }
   private readModelKey(url: string): string {
-    const query = this.assetQuery();
+    const query = this.assetQuery(url);
     query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ALL);
     const results = asset.querySync(query);
     if (results.length !== 1) return '';
@@ -178,16 +191,15 @@ export class NovaHost {
   modelKey(action: string, url: string, value: string): string {
     if (!this.active || !this.context) return 'error';
     try {
+      if (!modelEndpoint(url)) return 'error';
       if (action === 'clear') {
         studyBall.disableAI();
-        asset.removeSync(this.assetQuery());
+        asset.removeSync(this.assetQuery(url));
         return 'empty';
       }
-      if (url.length > 1024 || !/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?(\/[a-zA-Z0-9_~%.:-]+)*\/chat\/completions$/.test(url))
-        return 'error';
       if (action === 'status') return this.readModelKey(url) ? 'ready' : 'empty';
       if (action !== 'save' || !/^[!-~]{1,1024}$/.test(value)) return 'error';
-      const attrs = this.assetQuery();
+      const attrs = this.assetQuery(url);
       const encoder = new util.TextEncoder();
       attrs.set(asset.Tag.SECRET, encoder.encodeInto(value));
       attrs.set(asset.Tag.DATA_LABEL_CRITICAL_1, encoder.encodeInto(url));
@@ -329,19 +341,99 @@ export class NovaHost {
     this.requests.delete(id);
     if (request) request.destroy();
   }
+  // Read-only public releases. Never share the model endpoint, headers, keys or auth storage.
+  private releaseLimit(): string {
+    const minutes = Math.ceil((this.releaseResumeAt - Date.now()) / 60000);
+    return minutes > 0 ? 'GitHub 公开查询已达上限，请在 ' + minutes + ' 分钟后再试。' : 'GitHub 暂时限制访问，请稍后再试。';
+  }
+  githubRelease(id: string, repo: string, channel: string, tag: string): void {
+    if (!this.valid(id)) return;
+    if (this.releaseResumeAt > Date.now()) {
+      this.reply(id, false, this.releaseLimit());
+      return;
+    }
+    if (this.requests.size > 0 || !/^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}\/[a-zA-Z0-9_.-]{1,100}$/.test(repo) ||
+      repo.endsWith('/.') || repo.endsWith('/..') || !['stable', 'recent', 'tag'].includes(channel) ||
+      (channel === 'tag' && (!tag || tag.length > 160 || tag.includes('..') || tag === '.' || /[\s?#%\\]/.test(tag)))) {
+      this.reply(id, false, '请检查仓库、标签和当前请求状态。');
+      return;
+    }
+    const route = channel === 'tag' ? '/tags/' + encodeURIComponent(tag) :
+      channel === 'recent' ? '?per_page=5' : '/latest';
+    const url = 'https://api.github.com/repos/' + repo + '/releases' + route;
+    const request = http.createHttp();
+    this.requests.set(id, request);
+    const headers: Record<string, string> = {};
+    headers['Accept'] = 'application/vnd.github+json';
+    headers['User-Agent'] = 'SugarDot-Harmony';
+    request.request(url, {
+      method: http.RequestMethod.GET, header: headers, usingCache: false, maxRedirects: 0,
+      maxLimit: 1048576, readTimeout: 12000, connectTimeout: 8000, expectDataType: http.HttpDataType.STRING,
+    }).then((r: http.HttpResponse) => {
+      if (!this.requests.has(id)) return;
+      if (r.responseCode === 200 && typeof r.result === 'string') this.reply(id, true, r.result);
+      else if (r.responseCode === 404) this.reply(id, false, '未找到公开版本，请核对仓库或改查最近版本。');
+      else if (r.responseCode === 403 || r.responseCode === 429) {
+        try {
+          const h = typeof r.header === 'string' ? JSON.parse(r.header as string) as Record<string, string> : r.header as Record<string, string>;
+          let remaining: number = -1;
+          let reset: number = 0;
+          let retry: number = 0;
+          for (const k of Object.keys(h)) {
+            if (k.toLowerCase() === 'x-ratelimit-remaining') remaining = Number(h[k]);
+            if (k.toLowerCase() === 'x-ratelimit-reset') reset = Number(h[k]) * 1000;
+            if (k.toLowerCase() === 'retry-after') retry = Number(h[k]) * 1000;
+          }
+          const now = Date.now();
+          const until = retry > 0 ? now + retry : remaining === 0 ? reset : 0;
+          if (until > now && until <= now + 7200000) this.releaseResumeAt = until;
+        } catch (_) { /* Optional server headers. */ }
+        this.reply(id, false, this.releaseLimit());
+      }
+      else this.reply(id, false, 'GitHub 查询失败，HTTP ' + r.responseCode);
+    }).catch(() => {
+      if (this.requests.has(id)) this.reply(id, false, '无法连接 GitHub 或返回内容过大。');
+    }).finally(() => this.cancel(id));
+  }
+  magpieModels(id: string, url: string, supplied: string): void {
+    if (!this.valid(id)) return;
+    if (!magpieEndpoint(url) || this.requests.size > 0) {
+      this.reply(id, false, '请检查喜鹊局域网地址和当前请求状态。');
+      return;
+    }
+    const key = this.requestKey(url, supplied);
+    if (!/^[!-~]{1,1024}$/.test(key)) {
+      this.reply(id, false, '请填写喜鹊局域网密钥。');
+      return;
+    }
+    const request = http.createHttp();
+    this.requests.set(id, request);
+    const headers: Record<string, string> = {};
+    headers['Authorization'] = 'Bearer ' + key;
+    headers['Accept'] = 'application/json';
+    request.request(url.replace(/\/chat\/completions$/, '/models'), {
+      method: http.RequestMethod.GET, header: headers, usingCache: false, maxRedirects: 0,
+      maxLimit: 524288, readTimeout: 12000, connectTimeout: 6000, expectDataType: http.HttpDataType.STRING,
+    }).then((r: http.HttpResponse) => {
+      if (!this.requests.has(id)) return;
+      if (r.responseCode === 200 && typeof r.result === 'string') this.reply(id, true, r.result);
+      else if (r.responseCode === 401 || r.responseCode === 403) this.reply(id, false, '喜鹊拒绝访问，请检查网关密钥和共享权限。');
+      else this.reply(id, false, '喜鹊模型列表请求失败，HTTP ' + r.responseCode);
+    }).catch(() => {
+      if (this.requests.has(id)) this.reply(id, false, '连接不到喜鹊，请核对同一局域网、端口、协议和电脑共享设置。');
+    }).finally(() => this.cancel(id));
+  }
   complete(id: string, url: string, supplied: string, payload: string): void {
     if (!this.valid(id)) return;
     const key = this.requestKey(url, supplied);
     if (
-      !/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?(\/[a-zA-Z0-9_~%.:-]+)*\/chat\/completions$/.test(
-        url
-      ) ||
+      !modelEndpoint(url) ||
       !key || key.length > 1024 ||
       /[\r\n]/.test(key) ||
       payload.length > 4000000 ||
       this.requests.size > 0
     ) {
-      this.reply(id, false, '请检查 HTTPS 接口、附件大小和当前任务状态。');
+      this.reply(id, false, '请检查模型接口、密钥、附件大小和当前任务状态。');
       return;
     }
     const request = http.createHttp();

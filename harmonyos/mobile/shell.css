@@ -155,3 +155,18 @@ footer { position: relative; }
 .usageCard .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 12px; }
 .usageCard .metrics strong { display: block; margin-top: 3px; font-size: clamp(16px,5vw,21px); font-variant-numeric: tabular-nums; }
 .usageCard .metrics > div:last-child strong { color: var(--blue); }
+.releaseActions { display: flex; gap: 10px; margin: 14px 0 10px; }
+.releaseActions button { flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 7px; justify-content: center; }
+.releaseResults .link, .releaseResults small { font-size: 13px; padding-inline: 0; }
+.releaseResults .linkText, .assetRow { overflow-wrap: anywhere; }
+.assetRow { background: var(--surface); padding: 12px 12px 3px; margin: 6px 0; border-radius: 15px; }
+.assetRow strong { font-size: 14px; font-weight: 550; }
+.assetRow small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.assetRow .row { flex-wrap: wrap; gap: 2px 8px; }
+.providerModes { margin: 5px 0 12px; }
+.modelCatalog input { margin-block: 6px; }
+.modelChoices { max-height: min(38dvh,280px); overflow-y: auto; overscroll-behavior: contain; }
+.modelChoice { display: flex; width: 100%; border-radius: 12px; text-align: left; justify-content: flex-start; font-size: 14px; overflow-wrap: anywhere; }
+.modelChoice[aria-pressed=true] { background: var(--tint); color: var(--blue); font-weight: 550; }
+.modelChoice:active { background: var(--tint); }
+.copyNotice { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); pointer-events: none; padding: 8px 18px; border-radius: 20px; background: var(--text); color: var(--surface); font-size: 13px; }

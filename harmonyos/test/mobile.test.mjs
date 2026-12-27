@@ -25,6 +25,35 @@ test('仅 HTTPS 模型地址，自动补全路径', () => {
   for (const url of ['http://a.com', 'https://u:p@a.cn', 'https://test.cn/?secret=1', 'data:,x'])
     assert.throws(() => A.endpoint(url));
 });
+test('Magpie 仅允许明确的私网 IPv4 地址，兼容接口仍禁止 HTTP', () => {
+  assert.equal(A.magpieEndpoint('192.168.1.5'), 'http://192.168.1.5:3425/v1/chat/completions');
+  assert.equal(A.magpieEndpoint('https://172.31.2.1:3443/v1/'), 'https://172.31.2.1:3443/v1/chat/completions');
+  const url = 'http://10.1.2.3:3425/v1/chat/completions';
+  assert.equal(A.magpieEndpoint(url), url);
+  assert.throws(() => A.endpoint(url));
+  for (const host of ['127.0.0.1','172.15.1.1','172.32.1.1','192.169.1.1','10.256.1.1',
+    '10.01.1.1','10.0.1.1:65536','10.0.1.1:0','10.0.1.1/v2','10.0.1.1?token=test',
+    'http://10.0.1.1@evil.com','10.0.1.1.example.org','https://example.org','169.254.169.254'])
+    assert.throws(() => A.magpieEndpoint(host));
+});
+test('Magpie 去重并保留完整路由，忽略错误的模型项', () => {
+  const id = 'auto/deepseek-v4.1-flash';
+  assert.deepEqual([...A.modelIds({ data: [{id},{id},{id:'bad\nid'},null,{id:' group '},{id:1},{id:'x'.repeat(241)}] })], [id]);
+  assert.throws(() => A.modelIds({data:'invalid'}));
+});
+test('GitHub 分开正式版、预发布和草稿，附件仅使用原仓库地址', () => {
+  const repo = 'owner/repo', url = 'https://github.com/owner/repo/releases/download/v1/app.hap';
+  const asset = {name:'app.hap', state:'uploaded', size:100, digest:'sha256:'+'a'.repeat(64),browser_download_url:url};
+  const one = {tag_name:'v1',draft:false,prerelease:true,assets:[asset,{...asset,browser_download_url:url.replace('owner','fake')}]};
+  assert.throws(() => A.releaseSummary({repo}, one));
+  assert.equal(A.releaseSummary({repo,channel:'recent'}, [one,{...one,draft:true}]).recent.length,1);
+  const result = A.releaseSummary({repo,tag:'v1'}, one);
+  assert.equal(result.matches,1);
+  assert.equal(result.assets[0].sha256,'a'.repeat(64));
+  assert.equal(result.assets[0].url,url);
+  for (const args of [{repo:'abc/..'},{repo,tag:'a/../foo'},{repo,token:'abc'},{repo,page:-1},{repo,channel:'recent',tag:'v1'}])
+    assert.throws(() => A.releaseParameters(args));
+});
 test('UTF-8 按字节切开、跨行和工具参数增量', async () => {
   const frames = [
     {

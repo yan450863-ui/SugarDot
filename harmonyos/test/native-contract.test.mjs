@@ -144,6 +144,59 @@ test('模拟 Network Kit：MCP 允许协议消息、关闭跳转、不复用模�
   assert.equal(host.requests.size, 0);
 });
 
+test('Magpie 原生网络仅访问私网模型目录，GitHub 查询不携带模型密钥', async () => {
+  const requests = [], replies = [], id = '00000000-0000-4000-8000-000000000001';
+  const Host = evaluate(['ScreenInput','NovaHost'], 'NovaHost', {
+    util: { Base64Helper: class {} },
+    http: { RequestMethod: {GET:'GET'}, HttpDataType: {STRING:1}, createHttp: () => ({
+      destroy() {}, async request(url, opts) {
+        requests.push([url,opts]);
+        return {responseCode:200,result:'{"data":[]}'};
+      },
+    }) },
+  });
+  const host = new Host({runJavaScript: async code => replies.push(code)});
+  host.attach({});
+  for (const ip of ['127.0.0.1','10.0.0.256','8.8.8.8','10.0.01.1','172.32.0.1','localhost'])
+    host.magpieModels(id,'http://'+ip+':3425/v1/chat/completions','test-only');
+  assert.equal(requests.length,0);
+  host.magpieModels(id,'http://192.168.1.20:3425/v1/chat/completions','test-only');
+  await new Promise(r => setImmediate(r));
+  assert.equal(requests[0][0],'http://192.168.1.20:3425/v1/models');
+  assert.equal(requests[0][1].header.Authorization,'Bearer test-only');
+  assert.equal(requests[0][1].maxRedirects,0);
+  assert.equal(requests[0][1].usingCache,false);
+  assert.ok(!replies.some(s => s.includes('test-only')));
+  host.githubRelease(id,'owner/repo','tag','v1.0');
+  await new Promise(r => setImmediate(r));
+  assert.equal(requests[1][0],'https://api.github.com/repos/owner/repo/releases/tags/v1.0');
+  assert.equal(requests[1][1].header.Authorization,undefined);
+  assert.equal(requests[1][1].maxRedirects,0);
+  assert.equal(host.requests.size,0);
+});
+
+test('GitHub 限流时显示恢复时间并停止重复请求', async () => {
+  const replies = [], id = '00000000-0000-4000-8000-000000000002';
+  let calls = 0;
+  const Host = evaluate(['ScreenInput','NovaHost'], 'NovaHost', {
+    util: { Base64Helper: class {} },
+    http: { RequestMethod: {GET:'GET'}, HttpDataType: {STRING:1}, createHttp: () => ({
+      destroy() {}, async request() {
+        calls++;
+        return {responseCode:403,header:{'X-RateLimit-Remaining':'0', 'x-ratelimit-reset':String(Math.floor(Date.now()/1000)+210)}};
+      },
+    }) },
+  });
+  const host = new Host({runJavaScript:async code=>replies.push(code)});
+  host.attach({});
+  host.githubRelease(id,'owner/repo','stable','');
+  await new Promise(r=>setImmediate(r));
+  host.githubRelease(id,'owner/repo','recent','');
+  assert.equal(calls,1);
+  assert.equal(replies.length,2);
+  assert(replies.every(code=>code.includes('4 分钟')));
+});
+
 function simulatedWindow() {
   const state = {
     mode: 0,
@@ -1873,10 +1926,12 @@ test('截屏：本机 OCR 把长选项拆成不同块时，按文字列与行距
   assert.deepEqual(JSON.parse(JSON.parse(log.requests[0].options.extraData).messages[1].content).options,['提前减速,注意行人。','直接通过']);await ball.stop();
 });
 test('本机密钥：系统安全存储、重启复用、精确地址隔离、替换、删除和异常，不向网页回传密钥',async()=>{
-  let record; const replies=[],calls=[];
+  let record; const replies=[],calls=[],records=new Map();
   const Tag={ALIAS:1,SECRET:2,ACCESSIBILITY:3,SYNC_TYPE:4,CONFLICT_RESOLUTION:5,RETURN_TYPE:6,DATA_LABEL_CRITICAL_1:7,IS_PERSISTENT:8};
   const asset={Tag,Accessibility:{DEVICE_UNLOCKED:2},SyncType:{NEVER:0},ConflictResolution:{OVERWRITE:0},ReturnType:{ALL:0},ErrorCode:{NOT_FOUND:24000002},
-    addSync(m){record=new Map(m)},querySync(m){if(!record)throw {code:24000002};assert.deepEqual(m.get(1),record.get(1));return [record]},removeSync(){record=undefined}};
+    addSync(m){record=new Map(m);records.set(m.get(Tag.ALIAS).toString(),record)},
+    querySync(m){const found=records.get(m.get(Tag.ALIAS).toString());if(!found)throw {code:24000002};return [found]},
+    removeSync(m){records.delete(m.get(Tag.ALIAS).toString())}};
   const make=()=>{const Host=evaluate(['ScreenInput','NovaHost'],'NovaHost',{asset,studyReader:{webOCR:false},
     util:{Base64Helper:class {},TextEncoder:class {encodeInto(s){return Buffer.from(s)}},TextDecoder:{create:()=>({decodeToString:b=>b.toString()})}},
     studyBall:{disableAI(){},status(){return 'ready'},async start(_,url,key){calls.push([url,key])}}});
@@ -1885,6 +1940,14 @@ test('本机密钥：系统安全存储、重启复用、精确地址隔离、�
   const a=make();assert.equal(a.modelKey('status',url,''),'empty');assert.equal(a.modelKey('save',url,'unit-test-only'),'ready');
   assert.equal(record.get(3),2);assert.equal(record.get(4),0);assert.equal(record.get(5),0);assert.notEqual(record.get(8),true);
   const b=make();assert.equal(b.modelKey('status',url,''),'ready');assert.equal(b.modelKey('status',other,''),'empty');
+  const lan='http://10.0.1.5:3425/v1/chat/completions';
+  assert.equal(b.modelKey('save',lan,'unit-test-lan'),'ready');
+  assert.equal(make().modelKey('status',lan,''),'ready');
+  assert.equal(b.modelKey('status',lan.replace('3425','3426'),''),'empty');
+  assert.equal(b.modelKey('status',lan.replace('10.0.1.5','10.0.1.6'),''),'empty');
+  assert.equal(b.modelKey('save',lan.replace('10.0.1.5','203.0.113.4'),'unit-test-lan'),'error');
+  assert.equal(b.modelKey('clear',lan,''),'empty');
+  assert.equal(b.modelKey('status',url,''),'ready');
   b.studyBeginAI(id,other,'','mock','screen',false);await settled();assert.equal(calls.length,0);
   b.studyBeginAI(id,url,'','mock','screen',false);await settled();assert.deepEqual(calls,[[url,'unit-test-only']]);
   assert.equal(b.modelKey('save',url,'unit-test-replaced'),'ready');assert.equal(b.modelKey('save',url,'a\nb'),'error');
