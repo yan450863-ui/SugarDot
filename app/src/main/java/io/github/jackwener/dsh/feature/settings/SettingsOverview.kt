@@ -409,6 +409,14 @@ internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected
 internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
     val c = Dsh.colors
     val motion = LocalMotion.current
+    var message by remember { mutableStateOf("") }
+    var tap by remember { mutableIntStateOf(0) }
+    val accessibility = LocalAccessibilityManager.current
+    LaunchedEffect(tap) {
+        if (tap == 0) return@LaunchedEffect
+        kotlinx.coroutines.delay(accessibility?.calculateRecommendedTimeoutMillis(2600L, containsText = true) ?: 2600L)
+        message = ""
+    }
     val target = if (steer) 1f else 0f
     // The leading edge moves first. Separate springs retain their velocity on reversal.
     val lead = spring<Float>(dampingRatio = .75f, stiffness = 560f)
@@ -421,17 +429,21 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
     @Composable fun Control(modifier: Modifier) {
         Box(modifier.heightIn(min = 48.dp).selectableGroup(), contentAlignment = Alignment.CenterStart) {
             Canvas(Modifier.matchParentSize()) {
+                val stroke = 1.dp.toPx()
+                val outerHeight = size.height - 8.dp.toPx()
                 val half = size.width / 2f
-                val inset = 3.dp.toPx()
-                val left = (half * start).coerceAtLeast(-inset) + inset
-                val right = (half * (1f + end)).coerceAtMost(size.width + inset) - inset
-                val squeeze = (end - start).coerceIn(-.12f, .4f)
-                val h = (size.height - 15.dp.toPx()) * (1f - squeeze * .42f)
+                // The fill and outline meet on the same arc, including at either resting edge.
+                val left = (half * start).coerceAtLeast(0f) + stroke / 2
+                val right = (half * (1f + end)).coerceAtMost(size.width) - stroke / 2
                 val tint = lerp(c.kindMessages, c.kindTools, fraction)
                 drawRoundRect(lerp(c.bgLayer1, tint, if (c.isDark) .29f else .19f),
-                    topLeft = Offset(if (layoutDirection == LayoutDirection.Ltr) left else size.width - right, (size.height - h) / 2f),
-                    size = androidx.compose.ui.geometry.Size(right - left, h),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(h / 2f))
+                    topLeft = Offset(if (layoutDirection == LayoutDirection.Ltr) left else size.width - right, (size.height - outerHeight) / 2f),
+                    size = androidx.compose.ui.geometry.Size(right - left, outerHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(outerHeight / 2))
+                drawRoundRect(c.labelPrimary.copy(alpha = if (c.isDark) .31f else .21f),
+                    topLeft = Offset(stroke / 2, (size.height - outerHeight) / 2),
+                    size = androidx.compose.ui.geometry.Size(size.width - stroke, outerHeight),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(outerHeight / 2), style = Stroke(stroke))
             }
             Row(Modifier.fillMaxWidth()) {
                 for (i in 0..1) {
@@ -441,7 +453,11 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
                     val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
                     Row(Modifier.weight(1f).heightIn(min = 48.dp)
                         .selectable(selected = chosen, interactionSource = remember { MutableInteractionSource() },
-                            indication = null, role = Role.RadioButton) { if (!chosen) change(i == 1) }
+                            indication = null, role = Role.RadioButton) {
+                                message = hint
+                                tap++
+                                if (!chosen) change(i == 1)
+                            }
                         .semantics { contentDescription = hint }.padding(vertical = 9.dp),
                         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
                         DIcon(if (i == 0) R.drawable.dsw_queue_outline else R.drawable.dsw_send_outline,
@@ -449,6 +465,15 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
                         Text(stringResource(if (i == 0) R.string.busy_queue_short else R.string.busy_steer_short),
                             style = DshType.xxs12m, color = ink)
                     }
+                }
+            }
+            if (message.isNotEmpty()) {
+                val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
+                Popup(remember(gap) { ChoicePosition(gap) }, onDismissRequest = { message = "" },
+                    properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
+                    Text(message, Modifier.widthIn(max = 264.dp).padding(4.dp).shadow(4.dp, Radius.md)
+                        .background(c.bgLayer1, Radius.md).border(1.dp, c.borderL2, Radius.md)
+                        .padding(horizontal = 12.dp, vertical = 9.dp), style = DshType.xs13, color = c.labelPrimary)
                 }
             }
         }

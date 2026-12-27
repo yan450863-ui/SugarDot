@@ -28,13 +28,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -74,6 +72,7 @@ import io.github.jackwener.dsh.core.session.USER_CONTINUE
 import io.github.jackwener.dsh.core.session.MODEL_SWITCH
 import io.github.jackwener.dsh.core.session.WORKDIR_CHANGE
 import io.github.jackwener.dsh.core.session.ToolState
+import io.github.jackwener.dsh.core.session.TurnCommandResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -120,31 +119,8 @@ internal fun SugarActivity.label(): Int = when (this) {
 }
 
 @Composable
-internal fun Modifier.timelineTrack(marker: Color? = null): Modifier {
-    val line = Dsh.colors.borderL2
-    val background = Dsh.colors.bgModule
-    return drawBehind {
-        val x = 9.dp.toPx()
-        val center = Offset(x, 22.dp.toPx())
-        drawLine(line, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
-        if (marker != null) {
-            drawCircle(background, 5.dp.toPx(), center)
-            drawCircle(marker, 3.dp.toPx(), center)
-        }
-    }.padding(start = 19.dp)
-}
-
-@Composable
-internal fun TimelineItem(block: Block? = null, grouped: Boolean = false, content: @Composable () -> Unit) {
-    val c = Dsh.colors
-    val marker = when ((block as? Block.Tool)?.state) {
-        ToolState.Running -> c.info
-        ToolState.Done -> c.success
-        ToolState.Error -> c.error
-        ToolState.Rejected, ToolState.Stopped -> c.warnLabel
-        null -> if (block == null) c.success else c.labelTertiary
-    }
-    Box(Modifier.fillMaxWidth().timelineTrack(marker).padding(start = if (grouped) 8.dp else 0.dp, top = 2.dp, bottom = 2.dp)) {
+internal fun ProcessItem(grouped: Boolean = false, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(start = if (grouped) 8.dp else 0.dp, top = 2.dp, bottom = 2.dp)) {
         content()
     }
 }
@@ -199,6 +175,13 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}) {
         val failed = t.state == ToolState.Error
         val status = if (failed) stringResource(R.string.sugar_status_failed) + (summary?.let { " · $it" } ?: "") else summary
         SugarActivityRow(info.sugarActivity(), stringResource(info.title), status, open, { onDisclosure(); open = !open }, live, color) {
+            if (info.body == BodyKind.Terminal) {
+                remember(t) { TurnCommandResult.from(t).exitCode }?.let { code ->
+                    Text("exit $code", Modifier.background((if (code == 0) c.success else c.error).copy(alpha = .1f), Radius.sm)
+                        .padding(horizontal = 5.dp, vertical = 2.dp), style = DshType.xxs12m,
+                        color = if (code == 0) c.success else c.error, maxLines = 1)
+                }
+            }
             if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = c.labelCaption)
             if (duration != null) Text(duration, style = DshType.xxs12, color = c.labelSecondary, maxLines = 1)
         }
@@ -271,23 +254,33 @@ fun TodoList(items: List<Pair<String, String>>) {
     }
 }
 
-/**
- * Consecutive thinking + tool steps (dsh ChatGroupSeat). Two or more tool calls collapse under one
- * title ("已读取屏幕并已点击 3 次"); the group stays open while live.
- */
 @Composable
-internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, onToggle: () -> Unit) {
-    val first = tools.first()
-    val info = ToolPresentation.info(first.name)
-    val completedAt = tools.mapNotNull { it.endTime }.maxOrNull()
-    val start = tools.minOf { it.startTime }
-    val label = if (tools.all { it.name == first.name }) stringResource(info.title) else stringResource(info.sugarActivity().label())
-    val status = executionSummary(tools)
-    val summary = listOf("×${tools.size}", status.issues).filter { it.isNotEmpty() }.joinToString(" · ")
-    SugarActivityRow(info.sugarActivity(), label, summary, expanded, onToggle, live = status.active > 0,
-        summaryColor = if (status.hasIssues) Dsh.colors.error else Dsh.colors.labelSecondary) {
-        if (status.active == 0 && completedAt != null && completedAt >= start) Text(Fmt.shortDuration(completedAt - start),
-            style = DshType.xxs12, color = Dsh.colors.labelSecondary, maxLines = 1)
+internal fun processCounts(calls: Int, thoughts: Int): String = listOfNotNull(
+    if (calls > 0) stringResource(R.string.process_calls, calls) else null,
+    if (thoughts > 0) stringResource(R.string.process_thoughts, thoughts) else null,
+).joinToString(" · ")
+
+@Composable
+internal fun StepGroupHeader(tools: List<Block.Tool>, thoughts: Int, expanded: Boolean, onToggle: () -> Unit) {
+    val c = Dsh.colors
+    val context = LocalContext.current
+    val last = tools.last()
+    val label = ToolPresentation.groupTitle(context, listOf(last))
+    val detail = remember(context, last) { ToolPresentation.summary(context, last)?.take(160) }
+    val state = stringResource(if (expanded) R.string.reply_process_expanded else R.string.reply_process_collapsed)
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        .background(c.labelPrimary.copy(alpha = if (c.isDark) .07f else .035f), Radius.md)
+        .border(1.dp, c.borderL2, Radius.md).pressable(onToggle, Radius.md)
+        .semantics { role = Role.Button; stateDescription = state }
+        .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ProcessMark(SugarCandy.Done, R.drawable.dsw_check_outline, false)
+        Column(Modifier.weight(1f)) {
+            Text(processCounts(tools.size, thoughts), style = DshType.s14m, color = c.labelPrimary)
+            Text(listOfNotNull(label, detail?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Chevron(open = expanded, tint = c.labelSecondary)
     }
 }
 

@@ -66,6 +66,8 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
                              onSend: () -> Unit, onCancel: () -> Unit, onCapture: () -> Unit) {
     val colors = Dsh.colors
     val context = LocalContext.current
+    val screen = if (draft.captureError == R.string.ball_screen_needs_a11y)
+        io.github.jackwener.dsh.feature.settings.rememberScreenAccess() else null
     val scope = rememberCoroutineScope()
     val album = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null && draft.isScreen && !draft.busy) scope.launch {
@@ -115,10 +117,8 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
                         variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !draft.busy)
                 }
                 if (draft.isScreen) {
-                    if (draft.captureError == R.string.ball_screen_needs_a11y) DButton("去开启", {
-                        runCatching { context.startActivity(android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                            .onFailure { android.widget.Toast.makeText(context, "请在系统设置中打开无障碍服务", android.widget.Toast.LENGTH_LONG).show() }
-                    }, size = BtnSize.Sm, enabled = !draft.busy)
+                    if (screen != null && screen.canOpen && !screen.connected) DButton(stringResource(R.string.screen_settings),
+                        screen.open, size = BtnSize.Sm, enabled = !draft.busy)
                     DButton(stringResource(R.string.quick_draft_reshoot), onCapture,
                         variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !draft.busy)
                     if (draft.captureError != null || draft.composer.images.isEmpty()) DButton("从相册选择", {
@@ -145,7 +145,8 @@ internal fun QuickDraftPanel(draft: QuickDraft, model: String, acceptsImages: Bo
                 if (warning != null) Text(warning, style = DshType.xxs12, color = colors.error)
                 if (captureError != null) {
                     val message = when (captureError) {
-                        R.string.ball_screen_needs_a11y -> "当前版本未连接无障碍服务。请开启后回到原页面，重新打开悬浮球截图，或从相册选择图片。"
+                        R.string.ball_screen_needs_a11y -> screen?.state?.hint?.let { stringResource(it) }
+                            ?: if (screen?.connected == true) "已连接，请重新截图。" else "请开启无障碍服务后重新截图，或从相册选择图片。"
                         else -> stringResource(captureError)
                     }
                     Text(if (draft.composer.images.isEmpty()) message else stringResource(R.string.quick_capture_previous, message),

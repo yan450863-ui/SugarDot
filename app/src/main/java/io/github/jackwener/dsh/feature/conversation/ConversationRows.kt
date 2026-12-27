@@ -4,8 +4,45 @@ import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.session.Turn
+import io.github.jackwener.dsh.core.session.TurnCommandResult
+import io.github.jackwener.dsh.core.session.TurnCommandState
 import io.github.jackwener.dsh.core.session.TurnStatus
 import io.github.jackwener.dsh.core.session.WORKDIR_CHANGE
+
+// Keep the unfinished edge out of Markdown. Only previews pass here, never stored replies.
+// A leading-pipe table is one layout unit: publishing a new width for each cell moves all rows.
+internal fun stableStreamPrefix(text: String): String {
+    val end = text.indexOfLast { !it.isWhitespace() } + 1
+    if (end == 0) return ""
+    val start = text.lastIndexOf('\n', end - 1) + 1
+    val line = text.substring(start, end).trimStart()
+    if (line.startsWith('|') && text.substring(end).count { it == '\n' } < 2) {
+        var table = start
+        while (table > 0) {
+            val prior = text.lastIndexOf('\n', table - 2) + 1
+            if (!text.substring(prior, table - 1).trimStart().startsWith('|')) break
+            table = prior
+        }
+        return text.substring(0, table).trimEnd()
+    }
+    if (end == text.length) {
+        // A partial fence, list marker or heading should not flash as a paragraph.
+        if (line.all { it in "#*-+~" || it == '`' } ||
+            (line.startsWith("```") && line.length < 24)) {
+            return text.substring(0, start).trimEnd()
+        }
+        val label = line.lastIndexOf('[')
+        if (label >= 0 && line.length - label < 512) {
+            val close = line.indexOf(']', label)
+            if (close < 0 || close == line.lastIndex ||
+                (line[close + 1] == '(' && line.indexOf(')', close) < 0)) {
+                return text.substring(0, end - line.length + label).trimEnd()
+            }
+        }
+        if (text.last().isHighSurrogate()) return text.dropLast(1)
+    }
+    return if (end == text.length) text else text.substring(0, end)
+}
 
 internal sealed interface ConversationRow {
     val key: String
@@ -16,14 +53,15 @@ internal sealed interface ConversationRow {
         override val key = "${turn.key}/header"
         val hasProcess get() = process.isNotEmpty() || turn.status == TurnStatus.Running
     }
-    data class Group(override val turn: Turn, val tools: List<Block.Tool>, val expanded: Boolean, val expansionKey: String) : ConversationRow {
+    data class Group(override val turn: Turn, val tools: List<Block.Tool>, val thoughts: Int, val expanded: Boolean, val expansionKey: String) : ConversationRow {
         override val key = expansionKey
     }
     data class Step(override val turn: Turn, val block: Block, val live: Boolean, val grouped: Boolean) : ConversationRow {
         override val key = "${turn.key}/block/${block.key}"
     }
-    data class Text(override val turn: Turn, val block: Block.Text, val isReply: Boolean, val directory: String?) : ConversationRow {
-        override val key = "${turn.key}/block/${block.key}"
+    data class Text(override val turn: Turn, val block: Block.Text, val isReply: Boolean, val directory: String?, val ordinal: Int) : ConversationRow {
+        // Preview attempts and persisted messages have different log keys. The text slot survives both.
+        override val key = "${turn.key}/text/$ordinal"
     }
     /** A finished turn's files, end card and error, right under its reply (对照稿 v1). */
     data class Outcome(override val turn: Turn, val directory: String?) : ConversationRow { override val key = "${turn.key}/outcome" }
@@ -33,15 +71,17 @@ internal sealed interface ConversationRow {
 // Keep the disclosure choice when a running reply finishes.
 internal fun processExpansionKey(turn: Turn) = "${turn.key}/process"
 
-internal fun Block.Tool.groupsWith(next: Block): Boolean {
-    if (next !is Block.Tool) return false
-    val kind = ToolPresentation.info(name).activity
-    if (kind == Activity.Command) return ToolPresentation.info(next.name).activity == Activity.Command
-    if (state != ToolState.Done || next.state != ToolState.Done) return false
-    return when (kind) {
-        Activity.Other, Activity.Files, Activity.Browser, Activity.System, Activity.Apps,
-        Activity.Media, Activity.Messages, Activity.Clipboard, Activity.Notifications, Activity.Rules -> name == next.name
-        else -> kind == ToolPresentation.info(next.name).activity
+// Never fold active calls, failures, progress messages or system notices.
+private fun Block.canFold(): Boolean {
+    if (this !is Block.Tool) return this is Block.Reasoning
+    if (state != ToolState.Done) return false
+    return when (ToolPresentation.info(name).body) {
+        BodyKind.Question, BodyKind.Screen, BodyKind.Todo -> false
+        BodyKind.Terminal -> when (TurnCommandResult.from(this).state) {
+            TurnCommandState.PASSED, TurnCommandState.UNKNOWN -> true
+            else -> false
+        }
+        else -> true
     }
 }
 
@@ -125,29 +165,38 @@ private fun MutableList<ConversationRow>.appendTurn(
     if (process.isNotEmpty() || replies.isNotEmpty() || running || turn.error != null || turn.endReason != null) {
         add(ConversationRow.Header(turn, open, process))
     }
+    var ordinal = 0
     fun addProcess() {
         var position = 0
         while (position < process.size) {
-            val block = process[position]
-            if (block !is Block.Tool) {
-                if (block is Block.Text) add(ConversationRow.Text(turn, block, isReply = false, directory = null))
-                else add(ConversationRow.Step(turn, block, running && position == process.lastIndex, false))
-                position++
-                continue
-            }
             val start = position
-            position++
-            while (position < process.size && block.groupsWith(process[position])) position++
-            val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
-            val grouped = tools.size >= 2
-            val groupKey = "${turn.key}/group/${tools.first().key}"
-            val groupOpen = expanded[groupKey] == true
-            if (grouped) add(ConversationRow.Group(turn, tools, groupOpen, groupKey))
-            if (!grouped || groupOpen) tools.forEach { add(ConversationRow.Step(turn, it, running && it.state == ToolState.Running, grouped)) }
+            if (process[start].canFold()) {
+                position++
+                while (position < process.size && process[position].canFold()) {
+                    if (running && position == process.lastIndex && process[position] is Block.Reasoning) break
+                    position++
+                }
+            } else position++
+            val run = process.subList(start, position)
+            val tools = run.filterIsInstance<Block.Tool>()
+            val grouped = tools.isNotEmpty() && run.size > 1
+            if (grouped) {
+                val key = "${turn.key}/group/${run.first().key}"
+                val show = expanded[key] == true
+                add(ConversationRow.Group(turn, tools, run.size - tools.size, show, key))
+                if (!show) continue
+            }
+            for (block in run) {
+                if (block is Block.Text) add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
+                else {
+                    val live = running && if (block is Block.Tool) block.state == ToolState.Running else block === process.last()
+                    add(ConversationRow.Step(turn, block, live, grouped))
+                }
+            }
         }
     }
-    if (open) addProcess()
-    replies.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory)) }
+    if (open) addProcess() else ordinal = process.count { it is Block.Text }
+    replies.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory, ordinal = ordinal++)) }
     if (!running) add(ConversationRow.Outcome(turn, directory))
     add(ConversationRow.Footer(turn, directory))
     return directory

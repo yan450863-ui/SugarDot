@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
 import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,12 +21,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.AppNotes
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.service.AppTeaching
-import io.github.jackwener.dsh.service.DshAccessibilityService
 import io.github.jackwener.dsh.service.TeachingPhase
 import io.github.jackwener.dsh.service.TeachingState
 import kotlinx.coroutines.Dispatchers
@@ -69,11 +66,7 @@ internal fun ExperienceTeaching(
 private fun TeachingSetup(app: ExperienceApp, message: String, choose: () -> Unit) {
     val context = LocalContext.current
     var error by remember(app.pkg, message) { mutableStateOf(message) }
-    var connected by remember { mutableStateOf(DshAccessibilityService.instance != null) }
-    LifecycleResumeEffect(Unit) {
-        connected = DshAccessibilityService.instance != null
-        onPauseOrDispose { }
-    }
+    val screen = rememberScreenAccess()
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(Modifier.fillMaxWidth().background(Dsh.colors.selector, Radius.lg).padding(16.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -91,19 +84,16 @@ private fun TeachingSetup(app: ExperienceApp, message: String, choose: () -> Uni
         TeachingPrivacy()
         Text("开始后请在 20 秒内切换到所选应用。示范最多 90 秒或 12 步。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
         if (error.isNotBlank()) TeachingMessage(error, error = true)
-        if (!connected) {
-            Text("示范需要糖点的无障碍服务，开启后返回这里手动开始。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
-            DButton("打开无障碍设置", {
-                runCatching { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                    .onFailure { error = "请在系统设置中打开糖点的无障碍服务" }
-            }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
+        if (!screen.connected) {
+            Text(screen.state.hint?.let { context.getString(it) } ?: "示范需要糖点的无障碍服务，开启后返回这里手动开始。",
+                style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            if (screen.canOpen) DButton("打开无障碍设置", screen.open, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
         }
         DButton("开始示范", {
             if (app.pkg.isNotBlank() && AppTeaching.state.value.phase == TeachingPhase.Idle) {
                 error = AppTeaching.start(app.pkg, consent = true).orEmpty()
-                connected = DshAccessibilityService.instance != null
             }
-        }, Modifier.fillMaxWidth(), size = BtnSize.Lg, enabled = app.pkg.isNotBlank(), icon = R.drawable.dsw_play_outline)
+        }, Modifier.fillMaxWidth(), size = BtnSize.Lg, enabled = app.pkg.isNotBlank() && screen.connected, icon = R.drawable.dsw_play_outline)
     }
 }
 

@@ -52,6 +52,7 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <permission android:name="${applicationId}.permission.JIAN_MODEL_BRIDGE" android:protectionLevel="signature" />
     <queries>
+        <intent><action android:name="android.settings.ACCESSIBILITY_SETTINGS" /></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <package android:name="cn.jianapp.offline" />
         <package android:name="cn.jianbrowser.smartcookielab" />

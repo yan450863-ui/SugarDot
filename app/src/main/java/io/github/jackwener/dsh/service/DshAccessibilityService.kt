@@ -425,8 +425,13 @@ class DshAccessibilityService : AccessibilityService() {
             return out.sortedBy { it.first.cy }
         }
 
+        private val bound = MutableStateFlow(false)
+        internal val connected: StateFlow<Boolean> = bound
         @Volatile var instance: DshAccessibilityService? = null
-            private set
+            private set(value) {
+                field = value
+                bound.value = value != null
+            }
         private const val SYSTEM_UI = "com.android.systemui"
         private val _foreground = MutableStateFlow<String?>(null)
         /** elapsedRealtime of the user's last click on the main screen (Android 11+). */

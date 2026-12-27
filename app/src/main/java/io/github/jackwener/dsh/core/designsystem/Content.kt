@@ -211,7 +211,8 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
             reply -> replyGap
             chat -> 10.dp
             else -> 6.dp
-        }, codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
+        }, listIndent = if (reply) 4.dp else 8.dp, listItemTop = if (reply) 2.dp else 4.dp,
+            codeBlock = androidx.compose.foundation.layout.PaddingValues(14.dp, 10.dp)),
         annotator = annotator,
         components = if (offlinePreview) markdownComponents(
             codeFence = { MarkdownCodeFence(it.content, it.node) { code, language, _ -> SourceBlock(code, language) } },

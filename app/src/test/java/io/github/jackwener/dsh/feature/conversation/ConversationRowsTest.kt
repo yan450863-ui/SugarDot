@@ -122,16 +122,31 @@ class ConversationRowsTest {
             tool(8).copy(state = ToolState.Running, endTime = null))
         val turn = conversation(true).turns.single().copy(blocks = events)
         val rows = conversationRows(Conversation(listOf(turn)), mapOf(processExpansionKey(turn) to true))
-        val group = rows.filterIsInstance<ConversationRow.Group>().single()
-        assertEquals(events.take(5), group.tools)
-        assertEquals(ExecutionSummary(2, 1, 1, 1, 0), executionSummary(group.tools))
-        val opened = conversationRows(Conversation(listOf(turn)), mapOf(processExpansionKey(turn) to true, group.key to true))
+        val groups = rows.filterIsInstance<ConversationRow.Group>()
+        assertEquals(listOf(events.take(2), events.slice(5..6)), groups.map { it.tools })
+        val opened = conversationRows(Conversation(listOf(turn)), groups.associate { it.key to true } + (processExpansionKey(turn) to true))
         assertEquals(events, opened.filterIsInstance<ConversationRow.Step>().map { it.block })
         val visible = rows.filterIsInstance<ConversationRow.Step>()
-        assertEquals(events.drop(5), visible.map { it.block })
+        assertEquals(events.slice(2..4) + events.last(), visible.map { it.block })
         assertEquals(events.last(), visible.single { it.live }.block)
         assertEquals(ExecutionSummary(4, 1, 1, 1, 1), executionSummary(header(rows).process))
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
+    }
+
+    @Test fun mixedRunsRespectNarrationNoticesAndLiveReasoning() {
+        val blocks = listOf(tool(1), Block.Reasoning("r", "progress"), tool(2),
+            Block.Text("p", "checking files", false), tool(3), tool(4), Block.Notice("n", "retry"),
+            tool(5), Block.Reasoning("live", "reading"))
+        val turn = conversation(true).turns.single().copy(blocks = blocks)
+        val conv = Conversation(listOf(turn))
+        val open = mapOf(processExpansionKey(turn) to true)
+        val rows = conversationRows(conv, open)
+        val groups = rows.filterIsInstance<ConversationRow.Group>()
+        assertEquals(listOf(1, 0), groups.map { it.thoughts })
+        assertEquals("p", rows.filterIsInstance<ConversationRow.Text>().single().block.key)
+        assertEquals("live", rows.filterIsInstance<ConversationRow.Step>().single { it.live }.block.key)
+        val all = conversationRows(conv, open + groups.associate { it.key to true })
+        assertEquals(blocks.filterNot { it is Block.Text }, all.filterIsInstance<ConversationRow.Step>().map { it.block })
     }
 
     @Test fun noInventedWorkFromAssistantProse() {
@@ -187,6 +202,7 @@ class ConversationRowsTest {
         val open = mapOf(processExpansionKey(conv.turns.single()) to true)
         val folded = conversationRows(conv, open)
         val group = folded.filterIsInstance<ConversationRow.Group>().single()
+        assertEquals(1, group.thoughts)
         val opened = conversationRows(conv, open + (group.expansionKey to true))
         assertEquals(3, opened.filterIsInstance<ConversationRow.Step>().size)
         assertEquals(folded.last().key, opened.last().key)
@@ -218,6 +234,32 @@ class ConversationRowsTest {
         val expansion = mapOf(processExpansionKey(previous) to true)
         val headers = conversationRows(next, expansion).filterIsInstance<ConversationRow.Header>()
         assertEquals(listOf(true, false), headers.map { it.expanded })
+    }
+
+    @Test fun streamingSettlementRetainsSlotEvenWhenReasoningArrivesWithText() {
+        val base = conversation(true)
+        val turn = base.turns.single().copy(blocks = listOf(tool(1)))
+        val live = Projector.withAssistantPreview(Conversation(listOf(turn)), AssistantReplyPreview("a", 1, 2, "hello"))
+        val complete = turn.copy(status = TurnStatus.Completed, blocks = turn.blocks +
+            listOf(Block.Reasoning("r2", "summary"), Block.Text("x99", "hello world", false)))
+        val open = mapOf(processExpansionKey(turn) to true)
+        val before = reply(conversationRows(live, open))
+        val after = reply(conversationRows(Conversation(listOf(complete)), open))
+        assertNotEquals(before.block.key, after.block.key)
+        assertEquals(before.key, after.key)
+        assertEquals("hello world", after.block.text)
+    }
+
+    @Test fun incompleteMarkdownIsBufferedOnlyUntilStable() {
+        val table = "引言\n\n| 来源 | 说明 |\n|---|---|\n| a | 文件 |"
+        assertEquals("引言", stableStreamPrefix(table))
+        assertEquals(table, stableStreamPrefix(table + "\n\n"))
+        assertEquals(table, stableStreamPrefix(table.replace("\n", "\r\n") + "\r\n\r\n").replace("\r", ""))
+        assertEquals("查看", stableStreamPrefix("查看 [详情](https://ex"))
+        assertEquals("查看 [详情](https://example.org)", stableStreamPrefix("查看 [详情](https://example.org)"))
+        assertEquals("正文", stableStreamPrefix("正文\n\n##"))
+        assertEquals("普通文本", stableStreamPrefix("普通文本"))
+        assertEquals("", stableStreamPrefix("\n| x"))
     }
 
     @Test fun replyKeepsItsLazyKeyWhenTheTurnCompletes() {
@@ -292,8 +334,8 @@ class ConversationRowsTest {
         val expanded = mapOf(processExpansionKey(turn) to true)
         val collapsedRows = conversationRows(conv, emptyMap())
         assertFalse(collapsedRows.any { it is ConversationRow.Step || it is ConversationRow.Group })
-        val rows = conversationRows(conv, expanded)
-        assertFalse(rows.any { it is ConversationRow.Group })
+        val group = conversationRows(conv, expanded).filterIsInstance<ConversationRow.Group>().single()
+        val rows = conversationRows(conv, expanded + (group.key to true))
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
         val tools = rows.filterIsInstance<ConversationRow.Step>().map { it.block as Block.Tool }
         assertEquals(listOf("web_search", "browser_open"), tools.map { it.name })

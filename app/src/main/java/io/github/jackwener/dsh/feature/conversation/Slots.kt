@@ -229,10 +229,14 @@ private fun SystemPermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Un
         if (res.values.any { it }) { answered = true; onAnswer(true) }
         else { launched = true; blocked = PermissionCatalog.permanentlyDenied(context, res.keys) }
     }
+    val screen = if (item?.id == "accessibility") io.github.jackwener.dsh.feature.settings.rememberScreenAccess() else null
+    LaunchedEffect(p.requestKey, launched, screen?.connected) {
+        if (launched && !answered && screen?.connected == true) { answered = true; onAnswer(true) }
+    }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner, item, launched) {
         val obs = LifecycleEventObserver { _, e ->
-            if (e == Lifecycle.Event.ON_RESUME && launched && !answered && item?.check?.invoke(context) == true) { answered = true; onAnswer(true) }
+            if (screen == null && e == Lifecycle.Event.ON_RESUME && launched && !answered && item?.check?.invoke(context) == true) { answered = true; onAnswer(true) }
         }
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
@@ -240,13 +244,19 @@ private fun SystemPermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Un
     AttentionCard(stringResource(R.string.perm_card_strip), answered, body = {
         Text(item?.title(zh) ?: p.what, style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
         Text(stringResource(R.string.perm_card_body, stringResource(ToolPresentation.info(p.toolName).title)), style = DshType.xs13, color = c.labelSecondary)
-        item?.why(zh)?.let { Text(it, style = DshType.xs13, color = c.labelTertiary) }
+        (screen?.state?.hint?.let { stringResource(it) } ?: item?.why(zh))?.let { Text(it, style = DshType.xs13, color = c.labelTertiary) }
         if (blocked) Text(stringResource(R.string.perm_denied_forever), style = DshType.xxs12, color = c.labelSecondary)
-        if (item?.restrictedSetting == true) Text(stringResource(R.string.restricted_hint), style = DshType.xxs12, color = c.labelSecondary)
+        if (item?.restrictedSetting == true && screen?.state?.hint == null) Text(stringResource(R.string.restricted_hint), style = DshType.xxs12, color = c.labelSecondary)
         if (item == null) Text(stringResource(R.string.perm_card_manual), style = DshType.xxs12, color = c.labelSecondary)
     }) {
         DButton(stringResource(R.string.reject), { answered = true; onAnswer(false) }, variant = BtnVariant.Outline, enabled = !answered)
-        if (item != null) DButton(stringResource(if (blocked) R.string.open_system_settings else R.string.go_grant), {
+        if (screen != null) {
+            if (screen.connected) DButton(stringResource(R.string.continue_), { answered = true; onAnswer(true) }, enabled = !answered)
+            else if (screen.canOpen) DButton(stringResource(R.string.screen_settings), {
+                launched = true
+                screen.open()
+            }, enabled = !answered)
+        } else if (item != null) DButton(stringResource(if (blocked) R.string.open_system_settings else R.string.go_grant), {
             val rt = item.runtime
             if (rt != null && !blocked) runtime.launch(rt.toTypedArray())
             else if (rt != null) runCatching { context.startActivity(PermissionCatalog.appDetails(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -256,7 +266,7 @@ private fun SystemPermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Un
                 launched = true
             }
         }, variant = if (launched) BtnVariant.Outline else BtnVariant.Primary, enabled = !answered)
-        if (launched || item == null) DButton(stringResource(R.string.continue_), { answered = true; onAnswer(true) }, enabled = !answered)
+        if (screen == null && (launched || item == null)) DButton(stringResource(R.string.continue_), { answered = true; onAnswer(true) }, enabled = !answered)
     }
 }
 

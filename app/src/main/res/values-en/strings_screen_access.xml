@@ -1,0 +1,11 @@
+<resources>
+    <string name="screen_waiting">Disconnected</string>
+    <string name="screen_waiting_hint">Enabled in settings. Waiting for the service to connect.</string>
+    <string name="screen_unavailable">Unavailable</string>
+    <string name="screen_unavailable_hint">This environment cannot open accessibility settings. You can skip screen control and keep chatting.</string>
+    <string name="screen_unlisted">Not listed</string>
+    <string name="screen_unlisted_hint">SugarDot is missing from the service list. If there is no switch in settings, skip this step.</string>
+    <string name="screen_not_granted">Not granted</string>
+    <string name="screen_return_hint">If the system blocks access or shows no switch, skip this step. Chat and image uploads still work.</string>
+    <string name="screen_settings">Settings</string>
+</resources>

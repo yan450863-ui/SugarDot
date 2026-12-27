@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +32,8 @@ import org.intellij.markdown.flavours.gfm.GFMTokenTypes
  * widths from what they hold ([TableColumns]), and only a table that cannot fit the width scrolls
  * sideways. (The renderer's own table gives every column 160 dp and cuts each cell to one line.)
  */
+private val identifier = Regex("""[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)+""")
+
 @Composable
 internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: Boolean = false) {
     val c = Dsh.colors
@@ -42,7 +46,22 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: 
     val header = style.copy(fontWeight = FontWeight(600), fontSize = 15.sp, lineHeight = 22.sp)
     val modifier = if (inline) Modifier else Modifier.clip(Radius.md).background(c.bgModule)
     // Ordinary Markdown is a document: all rows stay in the chat's scroll, with no row tap targets.
-    TableGrid(rows.size, cols, modifier, freeze = inline) { r, col ->
+    val measurer = rememberTextMeasurer()
+    val minimums = remember(rows, content, style, measurer, inline) {
+        val result = IntArray(cols)
+        if (inline) {
+            val mono = style.copy(fontFamily = FontFamily.Monospace)
+            for (row in rows) row.take(cols).forEachIndexed { col, cell ->
+                // Android may break at dots. Protect the longest filename, not the whole paragraph.
+                val token = identifier.findAll(content.substring(cell.startOffset, cell.endOffset))
+                    .maxByOrNull { it.value.length }?.value ?: return@forEachIndexed
+                val width = measurer.measure(token.take(48), mono, softWrap = false).size.width
+                result[col] = maxOf(result[col], width)
+            }
+        }
+        result
+    }
+    TableGrid(rows.size, cols, modifier, freeze = inline, identifiers = minimums) { r, col ->
         Box(Modifier.padding(horizontal = if (inline) 4.dp else 10.dp, vertical = 8.dp)) {
             rows[r].getOrNull(col)?.let {
                 MarkdownTableBasicText(content, it, if (r == 0) header else style, maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
@@ -56,7 +75,7 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: 
 internal fun TableGrid(
     count: Int, cols: Int, modifier: Modifier = Modifier, freeze: Boolean = true,
     scroll: ScrollState = rememberScrollState(), pageStart: Int = 0, pageLength: Int = count,
-    fixedWidths: Boolean = false, cell: @Composable (Int, Int) -> Unit,
+    fixedWidths: Boolean = false, identifiers: IntArray? = null, cell: @Composable (Int, Int) -> Unit,
 ) {
     val c = Dsh.colors
     BoxWithConstraints(modifier.fillMaxWidth()) {
@@ -82,8 +101,14 @@ internal fun TableGrid(
                     min[col] = maxOf(min[col], m.minIntrinsicWidth(Constraints.Infinity))
                     max[col] = maxOf(max[col], m.maxIntrinsicWidth(Constraints.Infinity))
                 }
+                identifiers?.forEachIndexed { col, width ->
+                    if (width > 0) min[col] = maxOf(min[col], width + 12.dp.roundToPx())
+                }
+                if (pin && cols == 2 && identifiers != null && max[1] > max[0] * 2L) {
+                    max[0] = maxOf(min[0], minOf(max[0], avail / 3))
+                }
                 val widths = if (fixedWidths) IntArray(cols) { maxOf(136.dp.roundToPx(), avail / cols) } else TableColumns.widths(min, max, avail, floor = 96.dp.roundToPx(), cap = 320.dp.roundToPx(), readable = 200.dp.roundToPx())
-                if (pin && widths.sum() > avail) widths[0] = minOf(widths[0], (avail * .4f).toInt())
+                val pinned = pin && TableColumns.pinFirst(widths, min[0], avail)
                 val width = widths.sum()
                 val heights = IntArray(count) { r -> (0 until cols).maxOf { col -> cells[r * cols + col].minIntrinsicHeight(widths[col]) } }
                 val placed = cells.mapIndexed { i, m -> m.measure(Constraints.fixed(widths[i % cols], heights[i / cols])) }
@@ -96,7 +121,7 @@ internal fun TableGrid(
                         if (r != 0 && r !in (pageStart + 1)..(pageStart + pageLength)) return@forEachIndexed
                         var x = 0
                         repeat(cols) { col ->
-                            val fixed = pin && col == 0
+                            val fixed = pinned && col == 0
                             placed[r * cols + col].placeRelative(if (fixed) scroll.value else x, y, zIndex = if (fixed) 1f else 0f)
                             x += widths[col]
                         }
@@ -114,6 +139,14 @@ internal fun tableBodyHeight(heights: IntArray, pageLength: Int, divider: Int): 
 
 /** Column widths of a table, browser auto-layout style (pure: px in, px out). */
 object TableColumns {
+    // An oversized frozen column would make the rest of the table unreadable.
+    internal fun pinFirst(widths: IntArray, minimum: Int, avail: Int): Boolean {
+        if (widths.sum() <= avail) return true
+        if (minimum > avail * .56f) return false
+        widths[0] = minOf(widths[0], maxOf(minimum, (avail * .4f).toInt()))
+        return true
+    }
+
     /**
      * [min]: each column's widest unbreakable word, [max]: its widest unwrapped cell (padding included);
      * [avail]: the width to fill (0 = unknown). A column wants its unwrapped width (at most [cap]); one

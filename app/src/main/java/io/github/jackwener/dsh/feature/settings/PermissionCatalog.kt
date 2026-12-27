@@ -85,7 +85,7 @@ object PermissionCatalog {
             intent = { if (Build.VERSION.SDK_INT >= 30) Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, pkgUri(it)) else null }),
         PermissionItem("accessibility", "无障碍（屏幕操作）", "Accessibility (screen control)", "读取屏幕、替你点按和输入", "Read the screen, tap and type for you",
             setOf(ToolGroup.Screen, ToolGroup.Apps), restrictedSetting = true,
-            check = { DshAccessibilityService.instance != null || a11yEnabled(it) },
+            check = { DshAccessibilityService.instance != null || runCatching { a11yEnabled(it) }.getOrDefault(false) },
             intent = { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }),
         PermissionItem("notif_access", "通知使用权", "Notification access", "读取通知、通知触发自动化、控制媒体播放", "Read notifications, notification triggers, media control",
             setOf(ToolGroup.Notifications, ToolGroup.Media, ToolGroup.Rules), restrictedSetting = true,
@@ -137,7 +137,7 @@ object PermissionCatalog {
 
     private fun termuxInstalled(c: Context) = runCatching { c.packageManager.getPackageInfo(Termux.PACKAGE, 0); true }.getOrDefault(false)
 
-    private fun a11yEnabled(c: Context): Boolean {
+    internal fun a11yEnabled(c: Context): Boolean {
         val flat = Settings.Secure.getString(c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
         val component = ComponentName(c, DshAccessibilityService::class.java)
         return flat.split(':').any { ComponentName.unflattenFromString(it) == component }

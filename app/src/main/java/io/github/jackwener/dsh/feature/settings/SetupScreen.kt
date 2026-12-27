@@ -92,7 +92,7 @@ internal fun SetupRow(label: String, icon: @Composable () -> Unit, detail: Strin
             Text(label, style = DshType.base16m, color = c.labelPrimary)
             detail?.let { Text(it, style = DshType.xs13, color = c.labelSecondary) }
         }
-        if (status != null) Text(status, style = DshType.xs13m, color = c.selectionAccent)
+        if (status != null) Text(status, style = DshType.xs13m, color = if (enabled) c.selectionAccent else c.labelSecondary)
         else DIcon(R.drawable.dsw_chevron_right_outline, tint = c.labelTertiary)
     }
 }
@@ -210,6 +210,7 @@ internal fun SetupPermissions(vm: SetupViewModel, sessionId: String, back: () ->
     val context = LocalContext.current
     val refresh = resumeTick()
     val runtime = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }
+    val screen = rememberScreenAccess()
     val permissionIds = listOf("notifications", "accessibility", "notif_access")
     val permissions = remember(context, refresh) { permissionIds.mapNotNull { id ->
         PermissionCatalog.byId(id)?.takeIf { it.available(context) }?.let { it to runCatching { it.check(context) }.getOrDefault(false) }
@@ -224,6 +225,13 @@ internal fun SetupPermissions(vm: SetupViewModel, sessionId: String, back: () ->
             Text(stringResource(R.string.setup_permissions_title), style = DshType.display30, color = c.labelPrimary)
             Text(stringResource(R.string.setup_permissions_hint), style = DshType.base16, color = c.labelSecondary)
             permissions.forEach { (item, granted) ->
+                if (item.id == "accessibility") {
+                    val status = screen.state.label ?: R.string.open_system_settings
+                    SetupRow(item.title(isZh()), detail = screen.state.hint?.let { stringResource(it) } ?: item.why(isZh()),
+                        status = stringResource(status), enabled = screen.canOpen,
+                        icon = { StateDot(if (screen.connected) DotKind.Done else DotKind.Idle) }, onClick = screen.open)
+                    return@forEach
+                }
                 val status = if (granted) stringResource(R.string.granted) else stringResource(R.string.open_system_settings)
                 SetupRow(item.title(isZh()), detail = item.why(isZh()), status = status,
                     icon = { StateDot(if (granted) DotKind.Done else DotKind.Idle) }) {

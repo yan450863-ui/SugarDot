@@ -144,6 +144,8 @@
     <string name="images_n">Images ×%1$d</string>
     <string name="files_n">Files ×%1$d</string>
     <string name="turn_done_in">Completed in %1$s</string>
+    <string name="process_calls">Tool calls: %1$d</string>
+    <string name="process_thoughts">Thoughts: %1$d</string>
     <string name="turn_done">Completed</string>
     <string name="turn_failed">This turn failed</string>
     <string name="turn_stopped">Stopped</string>

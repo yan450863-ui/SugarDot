@@ -147,6 +147,8 @@
     <string name="images_n">图片 ×%1$d</string>
     <string name="files_n">文件 ×%1$d</string>
     <string name="turn_done_in">已完成，用时 %1$s</string>
+    <string name="process_calls">%1$d 次工具调用</string>
+    <string name="process_thoughts">%1$d 段思考</string>
     <string name="turn_done">已完成</string>
     <string name="turn_failed">本轮运行失败</string>
     <string name="turn_stopped">已停止</string>

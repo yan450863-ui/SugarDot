@@ -1,0 +1,11 @@
+<resources>
+    <string name="screen_waiting">Нет связи</string>
+    <string name="screen_waiting_hint">Служба включена. Ожидается подключение.</string>
+    <string name="screen_unavailable">Недоступно</string>
+    <string name="screen_unavailable_hint">Настройки специальных возможностей недоступны. Можно продолжить чат без управления экраном.</string>
+    <string name="screen_unlisted">Нет в списке</string>
+    <string name="screen_unlisted_hint">Система не показывает службу SugarDot. Если в настройках нет переключателя, пропустите этот шаг.</string>
+    <string name="screen_not_granted">Нет доступа</string>
+    <string name="screen_return_hint">Если система не разрешает доступ или нет переключателя, пропустите этот шаг. Можно общаться и отправлять снимки экрана.</string>
+    <string name="screen_settings">Настройки</string>
+</resources>

@@ -788,6 +788,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
         requested = null
         if (id != null && PermissionCatalog.permanentlyDenied(context, res.filterValues { !it }.keys)) blocked = blocked + id
     }
+    val screen = rememberScreenAccess()
     val permissions = remember(context, tick) {
         PermissionCatalog.all.filter { it.available(context) }.map { item ->
             val systemBlocked = item.runtime?.singleOrNull()?.let { PermissionCatalog.systemBlocked(context, it) } == true
@@ -834,8 +835,8 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                         capabilities.forEachIndexed { index, capability ->
                             val singleGroup = capability.groups.singleOrNull()?.takeUnless { capability.screenControls }
                             val description = when {
-                                capability.screenControls && ToolGroup.Screen in s.enabledGroups &&
-                                    allPermissions["accessibility"]?.second == false -> stringResource(R.string.phone_access_pending)
+                                capability.screenControls && screen.state.hint != null -> stringResource(screen.state.hint)
+                                capability.screenControls && ToolGroup.Screen in s.enabledGroups && !screen.connected -> stringResource(R.string.phone_access_pending)
                                 capability.screenControls && s.agentScreen &&
                                     !remember(context) { shellAccessOf(context) }.state.collectAsStateWithLifecycle().value.ready ->
                                     stringResource(R.string.phone_screen_pending)
@@ -926,6 +927,17 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                             style = DshType.xs13m, color = c.labelSecondary)
                         SettingsCard {
                             capabilityPermissions.forEachIndexed { index, (item, granted, systemBlocked) ->
+                                if (item.id == "accessibility") {
+                                    val label = stringResource(screen.state.label ?: R.string.shizuku_unauthorized)
+                                    val hint = screen.state.hint?.let { stringResource(it) } ?: item.why(zh)
+                                    SettingsRow(item.title(zh), "$label · $hint", divider = index > 0,
+                                        leading = { StateDot(if (screen.connected) DotKind.Done else DotKind.Idle) },
+                                        trailing = {
+                                            if (screen.canOpen) DButton(stringResource(R.string.screen_settings), screen.open,
+                                                variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = requested == null)
+                                        })
+                                    return@forEachIndexed
+                                }
                                 val status = when {
                                     systemBlocked -> R.string.permission_system_blocked
                                     granted -> R.string.granted
@@ -972,6 +984,7 @@ private fun PhoneSection(vm: SettingsViewModel, onNotificationApps: () -> Unit) 
                             style = DshType.xxs12, color = c.labelTertiary)
                     }
                     if (permissions.values.flatten().any { (item, granted, _) -> item.restrictedSetting && !granted &&
+                            (item.id != "accessibility" || screen.state == ScreenAccessState.Off) &&
                             capability.permissions.contains(item.id) }) {
                         Text(stringResource(R.string.restricted_hint), Modifier.padding(horizontal = 4.dp),
                             style = DshType.xxs12, color = c.labelTertiary)

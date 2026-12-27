@@ -1,0 +1,11 @@
+<resources>
+    <string name="screen_waiting">未连接</string>
+    <string name="screen_waiting_hint">系统已开启开关，正在等待服务连接。</string>
+    <string name="screen_unavailable">暂不支持</string>
+    <string name="screen_unavailable_hint">当前环境无法打开无障碍设置。可跳过屏幕操作，继续对话。</string>
+    <string name="screen_unlisted">未列出</string>
+    <string name="screen_unlisted_hint">系统未列出糖点服务。若设置中也没有糖点，可跳过此项。</string>
+    <string name="screen_not_granted">未授权</string>
+    <string name="screen_return_hint">若系统提示不支持或没有糖点开关，可跳过此项。仍可对话、发送截图。</string>
+    <string name="screen_settings">查看设置</string>
+</resources>

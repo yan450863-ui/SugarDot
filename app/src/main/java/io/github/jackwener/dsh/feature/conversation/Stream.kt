@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -352,13 +351,13 @@ internal fun ChatStream(
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
                     }
-                    is ConversationRow.Group -> TimelineItem {
-                        StepGroupHeader(row.tools, row.expanded) {
+                    is ConversationRow.Group -> ProcessItem {
+                        StepGroupHeader(row.tools, row.thoughts, row.expanded) {
                             pauseFollowing()
                             expanded[row.expansionKey] = !row.expanded
                         }
                     }
-                    is ConversationRow.Step -> TimelineItem(row.block, row.grouped) {
+                    is ConversationRow.Step -> ProcessItem(row.grouped) {
                         when (val block = row.block) {
                             is Block.Compaction -> CompactionRow(block, pauseFollowing)
                             is Block.Notice -> NoticeRow(block)
@@ -366,7 +365,7 @@ internal fun ChatStream(
                             else -> StepBlock(block, row.live, live.sessionId, pauseFollowing)
                         }
                     }
-                    is ConversationRow.Text -> Column((if (row.isReply) Modifier else Modifier.timelineTrack())
+                    is ConversationRow.Text -> Column(Modifier
                         .padding(top = 10.dp, bottom = 2.dp)) {
                         ReplyLinkPreview {
                             val reply: @Composable () -> Unit = {
@@ -407,7 +406,17 @@ internal fun ChatStream(
                 scope.launch { listState.scrollToItem(target) }
             }
         }
-        AnimatedVisibility(!follow && !atBottom, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp), enter = fadeIn(), exit = fadeOut()) {
+        var showJump by remember(listState) { mutableStateOf(false) }
+        val scrolling = listState.isScrollInProgress
+        LaunchedEffect(scrolling, follow, atBottom) {
+            if (follow || atBottom) showJump = false
+            else if (scrolling) showJump = true
+            else {
+                kotlinx.coroutines.delay(1550)
+                showJump = false
+            }
+        }
+        AnimatedVisibility(showJump && !follow && !atBottom, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 12.dp), enter = fadeIn(), exit = fadeOut()) {
             val running = live.running && !live.waitingForNetwork && !live.waitingForUnlock &&
                 live.approval == null && live.question == null && live.permission == null && live.takeover == null
             val last = conv.turns.lastOrNull()
@@ -563,13 +572,14 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
             }
         }
         val files = if (!running && changes != null) remember(changes) { changeSummary(changes) } else null
-        if (!open) ProcessSummary(process, running, now, muted, files)
-        else if (files != null) Text(files, Modifier.padding(start = 6.dp), style = DshType.xxs12, color = muted)
+        // One line during execution and after settlement. Never expand a rolling event list above the reply.
+        val counts = processCounts(process.count { it is Block.Tool }, process.count { it is Block.Reasoning })
+        val detail = if (open) files else listOfNotNull(counts.takeIf { it.isNotEmpty() }, files,
+            operationLabel?.takeIf { running && it.isNotBlank() }).joinToString(" · ")
+        if (!detail.isNullOrBlank()) Text(detail, Modifier.padding(start = 6.dp, bottom = 4.dp),
+            style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (showTail && !open && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
-            turn.blocks.lastOrNull() !is Block.Text) {
-            BuddyProgressTail(muted)
-        } else if (process.isEmpty() && !operationLabel.isNullOrBlank()) Text(operationLabel, Modifier.padding(start = 22.dp, bottom = 5.dp),
-            style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            turn.blocks.lastOrNull() !is Block.Text) BuddyProgressTail(muted)
         if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)
     }
@@ -869,9 +879,9 @@ fun RunningIndicator(live: SessionLive, lastTurn: Turn?, engineState: io.github.
         Row(Modifier.height(28.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             runningMascotAction(live, lastTurn, modelActive = generating || working)?.let { SugarMascotAction(it) }
             val label = Modifier.weight(1f, fill = false)
-            Text(text, label.basicMarquee(iterations = Int.MAX_VALUE),
+            Text(text, label,
                 style = DshType.xxs12, color = c.deepDiving, maxLines = 1, softWrap = false,
-                overflow = TextOverflow.Clip)
+                overflow = TextOverflow.Ellipsis)
             if (working && lastTurn?.status != TurnStatus.Running) Text(stringResource(R.string.run_elapsed, Fmt.duration(context, now - start)),
                 style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
         }

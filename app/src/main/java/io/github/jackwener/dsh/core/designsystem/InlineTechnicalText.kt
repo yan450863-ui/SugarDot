@@ -18,6 +18,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import com.mikepenz.markdown.annotator.annotatorSettings
 import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
 import com.mikepenz.markdown.compose.elements.MarkdownText
@@ -59,6 +60,10 @@ internal fun technicalText(source: AnnotatedString, ink: Color = Color(0xff24293
             val end = range.last + 1
             if (range.isEmpty() || source.getLinkAnnotations(range.first, end).isNotEmpty()) continue
             addStyle(mono, range.first, end)
+            // Keep the original string and link offsets intact for selection and copy.
+            val padding = SpanStyle(fontSize = .38.em)
+            if (source.text[range.first] == ' ') addStyle(padding, range.first, range.first + 1)
+            if (source.text[end - 1] == ' ' && end > range.first + 1) addStyle(padding, end - 1, end)
             addStringAnnotation(Technical, "", range.first, end)
         }
     }
@@ -119,7 +124,7 @@ private fun FormattedParagraph(content: String, node: ASTNode, style: TextStyle,
             if (span.start >= span.end) continue
             val firstLine = result.getLineForOffset(span.start)
             val lastLine = result.getLineForOffset(span.end - 1)
-            if (!source && firstLine != lastLine) continue
+            if (!source && lastLine - firstLine > 3) continue
             for (line in firstLine..lastLine) {
                 val start = maxOf(span.start, result.getLineStart(line))
                 val end = minOf(span.end, result.getLineEnd(line))

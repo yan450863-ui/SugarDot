@@ -33,7 +33,7 @@ class SettingsDestinationsTest {
             assertEquals(SectionRoute(SettingsSection.General, target = voiceTitle), best(query).route)
         }
         assertEquals("后台保活", (best("引擎常驻").route as SectionRoute).panel)
-        assertEquals("基础能力", (best("剪贴板").route as SectionRoute).panel)
+        assertEquals(SectionRoute(SettingsSection.Phone, target = "文件与剪贴板"), best("剪贴板").route)
         assertEquals("管理授权", (best("公开附件下载").route as SectionRoute).panel)
     }
     @Test fun diagnosticsSearchOnlyHighlightsTheGenerateRow() {
@@ -68,10 +68,12 @@ class SettingsDestinationsTest {
     }
     @Test fun phoneAccessTargets() {
         val phone = SettingsSection.Phone
-        assertEquals(SectionRoute(phone, target = "基础能力"), best("基础能力").route)
-        assertEquals(SectionRoute(phone, target = "高级能力"), best("高级能力").route)
+        assertEquals(SectionRoute(phone, target = "屏幕操作"), best("基础能力").route)
+        assertEquals(SectionRoute(phone, target = "屏幕操作"), best("高级能力").route)
         assertEquals(SectionRoute(phone, target = "通知"), best("通知").route)
-        assertEquals(SectionRoute(phone, target = "读取通知", panel = "基础能力"), best("读取通知").route)
+        assertEquals(SectionRoute(phone, target = "通知使用权"), best("通知使用权").route)
+        assertEquals(NotifAppsRoute, best("读取通知").route)
+        assertEquals(SectionRoute(phone, target = "无障碍（屏幕操作）"), best("无障碍服务").route)
         assertEquals(SectionRoute(phone, target = "Shizuku"), best("Shizuku").route)
         assertEquals(SectionRoute(phone, target = "直接 ADB 授权（无需 Shizuku）"), best("无线调试").route)
         assertEquals(SectionRoute(phone, target = "在后台屏操作 App"), best("后台操作").route)

@@ -7,6 +7,14 @@ import org.junit.Test
 
 /** #63 / #65: table columns sized by content; nothing is cut, only a table that cannot fit scrolls. */
 class TableColumnsTest {
+    @Test fun filenameKeepsMinimumOrScrollsWithOtherColumns() {
+        val widths = intArrayOf(200, 210, 160)
+        org.junit.Assert.assertTrue(TableColumns.pinFirst(widths, 164, 340))
+        org.junit.Assert.assertEquals(164, widths.first())
+        org.junit.Assert.assertFalse(TableColumns.pinFirst(widths, 164, 270))
+        org.junit.Assert.assertEquals(164, widths.first())
+    }
+
     private fun widths(min: IntArray, max: IntArray, avail: Int) = TableColumns.widths(min, max, avail, floor = 96, cap = 320, readable = 200)
 
     @Test fun `a table that fits is stretched to the width in proportion`() {

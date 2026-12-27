@@ -141,6 +141,8 @@
     <string name="images_n">Изображения ×%1$d</string>
     <string name="files_n">Файлы ×%1$d</string>
     <string name="turn_done_in">Готово за %1$s</string>
+    <string name="process_calls">Вызовы: %1$d</string>
+    <string name="process_thoughts">Размышления: %1$d</string>
     <string name="turn_done">Готово</string>
     <string name="turn_failed">Раунд завершился ошибкой</string>
     <string name="turn_stopped">Остановлено</string>

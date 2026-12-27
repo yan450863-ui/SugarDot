@@ -206,13 +206,25 @@ open class ConversationController(
     internal val conversationBySession: StateFlow<Pair<String, Conversation>?> = flow {
         var previous: SessionLive? = null
         var conversation = Conversation()
-        live.collect { state ->
+        live.collect { frame ->
             val old = previous
+            // Only coalesce display updates. The store keeps every delta and the full settlement.
+            // Re-read the conflated StateFlow after the window, so a queued preview cannot
+            // overwrite a final event, a cancellation, or a change of session.
+            val state = if (frame.assistantPreview?.text?.isNotBlank() == true &&
+                frame.assistantPreview != old?.assistantPreview) {
+                kotlinx.coroutines.delay(if (old?.assistantPreview?.text.isNullOrEmpty()) 144L else 96L)
+                live.value
+            } else frame
             if (old?.sessionId != state.sessionId || old.events !== state.events || old.running != state.running) {
                 conversation = Projector.conversation(state.events, state.running)
             } else if (old.assistantPreview == state.assistantPreview) return@collect
             previous = state
-            emit(state.sessionId to Projector.withAssistantPreview(conversation, state.assistantPreview))
+            val preview = state.assistantPreview?.let { pending ->
+                val visible = stableStreamPrefix(pending.text)
+                if (visible === pending.text) pending else pending.copy(text = visible)
+            }
+            emit(state.sessionId to Projector.withAssistantPreview(conversation, preview))
         }
     }
         .flowOn(Dispatchers.Default)

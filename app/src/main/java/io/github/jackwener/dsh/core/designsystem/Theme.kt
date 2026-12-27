@@ -121,11 +121,11 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
 
 internal val LocalReadingNight = androidx.compose.runtime.compositionLocalOf { false }
 internal val LocalReading = androidx.compose.runtime.compositionLocalOf { 1 }
-internal val replyGap = 6.dp
+internal val replyGap = 5.dp
 internal fun headingExtra(level: Int) = when (level) {
-    1 -> 8.dp
-    2 -> 6.dp
-    3 -> 4.dp
+    1 -> 5.dp
+    2 -> 4.dp
+    3 -> 3.dp
     4 -> 2.dp
     else -> 0.dp
 }
