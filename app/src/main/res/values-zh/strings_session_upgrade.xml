@@ -2,6 +2,9 @@
     <string name="auto_resume_paused">自启动已关闭，打开对话后可以继续。</string>
     <string name="developer_tools_title">耗时诊断与 Git 审查</string>
     <string name="git_skill_title">Git 版本管理</string>
+    <string name="github_skill_title">GitHub 更新与下载</string>
+    <string name="github_skill_trigger">查版本、挑选安装包、推送代码和上传发布附件</string>
+    <string name="github_skill_body">默认查公开正式版，预发布版可按标签查找。按平台、架构和校验值核对附件。推送代码、上传附件、发布版本分别按你的要求执行，使用已有授权。开关只控制自动提示，不会登录或授予权限。</string>
     <string name="git_skill_trigger">查看改动、保存本地版本、比较历史</string>
     <string name="git_skill_body">先确认项目和分支，区分已暂存、未暂存、未跟踪文件。只提交本次指定的内容。推送、回退或丢弃改动前确认你的要求。此开关只控制技能提示。</string>
     <string name="development_skill_title">项目开发</string>
