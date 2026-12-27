@@ -76,7 +76,7 @@ internal fun publicJsonUrl(raw: String?): HttpUrl? {
 class PublicJsonTools @Inject constructor() : ToolSet {
     private val client by lazy { browserDownloadClient() }
 
-    override val tools = listOf(object : Tool("web_read_json", ToolGroup.Browser, Risk.read, false,
+    override val tools = listOf(GitHubReleaseTool { client }, object : Tool("web_read_json", ToolGroup.Browser, Risk.read, false,
         "Read a public HTTPS JSON API as untrusted data. No credentials or fragments. Query allowlist: GitHub public search (q, per_page, page, sort, order) and World Bank v2 country/indicator (format=json, date, per_page, page, mrv, mrnev). Response limit: 64 KiB; request fewer rows with per_page.", {
             string("url", "Public HTTPS JSON endpoint, with supported query parameters where allowed", required = true)
         }) {
@@ -94,7 +94,7 @@ class PublicJsonTools @Inject constructor() : ToolSet {
     })
 }
 
-internal fun readPublicJson(response: Response): String {
+internal fun readPublicJson(response: Response, limit: Long = MAX_JSON_BYTES): String {
     if (response.code != 200) throw BrowserFailure("json_http_error", "The public JSON endpoint returned HTTP ${response.code}.")
     val body = response.body ?: throw BrowserFailure("json_invalid", "The endpoint returned no JSON body.")
     val subtype = body.contentType()?.subtype
@@ -102,8 +102,8 @@ internal fun readPublicJson(response: Response): String {
         throw BrowserFailure("json_wrong_type", "The endpoint did not return a JSON content type.")
     }
     val source = body.source()
-    if (body.contentLength() > MAX_JSON_BYTES || source.request(MAX_JSON_BYTES + 1)) {
-        throw BrowserFailure("json_too_large", "The JSON response exceeds 64 KiB. Select a smaller API endpoint.")
+    if (body.contentLength() > limit || source.request(limit + 1)) {
+        throw BrowserFailure("json_too_large", "The JSON response exceeds " + (limit / 1024) + " KiB. Select a smaller API endpoint.")
     }
     val text = source.readUtf8()
     try {
@@ -116,7 +116,7 @@ internal fun readPublicJson(response: Response): String {
     return text
 }
 
-private sealed interface JsonReply {
+internal sealed interface JsonReply {
     data class Data(val text: String) : JsonReply
     data class Redirect(val location: String) : JsonReply
 }
@@ -140,7 +140,7 @@ private suspend fun OkHttpClient.fetchPublicJson(initial: HttpUrl): String {
     error("Unreachable JSON request state")
 }
 
-private suspend fun OkHttpClient.requestPublicJson(url: HttpUrl): JsonReply = suspendCancellableCoroutine { continuation ->
+internal suspend fun OkHttpClient.requestPublicJson(url: HttpUrl, limit: Long = MAX_JSON_BYTES): JsonReply = suspendCancellableCoroutine { continuation ->
     val request = Request.Builder().url(url).header("Accept", "application/json").get().build()
     val call = newCall(request)
     continuation.invokeOnCancellation { call.cancel() }
@@ -156,7 +156,7 @@ private suspend fun OkHttpClient.requestPublicJson(url: HttpUrl): JsonReply = su
                     if (it.code in listOf(301, 302, 303, 307, 308)) {
                         JsonReply.Redirect(it.header("Location")?.takeIf { value -> value.isNotBlank() && value.length <= 4096 }
                             ?: throw BrowserFailure("json_redirect_blocked", "The JSON redirect did not contain a valid address."))
-                    } else JsonReply.Data(readPublicJson(it))
+                    } else JsonReply.Data(readPublicJson(it, limit))
                 }
             }.recoverCatching { if (it is IOException) throw networkError() else throw it })
         }

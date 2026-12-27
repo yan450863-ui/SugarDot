@@ -1,9 +1,11 @@
 import { replyVisualGuidance } from './reply-visual.js'
 import { agentBehavior } from './behavior.js'
+import { githubGuide } from './github.js'
 
 export const GUIDE_TOPICS = Object.freeze({
   files: 'workspace files, finding results and exporting to the phone',
   build: 'software projects, APK builds, file conversion and verification',
+  github: 'GitHub releases, matching update packages, source pushes and release asset uploads',
   screen: 'operating phone apps, effects and handing control to the user',
   browser: 'opening pages, background tabs, downloads and connectivity checks',
   companions: 'Jian companion apps, installation and bridge troubleshooting',
@@ -132,6 +134,10 @@ Creating Jian App modules:
   return {
     ...(media ? { media } : {}),
     files: folderGuidance + exportGuidance,
+    ...(available.has('github_release') || available.has('linux_exec') ? { github: githubGuide({
+      release: available.has('github_release'), download: available.has('browser_download'),
+      status: available.has('jian_download_status'), linux: available.has('linux_exec'), browser: available.has('browser_open'),
+    }) } : {}),
     ...(shell || available.has('linux_exec') ? { build: dependencyPreflightSection(!shell ? 'linux_exec for required Debian tools' : available.has('linux_exec')
       ? 'the target environment (bash for Android, linux_exec only for required Debian tools)'
       : 'the existing bash tool') + (available.has('linux_exec') ? projectBuild : '') } : {}),

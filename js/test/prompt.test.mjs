@@ -6,6 +6,16 @@ import { readFileSync } from 'node:fs'
 import { screenSection, systemPromptSection, unattendedContext } from '../packages/plugin-guard/index.js'
 import { canvasSkill, temporaryVisualGuidance, visualSkill } from '../packages/prompts/reply-visual.js'
 
+test('GitHub guide respects the scoped tool set and separates uploads from publication', () => {
+  const all = ['github_release','browser_download','jian_download_status','linux_exec','browser_open'].map(name => ({ name }))
+  const text = capabilityGuides(all).github
+  for (const part of ['github_release','browser_download','jian_download_status','git ls-remote','gh release upload','Never overwrite','SHA-256']) assert.ok(text.includes(part))
+  assert.doesNotMatch(capabilityGuides([all[0]]).github, /linux_exec|gh release upload|browser_download|jian_download_status/)
+  assert.doesNotMatch(capabilityGuides([all[3]]).github, /github_release|browser_download/)
+  assert.equal(capabilityGuides(all, { deviceTools: false }).github, undefined)
+  assert.equal(capabilityGuides([]).github, undefined)
+})
+
 test('visual guidance exposes the built-in canvas only when its tools are available', () => {
   const guidance = systemPromptSection('zh-CN', [], { shell: false, canvas: true })
   const example = JSON.parse(canvasSkill.content.split('\n').find(line => line.startsWith('{"version":1,"type":"canvas"')))

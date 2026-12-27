@@ -19,6 +19,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationRowsTest {
+    @Test fun pickerWaitsForTwoDistinctTurnsAndIgnoresProgrammaticJumps() {
+        val starts = lazy { listOf(1, 16, 19, 24) }
+        val picker = TurnPickerState()
+        picker.onMove(24, 1, false, starts)
+        assertFalse(picker.visible)
+        picker.onMove(1, 15, true, starts) // long answer and expanded tools
+        picker.onMove(15, 16, true, starts)
+        picker.onMove(16, 15, true, starts)
+        assertFalse(picker.visible)
+        picker.endScroll()
+        picker.onMove(16, 19, true, starts)
+        assertFalse(picker.visible)
+        picker.onMove(19, 24, false, starts) // inertia continues the drag
+        assertTrue(picker.visible)
+    }
+
+    @Test fun pickerCountsTurnsNotRowsAndHandlesShortChats() {
+        val first = conversation(false).turns.single()
+        val second = first.copy(key = "second", number = 2)
+        val rows = conversationRows(Conversation(listOf(first, second)), mapOf(processExpansionKey(first) to true))
+        val starts = lazy { turnStartIndices(rows, 1) }
+        assertEquals(listOf(1, rows.indexOfFirst { it.turn == second } + 1), starts.value)
+        val picker = TurnPickerState()
+        picker.onMove(starts.value.last(), 1, true, starts)
+        assertTrue(picker.visible)
+        val reverse = TurnPickerState()
+        reverse.onMove(9, 0, true, lazy { listOf(0, 4, 8) })
+        assertTrue(reverse.visible)
+    }
+
     @Test fun cachedDirectoriesFollowTheVisibleHistoryAcrossEditsAndTruncation() {
         val seed = conversation(false).turns.single()
         fun change(name: String) = Block.Notice("dir-$name", name, io.github.jackwener.dsh.core.session.WORKDIR_CHANGE)

@@ -2,6 +2,9 @@
     <string name="auto_resume_paused">Background startup is off. Open the conversation to continue.</string>
     <string name="developer_tools_title">Developer tools</string>
     <string name="git_skill_title">Git version management</string>
+    <string name="github_skill_title">GitHub releases and downloads</string>
+    <string name="github_skill_trigger">Find versions and packages, push code and upload release assets</string>
+    <string name="github_skill_body">Check public stable releases or a preview tag. Match platform, architecture and checksums. Pushes, asset uploads and publication each require the requested scope and existing access. This switch controls automatic guidance only.</string>
     <string name="git_skill_trigger">Review changes, create local commits and inspect history</string>
     <string name="git_skill_body">Check the current branch, staged changes and untracked files. Commit only the requested files. Remote updates, rollback and discarding work require explicit instructions. This switch controls guidance only.</string>
     <string name="development_skill_title">Project development</string>

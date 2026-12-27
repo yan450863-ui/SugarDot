@@ -169,8 +169,6 @@ class ProjectorTest {
         val tool = Projector.conversation(events, running = false).tool("c1")!!
         assertEquals("full", tool.result)
         assertEquals(2000L, tool.endTime)
-        val rec = Projector.trajectory(events, emptyList(), running = false).records.first { it.callId == "c1" }
-        assertEquals("full", rec.output)
     }
 
     @Test fun `context counts cached input and todos survive a new turn`() {
@@ -341,12 +339,12 @@ class ProjectorTest {
             ev(6, "assistant/message", """{"turn":1,"step":2,"message":{"content":[{"type":"text","text":"done"}]}}"""),
             ev(7, "turn/end", """{"turn":1,"reason":{"kind":"completed"}}"""),
         )
-        val turn = Projector.trajectory(events, emptyList(), running = false).turns.single { it.number == 1 }
-        assertEquals(1, turn.toolCalls)
-        assertEquals(1500L, turn.firstOutputMs)
-        assertEquals(7000L, turn.end!! - turn.start)
-        val noToken = Projector.trajectory(events.map { if (it.seq == 3L) ev(3, "assistant/message", """{"turn":1,"step":1,"message":{"content":[]}}""") else it },
-            emptyList(), running = false).turns.single { it.number == 1 }
-        assertEquals(3000L, noToken.firstOutputMs)
+        val turn = Projector.conversation(events, running = false).turns.single { it.number == 1 }
+        assertEquals(1, turn.blocks.filterIsInstance<Block.Tool>().size)
+        assertEquals(1500L, turn.firstTokenLatencyMs)
+        assertEquals(7000L, turn.endTime!! - turn.startTime)
+        val noToken = Projector.conversation(events.map { if (it.seq == 3L) ev(3, "assistant/message", """{"turn":1,"step":1,"message":{"content":[]}}""") else it },
+            running = false).turns.single { it.number == 1 }
+        assertNull(noToken.firstTokenLatencyMs)
     }
 }

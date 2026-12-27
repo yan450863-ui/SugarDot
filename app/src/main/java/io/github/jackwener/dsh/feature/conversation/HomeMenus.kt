@@ -55,8 +55,8 @@ internal fun HomeMenus(
     val dismissMenu by rememberUpdatedState<() -> Unit> {
         if (!leftActive || !dismissLayer()) scope.launch { state.show(HomeMenu.Closed) }
     }
-    // Inside Surface, child controls consume taps first. Scrolling cancels the tap.
-    val blankTap = Modifier.fillMaxSize().pointerInput(state) {
+    // Only the left drawer dismisses on a blank tap. The right Surface shields its content from the scrim.
+    val leftBlankTap = Modifier.fillMaxSize().pointerInput(state) {
         detectTapGestures(onTap = { dismissMenu() })
     }
     val latestBegin by rememberUpdatedState(onBeginSwipe)
@@ -96,13 +96,13 @@ internal fun HomeMenus(
                 .graphicsLayer { translationX = -leftPx + displacement().coerceIn(0f, leftPx) }
                 .then(if (leftActive) Modifier.semantics { paneTitle = sessions; dismiss { dismissMenu(); true } }
                     else Modifier.clearAndSetSemantics {}),
-                shape = AbsoluteRoundedCornerShape(topRight = 20.dp, bottomRight = 20.dp), color = colors.sidebar) { Box(blankTap) { left() } }
+                shape = AbsoluteRoundedCornerShape(topRight = 20.dp, bottomRight = 20.dp), color = colors.sidebar) { Box(leftBlankTap) { left() } }
             if (rightActive) {
                 val info = stringResource(R.string.header_info)
                 Surface(Modifier.align(AbsoluteAlignment.CenterRight).width(rightWidth).fillMaxHeight()
                     .graphicsLayer { translationX = rightPx + displacement().coerceIn(-rightPx, 0f) }
                     .semantics { paneTitle = info; dismiss { dismissMenu(); true } },
-                    shape = AbsoluteRoundedCornerShape(topLeft = 20.dp, bottomLeft = 20.dp), color = workBase) { Box(blankTap) { right() } }
+                    shape = AbsoluteRoundedCornerShape(topLeft = 20.dp, bottomLeft = 20.dp), color = workBase) { Box(Modifier.fillMaxSize()) { right() } }
             }
         }
     }

@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 
 private val magpieEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
 private val sea = Color(0xFF52A78F)
-private val iris = Color(0xFF9B82CF)
 internal val workInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFF2B3B57)
 internal val workMuted: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF7186A5)
 internal val workBlue: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.link else Color(0xFF578AEB)
@@ -253,78 +252,6 @@ internal fun WorkTabs(labels: List<String>, selected: Int, modifier: Modifier, e
                         style = DshType.xxxs11, color = ink)
                 }
             }
-        }
-    }
-}
-
-private data class Stage(val label: Int, val icon: Int, val ink: Color, val count: Int = 1, val tool: String? = null)
-
-@Composable
-internal fun WorkTrace(turn: Turn?, navigate: () -> Unit) {
-    val blue = workBlue
-    val stages = remember(turn, blue) {
-        buildList<Stage> {
-            if (turn != null) add(Stage(R.string.w_request, R.drawable.dsw_flat_list_outline, blue))
-            turn?.blocks?.forEach { block ->
-                when (block) {
-                    is Block.Reasoning -> if (lastOrNull()?.label != R.string.w_think) add(Stage(R.string.w_think, R.drawable.dsw_context_injection_outline, iris))
-                    is Block.Tool -> {
-                        val recent = lastOrNull()
-                        if (recent != null && recent.tool == block.name) this[lastIndex] = recent.copy(count = recent.count + 1)
-                        else add(Stage(R.string.w_tool, R.drawable.dsw_code_outline, sea, tool = block.name))
-                    }
-                    is Block.Text -> if (lastOrNull()?.label != R.string.w_reply) add(Stage(R.string.w_reply, R.drawable.dsw_new_chat_outline, blue))
-                    else -> Unit
-                }
-            }
-        }
-    }
-    val running = turn?.status == TurnStatus.Running
-    val motion = rememberHomeMotion()
-    WorkCard(Modifier.pressable(navigate, Radius.lg)) {
-        WorkTitle(R.drawable.dsw_data_outline, stringResource(R.string.w_trace)) {
-            Text(stringResource(R.string.w_turn), style = DshType.xxxs11, color = workMuted)
-            DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = workMuted)
-        }
-        if (stages.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (stages.size > 4) Text("+" + (stages.size - 4), color = workMuted, style = DshType.xxxs11)
-            val recent = stages.takeLast(4)
-            recent.forEachIndexed { i, stage ->
-                val active = running && i == recent.lastIndex
-                val glow = if (active && motion) rememberInfiniteTransition(label = "stage").animateFloat(.1f, .29f,
-                    infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "pulse") else null
-                val arrival = remember { Animatable(1f) }
-                LaunchedEffect(stages.size, i) {
-                    if (active && motion) {
-                        arrival.snapTo(0f)
-                        arrival.animateTo(1f, tween(380, easing = magpieEase))
-                    }
-                }
-                if (i != 0) Canvas(Modifier.weight(1f).height(22.dp)) {
-                    drawLine(stage.ink.copy(alpha = .55f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx())
-                    if (arrival.value < 1f) drawCircle(stage.ink, 2.dp.toPx(), Offset(size.width * arrival.value, 0f))
-                }
-                Column(Modifier.width(53.dp).graphicsLayer { alpha = arrival.value; scaleX = .94f + .06f * arrival.value; scaleY = scaleX },
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Box(Modifier.size(37.dp).background(stage.ink.copy(alpha = glow?.value ?: .11f), Radius.md), contentAlignment = Alignment.Center) {
-                        DIcon(stage.icon, size = 19.dp, tint = stage.ink)
-                    }
-                    Text(stringResource(stage.label) + if (stage.count > 1) " ×" + stage.count else "", color = workInk,
-                        style = DshType.xxxs11, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(workLine))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            Box(Modifier.size(6.dp).background(stages.lastOrNull()?.ink ?: workMuted, CircleShape))
-            Text(stringResource(when (turn?.status) {
-                TurnStatus.Running -> R.string.work_active
-                TurnStatus.Completed -> R.string.work_finished
-                TurnStatus.Failed -> R.string.work_failed
-                null -> R.string.work_none
-                else -> R.string.work_stopped
-            }), Modifier.weight(1f), color = workMuted, style = DshType.xxxs11)
-            turn?.endTime?.let { Text(Fmt.shortDuration((it - turn.startTime).coerceAtLeast(0)), style = DshType.xxxs11, color = workMuted) }
         }
     }
 }

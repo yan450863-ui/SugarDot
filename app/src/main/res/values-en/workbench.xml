@@ -24,11 +24,7 @@
     <string name="w_background">Background and pending work</string>
     <string name="w_agent_settings">Agent settings</string>
     <string name="w_request">Request</string>
-    <string name="w_reply">Reply</string>
-    <string name="w_think">Analysis</string>
     <string name="w_tool">Tools</string>
-    <string name="w_trace">Execution trace</string>
-    <string name="w_turn">This turn</string>
     <string name="w_progress">Task progress</string>
     <string name="w_plan">Plan</string>
     <string name="w_goal">Goal</string>

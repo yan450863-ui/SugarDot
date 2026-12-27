@@ -84,6 +84,7 @@ private val skillCopies = listOf(
     SkillCopy(TROUBLESHOOTING_SKILL, R.string.software_skill_troubleshooting_title, R.string.software_skill_troubleshooting_trigger,
         R.string.software_skill_troubleshooting_body),
     SkillCopy(io.github.jackwener.dsh.core.skills.GIT_SKILL, R.string.git_skill_title, R.string.git_skill_trigger, R.string.git_skill_body),
+    SkillCopy(io.github.jackwener.dsh.core.skills.GITHUB_SKILL, R.string.github_skill_title, R.string.github_skill_trigger, R.string.github_skill_body),
     SkillCopy("development", R.string.development_skill_title, R.string.developer_skills_hint, R.string.developer_skills_body),
     SkillCopy(BROWSER, R.string.software_skill_browser_guide_title, R.string.software_skill_browser_trigger, R.string.software_skill_browser_guide_body),
     SkillCopy("browser-download", R.string.software_skill_download_title, R.string.software_skill_download_trigger, R.string.software_skill_download_body),

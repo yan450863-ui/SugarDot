@@ -6,7 +6,7 @@ import java.io.File
 
 /**
  * Images returned by device tools (screenshots, browser captures), kept per session and call so
- * the conversation and trajectory views can show them inline. dsh itself only keeps an
+ * the conversation can show them inline. dsh itself only keeps an
  * attachment reference in the event log.
  */
 object ShotStore {

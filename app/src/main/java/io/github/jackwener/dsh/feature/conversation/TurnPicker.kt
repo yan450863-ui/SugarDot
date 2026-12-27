@@ -32,19 +32,38 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-internal class TurnPickerState {
-    private var distance = 0f
-    var visible by mutableStateOf(false)
-    fun onMove(delta: Float, threshold: Float) {
-        distance += delta
-        if (abs(distance) >= threshold) visible = true
+internal fun turnStartIndices(rows: List<ConversationRow>, offset: Int): List<Int> = buildList {
+    rows.forEachIndexed { index, row ->
+        if (index == 0 || row.turn.key != rows[index - 1].turn.key) add(index + offset)
     }
-    fun resetDistance() { distance = 0f }
+}
+
+private fun List<Int>.turnAt(item: Int): Int {
+    val result = binarySearch(item)
+    return if (result >= 0) result else (-result - 2).coerceAtLeast(0)
+}
+
+internal class TurnPickerState {
+    private var originItem: Int? = null
+    var visible by mutableStateOf(false)
+
+    // Arm on a real drag only. Count the following fling, but not auto-follow or programmatic jumps.
+    fun onMove(before: Int, after: Int, userInput: Boolean, boundaries: Lazy<List<Int>>) {
+        if (originItem == null && userInput) originItem = before
+        val origin = originItem ?: return
+        if (after == before) return
+        val starts = boundaries.value
+        if (starts.size < 2) return
+        val crossed = abs(starts.turnAt(after) - starts.turnAt(origin))
+        if (crossed >= minOf(2, starts.lastIndex)) visible = true
+    }
+
+    fun endScroll() { originItem = null }
 }
 
 @Composable
-internal fun TurnPicker(state: TurnPickerState, list: LazyListState, rows: List<ConversationRow>,
-    lineage: Boolean, modifier: Modifier, jump: (Int) -> Unit) {
+internal fun TurnPicker(state: TurnPickerState, list: LazyListState, boundaries: Lazy<List<Int>>,
+    modifier: Modifier, jump: (Int) -> Unit) {
     var preview by remember(state) { mutableStateOf<Int?>(null) }
     var held by remember(state) { mutableStateOf(false) }
     var opened by remember(state) { mutableStateOf(false) }
@@ -52,7 +71,7 @@ internal fun TurnPicker(state: TurnPickerState, list: LazyListState, rows: List<
     val scrolling = list.isScrollInProgress
     LaunchedEffect(state.visible, scrolling, held) {
         if (!scrolling && !held) {
-            state.resetDistance()
+            state.endScroll()
             delay(2400)
             opened = false
             state.visible = false
@@ -60,14 +79,10 @@ internal fun TurnPicker(state: TurnPickerState, list: LazyListState, rows: List<
     }
     AnimatedVisibility(state.visible, modifier.padding(end = 10.dp), enter = fadeIn(tween(65)), exit = fadeOut()) {
         // Expanded tools, multiline answers and the optional lineage header do not count as turns.
-        val starts = remember(rows, lineage) {
-            rows.indices.filter { i -> i == 0 || rows[i - 1].turn.key != rows[i].turn.key }
-                .map { it + if (lineage) 1 else 0 }
-        }
+        val starts = boundaries.value
         if (starts.size < 2) return@AnimatedVisibility
         val current by remember(list, starts) { derivedStateOf {
-            val result = starts.binarySearch(list.firstVisibleItemIndex)
-            if (result >= 0) result else (-result - 2).coerceAtLeast(0)
+            starts.turnAt(list.firstVisibleItemIndex)
         } }
         val index = (preview ?: current).coerceIn(starts.indices)
         val select by rememberUpdatedState<(Int) -> Unit> { target ->

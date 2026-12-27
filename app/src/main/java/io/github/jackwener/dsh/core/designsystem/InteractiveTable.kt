@@ -37,8 +37,6 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
     var query by rememberSaveable(headings) { mutableStateOf("") }
     var field by rememberSaveable(headings) { mutableIntStateOf(-1) }
     var page by rememberSaveable(headings) { mutableIntStateOf(0) }
-    var detail by remember(data) { mutableIntStateOf(-1) }
-    var actions by remember(data) { mutableStateOf<Pair<Int, Int>?>(null) }
     val indices = remember(data, query, field, sort, descending) { data.results(query, field, sort, descending) }
     val last = (indices.size - 1).coerceAtLeast(0) / pageSize
     val current = page.coerceIn(0, last)
@@ -76,15 +74,12 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
                 val source = if (r == 0) -1 else visible[r - 1]
                 val numeric = data.numeric(col)
                 val active = sort == col
-                val click = Modifier.combinedClickable(onClickLabel = if (r == 0) "排序" else "查看整行",
-                    onLongClickLabel = "复制选项", onLongClick = { actions = source to col }, onClick = {
-                        if (r == 0) {
-                            val reset = active && descending
-                            descending = active && !descending
-                            sort = if (reset) -1 else col
-                            page = 0
-                        } else detail = source
-                    })
+                val click = if (r != 0) Modifier else Modifier.clickable(onClickLabel = "排序") {
+                    val reset = active && descending
+                    descending = active && !descending
+                    sort = if (reset) -1 else col
+                    page = 0
+                }
                 Row(Modifier.fillMaxSize().then(click).padding(horizontal = 5.dp, vertical = 8.dp),
                     horizontalArrangement = if (numeric) Arrangement.End else Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically) {
@@ -111,33 +106,6 @@ internal fun InteractiveTable(data: TableData, render: @Composable (Int, Int, Bo
                     }
                     if (!filter) TableAction(R.drawable.dsw_search_outline, "搜索和筛选", action = ::toggleFilter)
                     TableAction(R.drawable.dsw_copy_outline, "复制表格") { copy(data.tsv(indices)) }
-                }
-            }
-        }
-    }
-    actions?.let { (row, col) ->
-        DDialog({ actions = null }, "表格操作", buttons = {
-            DButton("取消", { actions = null }, variant = BtnVariant.Ghost)
-        }) {
-            fun finish(text: String) { copy(text); actions = null }
-            MenuItem("复制单元格", { finish(data.rows.getOrNull(row)?.get(col) ?: headings[col]) })
-            MenuItem("复制整行", { finish((data.rows.getOrNull(row) ?: headings).joinToString("\t")) })
-            MenuItem("复制整表", { finish(data.tsv(data.rows.indices.toList())) })
-            if (!filter) MenuItem("搜索和筛选", { filter = true; actions = null })
-        }
-    }
-    data.rows.getOrNull(detail)?.let { row ->
-        DDialog({ detail = -1 }, "行详情", buttons = {
-            DButton("复制整行", { copy(row.joinToString("\t")) }, variant = BtnVariant.Ghost)
-            DButton("完成", { detail = -1 })
-        }) {
-            headings.forEachIndexed { i, title ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(title, style = DshType.xxs12, color = c.labelSecondary)
-                        Text(row[i].ifBlank { "—" }, style = DshType.s14m, color = c.labelPrimary)
-                    }
-                    TableAction(R.drawable.dsw_copy_outline, "复制$title") { copy(row[i]) }
                 }
             }
         }

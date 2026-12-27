@@ -4,11 +4,6 @@
     <string name="header_external">外部文件夹</string>
     <string name="header_choose_folder">选择目录</string>
     <string name="header_goal">目标模式</string>
-    <string name="traj_io_tokens">输入 %1$s · 输出 %2$s</string>
-    <string name="traj_tool_filter">工具</string>
-    <string name="traj_filter_empty">没有符合条件的记录</string>
-    <string name="traj_records_count">%1$d 条记录</string>
-    <string name="traj_issues">异常 %1$d</string>
     <string name="header_last_turn">最近一轮 %1$s</string>
     <string name="header_info">会话信息</string>
     <string name="header_controls">会话控制</string>
@@ -35,6 +30,5 @@
     <string name="header_host">主机</string>
     <string name="header_usage">余额与用量</string>
     <string name="header_version">版本</string>
-    <string name="header_counts">%1$d 轮对话 · %2$d 次工具调用</string>
     <string-array name="work_parts"><item>系统提示词</item><item>工具定义</item><item>对话</item><item>工具结果</item><item>文件</item><item>记忆</item><item>技能</item></string-array>
 </resources>

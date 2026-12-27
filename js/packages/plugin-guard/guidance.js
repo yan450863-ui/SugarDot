@@ -4,7 +4,7 @@ import { capabilityGuides, GUIDE_TOPICS } from '../prompts/phone.js'
 export function guideDefinition(capabilities) {
   return {
     name: 'sugardot_guide',
-    description: 'Read SugarDot task instructions before file export, builds/conversions, screen operations, browser work, media generation or companion troubleshooting. Reuse the result until context or capabilities change. This reads documentation only; it does not enable tools or approve actions.',
+    description: 'Read SugarDot task instructions before GitHub updates or uploads, file export, builds/conversions, screen operations, browser work, media generation or companion troubleshooting. Reuse the result until context or capabilities change. This reads documentation only; it does not enable tools or approve actions.',
     parameters: {
       type: 'object',
       properties: { topic: { type: 'string', enum: Object.keys(GUIDE_TOPICS) } },

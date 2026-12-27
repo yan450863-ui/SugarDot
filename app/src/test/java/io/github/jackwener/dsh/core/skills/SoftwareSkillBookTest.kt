@@ -21,6 +21,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class SoftwareSkillBookTest {
+    @Test fun githubUsesItsOwnSwitchAndOnlyMatchesRelevantCommands() {
+        val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
+        val guide = checkNotNull(softwareSkillFor("github_release", null))
+        assertEquals(GITHUB_SKILL, guide.id)
+        for (cmd in listOf("gh release view v4", "command -v gh", "git clone https://github.com/owner/project")) {
+            assertEquals(GITHUB_SKILL, softwareSkillFor("linux_exec", null, command = cmd)?.id)
+        }
+        assertNull(softwareSkillFor("linux_exec", null, command = "echo gh release"))
+        assertEquals(GIT_SKILL, softwareSkillFor("linux_exec", null, command = "git clone https://github.com.example.net/a/b")?.id)
+        assertEquals("user-handoff", softwareSkillFor("github_release", "user_declined")?.id)
+        book.setEnabled(GITHUB_SKILL, false)
+        assertNull(book.guidance("github", "", guide))
+        book.setEnabled(GITHUB_SKILL, true)
+        assertTrue(book.guidance("github", "", guide).orEmpty().contains("SHA-256"))
+        assertNull(book.guidance("github", "", guide))
+    }
+
     @Test fun gitSkillUsesOnlyGitCommandsAndHonorsTheSwitch() {
         val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
         for (cmd in listOf("git status", "git -C demo diff", "sugarapp git . log", "sugarapp init demo web --git", "sugarapp snapshot demo fix")) {

@@ -40,24 +40,9 @@ internal fun DshTable(content: String, node: ASTNode, style: TextStyle, inline: 
     val cols = rows.firstOrNull()?.size ?: 0
     if (cols == 0) return
     val header = style.copy(fontWeight = FontWeight(600), fontSize = 15.sp, lineHeight = 22.sp)
-    if (inline && rows.size > 1) {
-        val data = remember(content, rows) {
-            val cells = rows.map { row -> List(cols) { i ->
-                row.getOrNull(i)?.let { cellText(content.substring(it.startOffset, it.endOffset)) }.orEmpty()
-            } }
-            TableData(cells.first(), cells.drop(1))
-        }
-        InteractiveTable(data) { r, col, numeric ->
-            rows[r].getOrNull(col)?.let {
-                val font = if (r == 0) header else style
-                MarkdownTableBasicText(content, it, if (numeric) font.copy(textAlign = androidx.compose.ui.text.style.TextAlign.End) else font,
-                    maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)
-            }
-        }
-        return
-    }
     val modifier = if (inline) Modifier else Modifier.clip(Radius.md).background(c.bgModule)
-    TableGrid(rows.size, cols, modifier, freeze = false) { r, col ->
+    // Ordinary Markdown is a document: all rows stay in the chat's scroll, with no row tap targets.
+    TableGrid(rows.size, cols, modifier, freeze = inline) { r, col ->
         Box(Modifier.padding(horizontal = if (inline) 4.dp else 10.dp, vertical = 8.dp)) {
             rows[r].getOrNull(col)?.let {
                 MarkdownTableBasicText(content, it, if (r == 0) header else style, maxLines = Int.MAX_VALUE, overflow = TextOverflow.Clip)

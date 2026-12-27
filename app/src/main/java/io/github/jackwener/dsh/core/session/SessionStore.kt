@@ -106,7 +106,7 @@ class SessionModelRefused(val label: String, message: String, cause: Throwable) 
 
 /**
  * Sessions: sends prompts, persists every `session.event` (plus app-local error/stop records) as
- * the single log both the conversation and trajectory views project from, keeps the app-side
+ * the log used to reconstruct the conversation, keeps the app-side
  * message queue, and answers dsh's server requests (approvals, user questions) and the
  * capability layer's just-in-time permission requests.
  */
@@ -409,10 +409,6 @@ class SessionStore @Inject constructor(
         dao.get(sessionId) == null && states[sessionId]?.value?.events?.any { it.seq >= 0 } == true
 
     private fun isViewed(sessionId: String) = sessionId in viewers.values
-
-    /** Subagent logs, from the live per-session state (loaded once, then kept current by the event stream). */
-    suspend fun childEvents(sessionId: String): List<List<LoggedEvent>> =
-        dao.children(sessionId).map { c -> flowOf(c.id).value.events }
 
     /** The composer took the [SessionLive.restoredDraft]. */
     fun consumeRestoredDraft(sessionId: String) = scope.launch { mutate(sessionId) { it.copy(restoredDraft = null) } }

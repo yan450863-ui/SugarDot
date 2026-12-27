@@ -35,7 +35,7 @@ object Fmt {
         return parts.joinToString(r.getString(R.string.dur_sep))
     }
 
-    /** Compact record timing for the trajectory ledger: 820ms / 3.4s / 2m 5s. */
+    /** Compact duration for conversation and tool rows: 820ms / 3.4s / 2m 5s. */
     fun shortDuration(ms: Long): String = when {
         ms < 1000 -> "${ms}ms"
         ms < 60_000 -> String.format(Locale.US, "%.1fs", ms / 1000.0)

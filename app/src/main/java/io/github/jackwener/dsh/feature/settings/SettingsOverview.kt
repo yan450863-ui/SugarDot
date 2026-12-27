@@ -36,6 +36,7 @@ import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
@@ -46,8 +47,6 @@ import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
 import io.github.jackwener.dsh.core.engine.ProgrammingKit
 import io.github.jackwener.dsh.core.remote.RemoteState
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
-import io.github.jackwener.dsh.feature.conversation.SugarMascotPalette
-import io.github.jackwener.dsh.feature.conversation.SugarMascotVolume
 import io.github.jackwener.dsh.feature.conversation.rememberHomeMotion
 import io.github.jackwener.dsh.feature.runtime.LinuxSetupViewModel
 import io.github.jackwener.dsh.nav.Route
@@ -178,7 +177,7 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Ro
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 50.dp).pressable({ open(SectionRoute(SettingsSection.Remote)) }),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                SugarMascotVolume(SugarMascotPalette.OceanBlue, 0f, -8f, Modifier.size(38.dp))
+                Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(38.dp))
                 Column(Modifier.weight(1f)) {
                     Text("SugarDot", style = DshType.base16m.copy(fontWeight = FontWeight.Bold), color = c.labelPrimary)
                     Text(BuildConfig.VERSION_NAME + " · " + hostLabel, style = DshType.xxxs11, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -102,7 +102,6 @@ import io.github.jackwener.dsh.core.workspace.WorkspaceFiles
 import io.github.jackwener.dsh.core.workspace.WorkspaceRepository
 import io.github.jackwener.dsh.core.workspace.ConversationInstructions
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
-import io.github.jackwener.dsh.feature.trajectory.TrajectoryView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
@@ -149,7 +148,6 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
     var snapshotChoice by remember(live.sessionId) { mutableStateOf<String?>(null) }
     var changePreview by remember(live.sessionId, binding?.rootPath) { mutableStateOf<String?>(null) }
     val title = when (tab) {
-        0 -> R.string.sd_trajectory
         1 -> R.string.sd_changes
         2 -> R.string.header_internal
         3 -> R.string.sd_instructions
@@ -157,7 +155,7 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
         else -> R.string.developer_tools_title
     }
     val remote = live.hostId != null
-    val needsWorkspace = tab != 0 && tab != 4
+    val needsWorkspace = tab != 4
     val preparing = currentId != live.sessionId || (needsWorkspace && currentId in preparingSessions)
     val workspaceRunning = live.running || binding?.rootPath?.let { root ->
         workspaceIndex.bindings.values.any { candidate -> candidate.rootPath == root &&
@@ -192,7 +190,6 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
                     val pageKey = "${live.sessionId}/$tab"
                     pages.SaveableStateProvider(focusedTurnKey?.let { "$pageKey/review/$it" } ?: pageKey) {
                         when (tab) {
-                            0 -> TrajectoryView(vm)
                             1 -> if (remote) EmptyMessage(R.string.sd_remote_files) else
                                 ChangesTab(live.sessionId, state.changes, refresh, conversation, focusedTurnKey, binding?.rootPath, workspaceRunning) { changePreview = it }
                             2 -> if (remote) EmptyMessage(R.string.sd_remote_files) else FilesTab(live.sessionId, binding, repository, workspaceRunning, refresh,

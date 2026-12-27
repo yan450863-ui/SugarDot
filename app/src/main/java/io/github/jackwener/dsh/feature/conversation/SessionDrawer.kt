@@ -192,7 +192,7 @@ internal fun SessionDrawer(
             .padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(top = 4.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SugarMascotVolume(SugarMascotPalette.OceanBlue, yaw = 0f, pitch = -8f, modifier = Modifier.size(28.dp))
+                    Image(painterResource(R.drawable.sugar_brand), null, Modifier.size(28.dp))
                     Text(stringResource(R.string.sugar_brand), style = DshType.l20, color = c.labelPrimary,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
