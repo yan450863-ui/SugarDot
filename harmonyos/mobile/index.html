@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'sha256-SCRIPT_HASH' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; connect-src https: 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>SugarDot · 小点</title>
+    <!--STYLE-->
+  </head>
+  <body>
+    <div id="shell">
+      <header>
+        <button id="history" aria-label="历史会话" class="circle"><i data-i="menu"></i></button>
+        <div class="sessionCapsule">
+          <button id="workspace" aria-label="工作台"><span id="sessionTitle" class="ellipsis">新对话</span></button>
+          <button id="permission" class="circle" aria-label="工作权限"><i data-i="shield"></i></button>
+          <button id="context" class="circle" aria-label="上下文"><span class="contextRing">?</span></button>
+        </div>
+        <button id="browser" class="circle" aria-label="浏览器"><i data-i="web"></i></button>
+      </header>
+      <main id="main">
+        <section id="welcome">
+          <div class="greeting">
+            <div class="logo" aria-hidden="true">BRAND_MARK</div>
+            <h1>你好，我是小点</h1>
+            <p id="hint">今天想一起完成什么？</p>
+          </div>
+          <div class="shortcuts">
+            <button id="enginePair" hidden>
+              <i data-i="bolt"></i><span>配对并连接电脑引擎</span><i data-i="next"></i></button
+            ><button id="startFile">
+              <i data-i="paper"></i><span>整理文档</span><i data-i="next"></i></button
+            ><button id="startCanvas">
+              <i data-i="flow"></i><span>绘制流程图</span><i data-i="next"></i></button
+            ><button id="startMemory">
+              <i data-i="star"></i><span>长期记忆</span><i data-i="next"></i>
+            </button>
+            <button id="studyStart">
+              <i data-i="scan"></i><span>小点识题</span><i data-i="next"></i>
+            </button>
+            <button id="companion">
+              <i data-i="window"></i><span>随屏助手</span><i data-i="next"></i>
+            </button>
+            <button id="startExtensions">
+              <i data-i="bolt"></i><span>工具与扩展</span><i data-i="next"></i>
+            </button>
+          </div>
+        </section>
+        <section id="feed" aria-live="polite"></section>
+      </main>
+      <div id="roundPicker" role="slider" tabindex="0" aria-label="切换对话轮次" aria-orientation="vertical" hidden>
+        <span></span><strong></strong><span></span>
+      </div>
+      <footer>
+        <button id="toBottom" class="circle" aria-label="回到最新消息" hidden><i data-i="down"></i></button>
+        <div id="attachment" hidden></div>
+        <section class="composer">
+          <textarea
+            id="draft"
+            placeholder="给小点发消息…"
+            aria-label="消息"
+            rows="1"
+            maxlength="60000"
+          ></textarea>
+          <div class="tools">
+            <button class="circle" id="files" aria-label="工作区和附件">
+              <i data-i="plus"></i></button
+            ><button id="model"><span id="route" class="ellipsis">选择模型</span><i data-i="down"></i></button
+            ><button id="quickCompanion" class="pill" hidden>随屏</button
+            ><span class="spacer"></span
+            ><button class="circle" id="canvas" aria-label="会话画布"><i data-i="flow"></i></button
+            ><button id="send" aria-label="发送"><i data-i="send"></i></button>
+          </div>
+        </section>
+        <button id="footnote">连接模型，开始第一次对话</button>
+      </footer>
+    </div>
+    <input
+      id="picker"
+      type="file"
+      hidden
+      accept=".txt,.csv,.md,.json,.xml,.html,.log,.py,.js,.yaml,.ts,.css,image/jpeg,image/png,image/webp"
+    />
+    <dialog id="sheet">
+      <div class="sheetTitle">
+        <button aria-label="返回" id="panelBack" class="circle" hidden><i data-i="back"></i></button>
+        <h2 id="title"></h2>
+        <button aria-label="模型与隐私" id="manageModels" class="circle" hidden><i data-i="gear"></i></button>
+        <button aria-label="确认选择" id="applyModel" class="circle" hidden><i data-i="check"></i></button>
+        <button aria-label="关闭" id="close" class="circle"><i data-i="close"></i></button>
+      </div>
+      <div id="panel"></div>
+    </dialog>
+    <dialog id="check">
+      <h2 id="question"></h2>
+      <pre id="details"></pre>
+      <div id="fields"></div>
+      <div class="bar">
+        <button id="deny">拒绝</button><button id="accept" class="primary">允许一次</button>
+      </div>
+    </dialog>
+    <div role="status" id="toast" hidden></div>
+    <!--SCRIPT-->
+  </body>
+</html>

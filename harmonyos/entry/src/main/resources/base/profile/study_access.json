@@ -1,0 +1,14 @@
+{
+  "accessibilityAbilityTypes": [
+    "generic"
+  ],
+  "accessibilityCapabilities": [
+    "retrieve"
+  ],
+  "accessibilityCapabilityRationale": "只在点球时读取练习题文字，交给本次配置的模型解答。",
+  "settingsAbility": "",
+  "isImportant": false,
+  "needHide": false,
+  "readableRules": {},
+  "accessibilityEventConfigure": []
+}

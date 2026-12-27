@@ -1,0 +1,6 @@
+{
+  "name": "wordcount",
+  "runtime": "stdio-python",
+  "description": "本地 MCP 字符计数",
+  "script": "import json, sys\nfor line in sys.stdin:\n    msg=json.loads(line)\n    if 'id' not in msg: continue\n    method=msg['method']\n    if method=='initialize':\n        result={'protocolVersion':msg['params']['protocolVersion'],'serverInfo':{'name':'wordcount','version':'1.0'},'capabilities':{'tools':{}}}\n    elif method=='tools/list':\n        result={'tools':[{'name':'count','description':'统计输入文字的字符数','inputSchema':{'type':'object','properties':{'text':{'type':'string'}},'required':['text']}}]}\n    elif method=='tools/call' and msg['params']['name']=='count':\n        result={'content':[{'type':'text','text':str(len(msg['params']['arguments']['text']))}]}\n    else: continue\n    print(json.dumps({'jsonrpc':'2.0','id':msg['id'],'result':result}),flush=True)\r\n"
+}
