@@ -1,8 +1,8 @@
 {
   "name": "sugardot-nova",
   "modelVersion": "6.0.0",
-  "version": "0.7.0",
-  "description": "SugarDot v3.1.7 HarmonyOS port",
+  "version": "4.1.0",
+  "description": "SugarDot HarmonyOS client",
   "license": "Apache-2.0",
   "dependencies": {},
   "devDependencies": {}

@@ -5,7 +5,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
-import { createVault } from '../vendor/privacy-core.mjs';
+import { createVault } from '../../js/packages/bundle-android/privacy-core.mjs';
 export function findSdk() {
   const custom = process.env.SUGARDOT_DSH_ENTRY;
   if (custom && existsSync(custom) && /\.[cm]?js$/i.test(custom))

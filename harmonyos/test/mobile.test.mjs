@@ -211,3 +211,47 @@ test('不配置 API 也可以在本地预览 CSV；最多展示 100 行', () => 
   assert.equal(r.available, 130);
   assert.equal(r.rows[99][1], '99');
 });
+
+test('4.1 画布样式与锁定状态持久化，删除锁定图元会失败', async () => {
+  const session = sess();
+  const tool = () => A.toolbox(session, {memory:''}, { ask: async () => true, save() {} });
+  const element = { id:'a', type:'shape', shape:'rounded', x:8, y:8, width:110, height:50,
+    text:'保留', locked:true, layer:2, opacity:80, stroke:3, fill:'none', dashed:true };
+  const {region} = await tool().run('canvas_update', {fallback:'计划',elements:[element]});
+  await assert.rejects(tool().run('canvas_update', {region, revision:1, remove:['a']}), /Unlock/);
+  const restored = await tool().run('canvas_read', {region});
+  assert.equal(JSON.stringify(restored.elements[0]), JSON.stringify(element));
+  const guide = await tool().run('read_visual_guide', {name:'sugardot-canvas'});
+  assert.match(guide.content, /Never unlock/);
+  await assert.rejects(tool().run('read_visual_guide', {name:'constructor'}));
+});
+
+test('4.1 请求只选完整轮次，不回放笔记、草稿、文件或轨迹', () => {
+  const session = sess();
+  const omitted = 'not-in-the-prompt';
+  session.notebook = session.draft = omitted;
+  session.files.push({name:'a.txt',text:omitted});
+  for (let i=0;i<35;i++) {
+    session.messages.push({role:'user',content:String(i)}, {role:'assistant',content:'完成',trace:omitted});
+  }
+  session.messages.push({role:'info',content:omitted}, {role:'user',content:'继续'});
+  const history = A.conversationHistory(session);
+  assert.equal(history[0].role,'user');
+  assert.equal(history.at(-1).content,'继续');
+  assert.equal(history.length,63);
+  assert(!JSON.stringify(history).includes(omitted));
+  session.messages.at(-2).role='assistant';
+  session.messages.at(-2).content='大'.repeat(96000);
+  assert.equal(A.conversationHistory(session).length, 1);
+});
+
+test('用量尾帧和普通 JSON 均可读，缺失时不补数字', async () => {
+  const usages = [];
+  const text = 'data: {"choices":[{"delta":{"content":"好"},"finish_reason":"stop"}]}\n\n' +
+    'data: {"choices":[],"usage":{"completion_tokens":8}}\n\ndata: [DONE]\n\n';
+  await A.stream(new Response(text).body, () => {}, usage => usages.push(usage));
+  const message = {content:'好'};
+  A.response({choices:[{message}]}, usage => usages.push(usage));
+  A.response({choices:[{message}],usage:{completion_tokens:9}}, usage => usages.push(usage));
+  assert.deepEqual(usages.map(u => u.completion_tokens),[8,9]);
+});

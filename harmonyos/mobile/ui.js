@@ -1,12 +1,23 @@
 (() => {
   'use strict';
+  const buildVersion = 'BUILD_VERSION';
   const $ = (id) => document.getElementById(id),
     A = globalThis.Sugar;
   const hosted = location.origin === 'http://127.0.0.1:39617',
     native = typeof globalThis.NovaHost !== 'undefined';
   const svgNS = 'http://www.w3.org/2000/svg';
   const paths = {
-    menu: 'M4 6h16M4 12h12M4 18h8',
+    menu: 'M3 6h18M3 12h13M3 18h8',
+    back: 'M15 5l-7 7 7 7',
+    grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    window: 'M4 17H3V4h18v5M9 12h12v9H9z',
+    scan: 'M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M7 9h10M7 13h7',
+    search: 'M17 17l4 4M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+    trash: 'M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+    clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+    note: 'M5 3h14v13l-5 5H5zM14 21v-5h5M9 8h6m-6 4h4',
+    shield: 'M12 2l8 4v6c0 5-5 8-8 10-3-2-8-5-8-10V6zM8 12l3 3 5-6',
+    copy: 'M8 8h12v13H8zM4 16V3h12',
     edit: 'M20 13v5a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3h5 M9 15l1-4 9-9 3 3-9 9z',
     down: 'M6 9l6 6 6-6',
     next: 'M9 6l6 6-6 6',
@@ -86,9 +97,14 @@
   function show(title) {
     if (busy || foreground) return false;
     panel.replaceChildren();
+    sheet.removeAttribute('data-view');
+    sheet.removeAttribute('data-side');
+    $('panelBack').hidden = true;
+    $('panelBack').onclick = null;
     $('title').textContent = title;
     if (!sheet.open) sheet.showModal();
     sheet.scrollTop = 0;
+    panel.scrollTop = 0;
     return true;
   }
   let noticeTimer;
@@ -106,6 +122,11 @@
     noticeTimer = setTimeout(() => ($('toast').hidden = true), 4000);
   }
   $('close').onclick = () => sheet.close();
+  sheet.addEventListener('click', event => {
+    if (event.target !== sheet) return;
+    const r = sheet.getBoundingClientRect();
+    if (event.clientX < r.left || event.clientX >= r.right || event.clientY < r.top || event.clientY >= r.bottom) sheet.close();
+  });
   let timer, activeAsk;
   function ask(title, details, questions, yes = '允许一次', no = '拒绝') {
     if (activeAsk) return Promise.resolve(false);
@@ -152,13 +173,35 @@
     files: [],
     draft: '',
     accepted: false,
+    updatedAt: Date.now(),
   });
   const store = 'sugardot.harmony.v1';
   let db,
-    available = true;
+    available = true,
+    protectStore = false;
+  const draftKey = (item) => store + '.draft.' + item.id;
   try {
     db = JSON.parse(localStorage.getItem(store) || 'null');
+    if (db && (!Array.isArray(db.sessions) || db.sessions.some(item =>
+        !item?.id || !Array.isArray(item.messages) || !Array.isArray(item.files) || !Array.isArray(item.canvas)))) {
+      throw Error('Invalid local conversations');
+    }
+    for (const item of db?.sessions || []) {
+      const draft = localStorage.getItem(draftKey(item));
+      if (draft !== null) item.draft = draft;
+      if (item.pending && Array.isArray(item.pending.events)) {
+        const last = item.messages.at(-1);
+        if (last?.role === 'user') {
+          item.messages.push({ role: 'info', content: '上次回复中断，未自动重发。', trace: item.pending });
+          item.pending.state = 'interrupted';
+          for (const event of item.pending.events) if (event.state === 'running') event.state = 'interrupted';
+        }
+        delete item.pending;
+      }
+    }
   } catch {
+    db = null;
+    protectStore = true;
     available = false;
   }
   if (!db?.sessions?.length)
@@ -178,23 +221,52 @@
     attached = null,
     controller = null,
     preview = null;
+  let storedSession = !!db.current;
   function save() {
+    if (protectStore) { toast('本地会话数据异常，已保留原始数据，本次更改无法保存。'); return false; }
     try {
       db.current = s.id;
       localStorage.setItem(store, JSON.stringify(db));
+      // Compact only after an atomic write. An interrupted save leaves the draft intact.
+      localStorage.removeItem(draftKey(s));
+      storedSession = true;
       available = true;
+      return true;
     } catch {
       available = false;
       toast('本地空间不足或不可用，请导出重要内容。');
+      return false;
     }
   }
   function saveDraft() {
     s.draft = $('draft').value;
-    save();
+    s.updatedAt = Date.now();
+    if (protectStore) return;
+    if (!storedSession) { save(); return; }
+    try {
+      // Never serialize messages, charts or file contents on each keystroke.
+      localStorage.setItem(draftKey(s), s.draft);
+    } catch {
+      if (available) toast('草稿暂时无法保存，请检查本地空间。');
+      available = false;
+    }
   }
   function resize() {
-    $('draft').style.height = 'auto';
-    $('draft').style.height = Math.min(145, $('draft').scrollHeight) + 'px';
+    const draft = $('draft');
+    const before = draft.style.height;
+    draft.style.transition = 'none';
+    draft.style.height = 'auto';
+    const limit = Math.max(42, Math.min(160, (window.visualViewport?.height || innerHeight) * .28));
+    const measured = draft.scrollHeight;
+    document.body.classList.toggle('multiline', measured > 51 || !!attached);
+    const target = Math.min(limit, draft.scrollHeight) + 'px';
+    if (before && before !== target) {
+      draft.style.height = before;
+      void draft.offsetHeight;
+      draft.style.transition = '';
+    }
+    draft.style.height = target;
+    $('send').classList.toggle('empty', !busy && !attached && !draft.value.trim());
   }
   $('draft').oninput = () => {
     resize();
@@ -204,17 +276,19 @@
   function update() {
     const pc = s.mode === 'pc';
     $('route').textContent = hasModelKey() ? (pc ? db.pcModel : db.model) : 'SugarDot';
+    $('model').setAttribute('aria-label', '模型与隐私 · ' + $('route').textContent);
+    $('send').classList.toggle('empty', !busy && !attached && !$('draft').value.trim());
     $('mode').querySelector('span').textContent = labels[s.mode];
     $('footnote').textContent = !available
       ? '存储不可用 · 仅保留本次内容'
       : !hasModelKey()
         ? pc
           ? '配对电脑并设置模型'
-          : '连接模型，开始第一次对话'
+          : '连接模型，开始对话'
         : pc
           ? '电脑执行 · DeepSeek Harness'
           : '本机工作区 · ' + (db.privacy ? '文本脱敏已开启' : '未开启文本脱敏');
-    $('hint').textContent = pc ? '连接你的电脑，继续手头的任务。' : '今天，想一起完成什么？';
+    $('hint').textContent = pc ? '连接你的电脑，继续手头的任务。' : '今天想一起完成什么？';
     $('enginePair').hidden = !pc || Boolean(key && pair);
     $('startCanvas').hidden = pc;
     $('canvas').hidden = pc;
@@ -239,36 +313,54 @@
         $('attachment')
       );
     }
-    for (const id of ['history', 'new', 'model', 'files', 'mode', 'canvas', 'footnote'])
+    for (const id of ['history', 'new', 'model', 'files', 'mode', 'canvas', 'footnote', 'workspace'])
       $(id).disabled = busy;
     icon($('send'), busy ? 'stop' : 'send');
     $('send').setAttribute('aria-label', busy ? '停止' : '发送');
   }
+  const main = $('main');
+  const nearBottom = () => main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+  let scrollFrame = 0, previewFrame = 0, streamingText = '';
   function bottom() {
-    requestAnimationFrame(() => {
-      $('main').scrollTop = $('main').scrollHeight;
+    if (scrollFrame) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      main.scrollTop = main.scrollHeight;
+      $('toBottom').hidden = true;
     });
   }
+  main.addEventListener('scroll', () => {
+    $('toBottom').hidden = !s.messages.length || nearBottom();
+  }, { passive: true });
+  $('toBottom').onclick = bottom;
+  function previewText(text) {
+    streamingText = text;
+    if (previewFrame) return;
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = 0;
+      if (!preview || !busy) return;
+      const follow = nearBottom();
+      preview.textContent = streamingText;
+      if (follow) main.scrollTop = main.scrollHeight;
+    });
+  }
+  /* reply-ui */
   function message(m) {
     const el = node('div', null, 'turn ' + m.role, $('feed'));
+    if (Array.isArray(m.trace?.events)) progressRow(m.trace, el);
     if (m.action === 'canvas') {
       btn(m.content, () => $('canvas').click(), 'item active', el);
       return el;
     }
     if (m.role === 'assistant') {
-      const parts = m.content.split('```');
-      parts.forEach((v, i) => {
-        if (i % 2) node('pre', v.replace(/^\w+\n/, ''), '', el);
-        else
-          v.split(/(\*\*[^*\n]+\*\*)/g).forEach((t) => {
-            if (t.startsWith('**') && t.endsWith('**')) node('strong', t.slice(2, -2), '', el);
-            else el.append(document.createTextNode(t));
-          });
-      });
+      renderReply(m.content, el);
+      if (Array.isArray(m.trace?.events) && usageLine(m.trace)) node('div', usageLine(m.trace), 'usageLine', el);
       const tools = node('div', null, 'messageActions', el);
-      btn('复制', () => copy(m.content), 'copy', tools);
+      const copyButton = btn('', () => copy(m.content), 'copy', tools);
+      icon(node('i', null, '', copyButton), 'copy');
+      node('span', '复制', '', copyButton);
       btn('随屏阅读', () => showReading(m.content), 'copy', tools);
-    } else el.textContent = m.content;
+    } else el.append(document.createTextNode(m.content));
     return el;
   }
   async function copy(text) {
@@ -285,6 +377,7 @@
     }
   }
   function render() {
+    $('toBottom').hidden = true;
     $('feed').replaceChildren();
     s.messages.forEach(message);
     $('draft').value = s.draft || '';
@@ -294,6 +387,7 @@
     else $('main').scrollTop = 0;
   }
   function switchTo(item) {
+    if (s === item) { sheet.close(); return; }
     s = item;
     attached = null;
     sheet.close();
@@ -306,50 +400,12 @@
     switchTo(item);
   }
   $('new').onclick = () => {
-    if (!s.messages.length && !s.files.length && !s.draft && !attached)
+    if (!s.messages.length && !s.files.length && !s.draft && !attached && !s.notebook)
       return toast('当前已经是新对话');
     create();
   };
-  $('history').onclick = () => {
-    if (!show('会话')) return;
-    btn('＋ 新对话', () => create(), 'item active');
-    db.sessions.forEach((item) => {
-      const row = node('div', null, 'row', panel);
-      btn(item.title, () => switchTo(item), 'item ' + (s === item ? 'active' : ''), row);
-      btn(
-        '删除',
-        async () => {
-          if (
-            !(await ask(
-              '删除本地会话？',
-              '会话、草稿、画布和工作区文件将从当前页面存储中清除。电脑上的项目和记录需单独删除。',
-              null,
-              '删除',
-              '取消'
-            ))
-          )
-            return;
-          db.sessions = db.sessions.filter((v) => v !== item);
-          if (!db.sessions.length) db.sessions.push(fresh(s.mode));
-          switchTo(s === item ? db.sessions[0] : s);
-        },
-        'danger',
-        row
-      );
-    });
-    btn(
-      '导出当前对话（Markdown）',
-      () =>
-        exportText(
-          'SugarDot.md',
-          s.messages
-            .map((m) => '## ' + (m.role === 'user' ? '我' : '小点') + '\n\n' + m.content)
-            .join('\n\n')
-        ),
-      'link'
-    );
-    btn('模型与隐私', settings, 'link');
-  };
+  /* workspace-ui */
+  /* progress-ui */
   const address = () => (s.mode === 'pc' ? 'pc' : A.endpoint(db.base));
   // No secret or token substitute in localStorage. A restored key stays on the native side.
   const secureKeys = native && !hosted && typeof globalThis.NovaHost.modelKey === 'function';
@@ -368,6 +424,7 @@
   }
   function settings(afterSave) {
     if (!show(s.mode === 'pc' ? '连接电脑引擎' : '模型与隐私')) return;
+    sheet.dataset.view = 'model';
     if (!keyFor) restoreModelKey();
     const pc = s.mode === 'pc';
     let base, code, preview;
@@ -393,7 +450,7 @@
       note('仅通过本机 HDC 回环通道连接。电脑端运行原版 Harness，使用独立工作目录。');
     } else {
       base = field('兼容 Chat Completions 的 HTTPS 地址', db.base, 'url');
-      note('OpenAI 兼容中转：填 /v1 基址或完整 /chat/completions 地址。只填新域名会补 /v1。看图请填中转提供的视觉模型名。');
+      base.placeholder = 'https://api.example.com/v1';
       preview = note('');
       showEndpoint();
     }
@@ -407,7 +464,7 @@
     const saved = secure && !key && hasModelKey();
     secret.placeholder = saved ? '已安全保存 · 留空不更换' : secure ? '首次输入后在本机安全保存' : '仅在本次打开期间使用';
     const remember = secure ? tick('在本机安全保存密钥', saved || db.rememberModelKey !== false) : null;
-    if (secure) note('仅用于上方完整服务地址，重开自动复用，不回显。更换地址需重新输入。取消勾选并保存将移除已存密钥。');
+    if (secure) note('仅用于上方服务地址。更换地址需重新输入，取消勾选并保存会清除已存密钥。');
     if (base)
       base.oninput = () => {
         showEndpoint();
@@ -543,8 +600,14 @@
   $('enginePair').onclick = settings;
   $('startMemory').onclick = memory;
   $('startCanvas').onclick = () => {
+    if (s.mode === 'readonly') return toast('当前为只读模式，请先切换到智能体。');
     s.mode = 'agent';
-    $('draft').value = '请用画布画一张流程图，主题是：';
+    const draft = $('draft');
+    if (!draft.value.startsWith('请用画布画一张流程图，主题是：')) {
+      const value = '请用画布画一张流程图，主题是：' + draft.value;
+      if (value.length > draft.maxLength) return toast('草稿过长，请先缩短内容。');
+      draft.value = value;
+    }
     saveDraft();
     resize();
     update();
@@ -556,7 +619,8 @@
       return true;
     }
     if (sheet.open) {
-      sheet.close();
+      if (!$('panelBack').hidden) $('panelBack').click();
+      else sheet.close();
       return true;
     }
     return false;
@@ -566,7 +630,7 @@
     const job = jobs.get(id);
     if (job?.chunk) job.chunk(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
   };
-  async function nativeModel(url, key, req, signal, progress) {
+  async function nativeModel(url, key, req, signal, progress, onUsage) {
     let sink,
       kind,
       closed = false;
@@ -600,13 +664,12 @@
     );
     const parsed = A.stream(input, (t) => {
       if (progress) return progress(t);
-      preview.textContent = t;
-      bottom();
-    }).catch((e) => {
+      previewText(t);
+    }, onUsage).catch((e) => {
       if (kind !== 'json') throw e;
     });
     const [message] = await Promise.all([parsed, ready]);
-    if (kind === 'json') return A.response(JSON.parse(await new Blob(buffer).text()));
+    if (kind === 'json') return A.response(JSON.parse(await new Blob(buffer).text()), onUsage);
     return message;
   }
   globalThis.onSugarReply = (id, ok, data) => {
@@ -792,7 +855,7 @@
   /* ocr-ui */
   /* study-ui */
   /* chart-ui */
-  function draw(scene) {
+  function draw(scene, destination = panel) {
     const elements = new Map(scene.elements.map((e) => [e.id, e]));
     if (!elements.size) return;
     const b = A.canvasPlugin.inspectLayout(elements).bounds;
@@ -805,7 +868,7 @@
     const svg = el(
       'svg',
       { viewBox: `${b.x - 18} ${b.y - 18} ${b.width + 36} ${b.height + 36}` },
-      node('div', null, 'diagram', panel)
+      node('div', null, 'diagram', destination)
     );
     const colors = {
       accent: '#2563dc',
@@ -815,15 +878,17 @@
       warning: '#bb7800',
       error: '#c84053',
     };
-    for (const e of elements.values()) {
+    const sorted = [...elements.values()].sort((a,b) => (a.layer || 0) - (b.layer || 0));
+    for (const e of sorted) {
+      const group = el('g', { opacity: (e.opacity ?? 100) / 100 }, svg);
       const { x, y, width: w, height: h } = e,
         c = colors[e.color] || colors.default,
         style = {
           stroke: c,
-          'stroke-width': 2,
+          'stroke-width': e.stroke ?? 2,
           'stroke-dasharray': e.dashed ? '6 4' : 'none',
           fill: c,
-          'fill-opacity': 0.09,
+          'fill-opacity': e.fill === 'none' ? 0 : e.fill === 'solid' ? 1 : 0.09,
         };
       let cx = x + w / 2,
         cy = y + h / 2;
@@ -832,7 +897,7 @@
         el(
           'polyline',
           { ...style, points: pts.map((p) => p.x + ',' + p.y).join(' '), fill: 'none' },
-          svg
+          group
         );
         const p = pts.at(-1),
           q = pts.at(-2);
@@ -844,13 +909,13 @@
               fill: c,
               transform: `translate(${p.x} ${p.y}) rotate(${(Math.atan2(p.y - q.y, p.x - q.x) * 180) / Math.PI})`,
             },
-            svg
+            group
           );
         cx = (p.x + q.x) / 2;
         cy = (p.y + q.y) / 2 - 9;
       } else if (e.type === 'shape') {
         if (['ellipse', 'circle', 'ring'].includes(e.shape))
-          el('ellipse', { ...style, cx, cy, rx: w / 2, ry: h / 2 }, svg);
+          el('ellipse', { ...style, cx, cy, rx: w / 2, ry: h / 2 }, group);
         else if (e.shape === 'diamond' || e.shape === 'triangle')
           el(
             'polygon',
@@ -861,13 +926,13 @@
                   ? `${cx},${y} ${x + w},${cy} ${cx},${y + h} ${x},${cy}`
                   : `${cx},${y} ${x + w},${y + h} ${x},${y + h}`,
             },
-            svg
+            group
           );
         else if (e.points)
           el(
             'polygon',
             { ...style, points: e.points.map((p) => `${x + p.x},${y + p.y}`).join(' ') },
-            svg
+            group
           );
         else
           el(
@@ -880,7 +945,7 @@
               height: h,
               rx: e.shape === 'rectangle' ? 0 : e.shape === 'capsule' ? h / 2 : 12,
             },
-            svg
+            group
           );
       }
       const rows = e.text?.split('\n') || [];
@@ -890,7 +955,8 @@
           {
             x: cx,
             y: cy + (i - (rows.length - 1) / 2) * 20,
-            fill: '#203959',
+            fill: e.fill === 'solid' ? '#fff' : 'var(--text)',
+            'font-family': e.font === 'mono' ? 'monospace' : 'inherit',
             'font-size': Math.max(
               9,
               Math.min(e.font === 'title' ? 22 : 16, (w || 250) / Math.max(1, line.length))
@@ -898,7 +964,7 @@
             'text-anchor': 'middle',
             'dominant-baseline': 'middle',
           },
-          svg
+          group
         ).textContent = line;
       });
     }
@@ -960,11 +1026,10 @@
         if (e.type === 'accepted') {
           s.accepted = true;
           save();
-        } else if (e.type === 'status') preview.textContent = e.text;
+        } else if (e.type === 'status') previewText(e.text);
         else if (e.type === 'text') {
           reply += e.text;
-          preview.textContent = reply;
-          bottom();
+          previewText(reply);
         } else if (e.type === 'error') throw Error(e.text);
         else if (e.type === 'approve' || e.type === 'questions') {
           const value =
@@ -978,10 +1043,10 @@
     if (!done || !reply) throw Error('电脑连接中断，请检查数据线和启动窗口。');
     return reply;
   }
-  async function modelCall(req, signal, progress) {
+  async function modelCall(req, signal, progress, onUsage) {
     const url = A.endpoint(db.base);
     if (url !== keyFor) throw Error('服务地址改变，请重新设置密钥');
-    if (native) return nativeModel(url, key, req, signal, progress);
+    if (native) return nativeModel(url, key, req, signal, progress, onUsage);
     const r = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
@@ -1003,15 +1068,14 @@
           }[r.status] || '请检查模型名、图片和工具支持，可尝试纯对话模式')
       );
     if (r.headers.get('Content-Type')?.includes('application/json'))
-      return A.response(await r.json());
+      return A.response(await r.json(), onUsage);
     return A.stream(r.body, (t) => {
       if (progress) return progress(t);
-      const follow = $('main').scrollHeight - $('main').scrollTop - $('main').clientHeight < 120;
-      preview.textContent = t;
-      if (follow) bottom();
-    });
+      previewText(t);
+    }, onUsage);
   }
   const operations = {
+    read_visual_guide: '读取可视化指南',
     generate_data_chart: '生成数据图表',
     inspect_data_table: '检查表头和列类型',
     file_read: '请求读取文件',
@@ -1034,6 +1098,7 @@
       activeAsk?.();
       return;
     }
+    if (activeAsk || sheet.open || foreground) return;
     if (!hasModelKey()) {
       settings();
       return;
@@ -1073,7 +1138,12 @@
       return;
     const previousCharts = s.charts?.length || 0,
       previousCanvas = s.canvas.length;
+    const trace = { state: 'running', model: pc ? db.pcModel : db.model, start: Date.now(), events: [] };
+    s.pending = trace;
+    if (pc) startEvent(trace, 'remote', '电脑引擎');
     const msg = { role: 'user', content: text };
+    clearTimeout(noticeTimer);
+    $('toast').hidden = true;
     s.messages.push(msg);
     if (!s.messages.some((m) => m.role === 'assistant')) s.title = text.slice(0, 22);
     attached = null;
@@ -1081,10 +1151,13 @@
     controller = new AbortController();
     const signal = controller.signal;
     $('draft').value = '';
-    saveDraft();
+    s.draft = '';
+    s.updatedAt = trace.start;
+    save();
     resize();
     update();
-    message(msg);
+    const submitted = message(msg);
+    const nextMessage = s.messages.length;
     preview = message({ role: 'info', content: pc ? '等待电脑引擎…' : '正在思考…' });
     bottom();
     const deadline = setTimeout(
@@ -1103,6 +1176,7 @@
         : await A.turn(s, db, {
             signal,
             model: db.model,
+            includeUsage: ['api.openai.com', 'api.deepseek.com'].includes(new URL(db.base).hostname),
             tokens,
             transport,
             device,
@@ -1112,13 +1186,18 @@
             readonly: s.mode === 'readonly',
             chatOnly: s.mode === 'chat' || !!attachNow?.guided,
             image: attachNow?.image,
-            call: (req) => modelCall(req, signal),
+            call: (req) => trackedCall(trace, req, signal),
+            toolStart: name => startEvent(trace, 'tool', name),
+            toolDone: failed => finishEvent(trace.events.at(-1), failed ? 'failed' : 'done'),
             status: (name) => {
+              cancelAnimationFrame(previewFrame);
+              previewFrame = 0;
               preview.textContent = operations[name] || (name.includes('…') ? name : '处理工具…');
             },
           });
       signal.throwIfAborted();
-      s.messages.push({ role: 'assistant', content: reply });
+      finishEvent(trace, 'done');
+      s.messages.push({ role: 'assistant', content: reply, trace });
       if ((s.charts?.length || 0) > previousCharts || s.canvas.length > previousCanvas)
         s.messages.push({ role: 'info', content: '查看本次图表与画布 ›', action: 'canvas' });
     } catch (e) {
@@ -1128,18 +1207,35 @@
           ? '无法连接服务。请检查网络；若浏览器不允许跨域，请使用配套电脑通道或原生工程。'
           : (key ? String(e.message).replaceAll(key, '***') : String(e.message)).slice(0, 280);
       if (s.messages.at(-1) === msg) s.messages.pop();
-      s.messages.push({ role: 'info', content: error });
+      finishEvent(trace, signal.aborted ? 'stopped' : 'failed');
+      s.messages.push({ role: 'info', content: error, trace });
       if (!$('draft').value) {
         s.draft = text.split('\n[附件：')[0];
         attached = attachNow;
       }
     } finally {
       clearTimeout(deadline);
+      finishEvent(trace.events.at(-1), trace.state);
+      delete s.pending;
+      cancelAnimationFrame(previewFrame);
+      previewFrame = 0;
+      // Preserve the reader's anchor, expanded steps and table offsets in completed turns.
+      const follow = nearBottom();
+      preview.remove();
+      const failed = s.messages[nextMessage - 1] !== msg;
+      if (failed) submitted.remove();
+      preview = null;
+      streamingText = '';
       controller.abort();
       busy = false;
       activeAsk?.();
       save();
-      render();
+      for (const entry of s.messages.slice(failed ? nextMessage - 1 : nextMessage)) message(entry);
+      if (failed && !$('draft').value) $('draft').value = s.draft || '';
+      resize();
+      update();
+      if (follow) bottom();
+      else $('toBottom').hidden = nearBottom();
       offerShare();
     }
   }

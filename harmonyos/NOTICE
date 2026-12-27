@@ -11,9 +11,10 @@ See docs/THIRD_PARTY-LINUX.md and third_party/magpie/THIRD_PARTY_NOTICES.
 SugarDot for nova 13 — independent HarmonyOS port, 2026-12-18.
 Based on https://github.com/yan450863-ui/SugarDot/tree/v3.1.7 (Apache-2.0).
 This is a community port, not an upstream signed binary or Huawei product.
-Unmodified inputs retained in vendor/: js/packages/bundle-android/privacy-core.mjs,
-js/packages/plugin-workspace/{canvas,data-chart}.js, docs/{ENGINE-CONTRACT,PLUGINS-CONTRACT}.md,
-app/src/main/res/drawable/ic_launcher_fg.xml. Generated mobile artifacts adapt the
+The 4.1 HarmonyOS build reads the current repository's shared privacy, canvas,
+data chart and agent behavior modules under js/packages. The original Android
+launcher mark was adapted from app/src/main/res/drawable/ic_launcher_fg.xml.
+Generated mobile artifacts adapt the
 Node APIs, provider boundary, canvas persistence and prompts, CSV input and chart
 storage for a local Web runtime. The vector mark and launcher PNG adapt the upstream
 Android foreground. See build.mjs for transforms. The original DeepSeek Harness SDK

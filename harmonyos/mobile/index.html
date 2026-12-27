@@ -21,28 +21,33 @@
         ><button id="model" class="pill">
           <span id="route">SugarDot</span><i data-i="down"></i></button
         ><button id="quickCompanion" class="pill" hidden>随屏</button
-        ><button id="new" class="circle" aria-label="新对话"><i data-i="edit"></i></button>
+        ><div class="headActions">
+          <button id="new" aria-label="新对话"><i data-i="edit"></i></button>
+          <button id="workspace" aria-label="工作台"><i data-i="grid"></i></button>
+        </div>
       </header>
       <main id="main">
         <section id="welcome">
-          <div class="logo">BRAND_MARK</div>
-          <h1>你好，我是小点</h1>
-          <p id="hint">今天，想一起完成什么？</p>
+          <div class="greeting">
+            <div class="logo" aria-hidden="true">BRAND_MARK</div>
+            <h1>你好，我是小点</h1>
+            <p id="hint">今天想一起完成什么？</p>
+          </div>
           <div class="shortcuts">
             <button id="enginePair" hidden>
               <i data-i="bolt"></i><span>配对并连接电脑引擎</span><i data-i="next"></i></button
             ><button id="startFile">
-              <i data-i="paper"></i><span>整理一份文档</span><i data-i="next"></i></button
+              <i data-i="paper"></i><span>整理文档</span><i data-i="next"></i></button
             ><button id="startCanvas">
-              <i data-i="flow"></i><span>把想法画成流程图</span><i data-i="next"></i></button
+              <i data-i="flow"></i><span>绘制流程图</span><i data-i="next"></i></button
             ><button id="startMemory">
-              <i data-i="star"></i><span>管理我的长期记忆</span><i data-i="next"></i>
+              <i data-i="star"></i><span>长期记忆</span><i data-i="next"></i>
             </button>
             <button id="studyStart">
-              <i data-i="star"></i><span>小点识题</span><i data-i="next"></i>
+              <i data-i="scan"></i><span>小点识题</span><i data-i="next"></i>
             </button>
             <button id="companion">
-              <i data-i="flow"></i><span>随屏助手</span><i data-i="next"></i>
+              <i data-i="window"></i><span>随屏助手</span><i data-i="next"></i>
             </button>
             <button id="startExtensions">
               <i data-i="bolt"></i><span>工具与扩展</span><i data-i="next"></i>
@@ -52,6 +57,7 @@
         <section id="feed" aria-live="polite"></section>
       </main>
       <footer>
+        <button id="toBottom" class="circle" aria-label="回到最新消息" hidden><i data-i="down"></i></button>
         <div id="attachment" hidden></div>
         <section class="composer">
           <textarea
@@ -81,6 +87,7 @@
     />
     <dialog id="sheet">
       <div class="sheetTitle">
+        <button aria-label="返回" id="panelBack" class="circle" hidden><i data-i="back"></i></button>
         <h2 id="title"></h2>
         <button aria-label="关闭" id="close" class="circle"><i data-i="close"></i></button>
       </div>

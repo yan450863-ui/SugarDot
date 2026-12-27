@@ -20,7 +20,7 @@ function drawChart(report) {
   if (template !== 'table') {
     const svg = add('svg', { viewBox: '0 0 352 224' }, node('div', null, 'diagram', panel));
     const label = (x, y, t, anchor = 'middle') => {
-      add('text', { x, y, 'text-anchor': anchor, 'font-size': 11, fill: '#224366' }, svg).textContent =
+      add('text', { x, y, 'text-anchor': anchor, 'font-size': 11, fill: 'var(--text)' }, svg).textContent =
         t;
     };
     if (template === 'pie') {

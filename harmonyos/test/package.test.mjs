@@ -3,24 +3,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const read = (f) => readFileSync(new URL('../' + f, import.meta.url));
-const upstream = {
-  'vendor/PLUGINS-CONTRACT.md': '20c7038489b416f0d2b6fe939ff23a2270fc1922',
-  'vendor/canvas.js': 'b65da03909e5f798d94fa5fb242233804cce0b69',
-  'vendor/privacy-core.mjs': '3a69305812db937bea0b86826d5c62b76d7f821f',
-  'vendor/data-chart.js': '1224ec2a2a5b42cf28661aa83ca5e48958602baa',
-  'vendor/ic_launcher_fg.xml': 'a943864b91fa26335fa4dd1413ed97d3d79582b2',
-  'vendor/ENGINE-CONTRACT.md': '46984129c24e5898e4d153d7d04ecfb7b60f8232',
-  LICENSE: 'd645695673349e3947e8e5ae42332d0ac3164cd7',
-};
-test('源文件与 SugarDot v3.1.7 Git 对象一致', () => {
-  for (const [file, sha] of Object.entries(upstream)) {
-    const content = read(file);
-    assert.equal(
-      createHash('sha1').update(`blob ${content.length}\0`).update(content).digest('hex'),
-      sha,
-      file
-    );
-  }
+test('鸿蒙构建使用当前发行版本和共享模块', () => {
+  const release = read('../tools/release.properties').toString();
+  const app = JSON.parse(read('AppScope/app.json5')).app;
+  assert.equal(app.versionName, release.match(/^versionName=(.+)$/m)[1]);
+  assert.equal(String(app.versionCode), release.match(/^versionCode=(.+)$/m)[1]);
+  const built = read('mobile/agent.js').toString();
+  assert.ok(built.includes('const agentBehavior = '));
+  assert.ok(built.includes('function registerCanvas('));
+  assert.ok(built.includes('function tabular('));
+  assert.ok(built.includes('function createVault('));
 });
 test('离线资源完整，脚本哈希匹配，不依赖外部 JS', () => {
   const html = read('entry/src/main/resources/rawfile/index.html')
@@ -121,7 +113,7 @@ test('OpenHarmony 独立编译配置保留桌面入口，移除 ShareKit，不�
   const mod = 'entry/src/main/module.json5',
     before = read(mod),
     script = fileURLToPath(new URL('../prepare-openharmony.mjs', import.meta.url));
-  for (const profile of ['standard', 'local-ball']) {
+  for (const profile of ['standard', 'local-ball', 'sdk23']) {
     const out = join(tmp, profile);
     const run = () => spawnSync(process.execPath, [script, out, profile], { encoding: 'utf8' });
     const result = run();
@@ -131,7 +123,13 @@ test('OpenHarmony 独立编译配置保留桌面入口，移除 ShareKit，不�
     const p = JSON.parse(readFileSync(join(out, 'build-profile.json5')));
     assert.deepEqual(p.app.signingConfigs, []);
     assert.equal(p.app.products[0].runtimeOS, 'OpenHarmony');
-    assert.equal(p.app.products[0].compileSdkVersion, '26.0.0');
+    assert.equal(p.app.products[0].compileSdkVersion, profile === 'sdk23' ? 23 : '26.0.0');
+    if (profile === 'sdk23') {
+      assert.deepEqual(m.abilities[0].supportWindowMode, ['fullscreen']);
+      assert.match(readFileSync(join(out, 'entry/src/main/ets/pages/Index.ets'), 'utf8'), /RenderMode.SYNC_RENDER/);
+      assert.equal(p.app.products[0].compatibleSdkVersion, 23);
+      assert.match(readFileSync(join(out, 'entry/src/main/ets/StudyBall.ets'), 'utf8'), /return 'unsupported'/);
+    }
     assert.deepEqual(m.deviceTypes, ['default']);
     assert.deepEqual(
       m.abilities[0].skills.map((s) => s.actions),

@@ -13,9 +13,19 @@ export default class EntryAbility extends UIAbility {
   }
   onWindowStageCreate(stage: window.WindowStage): void {
     try {
-      companionWindow.attach(stage.getMainWindowSync());
+      const main = stage.getMainWindowSync();
+      companionWindow.attach(main);
+      try { main.setWindowLayoutFullScreen(false).catch(() => {}); } catch (_) {}
     } catch (_) {}
-    stage.loadContent('pages/Index');
+    // Leave floating windows movable. The main window's status is reliable after the page loads.
+    stage.loadContent('pages/Index').then(() => {
+      try {
+        const main = stage.getMainWindowSync();
+        if (main.getWindowStatus() !== window.WindowStatusType.FULL_SCREEN) return;
+        main.setWindowDecorVisible(false);
+        main.setWindowTitleButtonVisible(false, false, false);
+      } catch (_) {}
+    });
   }
   onForeground(): void {
     studyBall.foreground(true);

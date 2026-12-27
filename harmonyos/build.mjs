@@ -5,26 +5,45 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const read = (f) => readFileSync(join(root, f), 'utf8').replaceAll('\r\n', '\n');
+const shared = (file) => read('../js/packages/' + file);
+const release = Object.fromEntries(read('../tools/release.properties').trim().split('\n').map(line => line.split('=')));
+const version = JSON.parse(read('AppScope/app.json5')).app;
+if (version.versionName !== release.versionName || version.versionCode !== Number(release.versionCode) ||
+    ['oh-package.json5','entry/oh-package.json5'].some(name => JSON.parse(read(name)).version !== release.versionName))
+  throw Error('Update the HarmonyOS app version to match tools/release.properties.');
+const behavior = (await import('../js/packages/prompts/behavior.js')).agentBehavior.replaceAll('Android', 'HarmonyOS');
+const { canvasSkill, visualSkill } = await import('../js/packages/prompts/reply-visual.js');
+// Offer only the supported portion of the platform-independent visual contract.
+const visualIntro = visualSkill.content.split('For bars, progress and trend')[0];
+if (!visualIntro.includes('sugardot-visual') || visualIntro.length === visualSkill.content.length)
+  throw Error('Review the changed inline visual contract.');
+const guides = {
+  [canvasSkill.name]: canvasSkill.content,
+  [visualSkill.name]: visualIntro + 'Use bars (1–12), progress (1–8 values 0 to 100), trend (2–24), metrics (1–6) or steps (2–6 items with title and optional text). Use label and numeric value per data item. Never invent missing values. Other types must use plain text. Limit JSON to 8192 characters.',
+};
 const write = (f, s) => writeFileSync(join(root, f), s);
 const mobile = (src) => src.replace(/^import .*$/gm, '').replace(/^export /gm, '');
-const privacy = mobile(read('vendor/privacy-core.mjs'))
+const privacy = mobile(shared('bundle-android/privacy-core.mjs'))
   .replace('Buffer.byteLength(value)', 'new TextEncoder().encode(value).length')
   .replace(
     "createHmac('sha256', seed).update(value).digest('hex').slice(0, 24)",
     "Array.from(crypto.getRandomValues(new Uint8Array(12)), b=>b.toString(16).padStart(2,'0')).join('')"
   );
-const canvas = mobile(read('vendor/canvas.js'))
+const canvas = mobile(shared('plugin-workspace/canvas.js'))
   .replace(/let defaultWriter[\s\S]*?function registerCanvas/, 'function registerCanvas')
   .replace('writer ?? await loadWriter()', 'writer')
   .replace(/  ctx.inject\(\['skills'\].*\n/, '')
   .replace('randomUUID()', 'uid()');
-const source = read('vendor/data-chart.js');
+const source = shared('plugin-workspace/data-chart.js');
 const chart =
   source.slice(source.indexOf('const MAX_SOURCE'), source.indexOf('async function readSource')) +
   source.slice(
     source.indexOf('function tabular('),
     source.indexOf('export function registerDataCharts')
   );
+if (!canvas.includes('function restorePatch') || !canvas.includes('function registerCanvas') || !chart.includes('const planSchema') ||
+    /\b(?:require|import)\s*\(|\b(?:Buffer|process)\./.test(privacy + canvas + chart))
+  throw Error('Shared workspace adapters need review before packaging for ArkWeb.');
 const guestFiles = ['bios.bin', 'vga.bin', 'cpu.wasm', 'initrd.gz', 'kernel.bin'];
 const assets = Object.fromEntries(
   guestFiles.map((n) => [n, readFileSync(join(root, 'entry/src/main/resources/rawfile/guest', n))])
@@ -45,7 +64,7 @@ const guest = read('mobile/guest.js')
     JSON.stringify(Object.fromEntries(guestFiles.map((n) => [n, assets[n].length])))
   )
   .replace('EMBEDDED_GUEST', 'null/*guest-images*/');
-const agent = `// Generated from upstream Apache-2.0 files + mobile/core.js by build.mjs. See NOTICE.\n(()=>{\n'use strict';\nconst createVault=(()=>{${privacy}\nreturn createVault})()\nconst canvasPlugin=(()=>{${canvas}\nreturn {registerCanvas,connectorPoints,inspectLayout}})()\nconst chartEngine=(()=>{${chart}\n delete planSchema.properties.sheet;delete planSchema.properties.source_type;planSchema.properties.source.description='A CSV file in this session.';return {schema:planSchema,tabular,result}})()\n${read('mobile/data.js')}\n${guest}\n${read('mobile/extensions.js')}\n${read('mobile/core.js')}\n})();`;
+const agent = `// Generated from upstream Apache-2.0 files + mobile/core.js by build.mjs. See NOTICE.\n(()=>{\n'use strict';\nconst createVault=(()=>{${privacy}\nreturn createVault})()\nconst canvasPlugin=(()=>{${canvas}\nreturn {registerCanvas,connectorPoints,inspectLayout,restorePatch,canvasEvent}})()\nconst chartEngine=(()=>{${chart}\n delete planSchema.properties.sheet;delete planSchema.properties.source_type;planSchema.properties.source.description='A CSV file in this session.';return {schema:planSchema,tabular,result}})()\n${read('mobile/data.js')}\n${guest}\n${read('mobile/extensions.js')}\nconst agentBehavior = ${JSON.stringify(behavior)};\nconst guides = ${JSON.stringify(guides)};\n${read('mobile/core.js')}\n})();`;
 write('mobile/agent.js', agent);
 
 const ocrFiles = ['reader.wasm', 'chi_sim.traineddata'];
@@ -81,6 +100,10 @@ const original =
   agent +
   '\n' +
   read('mobile/ui.js')
+    .replace('/* reply-ui */', () => read('mobile/reply-ui.js'))
+    .replace('/* progress-ui */', () => read('mobile/progress-ui.js'))
+    .replace('BUILD_VERSION', version.versionName)
+    .replace('/* workspace-ui */', () => read('mobile/workspace-ui.js'))
     .replace('/* companion-ui */', () => read('mobile/companion-ui.js'))
     .replace('/* ocr-ui */', () => ocr)
     .replace('/* study-ui */', () => read('mobile/study-ui.js'))
@@ -99,7 +122,7 @@ function publish(dest, script) {
   const html = read('mobile/index.html')
     .replace(
       '<!--STYLE-->',
-      () => `<style>${read('mobile/style.css')}\n${read('mobile/study.css')}</style>`
+      () => `<style>${read('mobile/style.css')}\n${read('mobile/study.css')}\n${read('mobile/shell.css')}</style>`
     )
     .replace('<!--SCRIPT-->', () => `<script>${script}</script>`)
     .replace('SCRIPT_HASH', hash)
