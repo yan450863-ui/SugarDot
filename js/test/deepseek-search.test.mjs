@@ -83,7 +83,7 @@ test('official search uses its key only after manual selection and never silentl
   assert.equal(count, 3)
 })
 
-test('automatic ignores a legacy paid DeepSeek fallback and uses Magpie instead', async t => {
+test('automatic ignores a legacy paid DeepSeek fallback and honors explicitly selected Magpie', async t => {
   scoped(t)
   const calls = []
   let registered
@@ -92,7 +92,7 @@ test('automatic ignores a legacy paid DeepSeek fallback and uses Magpie instead'
   process.env.DSH_MAGPIE_SOCKET = 'local-fixture-socket'
   process.env.DSH_MAGPIE_LOCAL_TOKEN = 'local-fixture-token'
   process.env.DSH_ANDROID_SEARCH_KEY = 'deepseek-fixture-key'
-  const config = { mode: 'auto', engineFallback: true, service, preferConfigured: true }
+  const config = { mode: 'auto', engineFallback: true, service, preferConfigured: true, builtinSelected: true }
   process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify(config)
   globalThis[hook] = async (url, init, meta) => {
     calls.push([meta.providerId, init.method])

@@ -163,3 +163,35 @@ test('IANA site search filters the official directory locally and never forwards
   assert.deepEqual(calls, ['https://www.iana.org/help'])
   assert.deepEqual(result.sources.map(it => it.url), ['https://www.iana.org/help/example-domains'])
 })
+
+test('unconfigured chat and the free-source probe never contact a model or a paid API', async t => {
+  const hits = []
+  const query = 'OpenHarmony ArkUI'
+  const request = setup(t, (url, init) => {
+    hits.push(url.hostname)
+    assert.equal(new Headers(init.headers).has('authorization'), false)
+    if (url.hostname === 'html.duckduckgo.com') return new Response(duck('https://docs.openharmony.cn/', query))
+    return rss([])
+  })
+  delete process.env.DSH_FUNCTION_ROUTES
+  const previousFetch = globalThis[hook]
+  const providers = []
+  globalThis[hook] = (url, init, meta) => {
+    providers.push(meta.providerId)
+    return previousFetch(url, init, meta)
+  }
+  const result = await request(query)
+  assert.equal(result.sources[0]?.url,'https://docs.openharmony.cn/')
+  // A removed legacy fallback can leave the preference flag set, with no selected gateway.
+  process.env.DSH_ANDROID_SEARCH_CONFIG = JSON.stringify({mode:'auto',engineFallback:true,
+    preferConfigured:true,service:{source:'deepseek-search'}})
+  assert.equal((await request(query)).sources[0]?.url,'https://docs.openharmony.cn/')
+  let resolve
+  apply({ web: {registerSearchProvider(){}}, on(name, fn){if(name==='sdk-extensions/resolve')resolve=fn},effect(){} })
+  const check = await resolve('android/search/test')({requestId:'free-test',query,maxResults:1,builtin:true,publicOnly:true})
+  assert.equal(check.sources[0]?.url,'https://docs.openharmony.cn/')
+  assert(hits.length>=3)
+  assert(providers.every(Boolean))
+  assert(hits.every(host=>['html.duckduckgo.com','www.bing.com'].includes(host)))
+  assert(!providers.some(p=>['magpie','deepseek-search','tavily'].includes(p)))
+})

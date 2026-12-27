@@ -25,7 +25,8 @@
     <string name="search_gateway_manual">Ввести адрес шлюза вручную</string>
     <string name="search_gateway_unavailable">Шлюз недоступен. Выберите другой.</string>
     <string name="search_gateway_key_required">Выберите действующий ключ шлюза в настройках сервисов моделей.</string>
-    <string name="search_source_none">Без резерва</string>
+    <string name="search_source_none">Встроенный бесплатный поиск</string>
+    <string name="search_free_ready">Для встроенного веб-поиска не нужны поисковая модель и ключ API.</string>
     <string name="search_source_magpie">Magpie</string>
     <string name="search_source_tavily">Tavily</string>
     <string name="search_magpie_help">Используйте настроенные в Magpie сервисы поиска с любой моделью чата.</string>

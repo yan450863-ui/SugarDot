@@ -89,6 +89,7 @@ internal class SearchSettingsViewModel @Inject constructor(
 
     suspend fun configuredStatus(saved: SearchSettings): String {
         if (!saved.enabled) return context.getString(R.string.search_status_off)
+        if (saved.publicSearchOnly()) return context.getString(R.string.search_free_ready)
         if (saved.usesBuiltinFallback()) {
             val ready = try { magpie.searchReady() }
             catch (cancelled: CancellationException) { throw cancelled }
@@ -248,6 +249,7 @@ internal class SearchSettingsViewModel @Inject constructor(
                         put("requestId", requestId)
                         if (builtin) {
                             put("builtin", true)
+                            if (testSettings.publicSearchOnly()) put("publicOnly", true)
                             if (testSettings.builtinGateway || testSettings.prefersBuiltin) put("builtinOnly", true)
                             put("maxResults", testSettings.maxResults)
                         } else {
@@ -319,7 +321,8 @@ internal fun rememberSearchFormDraft(saved: SearchSettings, viewModel: SearchSet
     return form
 }
 
-private fun SearchSettings.usesBuiltinFallback() = builtinGateway || prefersBuiltin || (mode == SearchMode.Auto && autoFallback == SearchSource.Off)
+private fun SearchSettings.publicSearchOnly() = mode == SearchMode.Auto && autoFallback == SearchSource.Off
+private fun SearchSettings.usesBuiltinFallback() = builtinGateway || prefersBuiltin || publicSearchOnly()
 
 @Composable
 internal fun OfficialSearchCredentialsCard(viewModel: SearchSettingsViewModel, onSearch: (() -> Unit)?) {

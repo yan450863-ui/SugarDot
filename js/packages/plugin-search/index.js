@@ -45,6 +45,10 @@ export function apply(ctx) {
     if (!config.mode) return { reason: 'disabled' }
     const routes = ordered()
     if (routes) return routes.length ? { source: 'ordered' } : { reason: 'disabled' }
+    // No explicitly selected search provider: stay on the bundled, keyless public sources.
+    // Do not probe a paid model or a running Magpie gateway just because one exists.
+    if (config.mode === 'auto' && config.engineFallback === true && !config.builtinSelected &&
+        !config.service) return { source: 'bing' }
     const service = usableService(config)
     if (config.builtinSelected === true) {
       if (config.mode === 'gateway') {
@@ -168,10 +172,10 @@ export function apply(ctx) {
         if (params.builtin === true) {
           const count = params.maxResults
           if (!Number.isInteger(count) || count < 1 || count > 20) throw new SearchError('搜索结果数量无效。', 'WEB_SEARCH_INVALID_QUERY')
-          const ready = await builtinSearchStatus()
+          const ready = params.publicOnly === true ? 'public' : await builtinSearchStatus()
           signal.throwIfAborted()
           if (ready === 'ready') return rankSearchResults(await builtinSearch(query, count, signal), count)
-          if (params.builtinOnly !== true && current().engineFallback === true) {
+          if (params.builtinOnly !== true && (params.publicOnly === true || current().engineFallback === true)) {
             const plan = parseQuery(query)
             const rank = result => rankSearchResults(result, count, plan)
             return rank(await searchEngine(plan.wire, signal, { plan, maximum: count, count: value => rank(value).sources.length }))

@@ -25,7 +25,8 @@
     <string name="search_gateway_manual">手动填写网关</string>
     <string name="search_gateway_unavailable">原网关不可用，请重新选择</string>
     <string name="search_gateway_key_required">请在模型服务中为所选网关选择有效的密钥。</string>
-    <string name="search_source_none">无备用服务</string>
+    <string name="search_source_none">内置免费搜索</string>
+    <string name="search_free_ready">无需搜索模型或搜索密钥，可使用内置网页搜索。</string>
     <string name="search_source_magpie">Magpie</string>
     <string name="search_source_tavily">Tavily</string>
     <string name="search_magpie_help">使用 Magpie 网关中配置的搜索服务，可与任意对话模型搭配。</string>

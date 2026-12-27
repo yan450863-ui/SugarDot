@@ -25,7 +25,8 @@
     <string name="search_gateway_manual">Enter gateway manually</string>
     <string name="search_gateway_unavailable">Gateway unavailable. Choose another.</string>
     <string name="search_gateway_key_required">Select a valid key for this gateway in Model services.</string>
-    <string name="search_source_none">No fallback</string>
+    <string name="search_source_none">Built-in free search</string>
+    <string name="search_free_ready">Built-in web search works without a search model or a search API key.</string>
     <string name="search_source_magpie">Magpie</string>
     <string name="search_source_tavily">Tavily</string>
     <string name="search_magpie_help">Use the search services configured in Magpie with any chat model.</string>
