@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="screen_control_active">控制中 · 上滑急停</string>
-    <string name="screen_control_background">后台屏控制中 · 上滑急停</string>
+    <string name="screen_control_active">SugarDive · 主屏操作 · 上滑急停</string>
+    <string name="screen_control_background">SugarDive · 后台操作 · 上滑急停</string>
     <string name="screen_control_danger">危险操作 · 上滑急停</string>
     <string name="screen_control_waiting">等待你操作 · 上滑急停</string>
     <string name="screen_control_stopping">正在停止</string>

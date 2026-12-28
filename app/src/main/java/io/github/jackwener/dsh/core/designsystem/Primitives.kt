@@ -213,7 +213,7 @@ fun DButton(
 @Composable
 fun DSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
     val c = Dsh.colors
-    Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(
+    Switch(checked, switchChange(checked, onChange), enabled = enabled, colors = SwitchDefaults.colors(
         checkedThumbColor = c.onSelectionAccent, checkedTrackColor = c.selectionAccent,
         uncheckedThumbColor = Color.White, uncheckedTrackColor = Color(0xFFCACED7), uncheckedBorderColor = Color.Transparent))
 }
@@ -608,14 +608,14 @@ fun SettingsRow(
                 Text(title, style = titleStyle, color = titleColor)
                 if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
-            trailing?.invoke()
+            CompositionLocalProvider(LocalSwitchTitle provides title) { trailing?.invoke() }
         } else Row(base, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             leading?.invoke()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(title, style = titleStyle, color = titleColor)
                 if (description != null) Text(description, style = descriptionStyle, color = descriptionColor)
             }
-            trailing?.invoke()
+            CompositionLocalProvider(LocalSwitchTitle provides title) { trailing?.invoke() }
         }
     }
 }

@@ -41,6 +41,8 @@ V2_FILES = ('gradle/lib/gradle-launcher-9.8.2.jar', 'gradle/lib/gradle-gradle-cl
 
 
 def valid_kit(root):
+    if os.environ.get('SUGAR_ANDROID_KIT') == '0':
+        return False
     pin = V2_HASH if root == V2 else V1_HASH
     files = ('android.jar', 'd8.jar', 'apksigner.jar') + (V2_FILES if root == V2 else ())
     marker = root / 'ready'
@@ -81,11 +83,12 @@ def prepare_sdk(stage):
     require(all((stage / name).is_file() for name in V2_FILES), 'Incomplete V2 toolkit')
 
 
-def install_kit(source):
+def install_kit(source, pending=False):
     require(sys.platform == 'linux' and os.uname().machine == 'aarch64' and shutil.which('dpkg-deb'), 'Requires ARM64 Debian')
     require(source.is_file() and source.stat().st_size in (172768031, V2_SIZE), 'Invalid Android kit size')
     dest, pin = (V2, V2_HASH) if source.stat().st_size == V2_SIZE else (V1, V1_HASH)
-    require(not dest.exists() and not dest.is_symlink(), 'Android kit already present')
+    destination = dest.with_name('.' + dest.name + '.pending') if pending else dest
+    require(not destination.exists() and not destination.is_symlink(), 'Android kit already present')
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         stage = Path(tmp)
         archive = stage / 'kit.zip'
@@ -112,7 +115,7 @@ def install_kit(source):
         if dest == V2:
             prepare_sdk(stage)
         (stage / 'ready').write_text(pin)
-        stage.rename(dest)
+        stage.rename(destination)
     report(androidJavaKit=2 if dest == V2 else 1, sha256=pin)
 
 
@@ -203,8 +206,8 @@ def build_apk(folder, version, data, release=False):
     target = folder / f'{folder.name}-{version}-{variant}.apk'
     require(not target.exists(), 'Choose a new version')
     if release or any(k.startswith('src/') and k.endswith('.kt') for k in data):
-        require(KIT == V2 and kit_ready(), 'android_kit_missing: Kotlin 和未签名正式包需要在安装扩展 → 编程工具中导入 SugarDot-Android-2.zip。')
-    require(kit_ready(), 'android_kit_missing: 请在设置 → 安装扩展 → 编程工具中导入 SugarDot-Android-2.zip 或 Java V1。')
+        require(KIT == V2 and kit_ready(), 'android_kit_missing: 请在设置 → 增强模块 → 编程工具中安装或开启 V2。')
+    require(kit_ready(), 'android_kit_missing: 请在设置 → 增强模块中安装或开启编程工具。')
     return compile_apk(folder, version, code, target, data, release)
 
 
@@ -220,7 +223,12 @@ def android_env():
 
 def android_run(work, stage, *args):
     try:
-        return subprocess.run(args, cwd=work, env=android_env(), check=True, timeout=120,
+        # These are short-lived JVMs. Avoid expensive C2 compilation, particularly under ARM translation.
+        env = android_env()
+        if args[0] in ('java', 'javac', 'keytool'):
+            env['JAVA_TOOL_OPTIONS'] += ' -XX:TieredStopAtLevel=1'
+        timeout = 420 if stage in ('dex', 'kotlin') else 120
+        return subprocess.run(args, cwd=work, env=env, check=True, timeout=timeout,
                               stdout=subprocess.PIPE, text=True).stdout
     except (OSError, subprocess.SubprocessError) as error:
         sys.exit(json.dumps(dict(status='failed', stage=stage, error=type(error).__name__,
@@ -304,7 +312,7 @@ def compile_apk(folder, version, code, target, data, release):
                 output.write(raw)
             return report(file=str(target), sha256=hashlib.sha256(raw).hexdigest(), format='release-unsigned-apk',
                           version=version, versionCode=code, androidApk=True, signed=False, runtimeTested=False,
-                          next='请在安装扩展 → 编程工具中手动签名，然后再安装。')
+                          next='请在增强模块 → 编程工具中手动签名，然后再安装。')
         # Older installs can still hold a per-kit debug key. Never rotate it on V2 import.
         legacy = V1 / 'debug.jks' if (V1 / 'debug.jks').exists() else KIT / 'debug.jks'
         key = legacy if legacy.exists() else KIT.parent / 'sugar-android-debug.jks'
@@ -336,7 +344,8 @@ def doctor():
     ready = installed and not missing
     enhanced = ready and KIT == V2
     module = dict(id='android-2' if enhanced else 'android-java-1', isolated=True,
-                  status='available' if ready else 'incomplete' if installed else 'missing',
+                  status='disabled' if os.environ.get('SUGAR_ANDROID_KIT') == '0' else
+                         'available' if ready else 'incomplete' if installed else 'missing',
                   missingExecutables=missing, javaRelease=8, minApi=29, targetApi=36 if enhanced else 34,
                   signing='debug-or-unsigned-release' if enhanced else 'debug-only',
                   capabilities=['java.compile', 'android.dex', 'android.package', 'android.sign.debug', 'android.verify'] if ready else [],
@@ -565,9 +574,9 @@ def pack(folder, version, kind, data):
 
 def build():
     args = sys.argv[1:]
-    if len(args) == 2 and args[0] == 'install-android':
-        require('__file__' in globals(), '请在设置 → 安装扩展 → 编程工具中选择离线包。')
-        return install_kit(Path(args[1]))
+    if len(args) == 2 and args[0] in ('install-android', 'stage-android'):
+        require('__file__' in globals(), '请在设置 → 增强模块中导入离线包。')
+        return install_kit(Path(args[1]), pending=args[0] == 'stage-android')
     if args == ['doctor']:
         return doctor()
     require(len(args) >= 2, HELP)
@@ -575,7 +584,7 @@ def build():
     folder = Path(name)
     if action == 'gradle':
         require(len(rest) == 1 or len(rest) == 2 and rest[1] == '--online', HELP)
-        require(KIT == V2 and kit_ready(), 'android_kit_missing: Gradle 需要 SugarDot-Android-2.zip。')
+        require(KIT == V2 and kit_ready(), 'android_kit_missing: 请在设置 → 增强模块 → 编程工具中安装或开启 V2。')
         require('gradle_project' in globals(), 'Gradle runner unavailable. Use the built-in linux_exec tool.')
         if sys.platform == 'linux' and not Path('/proc/self/fd').is_dir():
             # This CLI exits after the task. Without /proc, jspawnhelper closes every

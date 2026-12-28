@@ -74,7 +74,8 @@ class SoftwareSkillBookTest {
         val text = checkNotNull(book.guidance("project", "", skill))
         for (term in listOf("androidJavaKit", "doctor.modules", "kotlin", "gradle", "V1", "SugarDot-Android-2.zip",
             "sugarapp init slug kotlin", "sugarapp apk slug 1.0.0", "sugarapp release slug 1.0.0", "unsigned, aligned APK",
-            "安装扩展 → 编程工具", "sugarapp gradle", "assembleDebug|test|tasks", "Default offline", "network authorization")) {
+            "设置 → 增强模块 → 编程工具", "488 MB", "SDK terms", "导入", "sugarapp gradle", "assembleDebug|test|tasks",
+            "Default offline", "network authorization")) {
             assertTrue(term, text.contains(term))
         }
         assertNull(book.guidance("project", "", skill))

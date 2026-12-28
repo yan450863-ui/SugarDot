@@ -27,8 +27,8 @@ class ProgrammingKitTest {
         })
     }
 
-    private fun prepare(version: Version): File {
-        val dir = File(opt, version.directory).apply { mkdir() }
+    private fun prepare(version: Version, dir: File = File(opt, version.directory)): File {
+        check(dir.mkdir())
         File(dir, "ready").writeText(version.hash)
         val jars = listOf("android.jar", "apksigner.jar", "d8.jar") + if (version == Version.V2) listOf(
             "gradle/lib/gradle-launcher-9.8.2.jar", "sdk/platforms/android-36/android.jar", "sdk/build-tools/36.0.0/dexdump",
@@ -44,7 +44,8 @@ class ProgrammingKitTest {
         assertEquals(State.Installed, store.versions().state)
         assertTrue(store.versions().accepts(Version.V2))
         assertFalse(store.versions().accepts(Version.V1))
-        val v2 = prepare(Version.V2)
+        store.stage(Version.V2, KitSources.BASE) { prepare(Version.V2, it) }
+        val v2 = File(opt, Version.V2.directory)
         assertEquals(Version.V2, store.versions().active)
         assertFalse(store.versions().accepts(Version.V2))
         assertThrows(IllegalStateException::class.java) { store.remove(Version.V1) }
@@ -110,11 +111,63 @@ class ProgrammingKitTest {
         assertEquals(Version.V1, store.versions().active)
     }
 
+    @Test fun stagedUpdatePreservesLocalKeyAndOnlyAcceptsNewerRevisions() {
+        val dir = prepare(Version.V2)
+        val key = File(dir, "debug.jks").apply { writeText("original") }
+        assertEquals(KitSources.BASE, store.versions().revision)
+        val revision = KitSources.BASE + 1
+        store.stage(Version.V2, revision) { next ->
+            prepare(Version.V2, next)
+            File(next, ".revision").writeText(revision.toString())
+            assertEquals("original", key.readText())
+        }
+        val installed = store.versions()
+        assertEquals(Version.V2, installed.active)
+        assertEquals(revision, installed.revision)
+        assertEquals("original", key.readText())
+        assertTrue(installed.accepts(Version.V2, revision + 1))
+        for (older in listOf(KitSources.BASE, revision)) {
+            assertThrows(IllegalStateException::class.java) {
+                store.stage(Version.V2, older) { fail("Rejected update reached preparation") }
+            }
+        }
+    }
+
+    @Test fun failedPreparationIncompleteKitAndKeyConflictKeepTheLiveCompiler() {
+        val dir = prepare(Version.V2)
+        val key = File(dir, "debug.jks").apply { writeText("original") }
+        val marker = File(dir, "android.jar").apply { writeText("live") }
+        fun rejected(change: (File) -> Unit) {
+            assertThrows(IllegalStateException::class.java) {
+                store.stage(Version.V2, KitSources.BASE + 1) { next -> change(prepare(Version.V2, next)) }
+            }
+            assertEquals("original", key.readText())
+            assertEquals("live", marker.readText())
+            assertEquals(Version.V2, store.versions().active)
+            assertFalse(File(opt, ".${dir.name}.pending").exists())
+        }
+        rejected { error("interrupted") }
+        rejected { assertTrue(File(it, "d8.jar").delete()) }
+        rejected { File(it, "debug.jks").writeText("foreign") }
+    }
+
+    @Test fun invalidRevisionFallsBackToV1AndAllowsRepair() {
+        prepare(Version.V1)
+        val receipt = File(prepare(Version.V2), ".revision")
+        for (value in listOf("1", "100000", "bad")) {
+            receipt.writeText(value)
+            val state = store.versions()
+            assertEquals(State.Broken, state.v2)
+            assertEquals(Version.V1, state.active)
+            assertTrue(state.accepts(Version.V2))
+        }
+    }
+
     @Test fun archiveMustMatchBothPinnedSizeAndDigest() {
         assertEquals(Version.V1, ProgrammingKit.identify(172768031L, Version.V1.hash))
         assertNull(ProgrammingKit.identify(Version.V1.size, Version.V2.hash))
         assertNull(ProgrammingKit.identify(Version.V2.size, Version.V1.hash))
-        assertEquals(Version.V2.takeIf { it.size > 0 }, ProgrammingKit.identify(Version.V2.size, Version.V2.hash))
+        assertEquals(Version.V2, ProgrammingKit.identify(Version.V2.size, Version.V2.hash))
         assertThrows(IllegalArgumentException::class.java) {
             ProgrammingKit.copyVerified("short".byteInputStream(), ByteArrayOutputStream())
         }

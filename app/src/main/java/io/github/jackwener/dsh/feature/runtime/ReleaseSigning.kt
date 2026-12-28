@@ -131,7 +131,8 @@ private fun EditText.consumePassword(): CharArray = CharArray(length()).also {
 @Composable
 internal fun ReleaseSigningEntry() {
     var open by remember { mutableStateOf(false) }
-    DButton("签名 release APK", { open = true }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
+    DButton(androidx.compose.ui.res.stringResource(io.github.jackwener.dsh.R.string.module_sign),
+        { open = true }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
     var working by remember { mutableStateOf(false) }
     if (open) Dialog(onDismissRequest = { if (!working) open = false }, properties = DialogProperties(
         dismissOnBackPress = !working, dismissOnClickOutside = false, securePolicy = SecureFlagPolicy.SecureOn,

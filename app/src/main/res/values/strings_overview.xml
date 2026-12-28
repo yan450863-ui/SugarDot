@@ -1,7 +1,7 @@
 <resources>
     <string name="overview_core">核心功能</string>
     <string name="overview_agent">Agent 与自动化</string>
-    <string name="overview_install">安装扩展</string>
+    <string name="overview_install">增强模块</string>
     <string name="overview_model">当前模型</string>
     <string name="overview_env">运行环境</string>
     <string name="overview_services">供应商与模型</string>

@@ -59,6 +59,7 @@ internal data class GitOperation(val branch: Boolean, val name: String) {
 
 internal suspend fun readGitHistory(context: Context, repository: WorkspaceRepository, session: String,
     directory: String?, selected: String?, hash: String? = null, base: String? = null, operation: GitOperation? = null): GitHistory? {
+    if (!LinuxExtension.kitEnabled(context)) return null
     val runtime = LinuxRuntimeInstaller.installedRoot(context) ?: return null
     if (ProgrammingKit.state(runtime) != ProgrammingKit.State.Installed) return null
     val binding = repository.binding(session) ?: return GitHistory(message = "请先选择工作目录")

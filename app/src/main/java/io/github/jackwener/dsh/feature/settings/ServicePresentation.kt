@@ -34,7 +34,8 @@ internal fun ServiceToggle(label: String, checked: Boolean, enabled: Boolean, ch
     val position = animateFloatAsState(if (checked) 1f else 0f,
         if (motion) spring(.68f, 540f) else snap(), label = "service toggle")
     Canvas(Modifier.size(48.dp).semantics { contentDescription = label }
-        .toggleable(checked, interactionSource = null, indication = null, enabled = enabled, role = Role.Switch, onValueChange = change)) {
+        .toggleable(checked, interactionSource = null, indication = null, enabled = enabled, role = Role.Switch,
+            onValueChange = switchChange(checked, change, label))) {
         val t = position.value
         val progress = t.coerceIn(0f, 1f)
         val x = if (layoutDirection == LayoutDirection.Rtl) 1f - t else t

@@ -127,11 +127,12 @@ internal fun installationSummary(): Installation {
             if (!busy) value = withContext(Dispatchers.IO) {
                 runCatching {
                     val root = LinuxRuntimeInstaller.installedRoot(context)
-                    val kit = ProgrammingKit.state(root)
+                    val kit = ProgrammingKit.versions(root)
                     when {
                         root == null -> Installation(message = if (LinuxExtension.needsRepair(context)) R.string.overview_broken else R.string.overview_none)
-                        kit == ProgrammingKit.State.Broken -> Installation(true, message = R.string.overview_broken)
-                        else -> Installation(true, kit == ProgrammingKit.State.Installed)
+                        !LinuxExtension.enabled(context, LinuxExtension.Module.Linux) -> Installation(message = R.string.module_disabled)
+                        kit.state == ProgrammingKit.State.Broken || kit.v2 == ProgrammingKit.State.Broken -> Installation(true, message = R.string.overview_broken)
+                        else -> Installation(true, kit.state == ProgrammingKit.State.Installed && LinuxExtension.kitEnabled(context))
                     }
                 }.getOrElse { Installation(message = R.string.overview_broken) }
             }
@@ -337,7 +338,7 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
 internal fun InstallationRow(state: Installation) {
     val c = Dsh.colors
     val compact = LocalConfiguration.current.screenWidthDp < 370 || LocalDensity.current.fontScale > 1.1f || !isZh()
-    OverviewRow(stringResource(R.string.overview_install), R.drawable.dsw_code_outline, LinuxExtension::requestManage,
+    OverviewRow(stringResource(R.string.overview_install), R.drawable.dsw_enhance_outline, LinuxExtension::requestManage,
         subtitle = stringResource(R.string.install_search_builtin)) {
         if (state.message != null) Text(stringResource(R.string.install_linux_status, stringResource(state.message)),
             color = if (state.message == R.string.overview_broken) c.error else c.labelSecondary,
@@ -410,37 +411,10 @@ internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected
     }
 }
 
-// Informational feedback stays in the lower middle of the window as the settings row scrolls.
-internal object BusyHintPosition : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
-        popupContentSize: IntSize): IntOffset {
-        val x = (windowSize.width - popupContentSize.width).coerceAtLeast(0) / 2
-        val y = windowSize.height * 7 / 10 - popupContentSize.height / 2
-        return IntOffset(x, y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
-    }
-}
-
-/** One transient, window-relative confirmation. Repeat taps replace it and restart the accessible timeout. */
 @Composable
 internal fun rememberSettingHint(): (String) -> Unit {
-    val c = Dsh.colors
-    var message by remember { mutableStateOf("") }
-    var tap by remember { mutableIntStateOf(0) }
-    val accessibility = LocalAccessibilityManager.current
-    LaunchedEffect(tap) {
-        if (tap == 0) return@LaunchedEffect
-        kotlinx.coroutines.delay(accessibility?.calculateRecommendedTimeoutMillis(2600L, containsText = true) ?: 2600L)
-        message = ""
-    }
-    if (message.isNotEmpty()) {
-        Popup(BusyHintPosition, onDismissRequest = { message = "" },
-            properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
-            Text(message, Modifier.widthIn(max = 264.dp).padding(4.dp).shadow(4.dp, Radius.md)
-                .background(c.bgLayer1, Radius.md).border(1.dp, c.borderL2, Radius.md)
-                .padding(horizontal = 12.dp, vertical = 9.dp), style = DshType.xs13, color = c.labelPrimary)
-        }
-    }
-    return { text -> message = text; tap++ }
+    val host = LocalFeedback.current ?: remember { FeedbackState() }.also { FeedbackPopup(it) }
+    return { host.show(it) }
 }
 
 @Composable

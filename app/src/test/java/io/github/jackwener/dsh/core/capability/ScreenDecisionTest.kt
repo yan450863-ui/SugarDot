@@ -11,6 +11,63 @@ class ScreenDecisionTest {
         assertEquals("other", ScreenDecision.takeover("Send message"))
         assertNull(ScreenDecision.takeover("设置"))
     }
+
+    private val input = UiElement("EditText", "北京", null, null, 80, 20, editable = true)
+    private val search = input.copy(resId = "search_src_text")
+    private fun allowed(field: UiElement = search, hint: String? = null, password: Boolean = false,
+                        extra: UiElement? = null, searchOnly: Boolean = true, action: String? = null) =
+        ScreenDecision.keyboardAllowed(field, hint, password, listOfNotNull(field, extra), searchOnly, action)
+
+    @Test fun onlyFieldMetadataCanIdentifySearch() {
+        assertTrue(allowed())
+        assertTrue(allowed(input.copy(resId = "example:id/searchInput"), action = "Search"))
+        assertTrue(allowed(input.copy(cls = "SearchAutoComplete")))
+        assertTrue(allowed(input, hint = "搜索", action = "搜索"))
+        assertTrue(allowed(input.copy(desc = "Search field")))
+        assertFalse(allowed(input.copy(text = "搜索")))
+        assertFalse(allowed(input.copy(text = "Search", desc = "Search")))
+        assertFalse(allowed(input.copy(resId = "research_notes")))
+        assertFalse(allowed(input, extra = input.copy(cls = "Button", text = "搜索", editable = false)))
+        assertFalse(allowed(input, action = "Search"))
+        assertFalse(allowed(action = "Go"))
+        assertFalse(allowed(search.copy(editable = false)))
+        assertFalse(allowed(search.copy(system = true)))
+        assertFalse(allowed(search.copy(flags = listOf("disabled"))))
+    }
+
+    @Test fun chatPasswordAndSensitiveActionsOverrideSearchAndExplicitKeys() {
+        val send = UiElement("Button", "发送", null, null, 120, 20)
+        for (searchOnly in listOf(true, false)) {
+            assertFalse(allowed(password = true, searchOnly = searchOnly))
+            assertFalse(allowed(extra = send, searchOnly = searchOnly))
+            assertFalse(allowed(extra = send.copy(text = "→", desc = "Send message"), searchOnly = searchOnly))
+            assertFalse(allowed(extra = send.copy(text = null, resId = "btn_send"), searchOnly = searchOnly))
+            assertFalse(allowed(search.copy(desc = "输入消息"), searchOnly = searchOnly))
+            assertFalse(allowed(input.copy(resId = "chat_input"), hint = "搜索", searchOnly = searchOnly))
+            assertFalse(allowed(hint = "请输入验证码", searchOnly = searchOnly))
+            assertFalse(allowed(action = "Send", searchOnly = searchOnly))
+            assertFalse(allowed(action = "确认支付", searchOnly = searchOnly))
+        }
+    }
+
+    @Test fun normalFieldRequiresSeparateActionAndNeverAutoSubmits() {
+        assertFalse(allowed(input))
+        assertTrue(allowed(input, searchOnly = false))
+    }
+
+    @Test fun searchRequiresTwoExactFullReadbacksIncludingAppendedText() {
+        val expected = "北京 上海-1"
+        assertTrue(ScreenDecision.searchReadbackMatches(expected, expected, expected))
+        for (other in listOf(null, "", "上海-1", "北京 上海", "北京上海1", "北京 上海-1 ", "旧$expected")) {
+            assertFalse(ScreenDecision.searchReadbackMatches(expected, other, expected))
+            assertFalse(ScreenDecision.searchReadbackMatches(expected, expected, other))
+        }
+        assertFalse(ScreenDecision.searchReadbackMatches(null, "上海-1", "上海-1"))
+        assertFalse(ScreenDecision.searchReadbackMatches(" ", " ", " "))
+        val multiline = "北京\n上海"
+        assertFalse(ScreenDecision.searchReadbackMatches(multiline, multiline, multiline))
+    }
+
     @Test fun boundedCrop() {
         CaptureArea(50, 40, 50, 60).checkBounds(100, 100)
         for (area in listOf(CaptureArea(Int.MAX_VALUE,0,20,10), CaptureArea(0,-1,1,1), CaptureArea(0,0,0,10), CaptureArea(0,1,10,100))) {

@@ -77,6 +77,14 @@ export function toolDescription(d) {
   return `${d.description}\n[${parts.join('; ')}]`
 }
 
+// A launch must not imply read access. Resolve the actual agent's tool view, not the
+// process-wide catalogue (it also contains deferred and restricted tools).
+export function launchPreviewAllowed(ctx, agent, tool, args) {
+  if (tool !== 'app_launch' || args?.readScreen !== true || !agent) return false
+  try { return ctx.tools.get('screen_read', agent)?.name === 'screen_read' }
+  catch { return false }
+}
+
 /** The session id the app knows: the root of a subagent chain. */
 function appSessionId(ctx, agent) {
   if (agent === undefined) return undefined
@@ -198,6 +206,7 @@ export function apply(ctx, config = {}) {
           callId,
           tool: d.name,
           args: args ?? {},
+          ...(launchPreviewAllowed(ctx, exec.agent, d.name, args) ? { previewAllowed: true } : {}),
           timeoutMs: d.timeoutMs,
         }, { signal: exec.signal, timeoutMs: d.timeoutMs + BRIDGE_GRACE_MS })
       } catch (error) {

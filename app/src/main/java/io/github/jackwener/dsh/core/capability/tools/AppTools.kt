@@ -103,6 +103,7 @@ class AppTools @Inject constructor(
                 "so the user keeps using their phone; the screen_* tools then act there. The result says which screen was used.", {
             string("package", "Package name", required = true)
             string("activity", "Fully-qualified exported activity (optional)")
+            bool("readScreen", "SugarDive: set true only to continue a requested on-screen task. Returns available first-screen controls when screen reading is enabled. Omit for launch only.")
             string(SCREEN, SCREEN_DESC, enum = listOf("agent", "main"))
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {

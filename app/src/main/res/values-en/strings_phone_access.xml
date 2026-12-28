@@ -10,8 +10,8 @@
     <string name="phone_mobile_operation">Phone controls</string>
     <string name="phone_data_access">Data access</string>
     <string name="phone_tasks_runtime">Tasks and runtime</string>
-    <string name="phone_screen_access">Screen control</string>
-    <string name="phone_screen_access_desc">Accessibility, background screen and connections</string>
+    <string name="phone_screen_access">SugarDive</string>
+    <string name="phone_screen_access_desc">Phone control · Main screen, background screen and accessibility</string>
     <string name="phone_apps_browser">Apps and browser</string>
     <string name="phone_apps_browser_desc">Open apps, share content and browse pages</string>
     <string name="phone_system_settings">System settings</string>

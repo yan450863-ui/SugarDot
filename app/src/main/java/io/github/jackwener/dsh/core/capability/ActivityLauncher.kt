@@ -79,17 +79,23 @@ class ActivityLauncher @Inject constructor(
     private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     private suspend fun confirm(expect: String?): String {
-        if (expect == null || DshAccessibilityService.instance == null) return ""
-        repeat(10) { if (DshAccessibilityService.foregroundPackage.value == expect) return ""; kotlinx.coroutines.delay(250) }
+        if (expect == null) return ""
+        val svc = DshAccessibilityService.instance ?: return ""
+        if (svc.awaitLaunch(Display.DEFAULT_DISPLAY, expect)) return ""
         return " — but $expect is not in front yet (it may still be loading, or Android blocked it); check with screen_read"
     }
 
     private suspend fun confirmOn(displayId: Int, expect: String?): String {
         val svc = DshAccessibilityService.instance
         if (svc == null || expect == null) return " — the app on this display could not be verified; check the agent screen before acting"
-        repeat(10) { if (runCatching { svc.snapshot(displayId).packageName }.getOrNull() == expect) return ""; kotlinx.coroutines.delay(250) }
+        if (svc.awaitLaunch(displayId, expect)) return ""
         return " — but $expect is not in front of the agent screen yet (it may still be loading); check with screen_read"
     }
+
+    private suspend fun DshAccessibilityService.awaitLaunch(displayId: Int, expected: String): Boolean =
+        DiveWait(diveSignals).until(2500, 250, {
+            runCatching { launchPackage(displayId) }.getOrNull()
+        }) { it == expected } == expected
 
     suspend fun launchResult(prefix: String, intent: Intent, displayId: Int? = null, expect: String? = null): ToolResult =
         try { ToolResult.text(prefix + start(intent, displayId, expect)) } catch (e: LaunchBlocked) { ToolResult.error("needs_user", e.message ?: "blocked") }

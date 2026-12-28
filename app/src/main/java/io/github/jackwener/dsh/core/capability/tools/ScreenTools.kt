@@ -22,12 +22,15 @@ import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.EditorInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.capability.ActionGuard
 import io.github.jackwener.dsh.core.capability.ActionOutcome
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.AppKnowledge
 import io.github.jackwener.dsh.core.capability.CallContext
+import io.github.jackwener.dsh.core.capability.DiveWait
+import io.github.jackwener.dsh.core.capability.SugarDive
 import io.github.jackwener.dsh.core.capability.Frame
 import io.github.jackwener.dsh.core.capability.InvalidArgsException
 import io.github.jackwener.dsh.core.capability.LimitNotice
@@ -88,6 +91,8 @@ class ScreenTools @Inject constructor(
         @Volatile var shown: Frame? = null
         @Volatile var reads = 0
         @Volatile var ocr: List<OcrLine> = emptyList()
+        @Volatile var ocrAt = 0L
+        @Volatile var complete = false
         @Volatile var lastPackage: String? = null
         @Volatile var lastTurn: Any? = null
     }
@@ -99,9 +104,34 @@ class ScreenTools @Inject constructor(
 
     private fun svc() = DshAccessibilityService.instance ?: throw PermissionMissingException("Accessibility service (SugarDot screen control)")
 
-    private fun read(call: CallContext, d: Int): Read {
-        val snap = svc().snapshot(d)
-        return Read(snap, view(call, d).ids.assign(snap.packageName, snap.elements))
+    private fun read(call: CallContext, d: Int): Read = observed(call, svc().snapshot(d))
+
+    private fun observed(call: CallContext, snap: ScreenSnapshot) = Read(snap,
+        view(call, snap.displayId).ids.assign(snap.packageName, snap.elements, snap.windowId))
+
+    /** Requested explicitly by app_launch. No screenshots, OCR, automatic permission prompts
+     * or fallback to a different display. A partial preview is never a complete diff base. */
+    internal suspend fun launchPreview(call: CallContext, pkg: String, main: Boolean): String? {
+        val service = DshAccessibilityService.instance ?: return null
+        val d = if (main) Display.DEFAULT_DISPLAY else agent.current(call.sessionId) ?: return null
+        if (!main && (agent.userTookOver(call.sessionId) || agent.showsProtected(d))) return null
+        val snap = service.launchSnapshot(d, pkg) ?: return null
+        val v = view(call, d)
+        val frame = observed(call, snap).frame
+        val labelled = frame.elements.mapIndexed { i, e ->
+            if (e.readable && "click" !in e.flags && !e.editable) {
+                val parent = clickable(snap.nodes[i])
+                if (parent != null && parent.isEnabled && !parent.isEditable && !parent.isPassword)
+                    e.copy(flags = e.flags + "click") else e
+            } else e
+        }
+        val lines = SugarDive.preview(Frame(frame.seq, frame.packageName, labelled, frame.ids, frame.windowId))
+        if (lines.isEmpty() || !main && (agent.current(call.sessionId) != d || agent.userTookOver(call.sessionId)) ||
+            service.launchPackage(d) != pkg) return null
+        v.shown = null
+        v.ocr = emptyList()
+        v.complete = false
+        return header(frame, ScreenTarget(d, !main), ++v.reads) + "\nVisible controls (partial):\n" + lines
     }
 
     private fun clickable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -139,8 +169,10 @@ class ScreenTools @Inject constructor(
     private suspend fun full(call: CallContext, t: ScreenTarget, r: Read, max: Int, forceOcr: Boolean): String {
         val v = view(call, t.displayId)
         val g = ++v.reads
-        if (r.frame.packageName != null || r.frame.elements.isNotEmpty()) v.shown = r.frame
-        return "${header(r.frame, t, g)}\n${body(r.frame, max)}" + ocrSection(t, r.frame, v, forceOcr) + visit(call, t, r.frame)
+        val rendered = body(r.frame, max)
+        v.shown = r.frame
+        v.complete = r.frame.windowId != null && !rendered.contains("…(truncated:")
+        return "${header(r.frame, t, g)}\n$rendered" + ocrSection(t, r.frame, v, forceOcr) + visit(call, t, r.frame)
     }
 
     /** Text recognition fallback (§3.3); also resets the `t` ids when not run. */
@@ -150,6 +182,7 @@ class ScreenTools @Inject constructor(
         if (bmp == null) { v.ocr = emptyList(); return if (force) "\n(text recognition unavailable: no screenshot of this screen)" else "" }
         if (isBlank(bmp)) { v.ocr = emptyList(); return if (force) "\n(text recognition skipped: the page is protected)" else "" }
         val lines = runCatching { ocr.read(bmp) }.getOrElse { v.ocr = emptyList(); return "\n(text recognition failed: ${it.message})" }
+        v.ocrAt = SystemClock.elapsedRealtime()
         v.ocr = lines
         if (lines.isEmpty()) return "\n-- text recognized from the screenshot: none --"
         return "\n-- text recognized from the screenshot (tap with node \"t<n>\") --\n" + ScreenOcr.render(lines)
@@ -185,12 +218,32 @@ class ScreenTools @Inject constructor(
      * back from the user's screen), then only the differences from the read the model last saw,
      * unless the page changed.
      */
-    private suspend fun after(call: CallContext, t: ScreenTarget, before: Frame?, done: String, watch: AgentScreen.Watch? = null): ToolResult {
-        settle()
+    private suspend fun after(call: CallContext, t: ScreenTarget, before: Frame?, done: String,
+                              watch: AgentScreen.Watch? = null, scrolling: Boolean = false): ToolResult {
+        val service = DshAccessibilityService.instance
+        val early = if (service == null || before == null || before.readableCount < ScreenOcr.SPARSE) {
+            settle()
+            null
+        } else {
+            DiveWait(service.diveSignals).settled(scrolling, {
+                service.snapshot(t.displayId)
+            }, { sample ->
+                sample.packageName != null && sample.elements.any { !it.system && it.readable } &&
+                    (sample.packageName != before.packageName || sample.windowId != before.windowId ||
+                        !SugarDive.sameElements(before.elements, sample.elements))
+            }, { a, b ->
+                a.packageName == b.packageName && a.windowId == b.windowId && SugarDive.sameElements(a.elements, b.elements)
+            })
+        }
+        EngineCalls.ensureCallActive()
         val spill = agent.pullBack(call.sessionId, watch)
+        if (t.agent && (agent.userTookOver(call.sessionId) || agent.current(call.sessionId) != t.displayId))
+            return ToolResult.text("$done\nThe background screen changed hands. Stop and verify the outcome; do not repeat the action.")
         if (t.agent && agent.showsProtected(t.displayId)) return protectedScreen(call, t, "screen")
         if (DshAccessibilityService.instance == null) return ToolResult.text(done)
-        val r = read(call, t.displayId)
+        if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return ToolResult.text(done)
+        val r = if (early != null && spill == null && DshAccessibilityService.instance === service)
+            observed(call, early) else read(call, t.displayId)
         val v = view(call, t.displayId)
         // A custom-drawn screen has (almost) no tree: whether it changed is judged by its recognized text.
         val sparse = r.frame.readableCount < ScreenOcr.SPARSE
@@ -198,7 +251,7 @@ class ScreenTools @Inject constructor(
         val shown = v.shown
         // Diffs leave out the status bar and shade: when the shade opened or closed, the full read shows it.
         val shade = before != null && before.systemUiChanged(r.frame)
-        val screen = if (shown != null && !sparse && !shade && before?.fingerprint != r.frame.fingerprint) {
+        val screen = if (shown != null && v.complete && !sparse && !shade && !shown.systemUiChanged(r.frame)) {
             val diff = ScreenDiff.of(shown, r.frame)
             if (diff.pageChanged) null
             else {
@@ -212,7 +265,7 @@ class ScreenTools @Inject constructor(
             }
         } else null
         val screenText = screen ?: "Screen now — ${full(call, t, r, 6000, forceOcr = false)}"
-        val noEffect = before != null && before.fingerprint == r.frame.fingerprint && !shade && spill == null &&
+        val noEffect = before != null && SugarDive.samePage(before, r.frame) && spill == null &&
             (!sparse || (textBefore.isNotEmpty() && textBefore == v.ocr.map { it.text }))
         val effects = buildList {
             if (noEffect) add("Effect: nothing changed on screen.")
@@ -303,11 +356,18 @@ class ScreenTools @Inject constructor(
 
     /** Resolves `node` (e…, t…, or a bare number) / `text` against the fresh read [r]. Null when neither was given. */
     private fun locate(call: CallContext, d: Int, args: JsonObject, r: Read): Hit? {
+        fun currentOcr(): List<OcrLine> {
+            val v = view(call, d)
+            if (v.ocr.isNotEmpty() && (SystemClock.elapsedRealtime() - v.ocrAt !in 0L..20_000L ||
+                    v.shown?.let { SugarDive.samePage(it, r.frame) } != true))
+                throw InvalidArgsException("Recognized text is stale. Read the current screen again before acting.")
+            return v.ocr
+        }
         args.str("node")?.takeIf { it.isNotBlank() }?.let { raw ->
             val id = StableIds.normalize(raw)
             val v = view(call, d)
             if (id.startsWith("t")) {
-                val line = id.drop(1).toIntOrNull()?.let { v.ocr.getOrNull(it - 1) }
+                val line = id.drop(1).toIntOrNull()?.let { currentOcr().getOrNull(it - 1) }
                     ?: throw InvalidArgsException("Unknown text id $raw; call screen_read again (text ids come from text recognition)")
                 return Hit(null, line.x, line.y, line.text)
             }
@@ -320,10 +380,16 @@ class ScreenTools @Inject constructor(
         }
         val text = args.str("text")?.takeIf { it.isNotBlank() } ?: return null
         val els = r.frame.elements
-        val i = els.indexOfFirst { it.text == text || it.desc == text }.takeIf { it >= 0 }
-            ?: els.indexOfFirst { (it.label ?: "").contains(text, ignoreCase = true) }.takeIf { it >= 0 }
-        if (i != null) return hit(r, i, null)
-        val line = view(call, d).ocr.firstOrNull { it.text.contains(text, ignoreCase = true) }
+        val targets = SugarDive.candidates(els, text) { i -> clickable(r.snap.nodes[i]) ?: r.snap.nodes[i] }
+        if (targets.size > 1) {
+            val ids = targets.take(6).joinToString { r.frame.ids[it] }
+            throw InvalidArgsException("Ambiguous label ($ids). Nothing tapped. Identify the correct row and use its node id.")
+        }
+        targets.singleOrNull()?.let { return hit(r, it, null) }
+        val recognized = currentOcr()
+        val lines = recognized.filter { it.text == text }.ifEmpty { recognized.filter { it.text.contains(text, ignoreCase = true) } }
+        if (lines.size > 1) throw InvalidArgsException("Ambiguous recognized text. Nothing tapped. Verify the row and use its text id.")
+        val line = lines.singleOrNull()
             ?: throw InvalidArgsException("No element with text '$text'; call screen_read")
         return Hit(null, line.x, line.y, line.text)
     }
@@ -429,7 +495,7 @@ class ScreenTools @Inject constructor(
                 if (t.agent && agent.showsProtected(t.displayId)) return protectedScreen(call, t, name)
                 val r = read(call, t.displayId)
                 val v = view(call, t.displayId)
-                val same = v.shown?.fingerprint == r.frame.fingerprint
+                val same = v.shown?.let { SugarDive.samePage(it, r.frame) } == true
                 val textBefore = v.ocr.map { it.text }
                 val text = full(call, t, r, 12000, forceOcr = args.bool("ocr") == true)
                 val unchanged = same && textBefore == v.ocr.map { it.text }
@@ -480,7 +546,7 @@ class ScreenTools @Inject constructor(
                 "For an explicitly requested private message, check the app, chat title and exact draft, then tap the native Send button by id once. Verify the result before reporting success. " +
                 "Returns the effect and what changed on screen.", {
                 string("node", "Element id from the latest screen read (e12) or recognized text id (t3)")
-                string("text", "Visible text/description of the element to tap")
+                string("text", "Unique visible text or description. For repeated labels, identify the row and use its node id.")
                 number("x", "X in screen pixels"); number("y", "Y in screen pixels")
                 string("kind", "Tap kind", enum = listOf("tap", "long"))
             }) {
@@ -562,11 +628,12 @@ class ScreenTools @Inject constructor(
         },
         object : ScreenTool("screen_type", Risk.write, true,
             "Type text into an editable field (element id, or the focused field). Replaces the field's content unless append=true. " +
-                "submit=true then presses the keyboard's Enter/Search key. Works in WebView/Flutter fields too (falls back to the SugarDot keyboard, Shizuku or paste).", {
+                "submit=true requests Search only in a verified search field with an exact readback. Otherwise the text stays a draft. " +
+                "Never use Enter for chat. Sending requires the separately verified native Send button.", {
                 string("text", "Text to enter", required = true)
                 string("node", "Editable element id from the latest screen read (default: focused field)")
                 bool("append", "Append instead of replacing")
-                bool("submit", "Press Enter/Search afterwards (for search boxes without a button)")
+                bool("submit", "Request Search only in a verified search field (default false). Never sends a message or submits a form.")
             }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val d = t.displayId
@@ -574,6 +641,8 @@ class ScreenTools @Inject constructor(
                 val hit = locate(call, d, args.only("node"), r)
                 val text = args.reqStr("text")
                 val append = args.bool("append") == true
+                if (hit != null && hit.node == null) return ToolResult.error("no_focus",
+                    "A text recognition id cannot identify an editable field. Use a native input id or focus the field first.")
                 val focused = if (hit == null) focusedInput(d, r) else null
                 // Without a field id, typing goes to whatever holds input focus: with no focused field and no
                 // keyboard showing, the text would go nowhere (or be pasted somewhere), so do not try.
@@ -582,25 +651,30 @@ class ScreenTools @Inject constructor(
                         "Tap the field first (screen_tap), or pass its id as node, then call screen_type again.")
                 val target = hit?.node ?: focused
                 if (target?.isPassword == true) return takeover(call, t, name, "请亲自填写密码", "login")
-                val before = target?.takeUnless { it.isPassword }?.let { TextInput.shownText(it) }
+                val submit = args.bool("submit") == true
+                // Capture the original field metadata before TextInput refreshes or changes the node.
+                val search = target?.takeIf { submit && r.allowsKeyboard(it, searchOnly = true) }
+                val before = target?.let { TextInput.shownText(it) }
                 val out = textInput.type(svc(), target, text, append, d)
                     ?: return ToolResult.error("input_failed", if (target == null) "No focused input field; tap the field first, then call screen_type again."
                         else "The field did not accept text by any method (set text, keyboard, Shizuku, paste). Tap the field and retry, or ask the user to type it.")
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
                 // Read back the field that received the text (the focused one when no field was known beforehand).
                 val shown = out.fieldText ?: if (target == null) focusedInput(d, read(call, d))?.takeIf { it.isEditable && !it.isPassword }?.let { TextInput.shownText(it) } else null
-                val expected = if (append) (before.orEmpty() + text) else text
+                val expected = if (append) before?.plus(text) else text
                 val readBack = shown?.let { s ->
-                    "; the field now shows: \"${s.take(300)}\"" + if (TextInput.differs(expected, s))
+                    "; the field now shows: \"${s.take(300)}\"" + if (expected != null && TextInput.differs(expected, s))
                         " — this differs from the requested text (the field may have rejected, reformatted or truncated it, or kept old text); check and correct it" else ""
                 } ?: ""
-                val submitted = if (args.bool("submit") == true) " and pressed " + (pressEnter(false, d, r) ?: "Enter (failed: no method worked)") else ""
-                return after(call, t, r.frame, listOfNotNull(hit?.note, "Entered text (${out.method})$submitted$readBack").joinToString("\n"), watch)
+                val submission = when {
+                    !submit -> null
+                    expected == null || out.fieldText != expected ->
+                        "Not submitted: missing or different input readback. Stop and check the draft. Do not send or retry with Enter."
+                    search == null -> "Left as a draft; no verified search field. Do not press Enter. For chat, use only the separately verified native Send button."
+                    else -> submitSearch(call, t, r, search, expected, out.fieldText)
+                }
+                return after(call, t, r.frame, listOfNotNull(hit?.note, "Entered text (${out.method})$readBack", submission).joinToString("\n"), watch)
             }
-
-            private fun focusedInput(d: Int, r: Read): AccessibilityNodeInfo? =
-                if (d == Display.DEFAULT_DISPLAY) svc().findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                else r.snap.nodes.firstOrNull { it.isEditable && it.isFocused }
         },
         object : ScreenTool("screen_set_wheel", Risk.write, true,
             "Set a wheel picker to a value in one call (time/date/number spinners, NumberPicker, the scrolling columns in alarm, " +
@@ -640,7 +714,7 @@ class ScreenTools @Inject constructor(
                 fun i(k: String) = args.int(k) ?: throw InvalidArgsException("missing $k")
                 val before = read(call, d).frame
                 svc().swipe(i("x1").toFloat(), i("y1").toFloat(), i("x2").toFloat(), i("y2").toFloat(), (args.int("durationMs") ?: 300).toLong().coerceIn(50, 5000), d)
-                return after(call, t, before, "Swiped")
+                return after(call, t, before, "Swiped", scrolling = true)
             }
         },
         object : ScreenTool("screen_scroll", Risk.write, true, "Scroll the screen or a scrollable element.", {
@@ -665,11 +739,12 @@ class ScreenTools @Inject constructor(
                         else -> svc().swipe(cx - dx, cy, cx + dx, cy, 350, d)
                     }
                 }
-                return after(call, t, r.frame, "Scrolled $dir")
+                return after(call, t, r.frame, "Scrolled $dir", scrolling = true)
             }
         },
         object : ScreenTool("screen_key", Risk.write, true,
-            "Press a key. enter/search = the keyboard's action key in the focused field (submit a search box or a form); delete = backspace; " +
+            "Press a key. search requires a verified search field. enter is a separate editor action, never for chat, passwords or retrying a withheld submission. " +
+                "delete = backspace; " +
                 "back/home/recents; notifications/quick_settings open the shade; lock_screen turns the screen off. " +
                 "On the agent screen only enter/search/delete/back/home apply.", {
             string("key", "Key", required = true, enum = listOf("enter", "search", "delete", "back", "home", "recents", "notifications", "quick_settings", "lock_screen"))
@@ -677,17 +752,19 @@ class ScreenTools @Inject constructor(
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
                 val key = args.reqStr("key")
                 val d = t.displayId
+                val watch = if (t.agent) agent.watch(call.sessionId) else null
                 val r = read(call, d)
                 if (key == "enter" || key == "search") {
-                    val focused = r.snap.nodes.firstOrNull { it.isFocused && it.isEditable }
-                    if (focused?.isPassword == true || r.frame.elements.any { ScreenDecision.plainSend(it.label) })
+                    val focused = focusedInput(d, r)
+                    if (focused == null || !focused.isFocused || !r.allowsKeyboard(focused, searchOnly = key == "search") ||
+                        !editorAllowsKey(d, r.frame.packageName, searchOnly = key == "search"))
                         return ToolResult.error("explicit_action_required",
                             "Do not submit this field by keyboard. Use the verified native action or leave it to the user.")
+                    EngineCalls.ensureCallActive()
                 }
-                val watch = if (t.agent) agent.watch(call.sessionId) else null
                 val done: String = when (key) {
                     "enter", "search" -> pressEnter(key == "search", d, r) ?: return ToolResult.error("failed",
-                        "Could not press $key: the focused field takes no editor action and shell access (Shizuku or ADB) is not available. Tap the on-screen search/send button instead (screen_read to find it).")
+                        "Could not press $key. Read the screen and check the draft; do not retry automatically.")
                     "delete" -> when {
                         d == Display.DEFAULT_DISPLAY && svc().deleteBackward() -> "Deleted one character"
                         shellKey(67, d) -> "Pressed delete (shell)"
@@ -719,21 +796,32 @@ class ScreenTools @Inject constructor(
                 int("timeoutMs", "Default 10000, max 30000")
             }) {
             override suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult {
-                val text = args.str("text"); val pkg = args.str("package")
+                val text = args.str("text")?.takeIf { it.isNotBlank() }
+                val pkg = args.str("package")?.takeIf { it.isNotBlank() }
                 if (text == null && pkg == null) throw InvalidArgsException("Give text and/or package")
                 val gone = args.bool("gone") == true
-                val until = SystemClock.elapsedRealtime() + (args.int("timeoutMs") ?: 10_000).coerceIn(500, 30_000)
-                while (true) {
-                    val snap = svc().snapshot(t.displayId)
+                val timeout = (args.int("timeoutMs") ?: 10_000).coerceIn(500, 30_000).toLong()
+                fun matches(snap: ScreenSnapshot): Boolean {
                     val hasText = text == null || snap.elements.any { e -> (e.text ?: "").contains(text, true) || (e.desc ?: "").contains(text, true) }
-                    val ok = (pkg == null || snap.packageName == pkg) && (if (gone && text != null) !hasText else hasText)
-                    if (ok || SystemClock.elapsedRealtime() > until) {
-                        val r = Read(snap, view(call, t.displayId).ids.assign(snap.packageName, snap.elements))
-                        return ToolResult.text("${if (ok) "Condition met" else "Timed out waiting"} — ${full(call, t, r, 6000, forceOcr = false)}")
-                            .withOutcome(null, r.frame.fingerprint)
-                    }
-                    delay(500)
+                    return (pkg == null || snap.packageName == pkg) && (if (gone && text != null)
+                        !hasText && snap.packageName != null && snap.elements.any { !it.system } else hasText)
                 }
+                val service = svc()
+                fun lostScreen() = t.agent && (agent.current(call.sessionId) != t.displayId ||
+                    agent.userTookOver(call.sessionId))
+                val snap = DiveWait(service.diveSignals).until(timeout, 500, {
+                    if (lostScreen() || DshAccessibilityService.instance !== service ||
+                        io.github.jackwener.dsh.feature.settings.KeychainWindow.active) null
+                    else service.snapshot(t.displayId)
+                }) { it == null || matches(it) }
+                if (snap == null || lostScreen() || DshAccessibilityService.instance !== service)
+                    return ToolResult.error("screen_not_visible", "The original screen is no longer available. Stop and verify before continuing.")
+                if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active)
+                    return ToolResult.error("secure_page", "Private keychain is open.")
+                if (t.agent && agent.showsProtected(t.displayId)) return protectedScreen(call, t, name)
+                val r = observed(call, snap)
+                return ToolResult.text("${if (matches(snap)) "Condition met" else "Timed out waiting"} — ${full(call, t, r, 6000, forceOcr = false)}")
+                    .withOutcome(null, r.frame.fingerprint)
             }
         },
         object : Tool("hand_to_user", ToolGroup.Screen, Risk.read, false,
@@ -750,6 +838,53 @@ class ScreenTools @Inject constructor(
     )
 
     private fun JsonObject.only(vararg keys: String) = JsonObject(filter { it.key in keys })
+
+    private fun focusedInput(d: Int, r: Read): AccessibilityNodeInfo? =
+        if (d == Display.DEFAULT_DISPLAY) svc().findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        else r.snap.nodes.singleOrNull { it.isEditable && it.isFocused }
+
+    private fun Read.allowsKeyboard(field: AccessibilityNodeInfo, searchOnly: Boolean): Boolean {
+        val pkg = frame.packageName ?: return false
+        if (field.packageName?.toString() != pkg || !field.isVisibleToUser || !field.isEnabled || !field.isEditable) return false
+        val index = snap.nodes.indexOf(field)
+        val element = frame.elements.getOrNull(index) ?: return false
+        if (snap.nodes.indices.firstOrNull { !frame.elements[it].system }?.let { snap.nodes[it].windowId } != field.windowId)
+            return false
+        val hint = field.hintText?.toString() ?: if (field.isShowingHintText) field.text?.toString() else null
+        val label = if (Build.VERSION.SDK_INT >= 30) field.actionList.firstOrNull {
+            it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+        }?.label?.toString() else null
+        return ScreenDecision.keyboardAllowed(element, hint, field.isPassword, frame.elements, searchOnly, label)
+    }
+
+    private fun editorAllowsKey(d: Int, pkg: String?, searchOnly: Boolean): Boolean {
+        if (d != Display.DEFAULT_DISPLAY || Build.VERSION.SDK_INT < 33) return true
+        val editor = svc().inputMethod?.currentInputEditorInfo ?: return true
+        val action = editor.imeOptions and EditorInfo.IME_MASK_ACTION
+        if (editor.packageName != pkg || action == EditorInfo.IME_ACTION_SEND) return false
+        return !searchOnly || (action == EditorInfo.IME_ACTION_SEARCH &&
+            (editor.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0)
+    }
+
+    // ACTION_IME_ENTER can also mean Send. Never retry an automatic search with a global key event.
+    private suspend fun submitSearch(call: CallContext, t: ScreenTarget, original: Read, target: AccessibilityNodeInfo,
+                                     expected: String, typed: String?): String {
+        val draft = "Search not submitted: could not verify the focused search action. Check the draft. Do not retry with Enter."
+        val d = t.displayId
+        if (t.agent && (agent.showsProtected(d) || agent.userTookOver(call.sessionId))) return draft
+        val fresh = read(call, d)
+        val field = focusedInput(d, fresh) ?: return draft
+        if (fresh.frame.packageName != original.frame.packageName || field != target || field.windowId != target.windowId ||
+            !field.refresh() || !field.isFocused || !fresh.allowsKeyboard(field, searchOnly = true)) return draft
+        if (!ScreenDecision.searchReadbackMatches(expected, typed, TextInput.shownText(field)))
+            return "Search not submitted: the full query could not be verified. Check the draft before doing anything else."
+        if (Build.VERSION.SDK_INT < 30) return draft
+        val enter = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+        if (field.actionList.none { it.id == enter } || !editorAllowsKey(d, fresh.frame.packageName, searchOnly = true)) return draft
+        EngineCalls.ensureCallActive()
+        return if (field.performAction(enter)) "Requested Search once. Verify the results on screen."
+        else "Search was not confirmed. Check the screen; do not retry automatically."
+    }
 
     /** Enter/Search in the focused field: accessibility IME action, DSH keyboard, then Shizuku keyevent. Returns how, or null. */
     private suspend fun pressEnter(search: Boolean, d: Int, r: Read): String? {

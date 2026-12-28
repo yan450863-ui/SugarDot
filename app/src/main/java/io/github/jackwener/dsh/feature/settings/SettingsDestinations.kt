@@ -94,7 +94,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
             val (label, description) = groupLabel(group)
             "${text(phoneGroupTitle(group))} ${text(label)} ${text(description)}"
         }
-        val legacy = if (capability.screenControls) "基础能力 高级能力 增强能力 工具开关" else ""
+        val legacy = if (capability.screenControls) "SugarDive Dive 手机操控 手机操作 屏幕操作 屏幕控制 无障碍 后台屏 基础能力 高级能力 增强能力 工具开关" else ""
         row(phone, capability.title, "${text(capability.description)} $aliases $legacy")
     }
     page(phone, R.string.notification_apps, NotifAppsRoute, "通知读取范围 屏蔽通知 通知黑名单 通知过滤")

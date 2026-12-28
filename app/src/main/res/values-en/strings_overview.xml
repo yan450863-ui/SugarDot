@@ -1,7 +1,7 @@
 <resources>
     <string name="overview_core">Quick access</string>
     <string name="overview_agent">Agent &amp; automation</string>
-    <string name="overview_install">Install tools</string>
+    <string name="overview_install">Enhancement modules</string>
     <string name="overview_model">Current model</string>
     <string name="overview_env">Environment</string>
     <string name="overview_services">Providers and models</string>

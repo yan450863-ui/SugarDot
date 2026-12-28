@@ -1,7 +1,8 @@
 package io.github.jackwener.dsh.core.engine
 
 import android.content.Context
-import android.net.Uri
+import io.github.jackwener.dsh.core.update.Sha256
+import java.nio.file.StandardOpenOption
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -22,7 +23,8 @@ internal object ProgrammingKit {
 
     enum class State { Missing, Installed, Broken }
 
-    data class Versions(val v1: State = State.Missing, val v2: State = State.Missing) {
+    data class Versions(val v1: State = State.Missing, val v2: State = State.Missing,
+        val revision: Int = if (v2 == State.Installed) KitSources.BASE else 0) {
         val active get() = when {
             v2 == State.Installed -> Version.V2
             v1 == State.Installed -> Version.V1
@@ -39,7 +41,10 @@ internal object ProgrammingKit {
             removable != null -> State.Broken
             else -> State.Missing
         }
-        fun accepts(version: Version) = v2 == State.Missing && (version == Version.V2 || v1 == State.Missing)
+        fun accepts(version: Version, candidate: Int = KitSources.BASE) = when (version) {
+            Version.V1 -> v2 == State.Missing && v1 != State.Installed
+            Version.V2 -> v2 != State.Installed || candidate > revision
+        }
     }
 
     fun versions(root: File?) = if (root == null) Versions() else Store(root).versions()
@@ -52,7 +57,14 @@ internal object ProgrammingKit {
     ) {
         private val opt = File(root, "opt")
 
-        fun versions() = Versions(inspect(Version.V1), inspect(Version.V2))
+        fun versions(): Versions {
+            val v2 = inspect(Version.V2)
+            val receipt = File(File(opt, Version.V2.directory), ".revision")
+            val revision = if (v2 != State.Installed) 0 else if (lstat(receipt) == FileKind.NONE) KitSources.BASE
+                else if (lstat(receipt) == FileKind.FILE && receipt.length() in 1..5L)
+                    receipt.readText().toIntOrNull()?.takeIf { it in KitSources.BASE..99999 } ?: 0 else 0
+            return Versions(inspect(Version.V1), if (v2 == State.Installed && revision == 0) State.Broken else v2, revision)
+        }
 
         // Check every intermediate directory too. A nested SDK symlink must not satisfy readiness.
         private fun regularFile(dir: File, path: String): Boolean {
@@ -64,8 +76,9 @@ internal object ProgrammingKit {
             return lstat(current) == FileKind.FILE
         }
 
-        fun inspect(version: Version): State {
-            val dir = File(opt, version.directory)
+        fun inspect(version: Version): State = inspectDir(version, File(opt, version.directory))
+
+        private fun inspectDir(version: Version, dir: File): State {
             return try {
                 if (lstat(opt) != FileKind.DIRECTORY) return State.Broken
                 when (lstat(dir)) {
@@ -82,6 +95,48 @@ internal object ProgrammingKit {
                 State.Installed
             } catch (_: IOException) {
                 State.Broken
+            }
+        }
+
+        /** Install into a sibling. The live compiler and its signing key survive every failed preparation. */
+        fun stage(version: Version, revision: Int, prepare: (File) -> Unit) {
+            check(lstat(opt) == FileKind.DIRECTORY) { "请先修复 Linux v2" }
+            val target = File(opt, version.directory)
+            val next = File(opt, "." + version.directory + ".pending")
+            val previous = File(opt, "." + version.directory + ".previous")
+            if (lstat(previous) != FileKind.NONE) {
+                if (lstat(target) == FileKind.NONE) check(previous.renameTo(target)) { "未能恢复旧版编程工具" }
+                else {
+                    check(inspect(version) == State.Installed) { "旧版工具仍在备份中，已停止更新" }
+                    removeTree(previous)
+                }
+            }
+            val before = versions()
+            check(before.accepts(version, revision)) { "已安装相同或更高版本的编程工具" }
+            val wasPresent = lstat(target) != FileKind.NONE
+            if (wasPresent) check(lstat(target) == FileKind.DIRECTORY) { "编程工具目录异常，请先检查原安装" }
+            if (lstat(next) != FileKind.NONE) removeTree(next)
+            try {
+                prepare(next)
+                check(lstat(next) == FileKind.DIRECTORY && inspectDir(version, next) == State.Installed) {
+                    "编程工具未通过安装检查，已保留原版本。"
+                }
+                // Older versions could store the debug key inside the kit. Copy only a regular file.
+                val key = File(target, "debug.jks")
+                if (wasPresent && lstat(key) != FileKind.NONE) {
+                    check(lstat(key) == FileKind.FILE && lstat(File(next, "debug.jks")) == FileKind.NONE) {
+                        "无法保留原有调试签名，已停止更新"
+                    }
+                    Files.copy(key.toPath(), File(next, "debug.jks").toPath())
+                }
+                if (wasPresent) check(target.renameTo(previous)) { "无法备份旧版编程工具" }
+                if (!next.renameTo(target)) {
+                    if (wasPresent) check(previous.renameTo(target)) { "原版本已备份，请重新打开增强模块后重试。" }
+                    error("无法启用编程工具，已保留原版本。")
+                }
+                if (wasPresent) runCatching { removeTree(previous) }
+            } finally {
+                if (lstat(next) != FileKind.NONE) runCatching { removeTree(next) }
             }
         }
 
@@ -129,38 +184,63 @@ internal object ProgrammingKit {
         return requireNotNull(identify(size, digest.digest().joinToString("") { "%02x".format(it) })) { invalid }
     }
 
-    fun install(context: Context, uri: Uri) = LinuxToolsLifecycle.whileIdle {
+    /** An import has already been copied to a private file and identified by length and digest. */
+    fun install(context: Context, archive: File, version: Version) = withInstaller(context, version) { root, home, store ->
+        check(identify(archive.length(), Sha256.of(archive)) == version) { "导入包校验失败" }
+        val input = File(home, "kit.zip")
+        Files.createLink(input.toPath(), archive.toPath())
+        store.stage(version, if (version == Version.V2) KitSources.BASE else 1) {
+            runInstaller(context, root, home, version, "sugar_app.py", "stage-android", input.path)
+        }
+    }
+
+    fun installOnline(context: Context, plan: KitSources, files: Map<String, File>) =
+        withInstaller(context, Version.V2) { root, home, store ->
+            val sources = File(home, "sources").apply { check(mkdir()) }
+            for ((name, artifact) in plan.parts) {
+                val part = files.getValue(name)
+                check(LinuxFsOps.lstat(part) == FileKind.FILE && part.length() == artifact.size && Sha256.of(part) == artifact.sha256) {
+                    "$name 校验失败，已保留原版本。"
+                }
+                Files.createLink(File(sources, name).toPath(), part.toPath())
+            }
+            store.stage(Version.V2, plan.revision) { pending ->
+                runInstaller(context, root, home, Version.V2, "sugar_kit_install.py", sources.path, "/opt/" + pending.name)
+                check(LinuxFsOps.lstat(pending) == FileKind.DIRECTORY) { "未能生成编程工具目录" }
+                // The ready marker identifies the V2 layout accepted by both launcher versions.
+                // The revision also records compatible updates assembled from verified upstream parts.
+                Files.write(File(pending, ".revision").toPath(), plan.revision.toString().toByteArray(), StandardOpenOption.CREATE_NEW)
+                Files.write(File(pending, "ready").toPath(), V2_HASH.toByteArray(), StandardOpenOption.CREATE_NEW)
+            }
+        }
+
+    private fun withInstaller(context: Context, version: Version, install: (File, File, Store) -> Unit) = LinuxToolsLifecycle.whileIdle {
         val root = LinuxRuntimeInstaller.installedRoot(context) ?: error("请先安装 Linux v2")
-        val store = Store(root)
-        val current = store.versions()
-        check(current.accepts(Version.V2)) { "编程工具 V2 已存在，请先检查当前状态" }
-        check(root.usableSpace >= 900L * 1024 * 1024) { "安装编程工具至少需要 900 MiB 可用空间" }
+        val required = if (version == Version.V2) 1400L else 900L
+        check(root.usableSpace >= required * 1024 * 1024) { "安装编程工具还需要 $required MiB 可用空间" }
         val home = Files.createTempDirectory(context.cacheDir.toPath(), "android-kit-").toFile()
         try {
-            val archive = File(home, "kit.zip")
-            val source = context.contentResolver.openInputStream(uri) ?: error("无法读取编程工具包")
-            val version = source.use { input -> archive.outputStream().use { copyVerified(input, it) } }
-            if (version == Version.V2) check(root.usableSpace >= 1400L * 1024 * 1024) { "编程工具 V2 解压还需要约 1.4 GiB 可用空间" }
-            check(current.accepts(version)) { "已保留编程工具 V1，请选择 ${Version.V2.archive} 升级" }
-            val script = File(home, "install.py")
-            context.assets.open("sugar_app.py").use { input -> script.outputStream().use { input.copyTo(it) } }
-            val started = LinuxEngineLauncher.startCommand(context, root,
-                listOf("/usr/bin/python3", "-I", script.path, "install-android", archive.path), home, privateHome = home)
-            val process = started.process
-            try {
-                process.outputStream.close()
-                val timeout = if (version == Version.V2) 600L else 180L
-                check(process.waitFor(timeout, TimeUnit.SECONDS)) { "编程工具 $version 安装超时，请检查剩余空间" }
-                check(process.exitValue() == 0 && store.inspect(version) == State.Installed) {
-                    "编程工具 $version 安装失败，请检查 Linux v2、ARM64 兼容性和可用空间"
-                }
-            } finally {
-                terminateLinuxProcess(process, stop = started::stop)
-                process.inputStream.close()
-                process.errorStream.close()
-            }
+            val scripts = listOf("sugar_app.py", "sugar_kit_install.py")
+            for (file in scripts) context.assets.open(file).use { input -> File(home, file).outputStream().use { input.copyTo(it) } }
+            install(root, home, Store(root))
         } finally {
-            LinuxFsOps.removeTree(home)
+            runCatching { LinuxFsOps.removeTree(home) }
+        }
+    }
+
+    private fun runInstaller(context: Context, root: File, home: File, version: Version, script: String, vararg args: String) {
+        val started = LinuxEngineLauncher.startCommand(context, root,
+            listOf("/usr/bin/python3", "-I", File(home, script).path, *args), home, privateHome = home)
+        val process = started.process
+        try {
+            process.outputStream.close()
+            val timeout = if (version == Version.V2) 600L else 180L
+            check(process.waitFor(timeout, TimeUnit.SECONDS)) { "编程工具 $version 安装超时，请检查剩余空间" }
+            check(process.exitValue() == 0) { "编程工具 $version 安装失败，请检查 Linux v2、ARM64 兼容性和可用空间。" }
+        } finally {
+            terminateLinuxProcess(process, stop = started::stop)
+            process.inputStream.close()
+            process.errorStream.close()
         }
     }
 }

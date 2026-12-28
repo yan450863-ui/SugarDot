@@ -1,0 +1,289 @@
+{
+  "kind": "sugardot-android-kit-v2",
+  "abi": "arm64-v8a",
+  "revision": 2,
+  "minCode": 159,
+  "components": [
+    {
+      "file": "7zip.deb",
+      "size": 1423436,
+      "sha256": "1cee2b61a2107fedd3d8c31265171ef6fbfb86a0a995df98a6066dfca66b1982",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/7/7zip/7zip_25.01+dfsg-1~deb13u2_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/7/7zip/7zip_25.01+dfsg-1~deb13u2_arm64.deb"
+      ]
+    },
+    {
+      "file": "aapt.deb",
+      "size": 40092,
+      "sha256": "e5b7af14be126c7c9ea17fb98ea7575f2b9b86d56034711f7582d6afbbd5e6ee",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-frameworks-base/aapt_14~beta1-3_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-frameworks-base/aapt_14~beta1-3_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libaapt.deb",
+      "size": 783316,
+      "sha256": "cc3e226dddaa2286fe13b3d3e0421b665a87169a1864493107abb29e54bf7321",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-frameworks-base/android-libaapt_14~beta1-3_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-frameworks-base/android-libaapt_14~beta1-3_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libandroidfw.deb",
+      "size": 154532,
+      "sha256": "10761936b069e907ad88889ee359fcebf2b3ebe56e78416e08019a5a9d00c489",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-frameworks-base/android-libandroidfw_14~beta1-3_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-frameworks-base/android-libandroidfw_14~beta1-3_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libbacktrace.deb",
+      "size": 140240,
+      "sha256": "04c1dac957f1c8ddd4226517ae08cab061b9e9f788857babdcb5493f43215483",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-tools/android-libbacktrace_34.0.5-12_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-tools/android-libbacktrace_34.0.5-12_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libbase.deb",
+      "size": 94316,
+      "sha256": "1b1460faa12cf04611cb58ff02808608fd2e3be642b72752a189c4ab84112a20",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-tools/android-libbase_34.0.5-12_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-tools/android-libbase_34.0.5-12_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libcutils.deb",
+      "size": 39940,
+      "sha256": "683ec66783e0d54e91bee661af7f758528b2c85163d585ae936d1cfd5bf8d661",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-tools/android-libcutils_34.0.5-12_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-tools/android-libcutils_34.0.5-12_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-liblog.deb",
+      "size": 39088,
+      "sha256": "7ce80b00c4592d0021ce2973d922f1c014fbbe33a289690732dfb556bfbbec96",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-tools/android-liblog_34.0.5-12_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-tools/android-liblog_34.0.5-12_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libutils.deb",
+      "size": 56368,
+      "sha256": "c397f2a00a5ecdd7c59bb49b22bd97729a416cdd37616e99a410f31e47f809c0",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-tools/android-libutils_34.0.5-12_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-tools/android-libutils_34.0.5-12_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libziparchive.deb",
+      "size": 48708,
+      "sha256": "fe92ec46af11b26bcb51d107d7e016fdaa9fa60186bcda7289ada0be05e67b11",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-tools/android-libziparchive_34.0.5-12_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-tools/android-libziparchive_34.0.5-12_arm64.deb"
+      ]
+    },
+    {
+      "file": "libbsd0.deb",
+      "size": 128944,
+      "sha256": "6827c1b3ad8dcbf3478803f9150359433e3376a3bde01c4503888a22eb3924e3",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb"
+      ]
+    },
+    {
+      "file": "libmd0.deb",
+      "size": 33664,
+      "sha256": "772e86842fd3fa1816a0cfee4833a73996aaa550461491543b886b9c8f999052",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb"
+      ]
+    },
+    {
+      "file": "libpng16-16t64.deb",
+      "size": 275220,
+      "sha256": "57177299a638e30032a7191cc32a1b25fe4de7565164d770685d6d7f56771317",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/libp/libpng1.6/libpng16-16t64_1.6.48-1+deb13u6_arm64.deb"
+      ]
+    },
+    {
+      "file": "libprotobuf32t64.deb",
+      "size": 858432,
+      "sha256": "51bf38fcca667be0deef732a903563ee6ffa9bfc04433310c2c49e4c92d06b09",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/p/protobuf/libprotobuf32t64_3.21.12-11+deb13u1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/p/protobuf/libprotobuf32t64_3.21.12-11+deb13u1_arm64.deb"
+      ]
+    },
+    {
+      "file": "libzopfli1.deb",
+      "size": 95224,
+      "sha256": "455bcc3f802c67a2b41d5c16ffda04ebbc4167abe6c5d7201e9a4b3517d0e279",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/z/zopfli/libzopfli1_1.0.3-3_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/z/zopfli/libzopfli1_1.0.3-3_arm64.deb"
+      ]
+    },
+    {
+      "file": "openjdk-21-jdk-headless.deb",
+      "size": 82222940,
+      "sha256": "3b80ec23837a12783c98be4192d72558df845e844b81445031b550280ac38dbf",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/o/openjdk-21/openjdk-21-jdk-headless_21.0.13+9-1~deb13u2_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/o/openjdk-21/openjdk-21-jdk-headless_21.0.13+9-1~deb13u2_arm64.deb"
+      ]
+    },
+    {
+      "file": "openjdk-21-jre-headless.deb",
+      "size": 40843856,
+      "sha256": "0d9d1cf9e0aab5668639f5bc97121a4e39b2fcf9250625d102b5ce2889aab029",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/o/openjdk-21/openjdk-21-jre-headless_21.0.13+9-1~deb13u2_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/o/openjdk-21/openjdk-21-jre-headless_21.0.13+9-1~deb13u2_arm64.deb"
+      ]
+    },
+    {
+      "file": "zipalign.deb",
+      "size": 26452,
+      "sha256": "140289c75a489b6e2db5403bcbac62262d9cd955929c4d03fdb676f70ef0a80f",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-build/zipalign_10.0.0+r36-1.1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-build/zipalign_10.0.0+r36-1.1_arm64.deb"
+      ]
+    },
+    {
+      "file": "dexdump.deb",
+      "size": 43092,
+      "sha256": "900dec4e9be84dbe0b4a79cc33ecd5fcb150abd4728213345da093db418f6b7e",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-art/dexdump_14.0.0+r15-4+b1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-art/dexdump_14.0.0+r15-4+b1_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libart.deb",
+      "size": 1960452,
+      "sha256": "1bec73ce9e89e2919d88a24bc0c0299e196773d8bd3fa1a193f30ed95dc4c915",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-art/android-libart_14.0.0+r15-4+b1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-art/android-libart_14.0.0+r15-4+b1_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libnativebridge.deb",
+      "size": 14952,
+      "sha256": "7c5b07d4414c13a944748d0e797bfe155f7fff2852a7f98a6d67a90e207d7d7f",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-art/android-libnativebridge_14.0.0+r15-4+b1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-art/android-libnativebridge_14.0.0+r15-4+b1_arm64.deb"
+      ]
+    },
+    {
+      "file": "android-libnativeloader.deb",
+      "size": 13132,
+      "sha256": "4fa10437feed00b146453269dc71748f632269ff91fa57029315c494c335059c",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/a/android-platform-art/android-libnativeloader_14.0.0+r15-4+b1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/a/android-platform-art/android-libnativeloader_14.0.0+r15-4+b1_arm64.deb"
+      ]
+    },
+    {
+      "file": "libatomic1.deb",
+      "size": 10128,
+      "sha256": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb"
+      ]
+    },
+    {
+      "file": "libtinyxml2-11.deb",
+      "size": 29808,
+      "sha256": "596a10c41466c126c61ecfeed5d31f515066abccf5b2a2a6587e85473540eca9",
+      "urls": [
+        "https://deb.debian.org/debian/pool/main/t/tinyxml2/libtinyxml2-11_11.0.0+dfsg-1+b1_arm64.deb",
+        "https://mirrors.tuna.tsinghua.edu.cn/debian/pool/main/t/tinyxml2/libtinyxml2-11_11.0.0+dfsg-1+b1_arm64.deb"
+      ]
+    },
+    {
+      "file": "platform-36_r02.zip",
+      "size": 65878410,
+      "sha256": "37607369a28c5b640b3a7998868d45898ebcb777565a0e85f9acf36f29631d2e",
+      "urls": [
+        "https://dl.google.com/android/repository/platform-36_r02.zip"
+      ]
+    },
+    {
+      "file": "build-tools_r36_linux.zip",
+      "size": 63737259,
+      "sha256": "5d9ac77fb6ff43d9da518a337b4fcf8f9097113df531d99ccefe80ef7ce8250b",
+      "urls": [
+        "https://dl.google.com/android/repository/build-tools_r36_linux.zip"
+      ]
+    },
+    {
+      "file": "build-tools_r37_linux.zip",
+      "size": 66135704,
+      "sha256": "01af179347cbcd9c208b7f8171f7b21f6dd1d2f85bcd15e88caa51d5d7b86060",
+      "urls": [
+        "https://dl.google.com/android/repository/build-tools_r37_linux.zip"
+      ]
+    },
+    {
+      "file": "aapt2",
+      "size": 6661672,
+      "sha256": "7512ff7e381bea6fd310b6f6e347422c8fda21e07c6e3f0162742e95eb9d7f98",
+      "urls": [
+        "https://github.com/Commit451/android-arm-build-tools/releases/download/platform-tools-36.0.0/aapt2"
+      ]
+    },
+    {
+      "file": "aidl",
+      "size": 2234776,
+      "sha256": "8c97356b8bba8f7aad44cfd408e3ee24c66a1258244b5d08af1c9249f50dd659",
+      "urls": [
+        "https://github.com/Commit451/android-arm-build-tools/releases/download/platform-tools-36.0.0/aidl"
+      ]
+    },
+    {
+      "file": "zipalign",
+      "size": 199824,
+      "sha256": "e8856fb24b10095eb6e940c577ce96d89ddbfc45aa0f7eeaef1597ef68f11a12",
+      "urls": [
+        "https://github.com/Commit451/android-arm-build-tools/releases/download/platform-tools-36.0.0/zipalign"
+      ]
+    },
+    {
+      "file": "split-select",
+      "size": 1707816,
+      "sha256": "fb7f0c3c87dbd4243d7e1277ba64ded2399389244058b6a4c969cc615360766c",
+      "urls": [
+        "https://github.com/Commit451/android-arm-build-tools/releases/download/platform-tools-36.0.0/split-select"
+      ]
+    },
+    {
+      "file": "gradle-9.8.2-bin.zip",
+      "size": 151620138,
+      "sha256": "21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607",
+      "urls": [
+        "https://downloads.gradle.org/distributions/gradle-9.8.2-bin.zip",
+        "https://services.gradle.org/distributions/gradle-9.8.2-bin.zip"
+      ]
+    }
+  ]
+}

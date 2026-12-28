@@ -358,6 +358,7 @@ class SettingsViewModel @Inject constructor(
                    widgets: Boolean? = null, generate: Boolean? = null) = viewModelScope.launch {
         repo.setVisuals(mode, images, widgets, generate)
     }
+    suspend fun setSearchImages(on: Boolean) { repo.setVisuals(null, on, null, null) }
     fun setTaskIsland(on: Boolean) = viewModelScope.launch { repo.setTaskIsland(on) }
     fun setBallStatus(on: Boolean) = viewModelScope.launch { repo.setBallStatus(on) }
     suspend fun setLimits(daily: Long, session: Long) { repo.setLimits(daily, session) }

@@ -93,6 +93,7 @@ import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
+import io.github.jackwener.dsh.core.designsystem.FeedbackHost
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.SettingsDsh
 import io.github.jackwener.dsh.core.designsystem.schemeOf
@@ -190,6 +191,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                     .22f to Dsh.colors.bgBase,
                     1f to Dsh.colors.bgBase,
                 )
+            FeedbackHost {
             Column(Modifier.fillMaxSize().background(colors.bgBase).background(backdrop).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
@@ -211,6 +213,7 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                     content()
                 }
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().navigationBarsPadding()) { footer() }
+            }
             }
         }
     }
@@ -390,7 +393,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         ),
         R.string.overview_agent to listOf(
             settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = "功能模型"),
-            SettingsIndexEntry(stringResource(R.string.overview_install), keywords = "联网搜索 图片搜索 网页搜索 图源 Linux 扩展 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
+            SettingsIndexEntry(stringResource(R.string.overview_install), keywords = "联网搜索 图片搜索 网页搜索 图源 Linux 安装扩展 增强模块 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 更新 卸载 导入 Python Git") {
                 InstallationRow(installed)
             },
             SettingsIndexEntry(stringResource(R.string.settings_agent_experience), keywords = "应用经验 学习 记忆 示范 教学 待确认 已保存") {

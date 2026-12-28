@@ -37,7 +37,8 @@ data class UiElement(
 }
 
 /** A screen read with stable ids ([ids] parallel to [elements]). */
-class Frame(val seq: Int, val packageName: String?, val elements: List<UiElement>, val ids: List<String>) {
+class Frame(val seq: Int, val packageName: String?, val elements: List<UiElement>, val ids: List<String>,
+            val windowId: Int? = null) {
     private val index by lazy { ids.withIndex().associate { it.value to it.index } }
     fun indexOf(id: String): Int? = index[id]
 
@@ -82,9 +83,9 @@ class StableIds(private val maxShift: Int = 48, private val maxRelocate: Int = 5
 
     /** An empty read during a transition (no app, no elements) does not become the base of the next one. */
     @Synchronized
-    fun assign(packageName: String?, elements: List<UiElement>): Frame {
+    fun assign(packageName: String?, elements: List<UiElement>, windowId: Int? = null): Frame {
         if (packageName == null && elements.isEmpty()) return Frame(++seq, null, elements, emptyList())
-        val prev = latest?.takeIf { it.packageName == packageName }
+        val prev = latest?.takeIf { it.packageName == packageName && it.windowId == windowId }
         val free = prev?.elements?.indices?.groupBy { prev.elements[it].identity }?.mapValues { it.value.toMutableList() }.orEmpty()
         val ids = elements.map { e ->
             val candidates = free[e.identity]
@@ -97,7 +98,7 @@ class StableIds(private val maxShift: Int = 48, private val maxRelocate: Int = 5
             old.ids.forEachIndexed { i, id -> if (id !in kept) retired[id] = old.elements[i] }
         }
         ids.forEach { retired.remove(it) }
-        return Frame(++seq, packageName, elements, ids).also { latest = it }
+        return Frame(++seq, packageName, elements, ids, windowId).also { latest = it }
     }
 
     sealed interface Lookup {
@@ -156,9 +157,12 @@ class ScreenDiff(val added: List<Int>, val removed: List<Int>, val changed: List
             val newIds = newApp.map { new.ids[it] }.toSet()
             val added = newApp.filter { new.ids[it] !in oldIds }
             val removed = oldApp.filter { old.ids[it] !in newIds }
-            val changed = newApp.filter { i -> oldIds[new.ids[i]]?.let { old.elements[it].content() != new.elements[i].content() } == true }
+            val changed = newApp.filter { i -> oldIds[new.ids[i]]?.let {
+                SugarDive.moved(old.elements[it], new.elements[i]) || old.elements[it].content() != new.elements[i].content()
+            } == true }
             val total = maxOf(oldApp.size, newApp.size, 1)
-            val page = old.packageName != new.packageName || (added.size + removed.size).toDouble() / (2 * total) > PAGE_SHARE ||
+            val page = old.packageName != new.packageName || old.windowId != new.windowId ||
+                (added.size + removed.size).toDouble() / (2 * total) > PAGE_SHARE ||
                 (oldApp.isNotEmpty() && removed.size.toDouble() / oldApp.size > PAGE_SHARE)
             return ScreenDiff(added, removed, changed, page)
         }

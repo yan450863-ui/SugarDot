@@ -1,7 +1,7 @@
 <resources>
     <string name="overview_core">Основное</string>
     <string name="overview_agent">Агент и автоматизация</string>
-    <string name="overview_install">Установка компонентов</string>
+    <string name="overview_install">Модули</string>
     <string name="overview_model">Текущая модель</string>
     <string name="overview_env">Окружение</string>
     <string name="overview_services">Поставщики и модели</string>

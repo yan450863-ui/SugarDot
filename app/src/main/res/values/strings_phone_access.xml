@@ -6,8 +6,8 @@
     <string name="phone_mobile_operation">手机操作</string>
     <string name="phone_data_access">数据访问</string>
     <string name="phone_tasks_runtime">任务与运行</string>
-    <string name="phone_screen_access">屏幕操作</string>
-    <string name="phone_screen_access_desc">无障碍、后台屏与连接方式</string>
+    <string name="phone_screen_access">SugarDive</string>
+    <string name="phone_screen_access_desc">手机操控 · 主屏、后台屏与无障碍</string>
     <string name="phone_apps_browser">应用与浏览器</string>
     <string name="phone_apps_browser_desc">打开应用、分享内容和浏览网页</string>
     <string name="phone_system_settings">系统设置</string>

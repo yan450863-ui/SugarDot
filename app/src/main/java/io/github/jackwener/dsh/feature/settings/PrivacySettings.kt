@@ -291,7 +291,8 @@ private fun PrivacySwitchRow(
 ) {
     val colors = Dsh.colors
     val toggle = if (checked == null) Modifier.semantics(mergeDescendants = true) {}
-        else Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+        else Modifier.toggleable(checked, enabled = enabled, role = Role.Switch,
+            onValueChange = io.github.jackwener.dsh.core.designsystem.switchChange(checked, onChange, title))
     Row(Modifier.settingSearchTarget(title).fillMaxWidth().heightIn(min = 58.dp).then(toggle)
         .padding(horizontal = 18.dp, vertical = if (primary) 12.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

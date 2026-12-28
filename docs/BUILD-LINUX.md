@@ -2,7 +2,7 @@
 
 本文对应 [发行配置](../tools/release.properties) `4.0.0`（`versionCode=118`），包名 `io.github.jackwener.dsh.linux.standalone`，仅支持 ARM64。下文记录本地构建与验收，线上可用性以实际发行附件为准。
 
-**基础对话可直接使用 APK。** `:engine` 进程通过 JNI 启动 Android Node.js 24.22.1，内置模型服务直接运行 `libmagpie.so`。Python、Bash、Git 等工具按需安装 Linux v2，在 Debian 和 PRoot 中运行。扩展内的 Linux Node.js 24.22.3 与主引擎分别维护。[Agent 独立更新](AGENT-ENGINE-UPDATES.md)只替换引擎 JS 包。
+**基础对话可直接使用 APK。** `:engine` 进程通过 JNI 启动 Android Node.js 24.22.1，内置模型服务直接运行 `libmagpie.so`。Python、Bash、Git 等工具按需安装 Linux v2，在 Debian 和 PRoot 中运行。模块内的 Linux Node.js 24.22.3 与主引擎分别维护。[Agent 独立更新](AGENT-ENGINE-UPDATES.md)只替换引擎 JS 包。
 
 ## Windows 构建环境
 
@@ -10,7 +10,7 @@
 
 - 使用 JDK 21、Android SDK 37.2、NDK r28c、Git for Windows、Python 3.13 和 PATH 中的 Node.js 24。工具链目录包含 `sdk/`、`ndk/android-ndk-r28c/`、`git-for-windows/`、`python/`。可用 `-NdkHome` 指定 NDK。项目沿用 Gradle 9.8.2，最低 Android 10，目标 API 36。
 - [Magpie 模块](../third_party/magpie/go.mod)声明 Go 1.26.8，本机使用 Go 1.26.10。入口使用本地 Go 工具链和 NDK 的 Android API 29 编译器构建 ARM64 PIE。`libdshlinux.so` 由 [Linux 启动器](../native/linux-launcher/main.c)编译，两者按 16 KiB 页对齐。
-- 准备 SugarDot 2.7 沿用的固定签名材料和 Python v2 输入。完整构建会校验或制作依赖 ZIP，即使用户尚未安装扩展。预展开层和原始缓存的目录见下文。
+- 准备 SugarDot 2.7 沿用的固定签名材料和 Python v2 输入。完整构建会校验或制作依赖 ZIP，即使用户尚未安装 Linux v2。预展开层和原始缓存的目录见下文。
 
 [SugarDot Memory](../SugarDot-Memory/scripts/build-android.ps1) 有独立的 ARM64 构建脚本，使用 Rust 1.92.0 的 `aarch64-linux-android` 目标，产物位于 `out/memory-native/arm64-v8a/`。当前共享入口不接受旧说明中的 `-MemoryNativeOut` 参数。
 
@@ -109,13 +109,33 @@ $release = '4.0.1'
 2. 在固定标签 `linux-v2` 的 Release 中上传或替换同批生成的 `linux-v2.json`。Release 正文写明「SugarDot Linux v2 独立更新索引。此附件随配套发行更新，指向对应版本的 Linux v2 依赖包。」
 3. 回读 `https://github.com/yan450863-ui/SugarDot/releases/download/linux-v2/linux-v2.json`，与本地索引逐字节比对。
 
-## 安装、修复与旧环境
+## 增强模块与本地导入
 
-在「设置 → Linux 扩展」下载安装或本地导入 v2。缓存位于 `files/linux-v2/packages`，运行目录为 `files/linux-v2/runtime`。安装前重新校验缓存，在暂存目录解开两层并执行 Bash、Python、Node.js、Git 自检，90 秒超时。两层文件合计 453,205,182 字节，安装检查另留 128 MiB，修复时旧目录仍占空间。
+「设置 → 增强模块」管理内置的联网搜索和可选的 Linux v2、编程工具。联网搜索无需另装。可选模块提供开关、「安装」和「卸载」，安装后「安装」变为「更新」。关闭开关即可暂时停用。
 
-- 状态查询只读。环境损坏后由用户选择「修复环境」。自检通过才切换目录，切换失败时尝试恢复旧目录。修复会替换运行目录，先保存其中的个人文件。
-- 「移除扩展」需用户确认。Linux 工具仍在运行时，管理层拒绝本次操作。工具空闲时，`LinuxRuntimeInstaller.remove(context)` 持有 `.install-lock`，不跟随符号链接，只清理 v2 运行目录、包缓存及其暂存和备份，保留锁文件。管理层另行清理 `cache/linux-v2-download`。原生引擎、会话和工作区保留。
-- v1 已停用，v2 不接受旧安装包，也不自动迁移或删除旧系统。管理页可将识别到的旧根文件系统导出为 `SugarDot-Linux-v1.zip`。确认文件已保存后可单独「清理旧环境」。导出包用于保存旧文件，无法作为 v2 安装包导入。
+页面共用一个「导入」入口，识别以下配套 ZIP。请先核对来源、版本和 ABI，保留原包及校验信息。
+
+| 模块 | 手工导入文件 | 适用范围 |
+| --- | --- | --- |
+| Linux v2 | `DSH-Linux-Dependencies-v2-arm64-v8a.zip` | ARM64，依赖格式 v2，按签名清单校验 |
+| 编程工具 V1 | `SugarDot-Android-Java-1.zip` | ARM64 Linux v2，Java 8、目标 API 34、无外部依赖的调试包 |
+| 编程工具 V2 | `SugarDot-Android-2.zip` | ARM64 Linux v2，保留 Java 工具，增加 Kotlin 2.4.10、Gradle 9.8.2 和 Android SDK |
+
+### 手机编程工具
+
+在线安装 V2 前须由用户同意 SDK 条款。安装程序从 Google SDK、Gradle、Debian 和 GitHub 下载约 488 MB 的组件，校验通过后安装。此下载量不代表导入 ZIP 的大小。已安装匹配的 V2 无需重下。V1 与 V2 分目录保留，V2 位于 `/opt/sugar-android-2`。
+
+用 `linux_exec` 运行 `sugarapp doctor`，按 `modules` 中的状态、命令、`kotlin` 和 `gradle` 判断能力。先核对项目所需的 Gradle、插件及 SDK 版本。运行构建脚本需授权，默认离线，仅在获准联网后使用 `--online`。缺少依赖时保留工程、锁文件和缓存，报告缺少的组件。
+
+`sugarapp release slug 1.0.0` 只生成已对齐的未签名 APK。由用户在「增强模块 → 编程工具」内打开签名操作，手动选择 APK 和自己的证书。私钥、密钥库和密码不得交给模型。更新已有应用时核对证书 SHA-256，不一致就停止。
+
+### Linux v2 安装、卸载与旧环境
+
+Linux v2 可在线安装或从上述入口手工导入。缓存位于 `files/linux-v2/packages`，运行目录为 `files/linux-v2/runtime`。安装前重新校验缓存，在暂存目录解开两层并执行 Bash、Python、Node.js、Git 自检，90 秒超时。两层文件合计 453,205,182 字节，安装检查另留 128 MiB，修复时旧目录仍占空间。
+
+- 状态查询只读。环境损坏时先保存个人文件，再由用户确认更新或重新导入匹配的包。自检通过才切换目录，切换失败时尝试恢复旧目录。修复会替换运行目录。
+- 「卸载」需用户确认。Linux 工具仍在运行时，管理层拒绝本次操作。工具空闲时，`LinuxRuntimeInstaller.remove(context)` 持有 `.install-lock`，不跟随符号链接，只清理 v2 运行目录、包缓存及其暂存和备份，保留锁文件。管理层另行清理 `cache/linux-v2-download`。原生引擎、会话和工作区保留。
+- Linux v1 已停用，Linux v2 不接受旧安装包，也不自动迁移或删除旧系统。如需清理，请先把旧根文件系统导出为 `SugarDot-Linux-v1.zip`。确认文件已保存后再清理旧环境。导出包用于保存旧文件，无法作为 v2 安装包导入。
 
 ## 构建记录与复核
 

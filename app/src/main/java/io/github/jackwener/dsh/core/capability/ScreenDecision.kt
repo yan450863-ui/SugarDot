@@ -20,6 +20,37 @@ internal object ScreenDecision {
         else -> false
     }
 
+    // Never infer a field's purpose from its value (including the text just typed).
+    private val searchIds = setOf("search", "searchbox", "searchbar", "searchfield", "searchinput", "searchedit",
+        "searchedittext", "searchsrctext", "searchquery", "etsearch", "editsearch", "inputsearch")
+    private val searchLabels = setOf("搜索", "搜索框", "搜索栏", "搜索内容", "请输入搜索内容", "请输入搜索关键词", "搜索商品",
+        "search", "search box", "search field", "search here", "search query")
+    private val sensitiveField = Regex("聊天|消息|私信|评论|回复|发送|验证码|密码|口令|支付|付款|转账|" +
+        "chat|message|reply|comment|compose|send|password|passcode|verification|otp|payment|checkout", RegexOption.IGNORE_CASE)
+    private val sendIds = setOf("send", "btnsend", "sendbtn", "sendbutton", "buttonsend", "sendmessage")
+    private fun id(value: String?) = value.orEmpty().substringAfterLast('/').lowercase().replace("_", "").replace("-", "")
+
+    private fun searchLabel(label: String?) = label.orEmpty().trim().lowercase() in searchLabels
+
+    // Shared by explicit action keys and the optional search after typing. Missing evidence is a draft.
+    fun keyboardAllowed(
+        field: UiElement, hint: String?, password: Boolean, elements: List<UiElement>, searchOnly: Boolean,
+        actionLabel: String?,
+    ): Boolean {
+        if (password || !field.editable || field.system || "disabled" in field.flags) return false
+        if (elements.any { plainSend(it.text) || plainSend(it.desc) || id(it.resId) in sendIds }) return false
+        val metadata = listOfNotNull(field.resId?.substringAfterLast('/'), field.cls, field.desc, hint, actionLabel)
+        if (metadata.any { sensitiveField.containsMatchIn(it) || takeover(it) != null }) return false
+        if (!searchOnly) return true
+        if (!actionLabel.isNullOrBlank() && !searchLabel(actionLabel)) return false
+        return id(field.resId) in searchIds || field.cls in setOf("SearchView", "SearchAutoComplete", "SearchEditText") ||
+            searchLabel(hint) || (field.desc != field.text && searchLabel(field.desc))
+    }
+
+    // Formatting tolerance in TextInput.differs is for display only. Never submit a changed query.
+    fun searchReadbackMatches(expected: String?, typed: String?, focused: String?): Boolean =
+        !expected.isNullOrBlank() && expected.none { it.isISOControl() } && typed == expected && focused == expected
+
     fun ordinaryText(text: String): Boolean =
         text.length in 1..100 && text.isNotBlank() && !text.any { it.isISOControl() } &&
             !credentials.containsMatchIn(text) && !payment.containsMatchIn(text) &&

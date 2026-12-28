@@ -8,7 +8,7 @@ import { apply } from '../packages/plugin-guard/index.js'
 import { apply as defer } from '../packages/plugin-deferred-tools/index.js'
 import { capabilityGuides, systemPromptSection } from '../packages/prompts/phone.js'
 import { compactionInstruction, checkpointPreamble, nudgeText } from '../packages/prompts/tasks.js'
-import { toolDescription } from '../packages/plugin-device/index.js'
+import { launchPreviewAllowed, toolDescription } from '../packages/plugin-device/index.js'
 
 const device = [
   { name: 'file_export_to_agent', group: 'files' },
@@ -95,8 +95,12 @@ test('production prompt wiring keeps detailed guides out of the prefix; loading 
   const screen = await h.registered.get('sugardot_guide').execute({ topic: 'screen' }, { agent: a })
   assert.match(screen.content[0].text, /hand_to_user|loop-guard/)
   assert.equal(h.ctx.tools.get('screen_read', a), undefined, 'documentation must not activate tools')
+  const canRead = agent => launchPreviewAllowed(h.ctx, agent, 'app_launch', { readScreen: true })
+  assert.equal(canRead(a), false)
   await h.registered.get('load_tools').execute({ names: ['screen'] }, { agent: a })
   assert.ok(h.ctx.tools.get('screen_read', a))
+  assert.equal(canRead(a), true)
+  assert.equal(canRead(h.agent('other-root')), false)
   assert.equal(h.prompt(a), before)
 })
 

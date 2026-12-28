@@ -83,7 +83,7 @@ class CapabilityHub @Inject constructor(
     private val rules: RuleDao,
     private val lock: LockState,
     private val sessions: Lazy<SessionStore>,
-    files: FileTools, apps: AppTools, screen: ScreenTools, system: SystemTools, notifications: NotificationTools,
+    files: FileTools, apps: AppTools, private val screen: ScreenTools, system: SystemTools, notifications: NotificationTools,
     comms: CommsTools, media: MediaTools, clipboard: ClipboardTools, browser: BrowserTools, ruleTools: RuleTools,
     repositoryAccess: io.github.jackwener.dsh.core.feedback.RepositoryAccess,
     knowledge: KnowledgeTools,
@@ -354,7 +354,10 @@ class CapabilityHub @Inject constructor(
         val name = params["tool"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.error("invalid_args", "missing tool")
         val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: ""
         val callId = params["callId"]?.jsonPrimitive?.contentOrNull ?: ""
-        val args = (params["args"] as? JsonObject) ?: JsonObject(emptyMap())
+        val rawArgs = (params["args"] as? JsonObject) ?: JsonObject(emptyMap())
+        // Older bridges and agents without screen_read must still be able to launch without reading.
+        val args = if (name == "app_launch" && "readScreen" in rawArgs &&
+            (!viaEngine || params.bool("previewAllowed") != true)) JsonObject(rawArgs - "readScreen") else rawArgs
         val tool = allTools[name] ?: return ToolResult.error("invalid_args", "unknown tool $name")
         val group = ToolGroup.of(tool.descriptor.group)
         if (group !in settings.current().enabledGroups) return withSoftwareGuidance(sessionId, name, ToolResult.error("not_authorized",
@@ -481,6 +484,21 @@ class CapabilityHub @Inject constructor(
                     if (attempt++ >= 3 || !promptedSystemPermissions.add(e.what) ||
                         !call.waitFor("grant '${e.what}'") { sessions.get().requestPermission(sessionId, name, e.what) })
                         return ToolResult.error("permission_missing", "Missing permission: ${e.what}. The required system access is still unavailable. Continue without this capability or explain what is needed.")
+                }
+            }
+            // Preview runs after the launch retry loop. Losing screen access must never launch the app twice.
+            if (name == "app_launch" && result.ok && args.bool("readScreen") == true) {
+                suspend fun permitted() = SugarDive.canPreview(call.viaEngine, call.unattended, sessionId,
+                    ToolGroup.Screen in settings.current().enabledGroups, lock.isLocked) &&
+                    !io.github.jackwener.dsh.feature.settings.KeychainWindow.active
+                val remaining = call.deadlineMs - SystemClock.elapsedRealtime() - 250
+                if (remaining > 0 && permitted()) {
+                    val preview = try {
+                        withTimeoutOrNull(minOf(remaining, 650L)) {
+                            screen.launchPreview(call, args.reqStr("package"), args.str("screen") == "main")
+                        }
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                    if (preview != null && permitted()) result = result.appendText(preview)
                 }
             }
             result.also { r -> ShotStore.save(context, sessionId, call.callId, r.content.filterIsInstance<Content.Image>()) }

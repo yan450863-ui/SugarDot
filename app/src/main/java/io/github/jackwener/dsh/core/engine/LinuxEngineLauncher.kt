@@ -36,12 +36,16 @@ internal object LinuxEngineLauncher {
 
     /** Only the validated session root is shared with the command. Keep stdout and stderr separate. */
     fun startToolCommand(context: Context, rootfs: File, workspace: LinuxToolWorkspace, command: String): Started {
+        if (!LinuxExtension.enabled(context, LinuxExtension.Module.Linux)) {
+            throw LinuxToolsBusyException("Linux v2 已停用，请在设置 → 增强模块中开启。此次命令未执行。")
+        }
         val cache = File(context.cacheDir, "linux-tools").apply { mkdirs() }
         check(cache.isDirectory && !Files.isSymbolicLink(cache.toPath())) { "无法创建 Linux 临时目录" }
         LinuxToolsLifecycle.registerCacheDirectory(cache)
         val scratch = Files.createTempDirectory(cache.toPath(), "exec-").toFile()
         val vars = environment(workspace.root.path, "/tmp") + mapOf(
             "GIT_TERMINAL_PROMPT" to "0", "PYTHONUNBUFFERED" to "1",
+            "SUGAR_ANDROID_KIT" to if (LinuxExtension.kitEnabled(context)) "1" else "0",
         )
         return launch(context, rootfs, listOf("/bin/bash", "--noprofile", "--norc", "-c", command),
             workspace.cwd, listOf(workspace.root), vars, null, scratch)

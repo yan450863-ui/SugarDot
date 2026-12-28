@@ -185,7 +185,9 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.fillMaxSize().background(c.bgBase)) {
                         // The previous navigation graph could save a now-removed settings route.
                         CompositionLocalProvider(LocalStartupMascotHandoff provides handoff.takeIf { showStartupAnimation }) {
-                            key("nav-graph-v3") { AppNav(boot, platformPage) }
+                            io.github.jackwener.dsh.core.designsystem.FeedbackHost {
+                                key("nav-graph-v3") { AppNav(boot, platformPage) }
+                            }
                         }
                         AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.

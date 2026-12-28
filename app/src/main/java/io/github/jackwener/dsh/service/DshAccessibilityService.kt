@@ -46,6 +46,7 @@ import javax.inject.Inject
  */
 @AndroidEntryPoint
 class DshAccessibilityService : AccessibilityService() {
+    internal val diveSignals = io.github.jackwener.dsh.core.capability.DiveSignals()
     @Inject lateinit var controlStore: SessionStore
     @Inject lateinit var controlHub: CapabilityHub
     @Inject lateinit var controlSettings: SettingsRepository
@@ -107,6 +108,10 @@ class DshAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> diveSignals.changed()
+        }
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) AppTeaching.onEvent(this, event)
         if (Build.VERSION.SDK_INT >= 30 && (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
@@ -236,7 +241,7 @@ class DshAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30) {
             val root = rootInActiveWindow
             root?.let { walk(it, 0, false, nodes, elements) }
-            return ScreenSnapshot(displayId, root?.packageName?.toString(), elements, nodes)
+            return ScreenSnapshot(displayId, root?.packageName?.toString(), elements, nodes, root?.windowId)
         }
         val wins = windowsOnAllDisplays.get(displayId).orEmpty().mapNotNull { w -> w.root?.let { w to it } }
         val apps = wins.filter { it.first.type == AccessibilityWindowInfo.TYPE_APPLICATION }
@@ -246,7 +251,36 @@ class DshAccessibilityService : AccessibilityService() {
         shownApps.forEach { (_, root) -> walk(root, 0, false, nodes, elements) }
         system.forEach { (_, root) -> walk(root, 0, true, nodes, elements) }
         val pkg = shownApps.firstOrNull()?.second?.packageName?.toString() ?: wins.firstOrNull()?.second?.packageName?.toString()
-        return ScreenSnapshot(displayId, pkg, elements, nodes)
+        return ScreenSnapshot(displayId, pkg, elements, nodes, shownApps.firstOrNull()?.first?.id)
+    }
+
+    /** Check the requested display now. Do not walk the UI tree or reuse an earlier foreground event. */
+    internal fun launchPackage(displayId: Int): String? {
+        if (instance !== this || io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return null
+        if (Build.VERSION.SDK_INT < 30) return if (displayId == Display.DEFAULT_DISPLAY)
+            rootInActiveWindow?.packageName?.toString() else null
+        val windows = windowsOnAllDisplays.get(displayId).orEmpty()
+        val front = quickForegroundWindow(windows)
+            ?: windows.singleOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        return front?.root?.packageName?.toString()
+    }
+
+    /** Launch previews are limited to one foreground app. Do not merge the system UI,
+     * keyboard, other activities or screenshots into an app_launch result. */
+    internal fun launchSnapshot(displayId: Int, expected: String): ScreenSnapshot? {
+        if (Build.VERSION.SDK_INT < 30 || instance !== this ||
+            io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return null
+        val app = windowsOnAllDisplays.get(displayId).orEmpty()
+            .singleOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION } ?: return null
+        if (!app.isFocused && !app.isActive) return null
+        val root = app.root ?: return null
+        if (root.packageName?.toString() != expected || expected == packageName || expected == SYSTEM_UI) return null
+        val nodes = ArrayList<AccessibilityNodeInfo>()
+        val elements = ArrayList<UiElement>()
+        walk(root, 0, false, nodes, elements)
+        if (nodes.isEmpty() || nodes.any { it.isPassword || it.windowId != app.id ||
+                it.packageName?.toString() != expected }) return null
+        return ScreenSnapshot(displayId, expected, elements, nodes, app.id)
     }
 
     /**
@@ -444,7 +478,8 @@ class DshAccessibilityService : AccessibilityService() {
     }
 }
 
-class ScreenSnapshot(val displayId: Int, val packageName: String?, val elements: List<UiElement>, val nodes: List<AccessibilityNodeInfo>) {
+class ScreenSnapshot(val displayId: Int, val packageName: String?, val elements: List<UiElement>,
+                     val nodes: List<AccessibilityNodeInfo>, val windowId: Int? = null) {
     /** Plain numbered listing (no stable ids), e.g. for the quick panel's "current page" context. */
     val text: String by lazy { Frame(0, packageName, elements, elements.indices.map { it.toString() }).render() }
 }

@@ -17,6 +17,9 @@ import io.github.jackwener.dsh.core.data.VisualMode
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.search.SearchRepository
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import io.github.jackwener.dsh.feature.runtime.ModuleIcon
 import javax.inject.Inject
 
 @HiltViewModel
@@ -24,19 +27,18 @@ internal class SearchSettingsViewModel @Inject constructor(private val repositor
     val settings = repository.settings
     var busy by mutableStateOf(false)
         private set
-    var failed by mutableStateOf(false)
-        private set
 
-    fun setEnabled(enabled: Boolean) {
+    fun save(action: suspend () -> Unit, failure: () -> Unit) {
         if (busy) return
         busy = true
-        failed = false
         viewModelScope.launch {
-            try { repository.setEnabled(enabled) }
-            catch (_: java.io.IOException) { failed = true }
+            try { action() }
+            catch (_: java.io.IOException) { failure() }
             finally { busy = false }
         }
     }
+
+    fun setEnabled(enabled: Boolean, failure: () -> Unit) = save({ repository.setEnabled(enabled) }, failure)
 }
 
 @Composable
@@ -46,41 +48,57 @@ internal fun BuiltinSearchCard() {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val app by main.settings.collectAsStateWithLifecycle()
     val web = LocalContext.current.getSharedPreferences("visual-web", 0)
+    val feedback = LocalFeedback.current
+    val error = stringResource(R.string.public_search_failed)
+    val failed: () -> Unit = { feedback?.show(error, error = true) }
     val images = app.visuals.images && app.visuals.mode != VisualMode.Simple
+    val title = stringResource(R.string.search_settings_title)
     var detail by remember { mutableStateOf(false) }
     SettingsCard {
-        SettingsRow(stringResource(R.string.search_settings_title), stringResource(R.string.public_search_summary), divider = false) {
-            DSwitch(settings.enabled, vm::setEnabled, enabled = !vm.busy)
+        SettingsRow(title, stringResource(R.string.module_search_short) + " · " + stringResource(R.string.module_builtin),
+            divider = false, leading = { ModuleIcon(R.drawable.dsw_globe_outline) },
+            onClick = if (settings.enabled) ({ detail = !detail }) else null) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (settings.enabled) DIcon(if (detail) R.drawable.dsw_chevron_up_outline else R.drawable.dsw_chevron_down_outline,
+                    Modifier.padding(end = 6.dp), size = 15.dp, tint = Dsh.colors.labelSecondary)
+                DSwitch(settings.enabled, { vm.setEnabled(it, failed) }, enabled = !vm.busy)
+            }
         }
-        if (vm.failed) Text(stringResource(R.string.public_search_failed), Modifier.padding(12.dp), color = Dsh.colors.error)
-        if (settings.enabled) {
-            SettingsRow(stringResource(R.string.public_search_images), stringResource(
-                if (app.visuals.mode == VisualMode.Simple) R.string.public_search_simple else R.string.public_search_sources),
-                trailing = { DSwitch(images, { main.setVisuals(images = it) }, enabled = app.visuals.mode != VisualMode.Simple) })
-            SettingsRow(stringResource(R.string.public_search_options), onClick = { detail = !detail }, trailing = {
-                DIcon(if (detail) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = Dsh.colors.labelSecondary)
-            })
-            if (detail) {
-                if (images) {
-                    val modes = listOf("smart", "deep", "360", "openverse", "inat")
-                    var mode by remember { mutableStateOf(web.getString("mode", "smart")) }
-                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                        val labels = listOf(stringResource(R.string.vr_smart), stringResource(R.string.public_search_deep), "360", "Openverse", "iNat")
-                        labels.forEachIndexed { index, label ->
-                            MenuItem(label, {
-                                mode = modes[index]
-                                web.edit().putString("mode", mode).apply()
-                            }, selected = mode == modes[index])
-                        }
+        if (settings.enabled && detail) {
+            SettingsRow(stringResource(R.string.public_search_images),
+                if (app.visuals.mode == VisualMode.Simple) stringResource(R.string.public_search_simple) else null,
+                trailing = { DSwitch(images, { vm.save({ main.setSearchImages(it) }, failed) },
+                    enabled = !vm.busy && app.visuals.mode != VisualMode.Simple) })
+            if (images) {
+                val modes = listOf("smart", "deep", "360", "openverse", "inat")
+                var mode by remember { mutableStateOf(web.getString("mode", "smart")) }
+                val labels = listOf(stringResource(R.string.vr_smart), stringResource(R.string.public_search_deep), "360", "Openverse", "iNat")
+                var choosing by remember { mutableStateOf(false) }
+                SettingsRow(stringResource(R.string.public_search_options), onClick = { choosing = true }) {
+                    Text(labels[modes.indexOf(mode).coerceAtLeast(0)], style = DshType.s14m, color = Dsh.colors.info)
+                }
+                if (choosing) DDialog({ choosing = false }, stringResource(R.string.public_search_options), buttons = {
+                    DButton(stringResource(R.string.cancel), { choosing = false }, variant = BtnVariant.Ghost)
+                }) {
+                    labels.forEachIndexed { index, label ->
+                        MenuItem(label, {
+                            choosing = false
+                            vm.save({
+                                if (withContext(Dispatchers.IO) { web.edit().putString("mode", modes[index]).commit() }) mode = modes[index]
+                                else failed()
+                            }, failed)
+                        }, selected = mode == modes[index])
                     }
                 }
-                for ((key, label) in listOf("capture" to R.string.public_search_capture, "refs" to R.string.public_search_refs)) {
-                    var enabled by remember(key) { mutableStateOf(web.getBoolean(key, true)) }
-                    SettingsRow(stringResource(label), trailing = { DSwitch(enabled, {
-                        enabled = it
-                        web.edit().putBoolean(key, it).apply()
-                    }) })
-                }
+            }
+            for ((key, label) in listOf("capture" to R.string.public_search_capture, "refs" to R.string.public_search_refs)) {
+                var enabled by remember(key) { mutableStateOf(web.getBoolean(key, true)) }
+                SettingsRow(stringResource(label), trailing = { DSwitch(enabled, { next ->
+                    vm.save({
+                        if (withContext(Dispatchers.IO) { web.edit().putBoolean(key, next).commit() }) enabled = next
+                        else failed()
+                    }, failed)
+                }, !vm.busy) })
             }
         }
     }

@@ -3,39 +3,34 @@ package io.github.jackwener.dsh.feature.runtime
 import io.github.jackwener.dsh.core.engine.ProgrammingKit.State
 import io.github.jackwener.dsh.core.engine.ProgrammingKit.Version
 import io.github.jackwener.dsh.core.engine.ProgrammingKit.Versions
+import io.github.jackwener.dsh.R
 import org.junit.Assert.*
 import org.junit.Test
 
 class ProgrammingKitCardTest {
-    @Test fun onePickerOffersBothArchivesOnlyAfterLinuxIsReady() {
-        val unavailable = ProgrammingKitCardState(false, Versions())
-        assertNull(unavailable.importLabel)
-        assertNull(unavailable.remove)
+    @Test fun installBeforeFirstKitAndUpdateForInstalledKits() {
         val empty = ProgrammingKitCardState(true, Versions())
-        assertNotNull(empty.importLabel)
-        assertTrue(empty.detail.contains("SugarDot-Android-Java-1.zip"))
-        assertTrue(empty.detail.contains("SugarDot-Android-2.zip"))
+        assertEquals(R.string.module_install, empty.action)
         assertNull(empty.remove)
+        assertNull(ProgrammingKitCardState(false, Versions(v2 = State.Installed)).active)
+        for (versions in listOf(Versions(v1 = State.Installed), Versions(v2 = State.Installed))) {
+            assertEquals(R.string.module_update, ProgrammingKitCardState(true, versions).action)
+        }
     }
 
-    @Test fun upgradeIsOptionalAndRemovalDescribesTheActualFallback() {
-        val current = ProgrammingKitCardState(true, Versions(v1 = State.Installed))
-        assertEquals("升级至 V2", current.importLabel)
-        assertEquals(Version.V1, current.remove)
+    @Test fun removalDescribesActualFallback() {
         val upgraded = ProgrammingKitCardState(true, Versions(State.Installed, State.Installed))
-        assertNull(upgraded.importLabel)
         assertEquals(Version.V2, upgraded.remove)
-        assertTrue(upgraded.removalWarning.contains("继续使用 V1"))
+        assertEquals(R.string.module_keep_previous, upgraded.removalWarning)
         val standalone = ProgrammingKitCardState(true, Versions(v2 = State.Installed))
-        assertEquals(Version.V2, standalone.remove)
-        assertFalse(standalone.removalWarning.contains("继续使用 V1"))
+        assertEquals(R.string.module_keep_projects, standalone.removalWarning)
     }
 
-    @Test fun incompleteUpgradeOnlyOffersToRemoveV2() {
+    @Test fun incompleteUpgradeCanBeRepairedWithoutRemovingV1() {
         val card = ProgrammingKitCardState(true, Versions(State.Installed, State.Broken))
-        assertTrue(card.status.contains("V1 使用中"))
-        assertTrue(card.detail.contains("V2 文件不完整"))
-        assertNull(card.importLabel)
+        assertEquals(Version.V1, card.active)
+        assertTrue(card.damaged)
+        assertEquals(R.string.module_update, card.action)
         assertEquals(Version.V2, card.remove)
     }
 }
