@@ -11,9 +11,9 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.11.0.0")]
+[assembly: AssemblyVersion("1.12.0.0")]
 
-class Bridge : ApplicationContext {
+partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
     static readonly string Paused=Path.Combine(Home,"paused.flag");
     static readonly string Settings = Path.Combine(Home,"project.txt");
@@ -119,13 +119,14 @@ class Bridge : ApplicationContext {
     }
     Bridge(bool quiet) {
         if(File.Exists(Settings)){var dirs=File.ReadAllLines(Settings);if(dirs.Length>0 && dirs.All(Directory.Exists)){root=dirs[0];extra=dirs.Skip(1).ToArray();}}
-        panel.Text="糖点连接助手 1.11.0";panel.StartPosition=FormStartPosition.CenterScreen;
+        panel.Text="糖点连接助手 1.12.0";panel.StartPosition=FormStartPosition.CenterScreen;
         panel.Font=new Font("Microsoft YaHei UI",10);panel.BackColor=paper;
         panel.FormBorderStyle=FormBorderStyle.FixedSingle;panel.MaximizeBox=false;
         panel.AutoScaleDimensions=new SizeF(96,96);panel.AutoScaleMode=AutoScaleMode.Dpi;
         panel.ClientSize=new Size(590,526);panel.Icon=Icon.ExtractAssociatedIcon(Exe);
         TextAt("糖点连接助手",28,19,330,18,true);
-        TextAt("在同一局域网内，用手机扫描配对码。",30,64,508,10);
+        TextAt("在同一局域网内，用手机扫描配对码。",30,64,352,10);
+        ActionAt("Agent 协作",404,32,140,Collaboration,true);
         TextAt("Codex",46,121,300,14,true);
         codex=TextAt("",46,159,350,10);
         pair=ActionAt("配对与设备",404,126,140,ShowCode);
@@ -385,5 +386,5 @@ class Bridge : ApplicationContext {
         Update();
     }
     void Stop(){joining=false;linked=false;session=null;terminalPort=0;var p=child;if(p==null)return;Send("stop");child=null;try{p.StandardInput.Close();p.WaitForExit(3000);}catch(InvalidOperationException){}p.Dispose();}
-    protected override void ExitThreadCore(){exiting=true;timer.Stop();Stop();tray.Visible=false;tray.Dispose();panel.Dispose();base.ExitThreadCore();}
+    protected override void ExitThreadCore(){exiting=true;timer.Stop();StopService(ref relay);StopService(ref broker);Stop();tray.Visible=false;tray.Dispose();panel.Dispose();base.ExitThreadCore();}
 }

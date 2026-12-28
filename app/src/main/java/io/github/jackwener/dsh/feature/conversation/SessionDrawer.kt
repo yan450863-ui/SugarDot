@@ -123,8 +123,7 @@ internal fun SessionDrawer(
     onSettings: (String?) -> Unit,
     onRename: (String, String) -> Unit,
     onPin: (String, Boolean) -> Unit,
-    /** 免打扰 on / off (#43). */
-    onMute: (String, Boolean) -> Unit,
+    onMove: (String, String?, (String?) -> Unit) -> Unit,
     onArchive: (String, Boolean) -> Unit,
     onDelete: (String) -> Unit,
     onTemporary: (() -> Unit)? = null,
@@ -169,10 +168,20 @@ internal fun SessionDrawer(
     BackHandler(drawerOpen && (searching || layer.workspace)) { layer.dismiss() }
     var filterOpen by remember { mutableStateOf(false) }
     val now = visibleClock(drawerOpen, 30_000L)
-    var expanded by remember(workspaceId) { mutableStateOf(setOf(null, projectIndex?.selectedProjectId)) }
-    LaunchedEffect(currentId, projectIndex?.selectedProjectId) {
-        expanded = expanded + projectIndex?.selectedProjectId
+    val context = LocalContext.current
+    val preferences = remember(context) { context.getSharedPreferences("session-drawer-folders", android.content.Context.MODE_PRIVATE) }
+    val folderKey = workspaceId?.let { "desktop:$it" } ?: "local"
+    var folders by remember(folderKey) {
+        mutableStateOf(preferences.getStringSet(folderKey, null)?.toSet()
+            ?: if (workspaceId == null) setOf("default") else emptySet())
     }
+    fun toggleFolder(key: String) {
+        val next = if (key in folders) folders - key else folders + key
+        preferences.edit().putStringSet(folderKey, next).apply()
+        folders = next
+    }
+    var moving by remember(workspaceId) { mutableStateOf<String?>(null) }
+    val pickDestination: ((String) -> Unit)? = if (projectIndex == null) null else ({ moving = it })
     var browsing by remember { mutableStateOf(false) }
     var browsingProject by remember { mutableStateOf<ProjectEntry?>(null) }
 
@@ -261,16 +270,40 @@ internal fun SessionDrawer(
                     shown.groupBy { projectIndex.bindings[it.id]?.projectId?.takeIf(ids::contains) }
                 }
             }
-            var folded by remember(workspaceId) { mutableStateOf(emptySet<String>()) }
+            val target = moving
+            if (target != null && projectIndex != null) {
+                val current = projectIndex.bindings[target]?.projectId
+                var busy by remember(target) { mutableStateOf(false) }
+                var problem by remember(target) { mutableStateOf<String?>(null) }
+                DDialog({ if (!busy) moving = null }, stringResource(R.string.move_session), buttons = {
+                    DButton(stringResource(R.string.cancel), { moving = null }, variant = BtnVariant.Outline, enabled = !busy)
+                }) {
+                    Text(stringResource(R.string.move_session_hint), style = DshType.xs13, color = c.labelSecondary)
+                    Column {
+                        (listOf(null) + projects).forEach { project ->
+                            val id = project?.id
+                            MenuItem(project?.name ?: stringResource(R.string.sugar_drawer_default_group), {
+                                if (!busy && id != current) {
+                                    busy = true
+                                    problem = null
+                                    onMove(target, id) { failure ->
+                                        busy = false
+                                        if (failure == null) moving = null else problem = failure
+                                    }
+                                }
+                            }, R.drawable.dsw_folder_close, selected = id == current, enabled = !busy && id != current)
+                        }
+                    }
+                    problem?.let { Text(it, style = DshType.xs13, color = c.error) }
+                }
+            }
             val treeState = rememberLazyListState()
             val resultState = rememberLazyListState()
             LaunchedEffect(needle) { if (needle.isNotEmpty()) resultState.scrollToItem(0) }
             LazyColumn(Modifier.weight(1f).fillMaxWidth().onGloballyPositioned { hit.results = it.boundsInRoot() },
                 state = if (needle.isEmpty()) treeState else resultState) {
                 if (desktop != null && filter != ArchiveFilter.Only) {
-                    desktopSessions(desktop, needle, now, folded) { group ->
-                        folded = if (group in folded) folded - group else folded + group
-                    }
+                    desktopSessions(desktop, needle, now, folders, ::toggleFolder)
                     if (shown.isNotEmpty()) item("phone-origin") {
                         Text(stringResource(R.string.desktop_from_phone), Modifier.padding(start = 9.dp, top = 14.dp, bottom = 6.dp),
                             style = DshType.xs13m, color = c.labelSecondary)
@@ -278,17 +311,18 @@ internal fun SessionDrawer(
                 }
                 if (projectIndex == null || needle.isNotEmpty()) {
                     items(shown, key = { it.id }) { s ->
-                        SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) }, onRename, onPin, onMute, archive, onDelete)
+                        SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) }, onRename, onPin, pickDestination, archive, onDelete)
                     }
                 } else {
                     (listOf(null) + projects).forEach { project ->
                         val groupId = project?.id
                         val rows = grouped[groupId].orEmpty()
-                        val groupOpen = groupId in expanded || needle.isNotEmpty()
+                        val key = groupId?.let { "project:$it" } ?: "default"
+                        val groupOpen = key in folders
                         if (needle.isEmpty() || rows.isNotEmpty()) item("project:${groupId.orEmpty()}") {
                             Box(if (motion) Modifier.animateItem() else Modifier) {
                                 DrawerProjectRow(project, groupOpen, projectRepository,
-                                    onToggle = { expanded = if (groupId in expanded) expanded - groupId else expanded + groupId },
+                                    onToggle = { toggleFolder(key) },
                                     onOpenFiles = { browsingProject = project; browsing = true },
                                     canChangeDirectory = { projectIndex.bindings.none { (id, binding) ->
                                         groupId == binding.projectId && status[id]?.let { it != RowStatus.Idle } == true
@@ -302,7 +336,7 @@ internal fun SessionDrawer(
                                 drawLine(c.labelTertiary.copy(alpha = .32f), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
                             }.padding(start = 18.dp)) {
                                 SessionRow(s, taskBySession[s.id], status[s.id] ?: RowStatus.Idle, s.id == currentId && desktop?.selected == null, now, { onOpen(s.id) },
-                                    onRename, onPin, onMute, archive, onDelete)
+                                    onRename, onPin, pickDestination, archive, onDelete)
                             }
                         }
                     }
@@ -416,7 +450,7 @@ private fun DrawerProjectRow(
                     }
                 }
             }
-            IconBtn(R.drawable.dsw_edit_outline, onNew, size = 40.dp, iconSize = 17.dp,
+            if (project != null) IconBtn(R.drawable.dsw_edit_outline, onNew, size = 40.dp, iconSize = 17.dp,
                 contentDescription = stringResource(R.string.sugar_drawer_new_in_group, name))
         }
         if (!renaming && !deleting) error?.let { Text(it, style = DshType.xs13, color = c.error) }
@@ -456,7 +490,7 @@ private object ProjectMenuPosition : PopupPositionProvider {
 @Composable
 internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: Boolean, now: Long,
                          onClick: () -> Unit, marker: Pair<Color, Int>? = null, onMore: (() -> Unit)? = null,
-                         archived: Boolean = false, pinned: Boolean = false, muted: Boolean = false) {
+                         archived: Boolean = false, pinned: Boolean = false) {
     val c = Dsh.colors
     val context = LocalContext.current
     val source = remember { MutableInteractionSource() }
@@ -495,8 +529,6 @@ internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: B
         }
         if (pinned) DIcon(R.drawable.dsw_pin_outline, Modifier.padding(end = 3.dp), size = 12.dp, tint = c.labelSecondary,
             contentDescription = null)
-        if (muted) DIcon(R.drawable.dsw_bell_off_outline, size = 12.dp, tint = c.labelCaption,
-            contentDescription = stringResource(R.string.session_muted))
         if (!stacked) Text(trailing, Modifier.padding(start = 3.dp), style = DshType.xxs12, color = ink, maxLines = 1)
         // Explicit "…" (spec §1.2): rename / pin / archive / delete are not long-press-only.
         if (onMore != null) IconBtn(R.drawable.dsw_ellipsis_outline, onMore, size = 48.dp, iconSize = 16.dp, tint = c.labelSecondary,
@@ -507,7 +539,7 @@ internal fun SessionLine(name: String, updated: Long, st: RowStatus, selected: B
 @Composable
 private fun SessionRow(
     s: SessionEntity, task: SessionTask?, st: RowStatus, selected: Boolean, now: Long, onClick: () -> Unit,
-    onRename: (String, String) -> Unit, onPin: (String, Boolean) -> Unit, onMute: (String, Boolean) -> Unit,
+    onRename: (String, String) -> Unit, onPin: (String, Boolean) -> Unit, onMove: ((String) -> Unit)?,
     onArchive: (String, Boolean) -> Unit, onDelete: (String) -> Unit,
 ) {
     val c = Dsh.colors
@@ -524,10 +556,13 @@ private fun SessionRow(
             task?.phase == TaskPhase.Complete && s.unread -> c.success to R.string.reply_status_done_short
             else -> null
         }
-        SessionLine(s.title, s.updatedAt, st, selected, now, onClick, marker, { menu = true }, s.archived, s.pinned, s.muted)
+        SessionLine(s.title, s.updatedAt, st, selected, now, onClick, marker, { menu = true }, s.archived, s.pinned)
         DMenu(menu, { menu = false }) {
             MenuItem(stringResource(if (s.pinned) R.string.unpin_session else R.string.pin_session), { menu = false; onPin(s.id, !s.pinned) }, R.drawable.dsw_pin_outline)
-            MenuItem(stringResource(if (s.muted) R.string.unmute_session else R.string.mute_session), { menu = false; onMute(s.id, !s.muted) }, R.drawable.dsw_bell_off_outline)
+            if (onMove != null && s.hostId == null && s.parentId == null) {
+                MenuItem(stringResource(R.string.move_session), { menu = false; onMove(s.id) }, R.drawable.dsw_folder_close,
+                    enabled = !s.running && st == RowStatus.Idle)
+            }
             MenuItem(stringResource(R.string.rename), { menu = false; renaming = true }, R.drawable.dsw_edit_outline)
             MenuItem(stringResource(if (s.archived) R.string.unarchive_session else R.string.archive_session), { menu = false; onArchive(s.id, !s.archived) },
                 if (s.archived) R.drawable.dsw_unarchive_outline else R.drawable.dsw_archive_outline)

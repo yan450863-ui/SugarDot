@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,6 +26,10 @@ class SoftwareSkillBookTest {
         val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
         val guide = checkNotNull(softwareSkillFor("github_release", null))
         assertEquals(GITHUB_SKILL, guide.id)
+        for (tool in listOf("github_account", "service_cli", "github_release_upload")) {
+            assertEquals(GITHUB_SKILL, softwareSkillFor(tool, null)?.id)
+            assertNotEquals(GITHUB_SKILL, softwareSkillFor(tool, "cancelled")?.id)
+        }
         for (cmd in listOf("gh release view v4", "command -v gh", "git clone https://github.com/owner/project")) {
             assertEquals(GITHUB_SKILL, softwareSkillFor("linux_exec", null, command = cmd)?.id)
         }
@@ -57,7 +62,8 @@ class SoftwareSkillBookTest {
     @Test fun projectGuidanceLoadsOnceAfterARealHelperCallAndRespectsDisable() {
         val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
         val skill = SoftwareSkill("development", "first:sugarapp")
-        for (cmd in listOf("sugarapp doctor", "sugarapp init demo android", "sugarapp check demo", "sugarapp apk demo 1.0.0")) {
+        for (cmd in listOf("sugarapp doctor", "sugarapp init demo android", "sugarapp init demo kotlin",
+            "sugarapp check demo", "sugarapp apk demo 1.0.0")) {
             assertEquals(skill, softwareSkillFor("linux_exec", null, command = cmd))
         }
         assertNull(softwareSkillFor("linux_exec", null, command = "sugarapp apkfake demo"))
@@ -65,7 +71,12 @@ class SoftwareSkillBookTest {
         book.setEnabled(skill.id, false)
         assertNull(book.guidance("project", "", skill))
         book.setEnabled(skill.id, true)
-        assertTrue(book.guidance("project", "", skill).orEmpty().contains("androidJavaKit"))
+        val text = checkNotNull(book.guidance("project", "", skill))
+        for (term in listOf("androidJavaKit", "doctor.modules", "kotlin", "gradle", "V1", "SugarDot-Android-2.zip",
+            "sugarapp init slug kotlin", "sugarapp apk slug 1.0.0", "sugarapp release slug 1.0.0", "unsigned, aligned APK",
+            "安装扩展 → 编程工具", "sugarapp gradle", "assembleDebug|test|tasks", "Default offline", "network authorization")) {
+            assertTrue(term, text.contains(term))
+        }
         assertNull(book.guidance("project", "", skill))
     }
 

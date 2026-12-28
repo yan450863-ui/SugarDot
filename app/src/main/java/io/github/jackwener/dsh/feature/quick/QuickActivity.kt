@@ -212,7 +212,7 @@ class QuickActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 380.dp), compact = true)
                             }
                         }
-                        if (review == null) Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                        if (review == null && currentId == live.sessionId) Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
                             ComposerSlot(vm, composer, settings, live, conv, hero = false, honorDraftFocusRequests = false) { text ->
                                 PanelSession.remember(this@QuickActivity, vm.id)
                                 text

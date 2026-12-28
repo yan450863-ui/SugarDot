@@ -50,14 +50,28 @@ class ProviderCompactionTest {
         assertEquals(32_768, provider.copy(maxTokens = null).limitsOf("m").maxTokens)
         assertEquals(2048, provider.copy(contextWindow = null).limitsOf("m").maxTokens)
     }
-    @Test fun legacyProviderKeepsExistingCompaction() {
+    @Test fun legacyProviderInheritsDefaultAndKeepsOutputReservation() {
         val provider = Json.decodeFromString(ProviderConfig.serializer(),
             """{"id":"custom","preset":"custom","name":"Custom","baseUrl":"https://example.test/v1","models":["test"]}""")
         assertNull(provider.compactionPercent)
         val limits = provider.limitsOf("test")
-        assertEquals(80, limits.compactionPercent)
+        assertEquals(85, limits.compactionPercent)
         assertEquals(98_304L, limits.compactionThresholdTokens)
-        assertFalse(renderProfilePatch(listOf(provider), true).contains("thresholdRatio"))
+        val policy = parseCompaction(renderProfilePatch(listOf(provider), true))
+        assertEquals("0.85", policy.getValue("thresholdRatio").jsonPrimitive.content)
+        assertNull(policy.getValue("modelPolicies").jsonArray.single().jsonObject["thresholdRatio"])
+    }
+
+    @Test fun defaultAndExplicitEightyRemainDistinctOnLargeWindows() {
+        val provider = ProviderConfig("magpie-core-demo", "custom", "Demo", "http://dsh-magpie.internal/v1",
+            listOf("demo/m"), contextWindow = 272_000L, maxTokens = 16_384)
+        assertEquals(231_200L, provider.limitsOf("demo/m").compactionThresholdTokens)
+        // With automatic output on a manually sized window, output and headroom win.
+        assertEquals(221_616L, provider.copy(maxTokens = null).limitsOf("demo/m").compactionThresholdTokens)
+        val manual = provider.copy(compactionPercent = 80)
+        assertEquals(217_600L, manual.limitsOf("demo/m").compactionThresholdTokens)
+        val policy = parseCompaction(renderProfilePatch(listOf(manual), true))
+        assertEquals("0.8", policy.getValue("modelPolicies").jsonArray.single().jsonObject.getValue("thresholdRatio").jsonPrimitive.content)
     }
 
     @Test fun modelOverrideTakesPrecedenceAndKeepsOutputReservation() {
@@ -67,7 +81,7 @@ class ProviderCompactionTest {
         assertEquals(47_500L, effective.compactionThresholdTokens)
         assertEquals(LimitSource.MANUAL, effective.compactionSource)
         assertEquals(60, ThirdParty.resolve(model.copy(compactionPercent = null), null, null, 60).compactionPercent)
-        assertEquals(80, ThirdParty.resolve(model.copy(compactionPercent = null), null, null).compactionPercent)
+        assertEquals(85, ThirdParty.resolve(model.copy(compactionPercent = null), null, null).compactionPercent)
     }
 
     @Test fun thresholdBoundsKeepRetainedTailBelowTrigger() {
@@ -107,7 +121,9 @@ class ProviderCompactionTest {
             }
         }
         assertFalse(patch.contains("headroomTokens"))
-        assertTrue(renderProfilePatch(emptyList(), true, nativeDeepSeek = native.copy(compactionPercent = null)).endsWith("[]\n"))
+        val inherited = parseCompaction(renderProfilePatch(emptyList(), true, nativeDeepSeek = native.copy(compactionPercent = null)))
+        assertEquals("0.85", inherited.getValue("thresholdRatio").jsonPrimitive.content)
+        assertTrue(inherited.getValue("modelPolicies").jsonArray.isEmpty())
     }
 
     @Test fun nativeSummaryTargetAloneStillEmitsCompactionRow() {

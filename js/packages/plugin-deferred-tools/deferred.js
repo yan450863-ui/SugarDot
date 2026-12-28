@@ -33,7 +33,7 @@ const BUILTIN_GROUPS = Object.freeze({
     test: n => n.startsWith('job_'),
   },
   subagents: {
-    summary: 'delegate work to subagents; start independent ones together in one message',
+    summary: 'follow the current delegation policy; coordinate independent work',
     test: n => ['subagent', 'subagent_fork', 'list_subagent_models', 'send_message', 'interrupt_agent', 'list_agents', 'wait_agent'].includes(n) || n.startsWith('team_task_'),
   },
   session: {
@@ -70,7 +70,7 @@ const EXTENSION_HINT_MAX = 80
  * a third-party plugin.
  */
 export function deferredGroup(toolName, descriptorOf = () => undefined, isExtension = () => false) {
-  if (toolName === LOADER || toolName === 'memory_update' || toolName === 'notebook_read' || toolName === 'notebook_add') return undefined
+  if (toolName === LOADER || toolName === 'memory_search' || toolName === 'memory_update' || toolName === 'notebook_read' || toolName === 'notebook_add') return undefined
   // Gateways may pin the first request tool schema for the whole chat.
   if (['browser_open','browser_read','browser_images','browser_choose','browser_release'].includes(toolName) && descriptorOf(toolName)?.group === 'browser') return undefined
   const device = descriptorOf(toolName)

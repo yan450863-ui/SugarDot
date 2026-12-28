@@ -23,6 +23,10 @@ require(updateIndexUrl.isEmpty() || (Regex("https://[A-Za-z0-9.-]+/[A-Za-z0-9_./
     !URI(updateIndexUrl).host.isNullOrBlank() && ".." !in updateIndexUrl)) {
     "updateIndexUrl must be a fixed public HTTPS JSON address"
 }
+// Public GitHub App identifier, never an OAuth client secret. Separate from feedback.
+val repositoryClient = providers.gradleProperty("dsh.githubRepositoryClientId")
+    .orElse(providers.environmentVariable("SUGARDOT_GITHUB_REPOSITORY_CLIENT_ID")).orElse("").get()
+require(repositoryClient.isEmpty() || Regex("Iv1[.][a-fA-F0-9]{16}|Iv23[A-Za-z0-9]{16}").matches(repositoryClient))
 val githubFeedbackClientId = providers.gradleProperty("dsh.githubFeedbackClientId")
     .orElse(providers.environmentVariable("SUGARDOT_GITHUB_FEEDBACK_CLIENT_ID")).orElse("").get()
 require(githubFeedbackClientId.isEmpty() || Regex("Iv1\\.[a-fA-F0-9]{16}|Iv23[A-Za-z0-9]{16}").matches(githubFeedbackClientId)) {
@@ -49,6 +53,7 @@ android {
         buildConfigField("boolean", "HAS_MAGPIE", (magpieAssets != null).toString())
         buildConfigField("String", "APP_ABI", "\"$appAbi\"")
         buildConfigField("String", "UPDATE_INDEX_URL", "\"$updateIndexUrl\"")
+        buildConfigField("String", "GITHUB_REPOSITORY_CLIENT_ID", "\"$repositoryClient\"")
         buildConfigField("String", "GITHUB_FEEDBACK_CLIENT_ID", "\"$githubFeedbackClientId\"")
         buildConfigField("String", "BETA_RELAY_URL", "\"$betaRelay\"")
         buildConfigField("String", "BETA_MODEL_ID", "\"$betaModel\"")
@@ -106,6 +111,7 @@ android {
             isMinifyEnabled = shrink
             isShrinkResources = shrink
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            proguardFile("src/main/release-signing.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -147,6 +153,7 @@ kotlin { jvmToolchain(21) }
 room { schemaDirectory("$projectDir/schemas") }
 
 dependencies {
+    implementation("com.android.tools.build:apksig:9.4.1")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("com.google.zxing:core:3.5.3")
     implementation(libs.androidx.core.ktx)

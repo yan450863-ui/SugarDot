@@ -68,8 +68,8 @@ internal fun legacyPluginInventory(result: JSONObject): List<MagpiePluginEntry>?
     return result.pluginRows("plugins").mapNotNull { plugin ->
         if (!plugin.optBoolean("installed")) return@mapNotNull null
         val id = (plugin.opt("package") as? String)?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+        if (id == "@guotree/magpie-websearch") return@mapNotNull null
         val name = when (id) {
-            "@guotree/magpie-websearch" -> "联网搜索"
             "@magpie-community/opencode-workbuddy-auth" -> "WorkBuddy"
             else -> (plugin.opt("name") as? String)?.takeIf(String::isNotBlank) ?: id
         }
@@ -119,10 +119,6 @@ internal class MagpiePluginsViewModel @Inject constructor(private val gateway: M
 
     fun remove(packageName: String) = change(R.string.magpie_plugin_remove_failed, syncModels = true) {
         gateway.removePlugin(packageName)
-    }
-
-    fun setSource(id: String, enabled: Boolean, key: String, url: String) = change(R.string.magpie_plugin_source_invalid) {
-        gateway.savePluginSearchSource(JSONObject().put("id", id).put("enabled", enabled).put("key", key).put("url", url))
     }
 
     fun signIn(provider: String, method: Int, key: String = "") {
@@ -277,7 +273,6 @@ private fun MagpiePluginDetails(
     val sources = entry.sources
     val providers = entry.providers
     var confirmRemove by rememberSaveable { mutableStateOf(false) }
-    var sourceId by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by remember { mutableStateOf<JSONObject?>(null) }
     var keyFor by remember { mutableStateOf<Pair<String, Int>?>(null) }
     DDialog(close, entry.name, buttons = {
@@ -315,31 +310,6 @@ private fun MagpiePluginDetails(
                 }
             }
             Text(stringResource(R.string.magpie_plugin_models_hint), style = DshType.s14, color = Dsh.colors.labelSecondary)
-        }
-        if (sources.isNotEmpty()) {
-            Text(stringResource(R.string.magpie_plugin_sources), style = DshType.xs13m)
-            SettingsCard {
-                sources.sortedWith(compareByDescending<JSONObject> { it.optBoolean("enabled") }
-                    .thenByDescending { it.optBoolean("keyOptional") }.thenBy { it.optString("name") }).forEachIndexed { index, source ->
-                    val id = source.optString("id")
-                    val name = source.optString("name").ifBlank { id }
-                    val status = when {
-                        source.optBoolean("enabled") -> R.string.magpie_plugin_enabled
-                        source.optBoolean("hasKey") -> R.string.ext_status_disabled
-                        source.optBoolean("keyOptional") -> R.string.magpie_plugin_no_key
-                        else -> R.string.magpie_plugin_needs_key
-                    }
-                    SettingsRow(name, stringResource(status), divider = index > 0,
-                        onClick = if (state.busy) null else ({ sourceId = id }), trailing = {
-                            Box(Modifier.semantics { contentDescription = name }) {
-                                DSwitch(source.optBoolean("enabled"), { enabled ->
-                                    if (enabled && !source.canEnableLegacySource()) sourceId = id
-                                    else vm.setSource(id, enabled, "", source.optString("url"))
-                                }, enabled = !state.busy)
-                            }
-                        })
-                }
-            }
         }
     }
     if (confirmRemove) DDialog({ confirmRemove = false }, stringResource(R.string.ext_uninstall), buttons = {
@@ -382,12 +352,6 @@ private fun MagpiePluginDetails(
             SettingsField(key, { key = it }, stringResource(R.string.magpie_plugin_key), secret = true)
         }
     }
-    sources.firstOrNull { it.optString("id") == sourceId }?.let { source ->
-        MagpiePluginSourceDialog(source, { sourceId = null }) { enabled, key, url ->
-            sourceId = null
-            vm.setSource(source.optString("id"), enabled, key, url)
-        }
-    }
 }
 
 private fun JSONObject.needsPluginKey() = optString("type") == "api" && !optBoolean("keyless")
@@ -406,31 +370,4 @@ private fun chooseSignIn(
         return
     }
     choose(provider)
-}
-
-internal fun JSONObject.canEnableLegacySource(key: String = "", url: String = optString("url")): Boolean =
-    (optBoolean("keyOptional") || optBoolean("hasKey") || key.isNotBlank()) && (!optBoolean("needUrl") || url.isNotBlank())
-
-@Composable
-private fun MagpiePluginSourceDialog(source: JSONObject, onClose: () -> Unit, save: (Boolean, String, String) -> Unit) {
-    val hasKey = source.optBoolean("hasKey")
-    val keyOptional = source.optBoolean("keyOptional")
-    val needUrl = source.optBoolean("needUrl")
-    var key by remember { mutableStateOf("") }
-    var url by rememberSaveable { mutableStateOf(source.optString("url")) }
-    DDialog(onClose, source.optString("name"), buttons = {
-        if (source.optBoolean("enabled")) {
-            DButton(stringResource(R.string.ext_disable), { save(false, "", "") }, variant = BtnVariant.Outline)
-        } else {
-            DButton(stringResource(R.string.cancel), onClose, variant = BtnVariant.Outline)
-        }
-        DButton(stringResource(R.string.magpie_plugin_enable), { save(true, key, url) },
-            enabled = source.canEnableLegacySource(key, url))
-    }) {
-        if (keyOptional) Text(stringResource(R.string.magpie_plugin_no_key), style = DshType.s14)
-        SettingsField(key, { key = it }, stringResource(
-            if (hasKey) R.string.magpie_plugin_key_saved else R.string.magpie_plugin_key),
-            secret = true)
-        if (needUrl) SettingsField(url, { url = it }, stringResource(R.string.magpie_plugin_url))
-    }
 }

@@ -97,17 +97,6 @@
     <string name="magpie_preview_running">Создание изображения…</string>
     <string name="magpie_preview_failed">Не удалось создать или показать изображение. Проверьте модель и настройки.</string>
     <string name="magpie_preview_generate">Создать изображение</string>
-    <string name="magpie_groups">Группы маршрутизации</string>
-    <string name="magpie_group">Изменить группу</string>
-    <string name="magpie_group_add">Создать группу</string>
-    <string name="magpie_group_remove">Удалить группу</string>
-    <string name="magpie_group_restore">Восстановить группу</string>
-    <string name="magpie_groups_empty">Групп маршрутизации пока нет</string>
-    <string name="magpie_group_remove_named">Удалить группу %1$s</string>
-    <string name="magpie_group_id">Идентификатор группы</string>
-    <string name="magpie_group_name">Название группы</string>
-    <string name="magpie_group_members">Участники по порядку, один ID модели в строке</string>
-    <string name="magpie_group_strategy">Стратегия маршрутизации группы</string>
     <string name="magpie_legacy_providers">Настроенные прямые поставщики</string>
     <string name="magpie_privacy_settings">Правила маскировки Magpie</string>
     <string name="magpie_image_default">Модель изображений Magpie</string>

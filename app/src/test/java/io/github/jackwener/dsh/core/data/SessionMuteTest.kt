@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 
-/** #43: 免打扰 is stored on the session row and survives reopening the database. */
+/** Existing databases can contain either value of the legacy sessions.muted column. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
@@ -30,15 +30,13 @@ class SessionMuteTest {
 
     @After fun tearDown() { app.deleteDatabase(name) }
 
-    @Test fun `mute persists and the list keeps only the user's conversations`() { runBlocking {
+    @Test fun `legacy mute values survive reopening without hiding user conversations`() { runBlocking {
         open().apply {
             val dao = sessions()
-            dao.upsert(SessionEntity("s1", "整理下载", 1, 2))
+            dao.upsert(SessionEntity("s1", "整理下载", 1, 2, muted = true))
             dao.upsert(SessionEntity("s2", "天气", 1, 3))
             dao.upsert(SessionEntity("s1/c", "", 1, 4, parentId = "s1"))
             dao.upsert(SessionEntity("auto_1_x", "规则", 1, 5, ruleId = 1))
-            assertFalse(dao.get("s1")!!.muted)
-            dao.setMuted("s1", true)
             close()
         }
         open().apply {
@@ -47,9 +45,6 @@ class SessionMuteTest {
             assertFalse(dao.get("s2")!!.muted)
             val listed = dao.observeTopLevel().first().filter(SessionVisibility::listed)
             assertEquals(listOf("s2", "s1"), listed.map { it.id })
-            assertTrue(listed.first { it.id == "s1" }.muted)
-            dao.setMuted("s1", false)
-            assertFalse(dao.get("s1")!!.muted)
             close()
         }
     } }

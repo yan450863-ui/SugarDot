@@ -366,6 +366,17 @@ class JianBrowserClient @Inject constructor(
         return JSONObject().put("source", "jian_browser").put("status", "dispatched")
     }
 
+    internal suspend fun releaseForLogin(task: JianBrowserTask): String {
+        val c = current(task.owner)
+        val space = c.space ?: throw controlLost()
+        if (c.existing || space != task.currentChoice()) throw controlLost()
+        val uri = runCatching { java.net.URI(c.requestedUrl.orEmpty()) }.getOrNull() ?: throw controlLost()
+        if (uri.scheme != "https" || uri.host == null || uri.rawUserInfo != null) throw controlLost()
+        if (!controls.remove(task.owner, c)) throw controlLost()
+        if (remoteCall(allowDisabled = true) { it.revoke(c.token).getString("status") } != "OK") throw controlLost()
+        return "${space.label} · ${uri.rawAuthority}"
+    }
+
     internal suspend fun revoke(owner: String) {
         val control = controls.remove(owner) ?: return
         if (remoteCall(allowDisabled = true) { it.revoke(control.token).getString("status") } != "OK") throw controlLost()

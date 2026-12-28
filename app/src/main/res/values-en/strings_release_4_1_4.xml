@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_1_4">Set permissions per chat. Send a correction, skip or approve a pending request. Web and image search now share one settings page. Fixes missing Java trust certificates for online Gradle builds with Kit V2.</string>
+</resources>

@@ -60,6 +60,7 @@ export async function installCodex(channel, variables, extra, registry, manager,
         return { sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotMetrics: 1 }
       }
       if (!initialized || !method.startsWith('desktop/') || method === 'desktop/phoneModels') throw new Error('Unsupported method')
+      if (manager.coopOnly && (method !== 'desktop/coop' || params?.mode !== 'mcp')) return {error:'unsupported'}
       if (method === 'desktop/read' && params?.stream === 1 && typeof params.id === 'string') {
         const notify = frame => {
           if (!signal.aborted && valid() && !channel.destroyed && channel.writableLength < 512000) {
@@ -158,8 +159,8 @@ export async function joinDesktop(name) {
   return start
 }
 
-export async function run(root, background = false, token, desktop, extraRoots = []) {
-  if (background) {
+export async function run(root, background = false, token, desktop, extraRoots = [], coopOnly = false) {
+  if (background && !coopOnly) {
     try { await realpath(await executable()) }
     catch { process.stdout.write('missing:0\n'); return }
   }
@@ -170,7 +171,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
     if (extraRoots.some(p=>!p)) throw new Error('Invalid additional project')
   }
   root = await realpath(root)
-  const dir = path.join(process.env.LOCALAPPDATA,'SugarDot','Codex')
+  const dir = path.join(process.env.LOCALAPPDATA,'SugarDot',coopOnly?'Collaboration':'Codex')
   await mkdir(dir, { recursive: true })
   // Pairing for a set must never extend the grant for an existing single project.
   const scope = [root,...extraRoots].map(p=>p.toLowerCase()).join('\0')
@@ -203,9 +204,10 @@ export async function run(root, background = false, token, desktop, extraRoots =
     }
   }
   const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
-  const manager = pairingManager({ record, port, user:'sugardot-codex', key, root, save, disconnect, fixedRoot:true, extraRoots, background, onExit:background ? undefined : stop })
+  const manager = pairingManager({ record, port, user:coopOnly?'sugardot-coop':'sugardot-codex', key, root, save, disconnect, fixedRoot:true, extraRoots, background, onExit:background ? undefined : stop })
   let shared
   const desktopLife = new AbortController()
+  manager.coopOnly = coopOnly
   manager.extraRoots = extraRoots
   manager.pool = sessionPool(manager)
   if (background) manager.writerStatus = conflict => process.stdout.write('writer:' + (conflict ? '1' : '0') + '\n')
@@ -278,7 +280,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
       input = createInterface({input: process.stdin})
       input.on('line', async command => {
         if (command === 'stop') return stop()
-        if (command.startsWith('link:') && !stopping) {
+        if (!coopOnly && command.startsWith('link:') && !stopping) {
           try { await connectDesktop(command.slice(5)) }
           catch { process.stdout.write('link-error:0\n') }
           return
@@ -294,7 +296,9 @@ export async function run(root, background = false, token, desktop, extraRoots =
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const token = process.env.SUGARDOT_LOCAL_SESSION
   delete process.env.SUGARDOT_LOCAL_SESSION
-  if (process.argv[2] === '--open-desktop') {
+  if (process.argv[2] === '--coop') {
+    await run(process.cwd(),true,undefined,undefined,[],true)
+  } else if (process.argv[2] === '--open-desktop') {
     const name = process.argv[3]
     desktopTicket(name)
     const binary = await executable()

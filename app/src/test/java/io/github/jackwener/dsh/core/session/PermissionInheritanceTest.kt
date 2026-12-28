@@ -30,4 +30,17 @@ class PermissionInheritanceTest {
         assertFalse(usesLocalPermissionDefault("auto_12_chat", null))
         assertFalse(usesLocalPermissionDefault("chat/child", null))
     }
+
+    @Test fun restoredChatsAndOtherComputersDoNotAcquireFullFromLocalDefault() {
+        assertEquals(Ask, initialPermission(null, Full, "desktop"))
+        assertEquals(Full, initialPermission(null, Full, null))
+        assertEquals(ReadOnly, initialPermission(ReadOnly, Full, "desktop"))
+        assertEquals(ReadOnly.id, importedPermission(ReadOnly.id, Full))
+        assertEquals(ReadOnly.id, importedPermission(Full.id, ReadOnly))
+        assertEquals(Ask.id, importedPermission(Full.id, Full))
+        assertEquals(Ask.id, importedPermission(null, Full))
+        assertTrue(permissionSourceMatches("desktop", "desktop", 2, 2))
+        assertFalse(permissionSourceMatches(null, "desktop", 2, 2))
+        assertFalse(permissionSourceMatches("desktop", "desktop", 1, 2))
+    }
 }

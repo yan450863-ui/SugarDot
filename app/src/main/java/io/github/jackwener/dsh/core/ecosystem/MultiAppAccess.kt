@@ -14,7 +14,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 data class ConnectedApp(val name: String, val packageName: String, val version: String?, val trusted: Boolean,
-    val stopped: Boolean = false)
+    val stopped: Boolean = false, val installedAt: Long = 0L, val updatedAt: Long = 0L)
 
 internal sealed interface PeerStatus {
     data class Available(val reply: Bundle) : PeerStatus
@@ -73,8 +73,21 @@ class MultiAppAccess @Inject constructor(@ApplicationContext private val context
         mutableModelSharing.value = value
     }
 
-    fun setEnabled(value: Boolean) {
-        check(preferences.edit().putBoolean("enabled", value).commit()) { "无法保存联通设置" }
+    // Display history only. Never use this record to grant a capability or skip a live check.
+    private fun ConnectedApp.identity() = "$version:$installedAt:$updatedAt"
+    internal fun previouslyVerified(app: ConnectedApp): Boolean = enabled.value && app.trusted &&
+        app.installedAt > 0 && preferences.getString("verified:${app.packageName}", null) == app.identity()
+
+    @Synchronized internal fun recordLink(app: ConnectedApp, verified: Boolean) {
+        val key = "verified:${app.packageName}"
+        val value = if (enabled.value && verified && app.trusted) app.identity() else null
+        if (preferences.getString(key, null) != value) preferences.edit().putString(key, value).apply()
+    }
+
+    @Synchronized fun setEnabled(value: Boolean) {
+        val edit = preferences.edit().putBoolean("enabled", value)
+        if (!value) preferences.all.keys.filter { it.startsWith("verified:") }.forEach { edit.remove(it) }
+        check(edit.commit()) { "无法保存联通设置" }
         mutableEnabled.value = value
     }
 
@@ -88,7 +101,8 @@ class MultiAppAccess @Inject constructor(@ApplicationContext private val context
         val info = runCatching { context.packageManager.getPackageInfo(packageName, 0) }.getOrNull()
         ConnectedApp(name, packageName, info?.versionName,
             info != null && context.packageManager.checkSignatures(context.packageName, packageName) == PackageManager.SIGNATURE_MATCH,
-            (info?.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0)
+            (info?.applicationInfo?.flags ?: 0) and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0,
+            info?.firstInstallTime ?: 0L, info?.lastUpdateTime ?: 0L)
     }
 
     companion object { const val PREFERENCES = "multi-app-connectivity" }

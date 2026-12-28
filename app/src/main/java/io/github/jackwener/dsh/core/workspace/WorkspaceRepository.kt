@@ -41,6 +41,8 @@ data class ProjectEntry(
 data class WorkspaceBinding(
     val sessionId: String, val projectId: String?, val rootPath: String, val legacy: Boolean = false,
     val pendingProjectRoot: Boolean = false,
+    // Return to the original default folder without copying its files into shared projects.
+    val defaultRoot: String? = null,
 )
 
 @Serializable
@@ -107,7 +109,7 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
         val projectIds = projects.associate { it.path to it.id }
         val bindings = saved.bindings.filterKeys { it in ids }.mapNotNull { (id, binding) ->
             restoredPath(binding.rootPath)?.let { path ->
-                id to binding.copy(projectId = projectIds[path], rootPath = path, pendingProjectRoot = true)
+                id to binding.copy(projectId = projectIds[path], rootPath = path, pendingProjectRoot = true, defaultRoot = null)
             }
         }.toMap()
         current.copy(projects = current.projects + projects, bindings = current.bindings + bindings) to bindings.size
@@ -119,21 +121,43 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
             requireDirectory(saved.rootPath, write = true)
             return@update current to saved
         }
-        val directory = if (legacyPath != null) {
-            requireDirectory(legacyPath, write = true)
-        } else {
-            initializeDirectories()
-            val parent = defaultChatsDirectory()
-            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
-            var candidate = File(parent, "${stamp}_${UUID.randomUUID().toString().take(8)}")
-            while (!candidate.mkdir()) {
-                if (!candidate.exists()) throw WorkspaceAccessException("无法创建会话文件夹")
-                candidate = File(parent, "${stamp}_${UUID.randomUUID().toString().take(8)}")
-            }
-            candidate.canonicalFile
-        }
+        val directory = legacyPath?.let { requireDirectory(it, write = true) } ?: newDefaultDirectory()
         val bound = WorkspaceBinding(sessionId, null, directory.path, legacy = legacyPath != null)
         current.copy(bindings = current.bindings + (sessionId to bound)) to bound
+    }
+
+    private fun newDefaultDirectory(): File {
+        initializeDirectories()
+        val parent = defaultChatsDirectory()
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).format(Date())
+        while (true) {
+            val candidate = File(parent, "${stamp}_${UUID.randomUUID().toString().take(8)}")
+            if (candidate.mkdir()) return candidate.canonicalFile
+            if (!candidate.exists()) throw WorkspaceAccessException("无法创建会话文件夹")
+        }
+    }
+
+    /** Rebind one existing session atomically. Never rename, merge or delete either directory. */
+    internal suspend fun moveSessionToProject(sessionId: String, projectId: String?): Boolean = update { current ->
+        require(sessionId.isNotBlank()) { "会话标识不能为空" }
+        val old = current.bindings[sessionId]
+        val project = projectId?.let { id -> current.projects.firstOrNull { it.id == id } ?: throw IOException("项目已不存在") }
+        if (old?.projectId == projectId && (project == null || old?.rootPath == project.path)) return@update current to false
+        val previousDefault = if (old != null && old.projectId == null && !old.legacy) old.rootPath else old?.defaultRoot
+        val destination = if (project != null) {
+            projectDirectory(project.path).also { check(it.path == project.path) { "项目目录已改变，请重新选择" } }
+        } else {
+            initializeDirectories()
+            // The former folder might have been promoted, shared by a fork or replaced by a symlink.
+            previousDefault?.let(::File)?.takeIf { file ->
+                file.parentFile == defaultChatsDirectory().canonicalFile && file.canonicalFile == file && file.isDirectory &&
+                    current.projects.none { it.path == file.path } &&
+                    current.bindings.none { (id, binding) -> id != sessionId && binding.rootPath == file.path }
+            }?.let { requireDirectory(it.path, write = true) } ?: newDefaultDirectory()
+        }
+        val next = WorkspaceBinding(sessionId, projectId, destination.path, pendingProjectRoot = true,
+            defaultRoot = previousDefault.takeIf { project != null })
+        current.copy(bindings = current.bindings + (sessionId to next)) to true
     }
 
     suspend fun selectProject(sessionId: String, projectId: String?): WorkspaceBinding? = update { current ->
@@ -203,7 +227,7 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
 
     suspend fun inherit(parentSessionId: String, childSessionId: String) = update { current ->
         val source = current.bindings[parentSessionId]
-        val next = source?.let { current.copy(bindings = current.bindings + (childSessionId to it.copy(sessionId = childSessionId))) } ?: current
+        val next = source?.let { current.copy(bindings = current.bindings + (childSessionId to it.copy(sessionId = childSessionId, defaultRoot = null))) } ?: current
         next to Unit
     }
 

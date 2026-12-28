@@ -4,14 +4,19 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import io.github.jackwener.dsh.core.capability.OcrLine
+import io.github.jackwener.dsh.core.capability.OcrElement
 import io.github.jackwener.dsh.core.capability.ScreenOcr
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class, sdk = [36])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PrivacyMaskRendererTest {
     @Test
     fun fakePersonalDataMatchesOnDeviceRules() {
@@ -28,9 +33,44 @@ class PrivacyMaskRendererTest {
     }
 
     @Test
+    fun verificationCodeRuleMasksDigitsAndPreservesTheLabel() {
+        val line = "验证码：482913"
+        val digits = line.indexOf("482913")
+        assertEquals(listOf(digits until line.length), ScreenOcr.sensitiveSpans(line))
+        assertTrue(ScreenOcr.sensitiveSpans("订单编号：482913").isEmpty())
+        assertEquals(listOf(4..10), ScreenOcr.sensitiveSpans("校验码：482 913，五分钟内有效"))
+    }
+
+    @Test
+    fun multipleValuesKeepSurroundingTextAndTheGapBetweenFields() {
+        val text = "电话：138 0000 1234  Email test@example.org  备注 OK"
+        val line = OcrLine(text, 0, 0, Rect(0, 0, text.length * 10, 20))
+        val spans = ScreenOcr.sensitiveSpans(text)
+        assertEquals(listOf("138 0000 1234", "test@example.org"), spans.map { text.substring(it) })
+        val boxes = spans.flatMap { line.redactionRects(it.first, it.last + 1) }
+        assertEquals(2, boxes.size)
+        assertEquals(30, boxes[0].left)
+        assertTrue(boxes[0].right + 40 < boxes[1].left)
+        assertEquals(text.indexOf("  备注") * 10, boxes[1].right)
+    }
+
+    @Test
+    fun missingWordBoxStillCoversTheLastFourDigits() {
+        val text = "电话：138 0000 1234 备注"
+        val line = OcrLine(text, 0, 0, Rect(0, 0, 245, 20), listOf(
+            OcrElement("电话：", Rect(0, 0, 45, 20)),
+            OcrElement("138", Rect(50, 0, 80, 20)),
+            OcrElement("0000", Rect(90, 0, 130, 20)),
+            OcrElement("备注", Rect(190, 0, 245, 20)),
+        ))
+        val span = ScreenOcr.sensitiveSpans(text).single()
+        assertEquals(listOf(Rect(50, 0, 180, 20)), line.redactionRects(span.first, span.last + 1))
+    }
+
+    @Test
     fun rendererCoversFakeIdentityTextWithFineBlackAndWhiteCells() {
         val source = Bitmap.createBitmap(240, 48, Bitmap.Config.ARGB_8888).apply {
-            eraseColor(Color.WHITE)
+            eraseColor(Color.GRAY)
             setPixel(30, 8, Color.BLACK)
             for (y in 12..24) {
                 for (x in 8..208) {
@@ -40,18 +80,42 @@ class PrivacyMaskRendererTest {
         }
         val masked = PrivacyMaskRenderer.render(source, listOf(Rect(0, 4, 240, 30)), cellSize = 4)
 
-        assertEquals(Color.BLACK, source.getPixel(30, 18))
-        assertEquals(Color.WHITE, source.getPixel(0, 0))
-        assertEquals(Color.BLACK, masked.getPixel(2, 8))
-        assertEquals(Color.WHITE, masked.getPixel(6, 8))
-        assertEquals(Color.WHITE, masked.getPixel(0, 47))
         assertEquals(Color.BLACK, source.getPixel(30, 8))
-        assertEquals(Color.WHITE, masked.getPixel(30, 8))
-        assertTrue((0 until masked.height).all { y ->
-            (0 until masked.width).all { x ->
-                if (y in 0..35) masked.getPixel(x, y) == Color.BLACK || masked.getPixel(x, y) == Color.WHITE
-                else masked.getPixel(x, y) == Color.WHITE
+        assertEquals(Color.GRAY, source.getPixel(0, 0))
+        // The 26px high line expands by 3px on each side and clips to the bitmap.
+        for (y in 0 until masked.height) {
+            for (x in 0 until masked.width) {
+                val expected = when {
+                    y !in 1..32 -> Color.GRAY
+                    (x / 4 + (y - 1) / 4) % 2 == 0 -> Color.BLACK
+                    else -> Color.WHITE
+                }
+                assertEquals("pixel ($x, $y)", expected, masked.getPixel(x, y))
             }
-        })
+        }
+    }
+
+    @Test
+    fun imageMaskKeepsPhoneLabelAndCoversOnlyNumberWithSmallMargin() {
+        val source = Bitmap.createBitmap(300, 56, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        val line = OcrLine(
+            text = "电话：13800138000",
+            x = 0,
+            y = 24,
+            bounds = Rect(10, 14, 265, 36),
+            elements = listOf(
+                OcrElement("电话：", Rect(10, 14, 86, 36)),
+                OcrElement("13800138000", Rect(94, 14, 265, 36)),
+            ),
+        )
+        val span = ScreenOcr.sensitiveSpans(line.text).single()
+        val rects = line.redactionRects(span.first, span.last + 1)
+        val masked = PrivacyMaskRenderer.render(source, rects, cellSize = 4)
+
+        assertEquals(1, rects.size)
+        assertEquals(Color.WHITE, masked.getPixel(30, 24)) // label survives
+        assertEquals(Color.WHITE, masked.getPixel(90, 24)) // the gap survives
+        assertTrue((106..252).any { masked.getPixel(it, 24) != Color.WHITE }) // phone is covered
+        assertEquals(Color.WHITE, masked.getPixel(277, 24)) // trailing margin stays small
     }
 }

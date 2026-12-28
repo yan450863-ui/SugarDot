@@ -4765,6 +4765,8 @@ var OwcProfilesAdapter = class extends LlmAdapter {
 		let plans;
 		try { plans = JSON.parse(process.env.DSH_FUNCTION_ROUTES || "{}"); } catch { plans = {}; }
 		const provider = captured?.provider ?? options.provider;
+		const retired = (id, model) => id === "magpie-core-group" || (id?.startsWith("magpie-core-") && model?.startsWith("group/"));
+		if (retired(provider, options.model)) throw new LlmError("Select a direct Magpie model", "INVALID_CONFIG");
 		const kind = options.purpose === "session-title" ? "title" : options.purpose === "compaction" ? "compress" : "chat";
 		const plan = (kind === "chat" && options.purpose ? undefined : plans[kind])?.map(route => route.provider === "@follow" ? { provider, model: options.model } : route);
 		if (!plan?.length || kind === "chat" && (plan[0].provider !== provider || plan[0].model !== options.model)) {
@@ -4773,6 +4775,7 @@ var OwcProfilesAdapter = class extends LlmAdapter {
 		let last;
 		const tried = new Set();
 		for (const target of plan) {
+			if (retired(target.provider, target.model)) throw new LlmError("Select a direct Magpie model", "INVALID_CONFIG");
 			const key = JSON.stringify([target.provider, target.model]);
 			if (tried.has(key)) continue;
 			tried.add(key);
@@ -5308,6 +5311,7 @@ function apply(ctx, config) {
 		const raw = config.providers.get();
 		if (raw === lastRaw && memoized !== void 0) return memoized;
 		const next = resolveProfiles(structuredClone(raw), "deferred");
+		next.delete("magpie-core-group");
 		lastRaw = raw;
 		memoized = next;
 		return next;

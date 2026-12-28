@@ -12,14 +12,15 @@ internal class RemotePairing(
     val host: String, val port: Int, val user: String, val fingerprint: String, val token: String,
 ) {
     init { require(!user.equals("codex", ignoreCase = true)) }
-    val kind: RemoteKind get() = if (user == "sugardot-codex") RemoteKind.CodexBridge else RemoteKind.DshNext
-    val label: String get() = if (kind == RemoteKind.CodexBridge) "Codex" else "DSH NEXT"
+    val coopOnly get() = user == "sugardot-coop"
+    val kind: RemoteKind get() = if (coopOnly || user == "sugardot-codex") RemoteKind.CodexBridge else RemoteKind.DshNext
+    val label: String get() = if (coopOnly) "MCP" else if (kind == RemoteKind.CodexBridge) "Codex" else "DSH NEXT"
 
     fun pairedHost(id: String, username: String, key: String, previous: RemoteHost?): RemoteHost {
         val saved = previous?.takeIf { it.displayKind == kind && it.id == id && it.hostKeyFingerprint == fingerprint }
         val customName = saved?.name?.takeUnless { it == "$label · ${saved.host}" }
         return RemoteHost(id, customName ?: "$label · $host", host, port, username, shareApiKey = false,
-            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, lastProject = saved?.lastProject.orEmpty())
+            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, coopOnly = coopOnly, lastProject = saved?.lastProject.orEmpty())
     }
 
     companion object {

@@ -4,12 +4,16 @@ import { realpath, stat } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
-import qrcode from 'qrcode-generator'
+import { createRequire } from 'node:module'
+
+// Existing links and the collaboration service do not need a QR encoder.
+const require = createRequire(import.meta.url)
 
 const digest = value => createHash('sha256').update(value).digest('hex')
 const randomSecret = () => randomBytes(24).toString('base64url')
 
 export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, background = false, fixedRoot = false, extraRoots = [] }) {
+  const coopOnly = user === 'sugardot-coop'
   let devices = record.devices ?? []
   const connections = new Map()
   const paired = username => devices.some(device => device.username === username)
@@ -24,7 +28,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   const canControl = username => devices.some(d => d.username === username && (fixedRoot
     ? d.controlRoot === undefined || d.controlRoot === root
     : shared(username) && d.controlRoot === root))
-  const canFull = username => fixedRoot && canControl(username) && devices.some(d => d.username === username && d.allowFull !== false)
+  const canCooperate = username => devices.some(d => d.username === username && (coopOnly || d.coopRoot === root))
+  const canFull = username => !coopOnly && fixedRoot && canControl(username) && devices.some(d => d.username === username && d.allowFull !== false)
   const workAccess = scope => ({ desktopScope: scope, desktopRoot: scope === 'root' ? root : null,
     uploadRoot: root, previewRoot: root, controlRoot: root })
   let invite
@@ -46,12 +51,13 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   }
   function render(status = '', activate = false, requestedDevice) {
     if (!window?.stdin.writable) return
-    window.stdin.write(JSON.stringify({ host, port, root, extraRoots, fixedRoot, background, activate, requestedDevice, devices: devices.map(device => device.username),
+    window.stdin.write(JSON.stringify({ host, port, root, extraRoots, fixedRoot, coopOnly, background, activate, requestedDevice, devices: devices.map(device => device.username),
       online: [...connections.keys()].filter(paired), networkStatus,
       shared: devices.map(device => device.username).filter(canUseDesktop),
       sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
       uploads: devices.map(device => device.username).filter(canUpload),
       previews: devices.map(device => device.username).filter(canPreview),
+      cooperation: devices.map(device => device.username).filter(canCooperate),
       controls: devices.map(device => device.username).filter(canControl),
       full: devices.map(device => device.username).filter(canFull),
 
@@ -61,7 +67,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (!host) { invite = undefined; render(networkStatus); return }
     const token = randomSecret()
     const code = 'SugarDot/1 ' + JSON.stringify({ host, port, user, fingerprint: record.fingerprint, token })
-    const qr = qrcode(0, 'M')
+    const qr = require('qrcode-generator')(0, 'M')
     qr.addData(code)
     qr.make()
     invite = { root, hash: digest(token), expires: Date.now() + 300_000, image: qr.createDataURL(4, 16).split(',')[1] }
@@ -98,7 +104,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       ticket.used = true
       const username = 'sd-' + randomBytes(8).toString('hex')
       const password = randomSecret()
-      const updated = [...devices, { username, hash: digest(password), ...(fixedRoot ? {controlRoot:root,allowFull:true} : workAccess('root')) }]
+      const updated = [...devices, { username, hash: digest(password), ...(fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
       await save(updated, root)
       devices = updated
       channel.end(JSON.stringify({ username, password, key }) + '\n')
@@ -109,6 +115,15 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   function handle(action) {
     if (action === 'ready') return onReady?.()
     if (action === 'refresh') return refresh()
+    if (coopOnly && !action.startsWith('remove:')) return
+    if (action.startsWith('coop:')) return enqueue(async () => {
+      const {username,enable,directory}=JSON.parse(action.slice(5))
+      if (!paired(username)||directory!==root||typeof enable!=='boolean') throw Error('Invalid collaboration grant')
+      const updated=devices.map(d=>d.username===username?{...d,coopRoot:enable?root:null}:d)
+      await save(updated,root)
+      devices=updated
+      render(enable?'已允许该设备协作':'已停用协作，不中止已受理的任务')
+    })
     if (fixedRoot && action.startsWith('full:')) return enqueue(async () => {
       const { username, enable, directory } = JSON.parse(action.slice(5))
       if (!canControl(username) || typeof enable !== 'boolean' || directory !== root) throw new Error('Invalid grant')
@@ -157,7 +172,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (!fixedRoot && action.startsWith('folder:')) return enqueue(async () => {
       const target = await realpath(action.slice(7))
       if (!path.isAbsolute(target) || !(await stat(target)).isDirectory()) throw new Error('Invalid directory')
-      const updated = devices.map(device => ({ ...device, desktopRoot: null, desktopScope: null, codexRoot: null, uploadRoot: null, previewRoot: null, controlRoot: null }))
+      const updated = devices.map(device => ({ ...device, desktopRoot: null, desktopScope: null, codexRoot: null, coopRoot: null, uploadRoot: null, previewRoot: null, controlRoot: null }))
       await save(updated, target)
       devices = updated
       root = target
@@ -202,7 +217,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return opening
     }
   }
-  return { requestAccess: background && fixedRoot ? requestAccess : undefined, show, refresh, authenticate, issue, handle, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
+  return { requestAccess: background && fixedRoot ? requestAccess : undefined, show, refresh, authenticate, issue, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
     paired, endpoint, connected, get online() { return connections.size }, get root() { return root }, async close() {
     invite = undefined
     window?.stdin.end()

@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -39,6 +40,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
@@ -54,9 +56,12 @@ import io.github.jackwener.dsh.core.designsystem.StateDot
 import io.github.jackwener.dsh.core.engine.LinuxDependencyDownload
 import io.github.jackwener.dsh.core.engine.LinuxExtension
 import io.github.jackwener.dsh.core.engine.ProgrammingKit
+import io.github.jackwener.dsh.core.engine.ProgrammingKit.State as KitState
+import io.github.jackwener.dsh.core.engine.ProgrammingKit.Version as KitVersion
 import io.github.jackwener.dsh.core.engine.LinuxV2Manifest
 import io.github.jackwener.dsh.core.engine.LinuxRuntimeInstaller
 import io.github.jackwener.dsh.core.engine.LinuxToolsLifecycle
+import io.github.jackwener.dsh.feature.settings.BuiltinSearchCard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -71,7 +76,7 @@ import javax.inject.Inject
 internal data class LinuxSetupState(
     val checked: Boolean = false,
     val ready: Boolean = false,
-    val kit: ProgrammingKit.State = ProgrammingKit.State.Missing,
+    val kit: ProgrammingKit.Versions = ProgrammingKit.Versions(),
     val busy: Boolean = false,
     val status: String = "",
     val canDownload: Boolean = false,
@@ -101,7 +106,7 @@ internal class LinuxSetupViewModel @Inject constructor(@ApplicationContext priva
         val root = LinuxRuntimeInstaller.installedRoot(context)
         val installed = root != null
         LinuxSetupState(checked = true, ready = installed,
-            kit = runCatching { ProgrammingKit.state(root) }.getOrDefault(ProgrammingKit.State.Broken),
+            kit = ProgrammingKit.versions(root),
             release = if (installed) LinuxV2Manifest.active(context).release else null,
             cached = !installed && LinuxRuntimeInstaller.isPackageAvailable(context),
             canDownload = LinuxDependencyDownload.isAvailable(context),
@@ -126,7 +131,9 @@ internal class LinuxSetupViewModel @Inject constructor(@ApplicationContext priva
         if (uri != null) maintain("正在校验并安装编程工具…", "编程工具已安装") { ProgrammingKit.install(context, uri) }
     }
 
-    fun removeKit() = maintain("正在移除编程工具…", "编程工具已移除") { ProgrammingKit.remove(context) }
+    fun removeKit(version: KitVersion) = maintain("正在移除编程工具 $version…", "已移除编程工具 $version") {
+        ProgrammingKit.remove(context, version)
+    }
 
     fun importPackage(uri: Uri?) {
         if (uri != null) setup(localUri = uri)
@@ -230,9 +237,18 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     val kitPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument(), viewModel::importKit)
     var confirm by remember(mode) { mutableStateOf<String?>(null) }
     val dismiss = { LinuxExtension.dismiss() }
+    val kitCard = ProgrammingKitCardState(state.ready, state.kit)
+    var removingKit by remember(mode, state.kit) { mutableStateOf(false) }
+    if (removingKit && kitCard.remove != null) {
+        RiskConfirmDialog("移除编程工具 ${kitCard.remove}", kitCard.removalWarning,
+            "我已保存需要的文件", "确认移除", "取消", {
+                removingKit = false
+                viewModel.removeKit(kitCard.remove)
+            }, { removingKit = false })
+        return
+    }
     confirm?.let { action ->
         val warning = when (action) {
-            "移除编程工具" -> "将移除 Android 编译工具，保留 Linux、项目和调试签名。"
             "移除扩展" -> "将移除 Linux v2、编程工具、调试签名和系统内文件。会话、工作区和原生引擎将保留。"
             else -> "这会替换 Linux 系统内的软件和文件，包括编程工具和调试签名。请先将需要的文件保存到工作区。会话和工作区将保留。"
         }
@@ -240,7 +256,6 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
             "我已保存需要的文件", "确认操作", "取消", {
                 confirm = null
                 when (action) {
-                    "移除编程工具" -> viewModel.removeKit()
                     "移除扩展" -> viewModel.remove()
                     "更新扩展" -> viewModel.update()
                     "重新安装", "修复环境" -> viewModel.downloadPackage()
@@ -253,29 +268,31 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
         decorFitsSystemWindows = false, dismissOnClickOutside = false)) {
         Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().navigationBarsPadding()) {
-            DTopBar("安装扩展", dismiss) {
+            DTopBar(stringResource(R.string.overview_install), dismiss) {
                 if (state.downloading) DButton("取消下载", viewModel::cancelDownload, size = BtnSize.Sm, variant = BtnVariant.Outline)
                 DButton(if (state.busy) "收起" else "关闭", dismiss, size = BtnSize.Sm, variant = BtnVariant.Ghost)
             }
-            if (!state.checked || state.busy) {
-                Column(Modifier.weight(1f).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val showLinuxActions = state.checked && !state.busy
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+                Text(stringResource(R.string.install_search_features), Modifier.padding(start = 5.dp, top = 16.dp, bottom = 8.dp),
+                    style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+                BuiltinSearchCard()
+                Text("Linux v2", Modifier.padding(start = 5.dp, top = 16.dp, bottom = 8.dp),
+                    style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+                if (!showLinuxActions) {
                     LinearProgressIndicator(Modifier.fillMaxWidth(), color = Dsh.colors.brandPrimary)
                     Text(if (state.busy) state.status.ifBlank { "正在处理…" } else "检查环境…",
-                        style = DshType.s14, color = Dsh.colors.labelSecondary)
-                }
-            } else {
-                val summary = when {
-                    state.ready -> "已安装"
-                    state.repair -> "需要修复"
-                    state.cached -> "已下载，等待安装"
-                    else -> "未安装"
-                }
-                val details = listOfNotNull(state.release?.let { "版本 $it" },
-                    state.bytes.takeIf { it > 0 }?.let { Formatter.formatFileSize(context, it) })
-                    .joinToString(" · ").ifBlank { null }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-                    Text("Linux v2", Modifier.padding(start = 5.dp, top = 16.dp, bottom = 8.dp),
-                        style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+                        Modifier.padding(top = 12.dp), style = DshType.s14, color = Dsh.colors.labelSecondary)
+                } else {
+                    val summary = when {
+                        state.ready -> "已安装"
+                        state.repair -> "需要修复"
+                        state.cached -> "已下载，等待安装"
+                        else -> "未安装"
+                    }
+                    val details = listOfNotNull(state.release?.let { "版本 $it" },
+                        state.bytes.takeIf { it > 0 }?.let { Formatter.formatFileSize(context, it) })
+                        .joinToString(" · ").ifBlank { null }
                     SettingsCard {
                         SettingsRow(summary, details,
                             divider = false,
@@ -300,26 +317,10 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                     }
                     Text("编程工具 · 可选", Modifier.padding(start = 5.dp, top = 20.dp, bottom = 8.dp),
                         style = DshType.xs13m, color = Dsh.colors.labelSecondary)
-                    SettingsCard {
-                        val missing = state.kit == ProgrammingKit.State.Missing
-                        val ready = state.kit == ProgrammingKit.State.Installed
-                        val status = when {
-                            !state.ready -> "先安装 Linux v2"
-                            ready -> "已安装 · Java 8 · API 34"
-                            missing -> "未安装 · 离线包 165 MiB"
-                            else -> "文件不完整，请移除后重新导入"
-                        }
-                        SettingsRow("Android 编译", status, divider = false,
-                            leading = { StateDot(if (ready) DotKind.Done else if (missing) DotKind.Idle else DotKind.Error) })
-                        Text(if (missing && state.ready) "制作调试 APK 时才需要。请选择 SugarDot-Android-Java-1.zip，安装后约占 348 MiB。"
-                            else "用于编译 Java 项目并签名调试 APK。使用 Git 或 Python 无需安装。",
-                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                        if (state.ready) DButton(if (missing) "导入编程工具包" else "移除编程工具", {
-                            if (missing) kitPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
-                            else confirm = "移除编程工具"
-                        }, enabled = active == 0, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            variant = if (missing) BtnVariant.Outline else BtnVariant.Ghost)
-                    }
+                    ProgrammingKitCard(kitCard, enabled = active == 0, onImport = {
+                        kitPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    }, onRemove = { removingKit = true })
+                    ReleaseSigningEntry()
                     state.error?.let { detail ->
                         var expanded by remember(detail) { mutableStateOf(false) }
                         SettingsCard(Modifier.padding(top = 10.dp)) {
@@ -333,8 +334,10 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                             }
                         }
                     }
-                    Spacer(Modifier.height(20.dp))
                 }
+                Spacer(Modifier.height(20.dp))
+            }
+            if (showLinuxActions) {
                 HDivider()
                 Row(Modifier.fillMaxWidth().background(Dsh.colors.bgBase).padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -349,6 +352,62 @@ internal fun LinuxExtensionHost(viewModel: LinuxSetupViewModel = hiltViewModel()
                         if (state.repair) confirm = "修复环境" else viewModel.downloadPackage()
                     }, Modifier.weight(1f), enabled = active == 0)
                 }
+            }
+        }
+    }
+}
+
+internal class ProgrammingKitCardState(linuxReady: Boolean, versions: ProgrammingKit.Versions) {
+    val dot = when {
+        !linuxReady || versions.state == KitState.Missing -> DotKind.Idle
+        versions.state == KitState.Broken || versions.v2 == KitState.Broken -> DotKind.Error
+        else -> DotKind.Done
+    }
+    val remove = versions.removable.takeIf { linuxReady }
+    val importLabel = when {
+        !linuxReady || !versions.accepts(KitVersion.V2) -> null
+        versions.active == KitVersion.V1 -> "升级至 V2"
+        versions.v1 == KitState.Broken -> "导入 V2"
+        else -> "导入编程工具包"
+    }
+    val status = when {
+        !linuxReady -> "请先安装 Linux v2"
+        versions.active == KitVersion.V2 -> "V2 使用中 · Gradle 9.8.2 · Kotlin 2.4.10 · SDK 36"
+        versions.active == KitVersion.V1 -> "V1 使用中 · Java 8 · API 34"
+        remove != null -> "$remove 文件不完整"
+        else -> "未安装"
+    }
+    private val fallback = versions.v1 == KitState.Installed && remove == KitVersion.V2
+    val detail = when {
+        !linuxReady -> "用于在手机上编译 Android 项目。"
+        versions.v2 == KitState.Broken -> if (fallback) "V2 文件不完整。移除 V2 后可重新升级。"
+            else "请先移除不完整的 V2，再重新导入。"
+        versions.v2 == KitState.Installed -> when {
+            fallback -> "已保留 V1，移除 V2 后自动回到 V1。"
+            versions.v1 == KitState.Broken -> "V1 文件不完整，移除 V2 后将无可用版本。"
+            else -> "包含 V1 的 Java 编译工具，支持 Kotlin 和 Gradle 项目。"
+        }
+        versions.v1 == KitState.Installed -> "导入 ${KitVersion.V2.archive} 增加 Kotlin、Gradle 和 SDK 36，保留 V1。"
+        versions.v1 == KitState.Broken -> "可直接导入 ${KitVersion.V2.archive}，或移除 V1 后重装。"
+        else -> "V1 · Java 调试：${KitVersion.V1.archive}\nV2 · 含 V1、Kotlin、Gradle 和 SDK 36：${KitVersion.V2.archive}"
+    }
+    val removalWarning = when {
+        fallback -> "仅移除 V2，继续使用 V1。保留 Linux、项目和调试签名。"
+        else -> "移除 $remove 后将无可用的编程工具。保留 Linux、项目和调试签名。"
+    }
+}
+
+@Composable
+private fun ProgrammingKitCard(card: ProgrammingKitCardState, enabled: Boolean, onImport: () -> Unit, onRemove: () -> Unit) {
+    SettingsCard {
+        SettingsRow("Android 编译", card.status, divider = false,
+            leading = { StateDot(card.dot) })
+        Text(card.detail, Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            style = DshType.xs13, color = Dsh.colors.labelSecondary)
+        if (card.importLabel != null || card.remove != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                card.importLabel?.let { DButton(it, onImport, enabled = enabled, variant = BtnVariant.Outline) }
+                card.remove?.let { DButton("移除 $it", onRemove, enabled = enabled, variant = BtnVariant.Ghost) }
             }
         }
     }

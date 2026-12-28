@@ -48,7 +48,10 @@ internal class LinuxTools(
     }
 
     private val appScript by lazy {
-        context.assets.open("sugar_app.py").bufferedReader().use { it.readText() }
+        fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
+        // Insert literal Python before escaping the combined script for the shell.
+        asset("sugar_app.py")
+            .replace(Regex("^# SUGAR_GRADLE_RUNNER$", RegexOption.MULTILINE)) { asset("sugar_gradle.py") }
             .replace("'", "'\\''")
     }
 
@@ -63,13 +66,16 @@ internal class LinuxTools(
 
     override val tools = listOf(
         object : Tool("linux_exec", ToolGroup.Files, Risk.dangerous, false,
-            "Run one non-interactive Debian Bash command (python3, git) in this chat's workspace. " +
-                "sugarapp is injected only when command starts with sugarapp. Pass cwd separately, without a cd or shell prefix. Never probe private directories or search for a sugarapp executable. For software development use sugarapp inspect . (or a project folder) to detect an existing project, sugarapp doctor to check the Linux tools. Preserve existing sources, lockfiles and data. " +
-                "For a new project: sugarapp init slug web|python|node|blank|ledger|android [--git]. Use web for multiple static files, blank or ledger for one inline page. Keep sugarapp.json files explicit. " +
+            "Run one non-interactive Debian Bash command (python3, git) in this chat's workspace. HOME is project-scoped. Never store credentials or run interactive login here. Prefer github_account, service_cli and github_release_upload when available. " +
+                "sugarapp is injected only when command starts with sugarapp. Pass cwd separately, without a cd or shell prefix. Never probe private directories or search for a sugarapp executable. Inspect existing projects with sugarapp inspect . and check tools with sugarapp doctor. Preserve existing sources, lockfiles and data. " +
+                "Start new projects with sugarapp init slug web|python|node|blank|ledger|android [--git]. Use web for multiple static files, blank or ledger for one inline page. Keep sugarapp.json files explicit. " +
                 "Use sugarapp venv slug for Python isolation, npm or corepack pnpm according to the lockfile. Dependency downloads and project scripts need authorization. " +
                 "For Git management start with sugarapp git . status (or replace . with the project directory); diff, log and branches are read-only. Use init only on request. " +
-                "Run sugarapp check slug, fix reported errors, rerun, then test actual behavior. For an authorized local Git checkpoint: sugarapp snapshot slug 'message'. " +
-                "Use sugarapp pack slug 1.0.0 for web or source ZIP only. Never substitute it for an APK. Only for simple Java debug APK builds run sugarapp doctor and check androidJavaKit. If false, tell the user 设置 → 安装扩展 → 编程工具 → 导入编程工具包 (SugarDot-Android-Java-1.zip) and wait. Do not install it yourself, retry automatically or suggest it for Git, Python or web work. Use sugarapp apk slug 1.0.0 for a debug APK (API 34, Java 8, no external dependencies). Use timeout_s 240. If both outputs are requested, run apk and pack separately on the same revision. A successful build does not verify installation or runtime. Never auto-install or publish. Keep existing Gradle projects on their native build system. Jian modules are opt-in only. " +
+                "For sugarapp projects run sugarapp check slug, fix reported errors, rerun, then test actual behavior. For an authorized local Git checkpoint: sugarapp snapshot slug 'message'. " +
+                "Use sugarapp pack slug 1.0.0 for ZIP only. For Android and Gradle use sugarapp doctor. Check androidJavaKit and doctor.modules (commands, kotlin, gradle). V1 supports Java debug only (Java 8, API 34, no external dependencies). For missing V2 features have the user import SugarDot-Android-2.zip in 设置 → 安装扩展 → 编程工具 and wait for a retry request. " +
+                "With kotlin enabled use sugarapp init slug kotlin for a new project. Use sugarapp apk slug 1.0.0 for Java or Kotlin debug (timeout_s 240). V2 sugarapp release slug 1.0.0 outputs an unsigned, aligned APK only. The user selects the APK and their own certificate in 安装扩展 → 编程工具 to sign manually. Never request or read signing keys or passwords. " +
+                "With gradle enabled use sugarapp gradle <dir|.> assembleDebug|test|tasks [--online]. All tasks run project scripts and require authorization. Default offline. Use --online only with network authorization. For assembleDebug use run_in_background=true, timeout_s 1200 and follow the same job with linux_output. Report missing dependencies without resetting the project or caches. " +
+                "Use sugarapp verify slug file.apk on signed APKs and compare certificateSha256 across updates. Build APK and ZIP separately from the same revision. Building does not verify installation or runtime. Never auto-install or publish. Jian modules are opt-in only. " +
                 "Before downloading a reusable tool, run sugartool list [keyword] then sugartool show id version to verify files and read usage. " +
                 "For a missing tool use sugartool install id version --brief 'purpose, max 64 chars' --usage 'generic usage, max 800 chars' --setup 'install into current directory' --check 'offline smoke test'. " +
                 "Use lowercase IDs and pinned versions. Both commands run inside a staging folder; use relative paths. Only store public tool files, no project data, credentials or URLs in notes. " +

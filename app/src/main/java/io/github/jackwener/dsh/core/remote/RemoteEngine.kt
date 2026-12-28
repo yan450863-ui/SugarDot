@@ -89,6 +89,12 @@ class RemoteEngine internal constructor(
 
     private fun setState(s: RemoteState) { _state.value = s; onStateChanged() }
 
+    internal suspend fun matchesPeer(expected: RemoteHost): Boolean {
+        val saved = hosts.get(hostId) ?: return false
+        return saved.desktopBridge && saved.user == expected.user && saved.hostKeyFingerprint != null &&
+            saved.hostKeyFingerprint == expected.hostKeyFingerprint && saved.coopOnly == expected.coopOnly
+    }
+
     override fun sdkIfReady(): JsonRpcPeer? = runtime?.takeIf { it.isOpen }?.peer
 
     /** A ready channel, connecting first when needed. Throws [RemoteException]. */
@@ -181,7 +187,7 @@ class RemoteEngine internal constructor(
             awaitNetwork()
             val t0 = System.currentTimeMillis()
             val rt = RemoteRuntime.start(hosts.target(host), hosts.launch(host), scope,
-                onRequest = { m, p -> sessions.get().onServerRequest(m, p) },
+                onRequest = { m, p -> sessions.get().onServerRequest(m, p, gen, this) },
                 onNotification = { m, p ->
                     if (m == "desktop/live") desktopLive.emit(gen to p)
                     else sessions.get().onNotification(m, p, gen, this)

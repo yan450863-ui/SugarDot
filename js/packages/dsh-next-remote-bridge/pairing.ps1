@@ -36,7 +36,17 @@ $remove = Add-PairControl Button '解除配对' 330 545 106 36
 $remove.Enabled = $false
 $share = Add-PairControl Button '共享 DSH 对话' 28 594 199 36
 $allShare = Add-PairControl Button '共享全部 DSH' 237 594 199 36
-$disconnect = Add-PairControl Button '断开连接' 28 636 408 36
+$disconnect = Add-PairControl Button '断开连接' 28 636 199 36
+$coop = Add-PairControl Button '允许协作' 237 636 199 36
+$script:cooperation = @()
+$coop.Add_Click({
+    $device = $devices.SelectedItem
+    if (!$device) { return }
+    $enable = $script:cooperation -notcontains $device
+    if ($enable -and [Windows.Forms.MessageBox]::Show($form, '允许该手机交换 MCP 消息，并在已有控制权限内新建电脑任务？不会为其增加文件和系统权限。','跨设备协作','YesNo','Question','Button2') -ne 'Yes') { return }
+    $coop.Enabled = $false
+    [Console]::WriteLine('coop:' + (@{username=$device;enable=$enable;directory=$folder.Text} | ConvertTo-Json -Compress))
+})
 $script:uploads = @()
 $script:previews = @()
 $script:controls = @()
@@ -52,6 +62,8 @@ function Update-DesktopShare {
     $disconnect.Enabled = $connected
     $state = if ($connected) { '在线' } else { '离线' }
     $network.Text = if ($devices.SelectedItem) { "$script:address    ·    所选手机$state" } else { $script:address }
+    $coop.Enabled = $null -ne $devices.SelectedItem
+    $coop.Text = if ($script:cooperation -contains $devices.SelectedItem) { '停用协作' } else { '允许协作' }
     $share.Enabled = $null -ne $devices.SelectedItem
     if ($script:fixed) {
         $share.Text = if ($script:controls -contains $devices.SelectedItem) { '撤销手机审批并恢复只读' } else { '允许手机切换权限和审批' }
@@ -139,10 +151,12 @@ $timer.Add_Tick({
             $form.WindowState = 'Normal'
             $form.Activate()
         }
+        $script:cooperation = @($data.cooperation)
+        $coop.Visible = !$data.coopOnly
         $script:fixed = $data.fixedRoot
         if ($data.fixedRoot) {
             $form.ClientSize = [Drawing.Size]::new(460, 688)
-            $allShare.SetBounds(28,636,408,36)
+            $allShare.SetBounds(28,636,199,36)
             $allShare.Visible = $true
             $share.Visible = $true
             $share.Width = 408
@@ -160,6 +174,14 @@ $timer.Add_Tick({
             $hint.Text = '扫码即共享下方目录的 DSH 对话、文件收发和权限切换'
         }
         $folder.Text = $data.root
+        if ($data.coopOnly) {
+            $form.Text = 'SugarDot · MCP 协作'
+            $title.Text = '扫码连接协作收件箱'
+            $hint.Text = '仅授权协作通道，不共享电脑文件或远程会话'
+            $folder.Text = '在手机本机对话的子代理栏输入协作名称和一次码'
+            $allShare.Visible = $false
+            $share.Visible = $false
+        }
         $script:address = if ($data.host) { "$($data.host):$($data.port)    ·    已配对 $($data.devices.Count) 台" } else { $data.networkStatus }
         $script:online = @($data.online)
         $refresh.Enabled = [bool]$data.host

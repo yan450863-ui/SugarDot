@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="privacy_stats_title">Masking activity</string>
-    <string name="privacy_stats_scope">Counts outbound requests recorded by the engine. Replacements made only by the built-in Magpie gateway are excluded. Masking can be on even when this list is empty.</string>
+    <string name="privacy_stats_scope">Counts model and search requests logged by the local engine, including chat masking reported by the built-in gateway. Image masking is excluded. One turn can involve several requests.</string>
     <string name="privacy_stats_empty">No requests recorded yet</string>
     <string name="privacy_stats_reload">Refresh stats</string>
     <string name="privacy_stats_clear">Reset</string>

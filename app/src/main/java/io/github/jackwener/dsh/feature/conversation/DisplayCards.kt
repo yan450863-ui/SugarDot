@@ -1,0 +1,146 @@
+package io.github.jackwener.dsh.feature.conversation
+
+import android.graphics.Color as AndroidColor
+import android.webkit.WebView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import io.github.jackwener.dsh.core.designsystem.Dsh
+import io.github.jackwener.dsh.core.designsystem.DshType
+import io.github.jackwener.dsh.feature.sessiondetails.createStaticHtmlWebView
+
+@Composable
+internal fun CardSurface(accent: Color, modifier: Modifier = Modifier, compact: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val outline = RoundedCornerShape(16.dp)
+    Column(modifier.background(Brush.linearGradient(listOf(accent.copy(alpha = .105f), accent.copy(alpha = .025f))), outline)
+        .border(1.dp, accent.copy(alpha = .2f), outline).padding(if (compact) 11.dp else 15.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp), content = content)
+}
+
+@Composable
+internal fun DisplayCards(data: ReplyPart.Cards) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 302.dp || LocalDensity.current.fontScale > 1.25f
+        val tile = minOf(maxWidth * .87f, 320.dp)
+        when {
+            data.layout == "carousel" -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                data.cards.forEach { CardTile(it, Modifier.width(tile), false) }
+            }
+            data.layout == "grid" && !narrow -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                data.cards.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { CardTile(it, Modifier.weight(1f), true) }
+                    }
+                }
+            }
+            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                data.cards.forEach { CardTile(it, Modifier.fillMaxWidth(), data.layout == "compact") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardTile(d: DisplayCard, modifier: Modifier, compact: Boolean) {
+    val c = Dsh.colors
+    val accent = when (d.color) {
+        "green" -> c.success
+        "orange" -> c.warnLabel
+        "red" -> c.error
+        "purple" -> if (c.isDark) Color(0xFFC0ABFF) else Color(0xFF6844BE)
+        else -> c.link
+    }
+    CardSurface(accent, modifier, compact) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (d.kind == "status") Box(Modifier.size(8.dp).background(accent, RoundedCornerShape(50)))
+            d.icon?.let { Text(it, style = DshType.s14) }
+            Text(d.title, Modifier.weight(1f), style = DshType.s14, color = c.labelPrimary, fontWeight = FontWeight.SemiBold)
+            if (d.preview) Text("示例", color = c.labelSecondary, style = DshType.xxs12)
+        }
+        d.badge?.let { Text(it, Modifier.background(accent.copy(alpha = .1f), RoundedCornerShape(8.dp)).padding(6.dp, 2.dp), style = DshType.xxs12, color = accent) }
+        val number = d.value ?: d.progress?.let { "${it.toString().removeSuffix(".0")}%" }
+        if (number != null) Text(number + (if (d.value != null && d.unit != null) " ${d.unit}" else ""),
+            fontSize = if (compact) 21.sp else 27.sp, lineHeight = if (compact) 26.sp else 33.sp, fontWeight = FontWeight.Bold, color = c.labelPrimary)
+        d.progress?.let { pct ->
+            Box(Modifier.fillMaxWidth().height(6.dp).background(accent.copy(alpha = .15f), RoundedCornerShape(50))) {
+                Box(Modifier.fillMaxHeight().fillMaxWidth(pct / 100f).background(accent, RoundedCornerShape(50)))
+            }
+        }
+        if (d.history.size > 1) Canvas(Modifier.fillMaxWidth().height(40.dp)) {
+            val low = d.history.min(); val high = d.history.max()
+            fun point(i: Int) = Offset(size.width * i / d.history.lastIndex,
+                size.height * (if (high == low) .5f else .92f - .84f * ((d.history[i] - low) / (high - low))))
+            for (i in 1..d.history.lastIndex) drawLine(accent, point(i-1), point(i), 2.dp.toPx(), StrokeCap.Round)
+        }
+        d.subtitle?.let { Text(it, style = DshType.xs13, color = c.labelSecondary) }
+        d.description?.let { Text(it, style = DshType.s14, color = c.labelPrimary) }
+        d.items.forEachIndexed { i, (key, value) ->
+            if (d.kind == "list") Text("${i+1}.  $key · $value", style = DshType.xs13, color = c.labelPrimary)
+            else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(key, Modifier.weight(1f), style = DshType.xs13, color = c.labelSecondary)
+                Text(value, Modifier.weight(1.3f), style = DshType.xs13, color = c.labelPrimary)
+            }
+        }
+    }
+}
+
+// Static fragments share the file preview sandbox, never its toolbar or scrolling surface.
+@Composable
+internal fun InlineStylePreview(data: ReplyPart.Html) {
+    val ink = Dsh.colors.labelPrimary.toArgb() and 0xffffff
+    val dark = Dsh.colors.isDark
+    val density = LocalDensity.current.density
+    var height by remember(data, density) { mutableStateOf(84.dp) }
+    var visible by remember(data) { mutableStateOf(false) }
+    var failed by remember(data) { mutableStateOf(false) }
+    val doc = remember(data, ink, dark) {
+        val scheme = if (dark) "dark" else "light"
+        """<style>:root{color-scheme:$scheme}body{margin:0;color:#${ink.toString(16).padStart(6,'0')};font:15px/1.5 sans-serif;overflow-wrap:anywhere}*{box-sizing:border-box;max-width:100%;pointer-events:none!important;user-select:none!important}html,body{overflow:hidden!important}*{animation:none!important;transition:none!important}</style>${data.fragment}"""
+    }
+    if (failed) { Text(data.fallback, style = DshType.s14); return }
+    Box(Modifier.fillMaxWidth().height(height).onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
+        .clearAndSetSemantics { contentDescription = data.fallback }) {
+        if (visible) key(doc, density) {
+            AndroidView<android.view.View>(factory = { context ->
+                try {
+                    createStaticHtmlWebView(context, doc, onReady = { view ->
+                        fun resize() {
+                            if (!view.isAttachedToWindow || view.contentHeight <= 0) return
+                            if (view.contentHeight > 324) failed = true else height = view.contentHeight.coerceIn(24, 320).dp
+                        }
+                        resize()
+                        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
+                    }, onRenderFailure = { failed = true }).apply {
+                        setBackgroundColor(AndroidColor.TRANSPARENT)
+                        isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
+                        isFocusable = false; isClickable = false; isLongClickable = false
+                        setOnTouchListener { _, _ -> true }
+                        importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                    }
+                } catch (_: RuntimeException) { failed = true; android.view.View(context) }
+            }, modifier = Modifier.matchParentSize(), onReset = null, onRelease = { (it as? WebView)?.destroy() })
+        }
+    }
+}

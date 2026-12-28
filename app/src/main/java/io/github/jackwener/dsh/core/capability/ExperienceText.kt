@@ -78,5 +78,10 @@ internal object ExperienceText {
             note to score
         }.sortedWith(compareByDescending<Pair<Note, Int>> { it.first.teaching }
             .thenByDescending { it.second }.thenByDescending { it.first.lastConfirmedAt }).map { it.first }
+            // Keep one route per goal when the app has changed its navigation across releases.
+            .distinctBy { note ->
+                if (note.kind == AppNotes.Kind.route && note.goal.isNotBlank()) "route/" + AppNotes.normalize(note.goal)
+                else "id/" + note.id
+            }
     }
 }

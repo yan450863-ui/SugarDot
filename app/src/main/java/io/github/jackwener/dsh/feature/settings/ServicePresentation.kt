@@ -51,16 +51,14 @@ internal fun ServiceToggle(label: String, checked: Boolean, enabled: Boolean, ch
 
 @Composable
 internal fun ServiceEntry(name: String, icon: String, detail: String?, divider: Boolean, action: (() -> Unit)?,
-    connected: Boolean? = null, badge: String? = null, enabled: Boolean? = null, keys: Int? = null, amount: String? = null,
+    connected: Boolean? = null, badge: String? = null, enabled: Boolean? = null, amount: String? = null,
     change: (Boolean) -> Unit = {}) {
     val c = Dsh.colors
-    if (divider) HDivider(Modifier.padding(start = 62.dp, end = 14.dp))
+    if (divider) HDivider(Modifier.padding(start = 58.dp, end = 14.dp))
     Row(Modifier.fillMaxWidth().pressable({ action?.invoke() }, enabled = action != null)
         .heightIn(min = 67.dp).padding(start = 13.dp, end = 9.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Box(Modifier.size(35.dp).background(if (c.isDark) Color(0xFFCFD8E6) else c.info.copy(.075f), Radius.md), contentAlignment = Alignment.Center) {
-            ProviderMark(icon, name, 26.dp)
-        }
+        ProviderMark(icon, name, 40.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             val hint = when { enabled == false -> stringResource(R.string.magpie_provider_stopped)
                 connected == true -> stringResource(R.string.magpie_detect_ok)
@@ -76,9 +74,8 @@ internal fun ServiceEntry(name: String, icon: String, detail: String?, divider: 
         if (!badge.isNullOrBlank()) Text(badge, Modifier.widthIn(max = 94.dp).background((if (name == "ChatGPT") serviceGreen else serviceBlue).copy(.10f), androidx.compose.foundation.shape.RoundedCornerShape(7.dp))
             .padding(horizontal = 9.dp, vertical = 4.dp), style = DshType.xxs12m, color = if (name == "ChatGPT") serviceGreen else serviceBlue, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (enabled != null) {
-            if (keys != null) Column(Modifier.widthIn(max=70.dp), horizontalAlignment = Alignment.End) {
-                Text(amount ?: "—", style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.svc_keys, keys), style = DshType.xxs12, color = serviceMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (amount != null) Column(Modifier.widthIn(max=70.dp), horizontalAlignment = Alignment.End) {
+                Text(amount, style = DshType.s14m, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             ServiceToggle(name, enabled, action != null, change)
         }
@@ -99,6 +96,13 @@ internal fun parseServiceHeaders(raw: String): JSONObject? = runCatching {
     }
 }.getOrNull()
 
-// Only store display results of explicit requests against a saved provider. No keys or response bodies.
+// Only store display results of requests against a saved provider. No keys or response bodies.
 internal data class ServiceFeedback(val amount: String? = null, val connected: Boolean? = null)
 internal val serviceFeedback = mutableStateMapOf<String, ServiceFeedback>()
+internal val serviceIcons = mutableStateMapOf<String, String>()
+
+internal fun sameServiceOrigin(previous: String, next: String): Boolean = runCatching {
+    val a = java.net.URI(previous.trim())
+    val b = java.net.URI(next.trim())
+    a.host != null && a.host.equals(b.host, true) && a.scheme.equals(b.scheme, true) && a.port == b.port && b.userInfo == null
+}.getOrDefault(false)

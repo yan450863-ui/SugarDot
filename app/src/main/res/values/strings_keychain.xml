@@ -1,0 +1,27 @@
+<resources>
+    <string name="kc_title">本机钥匙串</string>
+    <string name="kc_notice">用系统锁屏验证后查看。仅保存在这台设备，不同步、不自动登录。离开页面或 90 秒后上锁，未保存的修改会丢失。卸载、清除数据或重置锁屏可能导致凭据无法恢复。</string>
+    <string name="kc_locked">钥匙串已锁定</string>
+    <string name="kc_screen_lock">请先在系统设置中配置安全锁屏。</string>
+    <string name="kc_unlock">验证并解锁</string>
+    <string name="kc_lock">锁定</string>
+    <string name="kc_error">操作未完成或结果未确认。请重新解锁核对，勿重复保存。</string>
+    <string name="kc_empty">还没有凭据。可以添加网站账号密码或 CLI 令牌。</string>
+    <string name="kc_add">添加凭据</string>
+    <string name="kc_edit">管理凭据</string>
+    <string name="kc_search">搜索名称或账号</string>
+    <string name="kc_no_result">没有匹配的凭据</string>
+    <string name="kc_site">网站登录</string>
+    <string name="kc_cli">CLI 令牌</string>
+    <string name="kc_domain">网站名称或域名</string>
+    <string name="kc_service">工具名称，例如 GitHub CLI</string>
+    <string name="kc_account">账号或备注（可选）</string>
+    <string name="kc_token">访问令牌</string>
+    <string name="kc_password">密码</string>
+    <string name="kc_keep">留空保留原凭据。只有你主动查看时才显示明文。</string>
+    <string name="kc_invalid">仅支持单行，最多 8192 个字符。请重新输入。</string>
+    <string name="kc_reveal">显示 10 秒</string>
+    <string name="kc_hide">立即隐藏</string>
+    <string name="kc_delete">删除凭据</string>
+    <string name="kc_confirm">删除“%1$s”的本机凭据？此操作不可撤销，不会注销网站或撤销令牌。</string>
+</resources>

@@ -8,35 +8,29 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const hook = Symbol.for('dsh.android.privacyFetch')
-test('ordered search respects a single locked target and only falls back in auto', async t => {
-  const env = { ...process.env }
+test('legacy search order, chat target and keys cannot activate a non-public route', async t => {
   const prev = globalThis[hook]
+  const env = { ...process.env }
   t.after(() => { globalThis[hook] = prev; process.env = env })
-  Object.assign(process.env, { DSH_ANDROID_SEARCH_CONFIG: JSON.stringify({ mode: 'auto', engineFallback: true }),
-    DSH_MAGPIE_ONLY: '1', DSH_MAGPIE_SOCKET: 'fixture', DSH_MAGPIE_LOCAL_TOKEN: 'fixture' })
-  let provider
-  const calls = []
-  globalThis[hook] = async (_, init) => {
-    const { target } = JSON.parse(init.body)
-    calls.push(target)
-    return target === 'a/1' ? Response.json({code:'rate_limited'}, { status: 429 }) :
-      Response.json({sources:[{title:'route check',url:'https://example.org/result',cited_text:'route check'}]})
+  Object.assign(process.env, { DSH_ANDROID_SEARCH_CONFIG: JSON.stringify({ mode: 'auto', engineFallback: true, maxResults: 6,
+    builtinSelected: true, preferConfigured: true, service: { source: 'tavily' } }),
+    DSH_ANDROID_SEARCH_KEY: 'unused-test-value', SEARCH_KEY: 'unused-test-value',
+    DSH_FUNCTION_ROUTES: JSON.stringify({ search: ['@magpie', '@service', 'a/1'], searchChatModels: ['a/1'] }) })
+  const hits = []
+  globalThis[hook] = async (url, init, meta) => {
+    hits.push([new URL(url).hostname, meta.providerId])
+    assert.equal(new Headers(init.headers).has('authorization'), false)
+    assert.doesNotMatch(JSON.stringify([url, init, meta]), /unused-test-value/)
+    return new Response('<rss></rss>')
   }
-  const chat = { provider: 'magpie-core-a', model: 'a/1' }
-  apply({web:{registerSearchProvider(value) { provider = value }},on(){},effect(){},
-    get: () => ({ currentInitiator: () => ({ session: { requestContext: () => chat } }) }) })
-  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ search: ['a/1'] })
-  await assert.rejects(provider.search({query:'route check'}), {code:'WEB_RATE_LIMITED'})
-  assert.deepEqual(calls.splice(0), ['a/1'])
-  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ search: ['a/1', 'a/2', 'b/1'] })
-  assert.equal((await provider.search({query:'route check'})).sources.length, 1)
-  assert.deepEqual(calls.splice(0), ['a/1','a/2'])
-  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ search: ['b/1'], searchChatModels: ['a/1'] })
-  await provider.search({query:'route check', llmProvider: chat.provider})
-  assert.deepEqual(calls.splice(0), ['a/1', 'b/1'])
-  chat.model = 'a/unsupported'
-  await provider.search({query:'route check', llmProvider: chat.provider})
-  assert.deepEqual(calls, ['b/1'])
+  let provider
+  apply({ web: { registerSearchProvider(value) { provider = value } }, on() {}, effect() {} })
+  await provider.search({ query: 'route check', llmProvider: 'magpie-core-a' })
+  assert.deepEqual(hits, [['html.duckduckgo.com', 'ddg'], ['www.bing.com', 'bing']])
+  delete process.env.DSH_ANDROID_SEARCH_CONFIG
+  assert.equal(provider.available(), false)
+  await assert.rejects(provider.search({ query: 'route check' }), { code: 'WEB_PROVIDER_UNAVAILABLE' })
+  assert.equal(hits.length, 2)
 })
 
 test('video submits once and retrieves the same job through the local transport', async t => {

@@ -31,7 +31,7 @@ class OptimizationFeedbackTools @Inject internal constructor(store: Optimization
         },
     ) {
         override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
-            if (!call.viaEngine || call.unattended || call.sessionId.isBlank() || !AppVisibility.isForeground) {
+            if (!call.viaEngine || call.unattended || call.sessionId.isBlank()) {
                 return ToolResult.error("not_authorized", "A person must be using a local SugarDot conversation.")
             }
             val title = (args["title"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -53,7 +53,7 @@ class OptimizationFeedbackTools @Inject internal constructor(store: Optimization
         description = "Publish exactly one public issue to yan450863-ui/SugarDot with the already connected GitHub account. " +
             "Use only when the user explicitly asks in this turn to publish to the SugarDot GitHub repository by name, in one direct sentence. If the repository is not explicit, clarify or save a draft. " +
             "Never publish a proposed idea automatically, and never include chat history, credentials, logs or private details. " +
-            "Full permission sends without a duplicate confirmation; Ask uses one approval card for this issue only. " +
+            "Public posting needs one approval for this exact issue, including in Full. Let the app ask once. " +
             "Only a returned Issue number and URL confirm publication. Do not retry an uncertain result.",
         schema = {
             string("title", "Public issue title, at most 100 characters.", required = true)

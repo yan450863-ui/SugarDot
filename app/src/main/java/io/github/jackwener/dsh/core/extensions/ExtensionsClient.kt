@@ -155,7 +155,11 @@ class ExtensionsClient(private val rpc: ExtRpc) {
     suspend fun configGet(entryId: String): ConfigGetResult = call(ExtMethods.CONFIG_GET, ConfigGetResult.serializer(), obj { put("entryId", entryId) })
     suspend fun configSet(entryId: String, value: JsonElement): ConfigSetResult = call(ExtMethods.CONFIG_SET, ConfigSetResult.serializer(), obj { put("entryId", entryId); put("value", value) })
     /** [key]: a bundle name, or `mcp:<id>` for an MCP server. */
-    suspend fun askBeforeCall(key: String, enabled: Boolean) { call(ExtMethods.ASK_BEFORE_CALL, JsonElement.serializer(), obj { put("key", key); put("enabled", enabled) }) }
+    suspend fun askBeforeCall(key: String, enabled: Boolean) {
+        val reply = call(ExtMethods.ASK_BEFORE_CALL, JsonObject.serializer(), obj { put("key", key); put("enabled", enabled) })
+        if (reply["key"] != JsonPrimitive(key) || reply["enabled"] != JsonPrimitive(enabled))
+            throw ExtException(UserError(ExtCodes.BAD_RESULT, "引擎未确认逐次询问设置，请刷新后重试。"))
+    }
     suspend fun resume(name: String): ChangeView = call(ExtMethods.RESUME, ChangeView.serializer(), obj { put("name", name) })
     suspend fun log(name: String? = null, requestId: String? = null): LogResult =
         call(ExtMethods.LOG, LogResult.serializer(), obj { name?.let { put("name", it) }; requestId?.let { put("requestId", it) } })

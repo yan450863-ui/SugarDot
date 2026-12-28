@@ -280,7 +280,7 @@ export function apply(ctx, config = {}) {
   })
   ctx.provide('androidWorkspace', details)
   registerCanvas(ctx, agent => agent?.session && rootOf(agent.session) === String(agent.session.id) ? agent.session : undefined)
-  registerProjectProgress(ctx, agent => {
+  details.progressSummary = registerProjectProgress(ctx, agent => {
     if (!agent?.session) return undefined
     const id = String(agent.session.id)
     if (rootOf(agent.session) !== id) return undefined

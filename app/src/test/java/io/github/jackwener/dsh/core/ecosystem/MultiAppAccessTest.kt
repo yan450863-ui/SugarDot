@@ -12,6 +12,37 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class MultiAppAccessTest {
+    @Test fun verifiedLinkSurvivesSleepButNotReplacementOrRevocation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val access = MultiAppAccess(context)
+        access.setEnabled(false)
+        access.setEnabled(true)
+        val peer = ConnectedApp("简浏览器", "cn.jianbrowser.smartcookielab", "2.57", true,
+            installedAt = 10L, updatedAt = 20L)
+        assertFalse(access.previouslyVerified(peer))
+        access.recordLink(peer, true)
+        val reopened = MultiAppAccess(context)
+        assertTrue(reopened.previouslyVerified(peer.copy(stopped = true)))
+        assertFalse(reopened.previouslyVerified(peer.copy(trusted = false)))
+        assertFalse(reopened.previouslyVerified(peer.copy(installedAt = 11L)))
+        assertFalse(reopened.previouslyVerified(peer.copy(updatedAt = 21L)))
+        assertFalse(reopened.previouslyVerified(peer.copy(packageName = "cn.jianapp.offline")))
+        reopened.recordLink(peer, false)
+        assertFalse(reopened.previouslyVerified(peer))
+        reopened.recordLink(peer, true)
+        reopened.setEnabled(false)
+        reopened.setEnabled(true)
+        assertFalse(reopened.previouslyVerified(peer))
+    }
+
+    @Test fun verifiedLabelsDistinguishHistoryFromReadiness() {
+        assertTrue(LinkState.BrowserReady.label.startsWith("已连接"))
+        assertTrue(LinkState.DownloadReady.label.startsWith("已连接"))
+        assertTrue(LinkState.AuthorizeDownload.label.contains("待授权"))
+        assertTrue(LinkState.Dormant.label.startsWith("上次已连接"))
+        assertFalse(LinkState.Stopped.label.contains("已连接"))
+    }
+
     @Test fun providerStartupFailureIsSeparateFromGrantState() {
         val pkg = "cn.jianapp.offline"
         assertEquals(PeerStatus.ProviderUnavailable, parsePeerStatus(null, pkg))

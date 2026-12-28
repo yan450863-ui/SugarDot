@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -34,28 +35,28 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun ExperienceTeaching(
     state: TeachingState, vm: AppNotesViewModel, saving: Boolean, onSaving: (Boolean) -> Unit,
-    onDiscard: () -> Unit, onSaved: () -> Unit,
+    target: ExperienceApp?, onDiscard: () -> Unit, onSaved: (String) -> Unit,
 ) {
     var pkg by rememberSaveable { mutableStateOf("") }
     var label by rememberSaveable { mutableStateOf("") }
     var choosing by rememberSaveable { mutableStateOf(false) }
-    val app = ExperienceApp(pkg, label)
+    val app = target ?: ExperienceApp(pkg, label)
     val ready = state.phase == TeachingPhase.Idle
     val scroll = key(ready, state.phase == TeachingPhase.Review) { rememberScrollState() }
     Column(Modifier.fillMaxWidth().verticalScroll(scroll).padding(bottom = 24.dp)) {
         SettingsCard {
             if (ready) {
-                TeachingSetup(app, state.message, choose = { choosing = true })
+                TeachingSetup(app, state.message, choose = if (target == null) ({ choosing = true }) else null)
             } else {
-                val title = if (state.packageName == pkg) label else state.packageName
+                val title = if (state.packageName == app.pkg) app.label else state.packageName
                 SettingsRow(title, state.packageName, divider = false, leading = { ExperienceIcon(state.packageName) })
                 HDivider(Modifier.padding(horizontal = 16.dp))
-                if (state.phase == TeachingPhase.Review) TeachingReview(state, pkg, vm, saving, onSaving, onDiscard, onSaved)
+                if (state.phase == TeachingPhase.Review) TeachingReview(state, app.pkg, vm, saving, onSaving, onDiscard) { onSaved(app.pkg) }
                 else TeachingProgress(state)
             }
         }
     }
-    if (ready && choosing) TeachingPicker({ choosing = false }) {
+    if (ready && target == null && choosing) TeachingPicker({ choosing = false }) {
         pkg = it.pkg
         label = it.label
         choosing = false
@@ -63,7 +64,7 @@ internal fun ExperienceTeaching(
 }
 
 @Composable
-private fun TeachingSetup(app: ExperienceApp, message: String, choose: () -> Unit) {
+private fun TeachingSetup(app: ExperienceApp, message: String, choose: (() -> Unit)?) {
     val context = LocalContext.current
     var error by remember(app.pkg, message) { mutableStateOf(message) }
     val screen = rememberScreenAccess()
@@ -78,7 +79,7 @@ private fun TeachingSetup(app: ExperienceApp, message: String, choose: () -> Uni
         }
         SettingsRow(app.label.ifBlank { "选择应用" }, app.pkg.ifBlank { null }, onClick = choose, divider = false,
             leading = { if (app.pkg.isNotBlank()) ExperienceIcon(app.pkg) else DIcon(R.drawable.dsw_apps_add_outline, size = 24.dp) }) {
-            DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
+            if (choose != null) DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
         }
         HDivider()
         TeachingPrivacy()
@@ -204,7 +205,7 @@ private fun TeachingReview(
         }
         if (problem != null) TeachingMessage(problem, error = true)
         Text("选中 $selected 步 · 另行确认后才会使用", style = DshType.xs13, color = Dsh.colors.labelSecondary)
-        DButton(if (saving) "正在存入…" else "存入待确认", {
+        DButton(stringResource(if (saving) R.string.experience_ui_saving else R.string.experience_ui_submit), {
             val steps = state.reviewSteps(pkg, AppTeaching.state.value, omitted.toSet(), acceptMissing)
             val goal = name.trim()
             error = if (steps == null) "示范已变化，请重新检查。" else AppNotes.teachingProblem(goal, steps)
@@ -215,7 +216,7 @@ private fun TeachingReview(
                         when (val outcome = vm.addTeaching(pkg, goal, steps)) {
                             is AppNotes.Outcome.Saved -> {
                                 if (AppTeaching.state.value === state) AppTeaching.cancel()
-                                context.experienceNotice("已存入待确认")
+                                context.experienceNotice(context.getString(R.string.experience_ui_review))
                                 onSaved()
                             }
                             is AppNotes.Outcome.Duplicate -> error = "已有相同示范，原经验已保留。"

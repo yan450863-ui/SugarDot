@@ -50,25 +50,23 @@ internal enum class FunctionModelGroup(val title: Int, val icon: Int) {
     Vision(R.string.fr_vision, R.drawable.dsw_browse_outline),
     Image(R.string.fr_image, R.drawable.dsw_apps_add_outline),
     Video(R.string.fr_video, R.drawable.dsw_play_outline),
-    Search(R.string.search_settings_title, R.drawable.dsw_search_outline),
     Subagent(R.string.subagent_model, R.drawable.dsw_users_outline),
-    Memory(R.string.memory_model, R.drawable.dsw_context_injection_outline),
     Compress(R.string.function_compaction, R.drawable.dsw_context_injection_outline),
     Title(R.string.title_group, R.drawable.dsw_edit_outline);
     val id get() = name.lowercase()
     val media get() = this == Vision || this == Image || this == Video
 }
 
-private fun JSONObject.catalogPlan(kind: String, group: String): FunctionPlan? {
+private fun JSONObject.catalogPlan(kind: String): FunctionPlan? {
     val route = optJSONObject("features")?.optJSONObject(kind) ?: return null
     val config = JSONObject(route.toString())
     config.remove("disabled")
     val plan = FunctionPlan.decode(config.toString()) ?: return null
     val rows = optJSONArray("providers") ?: return null
     val providers = List(rows.length()) { rows.getJSONObject(it) }.associateBy { it.getString("id") }
-    return plan.copy(enabled = !route.optBoolean("disabled") && plan.preferred != null, vendors = plan.vendors.map { v ->
+    return plan.copy(enabled = !route.optBoolean("disabled") && plan.preferred?.id?.let { it != "group" } == true, vendors = plan.vendors.filterNot { it.id == "group" }.map { v ->
         val p = providers[v.id]
-        v.copy(name = if (v.id == "group") group else p?.optString("name").orEmpty().ifBlank { v.id },
+        v.copy(name = p?.optString("name").orEmpty().ifBlank { v.id },
             icon = p?.optString("iconData").orEmpty().ifBlank { "builtin:${p?.optString("icon").orEmpty()}" })
     })
 }
@@ -128,37 +126,26 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     val service: MagpieSettingsViewModel = hiltViewModel()
     val state by service.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(service) { service.refresh(); onPauseOrDispose {} }
-    val searchVm: SearchSettingsViewModel = hiltViewModel()
-    val search by searchVm.settings.collectAsStateWithLifecycle()
-    val searchForm = rememberSearchFormDraft(search, searchVm)
-    var config by remember { mutableStateOf(false) }
     var active by remember(initialGroup) { mutableStateOf(initialGroup) }
     val scope = rememberCoroutineScope()
     val current = stringResource(R.string.fr_current)
     val follow = stringResource(R.string.title_model_follow)
     val newChat = stringResource(R.string.sugar_new_conversation)
     val recent = stringResource(R.string.fr_recent)
-    val group = stringResource(R.string.magpie_groups)
-    val built = stringResource(R.string.fr_built)
-    val web = stringResource(R.string.fr_web)
-    val configured = st.providers.firstOrNull { it.id == search.gatewayProviderId }?.name
-        ?: stringResource(sourceLabelId(search.manualSource))
-    val plans = remember(st, native, state.snapshot, search, current, group, built, web, configured, recent, follow, newChat) {
+    val plans = remember(st, native, state.snapshot, current, recent, follow, newChat) {
         FunctionModelGroup.entries.associateWith { kind ->
             when (kind) {
                 FunctionModelGroup.Subagent -> st.subagentPlan(follow)
                 FunctionModelGroup.Chat -> st.textPlan(kind.id, native, newChat, recent)
-                FunctionModelGroup.Title, FunctionModelGroup.Memory, FunctionModelGroup.Compress -> st.textPlan(kind.id, native, current, follow)
-                FunctionModelGroup.Search -> search.resolvePlan(st.decodedPlans[kind.id],
-                    state.snapshot?.catalogPlan("search", group)?.vendors.orEmpty(), web, built, configured)
-                else -> state.snapshot?.catalogPlan(kind.id, group)
+                FunctionModelGroup.Title, FunctionModelGroup.Compress -> st.textPlan(kind.id, native, current, follow)
+                else -> state.snapshot?.catalogPlan(kind.id)
             }
         }
     }
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val groups = listOf(
-            0 to listOf(FunctionModelGroup.Chat), R.string.fr_assist to listOf(FunctionModelGroup.Title, FunctionModelGroup.Compress, FunctionModelGroup.Memory, FunctionModelGroup.Subagent),
-                R.string.fr_extend to listOf(FunctionModelGroup.Vision, FunctionModelGroup.Search), R.string.fr_generate to listOf(FunctionModelGroup.Image, FunctionModelGroup.Video)
+            0 to listOf(FunctionModelGroup.Chat), R.string.fr_assist to listOf(FunctionModelGroup.Title, FunctionModelGroup.Compress, FunctionModelGroup.Subagent),
+                R.string.fr_extend to listOf(FunctionModelGroup.Vision), R.string.fr_generate to listOf(FunctionModelGroup.Image, FunctionModelGroup.Video)
         )
         groups.forEach { (label, section) ->
             if (label != 0) Text(stringResource(label), Modifier.padding(start = 14.dp, top = 8.dp),
@@ -243,17 +230,16 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 failed = false
                 scope.launch {
                     try {
-                        if (kind == FunctionModelGroup.Search) searchVm.saveRoute(draft)
-                        else vm.saveFunction(kind.id, draft, effort)
+                        vm.saveFunction(kind.id, draft, effort)
                         then()
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Exception) { failed = true } finally { busy = false }
                 }
             }
         }
-        if (kind == FunctionModelGroup.Chat || kind == FunctionModelGroup.Memory) {
+        if (kind == FunctionModelGroup.Chat) {
             SubagentPicker(live.copy(vendors = live.vendors.sortedByDescending { it.id == FunctionPlan.FOLLOW }),
-                selected, saving, failed, { active = null }, if (kind == FunctionModelGroup.Memory) R.string.memory_model_hint else R.string.fr_default_hint, kind.title) { vendor, model ->
+                selected, saving, failed, { active = null }, R.string.fr_default_hint, kind.title) { vendor, model ->
                 val choice = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
                 busy = true
                 failed = false
@@ -271,22 +257,12 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
             if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(enabled = !saving, onClick = {
                 save { active = null; open(MagpieRoute(MagpiePageKind.Preview.name)) }
             }) { Text(stringResource(R.string.magpie_preview)) }
-            if (kind == FunctionModelGroup.Search) TextButton(enabled = !saving, onClick = { config = true }) { Text(stringResource(R.string.fr_config)) }
             if (kind == FunctionModelGroup.Title) {
                 if (selected != null && draft.enabled) {
                     val fixed = selected.takeUnless { draft.preferChat || it.first == FunctionPlan.FOLLOW }
                     TitleEffort(st.copy(titleProvider = fixed?.first, titleModel = fixed?.second, titleEffort = effort), !saving) { effort = it }
                 }
             }
-        }
-    }
-    if (config) {
-        var official by remember { mutableStateOf(false) }
-        val dismiss = { if (official) official = false else config = false }
-        DDialog(dismiss, stringResource(if (official) R.string.search_source_deepseek else R.string.search_settings_title),
-            buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-            if (official) OfficialSearchCredentialsCard(searchVm, onSearch = { official = false })
-            else SearchSettingsCard(st.providers.filterNot { it.preset == MAGPIE_PRESET }, search, searchForm, searchVm) { official = true }
         }
     }
 }
@@ -375,7 +351,7 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
         rows.filter { if (plan.auto) it.checked else it.vendor.id == top?.id && it.model.id == top?.first?.id }
             .map { it.key }.toSet()
     }
-    val canDisable = kind.media || kind == FunctionModelGroup.Search || kind == FunctionModelGroup.Title
+    val canDisable = kind.media || kind == FunctionModelGroup.Title
     val editable = !busy && plan.enabled
     val vision = kind == FunctionModelGroup.Vision
     var query by remember { mutableStateOf("") }
@@ -439,13 +415,13 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (vision || kind == FunctionModelGroup.Search) {
-                            val label = stringResource(if (vision) R.string.prefer_native else R.string.prefer_chat_model)
+                        if (vision) {
+                            val label = stringResource(R.string.prefer_native)
                             Text(label, Modifier.weight(1f), style = DshType.xs13m)
                             Box(Modifier.semantics { contentDescription = label }) {
-                                DSwitch(if (vision) plan.preferNative else plan.preferChat, {
-                                    change(if (vision) plan.copy(preferNative = it) else plan.copy(preferChat = it))
-                                }, editable && (vision || !plan.freeOnly))
+                                DSwitch(plan.preferNative, {
+                                    change(plan.copy(preferNative = it))
+                                }, editable)
                             }
                         }
                         val paid = stringResource(R.string.fr_paid)

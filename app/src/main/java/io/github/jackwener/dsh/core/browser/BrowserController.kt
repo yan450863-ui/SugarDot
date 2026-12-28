@@ -133,6 +133,7 @@ class BrowserController private constructor(
         var visible = false
         var used = 0L
         var operation: Job? = null
+        var login: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
         var controlEpoch = 0L
         var documentId: String? = null
         var navigationSequence = 0L
@@ -445,6 +446,7 @@ class BrowserController private constructor(
     }
 
     private fun destroy(tab: Tab, preserveHistory: Boolean = false) {
+        tab.login?.complete(false)
         destroyPopup(tab)
         val current = tab.web
         tab.web = null
@@ -469,6 +471,42 @@ class BrowserController private constructor(
         tab.state.value = tab.state.value.copy(revision = tab.state.value.revision + 1, loading = false, progress = 0, canGoBack = false, canGoForward = false)
     }
 
+    // The same WebView keeps its own session. No cookies or form fields cross the bridge.
+    internal suspend fun loginHandoff(owner: String) = withContext(Dispatchers.Main.immediate) {
+        val page = tabs[owner] ?: throw BrowserFailure("browser_not_open", "Open the site first.")
+        val web = page.web ?: throw BrowserFailure("browser_not_open", "Open the site first.")
+        fun origin() = runCatching {
+            val uri = java.net.URI(web.url.orEmpty())
+            check(uri.scheme.equals("https", true) && uri.host != null && uri.rawUserInfo == null)
+            uri.host.lowercase() to (if (uri.port == -1) 443 else uri.port)
+        }.getOrNull()
+        val target = origin() ?: throw BrowserFailure("invalid_origin", "Sign-in requires HTTPS.")
+        if (replyViewer || changingData || owner in releasedAgents || page.login != null ||
+            page.operation != null || page.state.value.loading || page.state.value.manualControl ||
+            tabLayout(owner).value.active != owner) throw BrowserFailure("browser_busy", "Wait for a stable active task page. Do not take control from the user.")
+        val epoch = dataEpoch
+        val returned = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        page.login = returned
+        try {
+            setManualControl(owner, true)
+            val expected = page.controlEpoch + 1
+            requestPanel(owner)
+            val resumed = withTimeoutOrNull(150_000L) { returned.await() } == true
+            if (!resumed || epoch != dataEpoch || page.web !== web || page.controlEpoch != expected ||
+                page.state.value.manualControl || tabLayout(owner).value.active != owner || origin() != target) {
+                if (page.web === web && !page.state.value.manualControl) setManualControl(owner, true)
+                throw BrowserFailure("login_interrupted", "No confirmed return to the same site. Stop; do not switch browsers or replay actions.")
+            }
+            Unit
+        } finally {
+            if (page.login === returned) page.login = null
+            acknowledgePanel(owner)
+            // A timeout or cancellation must never grant control back to the agent.
+        }
+    }
+
+    internal fun cancelLogin(owner: String) { tabs[owner]?.login?.complete(false) }
+
     suspend fun setManualControl(sessionId: String, enabled: Boolean) = withContext(Dispatchers.Main.immediate) {
         if (sessionId in manualTabOwners) return@withContext
         val tab = tab(sessionId)
@@ -479,6 +517,7 @@ class BrowserController private constructor(
         tab.documentId = null
         tab.visibleLinks = emptyMap()
         tab.state.value = tab.state.value.copy(manualControl = enabled, loading = if (enabled) false else tab.state.value.loading)
+        if (!enabled) tab.login?.complete(true)
         if (enabled) {
             tab.operation?.cancel(CancellationException("Browser handed to user"))
             tab.web?.stopLoading()
@@ -912,7 +951,7 @@ class BrowserController private constructor(
             if (requestedEpoch != dataEpoch) throw BrowserFailure("browser_data_changed", "Browser data changed while this request was waiting. Read the page again")
             if (changingData) throw BrowserFailure("browser_busy", "Browser data is changing")
             if (agent && sessionId in releasedAgents) throw BrowserFailure("browser_not_open", "Open the browser task again before reading or acting.")
-            if (agent && (replyViewer || tab.state.value.manualControl)) throw BrowserFailure("browser_manual_control", "The user has control of this browser. Ask them to resume AI control in the browser page")
+            if (agent && (replyViewer || tab.state.value.manualControl || tab.login != null)) throw BrowserFailure("browser_manual_control", "The user has control of this browser. Ask them to resume AI control in the browser page")
             if (agent && requestedControl != tab.controlEpoch) throw BrowserFailure("browser_control_changed", "Browser control changed while this request was waiting. Read the page again")
             val job = currentCoroutineContext()[Job]
             tab.operation = job

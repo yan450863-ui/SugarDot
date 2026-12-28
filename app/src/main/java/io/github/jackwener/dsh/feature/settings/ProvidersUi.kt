@@ -216,12 +216,10 @@ internal fun DefaultModelCard(vm: SettingsViewModel, nativeDeepSeekAvailable: Bo
         val deepseek = nativeModels.filter { (id, label) -> ModelSearch.matches(q, id, label, "DeepSeek") || (choice.isDeepSeek && choice.model == id) }
         val check by vm.modelCheck.collectAsStateWithLifecycle()
         enabled.forEach { p ->
-            val providerName = if (p.id == io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER)
-                stringResource(R.string.magpie_groups) else p.name
-            p.models.filter { m -> ModelSearch.matches(q, m, p.modelNames[m] ?: m, providerName) || (choice.provider?.id == p.id && choice.model == m) }.forEach { m ->
+            p.models.filter { m -> ModelSearch.matches(q, m, p.modelNames[m] ?: m, p.name) || (choice.provider?.id == p.id && choice.model == m) }.forEach { m ->
                 val mine = check?.takeIf { it.provider == p.id && it.model == m }
                 // Picking an untested model tests it first (ModelVerify.kt); a verified one switches at once.
-                SettingsRow(p.modelNames[m] ?: m, providerName, onClick = {
+                SettingsRow(p.modelNames[m] ?: m, p.name, onClick = {
                     if (p.preset == MAGPIE_PRESET || p.id == io.github.jackwener.dsh.core.extensions.BETA_PROVIDER) vm.setModel(p.id, m)
                     else vm.checkModel(p, m, select = true)
                 },

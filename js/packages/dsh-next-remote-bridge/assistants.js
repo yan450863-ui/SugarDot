@@ -1,3 +1,4 @@
+import { peerChannel } from './peer-channel.js'
 import { codexChannel } from './codex.js'
 import { desktopChannel } from './desktop.js'
 
@@ -91,7 +92,14 @@ export function assistants(ctx, cwd, manager, username, signal) {
     return { sessions, next, failures }
   }
   let draft
-  return async (action, params = {}) => {
+  const target = ctx ? 'dsh' : 'codex'
+  const cooperate = peerChannel({scope:[username,root,target],target,
+    allowed:mode=> !signal.aborted && manager.root===root && manager.canCooperate?.(username)===true &&
+      (mode==='mcp' || (!manager.coopOnly && (ctx ? dshAllowed() : codexAllowed()) && manager.canControl?.(username)===true)),
+    dispatch:(action,params)=>route(action,params)})
+  return route
+  async function route(action, params = {}) {
+    if (action === 'coop') return cooperate(params)
     if (!params || typeof params !== 'object') return { error: 'unsupported' }
     if (action === 'capabilities') return {
       dsh: dshAllowed(), codex: codexAllowed(), version: 2, metrics: 1,

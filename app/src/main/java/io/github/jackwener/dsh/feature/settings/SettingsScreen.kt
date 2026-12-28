@@ -159,6 +159,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     ExportFolders(R.string.app_authorization_storage, R.drawable.dsw_data_outline),
     MultiApp(R.string.multi_app_title, R.drawable.dsw_share_outline),
     CapabilityChecks(R.string.capability_check_title, R.drawable.dsw_check_circle_outline),
+    Keychain(R.string.kc_title, R.drawable.dsw_shield_outline),
     Backup(R.string.backup_title, R.drawable.dsw_archive_outline);
     companion object {
         fun of(name: String?): SettingsSection? = when {
@@ -239,7 +240,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
         LocalSearchPanel provides (if (about != null) about.panel else panel)) {
         SettingsPage(stringResource(when {
             section == SettingsSection.CapabilityChecks -> R.string.settings_model_test
-            section == SettingsSection.WebSearch -> R.string.set_function_models
+            section == SettingsSection.WebSearch -> R.string.overview_install
             section == SettingsSection.Magpie && BuildConfig.HAS_MAGPIE -> R.string.set_model
             else -> section.label
         }), onBack, actions = {
@@ -258,10 +259,11 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                     io.github.jackwener.dsh.feature.conversation.ChatRecordsPanel(
                         io.github.jackwener.dsh.feature.conversation.ChatRecordsRequest(io.github.jackwener.dsh.core.mainchat.RecordKind.MEMORY),
                         allProjects = true, projectName = { home.workspaceRepository.project(it)?.name },
-                        onModel = { open(SectionRoute(SettingsSection.FunctionModels, FunctionModelGroup.Memory.name)) },
-                        review = { home.reviewMemory() }
+                        projectIds = home.workspaceRepository.state.collectAsStateWithLifecycle().value.projects.map { it.id }
                     ) { android.widget.Toast.makeText(context, it.label, android.widget.Toast.LENGTH_SHORT).show() }
                 }
+                SettingsSection.Keychain -> ConnectionsPage(vm,
+                    returnToChat = if (panel == "github-connect" && onTop) onBack else null) { open(SectionRoute(it)) }
                 SettingsSection.VisualReplies -> VisualReplySettings(vm)
                 SettingsSection.General -> GeneralSection(vm)
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
@@ -271,7 +273,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.Agent -> {
                     LaunchedEffect(Unit) { open(AppNotesRoute) }
                 }
-                SettingsSection.WebSearch -> FunctionModelsSection(vm, addProvider, open, FunctionModelGroup.Search)
+                SettingsSection.WebSearch -> BuiltinSearchCard()
                 SettingsSection.ChatFolders -> ChatFolderSettings(vm.workspaces)
                 SettingsSection.SystemPresets -> SystemPresetSettings()
                 SettingsSection.FunctionModels -> FunctionModelsSection(vm, addProvider, open,
@@ -388,7 +390,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
         ),
         R.string.overview_agent to listOf(
             settingsIndexEntry(SettingsSection.FunctionModels, onOpen, keywords = "功能模型"),
-            SettingsIndexEntry(stringResource(R.string.overview_install), keywords = "Linux 扩展 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
+            SettingsIndexEntry(stringResource(R.string.overview_install), keywords = "联网搜索 图片搜索 网页搜索 图源 Linux 扩展 编程工具 Android Java APK 编译 打包 Linux v2 依赖包 运行环境 终端 安装 本地导入 Python Git") {
                 InstallationRow(installed)
             },
             SettingsIndexEntry(stringResource(R.string.settings_agent_experience), keywords = "应用经验 学习 记忆 示范 教学 待确认 已保存") {
@@ -415,10 +417,11 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                     }
                 },
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
-                settingsIndexEntry(SettingsSection.Memory, onOpen, keywords = "长期记忆 表层 深层 做梦 自动提取"),
+                settingsIndexEntry(SettingsSection.Memory, onOpen, keywords = "全局记忆 项目记忆 自动记忆 用户档案 固定"),
                 settingsIndexEntry(SettingsSection.VisualReplies, onOpen, summary = stringResource(visualModes[settings.visuals.mode.ordinal]),
                     keywords = "图文 配图 画廊 交互 图表 visual images"),
                 settingsIndexEntry(SettingsSection.General, onOpen),
+                settingsIndexEntry(SettingsSection.Keychain, onOpen, keywords = "登录 密码 网站 凭据 令牌 授权 钥匙串 GitHub CLI MCP OAuth Token password keychain credentials"),
                 settingsIndexEntry(SettingsSection.Privacy, onOpen),
         ),
         R.string.set_more to listOf(
@@ -548,11 +551,6 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
             else -> R.string.vr_rich_hint
         }), divider = false, stacked = true) {
             SettingsPill(visualModes, v.mode.ordinal, Modifier.fillMaxWidth()) { vm.setVisuals(mode = modes[it]) }
-        }
-    }
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.vr_images), stringResource(if (search.enabled) R.string.vr_images_hint else R.string.vr_search_off), divider = false) {
-            DSwitch(v.images && search.enabled && active, { vm.setVisuals(images = it) }, enabled = search.enabled && active)
         }
     }
     SettingsCard(Modifier.padding(top = 8.dp)) {

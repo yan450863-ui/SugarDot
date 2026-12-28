@@ -378,52 +378,118 @@ func TestAndroidRoutingGroup(t *testing.T) {
 			http.Error(w, "unexpected request", 400)
 			return
 		}
+		if r.Header.Get("Authorization") != "Bearer fixture-only" {
+			t.Error("direct key changed")
+		}
 		models <- req.Model
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"id":"chat-1","object":"chat.completion","model":"text","choices":[{"index":0,"message":{"role":"assistant","content":"group reached"},"finish_reason":"stop"}]}`)
+		io.WriteString(w, `{"id":"chat-1","object":"chat.completion","model":"text","choices":[{"index":0,"message":{"role":"assistant","content":"direct"},"finish_reason":"stop"}]}`)
 	}))
 	defer upstream.Close()
-	if err := provider.Save(provider.Provider{ID: "local", Name: "Local", Chat: upstream.URL + "/v1", Key: "fixture-only", Models: []string{"text"}}); err != nil {
+	for _, id := range []string{"local", "other"} {
+		if err := provider.Save(provider.Provider{ID: id, Name: id, Chat: upstream.URL + "/v1", Key: "fixture-only", Models: []string{"text"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := provider.SaveGroup(provider.Group{ID: "daily", Name: "Daily", Members: []string{"local/text", "group/auto-text"}}); err != nil {
 		t.Fatal(err)
+	}
+	if len(provider.Groups()) < 2 {
+		t.Fatal("fixture requires both manual and discovered groups")
+	}
+	release, err := directModelsOnly()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if provider.AutoGroupsOn() || provider.GroupsServed() || len(provider.Groups()) != 0 {
+		t.Fatal("routing groups still enabled")
+	}
+	stored, err := provider.StoredGroups()
+	if err != nil || len(stored) != 1 || stored[0].ID != "daily" || !slices.Contains(stored[0].Members, "group/auto-text") {
+		t.Fatal("lost saved group")
 	}
 	core := gateway.New()
 	handler := surface(startup{Management: "manage", Model: "model"}, core.Handler(), http.HandlerFunc(core.MobileSearch))
 	call := func(path, token, body string, status int) []byte {
 		t.Helper()
-		req := httptest.NewRequest("POST", "http://dsh-magpie.internal"+path, strings.NewReader(body))
+		method := "POST"
+		if body == "" {
+			method = "GET"
+		}
+		req := httptest.NewRequest(method, "http://dsh-magpie.internal"+path, strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
 		res := httptest.NewRecorder()
 		handler.ServeHTTP(res, req)
 		if res.Code != status {
-			t.Fatalf("%s got %d: %s", path, res.Code, res.Body.String())
+			t.Fatalf("%s %s got %d: %s", path, body, res.Code, res.Body.String())
 		}
 		return res.Body.Bytes()
 	}
-	const create = `{"action":"create","group":{"id":"daily","name":"Daily","members":["local/text"]}}`
-	check := func(payload []byte, present bool) {
-		t.Helper()
-		var settings struct{ Models []string }
-		if err := json.Unmarshal(payload, &settings); err != nil {
-			t.Fatal(err)
+	call("/android/group", "manage", `{"action":"restore","id":"daily"}`, 404)
+	call("/android/function", "manage", `{"kind":"vision","plan":{"auto":true,"vendors":[{"id":"group","on":true,"models":[{"id":"group/daily","on":true}]}]}}`, 400)
+	call("/android/settings", "manage", `{"imageGen":"auto/text"}`, 400)
+	for _, payload := range [][]byte{call("/android/settings", "manage", "", 200), call("/v1/models", "model", "", 200)} {
+		list := string(payload)
+		for _, forbidden := range []string{`"groups"`, "group/", "auto/"} {
+			if strings.Contains(list, forbidden) {
+				t.Fatalf("group leaked in model directory: %s", list)
+			}
 		}
-		if slices.Contains(settings.Models, "group/daily") != present {
-			t.Fatalf("model catalog %v", settings.Models)
+		if !strings.Contains(list, "local/text") || !strings.Contains(list, "other/text") {
+			t.Fatalf("missing direct models: %s", list)
 		}
 	}
-	call("/android/group", "model", create, 401)
-	check(call("/android/group", "manage", create, 200), true)
-	call("/android/group", "manage", create, 409)
-	call("/v1/chat/completions", "model", `{"model":"group/daily","messages":[{"role":"user","content":"hello"}]}`, 200)
+	for _, id := range []string{"group/daily", "group/auto-text", "auto/text", "auto/text:high", "daily", "text", "group~daily", "magpie-core-group/daily"} {
+		call("/v1/chat/completions", "model", `{"model":"`+id+`","messages":[{"role":"user","content":"hi"}]}`, 400)
+	}
+	for _, path := range []string{"/v1/responses", "/v1/responses/compact", "/v1/messages", "/v1/images/generations", "/v1/images/edits", "/v1/videos"} {
+		call(path, "model", `{"model":"group/auto-text","input":"hello","messages":[{"role":"user","content":"hi"}]}`, 400)
+	}
+	if len(models) != 0 {
+		t.Fatal("group request reached upstream")
+	}
+	call("/v1/chat/completions", "model", `{"model":"local/text","messages":[{"role":"user","content":"hello"}]}`, 200)
 	select {
 	case got := <-models:
 		if got != "text" {
 			t.Fatalf("upstream model %q", got)
 		}
 	default:
-		t.Fatal("group request did not reach member")
+		t.Fatal("direct model unreachable")
 	}
-	check(call("/android/group", "manage", `{"action":"switch","id":"daily","on":false}`, 200), false)
-	check(call("/android/group", "manage", `{"action":"switch","id":"daily","on":true}`, 200), true)
-	check(call("/android/group", "manage", `{"action":"remove","id":"daily"}`, 200), false)
+}
+
+func TestRetireGroupPicks(t *testing.T) {
+	useFixtureStore(t)
+	st := settings.Settings{Vision: "group/daily", ImageGen: "local/picture", MobileRoutes: map[string]settings.MobileRoute{"video": {Auto: true, Vendors: []settings.MobileVendor{{ID: "auto", On: true, Models: []settings.MobileModel{{ID: "auto/clip", On: true}}}}}}}
+	retireGroupPicks(&st)
+	retireGroupPicks(&st)
+	for _, kind := range []string{"vision", "video"} {
+		plan := gateway.MobilePlan(st.MobileRoutes[kind], []string{"other/new"})
+		if !plan.Disabled || len(plan.Targets()) != 0 {
+			t.Fatalf("retired %s route migrated to another provider", kind)
+		}
+	}
+	if st.ImageGen != "local/picture" || st.Vision != "off" || st.VideoGen != "" {
+		t.Fatal("wrong media selection")
+	}
+}
+
+func TestLegacyAutoVendor(t *testing.T) {
+	useFixtureStore(t)
+	if _, _, err := provider.Restore([]provider.Provider{{ID: "auto", Name: "Legacy", Chat: "http://127.0.0.1:1/v1", Key: "fixture-only", Models: []string{"text"}}}); err != nil {
+		t.Fatal(err)
+	}
+	release, err := directModelsOnly()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	st := settings.Settings{Vision: "auto/text"}
+	retireGroupPicks(&st)
+	if st.Vision != "auto/text" || groupRef("auto") || !directModel("auto/text") || !groupRef("group/auto-text") || groupRef("local/group/foo") {
+		t.Fatal("legacy direct provider mistaken for a group")
+	}
 }

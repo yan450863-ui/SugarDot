@@ -25,12 +25,14 @@ test('modes latch to the first explicit human command and expire on turn/end', (
   assert.match(taskModePrompt('goal'), /usual approvals|Do not change permissions/)
 })
 
-test('plans never auto-execute; goals do not claim a missing checklist is done', () => {
+test('plans never execute and legacy records cannot drive goal continuation', () => {
   assert.deepEqual(assessStop([start, message('/plan inspect'), pending, reply('I will continue in the next round.')]),
-    { continue: false, reason: 'needs_user', nudges: 0, todos: { pending: 1, inProgress: 0, completed: 0 } })
-  assert.equal(assessStop([start, message('/goal verify that'), reply('Done.')]).reason, 'pending_work')
+    { continue: false, reason: 'done', nudges: 0 })
+  assert.equal(assessStop([start, message('/goal verify that'), reply('I will continue.')]).reason, 'pending_work')
   assert.equal(assessStop([start, message('/goal verify that'), reply('Should I proceed?')]).reason, 'needs_user')
-  assert.equal(assessStop([start, message('/goal verify that'), pending, reply('One item remains.')]).continue, true)
+  assert.equal(assessStop([start, message('/goal verify that'), pending, reply('One item remains.')]).continue, false)
+  assert.match(taskModePrompt('goal'), /acceptance criteria/)
+  assert.doesNotMatch(taskModePrompt('goal') + taskModePrompt('plan'), /todo|checklist/i)
 })
 
 test('planning restriction is enforced at pre-execute and hard backstop, independent of preset', async () => {
@@ -47,11 +49,10 @@ test('planning restriction is enforced at pre-execute and hard backstop, indepen
   handlers.get('sdk-extensions/resolve')[0]('android/session/permission')({ sessionId: 'root', preset: 'danger-full-access' })
   const pre = handlers.get('tools/pre-execute')[0]
   const allow = async () => ({ kind: 'allow' })
-  for (const name of ['bash', 'rule_create', 'send_sms', 'screen_tap', 'spawn_agent', 'write', 'mcp__x__custom']) {
+  for (const name of ['todo_write', 'bash', 'rule_create', 'send_sms', 'screen_tap', 'spawn_agent', 'write', 'mcp__x__custom']) {
     assert.match((await pre({ name, agent: root }, allow)).reason, /Plan mode is read-only/)
     assert.match(guards[0]({ name, agent: sub }), /Plan mode is read-only/)
   }
-  assert.equal((await pre({ name: 'todo_write', agent: root }, allow)).kind, 'allow')
   assert.equal((await pre({ name: 'read', agent: root }, allow)).kind, 'allow')
   assert.equal((await pre({ name: 'read', agent: root }, async () => ({ kind: 'deny' }))).kind, 'deny')
   events = [start, message('/goal improve this')]

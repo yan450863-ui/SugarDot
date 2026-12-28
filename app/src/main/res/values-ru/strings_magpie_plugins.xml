@@ -6,7 +6,6 @@
     <string name="magpie_plugin_installed">Установлено</string>
     <string name="magpie_plugin_install">Установить</string>
     <string name="magpie_plugin_install_confirm">Установить @guotree/magpie-websearch 0.7.3. При поиске плагин отправляет запрос включённому сервису.</string>
-    <string name="magpie_plugin_search_summary">Добавляет 21 источник поиска Magpie. Четыре работают без ключа API.</string>
     <string name="magpie_plugin_source_code">Исходный код</string>
     <string name="magpie_plugin_sources">Источники поиска</string>
     <string name="magpie_plugin_no_key">Работает без ключа</string>

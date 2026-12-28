@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.feature.settings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.*
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -11,7 +10,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import io.github.jackwener.dsh.R
@@ -73,45 +71,41 @@ internal fun ServiceSection(label: String, summary: String? = null) {
 }
 
 @Composable
-internal fun EndpointControl(protocol: String, url: String, enabled: Boolean, choose: () -> Unit, edit: (String) -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
-    val c = Dsh.colors
-    val blue = serviceBlue
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 11.dp).fillMaxWidth().background(
-        Brush.linearGradient(listOf(lerp(c.bgLayer1, blue, .055f), lerp(c.bgLayer1, blue, .115f))), shape)
-        .border(1.dp, blue.copy(.15f), shape).padding(horizontal = 11.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { ServiceChip(protocol + "  ﹀", enabled = enabled, click = choose) }
-            Text(stringResource(R.string.magpie_base), color = serviceMuted, style = DshType.xxs12)
-        }
-        Row(Modifier.fillMaxWidth().heightIn(min = 38.dp).padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            DIcon(R.drawable.dsw_code_outline, size = 15.dp, tint = blue)
-            BasicTextField(url, edit, Modifier.weight(1f).semantics { contentDescription = protocol + " URL" }, enabled = enabled,
-                singleLine = true, textStyle = DshType.s14.copy(color = serviceInk), cursorBrush = SolidColor(blue),
-                decorationBox = { field -> if (url.isEmpty()) Text("https://", style = DshType.s14, color = serviceMuted); field() })
-        }
+internal fun ServiceInput(label: String, value: String, hint: String = label, enabled: Boolean,
+                          type: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+                          modifier: Modifier = Modifier,
+                          change: (String) -> Unit) {
+    DInput(value, change, modifier.semantics { contentDescription = label }, placeholder = hint, enabled = enabled,
+        keyboardType = type, secret = type == androidx.compose.ui.text.input.KeyboardType.Password,
+        minHeight = 48.dp)
+}
+
+@Composable
+internal fun ServiceLabeledInput(label: String, value: String, hint: String = label, enabled: Boolean,
+                                 type: androidx.compose.ui.text.input.KeyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+                                 change: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.widthIn(min = 76.dp, max = 96.dp), style = DshType.xs13m, color = serviceMuted)
+        ServiceInput(label, value, hint, enabled, type, Modifier.weight(1f), change)
     }
 }
 
 @Composable
-internal fun ServiceIdentity(name: String, edit: (String) -> Unit, icon: String, enabled: Boolean, canEdit: Boolean, mark: () -> Unit, toggle: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        val label = stringResource(R.string.magpie_name)
-        Box(Modifier.size(44.dp).background(if (Dsh.colors.isDark) Color(0xFFCFD8E6) else serviceBlue.copy(.07f), Radius.md)
-            .pressable(mark, enabled = canEdit), contentAlignment = Alignment.Center) {
-            ProviderMark(icon,name,35.dp)
-            DIcon(R.drawable.dsw_edit_outline,Modifier.align(Alignment.BottomEnd).background(Dsh.colors.bgLayer1,CircleShape),
-                size = 15.dp, tint = serviceBlue, contentDescription = stringResource(R.string.settings_icon))
+internal fun ServiceIdentity(name: String, icon: String, amount: String?, checking: Boolean,
+                             enabled: Boolean, canEdit: Boolean, toggle: (Boolean) -> Unit) {
+    val label = name.ifBlank { stringResource(R.string.ms_detail) }
+    val c = Dsh.colors
+    val edge = lerp(c.bgLayer1, serviceBlue, if (c.isDark) .32f else .23f)
+    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.bgLayer1, edge)), RoundedCornerShape(21.dp))
+        .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ProviderMark(icon, label, 36.dp)
+            Text(label, Modifier.weight(1f), style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            ServiceToggle(label, enabled, canEdit, toggle)
         }
-        Column(Modifier.weight(1f)) {
-            BasicTextField(name, edit, Modifier.fillMaxWidth().semantics { contentDescription = label }, enabled = canEdit, singleLine = true,
-                textStyle = DshType.base16m.copy(color = serviceInk, fontWeight = FontWeight.Bold), cursorBrush = SolidColor(serviceBlue),
-                decorationBox = { field -> if (name.isEmpty()) Text(label, color = serviceMuted); field() })
-            Text(stringResource(R.string.svc_third), style = DshType.xxs12, color = serviceMuted)
-        }
-        ServiceToggle(name.ifBlank { label }, enabled, canEdit, toggle)
+        Spacer(Modifier.height(10.dp))
+        Text(stringResource(R.string.svc_balance), style = DshType.xxs12, color = serviceMuted)
+        if (checking) Spinner(21.dp) else Text(amount ?: "?", style = DshType.l20, color = serviceInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
-    HDivider(Modifier.padding(horizontal = 14.dp))
 }

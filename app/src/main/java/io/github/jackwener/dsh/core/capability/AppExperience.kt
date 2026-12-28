@@ -35,9 +35,10 @@ class AppExperience internal constructor(
     }
 
     suspend fun observe(sessionId: String, tool: String, args: JsonObject, result: ToolResult) {
+        if (tool == "app_note") return // Managing a record is not a screen action or a source for reflection.
         if (!tool.startsWith("app_") && !tool.startsWith("screen_") && tool != "browser_type" && tool != "hand_to_user") return
         if (!reflectOn()) {
-            tracker.finish(sessionId, false)
+            tracker.suppressLearning(sessionId)
             return
         }
         tracker.observe(sessionId, tool, args, result.ok, result.content.filterIsInstance<Content.Text>().joinToString("\n") { it.text }, result.outcome, result.errorCode)
@@ -47,6 +48,19 @@ class AppExperience internal constructor(
         if (!reflectOn()) return AppNotes.Outcome.Rejected("已关闭学习新经验。")
         val revision = tracker.revision(sessionId) ?: return AppNotes.Outcome.Rejected("本次任务已结束。")
         return notes.add(pkg, text, kind, revision)
+    }
+
+    internal fun managementList(sessionId: String, pkg: String): String? {
+        if (tracker.revision(sessionId) != notes.userRevision || !notes.isInstalled(pkg)) return null
+        return notes.managementList(pkg)
+    }
+
+    internal fun editOne(sessionId: String, pkg: String, id: String, action: String, text: String?): AppNotes.Outcome {
+        val revision = tracker.revision(sessionId) ?: return AppNotes.Outcome.Rejected("本次任务已结束。")
+        if (!notes.isInstalled(pkg)) return AppNotes.Outcome.Rejected("应用未安装。")
+        val result = notes.editOne(pkg, id, action, text, revision)
+        if (result is AppNotes.Outcome.Saved) tracker.edited(sessionId, revision)
+        return result
     }
 
     /** `experience/turn {sessionId, ok}`: records the route and tells the engine whether to reflect on the turn. */
@@ -89,6 +103,8 @@ class RouteTracker {
     class End(val pkg: String?, val success: Boolean, val route: Pair<String, List<String>>?, val revision: Long)
 
     private class Turn(val revision: Long) {
+        // Explicit edits may continue in this turn. Its earlier reflection must remain invalidated.
+        var editRevision = revision
         /** The app this turn last worked in. */
         var pkg: String? = null
         /** Route since app_launch of [pkg]; null = none or broken. */
@@ -105,7 +121,16 @@ class RouteTracker {
         turns[sessionId.substringBefore('/')] = Turn(revision)
     }
 
-    fun revision(sessionId: String): Long? = synchronized(turns) { turns[sessionId.substringBefore('/')]?.revision }
+    fun revision(sessionId: String): Long? = synchronized(turns) { turns[sessionId.substringBefore('/')]?.editRevision }
+
+    internal fun edited(sessionId: String, previous: Long) = synchronized(turns) {
+        turns[sessionId.substringBefore('/')]?.takeIf { it.editRevision == previous }?.editRevision = previous + 1
+    }
+
+    internal fun suppressLearning(sessionId: String) = synchronized(turns) {
+        turns[sessionId.substringBefore('/')]?.apply { failed = true; steps = null }
+        Unit
+    }
 
     fun observe(sessionId: String, tool: String, args: JsonObject, ok: Boolean, text: String, outcome: ActionOutcome?, errorCode: String?) = synchronized(turns) {
         val t = turns[sessionId.substringBefore('/')] ?: return

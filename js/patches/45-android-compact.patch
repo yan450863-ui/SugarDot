@@ -1,0 +1,63 @@
+--- a/@deepseek-ai/dsh-compaction-basic/lib/index.js
++++ b/@deepseek-ai/dsh-compaction-basic/lib/index.js
+@@ -1 +1 @@
+-import { recentHistoryStart } from "@dsh-android/plugin-workspace/recent-history";
++import { budgetedTail, checkpointQuotes, summaryTarget } from "@dsh-android/plugin-workspace/recent-history";
+@@ -266 +266 @@
+-			text: COMPACTION_INSTRUCTION
++			text: `${COMPACTION_INSTRUCTION}\nAim for at most ${summaryTarget(input.messages, config.maxTokens)} tokens; shorter is better. Never omit active constraints or unresolved receipts to meet this target.`
+@@ -277,0 +278 @@
++		androidNative: configured === void 0,
+@@ -380 +381 @@
+-	if (keepRecent) keepFromIdx = Math.min(keepFromIdx, recentHistoryStart(session));
++	if (keepRecent) keepFromIdx = budgetedTail(session, measurement, retainTokens, firstIdx, keepFromIdx);
+@@ -442 +443,6 @@
+-		const endEvent = session.append("compaction/end", lifecycle);
++		// A telemetry failure must never strand a committed replacement.
++		let counts = {};
++		try {
++			counts = { androidContextBefore: summarized.measurement.totalTokens, androidContextAfter: dependencies.meter.measure(session).totalTokens };
++		} catch { /* old hosts may not price a replacement until close */ }
++		const endEvent = session.append("compaction/end", { ...lifecycle, ...counts });
+@@ -554,2 +560,3 @@
+-	const checkpointMessage = createUserMessage({
+-		content: frameSummary(summaryResult.summary),
++	const quotes = checkpointQuotes(prepared.input.messages, prepared.shadowedRouteTokenCount, m => dependencies.meter.estimateMessage(m));
++	let checkpointMessage = createUserMessage({
++		content: frameSummary([...summaryResult.summary, ...quotes]),
+@@ -558 +565,5 @@
+-	const framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage);
++	let framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage);
++	if (quotes.length && framedSummaryTokenCount >= prepared.shadowedRouteTokenCount / 2) {
++		checkpointMessage = createUserMessage({ content: frameSummary(summaryResult.summary), source: compactCheckpointSource(compactionId, sourceCommandId) });
++		framedSummaryTokenCount = dependencies.meter.estimateMessage(checkpointMessage);
++	}
+--- a/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
++++ b/@deepseek-ai/dsh-compaction-tool-result-pruner/lib/index.js
+@@ -1 +1 @@
+-import { recentHistoryStart } from "@dsh-android/plugin-workspace/recent-history";
++import { pruneBoundary } from "@dsh-android/plugin-workspace/recent-history";
+@@ -140 +140 @@
+-		for (const seq of session.surface.nodes.slice(0, recentHistoryStart(session))) {
++		for (const seq of session.surface.nodes.slice(0, pruneBoundary(session))) {
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -1 +1 @@
+-import { reduceHistory, smallerHistory } from "@dsh-android/plugin-workspace/recent-history";
++import { reduceHistory, smallerHistory, nativeEligible, nativeReplay } from "@dsh-android/plugin-workspace/recent-history";
+@@ -5470 +5470 @@
+-		const transport = TRANSPORTS[profile.interfaceType];
++		let transport = TRANSPORTS[profile.interfaceType];
+@@ -5476 +5476,8 @@
+-		for (let attempt = 0;; attempt += 1) {
++		if (nativeEligible(options, profile)) {
++			const responses = TRANSPORTS["openai-responses"];
++			const nativeRequest = responses.request(profile, model, options, apiKey, versions);
++			nativeRequest.headers = routeHeaders(nativeRequest.headers, profile, options.sessionId, secretHeaders);
++			response = await nativeReplay(nativeRequest, privacyFetch, signal, profile.provider);
++			if (response) transport = responses;
++		}
++		if (!response) for (let attempt = 0;; attempt += 1) {
+@@ -5531 +5538 @@
+-		if (profile.interfaceType === "openai-chat-completions" && /\bjson\b/iu.test(response.headers.get("content-type") ?? "")) {
++		if (transport === TRANSPORTS["openai-chat-completions"] && /\bjson\b/iu.test(response.headers.get("content-type") ?? "")) {

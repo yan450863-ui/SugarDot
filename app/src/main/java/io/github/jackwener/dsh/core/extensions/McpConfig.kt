@@ -41,7 +41,8 @@ data class McpServer(
     val agentsAnywhereExpiresAt: Long? = null,
 ) {
     val local: Boolean get() = kind == KIND_NPM
-    fun secretName(header: String) = "mcp:$id:$header"
+    fun grantExpired(now: Long = System.currentTimeMillis()) = agentsAnywhereExpiresAt?.let { it <= now } == true
+    fun secretName(header: String) = if (agentsAnywhereExpiresAt != null) "oauth-mcp:$id:$header" else "mcp:$id:$header"
     /** `DSH_MCP_<ID>_<HEADER>`: the engine environment variable carrying a header value. */
     fun headerEnv(header: String) = "DSH_MCP_" + envPart(id) + "_" + envPart(header)
 
@@ -191,7 +192,7 @@ object McpRows {
      */
     fun render(servers: List<McpServer>, mcpRoot: String): String {
         val local = servers.filter { it.enabled && it.local && it.bin != null }.take(McpServer.MAX_LOCAL_ENABLED)
-        val remote = servers.filter { it.enabled && !it.local && !it.url.isNullOrBlank() }
+        val remote = servers.filter { it.enabled && !it.grantExpired() && !it.local && !it.url.isNullOrBlank() }
         val rows = (remote + local).sortedBy { servers.indexOf(it) }
         if (rows.isEmpty()) return ""
         val sb = StringBuilder("- insert:\n")
@@ -226,7 +227,7 @@ object McpRows {
 
     /** Header values for the engine environment (name → value), read from SecretStore. */
     fun secretEnv(servers: List<McpServer>, read: (String) -> String?): Map<String, String> =
-        servers.filter { it.enabled && !it.local }.flatMap { s -> s.headerNames.mapNotNull { h -> read(s.secretName(h))?.let { s.headerEnv(h) to it } } }.toMap()
+        servers.filter { it.enabled && !it.local && !it.grantExpired() }.flatMap { s -> s.headerNames.mapNotNull { h -> read(s.secretName(h))?.let { s.headerEnv(h) to it } } }.toMap()
 
     /** Absolute path of an installed server's bin ([bin] as `mcp/install` reports it, relative to node_modules). */
     fun binPath(mcpRoot: String, bin: String): String = if (bin.startsWith("/")) bin else mcpRoot.trimEnd('/') + "/node_modules/" + bin.trimStart('/')

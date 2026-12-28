@@ -1,12 +1,27 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/yetone/magpie/internal/redact"
 )
+
+func TestImageSpans(t *testing.T) {
+	hits := [][]redact.Found{nil, {
+		{Start: 0, End: 6, Score: 0.3},
+		{Start: 9, End: 20, Score: 0.8},
+		{Start: 29, End: 42, Score: 0.95},
+	}}
+	data, err := json.Marshal(imageSpans(hits, 0.8))
+	if err != nil || string(data) != "[[],[[9,20],[29,42]]]" {
+		t.Fatalf("unexpected image spans %s: %v", data, err)
+	}
+}
 
 func TestMobileImagePrivacyRequiresExplicitEnablement(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "privacy.json")

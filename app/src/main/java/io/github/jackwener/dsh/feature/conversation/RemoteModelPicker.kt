@@ -53,7 +53,7 @@ internal fun RemoteModelPicker(current: DesktopModel?, models: List<DesktopModel
     val entry = models.firstOrNull { it.provider == current?.provider && it.model == current.model && !it.stale }
     val initial = ModelDraft(current?.provider.orEmpty(), current?.model.orEmpty(),
         current?.effort?.takeIf { id -> entry?.efforts?.any { it.id == id } == true } ?: entry?.knownDefault)
-    SugarPickerContent(routes, initial, height, onConfirm = { provider, model, level, changed ->
+    SugarPickerContent(routes, initial, height, onConfirm = { provider, model, level, changed, _ ->
         models.firstOrNull { !it.stale && it.provider == provider && it.model == model }?.let { item ->
             onConfirm(item.copy(effort = item.confirmedEffort(current, level, changed)))
         }

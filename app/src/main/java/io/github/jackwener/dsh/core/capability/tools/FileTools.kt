@@ -410,6 +410,13 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             override suspend fun invoke(args: JsonObject, call: CallContext) = io {
                 val copy = args.bool("copy") == true
                 val items = (args["items"] as? kotlinx.serialization.json.JsonArray) ?: throw InvalidArgsException("missing items")
+                // Prompt for shared-storage access before the first mutation. A late request
+                // would cause the capability hub to replay items already moved.
+                for (item in items) {
+                    val o = item as? JsonObject ?: continue
+                    val from = runCatching { resolve(o.reqStr("from")) }.getOrNull() ?: continue
+                    if (!PrivateStorage.needsShell(from.path, Build.VERSION.SDK_INT)) { need(); break }
+                }
                 // Each item is independent: one failure is reported and the rest still run.
                 ToolResult.text(items.map { el ->
                     runCatching {

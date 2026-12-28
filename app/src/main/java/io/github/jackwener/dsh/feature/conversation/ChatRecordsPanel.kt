@@ -2,8 +2,7 @@ package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.mainchat.memoryCategories
 import io.github.jackwener.dsh.core.mainchat.MemoryLayer
-import io.github.jackwener.dsh.core.mainchat.DreamBudget
-import io.github.jackwener.dsh.core.mainchat.memorySize
+import io.github.jackwener.dsh.core.mainchat.memoryExpired
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.Context
@@ -48,7 +47,6 @@ import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.mainchat.ChatRecord
 import io.github.jackwener.dsh.core.mainchat.ChatRecords
 import io.github.jackwener.dsh.core.mainchat.ChatReminder
@@ -93,7 +91,7 @@ private fun formatRecordDate(d: RecordDraft): String? = d.date?.let {
 @Composable
 internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                               projectId: String? = null, allProjects: Boolean = false, projectName: (String) -> String? = { null },
-                              onModel: (() -> Unit)? = null, review: suspend () -> Unit = {},
+                              projectIds: List<String> = listOfNotNull(projectId),
                               onReceipt: (ChatRecordReceipt) -> Unit) {
     val context = LocalContext.current
     val change by ChatRecords.changes.collectAsStateWithLifecycle()
@@ -118,7 +116,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
         val id = request.id ?: return@LaunchedEffect
         if (focusHandled || failed || rows == null) return@LaunchedEffect
         focusHandled = true
-        val selected = rows?.firstOrNull { it.id == id && request.includes(it.draft.notebookSession) }
+        val selected = rows?.firstOrNull { it.id == id && (it.draft.kind != RecordKind.MEMORY || allProjects || it.draft.projectId == projectId) && request.includes(it.draft.notebookSession) }
         if (selected != null) {
             edit = selected
         } else onReceipt(ChatRecordReceipt(R.string.chat_missing))
@@ -128,41 +126,30 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                 Text(stringResource(R.string.work_note_hint), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
             }
             if (kindFilter == RecordKind.MEMORY) {
-                val prefs = remember { context.getSharedPreferences("dream-memory", 0) }
-                var recall by remember { mutableStateOf(prefs.getBoolean("recall", false)) }
-                var write by remember { mutableStateOf(prefs.getBoolean("write", false)) }
-                var model by remember { mutableStateOf(prefs.getBoolean("review", false)) }
-                val status by ChatRecords.reviewStatus.collectAsStateWithLifecycle()
-                @Composable fun toggle(title: String, value: Boolean, enabled: Boolean = true, action: (Boolean) -> Unit) {
+                var enabled by remember { mutableStateOf(ChatRecords.writable(context)) }
+                var readOnly by remember { mutableStateOf(ChatRecords.readable(context) && !enabled) }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("自动记忆", Modifier.weight(1f), style = DshType.s14)
+                    io.github.jackwener.dsh.core.designsystem.DSwitch(enabled, { value ->
+                        ChatRecords.setAutomatic(context, value)
+                        enabled = value
+                        readOnly = false
+                    }, true)
+                }
+                if (readOnly) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, Modifier.weight(1f), style = DshType.s14)
-                        io.github.jackwener.dsh.core.designsystem.DSwitch(value, action, enabled)
+                        Text("当前仅读取已有记忆，开启后可写入。", Modifier.weight(1f), style = DshType.xxs12, color = Dsh.colors.labelSecondary)
+                        TextButton(onClick = { ChatRecords.setAutomatic(context, false); readOnly = false }) { Text("停止读取") }
                     }
-                }
-                toggle("读取分层记忆", recall) { recall = it; prefs.edit().putBoolean("recall", it).apply() }
-                toggle("允许对话写入", recall && write, recall) { write = it; prefs.edit().putBoolean("write", it).apply() }
-                toggle("模型提取与整理", recall && write && model, recall && write) { model = it; prefs.edit().putBoolean("review", it).apply() }
-                Text("普通对话读取全局和当前项目的表层记忆及最多 3 条相关记忆。项目对话写入仅供该项目调用。临时对话除外。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-                Text("模型整理会将筛选后的用户原话或临时笔记发给记忆管理模型，可能额外计费。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
-                if (onModel != null) Text("记忆管理模型    〉", Modifier.fillMaxWidth()
-                    .pressable(onModel, onClickLabel = "记忆管理模型").padding(vertical = 6.dp), style = DshType.s14)
-                if (status.isNotBlank()) Text(status, style = DshType.xxs12)
-                var settings by remember { mutableStateOf(false) }
-                val budget = ChatRecords.budget(context)
-                val usage = remember(rows) { rows.orEmpty().memorySize() to rows.orEmpty().memorySize(MemoryLayer.Surface) }
-                Column(Modifier.fillMaxWidth().clickable { settings = true }.padding(vertical = 6.dp)) {
-                    Text("做梦与容量  ·  ${budget.percent}% 自动整理    〉", style = DshType.s14)
-                    Text("总量 ${usage.first}/${budget.total}   表层 ${usage.second}/${budget.surface}  估算 Token", style = DshType.xxs12)
-                }
+                } else Text("普通对话使用全局记忆，项目内共享项目记忆。临时对话除外。", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                 val latest by ChatRecords.undoable.collectAsStateWithLifecycle()
                 val undoScope = rememberCoroutineScope()
-                latest?.takeIf { allProjects || it.after.all { row -> row.draft.projectId == null || row.draft.projectId == projectId } }?.let { change ->
+                latest?.takeIf { allProjects || it.after.all { row -> row.draft.projectId == projectId } }?.let { change ->
                     TextButton({ undoScope.launch {
                         val result = runCatching { ChatRecords.undo(context, change) }.getOrDefault(false)
-                        android.widget.Toast.makeText(context, if (result) "已撤销" else "记录已变更或超出容量，无法撤销", android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(context, if (result) "已撤销" else "记录已变更，无法撤销", android.widget.Toast.LENGTH_SHORT).show()
                     } }) { Text(change.label + " · 撤销上次变更") }
                 }
-                if (settings) DreamSettings(budget, review) { settings = false }
             }
             DInput(query, { query = it }, placeholder = stringResource(R.string.chat_search))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -178,22 +165,24 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
             val shown = remember(rows, query, dateFilter, request, projectId, allProjects) { rows.orEmpty().filter { rec ->
                 val d = rec.draft
                 request.includes(d.notebookSession) &&
-                    (allProjects || d.projectId == null || d.projectId == projectId) &&
+                    (!memory || allProjects || d.projectId == projectId) &&
                     (d.kind == kindFilter || kindFilter == RecordKind.NOTE && d.kind == RecordKind.CAUTION) &&
                     (dateFilter == null || d.date == dateFilter) && (d.text.contains(query.trim(), ignoreCase = true) ||
                         memory && "${d.category}/${d.folder}".contains(query.trim(), ignoreCase = true))
             }.let { if (plan) it.sortedWith(compareBy<ChatRecord> { row -> row.draft.done }
                 .thenBy { row -> row.draft.date ?: LocalDate.MAX }.thenBy { row -> row.draft.time })
-                else if (memory) it.sortedWith(compareBy<ChatRecord> { row -> memoryCategories.indexOf(row.draft.category) }
-                    .thenBy { row -> row.draft.folder.lowercase() }.thenByDescending { row -> row.updatedAt }) else it } }
-            val groups = remember(shown, memory) { shown.groupBy { if (memory) (it.draft.projectId?.let { id -> "项目 ${projectName(id) ?: id.take(8)} · " } ?: "全局 · ") + "${it.draft.category} / ${it.draft.folder}" else "" } }
+                else if (memory) it.sortedWith(compareBy<ChatRecord> { row -> row.draft.projectId.orEmpty() }
+                    .thenBy { row -> row.draft.layer == MemoryLayer.Archive }.thenByDescending { row -> row.draft.locked }
+                    .thenByDescending { row -> row.updatedAt }) else it } }
+            val groups = remember(shown, memory) { shown.groupBy { if (memory) it.draft.projectId.orEmpty() else "" } }
             var collapsed by remember(query) { mutableStateOf(emptySet<String>()) }
             if (failed) Text(stringResource(R.string.chat_read_error))
             else if (rows != null && shown.isEmpty()) Text(stringResource(R.string.chat_empty))
             LazyColumn(Modifier.weight(1f)) {
                 groups.forEach { (path, records) ->
+                    val title = if (path.isEmpty()) "全局记忆" else "项目记忆 · ${projectName(path) ?: path.take(8)}"
                     if (memory) item(key = "path:$path") {
-                        Text((if (path in collapsed) "▸  " else "▾  ") + "$path  ·  ${records.size}", style = DshType.s14,
+                        Text((if (path in collapsed) "▸  " else "▾  ") + "$title  ·  ${records.size}", style = DshType.s14,
                             modifier = Modifier.fillMaxWidth().clickable {
                                 collapsed = if (path in collapsed) collapsed - path else collapsed + path
                             }.padding(vertical = 10.dp))
@@ -209,8 +198,13 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
                         }
                         if (row.draft.kind == RecordKind.MEMORY) {
                             val date = java.text.DateFormat.getDateTimeInstance(3, 3).format(java.util.Date(row.updatedAt))
-                            val source = if (row.draft.fromChat) "对话" else "手动添加"
-                            Text("${row.draft.layer.label} · $source · $date" + if (row.draft.locked) " · 已锁定" else "", style = DshType.xxs12)
+                            val status = when {
+                                row.draft.layer == MemoryLayer.Archive -> " · 不再适用"
+                                row.draft.locked -> " · 已固定"
+                                row.memoryExpired() -> " · 已过期"
+                                else -> ""
+                            }
+                            Text("${row.draft.category} · $date$status", style = DshType.xxs12, color = Dsh.colors.labelSecondary)
                         }
                         Text(row.draft.text, style = DshType.s14, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         val status = ChatReminder.state(context, row).label()
@@ -231,7 +225,7 @@ internal fun ChatRecordsPanel(request: ChatRecordsRequest,
     val current = edit
     val kind = current?.draft?.kind ?: create
     if (kind != null) {
-        RecordEditor(kind, current, dateFilter, projectId, request.notebookSession, onClose = { edit = null; create = null }, onReceipt = onReceipt)
+        RecordEditor(kind, current, dateFilter, projectId, request.notebookSession, onClose = { edit = null; create = null }, projectIds = projectIds, projectName = projectName, onReceipt = onReceipt)
     }
 }
 
@@ -249,17 +243,18 @@ private fun RecordDatePicker(date: LocalDate?, onSelect: (LocalDate) -> Unit, on
 
 @Composable
 private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: LocalDate?, projectId: String?, notebookSession: String?, onClose: () -> Unit,
+                         projectIds: List<String>, projectName: (String) -> String?,
                          onReceipt: (ChatRecordReceipt) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var text by remember(record) { mutableStateOf(record?.draft?.text.orEmpty()) }
     var category by remember(record) { mutableStateOf(record?.draft?.category ?: "偏好") }
-    var folder by remember(record) { mutableStateOf(record?.draft?.folder ?: "通用") }
+    val folder by remember(record) { mutableStateOf(record?.draft?.folder ?: "通用") }
     var layer by remember(record) { mutableStateOf(record?.draft?.layer ?: MemoryLayer.Deep) }
     var locked by remember(record) { mutableStateOf(record?.draft?.locked == true) }
-    var full by remember { mutableStateOf(false) }
+    var space by remember(record, projectId) { mutableStateOf(if (record == null) projectId else record.draft.projectId) }
+    var deadline by remember(record) { mutableStateOf(record?.draft?.until?.toString().orEmpty()) }
     var conflict by remember(record) { mutableStateOf(false) }
-    val lockedAtOpen = record?.draft?.locked == true
     var caution by remember(record, kind) { mutableStateOf(kind == RecordKind.CAUTION) }
     var pinned by remember(record) { mutableStateOf(record?.draft?.pinned ?: (kind == RecordKind.CAUTION)) }
     var done by remember(record) { mutableStateOf(record?.draft?.done == true) }
@@ -285,29 +280,44 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                         val actualKind = if (kind == RecordKind.PLAN || kind == RecordKind.MEMORY) kind else if (caution) RecordKind.CAUTION else RecordKind.NOTE
                         val saved = ChatRecords.save(context, MainConversation.ID, RecordDraft(actualKind, text.trim(),
                             d.takeIf { actualKind == RecordKind.PLAN }, t.takeIf { actualKind == RecordKind.PLAN },
-                            record?.draft?.zone ?: ZoneId.systemDefault(), pinned, done, category, locked, layer, folder.trim().ifBlank { "通用" }, record?.draft?.fromChat == true, if (record == null && actualKind == RecordKind.MEMORY) projectId else record?.draft?.projectId,
-                            if (record == null) notebookSession else record.draft.notebookSession), id = record?.id)
+                            record?.draft?.zone ?: ZoneId.systemDefault(), if (actualKind == RecordKind.MEMORY) false else pinned,
+                            done, category, locked, layer, folder.trim().ifBlank { "通用" }, record?.draft?.fromChat == true,
+                            space.takeIf { actualKind == RecordKind.MEMORY },
+                            if (record == null) notebookSession else record.draft.notebookSession,
+                            until = if (actualKind == RecordKind.MEMORY && space == null && deadline.isNotBlank())
+                                requireNotNull(recordDate(deadline.trim())).also { require(it.year in 1970..9999) } else null),
+                            id = record?.id, expected = record)
                         onReceipt(if (record == null && !saved.inserted) saved.receipt().copy(label = R.string.chat_duplicate) else saved.receipt())
                         onClose()
                     } catch (cancelled: CancellationException) { throw cancelled }
-                    catch (e: Exception) { full = e.message == "memory_full"; conflict = e.message == "memory_conflict"; error = true }
+                    catch (e: Exception) { conflict = e.message == "memory_conflict"; error = true }
                     finally { busy = false }
                 }
             }
-        }, enabled = !busy && text.isNotBlank() && (!lockedAtOpen || !locked))
+        }, enabled = !busy && text.isNotBlank())
     }) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            DInput(text, { if (it.length <= 4000) { text = it; error = false } }, singleLine = false, enabled = !busy && !lockedAtOpen)
+            DInput(text, { if (it.length <= 4000) { text = it; error = false } }, singleLine = false, enabled = !busy)
             if (kind == RecordKind.MEMORY) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    memoryCategories.forEach { name -> FilterChip(category == name, { category = name }, enabled = !lockedAtOpen && !busy, label = { Text(name) }) }
+                    memoryCategories.forEach { name -> FilterChip(category == name, { category = name }, enabled = !busy, label = { Text(name) }) }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MemoryLayer.entries.forEach { l -> FilterChip(layer == l, { layer = l }, enabled = !lockedAtOpen && !busy, label = { Text(l.label) }) }
+                if (record == null && projectIds.isNotEmpty()) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(space == null, { space = null }, enabled = !busy, label = { Text("全局记忆") })
+                        projectIds.forEach { id ->
+                            FilterChip(space == id, { space = id }, enabled = !busy, label = { Text(projectName(id) ?: id.take(8)) })
+                        }
+                    }
+                } else Text(space?.let { "项目记忆 · ${projectName(it) ?: it.take(8)}" } ?: "全局记忆", style = DshType.xxs12)
+                if (folder != "通用") Text("主题 · $folder", style = DshType.xxs12)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(locked, { locked = !locked }, enabled = !busy, label = { Text(if (locked) "已固定" else "固定") })
+                    if (record != null) FilterChip(layer == MemoryLayer.Archive, {
+                        layer = if (layer == MemoryLayer.Archive) MemoryLayer.Deep else MemoryLayer.Archive
+                    }, enabled = !busy, label = { Text(if (layer == MemoryLayer.Archive) "恢复使用" else "不再适用") })
                 }
-                DInput(folder, { folder = it.take(32) }, placeholder = "目录，例如 SugarDot", enabled = !busy && !lockedAtOpen)
-                FilterChip(locked, { locked = !locked }, enabled = !busy, label = { Text(if (locked) "已锁定" else "锁定记忆") })
-                if (lockedAtOpen) Text("先解除锁定并保存，再编辑或删除。", style = DshType.xxs12)
+                if (space == null && !locked) DInput(deadline, { deadline = it.take(10) }, placeholder = "可选截止日期 YYYY-MM-DD", enabled = !busy)
             }
             if (kind == RecordKind.PLAN) {
                 DInput(date, { date = it; error = false }, placeholder = stringResource(R.string.chat_date), enabled = !busy)
@@ -328,10 +338,10 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
                 TextButton({ original = !original }) { Text(stringResource(R.string.chat_original)) }
                 if (original) Text(record.original, style = DshType.xxs12)
             }
-            if (record != null && !lockedAtOpen) TextButton({ confirmDelete = true }, enabled = !busy) {
+            if (record != null) TextButton({ confirmDelete = true }, enabled = !busy) {
                 Text(stringResource(R.string.delete))
             }
-            if (error) Text(if (full) "记忆空间不足，请调高容量或整理已有记录。" else if (conflict) "内容重复或同名记忆冲突，请编辑已有记忆。" else stringResource(R.string.chat_invalid), color = Dsh.colors.labelSecondary)
+            if (error) Text(if (conflict) "记录已变更或重复，请重新打开后核对。" else stringResource(R.string.chat_invalid), color = Dsh.colors.labelSecondary)
         }
     }
     if (pickDay) RecordDatePicker(recordDate(date), { date = it.toString(); pickDay = false }, { pickDay = false })
@@ -341,7 +351,7 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
             busy = true
             scope.launch {
                 try {
-                    val removed = ChatRecords.remove(context, MainConversation.ID, record.id)
+                    val removed = ChatRecords.remove(context, MainConversation.ID, record.id, expected = record)
                     onReceipt(ChatRecordReceipt(if (removed) R.string.chat_deleted else R.string.chat_missing))
                     confirmDelete = false
                     onClose()
@@ -357,52 +367,4 @@ private fun RecordEditor(kind: RecordKind, record: ChatRecord?, defaultDate: Loc
     RecordKind.MEMORY -> R.string.chat_add_memory
     RecordKind.PLAN -> R.string.chat_add_plan
     else -> R.string.chat_add_note
-}
-
-@Composable
-private fun DreamSettings(initial: DreamBudget, review: suspend () -> Unit, close: () -> Unit) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("dream-memory", 0) }
-    val scope = rememberCoroutineScope()
-    var total by remember { mutableStateOf(initial.total.toString()) }
-    var surface by remember { mutableStateOf(initial.surface.toString()) }
-    var percent by remember { mutableStateOf(initial.percent.toString()) }
-    val writable = prefs.getBoolean("write", false)
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf(prefs.getString("lastDream", "").orEmpty()) }
-    val budget = runCatching { DreamBudget(total.toInt(), surface.toInt(), percent.toInt()) }.getOrNull()
-    fun applySettings(force: Boolean) {
-        if (busy || budget == null) return
-        busy = true
-        scope.launch {
-            try {
-                if (force && ChatRecords.reviewEnabled(context)) {
-                    review()
-                    message = ChatRecords.reviewStatus.value
-                    if (message.contains("失败")) return@launch
-                }
-                if (force) ChatRecords.dream(context, true) else ChatRecords.configure(context, budget, writable)
-                message = listOfNotNull(if (force && ChatRecords.reviewEnabled(context)) ChatRecords.reviewStatus.value else null, prefs.getString("lastDream", "")).joinToString(" · ")
-                if (!force) close()
-            } catch (e: CancellationException) { throw e }
-            catch (_: Exception) { message = "无法完成，请检查容量、锁定记忆及存储空间。" }
-            finally { busy = false }
-        }
-    }
-    DDialog({ if (!busy) close() }, "做梦与容量", buttons = {
-        DButton("取消", close, variant = BtnVariant.Outline, enabled = !busy)
-        DButton("保存", { applySettings(false) }, enabled = budget != null && !busy)
-    }) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("记忆总量 · 10,000–200,000 Token", style = DshType.xxs12)
-            DInput(total, { total = it.filter(Char::isDigit).take(6) }, enabled = !busy)
-            Text("表层容量 · 250–4,000 Token", style = DshType.xxs12)
-            DInput(surface, { surface = it.filter(Char::isDigit).take(4) }, enabled = !busy)
-            Text("自动做梦阈值 · 60–95%", style = DshType.xxs12)
-            DInput(percent, { percent = it.filter(Char::isDigit).take(3) }, enabled = !busy)
-            Text(budget?.let { "约 ${it.trigger} Token 触发。表层溢出转深层。临时记忆满 5 条自动整理，达到总量阈值后压缩、归档。锁定条目不变。" } ?: "请填写范围内的数值。", style = DshType.xxs12)
-            if (message.isNotBlank()) Text(message, style = DshType.xxs12)
-            TextButton({ applySettings(true) }, enabled = !busy && budget == initial) { Text("立即做梦") }
-        }
-    }
 }

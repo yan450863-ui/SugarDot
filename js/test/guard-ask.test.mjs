@@ -225,24 +225,24 @@ test('GitHub public feedback follows full, ask and read-only without duplicate a
   assert.equal(guards[0](tool), undefined)
   assert.match(guards[0]({ ...tool, callId: 'different' }), /explicitly ask/)
   assert.match((await call()).reason, /Already attempted/)
-  assert.equal(requests.length, 0)
+  assert.equal(requests.length, 1)
   events = [start, user('请发个糖点 GitHub Issue')]
   const priorDeny = { kind: 'deny', reason: 'prior policy' }
   assert.deepEqual(await call(priorDeny), priorDeny)
   preset({ sessionId: session.id, preset: 'workspace-write' })
   assert.deepEqual(await call({ kind: 'allow' }), { kind: 'allow' })
-  assert.equal(requests.length, 1)
-  assert.match(requests[0].reason, /public Issue to yan450863-ui\/SugarDot/)
+  assert.equal(requests.length, 2)
+  assert.match(requests[1].reason, /public Issue to yan450863-ui\/SugarDot/)
   events = [start, user('Please post a GitHub Issue to yan450863-ui/SugarDot')]
   approvalResult = 'rejected'
   assert.equal((await call()).kind, 'deny')
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 3)
   assert.match((await call()).reason, /Already attempted/)
-  assert.equal(requests.length, 2, 'a refusal does not reopen the approval card')
+  assert.equal(requests.length, 3, 'a refusal does not reopen the approval card')
   assert.match(guards[0](tool), /explicitly ask/)
   preset({ sessionId: session.id, preset: 'read-only' })
   assert.match((await call()).reason, /read-only/)
-  assert.equal(requests.length, 2)
+  assert.equal(requests.length, 3)
   const subagent = { session: { ...session, header: { parentSession: session.id } } }
   assert.equal((await call(undefined, { ...tool, agent: subagent })).kind, 'deny')
   events = [start, user('请发布 SugarDot GitHub Issue'), user('先别发')]
@@ -250,26 +250,81 @@ test('GitHub public feedback follows full, ask and read-only without duplicate a
   assert.equal((await call()).kind, 'deny')
   events = [start, user('请发布 SugarDot GitHub Issue'), { type: 'turn/end' }]
   assert.equal((await call()).kind, 'deny')
+  approvalResult = 'allowed-once'
   events = [start, user('请将建议提交到 https://github.com/yan450863-ui/SugarDot/issues')]
   assert.deepEqual(await call(), { kind: 'allow' })
-  assert.equal(requests.length, 2, 'Full approval covers this exact repo without repeating the card')
+  assert.equal(requests.length, 4, 'one review per distinct public post, even in Full')
 })
 
-test('memory prompt keeps bounded surface plus three hits, isolates sessions and clears on disable', () => {
+test('profile budget, scope changes, disable and isolation', () => {
   let render
   const sp = { variable() {}, section() {}, context(item) { if (item.name === 'android:memory') render = item.text } }
-  const { ctx, listeners } = fakeContext({ systemPrompt: sp })
+  const budgets = []
+  const { ctx, listeners } = fakeContext({ systemPrompt: sp, androidWorkspace: {
+    progressSummary(_agent, root, left) {
+      assert.equal(root, '/project')
+      budgets.push(left)
+      return '待办：验证'
+    },
+  } })
   ctx.tools.register = () => {}
   ctx.inject = (names, cb) => { if (names.includes('systemPrompt')) cb(ctx) }
   apply(ctx, { ledgerPath: join(mkdtempSync(join(tmpdir(), 'memory-test-')), 'budget.json') })
   const update = listeners.get('sdk-extensions/resolve')[0]('android/session/memory')
   const read = id => render({ agent: { session: { id } } })
-  const surface = '表层\n' + '记'.repeat(990)
-  update({ sessionId: 'a', writable: true, notes: [surface,'first','second','third','excluded'] })
-  assert.ok(read('a').includes('记'.repeat(990)))
-  assert.match(read('a'), /memory_update.*third/)
-  assert.doesNotMatch(read('a'), /excluded/)
+  assert.equal(listeners.get('sdk-extensions/resolve')[0]('android/memory/review'), undefined)
+  const prefix = '🌱'.repeat(994)
+  update({sessionId:'a', readable:true, project:true, projectRoot:'/project', notes:[prefix]})
+  assert.ok(read('a').includes(JSON.stringify([prefix + '\n待办：验证'])))
+  update({sessionId:'a', readable:true, project:true, projectRoot:'/project', notes:[prefix + '字']})
+  assert.doesNotMatch(read('a'), /待办：验证/)
+  update({sessionId:'a', readable:true, project:false, projectRoot:'/project', notes:['全局']})
+  assert.doesNotMatch(read('a'), /待办：验证/)
+  assert.deepEqual(budgets, [5, 4])
+  const notes = ['🌱'.repeat(1000)]
+  update({sessionId:'a', readable:true, writable:true, project:true, notes})
+  assert.ok(read('a').includes(JSON.stringify(notes)))
+  assert.match(read('a'), /explicit user authorization.*memory_search.*memory_update.*stable keys/)
+  assert.doesNotMatch(read('a'), /surface|temporary layer/)
   assert.equal(read('b'), '')
-  update({ sessionId: 'a', notes: [] })
+  assert.equal(render({agent:{session:{id:'a',header:{parentSession:'p'}}}}), '')
+  update({sessionId:'a', readable:true, writable:false, project:false, notes:[]})
+  assert.match(read('a'), /Global.*memory_search/)
+  assert.doesNotMatch(read('a'), /🌱|memory_update/)
+  assert.throws(() => update({sessionId:'a', readable:true, project:false, notes:['记'.repeat(1001)]}))
   assert.equal(read('a'), '')
+  update({sessionId:'a', readable:true, project:false, notes:['old']})
+  update({sessionId:'a', readable:false, writable:true, notes:['stale']})
+  assert.equal(read('a'), '')
+})
+
+test('only device navigation skips Ask and browser actions still have their native review', async () => {
+  const requests = []
+  const agent = { session: { id: 'personal', header: {} } }
+  const { ctx, listeners } = fakeContext({
+    androidBridge: { descriptorOf: name => ({ name, risk: 'write' }) },
+    approval: { request: async r => { requests.push(r); return 'rejected' } },
+  })
+  apply(ctx)
+  const preset = listeners.get('sdk-extensions/resolve')[0]('android/session/permission')
+  const mode = { sessionId: 'personal', preset: 'workspace-write' }
+  assert.deepEqual(preset(mode), mode)
+  const pre = listeners.get('tools/pre-execute')[0]
+  const run = (name, args, marker = true) => pre({ name, arguments: args, agent, callId: name },
+    async () => ({ kind: 'ask', androidDeviceDefault: marker }))
+  for (const [name, args] of [
+    ['app_launch', { package: 'test.chat' }], ['screen_scroll', { direction: 'up' }],
+    ['screen_key', { key: 'home' }], ['screen_key', { key: 'back', screen: 'agent' }],
+    ['browser_act', { action: 'click' }],
+  ]) assert.equal((await run(name, args)).kind, 'allow')
+  assert.equal(requests.length, 0)
+  assert.equal((await run('screen_key', { key: 'back' }, false)).kind, 'deny')
+  assert.equal((await run('screen_key', { key: 'back', screen: 'user' })).kind, 'deny')
+  assert.equal((await run('screen_key', { key: 'enter' })).kind, 'deny')
+  assert.equal((await run('app_launch', { package: 'test.chat', activity: 'X' })).kind, 'deny')
+  assert.equal(requests.length, 4)
+  preset({ ...mode, preset: 'read-only' })
+  assert.equal((await run('screen_scroll', { direction: 'up' })).kind, 'deny')
+  assert.equal((await run('browser_act', { action: 'click' })).kind, 'deny')
+  assert.equal(requests.length, 4)
 })

@@ -31,7 +31,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.platform.LocalContext
 
-private val magpieEase = CubicBezierEasing(.32f, .72f, 0f, 1f)
 private val sea = Color(0xFF52A78F)
 internal val workInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFF2B3B57)
 internal val workMuted: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF7186A5)
@@ -73,7 +72,7 @@ internal fun WorkContext(provider: String, model: String, meter: ContextMeter, c
     val usage = conversation.turns.lastOrNull { it.usage.cacheHitRate != null }?.usage
     val liveText = (conversation.turns.lastOrNull()?.blocks?.lastOrNull() as? Block.Text)?.takeIf { it.streaming }?.text
     val extra = ((liveText?.length ?: 0) + 2L) / 3L
-    WorkContextCard(provider, model, meter, usage, window, parts, extra)
+    WorkContextCard(provider, model, meter, usage, window, parts, extra, estimated = conversation.contextEstimated)
 }
 
 @Composable
@@ -124,6 +123,7 @@ internal fun workRouteSource(live: SessionLive, conversation: Conversation) = co
         live.events.asReversed().asSequence().takeWhile { it.type != "turn/start" }
             .filter { it.type == "assistant/message" && last != null && it.time >= last.startTime }
             .mapNotNull { it.data.o("message")?.o("source") }.firstOrNull()
+            ?.takeUnless { live.hostId == null && retiredPhoneRoute(it.s("provider"), it.s("model")) }
     }
 }
 
@@ -240,15 +240,18 @@ internal fun WorkRouteOverview(provider: String?, status: Int, running: Boolean,
 internal fun WorkTabs(labels: List<String>, selected: Int, modifier: Modifier, enabled: (Int) -> Boolean = { true },
     badge: (Int) -> String? = { null }, onSelect: (Int) -> Unit) {
     val c = Dsh.colors
-    val progress by animateFloatAsState(selected.toFloat(), if (rememberHomeMotion()) tween(300, easing = magpieEase) else snap(), label = "tab")
+    if (labels.isEmpty()) return
+    val edges = jellyEdges(selected.coerceIn(labels.indices), rememberHomeMotion())
     val face = c.floating
     val count = labels.size
     Row(modifier.selectableGroup().clip(RoundedCornerShape(15.dp))
         .background(if (c.isDark) c.bgLayer3 else Color(0xFFE6EBF5)).padding(3.dp).drawBehind {
             val w = size.width / count
-            val x = (if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) count - 1 - progress else progress) * w
+            val span = jellySpan(edges.start.value, edges.end.value, count,
+                layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl)
+            val x = span.left * w
             val radius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())
-            val tile = androidx.compose.ui.geometry.Size(w, size.height)
+            val tile = androidx.compose.ui.geometry.Size(span.width * w, size.height)
             drawRoundRect(Color(0x0D344E73), Offset(x, 2.dp.toPx()), tile, radius)
             drawRoundRect(face, Offset(x, 0f), tile, radius)
         }, verticalAlignment = Alignment.CenterVertically) {

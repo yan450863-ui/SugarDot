@@ -134,7 +134,19 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="dsh-android" android:host="account" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dsh-android" android:host="agents-anywhere" android:path="/oauth" />
+            </intent-filter>
         </activity>
+
+        <activity
+            android:name=".feature.settings.KeychainActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".core.ecosystem.ModelBridgeActivity"

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="privacy_stats_title">脱敏统计</string>
-    <string name="privacy_stats_scope">这里只统计引擎记录的出站请求。内置 Magpie 网关单独替换的内容未计入，暂无记录不代表脱敏停用。</string>
+    <string name="privacy_stats_scope">统计本机引擎记录的模型和搜索请求，包含内置网关回报的对话脱敏结果。图片打码不计入。一轮对话可能包含多次请求。</string>
     <string name="privacy_stats_empty">暂无已记录的请求</string>
     <string name="privacy_stats_reload">刷新统计</string>
     <string name="privacy_stats_clear">清零</string>

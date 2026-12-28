@@ -73,8 +73,12 @@ sealed interface Route
 
 /** 设置 at [section] (a SettingsSection name; blank / unknown = the index). */
 fun settingsRoute(section: String?): Route = when (val page = SettingsSection.of(section)) {
-    SettingsSection.WebSearch -> SectionRoute(SettingsSection.FunctionModels, FunctionModelGroup.Search.name)
-    null -> if (section == "subagent-model") SectionRoute(SettingsSection.FunctionModels, FunctionModelGroup.Subagent.name) else SettingsRoute
+    SettingsSection.WebSearch -> SectionRoute(page)
+    null -> when (section) {
+        "subagent-model" -> SectionRoute(SettingsSection.FunctionModels, FunctionModelGroup.Subagent.name)
+        "github-connect" -> SectionRoute(SettingsSection.Keychain, panel = "github-connect")
+        else -> SettingsRoute
+    }
     else -> SectionRoute(page)
 }
 

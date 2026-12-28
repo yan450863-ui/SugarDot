@@ -1,0 +1,24 @@
+--- a/@snnh/dsh-llm-service-lite/lib/index.js
++++ b/@snnh/dsh-llm-service-lite/lib/index.js
+@@ -1 +1,2 @@
+-import { reduceHistory, smallerHistory, nativeEligible, nativeReplay } from "@dsh-android/plugin-workspace/recent-history";
++import { priorityBody, rejectPriority } from "@dsh-android/plugin-guard/session-model";
++import { reduceHistory, smallerHistory, nativeEligible, nativeReplay } from "@dsh-android/plugin-workspace/recent-history";
+@@ -5475 +5476,2 @@
+-		let retriedSize = false;
++		let retriedSize = false;
++		let retryStandard = false;
+@@ -5497 +5499,2 @@
+-			response = await privacyFetch(request.url, {
++			const wireBody = retryStandard ? request.body : priorityBody(request.body, profile, options);
++			response = await privacyFetch(request.url, {
+@@ -5500 +5503 @@
+-				body: request.body,
++				body: wireBody,
+@@ -5505 +5508,5 @@
+-			const text = await response.text();
++			const text = await response.text();
++			if (wireBody !== request.body && rejectPriority(response.status, text, profile, options)) {
++				retryStandard = true;
++				continue;
++			}

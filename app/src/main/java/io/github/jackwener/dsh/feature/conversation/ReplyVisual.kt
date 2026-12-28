@@ -145,6 +145,7 @@ private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) 
 internal fun ReplyMarkdown(
     text: String, streaming: Boolean = false, canvas: Map<String, CanvasRegion> = emptyMap(),
     expandedRegion: String? = null, onCanvasToggle: (String) -> Unit = {}, offlinePreview: Boolean = false,
+    turn: io.github.jackwener.dsh.core.session.Turn? = null, blockKey: String? = null,
 ) {
     val prefs = currentVisuals()
     val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
@@ -168,13 +169,16 @@ internal fun ReplyMarkdown(
     val surface = if (night) Modifier.clip(Radius.md).background(palette.bgBase).padding(10.dp) else Modifier
     Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         parts.forEachIndexed { index, source ->
-            val part = if (source is ReplyPart.Deferred) {
+            val parsed = if (source is ReplyPart.Deferred) {
                 var show by rememberSaveable(source.number, source.payload) { mutableStateOf(false) }
                 val heading = remember(source) { source.heading() } ?: "图示 ${source.number}"
                 VisualDisclosure(heading, show) { show = !show }
                 if (!show) return@forEachIndexed
                 remember(source) { resolveVisual(source.payload) }
             } else source
+            val part = if (parsed is ReplyPart.Cards && parsed.source != null) {
+                remember(parsed, turn, blockKey) { parsed.boundTo(turn, blockKey) ?: ReplyPart.Markdown("本条消息没有可核实的快照。") }
+            } else parsed
             if ((simple && part !is ReplyPart.Markdown && part !is ReplyPart.Unrendered) ||
                 ((!prefs.widgets || offlinePreview) && part is ReplyPart.Widget)) {
                 val summary = part.readableText().trim()
@@ -206,6 +210,9 @@ internal fun ReplyMarkdown(
                 } }
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
+                is ReplyPart.Cards -> DisplayCards(part)
+                is ReplyPart.Html -> if (streaming || offlinePreview) Text(part.fallback, style = DshType.s14)
+                    else InlineStylePreview(part)
                 is ReplyPart.Drawing -> SvgPreview(part.svg, Modifier.heightIn(max = 180.dp), drawingFallback = part.fallback)
                 is ReplyPart.Canvas -> {
                     val region = canvas[part.region]

@@ -1,0 +1,9 @@
+--- a/@deepseek-ai/dsh-subagent/lib/index.js
++++ b/@deepseek-ai/dsh-subagent/lib/index.js
+@@ -1,2 +1,3 @@
++import { delegationCapacity } from "@dsh-android/plugin-guard/delegation";
+ import { Service } from "@deepseek-ai/cordis";
+ import z from "@deepseek-ai/schemastery";
+@@ -1843 +1844 @@
+-		const releaseSlot = this.rootPool(inputs.root).reserve(this.maxActiveSubagents());
++		const releaseSlot = this.rootPool(inputs.root).reserve(delegationCapacity(this.maxActiveSubagents()));

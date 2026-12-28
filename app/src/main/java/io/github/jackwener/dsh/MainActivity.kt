@@ -103,6 +103,7 @@ class MainViewModel @Inject constructor(settings: SettingsRepository, secrets: S
 class MainActivity : ComponentActivity() {
     @Inject lateinit var account: AccountRepository
     @Inject lateinit var providerSettings: SettingsRepository
+    @Inject lateinit var mcpLogin: io.github.jackwener.dsh.core.extensions.AgentsAnywhereConnection
     @Inject lateinit var extensions: io.github.jackwener.dsh.core.extensions.ExtensionsRepository
     @Inject lateinit var updater: io.github.jackwener.dsh.core.update.AppUpdater
     @Inject lateinit var sessions: io.github.jackwener.dsh.core.session.SessionStore
@@ -257,6 +258,16 @@ class MainActivity : ComponentActivity() {
      * screen intercepts it itself.
      */
     private fun handleAppLink(intent: Intent?) {
+        val callback = intent?.data
+        if (intent != null && intent.action == Intent.ACTION_VIEW && callback != null &&
+            callback.scheme == "dsh-android" && callback.host == "agents-anywhere") {
+            intent.data = null
+            if (callback.toString().length <= 8192) {
+                val complete = mcpLogin.receive(callback) ?: return
+                lifecycleScope.launch { complete() }
+            }
+            return
+        }
         if (SignInRouting.isCallback(intent?.data)) account.onSignInReturned()
     }
 

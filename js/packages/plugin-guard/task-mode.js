@@ -1,7 +1,7 @@
 // Task modes are turn-scoped and selected only by an explicit command in the person's
 // message, never by a model reply, subagent output, automation or continuation notice.
 const QUICK_MODE = /^\/(plan|goal)(?:[ \t\n]+)(\S[\s\S]*)$/i
-const READ_TOOLS = new Set(['read', 'glob', 'grep', 'todo_write', 'ask_user_question'])
+const READ_TOOLS = new Set(['read', 'glob', 'grep', 'ask_user_question'])
 
 const isPerson = e => e?.type === 'user/message' && e.data?.source?.kind === 'user' &&
   (e.surfaceOp == null || e.surfaceOp === 'append')
@@ -45,7 +45,7 @@ export function taskModeRefusal(mode, tool) {
 }
 
 export function taskModePrompt(mode) {
-  if (mode === 'plan') return 'Planning turn (/plan). Investigate with read-only tools only, using todo_write for planning work if useful. Present a concise ordered plan with scope, assumptions, confirmation points and verification. Do not execute it, schedule it, or imply it is approved. A later request to execute is a separate turn and still needs all usual approvals.'
-  if (mode === 'goal') return 'Goal turn (/goal). Use todo_write to define the bounded milestones and verification criteria for the user’s requested outcome. Work in this turn only. Keep progress current, verify results and stop for approval, missing input, repeated failure or budget. Do not change permissions or schedule work. A milestone or goal is not evidence that an action happened and is not authorization.'
+  if (mode === 'plan') return 'Planning turn (/plan). Analyze using only read, glob and grep. Ask for clarification only if essential. Present a concise ordered plan with scope, assumptions, confirmation points and verification. Do not execute it, schedule it, or imply it is approved. A later request to execute is a separate turn and still needs all usual approvals.'
+  if (mode === 'goal') return 'Goal turn (/goal). Derive explicit acceptance criteria from the request. If a necessary decision is missing, ask and stop. Work within the approved scope in this turn. Verify each criterion against observed results and report the evidence or remaining gap. Continue directly with tools while making progress. Stop for approval, user questions, cancellation, budget, errors or lack of progress. Do not change permissions or schedule work. A goal grants no extra authority.'
   return ''
 }

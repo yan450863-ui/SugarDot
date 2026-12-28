@@ -343,10 +343,12 @@ function wrapResponse(response, vault, signal) {
 }
 
 export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(globalThis), getConfig = environmentConfig,
+  localModelFetch = magpieFetch,
   seed = () => process.env.DSH_PRIVACY_SEED, statistics = createPrivacyStats() } = {}) {
   let vault
   return async function privacyFetch(input, init, options = {}) {
-    // The built-in core owns privacy and accounting on this route.
+    // Only the gateway masks local model traffic. Count its decision once,
+    // without inspecting the prompt or consuming the response stream.
     const endpoint = input instanceof Request ? input.url : String(input)
     const officialDeepSeek = !options.kind && ['deepseek-official', 'deepseek-account'].includes(options.providerId)
     if (officialDeepSeek) {
@@ -357,7 +359,22 @@ export function createPrivacyFetch({ fetch: upstream = globalThis.fetch.bind(glo
       }
       init = { ...init, redirect: 'error' }
     }
-    if (isMagpieModelUrl(endpoint)) return magpieFetch(input, init)
+    if (isMagpieModelUrl(endpoint)) {
+      if (!/\/v1\/(?:chat\/completions|messages|responses)$/.test(endpoint)) return localModelFetch(input, init)
+      const transaction = options.trackStatistics === false ? undefined : statistics.begin(options)
+      let response
+      try { response = await localModelFetch(input, init) }
+      catch (error) { transaction?.finish({ ok: false }); throw error }
+      const result = response.headers.get('x-dsh-local-privacy')
+      response.headers.delete('x-dsh-local-privacy')
+      if (!response.ok) transaction?.finish({ ok: false })
+      else if (result === 'disabled') transaction?.finish({ ok: true, enabled: false })
+      else if (result !== null && /^(0|[1-9]\d{0,8})$/.test(result)) {
+        transaction?.finish({ ok: true, enabled: true, maskedValues: Number(result) })
+      }
+      // No report (e.g. older gateways) is not evidence of a zero-hit check.
+      return response
+    }
     if (!officialDeepSeek && process.env.DSH_MAGPIE_ONLY === '1' && options.providerId && !options.kind) {
       throw new PrivacyTransportError('MODEL_SERVICE_REQUIRED', 'The selected model must use the built-in model service')
     }

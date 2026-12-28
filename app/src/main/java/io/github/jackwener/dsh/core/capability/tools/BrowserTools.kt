@@ -42,10 +42,54 @@ class BrowserTools @Inject constructor(
     private val jianBrowser: JianBrowserClient,
     private val jianDownload: JianDownloadClient,
     private val backgroundDownloads: BackgroundDownloads,
+    private val links: io.github.jackwener.dsh.core.ecosystem.MultiAppAccess,
 ) : ToolSet {
     // A delegated agent and the parent conversation must see the same browser page.
     private val CallContext.browserSession get() = sessionId.substringBefore('/')
     private val CallContext.isLocalConversation get() = viaEngine && !unattended && sessionId.isNotBlank() && sessionId == browserSession
+
+    // Only before opening a new task or asking for download consent. Never replay a submission.
+    private suspend fun preparePeer(call: CallContext, pkg: String) {
+        links.requireEnabled()
+        val peer = links.apps().singleOrNull { it.packageName == pkg && it.trusted && it.stopped } ?: return
+        if (!call.isLocalConversation) throw BrowserFailure("not_authorized", "请在本机对话中打开配套应用。")
+        call.waitFor("打开${peer.name}并复查连接") {
+            val choice = sessions.get().pickJianOption(call.browserSession, "需要打开${peer.name}",
+                listOf("打开${peer.name}", "取消"), "系统已将应用标记为停止。打开后请返回糖点，原任务将自动复查连接。")
+            if (choice != 0) throw BrowserFailure("peer_open_cancelled", "已取消打开${peer.name}，未执行操作。")
+            val launched = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                links.requireEnabled()
+                if (!io.github.jackwener.dsh.core.platform.AppVisibility.isForeground ||
+                    android.os.SystemClock.elapsedRealtime() >= call.deadlineMs || peer !in links.apps()) return@withContext false
+                val intent = context.packageManager.getLaunchIntentForPackage(pkg)
+                    ?.takeIf { it.component?.packageName == pkg } ?: return@withContext false
+                try {
+                    context.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (_: android.content.ActivityNotFoundException) { false }
+                catch (_: SecurityException) { false }
+            }
+            if (!launched) throw BrowserFailure("peer_open_failed", "未能打开${peer.name}，请手动打开后检查连接。")
+            val ready = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
+                // Wait for the user to return; an intent dispatch alone is not a successful connection.
+                kotlinx.coroutines.delay(1200L)
+                while (true) {
+                    links.requireEnabled()
+                    val foreground = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                        io.github.jackwener.dsh.core.platform.AppVisibility.isForeground
+                    }
+                    if (foreground && peer.copy(stopped = false) in links.apps()) break
+                    kotlinx.coroutines.delay(400L)
+                }
+                val reply = links.peerStatus(pkg)
+                links.requireEnabled()
+                val connected = reply?.getBoolean("enabled") == true
+                links.recordLink(peer, connected)
+                connected
+            }
+            if (ready != true) throw BrowserFailure("peer_not_ready", "未确认${peer.name}联通，请检查两端开关并返回糖点。")
+        }
+    }
 
     private fun actionResult(page: JSONObject): ToolResult {
         if (page.optBoolean("ok", true)) return ToolResult.text(page.toString())
@@ -100,7 +144,11 @@ class BrowserTools @Inject constructor(
                 if (existing && !args.str("url").isNullOrBlank()) throw InvalidArgsException("Use url or selectExistingTab.")
                 if (source == "jian_browser") {
                     val task = sessions.get().browserTask(call.browserSession)
-                    val page = jianBrowser.automationOpen(task, if (existing) null else args.reqStr("url"), existing,
+                    val url = if (existing) null else args.reqStr("url")
+                    task.checkActive()
+                    preparePeer(call, "cn.jianbrowser.smartcookielab")
+                    task.checkActive()
+                    val page = jianBrowser.automationOpen(task, url, existing,
                         selectSpace = { call.waitFor("选择简浏览器空间") { sessions.get().chooseBrowserSpace(call.browserSession, task) } },
                         choose = { chooseTab(call, it) })
                     return@result ToolResult.text(page.toString())
@@ -158,10 +206,12 @@ class BrowserTools @Inject constructor(
                 val value = args.str("value") ?: if (action == "scroll") "down" else null
                 if (value.orEmpty().length > 16000 || action in setOf("type", "select", "check", "press") && value == null) throw InvalidArgsException("value")
                 val submit = args.bool("submit") == true
+                if (submit && action in setOf("scroll", "back")) throw InvalidArgsException("submit")
+                fun reviewed(kind: String) = if (submit) "submit" else kind
                 if (source == "jian_browser") return@result actionResult(jianBrowser.automationAction(jianOwner(call),
-                    snapshot, id, action, value, submit) { origin, label, kind -> approveAction(call, origin, label, kind) })
+                    snapshot, id, action, value, submit) { origin, label, kind -> approveAction(call, origin, label, reviewed(kind)) })
                 val detail = browser.agentDescribe(call.browserSession, id, snapshot)
-                if (!approveAction(call, detail.optString("origin"), detail.optString("name").ifBlank { action }, action))
+                if (!approveAction(call, detail.optString("origin"), detail.optString("name").ifBlank { action }, reviewed(action)))
                     throw BrowserFailure("user_declined", "The browser action was not approved.")
                 if (action == "back") return@result ToolResult.text(browserActionResult(browser.agentBack(call.browserSession),
                     JSONObject().put("ok", true).put("dispatched", true).put("before", detail), action).toString())
@@ -278,6 +328,7 @@ class BrowserTools @Inject constructor(
                     if (directOffer != null && !supportsBackground) {
                         throw BrowserFailure("jian_download_unavailable", "The paired Jian Downloader does not support background downloads.")
                     }
+                    if (supportsBackground && offer.url.isHttps && links.enabled.value) preparePeer(call, "cn.jianapp.offline")
                     val consent = if (supportsBackground && offer.url.isHttps) jianDownload.publicDownloadConsent()
                         else JianPublicDownloadConsent.Unknown
                     sessions.get().approveBrowserDownload(call.callId, offer,
@@ -322,6 +373,41 @@ class BrowserTools @Inject constructor(
                 }
                 if (reply.optString("code") == "OK") ToolResult.text(reply.toString())
                 else ToolResult.error("jian_module_failed", reply.optString("message", "Jian App did not open the requested module."))
+            }
+        },
+        object : Tool("browser_login", ToolGroup.Browser, Risk.sensitive, true,
+            "Only for an already open task requiring sign-in. built_in: give the user control and wait for Return control. jian_browser: release the task tab and wait for manual sign-in in the same space. Never supply credentials. A return is NOT proof of login: use browser_read and verify the requested page. Stop on interruption; never replay a submission.", {
+                string("source", "Same browser as the current task", enum = listOf("built_in", "jian_browser"))
+            }, timeoutMs = 180_000L) {
+            override suspend fun invoke(args: JsonObject, call: CallContext) = result {
+                val owner = call.browserSession
+                if (args.keys.any { it != "source" } || !call.isLocalConversation || call.callId.isBlank()) throw BrowserFailure("not_authorized", "Local conversation only. No input accepted.")
+                val live = sessions.get().state(owner)
+                val started = live.value.runStartedAt
+                if (!live.value.running || live.value.hostId != null) throw BrowserFailure("not_authorized", "No active local task.")
+                sessions.get().checkBrowserOpen(owner)
+                if (source(args, call) == "jian_browser") {
+                    val task = sessions.get().browserTask(owner)
+                    task.checkActive()
+                    val site = jianBrowser.releaseForLogin(task)
+                    val choice = try { call.waitFor("简浏览器 · 手动登录") {
+                        kotlinx.coroutines.withTimeoutOrNull(150_000L) {
+                            sessions.get().pickJianOption(owner, "简浏览器 · $site", listOf("已登录，继续", "取消"),
+                                "请在简浏览器的同一空间手动登录后返回。不要发送密码或验证码。")
+                        }
+                    } } catch (e: Exception) {
+                        task.finish()
+                        throw e
+                    }
+                    if (choice != 0) task.finish()
+                    task.checkActive()
+                    if (choice != 0 || !live.value.running || started != live.value.runStartedAt || sessions.get().browserTask(owner) !== task)
+                        throw BrowserFailure("login_interrupted", "Stop. No login confirmed.")
+                    return@result ToolResult.text("User returned. Reopen only the original safe page with jian_browser in this task and verify. Do not replay a submission or reuse old handles.")
+                }
+                call.waitFor("在原网站登录，完成后交还控制") { browser.loginHandoff(owner) }
+                if (!live.value.running || live.value.runStartedAt != started) throw BrowserFailure("login_interrupted", "Task changed. Stop.")
+                ToolResult.text("Control returned on the same origin. Verify with a fresh browser_read. Login and any further actions are not confirmed.")
             }
         },
         object : Tool("browser_show", ToolGroup.Browser, Risk.read, false,

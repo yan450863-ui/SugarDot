@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="privacy_stats_title">Статистика маскировки</string>
-    <string name="privacy_stats_scope">Учитываются исходящие запросы, записанные движком. Замены, выполненные только шлюзом Magpie, сюда не входят.</string>
+    <string name="privacy_stats_scope">Учитываются запросы к моделям и поиску, записанные локальным движком, включая данные встроенного шлюза о маскировке в чате. Маскировка изображений не учитывается. На одно сообщение может приходиться несколько запросов.</string>
     <string name="privacy_stats_empty">Записанных запросов пока нет</string>
     <string name="privacy_stats_reload">Обновить</string>
     <string name="privacy_stats_clear">Сбросить</string>

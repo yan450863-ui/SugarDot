@@ -38,6 +38,9 @@ class DshApp : Application() {
         // Every process (the :engine one posts its notification too): the in-app language choice.
         AppLanguage.applyToProcess(this)
         if (!isMainProcess()) return
+        if (getSystemService(android.os.UserManager::class.java)?.isUserUnlocked == true) {
+            io.github.jackwener.dsh.core.mainchat.ChatRecords.initializeAccess(this)
+        }
         Notifications.createChannels(this)
         registerActivityLifecycleCallbacks(ballRestoreCallbacks)
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {

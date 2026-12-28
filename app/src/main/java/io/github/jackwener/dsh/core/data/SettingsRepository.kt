@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.core.data
 
 import io.github.jackwener.dsh.core.engine.EngineRuntimeEnv
 import android.content.Context
+import androidx.datastore.core.DataMigration
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -26,6 +27,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -37,11 +41,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import io.github.jackwener.dsh.core.magpie.MagpieGateway
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_PROVIDER
+import io.github.jackwener.dsh.core.magpie.retiredMagpieRoute
 import java.net.URI
 import javax.inject.Inject
 import javax.inject.Singleton
 
-private val Context.store by preferencesDataStore("settings")
+private val Context.store by preferencesDataStore("settings", produceMigrations = { listOf(SettingsRepository.RetiredRoutes) })
 
 enum class ThemeMode { System, Light, Dark }
 
@@ -69,6 +76,8 @@ data class VisualPreferences(
     val generate: Boolean = false,
     val widgets: Boolean = true,
 )
+
+enum class SubagentMode { Off, Smart }
 
 data class Settings(
     /** Selected route: "" = DeepSeek (key or account), else a third-party provider's route id ([providers]). */
@@ -117,6 +126,8 @@ data class Settings(
     /** 自动生成对话标题 (#89): a model names a conversation after its first reply; off = it keeps dsh's title from its first words. */
     val functionPlans: Map<String, String> = emptyMap(),
     val sessionSubagents: Map<String, String> = emptyMap(),
+    val subagentMode: SubagentMode = SubagentMode.Off,
+    val subagentLimit: Int = 3,
     val autoTitle: Boolean = true,
     /** 标题模型 (#89): "" = DeepSeek, else a provider's route id; null = the conversation's own model. */
     val titleProvider: String? = null,
@@ -145,7 +156,9 @@ data class Settings(
     val enabledGroups: Set<ToolGroup> get() = ToolGroup.entries.toSet() - disabledGroups
     internal val decodedPlans by lazy { functionPlans.mapValues { FunctionPlan.decode(it.value) } }
     /** The effective selection (falls back to DeepSeek when the provider/model is gone or disabled). */
-    val choice: ModelChoice get() = if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
+    val choice: ModelChoice get() = if (provider == UNAVAILABLE_PROVIDER || retiredMagpieRoute(provider, model)) {
+        ModelChoice(null, UNAVAILABLE_MODEL)
+    } else if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
         ModelChoice(providers.firstOrNull { it.id == provider && it.enabled && model in it.models }, model)
     } else resolveChoice(provider, model, providers)
 
@@ -221,6 +234,8 @@ class SettingsRepository @Inject constructor(
         val patchUpdateReminder = booleanPreferencesKey("patch_update_reminder")
         val functionPlans = stringPreferencesKey("function_plans")
         val sessionSubagents = stringPreferencesKey("session_subagents")
+        val subagentMode = stringPreferencesKey("subagent_mode")
+        val subagentLimit = intPreferencesKey("subagent_limit")
         val compatibilityVersion = intPreferencesKey("engine_compatibility_version")
         val autoTitle = booleanPreferencesKey("auto_title")
         val titleProvider = stringPreferencesKey("title_provider")
@@ -235,6 +250,61 @@ class SettingsRepository @Inject constructor(
         val pluginBackgroundSeen = booleanPreferencesKey("plugin_background_seen")
         val reasoningChoices = stringPreferencesKey("reasoning_choices_json")
         val reasoningCatalog = stringPreferencesKey("reasoning_catalog_json")
+    }
+
+    internal object RetiredRoutes : DataMigration<Preferences> {
+        override suspend fun shouldMigrate(currentData: Preferences): Boolean = with(currentData) {
+            listOf(K.provider, K.model, K.lastConversationProvider, K.lastConversationModel, K.titleProvider,
+                K.titleModel, K.compactionProvider, K.compactionModel, K.providers, K.functionPlans,
+                K.sessionSubagents, K.reasoningChoices, K.reasoningCatalog).any { this[it]?.contains("group") == true }
+        }
+
+        override suspend fun migrate(currentData: Preferences): Preferences = currentData.toMutablePreferences().also(::clean)
+        override suspend fun cleanUp() = Unit
+
+        fun clean(prefs: MutablePreferences) {
+            // Clearing either field means “follow default” or native DeepSeek. Keep an explicit
+            // unavailable selection until a user chooses a replacement instead.
+            for ((owner, model) in listOf(K.provider to K.model, K.lastConversationProvider to K.lastConversationModel,
+                K.titleProvider to K.titleModel, K.compactionProvider to K.compactionModel)) {
+                if (retiredMagpieRoute(prefs[owner], prefs[model])) {
+                    prefs[owner] = UNAVAILABLE_PROVIDER
+                    prefs[model] = UNAVAILABLE_MODEL
+                }
+            }
+            // Keep unknown fields from other versions when removing a historical provider.
+            prefs[K.providers]?.let { raw ->
+                val saved = runCatching { json.parseToJsonElement(raw) as JsonArray }.getOrNull() ?: return@let
+                val direct = saved.mapNotNull { row ->
+                    if (row !is JsonObject) return@mapNotNull row
+                    val id = (row["id"] as? JsonPrimitive)?.content ?: return@mapNotNull row
+                    if (retiredMagpieRoute(id)) return@mapNotNull null
+                    val models = row["models"] as? JsonArray ?: return@mapNotNull row
+                    val kept = models.filterNot { retiredMagpieRoute(id, (it as? JsonPrimitive)?.content) }
+                    if (kept.size == models.size) row else JsonObject(row + ("models" to JsonArray(kept)))
+                }
+                if (direct != saved) prefs[K.providers] = JsonArray(direct).toString()
+            }
+            val plans = decodeChoices(prefs[K.functionPlans])
+            val kept = plans.mapValues { (_, raw) ->
+                val plan = FunctionPlan.decode(raw) ?: return@mapValues raw
+                plan.withoutRetiredRoutes().takeIf { it != plan }?.encode() ?: raw
+            }
+            if (kept != plans) prefs[K.functionPlans] = json.encodeToString(choiceMap, kept)
+            val overrides = decodeChoices(prefs[K.sessionSubagents])
+            // An absent override inherits the global model. An unregistered vendor instead fails
+            // resolution for this subagent only, leaving the parent chat and other sessions usable.
+            val safe = overrides.mapValues { (_, model) ->
+                if (retiredMagpieRoute(null, model)) "@unavailable/$UNAVAILABLE_MODEL" else model
+            }
+            if (safe != overrides) prefs[K.sessionSubagents] = json.encodeToString(choiceMap, safe)
+            for (key in listOf(K.reasoningChoices, K.reasoningCatalog)) {
+                val raw = prefs[key] ?: continue
+                val values = runCatching { json.parseToJsonElement(raw) as JsonObject }.getOrNull() ?: continue
+                val remaining = values.filterKeys { !it.startsWith("magpie-core-group/") }
+                if (remaining.size != values.size) prefs[key] = JsonObject(remaining).toString()
+            }
+        }
     }
 
     internal suspend fun ensureModelService() = magpie.ensureCatalog()
@@ -256,7 +326,10 @@ class SettingsRepository @Inject constructor(
     suspend fun current(): Settings = settings.first()
     internal suspend fun exportPreferences() = io.github.jackwener.dsh.core.backup.PreferencesBackup.capture(context.store.data.first())
     internal suspend fun restorePreferences(saved: List<io.github.jackwener.dsh.core.backup.SavedPreference>) {
-        context.store.edit { io.github.jackwener.dsh.core.backup.PreferencesBackup.apply(it, saved) }
+        context.store.edit {
+            io.github.jackwener.dsh.core.backup.PreferencesBackup.apply(it, saved)
+            RetiredRoutes.clean(it)
+        }
     }
 
     // Permission updates must not wait for the model catalog to connect or load.
@@ -301,6 +374,8 @@ class SettingsRepository @Inject constructor(
         patchUpdateReminder = this[K.patchUpdateReminder] ?: this[K.autoUpdateCheck] ?: true,
         functionPlans = decodeChoices(this[K.functionPlans]),
         sessionSubagents = decodeChoices(this[K.sessionSubagents]),
+        subagentMode = SubagentMode.entries.firstOrNull { it.name == this[K.subagentMode] } ?: SubagentMode.Off,
+        subagentLimit = (this[K.subagentLimit] ?: 3).coerceIn(1, 8),
         autoTitle = this[K.autoTitle] ?: true,
         titleProvider = this[K.titleProvider],
         titleModel = this[K.titleModel],
@@ -314,7 +389,13 @@ class SettingsRepository @Inject constructor(
         pluginBackgroundSeen = this[K.pluginBackgroundSeen] ?: false,
     )
 
+    internal suspend fun setSubagentPolicy(mode: SubagentMode? = null, limit: Int? = null) = context.store.edit { prefs ->
+        mode?.let { prefs[K.subagentMode] = it.name }
+        limit?.let { prefs[K.subagentLimit] = it.coerceIn(1, 8) }
+    }
+
     internal suspend fun setSessionSubagent(sessionId: String, model: String?) = context.store.edit { prefs ->
+        require(!retiredMagpieRoute(null, model))
         val saved = decodeChoices(prefs[K.sessionSubagents])
         val next = if (model == null) saved - sessionId else saved + (sessionId to model)
         if (next != saved) prefs[K.sessionSubagents] = json.encodeToString(choiceMap, next)
@@ -326,7 +407,7 @@ class SettingsRepository @Inject constructor(
             prefs[K.autoTitle] = plan.enabled
             if (effort == null) prefs.remove(K.titleEffort) else prefs[K.titleEffort] = effort
         }
-        prefs[K.functionPlans] = json.encodeToString(choiceMap, old + (kind to plan.encode()))
+        prefs[K.functionPlans] = json.encodeToString(choiceMap, old + (kind to plan.withoutRetiredRoutes().encode()))
     }
 
     internal suspend fun skipSetup() = context.store.edit { it[K.setupSkipped] = true }
@@ -379,6 +460,7 @@ class SettingsRepository @Inject constructor(
         it[K.deepSeekProvider] = json.encodeToString(ProviderConfig.serializer(), next)
     }
     suspend fun saveProvider(p: ProviderConfig) = context.store.edit {
+        require(!retiredMagpieRoute(p.id) && p.models.none { retiredMagpieRoute(p.id, it) })
         val cur = it[K.providers]?.let { s -> runCatching { json.decodeFromString(providerList, s) }.getOrNull() } ?: emptyList()
         val previous = cur.firstOrNull { c -> c.id == p.id }
         if (previous == null || !sameProviderEndpoint(previous.baseUrl, p.baseUrl)) it.clearCompactionSelection(p.id)
@@ -390,6 +472,7 @@ class SettingsRepository @Inject constructor(
         val cur = it[K.providers]?.let { s -> runCatching { json.decodeFromString(providerList, s) }.getOrNull() } ?: return@edit
         val previous = cur.firstOrNull { c -> c.id == id } ?: return@edit
         val next = transform(previous)
+        require(!retiredMagpieRoute(next.id) && next.models.none { retiredMagpieRoute(next.id, it) })
         if (next.id != id || !sameProviderEndpoint(previous.baseUrl, next.baseUrl)) it.clearCompactionSelection(id)
         it[K.providers] = json.encodeToString(providerList, cur.map { c -> if (c.id == id) next else c })
     }

@@ -11,7 +11,14 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** One recognized line with its centre in screen pixels (tappable as `t<n>`). */
-data class OcrLine(val text: String, val x: Int, val y: Int, val bounds: android.graphics.Rect)
+data class OcrElement(val text: String, val bounds: android.graphics.Rect)
+data class OcrLine(
+    val text: String,
+    val x: Int,
+    val y: Int,
+    val bounds: android.graphics.Rect,
+    val elements: List<OcrElement> = emptyList(),
+)
 
 /**
  * On-device text recognition (ML Kit, bundled Chinese model, which also reads Latin script) for
@@ -29,7 +36,20 @@ class ScreenOcr @Inject constructor() {
         }
         return result.textBlocks.flatMap { it.lines }.mapNotNull { l ->
             val box = l.boundingBox ?: return@mapNotNull null
-            l.text.trim().takeIf { it.isNotEmpty() }?.let { OcrLine(it, box.centerX(), box.centerY(), android.graphics.Rect(box)) }
+            l.text.trim().takeIf { it.isNotEmpty() }?.let { text ->
+                val elements = l.elements.flatMap { element ->
+                    // Use real glyph positions when an OCR word includes both a label and a value.
+                    val symbols = element.symbols
+                    if (symbols.size > 1 && symbols.all { it.boundingBox?.isEmpty == false } &&
+                        symbols.joinToString("") { it.text } == element.text
+                    ) {
+                        symbols.map { OcrElement(it.text, android.graphics.Rect(it.boundingBox)) }
+                    } else {
+                        listOfNotNull(element.boundingBox?.let { OcrElement(element.text, android.graphics.Rect(it)) })
+                    }
+                }
+                OcrLine(text, box.centerX(), box.centerY(), android.graphics.Rect(box), elements)
+            }
         }.sortedWith(compareBy({ it.y / ROW_PX }, { it.x }))
     }
 
@@ -41,17 +61,41 @@ class ScreenOcr @Inject constructor() {
         /** Fewer readable elements than this: the tree is not enough, recognize the screenshot too. */
         const val SPARSE = 4
 
-        private val sensitivePatterns = listOf(
+        private val numberPatterns = listOf(
             Regex("(?<!\\d)1[3-9]\\d{9}(?!\\d)"),
-            Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}"),
             Regex("(?<!\\d)\\d{17}[\\dXx](?!\\d)"),
-            Regex("(?<!\\d)(?:\\d[ -]?){16,19}(?!\\d)"),
+            Regex("(?<!\\d)\\d{16,19}(?!\\d)"),
         )
+        private val codePattern = Regex(
+            "(?:验证码|校验码|动态码|短信码|一次性密码|verification\\s*code|one[- ]?time\\s*password)[\\s:：#-]{0,8}(\\d{4,8})(?!\\d)",
+            RegexOption.IGNORE_CASE,
+        )
+        private val emailPattern = Regex("[A-Za-z0-9._%+-]+\\s*@\\s*(?:[A-Za-z0-9-]+\\s*\\.\\s*)+[A-Za-z]{2,}")
 
-        fun sensitive(lines: List<OcrLine>): List<OcrLine> = lines.filter { line ->
-            val compact = line.text.filterNot { it.isWhitespace() || it == '-' }
-            sensitivePatterns.any { it.containsMatchIn(line.text) || it.containsMatchIn(compact) }
+        fun sensitiveSpans(text: String): List<IntRange> {
+            // Keep spaces between a mailbox and adjacent words. Only numbers need de-spacing.
+            val found = emailPattern.findAll(text).map { it.range }.toMutableSet()
+            if (text.none { it.isDigit() }) return found.toList()
+            val compactMap = IntArray(text.length)
+            val compact = buildString {
+                text.forEachIndexed { index, char ->
+                    if (!char.isWhitespace() && char != '-') {
+                        compactMap[length] = index
+                        append(char)
+                    }
+                }
+            }
+            fun original(span: IntRange) = compactMap[span.first]..compactMap[span.last]
+            for (pattern in numberPatterns) {
+                pattern.findAll(text).forEach { found += it.range }
+                if (compact != text) pattern.findAll(compact).forEach { found += original(it.range) }
+            }
+            codePattern.findAll(text).forEach { found += it.groups[1]!!.range }
+            if (compact != text) codePattern.findAll(compact).forEach { found += original(it.groups[1]!!.range) }
+            return found.sortedBy { it.first }
         }
+
+        fun sensitive(lines: List<OcrLine>): List<OcrLine> = lines.filter { sensitiveSpans(it.text).isNotEmpty() }
 
         fun render(lines: List<OcrLine>): String = lines.withIndex().joinToString("") { (i, l) -> "[t${i + 1}] \"${l.text}\" @${l.x},${l.y}\n" }
     }

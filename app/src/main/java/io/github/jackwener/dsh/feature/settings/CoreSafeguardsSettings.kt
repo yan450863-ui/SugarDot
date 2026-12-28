@@ -44,10 +44,6 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
     val authorization by vm.authorizationMessage.collectAsStateWithLifecycle()
     val authorizing by vm.authorizingDownloads.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val autoStart = remember(context) {
-        android.content.Intent("miui.intent.action.OP_AUTO_START").setPackage("com.miui.securitycenter")
-            .takeIf { it.resolveActivity(context.packageManager)?.packageName == "com.miui.securitycenter" }
-    }
     var openError by remember { mutableStateOf<String?>(null) }
     fun launch(intent: android.content.Intent) {
         openError = try { context.startActivity(intent); null }
@@ -77,16 +73,15 @@ internal fun MultiAppSettings(vm: SettingsViewModel, open: (SettingsSection) -> 
                 val state = result?.state
                 Text(if (!enabled) "本机已关闭" else state?.label ?: "正在检查…", style = DshType.s14, color = Dsh.colors.labelPrimary)
                 when (state) {
-                    LinkState.Stopped, LinkState.ProviderUnavailable, LinkState.Unreachable, LinkState.PeerDisabled -> {
+                    LinkState.Stopped, LinkState.Dormant, LinkState.ProviderUnavailable, LinkState.Unreachable, LinkState.PeerDisabled -> {
                         if (app.trusted) context.packageManager.getLaunchIntentForPackage(app.packageName)?.let { intent ->
                             DButton("打开" + app.name, { launch(intent) }, variant = BtnVariant.Outline)
                         }
                         Text(if (state == LinkState.PeerDisabled) "请在对方应用中开启多应用联通，返回后自动复查。"
-                            else "手动打开后返回此页会自动复查。若系统询问是否允许启动，可选择本次允许。",
+                            else if (state == LinkState.Stopped || state == LinkState.Dormant)
+                                "可现在打开验证，也可在使用时按提示打开。返回后自动复查。"
+                            else "打开配套应用后返回此页会自动复查。",
                             style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                        if (autoStart != null && state != LinkState.PeerDisabled) {
-                            DButton("查看后台自启动设置", { launch(autoStart) }, variant = BtnVariant.Outline)
-                        }
                     }
                     LinkState.AuthorizeDownload -> DButton("授权下载", { vm.authorizeDownloads() },
                         variant = BtnVariant.Outline, enabled = !authorizing && !checking)

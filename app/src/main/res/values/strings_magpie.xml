@@ -110,17 +110,6 @@
     <string name="magpie_preview_running">正在生成图片…</string>
     <string name="magpie_preview_failed">无法生成或显示图片。请检查生图模型与接口设置。</string>
     <string name="magpie_preview_generate">生成图片</string>
-    <string name="magpie_groups">路由组</string>
-    <string name="magpie_group">编辑路由组</string>
-    <string name="magpie_group_add">新建路由组</string>
-    <string name="magpie_group_remove">移除路由组</string>
-    <string name="magpie_group_restore">恢复路由组</string>
-    <string name="magpie_groups_empty">暂无路由组</string>
-    <string name="magpie_group_remove_named">移除路由组 %1$s</string>
-    <string name="magpie_group_id">组 ID</string>
-    <string name="magpie_group_name">组名称</string>
-    <string name="magpie_group_members">有序成员，每行一个模型 ID</string>
-    <string name="magpie_group_strategy">组路由策略</string>
     <string name="magpie_legacy_providers">已有直连供应商</string>
     <string name="magpie_privacy_settings">Magpie 脱敏规则</string>
     <string name="magpie_image_default">Magpie 生图模型</string>

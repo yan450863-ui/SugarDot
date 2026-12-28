@@ -173,31 +173,8 @@ const val WORKDIR_CHANGE = "working-directory"
 /** plugin-guard's ignorable record of why a turn ended (ENGINE-CONTRACT §2.7). */
 const val TURN_OUTCOME = "plugin:android-guard/turn-outcome"
 
-data class TodoCounts(val pending: Int, val inProgress: Int, val completed: Int) {
-    val open get() = pending + inProgress
-    val total get() = open + completed
-    companion object {
-        fun of(o: JsonObject?): TodoCounts? = o?.let { TodoCounts(it.i("pending") ?: 0, it.i("inProgress") ?: 0, it.i("completed") ?: 0) }
-        fun of(items: List<TodoItem>): TodoCounts = TodoCounts(items.count { it.status == "pending" }, items.count { it.status == "in_progress" }, items.count { it.status == "completed" })
-    }
-}
-
-/** What the todo dock above the composer shows while a turn runs. */
-enum class TodoDockMode { Hidden, AllDone, Open }
-
-/**
- * [todos]: the session's latest todo list; [writtenThisTurn]: the running turn wrote it. A finished
- * list collapses to one 全部完成 line in the turn that finished it and is gone from later turns.
- */
-fun todoDockMode(todos: List<TodoItem>?, writtenThisTurn: Boolean): TodoDockMode = when {
-    todos.isNullOrEmpty() -> TodoDockMode.Hidden
-    todos.any { it.status != "completed" } -> TodoDockMode.Open
-    writtenThisTurn -> TodoDockMode.AllDone
-    else -> TodoDockMode.Hidden
-}
-
 /** plugin-guard's turn outcome: [reason] done | needs_user | pending_work | continue_limit | budget; [budgetKind] for budget. */
-data class TurnOutcome(val reason: String, val todos: TodoCounts?, val nudges: Int, val budgetKind: String? = null)
+data class TurnOutcome(val reason: String, val nudges: Int, val budgetKind: String? = null)
 
 /**
  * Why a finished turn ended, as the user should read it. [Done] and [NeedsUser] read as a normal
@@ -229,7 +206,8 @@ sealed interface Block {
         val startTime: Long,
         val endTime: Long?,
     ) : Block
-    data class Compaction(override val key: String, val live: Boolean, val count: Int, val tokens: Long, val summary: String, val failed: Boolean) : Block
+    data class Compaction(override val key: String, val live: Boolean, val count: Int, val tokens: Long, val summary: String, val failed: Boolean,
+        val beforeTokens: Long? = null, val afterTokens: Long? = null) : Block
     /** [kind]: a [CONTINUATION_NOTICES] kind or null; [resumed]: its continuation has started (shown in the past tense). */
     data class Notice(override val key: String, val text: String, val kind: String? = null, val resumed: Boolean = false) : Block
 }
@@ -247,11 +225,8 @@ data class UserMsg(
 /** [Steered]: the part of a running turn before a message the user steered into it; the turn goes on in the next [Turn]. */
 enum class TurnStatus { Running, Completed, Failed, Stopped, MaxTokens, Steered }
 
-/**
- * [Turn.endReason]: from the turn's status, plugin-guard's outcome record and (for an engine without
- * the record) the turn's own todo list. Null while the turn runs.
- */
-fun endReasonOf(status: TurnStatus, outcome: TurnOutcome?, todos: TodoCounts?): EndReason? = when (status) {
+/** [Turn.endReason] follows the execution status and explicit outcome. Null while the turn runs. */
+fun endReasonOf(status: TurnStatus, outcome: TurnOutcome?): EndReason? = when (status) {
     TurnStatus.Running, TurnStatus.Steered -> null
     TurnStatus.Failed -> EndReason.Error
     TurnStatus.MaxTokens -> EndReason.MaxTokens
@@ -261,13 +236,12 @@ fun endReasonOf(status: TurnStatus, outcome: TurnOutcome?, todos: TodoCounts?): 
         "pending_work" -> EndReason.PendingWork
         "continue_limit" -> EndReason.ContinueLimit
         "budget" -> EndReason.Budget
-        "done" -> EndReason.Done
-        else -> if ((todos?.open ?: 0) > 0) EndReason.PendingWork else EndReason.Done
+        else -> EndReason.Done
     }
 }
 
 /** [retryText] re-sends a prompt that never reached the engine. */
-data class TurnError(val kind: String, val message: String, val code: String?, val retryText: String?)
+data class TurnError(val kind: String, val message: String, val code: String?, val retryText: String?, val httpStatus: Int? = null)
 
 internal const val MODEL_ROUTE_ERROR = "model_route"
 internal const val MODEL_SETTINGS_PENDING = "model_settings_pending"
@@ -290,32 +264,27 @@ data class Turn(
     val usage: Usage,
     /** plugin-guard's record of why it ended (null while running, or from an older engine). */
     val outcome: TurnOutcome? = null,
-    /** This turn's own todo list (dsh's todos are turn-scoped); null when it wrote none. */
-    val todos: List<TodoItem>? = null,
     val browserAttachments: List<SavedBrowserAttachment> = emptyList(),
     val outputTokensPerSecond: Double? = null,
     val outputSpeedEstimated: Boolean = false,
     val outputSpeedPartial: Boolean = false,
     val firstTokenLatencyMs: Long? = null,
 ) {
-    val todoCounts: TodoCounts? get() = todos?.let { TodoCounts.of(it) } ?: outcome?.todos
-    val endReason: EndReason? get() = endReasonOf(status, outcome, todoCounts)
+    val endReason: EndReason? get() = endReasonOf(status, outcome)
     /** The closing assistant reply: the final text block, shown outside the process fold. */
     val reply: Block.Text? get() = (blocks.lastOrNull() as? Block.Text)?.takeIf { status != TurnStatus.Running }
     val process: List<Block> get() = if (reply != null) blocks.dropLast(1) else blocks
 }
 
-data class TodoItem(val content: String, val status: String)
-
 data class Conversation(
     val turns: List<Turn> = emptyList(),
-    val todos: List<TodoItem>? = null,
-    /** Prompt size of the latest request (context pressure). */
+    /** Latest reported input, or a fresh meter estimate after compaction. */
     val contextTokens: Long = 0,
     val usage: Usage = Usage(),
     /** The conversation's working directory when it changed from the starting one (home), else null (#76). */
     val cwd: String? = null,
     val canvas: Map<String, CanvasRegion> = emptyMap(),
+    val contextEstimated: Boolean = false,
 ) {
     val isEmpty get() = turns.isEmpty()
     fun tool(callId: String): Block.Tool? = turns.asSequence().flatMap { it.blocks }.filterIsInstance<Block.Tool>().firstOrNull { it.callId == callId }
@@ -355,7 +324,6 @@ object Projector {
         var error: TurnError? = null
         var usage = Usage()
         var outcome: TurnOutcome? = null
-        var todos: List<TodoItem>? = null
         var lastReplyStep = -1
         val browserAttachments = mutableListOf<SavedBrowserAttachment>()
         private var timedOutput = 0L
@@ -385,7 +353,7 @@ object Projector {
             if (measured == null) estimated = true
         }
 
-        fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome, todos,
+        fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome,
             browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 }
                 ?.let { timedOutput * 1000.0 / it },
             outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0,
@@ -396,8 +364,10 @@ object Projector {
         val turns = mutableListOf<TurnB>()
         val canvas = linkedMapOf<String, CanvasRegion>()
         val turnStarts = HashMap<Long, TurnB>()
-        var todos: List<TodoItem>? = null
+        // Legacy receipts can carry only a call ID. Never attach one to an earlier visible tool.
+        val hiddenCalls = mutableSetOf<String>()
         var context = 0L
+        var estimated = false
         var total = Usage()
         var cwd: String? = null
         fun open(): TurnB? = turns.lastOrNull()?.takeIf { it.end == null }
@@ -434,13 +404,12 @@ object Projector {
                         continue
                     }
                     open()?.let { close(it, e.time, TurnStatus.Stopped) }
-                    // Todo state is session-level in dsh (last write wins), so it carries across turns.
                     val turn = TurnB("t${e.seq}", d.i("turn"), e.time)
                     turns += turn
                     turnStarts[e.seq] = turn
                 }
                 "user/message" -> {
-                    // plugin-guard continued the turn: the model stopped with open todos.
+                    // The engine continued the same turn.
                     if (d.o("source")?.s("kind") == AUTO_CONTINUE && !e.isReplacement()) { current(e.time, e.seq).blocks += Block.Notice("n${e.seq}", "", AUTO_CONTINUE); continue }
                     // The conversation's model changed (#53): a quiet line where the new model takes over.
                     if (d.o("source")?.s("kind") == MODEL_SWITCH && !e.isReplacement()) { current(e.time, e.seq).blocks += Block.Notice("n${e.seq}", d.o("source")?.s("summary").orEmpty(), MODEL_SWITCH); continue }
@@ -496,19 +465,30 @@ object Projector {
                         t.recordOutput(usage.output, d.l("outputDurationMs"), requestMs)
                     t.usage += usage
                     total += usage
-                    if (usage.input > 0) context = usage.input
+                    if (usage.input > 0) { context = usage.input; estimated = false }
                 }
                 "tool/call" -> {
-                    val t = current(e.time, e.seq)
                     val callId = d.s("callId") ?: "c${e.seq}"
+                    val name = d.s("name") ?: "?"
+                    if (name == "todo_write") {
+                        hiddenCalls.add(callId)
+                        continue
+                    }
+                    hiddenCalls.remove(callId)
+                    val t = current(e.time, e.seq)
                     val args = d.s("arguments") ?: ""
                     // Providers can reuse a call ID across requests within one turn.
-                    t.blocks += Block.Tool("k${e.seq}", callId, d.s("name") ?: "?", args, parseArgs(args), ToolState.Running, null, null, null, e.time, null)
+                    t.blocks += Block.Tool("k${e.seq}", callId, name, args, parseArgs(args), ToolState.Running, null, null, null, e.time, null)
                 }
                 "tool/result" -> {
                     if (e.isReplacement()) continue
                     val msg = d.o("message")
                     val callId = msg?.s("toolCallId") ?: continue
+                    val resultName = msg.s("toolName") ?: d.s("toolName") ?: d.s("name") ?: msg.s("name")
+                    if (resultName == "todo_write" || (resultName == null && callId in hiddenCalls)) {
+                        hiddenCalls.remove(callId)
+                        continue
+                    }
                     val t = turns.lastOrNull { tb ->
                         tb.blocks.any { it is Block.Tool && it.callId == callId && it.state == ToolState.Running }
                     } ?: continue
@@ -531,13 +511,9 @@ object Projector {
                         endTime = e.time,
                     )
                 }
-                "todo/write" -> {
-                    todos = d.a("todos")?.mapNotNull { (it as? JsonObject)?.let { o -> TodoItem(o.s("content") ?: "", o.s("status") ?: "pending") } }
-                    open()?.todos = todos
-                }
                 TURN_OUTCOME -> open()?.let { t ->
                     if (t.number != null && d.i("turn") != null && d.i("turn") != t.number) return@let
-                    t.outcome = TurnOutcome(d.s("reason") ?: "done", TodoCounts.of(d.o("todos")), d.i("nudges") ?: 0, d.s("kind"))
+                    t.outcome = TurnOutcome(d.s("reason") ?: "done", d.i("nudges") ?: 0, d.s("kind"))
                 }
                 "working-directory/change" -> cwd = d.s("cwd") ?: cwd
                 "compaction/start" -> current(e.time, e.seq).blocks += Block.Compaction("m${d.s("compactionId") ?: e.seq}", true, 0, 0, "", false)
@@ -549,7 +525,15 @@ object Projector {
                 }
                 "compaction/end" -> {
                     val key = "m${d.s("compactionId")}"
-                    turns.forEach { t -> t.blocks.replaceAll { b -> if (b is Block.Compaction && b.key == key) b.copy(live = false, failed = d.s("error") != null) else b } }
+                    val failed = (d["error"] != null && d["error"] != kotlinx.serialization.json.JsonNull) || d.b("success") == false
+                    fun measured(field: String) = (d[field] as? JsonPrimitive)?.takeUnless { it.isString || failed }
+                        ?.longOrNull?.takeIf { it >= 0 }
+                    val after = measured("androidContextAfter")
+                    if (after != null) { context = after; estimated = true }
+                    turns.forEach { t -> t.blocks.replaceAll { b ->
+                        if (b is Block.Compaction && b.key == key) b.copy(live = false, failed = failed,
+                            beforeTokens = measured("androidContextBefore"), afterTokens = after) else b
+                    } }
                 }
                 "turn/end" -> {
                     val t = open() ?: continue
@@ -560,7 +544,8 @@ object Projector {
                         "completed" -> close(t, e.time, TurnStatus.Completed)
                         "error" -> {
                             val err = reason.o("error")
-                            t.error = TurnError("llm", err?.s("message") ?: err?.s("kind") ?: "error", err?.s("code") ?: err?.s("kind"), null)
+                            t.error = TurnError("llm", err?.s("message") ?: err?.s("kind") ?: "error", err?.s("code") ?: err?.s("kind"), null,
+                                err?.i("status") ?: err?.i("statusCode") ?: err?.i("httpStatus"))
                             close(t, e.time, TurnStatus.Failed)
                         }
                         "max-tokens" -> close(t, e.time, TurnStatus.MaxTokens)
@@ -608,6 +593,18 @@ object Projector {
             }
         }
         if (!running) open()?.let { t -> close(t, events.lastOrNull()?.time ?: t.start, TurnStatus.Stopped) }
-        return Conversation(turns.map { it.build() }, todos, context, total, cwd, canvas)
+        return Conversation(turns.map { it.build() }, context, total, cwd, canvas, estimated)
     }
+}
+
+// A missing receipt does not mean an operation failed. Require an identifiable, tool-free turn.
+internal fun safeForAutomaticRecovery(events: List<LoggedEvent>): Boolean {
+    val start = events.indexOfLast { it.type == "turn/start" }
+    if (start < 0) return false
+    val segment = events.subList(start, events.size)
+    if (segment.any { it.type in setOf("tool/call", "tool/result", "app/error", "app/notice") }) return false
+    val event = segment.singleOrNull { it.type == "user/message" } ?: return false
+    val input = textOf(event.data["content"])
+    return !event.isReplacement() && event.data.o("source")?.s("kind") == "user" &&
+        input.isNotBlank() && !input.startsWith(APP_PROMPT_PREFIX)
 }

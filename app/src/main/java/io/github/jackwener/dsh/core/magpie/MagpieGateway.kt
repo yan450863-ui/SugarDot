@@ -39,7 +39,14 @@ import dagger.hilt.components.SingletonComponent
 
 const val MAGPIE_PRESET = "magpie-core"
 const val MAGPIE_API = "http://dsh-magpie.internal/v1"
-internal const val MAGPIE_GROUP_PROVIDER = "magpie-core-group"
+internal const val UNAVAILABLE_PROVIDER = "magpie-unavailable"
+internal const val UNAVAILABLE_MODEL = "dsh-no-model-configured"
+
+// A direct vendor may offer a model called group/foo. Only reserve Magpie's route namespace.
+internal fun retiredMagpieRoute(provider: String?, model: String? = null): Boolean =
+    provider == "magpie-core-group" || model?.startsWith("group/") == true &&
+        (provider.isNullOrEmpty() || provider == "group" || provider.startsWith("$MAGPIE_PRESET-"))
+
 private const val IMAGE_DISPATCH_ID = "magpie-core-images"
 
 internal class MagpieStartupException(cause: Exception) : IOException("Model service startup failed", cause)
@@ -54,6 +61,34 @@ internal interface PrivacyMagpieEntryPoint {
 private fun JSONObject.objects(key: String): List<JSONObject> = optJSONArray(key)?.let { values ->
     List(values.length()) { values.getJSONObject(it) }
 }.orEmpty()
+
+private inline fun JSONObject.removeRows(key: String, removeRow: (Any) -> Boolean) {
+    val rows = optJSONArray(key) ?: return
+    for (index in rows.length() - 1 downTo 0) if (removeRow(rows.get(index))) rows.remove(index)
+}
+
+// Management calls return this same snapshot to the UI. Clean it before publishing any catalog.
+private fun JSONObject.removeRetiredRoutes() {
+    remove("groups")
+    removeRows("providers") { it is JSONObject && (it.optString("id") == "group" || retiredMagpieRoute(it.optString("id"))) }
+    removeRows("entries") { it is JSONObject && (it.optString("owner") == "group" ||
+        retiredMagpieRoute(it.optString("owner")) || retiredMagpieRoute(null, it.optString("id"))) }
+    for (key in listOf("models", "drawers")) removeRows(key) { it is String && retiredMagpieRoute(null, it) }
+    if (retiredMagpieRoute(null, optString("imageGen"))) put("imageGen", "off")
+    for (key in listOf("drawer", "videomaker")) if (retiredMagpieRoute(null, optString(key))) put(key, "")
+    val features = optJSONObject("features") ?: return
+    for (kind in features.keys()) {
+        val plan = features.optJSONObject(kind) ?: continue
+        val first = plan.objects("vendors").firstOrNull { it.optBoolean("on") && it.objects("models").any { m -> m.optBoolean("on") } }
+        val selected = first?.objects("models")?.firstOrNull { it.optBoolean("on") }?.optString("id")
+        if (first?.optString("id") == "group" || retiredMagpieRoute(null, selected)) plan.put("disabled", true)
+        plan.removeRows("vendors") { it is JSONObject && (it.optString("id") == "group" || retiredMagpieRoute(it.optString("id"))) }
+        for (vendor in plan.objects("vendors")) {
+            vendor.removeRows("models") { it is JSONObject && retiredMagpieRoute(null, it.optString("id")) }
+        }
+        for (key in listOf("order", "priority")) plan.removeRows(key) { it is String && retiredMagpieRoute(null, it) }
+    }
+}
 
 @Singleton
 class MagpieGateway @Inject constructor(
@@ -97,7 +132,10 @@ class MagpieGateway @Inject constructor(
 
     fun environment(): Map<String, String> = synchronized(lock) {
         val active = running ?: return emptyMap()
-        mapOf("DSH_MAGPIE_SOCKET" to active.socket, "DSH_MAGPIE_LOCAL_TOKEN" to active.modelToken)
+        val compact = imageCatalog?.objects("entries").orEmpty().filter { it.optBoolean("nativeCompaction") }.map { it.getString("id") }
+        val encoded = org.json.JSONArray(compact).toString()
+        mapOf("DSH_MAGPIE_SOCKET" to active.socket, "DSH_MAGPIE_LOCAL_TOKEN" to active.modelToken,
+            "DSH_MAGPIE_COMPACT" to if (encoded.toByteArray().size < 32768) encoded else "[]")
     }
 
     // Publish management snapshots in request order, including background reads of the catalog.
@@ -108,6 +146,7 @@ class MagpieGateway @Inject constructor(
     internal suspend fun refreshAccountModels(agent: String): JSONObject =
         catalogRequest("/accounts/models", JSONObject().put("agent", agent), timeout = 30_000)
     internal suspend fun checkSelectedModel(model: String): io.github.jackwener.dsh.core.provider.VerifyFailure? {
+        if (retiredMagpieRoute(null, model)) return io.github.jackwener.dsh.core.provider.VerifyFailure.Server(0, "原模型已下线，请重新选择。")
         val body = JSONObject(io.github.jackwener.dsh.core.provider.probeBody(model, forceTool = true))
             .put("stream", false).apply { remove("stream_options") }
         return try {
@@ -123,7 +162,6 @@ class MagpieGateway @Inject constructor(
     suspend fun saveProvider(body: JSONObject): JSONObject = catalogRequest("/provider", body)
     suspend fun setProviderEnabled(id: String, enabled: Boolean): JSONObject =
         catalogRequest("/provider/enabled", JSONObject().put("id", id).put("enabled", enabled))
-    suspend fun changeGroup(body: JSONObject): JSONObject = catalogRequest("/group", body)
     suspend fun addKey(body: JSONObject): JSONObject = catalogRequest("/key", body)
     suspend fun updateKey(body: JSONObject): JSONObject = catalogRequest("/key/update", body)
     suspend fun removeProvider(id: String): JSONObject =
@@ -151,11 +189,27 @@ class MagpieGateway @Inject constructor(
     internal suspend fun searchReady(): Boolean =
         request("/android/search", timeout = 1_500, model = true).getBoolean("ready")
 
-    internal suspend fun scanPrivateImageText(model: String, texts: List<String>): List<Boolean> {
+    internal suspend fun scanPrivateImageText(model: String, texts: List<String>): List<List<IntRange>> {
         val result = request("/android/privacy/scan", JSONObject().put("model", model).put("texts", org.json.JSONArray(texts)), timeout = 120_000, model = true)
-        val matches = result.getJSONArray("matches")
-        if (matches.length() != texts.size) throw IOException("Local privacy scan returned an incomplete result")
-        return List(matches.length()) { matches.getBoolean(it) }
+        val spans = result.getJSONArray("spans")
+        if (spans.length() != texts.size) throw IOException("Local privacy scan returned an incomplete result")
+        return List(spans.length()) { index ->
+            val rows = spans.getJSONArray(index)
+            val bytes = texts[index].encodeToByteArray()
+            List(rows.length()) { item ->
+                val pair = rows.getJSONArray(item)
+                if (pair.length() != 2) throw IOException("Invalid local privacy span")
+                val start = pair.getInt(0)
+                val end = pair.getInt(1)
+                if (start < 0 || end <= start || end > bytes.size) {
+                    throw IOException("Invalid local privacy span")
+                }
+                // Go returns byte offsets. Reject broken boundaries before indexing the JVM string.
+                val offset = bytes.decodeToString(0, start, throwOnInvalidSequence = true).length
+                val length = bytes.decodeToString(start, end, throwOnInvalidSequence = true).length
+                offset until offset + length
+            }
+        }
     }
 
     companion object {
@@ -183,7 +237,6 @@ class MagpieGateway @Inject constructor(
         request("/plugins/install", JSONObject().put("package", packageName), 245_000)
     internal suspend fun removePlugin(packageName: String): JSONObject =
         request("/plugins/remove", JSONObject().put("package", packageName), 35_000)
-    internal suspend fun savePluginSearchSource(body: JSONObject): JSONObject = request("/plugins/search-source", body)
     internal suspend fun startPluginSignIn(provider: String, method: Int, key: String): JSONObject =
         request("/plugins/signin", JSONObject().put("provider", provider).put("method", method).put("key", key), 70_000)
     internal suspend fun pluginSignInStatus(id: String): JSONObject =
@@ -221,6 +274,7 @@ class MagpieGateway @Inject constructor(
     internal fun imageProvider() = ProviderConfig(IMAGE_DISPATCH_ID, MAGPIE_PRESET, "Magpie", MAGPIE_API, emptyList())
 
     internal fun updateCatalog(snapshot: JSONObject) {
+        snapshot.removeRetiredRoutes()
         imageCatalog = snapshot
         val drawers = snapshot.optJSONArray("drawers")
         imageSelection.value = listOf(snapshot.optString("imageGen"), snapshot.optString("drawer"), snapshot.optString("videomaker"), snapshot.optBoolean("imageManaged").toString()) +
@@ -228,10 +282,10 @@ class MagpieGateway @Inject constructor(
         val providers = snapshot.objects("providers")
         hasProviders = providers.any { !it.optBoolean("off") }
         val vendors = providers.associate { it.optString("id") to it.optString("name") }
-        val entries = snapshot.objects("entries").filter { it.optString("owner") in vendors || it.optString("owner") == "group" }
+        val entries = snapshot.objects("entries").filter { it.optString("owner") in vendors }
         liveCatalog.value = entries
             .groupBy { it.getString("owner") }.map { (owner, entries) ->
-                ProviderConfig("magpie-core-$owner", MAGPIE_PRESET, vendors[owner] ?: "Routing groups", MAGPIE_API,
+                ProviderConfig("magpie-core-$owner", MAGPIE_PRESET, vendors.getValue(owner), MAGPIE_API,
                     entries.map { it.getString("id") }, sessionHeader = "X-Magpie-Session",
                     displayIcon = providers.firstOrNull { it.optString("id") == owner }?.let {
                         it.optString("iconData").ifBlank { "builtin:${it.optString("icon")}" }
@@ -251,7 +305,7 @@ class MagpieGateway @Inject constructor(
                         )
                     }, modelNames = entries.associate { entry ->
                         val id = entry.getString("id")
-                        id to if (owner == "group") entry.optString("name").ifBlank { id.substringAfter('/') } else entry.optString("model").ifBlank { id }
+                        id to entry.optString("model").ifBlank { id }
                     })
             }
         catalogLoaded = !snapshot.optBoolean("accountModelsPending")

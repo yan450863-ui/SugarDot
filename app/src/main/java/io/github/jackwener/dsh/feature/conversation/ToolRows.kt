@@ -11,12 +11,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -58,9 +55,6 @@ import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Screenshot
 import io.github.jackwener.dsh.core.designsystem.ShimmerText
-import io.github.jackwener.dsh.core.designsystem.Spinner
-import io.github.jackwener.dsh.core.designsystem.StateDot
-import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
@@ -74,7 +68,6 @@ import io.github.jackwener.dsh.core.session.WORKDIR_CHANGE
 import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.session.TurnCommandResult
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -212,7 +205,6 @@ private fun ToolBody(t: Block.Tool, kind: BodyKind) {
         BodyKind.Terminal -> CodeCard(out.ifBlank { "…" }, label = t.args?.str("cwd") ?: when (t.name) { "adb_shell" -> "adb shell"; "termux_run" -> "termux"; else -> "sh" }, header = "$ " + (t.args?.str("command") ?: ""), maxHeight = 224.dp)
         BodyKind.Read -> CodeCard(remember(out) { numbered(out, 8) }, label = t.args?.str("path") ?: t.args?.str("file_path"))
         BodyKind.Search, BodyKind.Web, BodyKind.Text -> if (out.isNotBlank()) CodeCard(out, label = stringResource(ToolPresentation.info(t.name).title))
-        BodyKind.Todo -> TodoList((t.args?.get("todos") as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> (o.str("content") ?: "") to (o.str("status") ?: "pending") } } ?: emptyList())
         BodyKind.Screen -> if (out.isNotBlank()) Text(out.take(400), style = DshType.xs13, color = c.labelTertiary)
         BodyKind.Gesture -> {
             Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.codeBlock).border(Hairline, c.borderL1, Radius.lg).padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -231,27 +223,6 @@ private fun numbered(text: String, window: Int): String {
     val shown = lines.take(window)
     val pad = shown.size.toString().length
     return shown.mapIndexed { i, l -> "${(i + 1).toString().padStart(pad)}  $l" }.joinToString("\n") + if (lines.size > window) "\n… +${lines.size - window}" else ""
-}
-
-/** Checklist used by the todo_write row and the todo dock. */
-@Composable
-fun TodoList(items: List<Pair<String, String>>) {
-    val c = Dsh.colors
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        items.forEach { (content, status) ->
-            Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-                    when (status) {
-                        "completed" -> StateDot(DotKind.Done)
-                        "in_progress" -> Spinner(12.dp, c.labelSecondary)
-                        else -> StateDot(DotKind.Idle)
-                    }
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(content, style = DshType.xs13, color = if (status == "completed") c.labelTertiary else c.labelSecondary)
-            }
-        }
-    }
 }
 
 @Composable
@@ -314,10 +285,17 @@ fun CompactionRow(b: Block.Compaction, onDisclosure: () -> Unit = {}) {
         return
     }
     var open by rememberSaveable(b.key) { mutableStateOf(false) }
-    val summary = stringResource(R.string.compacted_detail, b.count, b.tokens)
+    val before = b.beforeTokens
+    val after = b.afterTokens
+    val summary = when {
+        b.failed -> stringResource(R.string.sd_failed)
+        before != null && after != null -> stringResource(R.string.compact_meter, Fmt.tokens(before), Fmt.tokens(after),
+            Fmt.tokens((before - after).coerceAtLeast(0L)))
+        else -> stringResource(R.string.compacted_detail, b.count, b.tokens)
+    }
     Column {
-        SugarActivityRow(SugarActivity.Context, stringResource(R.string.sugar_activity_context),
-            summary, open,
+        SugarActivityRow(SugarActivity.Context, if (after != null) summary else stringResource(R.string.sugar_activity_context),
+            if (after != null) "" else summary, open,
             if (b.summary.isNotBlank()) ({ onDisclosure(); open = !open }) else null, live = b.live)
         ExpandBody(open, animate = false) { Box(Modifier.padding(start = 22.dp)) { DshMarkdown(b.summary, compact = true) } }
     }

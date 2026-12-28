@@ -113,6 +113,20 @@ internal fun BrowserScreen(
     val popupFlow = remember(controller, sessionId) { controller.popupState(sessionId) }
     val popup by popupFlow.collectAsStateWithLifecycle()
     val shared by controller.sharedData.collectAsStateWithLifecycle()
+    val loginWindow = androidx.activity.compose.LocalActivity.current?.window
+    if (mainTab && !linkViewer && page.manualControl) {
+        androidx.compose.runtime.DisposableEffect(controller, ownerId) {
+            val window = loginWindow
+            val secure = android.view.WindowManager.LayoutParams.FLAG_SECURE
+            val added = window != null && (window.attributes.flags and secure) == 0
+            if (added) window?.addFlags(secure)
+            io.github.jackwener.dsh.feature.settings.KeychainWindow.enter()
+            onDispose {
+                io.github.jackwener.dsh.feature.settings.KeychainWindow.leave()
+                if (added) window?.clearFlags(secure)
+            }
+        }
+    }
     val colors = Dsh.colors
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -262,13 +276,13 @@ internal fun BrowserScreen(
                         }, R.drawable.dsw_refresh_outline, enabled = canNavigate && page.url.isNotBlank())
                     }
                 }
-                if (onClose != null) IconBtn(R.drawable.dsw_close_outline, onClose, size = 44.dp,
+                if (onClose != null) IconBtn(R.drawable.dsw_close_outline, { controller.cancelLogin(ownerId); onClose() }, size = 44.dp,
                     contentDescription = stringResource(R.string.browser_close))
             }
         } else {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = if (onClose == null) 10.dp else 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (onClose != null) IconBtn(R.drawable.dsw_close_outline, onClose,
+            if (onClose != null) IconBtn(R.drawable.dsw_close_outline, { controller.cancelLogin(ownerId); onClose() },
                 contentDescription = stringResource(R.string.browser_close), iconSize = 18.dp, size = 44.dp)
             Column(Modifier.weight(1f)) {
                 Text(page.title.ifBlank { stringResource(R.string.browser_title) },

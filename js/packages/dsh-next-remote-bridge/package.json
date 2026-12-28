@@ -1,6 +1,6 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "description": "Pair SugarDot with DSH NEXT or Codex through the active client.",
   "private": true,
   "type": "module",
@@ -23,6 +23,9 @@
     "mobile-tools.js",
     "mobile-inbox.js",
     "assistants.js",
+    "peer-channel.js",
+    "collaboration.js",
+    "client-config.js",
     "connections.js",
     "pairing.js",
     "pairing.ps1",

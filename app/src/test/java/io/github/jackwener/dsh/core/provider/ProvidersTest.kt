@@ -81,7 +81,9 @@ class ProvidersTest {
     }
 
     @Test fun disabledProvidersAndWebSearch() {
-        assertTrue(renderProfilePatch(listOf(kimi.copy(enabled = false)), webSearch = true).trimEnd().endsWith("[]"))
+        val defaults = renderProfilePatch(listOf(kimi.copy(enabled = false)), webSearch = true)
+        assertTrue(defaults.contains("\"thresholdRatio\":0.85"))
+        assertFalse(defaults.contains("llm-service-lite"))
         val off = renderProfilePatch(emptyList(), webSearch = false)
         assertTrue(off.contains("- id: tool-web\n  config: {\"search\":false,\"fetch\":true,\"searchTimeoutMs\":60000}"))
         assertFalse(off.contains("llm-service-lite"))

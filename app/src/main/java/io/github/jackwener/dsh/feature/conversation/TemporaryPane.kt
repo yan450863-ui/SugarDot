@@ -52,7 +52,13 @@ internal fun TemporaryPane(chat: TemporaryChat, send: () -> Unit, onMenu: () -> 
                 }
                 if (chat.busy) item { WaitingCandies() }
             }
-            if (chat.error.isNotEmpty()) Text(chat.error, color = Dsh.colors.error)
+            if (chat.error.isNotEmpty()) {
+                val issue = diagnoseTurn(io.github.jackwener.dsh.core.session.TurnError("llm", chat.error, null, null))
+                CardSurface(Dsh.colors.warnLabel, Modifier.fillMaxWidth(), compact = true) {
+                    Text("${issue.label} · ${issue.code} · ${issue.title}", style = DshType.s14)
+                    Text("${issue.cause} ${issue.advice}", style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Box(Modifier.weight(1f)) {
                     DInput(chat.input, { chat.input = it }, placeholder = stringResource(R.string.sugar_composer_hint),

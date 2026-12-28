@@ -1,0 +1,5 @@
+<resources>
+    <string name="install_search_builtin">Built-in search</string>
+    <string name="install_search_features">Built-in search · Web + images</string>
+    <string name="install_linux_status">Linux · %1$s</string>
+</resources>

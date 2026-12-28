@@ -25,12 +25,17 @@ class TaskDrawerHistory @Inject constructor(@ApplicationContext context: Context
     ))
     internal val state = marks.asStateFlow()
 
-    // Keep drawer visits separate from opening a conversation or clearing read records.
-    internal fun hasNews(downloads: List<BackgroundDownload>, tasks: List<SessionTask>): Boolean =
+    // The foreground conversation is already visible. Exclude it only from swipe routing,
+    // not from the task list, badge counts, or the persisted visit/read history.
+    internal fun hasNews(
+        downloads: List<BackgroundDownload>, tasks: List<SessionTask>, currentSessionId: String,
+    ): Boolean =
         downloads.any { it.visitKey !in viewed && (it.phase != DownloadPhase.Complete ||
             (it.completedAt ?: 0L) >= trackingSince || it.drawerKey !in marks.value.read) } ||
-        tasks.any { it.visitKey !in viewed && (it.phase != TaskPhase.Complete ||
-            it.updatedAt >= trackingSince || it.session.unread) }
+        tasks.any { task ->
+            task.session.id != currentSessionId && task.visitKey !in viewed &&
+                (task.phase != TaskPhase.Complete || task.updatedAt >= trackingSince || task.session.unread)
+        }
 
     internal fun markViewed(downloads: List<BackgroundDownload>, tasks: List<SessionTask>) {
         val snapshot = buildSet {

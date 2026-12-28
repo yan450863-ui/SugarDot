@@ -73,6 +73,25 @@ async function turn(adapter, provider, model, messages) {
   return { chunks, message }
 }
 
+test('retired Magpie selections and stale title plans never reach a vendor', async t => {
+  const previous = process.env.DSH_FUNCTION_ROUTES
+  const server = await serve(stopStream)
+  t.after(async () => {
+    if (previous === undefined) delete process.env.DSH_FUNCTION_ROUTES
+    else process.env.DSH_FUNCTION_ROUTES = previous
+    await server.close()
+  })
+  const legacy = { provider: 'magpie-core-group', model: 'group/test' }
+  const direct = { provider: 'magpie-core-demo', model: 'demo/test' }
+  const adapter = adapterFor(Object.fromEntries([legacy, direct].map(({ provider, model }) =>
+    [provider, { model, baseURL: server.origin }])))
+  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ title: [legacy, direct] })
+  for (const route of [legacy, { ...direct, model: legacy.model }, { ...direct, purpose: 'session-title' }]) {
+    await assert.rejects(adapter.stream({ ...route, messages: [USER] }).next(), /direct Magpie/)
+  }
+  assert.equal(server.requests.length, 0)
+})
+
 /** Structural invariants of any successful chunk stream. */
 function checkChunkStream(chunks) {
   const finishes = chunks.filter(c => c.type === 'finish')
@@ -254,4 +273,35 @@ test('echo: history recorded before patch 17 (no replay record) keeps the upstre
       assert.equal(assistantOf(s.requests.at(-1)).reasoning_content, want, model)
     }
   } finally { await s.close() }
+})
+
+
+// Exercise the staged engine and its packaged guard together, including the SDK method.
+test('GPT priority is per chat and retries only explicit unsupported tier responses', async () => {
+  const guard = await import(pathToFileURL(join(NM, '@dsh-android/plugin-guard/session-model.js')).href)
+  let select
+  guard.setupSessionModel({
+    on(event, handler) { if (event === 'sdk-extensions/resolve') select = handler(guard.METHOD) },
+    get(name) { if (name === 'llm') return { resolveCallConfig: async () => ({}) } },
+  })
+  const route = { provider: 'phone', model: 'gpt-5', sessionId: 'priority-chat' }
+  const bad = (status, param) => replay(JSON.stringify({error:{param,code:'unsupported_parameter'}}), {status,contentType:'application/json'})
+  const server = await serve(stopStream, stopStream, bad(400, 'model'), bad(401, 'service_tier'), bad(400, 'service_tier'), stopStream, stopStream)
+  try {
+    const adapter = adapterFor({phone:{baseURL:server.origin + '/v1', model:route.model}})
+    async function send(extra = {}) {
+      for await (const _ of adapter.stream({...route, ...extra, messages:[USER]})) { /* consume the stream */ }
+    }
+    await select({...route,priority:true})
+    await send()
+    await send({sessionId:'other'})
+    await assert.rejects(send())
+    await assert.rejects(send())
+    await send()
+    await select({...route,priority:true})
+    await send()
+    assert.deepEqual(server.requests.map(r => r.body.service_tier), ['priority',undefined,'priority','priority','priority',undefined,undefined])
+    const {service_tier, ...standard} = server.requests[4].body
+    assert.deepEqual(server.requests[5].body, standard)
+  } finally { await server.close() }
 })

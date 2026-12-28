@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.core.session
 
+import io.github.jackwener.dsh.core.mainchat.ChatRecords
 import android.content.Context
 import io.github.jackwener.dsh.core.ecosystem.JianBrowserClient
 import io.github.jackwener.dsh.core.ecosystem.JianBrowserTask
@@ -104,6 +105,21 @@ internal fun LoggedEvent.recordEngineUsage(metrics: EngineMetrics, generation: I
 /** The engine refused a conversation's model route (`android/session/model`, #53). */
 class SessionModelRefused(val label: String, message: String, cause: Throwable) : Exception(message, cause)
 
+internal fun pendingSessionDirectory(projectRoot: String?, chosen: String?): String? {
+    if (projectRoot == null) return chosen
+    return chosen?.takeIf { Workspace.inside(java.io.File(projectRoot), java.io.File(it)) } ?: projectRoot
+}
+
+internal fun requireMovableSession(row: SessionEntity?, live: SessionLive?) {
+    checkNotNull(row) { "对话已不存在" }
+    check(row.hostId == null && live?.hostId == null) { "远程对话不能移动到本机项目" }
+    check(SessionVisibility.listed(row) && '/' !in row.id && ruleIdOfSession(row.id) == null) { "只能移动本机普通对话" }
+    check(!row.running && live?.let {
+        it.running || it.startingEngine || it.waitingForNetwork || it.waitingForUnlock ||
+            it.hasPendingRequest || it.queue.isNotEmpty() || it.steers.isNotEmpty()
+    } != true) { "请先结束对话中的任务，再移动对话" }
+}
+
 /**
  * Sessions: sends prompts, persists every `session.event` (plus app-local error/stop records) as
  * the log used to reconstruct the conversation, keeps the app-side
@@ -135,6 +151,8 @@ class SessionStore @Inject constructor(
     private fun recoveryPrompt(key: String) = APP_PROMPT_PREFIX + recoveryText.getString(key)
     private val loadLock = Mutex()
     private val presetLock = Mutex()
+    // The first prompt has no resumedIn entry yet. Track the channel that actually took the preset.
+    private val permissionGeneration = ConcurrentHashMap<String, Int>()
     private val approvals = ConcurrentHashMap<String, CompletableDeferred<ApprovalOutcome>>()
     private val browserTasks = ConcurrentHashMap<String, JianBrowserTask>()
     private val spaceCards = ConcurrentHashMap<String, CompletableDeferred<JianSpace?>>()
@@ -176,6 +194,7 @@ class SessionStore @Inject constructor(
     private class LocalDispatch {
         val lock = Mutex()
         val stopEpoch = AtomicLong()
+        val chatSend = ChatSendGate()
         @Volatile var cancelling = false
         @Volatile var engineIdle = false
         @Volatile var noticesDrained = CompletableDeferred<Unit>()
@@ -248,6 +267,26 @@ class SessionStore @Inject constructor(
         }
         scope.launch { settings.defaultPermissions.collect { refreshPermissionDefaults() } }
     }
+    internal val peerLinks = io.github.jackwener.dsh.core.remote.PeerLinks(remotes)
+    internal suspend fun cooperate(id: String, callId: String, op: String, args: JsonObject): String? {
+        val link = peerLinks.links.value[id] ?: return null
+        if (notebookPrompt(id) == null) return null
+        if (op !in setOf("read", "info")) {
+            if (!allowsDeviceMutation(id)) return null
+            val key = UUID.randomUUID().toString()
+            val answer = CompletableDeferred<ApprovalOutcome>()
+            approvals[key] = answer
+            val headline = "向 ${link.title} 提交本次协作请求？电脑可能执行任务。\n$args"
+            val item = PendingApproval(key, id, "peer_send", callId, headline, null, Risk.write,
+                canAlwaysAllow = false)
+            val result = awaitCard(id, item, key, approvals, answer) {
+                if (!AppVisibility.isForeground) announceWaiting(id, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, "peer_send"))
+            }
+            if (result != ApprovalOutcome.AllowOnce || !allowsDeviceMutation(id) || notebookPrompt(id) == null) return null
+        }
+        return peerLinks.exchange(id, link, op, args)
+    }
+
     internal suspend fun notebookPrompt(id: String): String? {
         val row = dao.get(id) ?: return null
         val live = states[id]?.value ?: return null
@@ -256,13 +295,15 @@ class SessionStore @Inject constructor(
         return textOf(user.data["content"]).takeUnless { it.startsWith(APP_PROMPT_PREFIX) }
     }
 
-    internal suspend fun canWriteMemory(id: String): Boolean {
-        val row = dao.get(id) ?: return false
-        val live = states[id]?.value ?: return false
-        val prompt = live.events.lastOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return false
-        val text = textOf(prompt.data["content"])
-        return live.running && !text.startsWith(APP_PROMPT_PREFIX) && io.github.jackwener.dsh.core.mainchat.memoryStatement(text) &&
-            row.parentId == null && row.hostId == null && row.ruleId == null && ruleIdOfSession(id) == null
+    internal val fastRoutes = ConcurrentHashMap<String, Pair<String, String>>()
+    private val memoryTurns = ConcurrentHashMap<String, MemoryAccess>()
+    internal suspend fun memoryAccess(id: String, write: Boolean = false): MemoryAccess? {
+        val grant = memoryTurns[id] ?: return null
+        val text = notebookPrompt(id) ?: return null
+        if (write && (!allowsDeviceMutation(id) || !ChatRecords.writable(context) ||
+            !io.github.jackwener.dsh.core.mainchat.memoryStatement(text))) return null
+        return grant.takeIf { id !in deletedIds && ChatRecords.readable(context) && memoryTurns[id] === grant &&
+            attempts[id] == grant.attempt && workspaces.state.value.memorySpace(id, grant.attempt) == grant }
     }
 
     fun observeSession(id: String): Flow<SessionEntity?> = dao.observe(id)
@@ -275,10 +316,9 @@ class SessionStore @Inject constructor(
                 val live = state.value
                 if (!usesLocalPermissionDefault(id, live.hostId) || live.presetOverride != null || live.preset == default) continue
                 state.update { it.copy(preset = default) }
-                settlePresetApprovals(state.value)
-                if (live.exists && resumedIn[id] == engine.generation) {
-                    engine.sdkIfReady()?.let { sendPreset(it, id, default) }
-                }
+                syncActivePermission(state.value)
+                // Changing a global default must not approve an already displayed action.
+                if (default == PermissionPreset.ReadOnly) revokeSessionApprovals(state.value)
             }
         }
     }
@@ -305,7 +345,7 @@ class SessionStore @Inject constructor(
         val title = entity?.title.orEmpty()
         presetLock.withLock {
             val explicit = entity?.preset?.let { PermissionPreset.of(it) }
-            val actual = effectivePermission(explicit, settings.defaultPermission())
+            val actual = initialPermission(explicit, settings.defaultPermission(), entity?.hostId)
             android.util.Log.i(TAG, "session $sessionId loaded: preset ${actual.id} (${if (explicit != null) "session row" else "settings default"})")
             MutableStateFlow(SessionLive(sessionId, title, events, running = false, preset = actual, presetOverride = explicit,
                 model = SessionModels.of(entity), exists = entity != null, hostId = entity?.hostId,
@@ -343,14 +383,16 @@ class SessionStore @Inject constructor(
 
     fun hasRunning() = states.values.any { it.value.running }
     internal fun importedSessions(ids: Set<String>) {
-        ids.forEach { id -> states.remove(id); resumedIn.remove(id) }
+        ids.forEach { id -> states.remove(id); resumedIn.remove(id); permissionGeneration.remove(id); sessionGrants.remove(id) }
     }
     private val maintenance = java.util.concurrent.atomic.AtomicBoolean()
     private val dataAdmission = Any()
     private var admittedPrompts = 0
+    private val movingSessions = mutableSetOf<String>() // guarded by dataAdmission
     suspend fun <T> withDataMaintenance(action: suspend () -> T): T {
         synchronized(dataAdmission) {
             check(!maintenance.get()) { "已有备份或恢复在进行" }
+            check(movingSessions.isEmpty()) { "请等待对话移动完成" }
             check(admittedPrompts == 0 && !hasRunning()) { "请先停止正在运行的对话，再备份或恢复" }
             maintenance.set(true)
         }
@@ -372,7 +414,13 @@ class SessionStore @Inject constructor(
      * Fixed once its row exists: its history lives in that runtime.
      */
     suspend fun setHost(sessionId: String, hostId: String?) {
-        if (dao.get(sessionId) == null) mutate(sessionId) { if (it.exists) it else it.copy(hostId = hostId) }
+        if (dao.get(sessionId) != null) return
+        val default = settings.defaultPermission()
+        mutate(sessionId) {
+            if (it.exists || it.hostId == hostId) it
+            else it.copy(hostId = hostId, presetOverride = null,
+                preset = initialPermission(null, default, hostId))
+        }
     }
 
     /**
@@ -530,8 +578,8 @@ class SessionStore @Inject constructor(
         val epoch = local?.stopEpoch?.get() ?: 0L
         fun wasStopped() = local != null && (local.cancelling || local.stopEpoch.get() != epoch)
         if (wasStopped()) return false
-        attempts.merge(sessionId, 1, Int::plus)
-        val workspaceAttempt = attempts[sessionId]
+        val workspaceAttempt = attempts.merge(sessionId, 1, Int::plus) ?: return false
+        memoryTurns.remove(sessionId)
         val appPrompt = text.startsWith(APP_PROMPT_PREFIX)
         // Steering a running turn (also a queued message sent now) stays part of the same task.
         if (!appPrompt && (!live.running || live.waitingForNetwork)) autoContinued.remove(sessionId)
@@ -600,18 +648,28 @@ class SessionStore @Inject constructor(
                 resumedIn[sessionId] = gen
             }
             if (model != null) {
-                val recall = live.hostId == null && !appPrompt && existing?.parentId == null && ruleId == null && ruleIdOfSession(sessionId) == null &&
-                    context.getSharedPreferences("dream-memory", 0).getBoolean("recall", false)
-                val notes = if (recall) try {
-                    io.github.jackwener.dsh.core.mainchat.ChatRecords.prompt(context, text, memoryProject(sessionId))
+                val access = if (live.hostId == null && !appPrompt && existing?.parentId == null &&
+                    existing?.hostId == null && existing?.ruleId == null && ruleId == null &&
+                    ruleIdOfSession(sessionId) == null && ChatRecords.readable(context)) {
+                    workspaces.state.value.memorySpace(sessionId, workspaceAttempt)
+                } else null
+                val notes = if (access != null) try {
+                    ChatRecords.prompt(context, text, access.projectId)
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { emptyList() } else emptyList()
-                val writableMemory = recall && io.github.jackwener.dsh.core.mainchat.ChatRecords.writable(context) &&
-                    allowsDeviceMutation(sessionId) && io.github.jackwener.dsh.core.mainchat.memoryStatement(text)
+                val writable = access != null && ChatRecords.writable(context) && allowsDeviceMutation(sessionId) &&
+                    io.github.jackwener.dsh.core.mainchat.memoryStatement(text)
+                if (wasStopped() || attempts[sessionId] != workspaceAttempt) return false
+                val active = access?.takeIf { ChatRecords.readable(context) && workspaces.state.value.memorySpace(sessionId, workspaceAttempt) == it }
                 sdk.request("android/session/memory", buildJsonObject {
                     put("sessionId", sessionId)
-                    put("writable", writableMemory)
-                    putJsonArray("notes") { notes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+                    put("readable", active != null)
+                    put("project", active?.projectId != null)
+                    if (active != null && active.projectId != null) put("projectRoot", active.rootPath)
+                    put("writable", active != null && writable)
+                    putJsonArray("notes") { if (active != null) notes.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
                 })
+                if (wasStopped() || attempts[sessionId] != workspaceAttempt) return false
+                if (active != null) memoryTurns[sessionId] = active
             }
             // Reapply the conversation's approval policy and model, including after engine resume.
             if (model != null) {
@@ -965,11 +1023,6 @@ class SessionStore @Inject constructor(
     suspend fun setArchived(sessionId: String, archived: Boolean) {
         dao.setArchived(sessionId, archived)
     }
-    /** 免打扰: no notification when its turns finish (cards that wait for the user still notify, see SessionNotices). */
-    suspend fun setMuted(sessionId: String, muted: Boolean) {
-        dao.setMuted(sessionId, muted)
-        if (muted) Notifications.cancelSession(context, sessionId)
-    }
     suspend fun setPreset(sessionId: String, preset: PermissionPreset?) {
         val state = flowOf(sessionId)
         presetLock.withLock {
@@ -978,11 +1031,8 @@ class SessionStore @Inject constructor(
             val actual = effectivePermission(preset, settings.defaultPermission())
             if (dao.get(sessionId) != null) dao.setPreset(sessionId, preset?.id)
             state.update { it.copy(preset = actual, presetOverride = preset) }
-            settlePresetApprovals(state.value)
-            // Remote sessions are gated in approve(); their engine never inherits these settings.
-            if (live.hostId == null && resumedIn[sessionId] == engine.generation) {
-                engine.sdkIfReady()?.let { sendPreset(it, sessionId, actual) }
-            }
+            syncActivePermission(state.value)
+            if (actual == PermissionPreset.ReadOnly) revokeSessionApprovals(state.value)
         }
     }
 
@@ -993,15 +1043,21 @@ class SessionStore @Inject constructor(
      * does not have yet gets it right before its first prompt.
      */
     suspend fun setWorkingDirectory(sessionId: String, path: String): Result<Unit> = runCatching {
-        if (flowOf(sessionId).value.hostId == null) {
-            val binding = workspaces.ensure(sessionId)
+        check(workspaceEdits.add(sessionId)) { "对话工作区正在切换，请稍后重试" }
+        try { changeWorkingDirectory(sessionId, path) } finally { workspaceEdits.remove(sessionId) }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.w(TAG, "working directory of $sessionId", it) }
+
+    private suspend fun changeWorkingDirectory(sessionId: String, path: String) {
+        val binding = if (flowOf(sessionId).value.hostId == null) workspaces.ensure(sessionId) else null
+        if (binding != null) {
             check(Workspace.inside(java.io.File(binding.rootPath), java.io.File(path))) {
-                "请选择当前项目内的文件夹，切换项目请新建对话"
+                "请选择当前项目内的文件夹，切换项目请移动对话"
             }
         }
-        if (flowOf(sessionId).value.events.none { it.seq >= 0 }) {
+        // A moved chat still has the previous root in the engine. Apply the chosen subfolder after the next bind.
+        if (binding?.pendingProjectRoot == true || flowOf(sessionId).value.events.none { it.seq >= 0 }) {
             _pendingWorkingDirectories.update { it + (sessionId to path) }
-            return@runCatching
+            return
         }
         val sdk = engine.sdk(engine.sessionRoute(runModel(sessionId)))
         engine.markSessionOpened()
@@ -1012,13 +1068,13 @@ class SessionStore @Inject constructor(
         }
         val enginePath = if (flowOf(sessionId).value.hostId == null) workspaces.pathForLinux(path) else path
         sdk.request("session/working-directory/set", buildJsonObject { put("sessionId", sessionId); put("path", enginePath) })
-    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; android.util.Log.w(TAG, "working directory of $sessionId", it) }.map { }
+    }
 
     /** Kept when it fails (e.g. #57: the session exists but is not open yet), so the retry after the resume sends it. */
     private suspend fun sendPendingWorkingDirectory(sdk: JsonRpcPeer, sessionId: String) {
         val local = flowOf(sessionId).value.hostId == null
         val projectRoot = if (local) workspaces.binding(sessionId)?.takeIf { it.pendingProjectRoot }?.rootPath else null
-        val path = projectRoot ?: _pendingWorkingDirectories.value[sessionId] ?: return
+        val path = pendingSessionDirectory(projectRoot, _pendingWorkingDirectories.value[sessionId]) ?: return
         val enginePath = if (local) workspaces.pathForLinux(path) else path
         sdk.request("session/working-directory/set", buildJsonObject { put("sessionId", sessionId); put("path", enginePath) })
         _pendingWorkingDirectories.update { it - sessionId }
@@ -1068,6 +1124,36 @@ class SessionStore @Inject constructor(
         _pendingWorkingDirectories.update { it - sessionId }
     }
 
+    /** Share the first prompt dispatch lock, so a send cannot start between the idle check and the rebind. */
+    suspend fun moveSessionToProject(sessionId: String, projectId: String?): Boolean {
+        recoveryReady.await()
+        val local = localDispatchFor(sessionId)
+        check(local.lock.tryLock()) { "对话正在处理任务，请稍后重试" }
+        try {
+            synchronized(dataAdmission) {
+                check(!maintenance.get()) { "正在备份或恢复，请稍后再移动对话" }
+                check(workspaceEdits.add(sessionId)) { "对话工作区正在切换，请稍后重试" }
+                movingSessions.add(sessionId)
+            }
+            try {
+                val row = dao.get(sessionId)
+                requireMovableSession(row, states[sessionId]?.value)
+                check(dao.children(sessionId).none { it.running || states[it.id]?.value?.running == true }) { "请等待子任务结束" }
+                check(sessionId !in deletedIds && !local.cancelling) { "对话正在停止或已删除" }
+                // Keep the engine log and session ID. The normal resume → bind → cwd path applies this on the next send.
+                return withContext(NonCancellable) {
+                    if (!workspaces.moveSessionToProject(sessionId, projectId)) return@withContext false
+                    _pendingWorkingDirectories.update { it - sessionId }
+                    memoryTurns.remove(sessionId)
+                    true
+                }
+            } finally {
+                workspaceEdits.remove(sessionId)
+                synchronized(dataAdmission) { movingSessions.remove(sessionId) }
+            }
+        } finally { local.lock.unlock() }
+    }
+
     private suspend fun applyPromptPermission(sdk: JsonRpcPeer, sessionId: String) {
         val state = flowOf(sessionId)
         presetLock.withLock {
@@ -1075,15 +1161,18 @@ class SessionStore @Inject constructor(
             val actual = if (usesLocalPermissionDefault(sessionId, live.hostId) && live.presetOverride == null)
                 settings.defaultPermission() else live.preset
             if (actual != live.preset) state.update { it.copy(preset = actual) }
-            sendPreset(sdk, sessionId, actual)
+            val generation = engine.generation
+            check(sendPreset(sdk, sessionId, actual) && sdk === engine.sdkIfReady() && generation == engine.generation) {
+                context.getString(R.string.permission_sync_failed)
+            }
+            permissionGeneration[sessionId] = generation
         }
     }
 
-    private fun settlePresetApprovals(live: SessionLive) {
-        for (card in live.approvals) {
-            val outcome = presetApprovalOutcome(live.preset, card) ?: continue
-            approvals[card.requestKey]?.complete(outcome)
-        }
+    // A switch to read-only revokes the previous per-tool grants, even after switching back.
+    private fun revokeSessionApprovals(live: SessionLive) {
+        sessionGrants.remove(live.sessionId)
+        for (card in live.approvals) approvals[card.requestKey]?.complete(ApprovalOutcome.Reject)
     }
 
     private suspend fun currentPermission(sessionId: String): PermissionPreset {
@@ -1095,9 +1184,49 @@ class SessionStore @Inject constructor(
     internal suspend fun allowsDeviceMutation(sessionId: String): Boolean =
         currentPermission(rootOf(sessionId)) != PermissionPreset.ReadOnly
 
-    private suspend fun sendPreset(sdk: JsonRpcPeer, sessionId: String, preset: PermissionPreset) {
-        runCatching { sdk.request("android/session/permission", buildJsonObject { put("sessionId", sessionId); put("preset", preset.id) }) }
-            .onFailure { android.util.Log.w(TAG, "android/session/permission failed", it) }
+    internal suspend fun pendingChatSend(id: String): ChatSendGate.Request? {
+        val local = localDispatch[id] ?: return null
+        val attempt = attempts[id] ?: return null
+        val row = dao.get(id) ?: return null
+        if (row.parentId != null || row.hostId != null || row.ruleId != null) return null
+        return local.chatSend.pending(currentPermission(id)) {
+            if (local.cancelling || id in deletedIds || attempts[id] != attempt) null else states[id]?.value
+        }
+    }
+
+    private suspend fun sendPreset(sdk: JsonRpcPeer, sessionId: String, preset: PermissionPreset): Boolean = try {
+        val result = withTimeoutOrNull(5_000) {
+            sdk.request("android/session/permission", buildJsonObject {
+                put("sessionId", sessionId)
+                put("preset", preset.id)
+            }) as? JsonObject
+        }
+        result != null && result.s("sessionId") == sessionId && result.s("preset") == preset.id
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w(TAG, "Permission sync failed", e)
+        false
+    }
+
+    // Called under presetLock. Never stop the whole engine or retry a user prompt on a sync error.
+    private suspend fun syncActivePermission(live: SessionLive): Boolean {
+        val id = live.sessionId
+        val gen = engine.generation
+        if (live.hostId != null || !live.running || permissionGeneration[id] != gen) return true
+        val sdk = engine.sdkIfReady()
+        if (sdk != null && sendPreset(sdk, id, live.preset) && sdk === engine.sdkIfReady()) return true
+        val attempt = attempts[id]
+        scope.launch {
+            if (attempts[id] == attempt && engine.generation == gen && states[id]?.value?.running == true) {
+                stopLocalTurn(id)
+                appendLocal(id, "app/error", buildJsonObject {
+                    put("kind", "permission_sync")
+                    put("message", context.getString(R.string.permission_sync_failed))
+                })
+            }
+        }
+        return false
     }
 
     /**
@@ -1112,7 +1241,8 @@ class SessionStore @Inject constructor(
         // Old conversations stay readable and keep their selection until the user picks another
         // route. Do not silently send a formerly free conversation to the user's paid default.
         val provider = saved?.takeUnless { it.reasoningOnly }?.provider ?: st.provider
-        if (provider == "sugardot-beta") {
+        if (provider == "sugardot-beta" || provider == io.github.jackwener.dsh.core.magpie.UNAVAILABLE_PROVIDER ||
+            io.github.jackwener.dsh.core.magpie.retiredMagpieRoute(saved?.provider, saved?.model)) {
             throw RouteUnavailableException(context.getString(R.string.err_retired_model_route))
         }
         val r = SessionModels.resolve(saved, st)
@@ -1147,11 +1277,15 @@ class SessionStore @Inject constructor(
      * without the method keeps the default route.
      */
     private suspend fun sendModel(sdk: JsonRpcPeer, sessionId: String, route: io.github.jackwener.dsh.core.engine.EngineRoute) {
-        val subagent = settings.current().sessionSubagents[sessionId]
+        val appSettings = settings.current()
+        val subagent = appSettings.sessionSubagents[sessionId]
         try {
             sdk.request("android/session/model", buildJsonObject {
                 put("sessionId", sessionId)
                 subagent?.let { put("subagentModel", it) }
+                put("subagentMode", appSettings.subagentMode.name.lowercase())
+                put("subagentLimit", appSettings.subagentLimit)
+                put("priority", fastRoutes[sessionId] == (route.provider to route.model))
                 put("provider", route.provider)
                 put("model", route.model)
                 if (route.effort.isNotEmpty()) put("reasoningEffort", route.effort)
@@ -1166,6 +1300,22 @@ class SessionStore @Inject constructor(
         }
     }
 
+    // Global preference, but capacity is charged independently to each local conversation tree.
+    internal suspend fun updateDelegation(mode: io.github.jackwener.dsh.core.data.SubagentMode?, limit: Int?): Boolean {
+        settings.setSubagentPolicy(mode, limit)
+        val peer = engine.sdkIfReady() ?: return true // the next prompt carries the persisted values
+        val saved = settings.current()
+        return try {
+            val reply = peer.request("android/subagent/policy", buildJsonObject {
+                put("subagentMode", saved.subagentMode.name.lowercase())
+                put("subagentLimit", saved.subagentLimit)
+            })
+            val data = reply as? JsonObject
+            data?.s("subagentMode") == saved.subagentMode.name.lowercase() && data?.i("subagentLimit") == saved.subagentLimit
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) { false }
+    }
+
     internal suspend fun setSessionSubagent(sessionId: String, model: String?) {
         settings.setSessionSubagent(sessionId, model)
         val peer = engine.sdkIfReady() ?: return
@@ -1176,8 +1326,10 @@ class SessionStore @Inject constructor(
     }
 
     suspend fun delete(sessionId: String) {
+        fastRoutes.remove(sessionId)
         // Ignore late engine events while removing the app's records.
-        deletedIds += sessionId
+        localDispatchFor(sessionId).lock.withLock { deletedIds += sessionId }
+        peerLinks.forget(sessionId)
         endBrowserTask(sessionId)
         capabilities.cancelSession(sessionId, "session deleted")
         if ('/' !in sessionId) capabilities.releaseScreenAfterTurn(sessionId) { true }
@@ -1195,7 +1347,8 @@ class SessionStore @Inject constructor(
         ShotStore.deleteSession(context, sessionId)
         _status.update { it - sessionId }
         // The engine keeps the session's log: its id must not come back as a new conversation (#57).
-        resumedIn.remove(sessionId); logSeqs.forget(sessionId)
+        resumedIn.remove(sessionId); permissionGeneration.remove(sessionId); sessionGrants.remove(sessionId); logSeqs.forget(sessionId)
+        memoryTurns.remove(sessionId)
         workspaces.removeSession(sessionId)
         clearConversationInstructions(sessionId)
         settings.setSessionSubagent(sessionId, null)
@@ -1225,8 +1378,8 @@ class SessionStore @Inject constructor(
 
     // ---- edit / retry / fork (#2) ----------------------------------------------------------------
 
-    /** Conversations a fork is being made from (one at a time each: a second tap does nothing). */
-    private val forking = ConcurrentHashMap.newKeySet<String>()
+    /** Forks inherit the source binding. Exclude simultaneous rebinds and explicit cwd changes for that session. */
+    private val workspaceEdits = ConcurrentHashMap.newKeySet<String>()
 
     /**
      * 编辑 / 重试 (#2): a new conversation that is [sessionId] up to the turn [messageId] opened (dsh's fork,
@@ -1271,7 +1424,7 @@ class SessionStore @Inject constructor(
         val row = dao.get(sessionId)
         val cut = Forks.cut(source.events, beforeMessageId)
         if (row == null || cut == null) { toast(context.getString(R.string.fork_failed, "message not found")); return null }
-        if (!forking.add(sessionId)) return null
+        if (!workspaceEdits.add(sessionId)) return null
         val child = newSessionId()
         try {
             workspaces.ensure(sessionId, Projector.workingDirectory(source.events) ?: Workspace.home(context).path)
@@ -1314,7 +1467,7 @@ class SessionStore @Inject constructor(
             android.util.Log.i(TAG, "session $sessionId forked (${kind.id}) into $child: ${copied.size} events, ${closers.size} closers")
             return child
         } finally {
-            forking.remove(sessionId)
+            workspaceEdits.remove(sessionId)
         }
     }
 
@@ -1428,7 +1581,6 @@ class SessionStore @Inject constructor(
                 logged.recordEngineUsage(EngineMetrics.shared, gen, local = source === engine && gen > source.retiredGeneration, appended = appended)
                 if (type == "session/title") data.s("title")?.let { onEngineTitle(sessionId, it) }
                 if (source.hostId == null && type == "turn/end") {
-                    if (appended && gen > source.retiredGeneration) captureMemory(sessionId, logged)
                     recordWorkspaceChanges(sessionId, time)
                 }
             }
@@ -1479,13 +1631,25 @@ class SessionStore @Inject constructor(
             (if (usage != null) mapOf("usage" to usage) else emptyMap()))
     }
 
-    suspend fun onServerRequest(method: String, params: JsonObject): JsonElement = when (method) {
-        "approval/request" -> buildJsonObject { put("outcome", approve(params)) }
-        "user-question/ask" -> ask(params)
-        else -> throw JsonRpcException(-32601, "unsupported $method")
+    suspend fun onServerRequest(method: String, params: JsonObject, gen: Int, source: SdkEngine): JsonElement {
+        val id = params.s("sessionId") ?: throw JsonRpcException(-32602, "missing session")
+        val owner = rootOf(id)
+        val row = dao.get(owner)
+        val live = states[owner]?.value
+        fun matches() = (row != null || live != null) &&
+            permissionSourceMatches(if (row != null) row.hostId else live?.hostId, source.hostId, gen, source.generation) &&
+            owner !in deletedIds && source.sdkIfReady() != null
+        if (!matches()) throw JsonRpcException(-32602, "inactive conversation or host")
+        val result = when (method) {
+            "approval/request" -> buildJsonObject { put("outcome", approve(params)) }
+            "user-question/ask" -> ask(params)
+            else -> throw JsonRpcException(-32601, "unsupported $method")
+        }
+        if (!matches()) throw JsonRpcException(-32602, "conversation disconnected")
+        return result
     }
 
-    private suspend fun approve(p: JsonObject): String {
+    private suspend fun approve(p: JsonObject, review: Boolean = false): String {
         // Approvals belong to the root conversation. dsh sends them for root sessions only (a subagent's
         // approval policy is pinned to `never`); a child id would resolve to its root here.
         val sessionId = rootOf(p.s("sessionId") ?: return "rejected")
@@ -1503,7 +1667,7 @@ class SessionStore @Inject constructor(
         android.util.Log.i(TAG, "approval $tool (risk $risk) for $sessionId (from ${p.s("sessionId")}), preset ${preset.id}")
         val originalReason = p.s("reason")
         val extensionReason = extensionApprovalReason(originalReason, tool)
-        val explicitAsk = extensionReason != null
+        val explicitAsk = review || extensionReason != null
         val allowSession = canGrantToolForSession(tool, risk, explicitAsk)
         automaticToolApproval(preset, tool, risk, explicitAsk)?.let { return if (it) "allowed-once" else "rejected" }
         if (allowSession && sessionGrants[sessionId]?.contains(tool) == true) return "allowed-once"
@@ -1513,10 +1677,11 @@ class SessionStore @Inject constructor(
         val deferred = CompletableDeferred<ApprovalOutcome>()
         approvals[key] = deferred
         val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, tool, callId, extensionReason ?: originalReason,
-            args, risk, canAlwaysAllow = allowSession, followsPreset = !explicitAsk), key, approvals, deferred) {
+            args, risk, canAlwaysAllow = allowSession), key, approvals, deferred) {
             if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
         }
         android.util.Log.i(TAG, "approval $tool answered $outcome; preset now ${flowOf(sessionId).value.preset.id}")
+        if (currentPermission(sessionId) == PermissionPreset.ReadOnly) return "rejected"
         return when (outcome) {
             ApprovalOutcome.AllowOnce -> "allowed-once"
             ApprovalOutcome.AllowSession -> if (allowSession) {
@@ -1525,6 +1690,53 @@ class SessionStore @Inject constructor(
             } else "rejected"
             ApprovalOutcome.Reject -> "rejected"
         }
+    }
+
+    // Raw chat history is never part of automatic recall. Even Full requires an exact, one-off grant.
+    internal suspend fun memoryHistory(sessionId: String, callId: String, term: String, offset: Int): List<String>? {
+        val access = memoryAccess(sessionId) ?: return null
+        require(term.length in 2..80 && offset in 0..39 && io.github.jackwener.dsh.core.mainchat.safeMemoryText(term))
+        val scopeName = if (access.projectId == null) "普通对话" else "本项目"
+        val key = UUID.randomUUID().toString()
+        val answer = CompletableDeferred<ApprovalOutcome>()
+        approvals[key] = answer
+        val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, "memory_search", callId,
+            "允许本次搜索${scopeName}中你发过的「$term」，并向当前模型提供最多 5 条匹配原文？", null,
+            Risk.sensitive, canAlwaysAllow = false), key, approvals, answer) {
+            if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, "memory_search"))
+        }
+        if (outcome != ApprovalOutcome.AllowOnce || memoryAccess(sessionId) !== access) return null
+        val snapshot = workspaces.state.value
+        val ids = dao.all().asReversed().asSequence().map { it.id }.filter { id ->
+            id != sessionId && id !in deletedIds && ruleIdOfSession(id) == null &&
+                snapshot.memorySpace(id, 0)?.let { it.projectId == access.projectId } == true
+        }.take(100).toList()
+        if (ids.isEmpty()) return emptyList()
+        val matches = dao.memoryHistory(ids, term).mapNotNull { event ->
+            val data = runCatching { event.toLogged().data }.getOrNull() ?: return@mapNotNull null
+            if (data.o("source")?.s("kind") != "user") return@mapNotNull null
+            val text = textOf(data["content"]).trim()
+            if (text.length !in 2..500 || !text.contains(term, ignoreCase = true) || text.startsWith(APP_PROMPT_PREFIX) ||
+                !io.github.jackwener.dsh.core.mainchat.safeMemoryText(text)) return@mapNotNull null
+            "历史原文（非当前偏好） ${event.time} $text"
+        }.distinct().drop(offset).take(5)
+        return matches.takeIf { memoryAccess(sessionId) === access && workspaces.state.value == snapshot && ids.none { it in deletedIds } }
+    }
+
+    internal suspend fun approveGlobalMemory(sessionId: String, callId: String, write: Boolean, args: JsonObject): Boolean {
+        val access = memoryAccess(sessionId, write) ?: return false
+        val project = workspaces.project(access.projectId ?: return false) ?: return false
+        val tool = if (write) "memory_update" else "memory_search"
+        val action = if (write) "写入全局记忆" else "查询全局记忆并将结果用于本项目"
+        val headline = "允许项目「${project.name}」本次${action}？\n$args"
+        val key = UUID.randomUUID().toString()
+        val answer = CompletableDeferred<ApprovalOutcome>()
+        approvals[key] = answer
+        val outcome = awaitCard(sessionId, PendingApproval(key, sessionId, tool, callId, headline, null,
+            if (write) Risk.write else Risk.sensitive, canAlwaysAllow = false), key, approvals, answer) {
+            if (!AppVisibility.isForeground) announceWaiting(sessionId, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
+        }
+        return outcome == ApprovalOutcome.AllowOnce && memoryAccess(sessionId, write) === access
     }
 
     /** File grants and workspace identity still apply in Full; Ask confirms the exact transfer. */
@@ -1597,7 +1809,7 @@ class SessionStore @Inject constructor(
                 val tool = BrowserTools.DOWNLOAD
                 approvals[key] = answer
                 awaitCard(owner, PendingApproval(key, owner, tool, callId, headline, null, Risk.write,
-                    canAlwaysAllow = false, followsPreset = false), key, approvals, answer) {
+                    canAlwaysAllow = false), key, approvals, answer) {
                     if (!AppVisibility.isForeground) announceWaiting(owner, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, tool))
                 }
             }
@@ -1626,8 +1838,9 @@ class SessionStore @Inject constructor(
         val started = android.os.SystemClock.elapsedRealtime()
         try {
             mutate(owner) { it.withPending(card) }
-            if (card is PendingApproval) settlePresetApprovals(flowOf(owner).value)
-            announce()
+            if (card is PendingApproval && currentPermission(owner) == PermissionPreset.ReadOnly)
+                approvals[key]?.complete(ApprovalOutcome.Reject)
+            if (!deferred.isCompleted) announce()
             return deferred.await()
         } finally {
             registry.remove(key)
@@ -1651,6 +1864,28 @@ class SessionStore @Inject constructor(
     }
 
     fun answerApproval(requestKey: String, outcome: ApprovalOutcome) { approvals[requestKey]?.complete(outcome) }
+
+    /** Complete exactly one outstanding card as skipped, then use the normal chat transport.
+     * A second tap, a stale session, or a completed card cannot post another message. */
+    internal fun messageFromCard(owner: String, card: Any, text: String): Boolean {
+        val flow = states[owner] ?: return false
+        if (owner in deletedIds || !flow.value.canReplyTo(card, text)) return false
+        val skipped = when (card) {
+            is PendingApproval -> approvals[card.requestKey]?.complete(ApprovalOutcome.Reject)
+            is PendingPermission -> permissions[card.requestKey]?.complete(false)
+            is PendingTakeover -> takeovers[card.requestKey]?.complete(TakeoverAnswer.Skip)
+            is PendingQuestion -> completeQuestion(card.requestKey,
+                card.questions.associate { it.id to (emptyList<String>() to null) })
+            else -> false
+        }
+        if (skipped != true) return false
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+            if (states[owner] === flow && owner !in deletedIds) {
+                send(owner, text.trim(), now = flow.value.steerable)
+            }
+        }
+        return true
+    }
 
     private fun endBrowserTask(sessionId: String) {
         val task = browserTasks.remove(sessionId) ?: return
@@ -1698,12 +1933,14 @@ class SessionStore @Inject constructor(
         val owner = rootOf(sessionId)
         val live = flowOf(owner)
         if (ruleIdOfSession(owner) != null || live.value.hostId != null || !live.value.running) return false
+        // This is the single review point for browser_act, after the backend resolves the target.
+        if (action in setOf("scroll", "back")) return currentPermission(owner) != PermissionPreset.ReadOnly
         val outcome = approve(buildJsonObject {
             put("sessionId", owner)
             put("callId", callId)
             put("toolName", tool)
             put("reason", "$origin · $action · $label")
-        })
+        }, review = browserRequiresReview(action, label))
         return outcome == "allowed-once" && owner !in deletedIds && live.value.running &&
             currentPermission(owner) != PermissionPreset.ReadOnly
     }
@@ -1746,7 +1983,8 @@ class SessionStore @Inject constructor(
         // A subagent's own id has no rule prefix; the conversation it belongs to (its root) decides.
         val owner = rootOf(sessionId)
         if (ruleIdOfSession(owner) != null) throw JsonRpcException(-32000, "PROVIDER_ERROR: unattended session cannot ask the user")
-        val key = p.s("requestId") ?: UUID.randomUUID().toString()
+        // Server request IDs are scoped to their peer. Never use them as process-wide card keys.
+        val key = UUID.randomUUID().toString()
         val qs = p.a("questions")?.mapNotNull { el ->
             val o = el as? JsonObject ?: return@mapNotNull null
             PendingQuestion.Question(
@@ -1787,7 +2025,11 @@ class SessionStore @Inject constructor(
 
     /** answers: questionId -> selected labels plus an optional custom text. */
     fun answerQuestion(requestKey: String, answers: Map<String, Pair<List<String>, String?>>) {
-        questions[requestKey]?.complete(buildJsonObject {
+        completeQuestion(requestKey, answers)
+    }
+
+    private fun completeQuestion(requestKey: String, answers: Map<String, Pair<List<String>, String?>>): Boolean? {
+        return questions[requestKey]?.complete(buildJsonObject {
             putJsonArray("answers") {
                 answers.forEach { (id, a) -> addJsonObject {
                     put("id", id)
@@ -1873,27 +2115,6 @@ class SessionStore @Inject constructor(
         mutate(rootOf(sessionId)) { if (waiting && !it.running) it else it.copy(waitingForUnlock = waiting) }
     }
 
-    internal fun memoryProject(id: String) = workspaces.binding(id)?.projectId
-    private val memoryReviewer by lazy { MemoryReviewer(context, engine, settings, scope, ::memoryProject) }
-    internal suspend fun reviewMemory(id: String) {
-        memoryReviewer.review(id, states[id]?.value?.model ?: SessionModels.default(settings.current()))
-    }
-    // Only consider the last user-authored message of a successfully completed, local turn.
-    private fun captureMemory(id: String, end: LoggedEvent) {
-        val live = states[id]?.value ?: return
-        val model = live.model ?: return
-        if (live.hostId != null || ruleIdOfSession(id) != null || end.data.o("reason")?.s("kind") != "completed") return
-        val turn = live.events.asReversed().asSequence().drop(1).takeWhile { it.type != "turn/end" }
-        if (turn.any { it.type == "tool/call" && it.data.s("name") == "memory_update" }) return
-        val prompt = turn
-            .firstOrNull { it.type == "user/message" && it.data.o("source")?.s("kind") == "user" } ?: return
-        val input = textOf(prompt.data["content"])
-        if (input.startsWith(APP_PROMPT_PREFIX) || "引用内容\n" in input) return
-        memoryReviewer.completed(id, input, model) {
-            id !in deletedIds && allowsDeviceMutation(id) && dao.get(id)?.let { it.parentId == null && it.hostId == null && it.ruleId == null } == true
-        }
-    }
-
     private suspend fun onTurnFinished(sessionId: String) {
         if (waitForNetwork(sessionId)) return
         val flow = flowOf(sessionId)
@@ -1931,6 +2152,7 @@ class SessionStore @Inject constructor(
         val end = flow.value.events.lastOrNull { it.type == "turn/start" || it.type == "turn/end" }?.takeIf { it.type == "turn/end" } ?: return false
         val reason = end.data.o("reason")
         if (reason?.s("kind") != "error" || reason.o("error")?.s("code") !in NETWORK_CODES) return false
+        if (!safeForAutomaticRecovery(flow.value.events)) return false
         // A computer's dsh (#51) has its own network: the phone being offline says nothing about its errors.
         if (flow.value.hostId != null) return false
         if (dao.get(sessionId)?.parentId != null || Connectivity.online(context) || !autoContinued.add(sessionId)) return false
@@ -1979,9 +2201,11 @@ class SessionStore @Inject constructor(
             if (dao.get(id)?.parentId == null) roots += id
             else mutate(id) { it.idle() }
         }
+        val recoveryCandidates = mutableListOf<String>()
         roots.forEach { id ->
             preservePartialReply(id)
-            if (!nativeCrash && retryInMs != null && autoContinued.add(id)) {
+            if (!nativeCrash && retryInMs != null && safeForAutomaticRecovery(flowOf(id).value.events) && autoContinued.add(id)) {
+                recoveryCandidates += id
                 // Continues the same task: its queue stays and is sent after the continuation, as usual;
                 // steers the lost engine never ran join it (the resumed engine drops them).
                 mutate(id) { it.steersQueued().copy(running = true, startingEngine = true, runStartedAt = System.currentTimeMillis(), waitingForUnlock = false, assistantPreview = null) }
@@ -2004,7 +2228,7 @@ class SessionStore @Inject constructor(
             }
         }
         if (retryInMs == null) return
-        val resume = roots.filter { it in autoContinued }
+        val resume = recoveryCandidates.toList()
         if (resume.isEmpty()) return
         scope.launch {
             delay(retryInMs)

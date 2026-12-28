@@ -203,7 +203,7 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
         SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = selectedHost == null, onClick = { onSwitchWorkspace(null) },
             leading = { SettingsRowIcon(R.drawable.sugar_tetrahedron) },
             trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
-        hosts.forEach { h ->
+        hosts.filterNot { it.coopOnly }.forEach { h ->
             val state = states[h.id] ?: RemoteState.Idle
             SettingsRow(h.displayName, h.remoteSummary(state), onClick = { onSwitchWorkspace(h.id) },
                 leading = { SettingsRowIcon(h.remoteIcon) }, trailing = {
@@ -252,7 +252,8 @@ internal fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, onSwitch: (St
         }
         pairing = scope.launch {
             try {
-                onSwitch(vm.pair(code))
+                val pairedId = vm.pair(code)
+                if (!code.coopOnly) onSwitch(pairedId)
                 android.widget.Toast.makeText(context, context.getString(R.string.remote_paired, code.label), android.widget.Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled

@@ -27,7 +27,8 @@ internal class GitHubFeedbackApi(http: OkHttpClient = OkHttpClient()) {
         data object Slow : Poll
         data object Expired : Poll
         data object Denied : Poll
-        class Authorized(val token: String, val expiresIn: Int) : Poll
+        class Authorized(val token: String, val expiresIn: Int,
+            val renewal: String? = null, val renewalSeconds: Int = 0) : Poll
     }
 
     class Rejected(val status: Int) : Exception("GitHub rejected request ($status)")
@@ -51,14 +52,36 @@ internal class GitHubFeedbackApi(http: OkHttpClient = OkHttpClient()) {
             "slow_down" -> Poll.Slow
             "expired_token" -> Poll.Expired
             "access_denied" -> Poll.Denied
-            null -> {
-                // A GitHub App user token is repository-installation scoped, unlike an OAuth App token.
-                check(response.text("token_type").equals("bearer", ignoreCase = true))
-                val token = checkNotNull(response.text("access_token")?.takeIf { tokenPattern.matches(it) })
-                val expires = checkNotNull(response.number("expires_in")?.takeIf { it in 1..86400 })
-                Poll.Authorized(token, expires)
-            }
+            null -> authorization(response)
             else -> error("GitHub device authorization failed")
+        }
+    }
+
+    private fun authorization(response: JsonObject): Poll.Authorized {
+        check(response.text("token_type").equals("bearer", ignoreCase = true))
+        val token = checkNotNull(response.text("access_token")?.takeIf { tokenPattern.matches(it) })
+        val expires = checkNotNull(response.number("expires_in")?.takeIf { it in 1..86400 })
+        val renewal = response.text("refresh_token")?.takeIf { renewalPattern.matches(it) }
+        val lifetime = response.number("refresh_token_expires_in")?.takeIf { it > 0 } ?: 0
+        return Poll.Authorized(token, expires, renewal?.takeIf { lifetime > 0 }, lifetime)
+    }
+
+    // Device authorization rotates both values in a single request. Never retry a lost response.
+    fun renew(clientId: String, renewal: String): Poll.Authorized {
+        require(renewalPattern.matches(renewal))
+        val request = oauth(TOKEN_ENDPOINT, "client_id" to clientId, "grant_type" to "refresh_token",
+            "refresh_token" to renewal)
+        val form = checkNotNull(request.body)
+        val response = json(request.newBuilder().post(object : RequestBody() {
+            override fun isOneShot() = true
+            override fun contentType() = form.contentType()
+            override fun contentLength() = form.contentLength()
+            override fun writeTo(sink: BufferedSink) = form.writeTo(sink)
+        }).build())
+        return when (response.text("error")) {
+            null -> authorization(response)
+            "bad_refresh_token", "invalid_grant", "expired_token" -> throw Rejected(401)
+            else -> error("GitHub did not confirm renewal")
         }
     }
 
@@ -129,6 +152,7 @@ internal class GitHubFeedbackApi(http: OkHttpClient = OkHttpClient()) {
         private val deviceCodePattern = Regex("[A-Za-z0-9_-]{8,128}")
         private val userCodePattern = Regex("[A-Z0-9]{4}-[A-Z0-9]{4}")
         internal val tokenPattern = Regex("ghu_[A-Za-z0-9]{16,512}")
+        internal val renewalPattern = Regex("ghr_[A-Za-z0-9_]{16,512}")
         internal val loginPattern = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})")
     }
 }

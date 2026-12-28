@@ -414,7 +414,7 @@ private fun stamp(file: File): SourceStamp {
     return SourceStamp(attrs.fileKey(), attrs.size(), attrs.lastModifiedTime())
 }
 
-private fun openSource(file: File): InputStream {
+internal fun openSource(file: File): InputStream {
     val descriptor = try {
         Os.open(file.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_NONBLOCK, 0)
     } catch (failure: ErrnoException) {

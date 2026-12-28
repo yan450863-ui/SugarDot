@@ -97,17 +97,6 @@
     <string name="magpie_preview_running">Generating image…</string>
     <string name="magpie_preview_failed">Could not generate or display the image. Check the model and endpoint settings.</string>
     <string name="magpie_preview_generate">Generate image</string>
-    <string name="magpie_groups">Routing groups</string>
-    <string name="magpie_group">Edit routing group</string>
-    <string name="magpie_group_add">Create routing group</string>
-    <string name="magpie_group_remove">Remove routing group</string>
-    <string name="magpie_group_restore">Restore routing group</string>
-    <string name="magpie_groups_empty">No routing groups yet</string>
-    <string name="magpie_group_remove_named">Remove routing group %1$s</string>
-    <string name="magpie_group_id">Group ID</string>
-    <string name="magpie_group_name">Group name</string>
-    <string name="magpie_group_members">Ordered members, one model ID per line</string>
-    <string name="magpie_group_strategy">Group routing strategy</string>
     <string name="magpie_legacy_providers">Existing direct providers</string>
     <string name="magpie_privacy_settings">Magpie redaction rules</string>
     <string name="magpie_image_default">Magpie image model</string>

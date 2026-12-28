@@ -3,6 +3,7 @@ package io.github.jackwener.dsh.feature.settings
 import android.app.Application
 import io.github.jackwener.dsh.core.provider.ModelLimits
 import io.github.jackwener.dsh.core.provider.ThirdParty
+import io.github.jackwener.dsh.core.provider.defaultContextWindow
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -51,5 +52,35 @@ class ServiceV9Test {
             val r = 1f - usageSlope(0f, 1f, b)/3
             assertTrue(l in 0f..1f && r in 0f..1f)
         }
+    }
+
+    @Test fun contextPresetValuesAreExact() {
+        assertEquals(listOf(272000L to "272K", 512000L to "512K", 1000000L to "1M"), contextPresets)
+        contextPresets.forEach { (n, _) -> assertEquals(n, ThirdParty.resolve(ModelLimits(contextWindow = n), null, null).contextWindow) }
+    }
+
+    @Test fun primaryEditLeavesOlderSecondaryKeysAlone() {
+        val old = listOf(ServiceKey("old", "", "", "", true), ServiceKey("second", "", "", "", false))
+        assertSame(old, primaryKeyDraft(old, ""))
+        val changed = primaryKeyDraft(old, "new")
+        assertEquals("new", changed.first().secret)
+        assertEquals("", changed.first().ref)
+        assertSame(old.last(), changed.last())
+        assertFalse(sameServiceOrigin("https://service.test/v1", "https://another.test/v1"))
+        assertTrue(sameServiceOrigin("https://service.test/v1", "https://service.test/v2"))
+    }
+
+    @Test fun channelAndModelBrandAreIndependent() {
+        assertEquals("openrouter", serviceBrand("openrouter.ai"))
+        assertNull(serviceBrand("openrouter.ai.example.com"))
+        assertEquals("Anthropic", modelCompany("openrouter/anthropic/claude-sonnet"))
+        assertEquals("OpenAI", modelCompany("relay/openai/gpt-6.3-astra"))
+    }
+
+    @Test fun providerPresentationUsesHostNameAndGptPricingWindow() {
+        assertEquals("OpenRouter", serviceNameFromHost("api.openrouter.ai"))
+        assertEquals("Example", serviceNameFromHost("api.example.com"))
+        assertEquals(272_000L, defaultContextWindow("gpt-6.3-astra"))
+        assertEquals(131_072L, defaultContextWindow("claude-sonnet"))
     }
 }

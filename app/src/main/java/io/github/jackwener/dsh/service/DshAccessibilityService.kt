@@ -106,6 +106,7 @@ class DshAccessibilityService : AccessibilityService() {
     override fun onInterrupt() = AppTeaching.disconnect(this)
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED || event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
             event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) AppTeaching.onEvent(this, event)
         if (Build.VERSION.SDK_INT >= 30 && (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
@@ -228,6 +229,8 @@ class DshAccessibilityService : AccessibilityService() {
      * unless DSH is the only app on screen.
      */
     fun snapshot(displayId: Int = Display.DEFAULT_DISPLAY): ScreenSnapshot {
+        if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active)
+            return ScreenSnapshot(displayId, null, emptyList(), emptyList())
         val nodes = ArrayList<AccessibilityNodeInfo>()
         val elements = ArrayList<UiElement>()
         if (Build.VERSION.SDK_INT < 30) {

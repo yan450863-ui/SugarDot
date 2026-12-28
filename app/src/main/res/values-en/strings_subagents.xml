@@ -1,10 +1,21 @@
 <resources>
     <string name="subagent_section">Subagents</string>
     <string name="subagent_model">Subagent model</string>
-    <string name="subagent_hint">New local subagents follow the chat model by default. You can select a Magpie model or routing group. If unavailable, the subagent cannot start.</string>
+    <string name="subagent_hint">New local subagents follow the chat model by default. You can select a Magpie model. If unavailable, the subagent cannot start.</string>
     <string name="subagent_activity">This chat</string>
     <string name="subagent_empty">No subagents</string>
     <string name="subagent_count">%1$d running / %2$d total</string>
     <string name="subagent_running">Running</string>
     <string name="subagent_idle">Idle</string>
+    <string name="delegate_mode">Auto-delegate</string>
+    <string name="delegate_off">Off</string>
+    <string name="delegate_smart">Smart</string>
+    <string name="delegate_limit">Concurrent limit</string>
+    <string name="delegate_off_hint">Use subagents only when you explicitly ask</string>
+    <string name="delegate_smart_hint">The model may delegate independent work in parallel</string>
+    <string name="delegate_limit_hint">Up to %1$d active subagents per chat</string>
+    <string name="delegate_failed">Could not save. Try again.</string>
+    <string name="delegate_pending">Saved. Engine sync not confirmed.</string>
+    <string name="delegate_less">Decrease concurrency</string>
+    <string name="delegate_more">Increase concurrency</string>
 </resources>

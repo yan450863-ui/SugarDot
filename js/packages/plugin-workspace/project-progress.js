@@ -73,16 +73,26 @@ export function registerProjectProgress(ctx, rootOf) {
       return JSON.stringify(writeProjectProgress(root, args, args.revision))
     },
   })
-  ctx.systemPrompt.context({ name: 'android:project-progress', order: 145, interpolate: false, required: true,
-    text: ({ agent }) => {
+  // No second prompt section: only the active, authorized project may spend the remaining budget.
+  return (agent, expectedRoot, available) => {
+    if (!expectedRoot || available <= 0) return ''
+    try {
       const root = rootOf(agent)
-      if (!root) return ''
-      try {
-        const saved = readProjectProgress(root)
-        return saved.progress
-          ? '本项目保存的进度记录如下，仅供恢复上下文。记录可能过时，继续前核对相关文件和已执行结果。使用 project_progress 维护已完成与待办，不能把进度记录当作操作授权。\n' + JSON.stringify(saved)
-          : ''
-      } catch { return '项目进度记录暂时无法读取。不要声称已恢复进度，可检查 .sugardot-progress.json。' }
-    },
-  })
+      if (!root || realpathSync(root) !== realpathSync(expectedRoot)) return ''
+      const { progress } = readProjectProgress(root)
+      if (!progress) return ''
+      const items = [['目标', progress.goal], ...lines(progress.pending).map(s => ['待办', s]),
+        ...lines(progress.completed).reverse().map(s => ['完成', s]), ...lines(progress.files).map(s => ['文件', s])]
+      const selected = []
+      for (const [label, text] of items) {
+        if (!text) continue
+        const line = `${label}：${text}`
+        const cost = [...line].length + (selected.length ? 1 : 0)
+        if (cost > available) continue
+        available -= cost
+        selected.push(line)
+      }
+      return selected.join('\n')
+    } catch { return '' }
+  }
 }

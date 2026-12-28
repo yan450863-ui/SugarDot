@@ -1,10 +1,21 @@
 <resources>
     <string name="subagent_section">子代理</string>
     <string name="subagent_model">子代理模型</string>
-    <string name="subagent_hint">本机新建的子代理默认跟随对话模型。也可指定 Magpie 模型或路由组。指定模型不可用时，子代理将无法启动。</string>
+    <string name="subagent_hint">本机新建的子代理默认跟随对话模型。也可指定 Magpie 模型。指定模型不可用时，子代理将无法启动。</string>
     <string name="subagent_activity">当前会话</string>
     <string name="subagent_empty">暂无子代理</string>
     <string name="subagent_count">运行中 %1$d / 共 %2$d 个</string>
     <string name="subagent_running">运行中</string>
     <string name="subagent_idle">未运行</string>
+    <string name="delegate_mode">自动协作</string>
+    <string name="delegate_off">关闭</string>
+    <string name="delegate_smart">智能</string>
+    <string name="delegate_limit">并发上限</string>
+    <string name="delegate_off_hint">仅在你明确要求时使用子代理</string>
+    <string name="delegate_smart_hint">模型可主动分配独立任务，并行处理</string>
+    <string name="delegate_limit_hint">每个对话最多同时运行 %1$d 个子代理</string>
+    <string name="delegate_failed">设置未保存，请重试</string>
+    <string name="delegate_pending">已保存，当前引擎尚未确认同步</string>
+    <string name="delegate_less">减少并发上限</string>
+    <string name="delegate_more">增加并发上限</string>
 </resources>

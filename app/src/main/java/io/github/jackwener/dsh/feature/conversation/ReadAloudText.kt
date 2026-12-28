@@ -73,7 +73,7 @@ private fun ReplyPart.forSpeech(): String = when (this) {
 
 internal fun speechPlainText(source: String): String = runCatching {
     val body = withoutThoughts(source)
-    val markdown = if ("sugardot-visual" in body) withoutThoughts(replyParts(body).joinToString("\n") { it.forSpeech() }) else body
+    val markdown = if ("sugardot-visual" in body || "sugardot-html" in body) withoutThoughts(replyParts(body).joinToString("\n") { it.forSpeech() }) else body
     val root = MarkdownParser(GFMFlavourDescriptor(), cancellationToken = CancellationToken.NonCancellable)
         .buildMarkdownTreeFromString(markdown as CharSequence)
     val nodes = ArrayDeque(listOf(root))

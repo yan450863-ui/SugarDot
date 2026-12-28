@@ -35,6 +35,7 @@ data class RemoteHost(
     val hostKeyFingerprint: String? = null,
     val kind: RemoteKind = RemoteKind.Ssh,
     val lastProject: String = "",
+    val coopOnly: Boolean = false,
 ) {
     val displayKind: RemoteKind get() = when {
         kind != RemoteKind.Ssh -> kind

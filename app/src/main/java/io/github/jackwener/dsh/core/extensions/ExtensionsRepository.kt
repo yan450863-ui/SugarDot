@@ -138,7 +138,7 @@ class ExtensionsRepository @Inject constructor(
     suspend fun testMcp(server: McpServer, headerValues: Map<String, String>): McpTestResult = try {
         val config = withContext(Dispatchers.IO) {
             val old = servers().firstOrNull { it.id == server.id }
-            val keep = McpRemoteAddress.matchesSaved(old, server)
+            val keep = McpRemoteAddress.matchesSaved(old, server) && (old?.agentsAnywhereExpiresAt == null) == (server.agentsAnywhereExpiresAt == null)
             McpRows.testConfig(server) { h ->
                 headerValues[h] ?: if (keep && h in old?.headerNames.orEmpty()) secrets.read(server.secretName(h)) else null
             }
@@ -152,7 +152,7 @@ class ExtensionsRepository @Inject constructor(
     suspend fun saveMcp(server: McpServer, headerValues: Map<String, String>) {
         withContext(Dispatchers.IO) {
             val old = servers().firstOrNull { it.id == server.id }
-            val keep = McpRemoteAddress.matchesSaved(old, server)
+            val keep = McpRemoteAddress.matchesSaved(old, server) && (old?.agentsAnywhereExpiresAt == null) == (server.agentsAnywhereExpiresAt == null)
             old?.headerNames?.filter { !keep || it !in server.headerNames }?.forEach { secrets.clear(old.secretName(it)) }
             headerValues.forEach { (h, v) -> if (h in server.headerNames && v.isNotEmpty()) secrets.write(server.secretName(h), v) }
         }
@@ -184,7 +184,7 @@ class ExtensionsRepository @Inject constructor(
     }
 
     suspend fun setMcpAskBeforeCall(id: String, on: Boolean) {
-        runCatching { client.askBeforeCall("mcp:$id", on) }.onFailure { Log.w(TAG, "askBeforeCall mcp:$id", it) }
+        client.askBeforeCall("mcp:$id", on)
         settings.updateMcpServer(id) { it.copy(askBeforeCall = on) }
     }
 

@@ -56,7 +56,7 @@ class LegacyInstalledPluginsTest {
         assertFalse(entry.matches("private-user", enabledOnly = false))
     }
 
-    @Test fun enabledFilterUsesActiveSourcesOrAccountsWhenPluginFlagIsAbsent() {
+    @Test fun oldSearchPluginIsReplacedByBuiltInSearch() {
         val entries = inventory("""{"plugins":[
             {"package":"@guotree/magpie-websearch","installed":true,"sources":[
                 {"id":"custom","enabled":false,"url":"https://private.example"},
@@ -65,14 +65,9 @@ class LegacyInstalledPluginsTest {
             {"package":"account","installed":true,"providers":[{"id":"provider","signedIn":false}]},
             {"package":"disabled","installed":true,"enabled":false,"providers":[{"signedIn":true}]}
         ]}""")
-        val active = entries.single { it.matches("", enabledOnly = true) }
-        assertEquals("联网搜索", active.name)
-        assertTrue(active.matches("必应", enabledOnly = true))
-        assertTrue(active.matches("BING", enabledOnly = true))
-        assertFalse(active.matches("private.example", enabledOnly = false))
-        assertEquals(4, entries.count { it.matches("插件", enabledOnly = false) })
-        assertFalse(active.matches("旧版插件", false))
-        assertTrue(entries.none { it.matches("unrelated", enabledOnly = false) })
+        assertTrue(entries.none { it.id == "@guotree/magpie-websearch" })
+        assertTrue(entries.none { it.matches("", enabledOnly = true) })
+        assertEquals(3, entries.size)
     }
 
     @Test fun failureKeepsLastInventoryAndSuccessfulRemovalClearsIt() {
@@ -87,16 +82,6 @@ class LegacyInstalledPluginsTest {
         }
     }
 
-    @Test fun sourceSwitchRequiresOnlyMissingConfiguration() {
-        val source = JSONObject("""{"needUrl":true,"hasKey":true,"url":"https://example.org"}""")
-        assertTrue(source.canEnableLegacySource())
-        assertFalse(source.canEnableLegacySource(url = "  "))
-        source.put("hasKey", false)
-        assertFalse(source.canEnableLegacySource())
-        assertTrue(source.canEnableLegacySource(key = "new"))
-        assertTrue(JSONObject("""{"keyOptional":true}""").canEnableLegacySource())
-    }
-
     @Test fun partialWorkBuddyOnlyCountsActiveRoutes() {
         val row = magpieProviderRows(listOf(
             JSONObject("""{"id":"workbuddy","plugin":true,"off":true,"enabledModels":["old"]}"""),
@@ -105,6 +90,27 @@ class LegacyInstalledPluginsTest {
         assertTrue(row.partial && row.enabled)
         assertEquals(listOf("new"), row.enabledModels)
         assertEquals(io.github.jackwener.dsh.R.string.ms_diag_listing_dns, listingHint("HTTP 502 · listing_dns"))
+    }
+
+    @Test fun pluginWithoutManualPicksUsesOnlyItsLiveModels() {
+        val snapshot = JSONObject("""{"providers":[
+            {"id":"workbuddy","plugin":true,"models":[],"enabledModels":[]},
+            {"id":"workbuddy-ai","plugin":true},
+            {"id":"direct"}],"entries":[
+            {"owner":"workbuddy","model":"shared"},
+            {"owner":"workbuddy-ai","model":"shared"},
+            {"owner":"workbuddy-ai","model":"max-model"},
+            {"owner":"workbuddy","model":""},
+            {"owner":"direct","model":"other"}]}""")
+        val vendors = snapshot.rows("providers")
+        val rows = magpieProviderRows(vendors, snapshot.rows("entries"))
+        assertEquals(listOf("shared", "max-model"), rows.first().models)
+        assertEquals(rows.first().models, rows.first().enabledModels)
+        assertTrue(rows.first().matches("max-model"))
+        assertTrue(rows.last().models.isEmpty())
+        assertEquals(0, vendors.first().getJSONArray("models").length())
+        vendors[1].put("off", true)
+        assertEquals(listOf("shared"), magpieProviderRows(vendors, snapshot.rows("entries")).first().models)
     }
 
     @Test fun workBuddyProvidersShareOnePresentationRow() {

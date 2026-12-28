@@ -8,6 +8,7 @@
   "main": "./index.js",
   "exports": {
     ".": "./index.js",
+    "./delegation": "./delegation.js",
     "./hardline": "./hardline.js",
     "./experience": "./experience.js",
     "./continuation": "./continuation.js",
@@ -18,7 +19,7 @@
     "./translate": "./translate.js",
     "./package.json": "./package.json"
   },
-  "files": ["index.js", "guidance.js", "hardline.js", "assistant-reply.js", "experience.js", "continuation.js", "task-mode.js", "feedback-publish.js", "session-model.js", "session-fork.js", "observations.js", "session-title.js", "translate.js", "package.json"],
+  "files": ["index.js", "delegation.js", "guidance.js", "hardline.js", "assistant-reply.js", "experience.js", "continuation.js", "task-mode.js", "feedback-publish.js", "session-model.js", "session-fork.js", "observations.js", "session-title.js", "translate.js", "package.json"],
   "engines": {
     "dsh": "0.2.2-rc.5"
   }

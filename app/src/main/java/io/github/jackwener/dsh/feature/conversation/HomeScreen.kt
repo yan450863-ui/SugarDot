@@ -135,6 +135,13 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     }
     val homeLifecycle = LocalLifecycleOwner.current.lifecycle
     val shownSession by rememberUpdatedState(currentId)
+    LaunchedEffect(vm, homeLifecycle) {
+        homeLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            vm.repositoryAccess.openKeychain.collect { request ->
+                if (shownSession == request.sessionId && request.accepted.complete(true)) onSettings("github-connect")
+            }
+        }
+    }
     var linkDialog by remember { mutableStateOf<io.github.jackwener.dsh.core.ecosystem.LinkDialogRequest?>(null) }
     LaunchedEffect(vm, homeLifecycle) {
         homeLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -157,7 +164,8 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     }
     val temporary by vm.temporary.collectAsStateWithLifecycle()
     val host by vm.workspace.collectAsStateWithLifecycle()
-    val hosts by vm.hosts.collectAsStateWithLifecycle()
+    val allPairedHosts by vm.hosts.collectAsStateWithLifecycle()
+    val hosts = allPairedHosts.filterNot { it.coopOnly }
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
     val desktop = hosts.firstOrNull { it.id == host && it.desktopBridge }
     val browser = remember(desktop?.id) { DesktopBrowse() }
@@ -267,7 +275,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 focusManager.clearFocus()
                 keyboard?.hide()
                 if (fromChat && toRightMenu) {
-                    panelPage = if (temporary != null || vm.taskDrawerHistory.hasNews(visibleDownloads, visibleTasks)) {
+                    panelPage = if (temporary != null || vm.taskDrawerHistory.hasNews(visibleDownloads, visibleTasks, currentId)) {
                         HeaderPage.Tasks
                     } else HeaderPage.Menu
                 }
@@ -284,7 +292,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                         onTemporary = if (local) ({ vm.openTemporary(); scope.launch { menus.show(HomeMenu.Closed) } }) else null,
                         onOpen = { leaveDesktop(); vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
                         onSettings = { section -> scope.launch { menus.show(HomeMenu.Closed) }; onSettings(section) },
-                        onRename = vm::rename, onPin = vm::pin, onMute = vm::mute, onArchive = vm::archive, onDelete = vm::delete,
+                        onRename = vm::rename, onPin = vm::pin, onMove = vm::moveSessionToProject, onArchive = vm::archive, onDelete = vm::delete,
                         projectIndex = projectIndex.takeIf { local },
                         projectRepository = vm.workspaceRepository.takeIf { local },
                         onNewInProject = { projectId ->
@@ -602,10 +610,10 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
                     closeModelPicker) { if (modelPicker.reservedHeightPx > 0) returnToEditor() else closeModelPicker() }
             } else LaunchedEffect(Unit) { closeModelPicker() }
         } else SugarModelPicker(
-            current, settings, pickerHeight, nativeAvailable, modelPending,
+            current, vm.fastRoute(currentId), settings, pickerHeight, nativeAvailable, modelPending,
             onManage = { closeModelPicker(); onSettings("Model") },
-            onConfirm = { provider, model, effort, effortChanged ->
-                vm.confirmModelSelection(currentId, provider, model, effort, effortChanged)
+            onConfirm = { provider, model, effort, effortChanged, fast ->
+                vm.confirmModelSelection(currentId, provider, model, effort, effortChanged, fast)
                 if (modelPicker.reservedHeightPx > 0) returnToEditor() else closeModelPicker()
             },
             modifier = Modifier.align(Alignment.BottomCenter),
@@ -701,7 +709,6 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
                        engineState: io.github.jackwener.dsh.core.engine.EngineState, screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute,
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (live.running) TodoDock(conv.todos, writtenThisTurn = conv.turns.lastOrNull()?.let { it.status == io.github.jackwener.dsh.core.session.TurnStatus.Running && it.todos != null } == true)
         QueueDock(live.queue, onEdit = { q ->
             vm.editQueued(q.id)?.let { text ->
                 composer.text = if (composer.text.isEmpty()) text else text + "\n\n" + composer.text
@@ -745,14 +752,16 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         if (dir == null) android.widget.Toast.makeText(context, R.string.workdir_outside, android.widget.Toast.LENGTH_LONG).show()
         else vm.setWorkingDirectory(dir.path) { ok -> if (!ok) android.widget.Toast.makeText(context, R.string.workdir_failed, android.widget.Toast.LENGTH_LONG).show() }
     }
+    val needsModel = live.hostId == null && model.retiredRoute
     val send: () -> Unit = send@{
+        if (needsModel) {
+            android.widget.Toast.makeText(context, R.string.sugar_select_model, android.widget.Toast.LENGTH_SHORT).show()
+            return@send
+        }
         val space = io.github.jackwener.dsh.core.ecosystem.explicitJianSpace(composer.text.removePrefix("/goal ").removePrefix("/plan "))
         val outgoing = composer.outgoingText(context)
-        val text = prepare(when {
-            outgoing.startsWith("/plan ") -> "请为以下任务制定分步计划，先列出步骤和验收条件，等我确认后再执行。\n" + outgoing.removePrefix("/plan ")
-            outgoing.startsWith("/goal ") -> "请以以下目标为准推进任务，说明完成标准，执行后核对结果。\n" + outgoing.removePrefix("/goal ")
-            else -> outgoing
-        })
+        // Keep the mode command intact so the engine can enforce read-only planning.
+        val text = prepare(outgoing)
         val images = composer.images.map { it.mime to it.base64 }
         val editing = composer.editing
         composer.clear()
@@ -766,7 +775,8 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         composer.text = listOf(draft, composer.text).filter { it.isNotBlank() }.joinToString("\n\n")
         vm.consumeRestoredDraft()
     }
-    val modelNotice = live.model?.takeIf { model.fellBack }?.let {
+    val modelNotice = if (needsModel) stringResource(R.string.sugar_select_model)
+    else live.model?.takeIf { model.fellBack && !retiredPhoneRoute(it.provider, it.model) }?.let {
         stringResource(R.string.session_model_gone, modelLabel(it.model), modelLabel(model.choice.model))
     }
     val connected = remote?.state as? io.github.jackwener.dsh.core.remote.RemoteState.Connected
@@ -791,11 +801,15 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         }),
         workingDirectory = workingDirectory?.takeIf { remote == null }?.let { io.github.jackwener.dsh.core.platform.Workspace.displayPath(home.path, it) },
     )
+    val reply: (String) -> Boolean = { text ->
+        val card = live.takeover ?: live.permission ?: live.approval ?: live.question
+        card != null && vm.messageFromCard(live.sessionId, card, text)
+    }
     when {
-        live.takeover != null -> TakeoverCard(live.takeover) { vm.answerTakeover(live.takeover.requestKey, it) }
-        live.permission != null -> PermissionCard(live.permission) { vm.answerPermission(live.permission.requestKey, it) }
-        live.approval != null -> ApprovalCard(live.approval) { vm.approve(live.approval, it) }
-        live.question != null -> QuestionCard(live.question, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
+        live.takeover != null -> TakeoverCard(live.takeover, reply) { vm.answerTakeover(live.takeover.requestKey, it) }
+        live.permission != null -> PermissionCard(live.permission, reply) { vm.answerPermission(live.permission.requestKey, it) }
+        live.approval != null -> ApprovalCard(live.approval, reply) { vm.approve(live.approval, it) }
+        live.question != null -> QuestionCard(live.question, onMessage = reply, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
         sugarSettings != null && onTakePicture != null -> SugarComposer(
             composer, model.choice,
             onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,
@@ -804,7 +818,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
         )
         else -> Composer(
-            composer, live.running, live.preset, vm::setPreset, model.choice, settings.providers, vm::setModel, conv.contextTokens,
+            composer, live.running, live.preset, { vm.setPreset(live.sessionId, it) }, model.choice, settings.providers, vm::setModel, conv.contextTokens,
             onSend = send,
             onStop = { vm.stop(live.sessionId) },
             // #53: this conversation's own model is gone; the next message runs on the default.
@@ -817,6 +831,12 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
             remoteLabel = remote?.label, phonePicker = phonePicker,
             nativeDeepSeekAvailable = nativeDeepSeekAvailable,
             honorDraftFocusRequests = honorDraftFocusRequests,
+            permissionDefault = settings.defaultPreset.takeIf {
+                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
+            },
+            followsDefault = live.presetOverride == null &&
+                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId),
+            onFollow = { vm.setPreset(live.sessionId, null) },
         )
     }
 }

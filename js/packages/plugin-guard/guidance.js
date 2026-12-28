@@ -34,7 +34,6 @@ export function scopedCapabilities(ctx, agent, descriptors) {
     descriptors: descriptors.filter(d => available(d.name)),
     deviceTools: descriptors.some(d => available(d.name)),
     shell: available('bash'),
-    todo: available('todo_write'),
     guide: available('sugardot_guide'),
     webSearch: available('web_search'),
     image: available('generate_image'),

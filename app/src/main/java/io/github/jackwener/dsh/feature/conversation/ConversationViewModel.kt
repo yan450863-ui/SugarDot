@@ -77,8 +77,19 @@ open class ConversationController(
     private val sessionId = MutableStateFlow(store.lastSessionId() ?: store.newSessionId())
     val id: String get() = sessionId.value
     val currentId: StateFlow<String> = sessionId
+    internal fun updateDelegation(mode: io.github.jackwener.dsh.core.data.SubagentMode?, limit: Int?, result: (Boolean?) -> Unit) {
+        viewModelScope.launch {
+            val synced = try { store.updateDelegation(mode, limit) }
+            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+            catch (_: Exception) { null }
+            result(synced)
+        }
+    }
     internal fun subagents(parentId: String) = store.observeChildren(parentId)
-    internal suspend fun setSessionSubagent(parentId: String, model: String?) = store.setSessionSubagent(parentId, model)
+    internal suspend fun setSessionSubagent(parentId: String, model: String?) {
+        require(!retiredPhoneRoute(null, model)) { "请选择可用的模型" }
+        store.setSessionSubagent(parentId, model)
+    }
     internal fun buddyProgress(childId: String) = flow {
         emitAll(store.state(childId))
     }.distinctUntilChangedBy { Triple(it.events.size, it.running, it.assistantPreview != null) }
@@ -304,6 +315,9 @@ open class ConversationController(
     fun retry(e: TurnError) = viewModelScope.launch { store.retry(sessionId.value, e) }
     /** 继续 on a turn's end card (work remains). */
     fun continueTask() = viewModelScope.launch { store.continueTask(sessionId.value) }
+    fun messageFromCard(owner: String, card: Any, text: String): Boolean =
+        owner == sessionId.value && store.messageFromCard(owner, card, text)
+
     fun approve(a: PendingApproval, outcome: ApprovalOutcome) = store.answerApproval(a.requestKey, outcome)
     fun answer(q: PendingQuestion, answers: Map<String, Pair<List<String>, String?>>) =
         if (q.jianSpaceCard) store.answerSpace(q, answers["space"]?.first?.singleOrNull()) else store.answerQuestion(q.requestKey, answers)
@@ -313,9 +327,12 @@ open class ConversationController(
     fun removeQueued(id: String) = store.removeQueued(sessionId.value, id)
     fun editQueued(id: String): String? = store.editQueued(sessionId.value, id)
     fun sendQueuedNow(id: String) = viewModelScope.launch { store.sendQueuedNow(sessionId.value, id) }
-    fun setPreset(p: PermissionPreset?) = viewModelScope.launch { store.setPreset(sessionId.value, p) }
+    fun setPreset(owner: String, p: PermissionPreset?) = viewModelScope.launch {
+        if (owner == sessionId.value) store.setPreset(owner, p)
+    }
     /** This conversation's model ([provider] "" = DeepSeek); the default (设置 → 模型服务) stays as it is. */
     fun setModel(provider: String, m: String) = viewModelScope.launch {
+        if (retiredPhoneRoute(provider, m)) return@launch
         val id = sessionId.value
         val live = store.state(id).value
         val picked = SessionModel(provider, m)
@@ -326,8 +343,9 @@ open class ConversationController(
         if (SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, m)
     }
 
-    internal fun confirmModelSelection(id: String, provider: String, model: String, level: String?, effortChanged: Boolean) = viewModelScope.launch {
-        if (sessionId.value != id) return@launch
+    internal fun fastRoute(id: String) = store.fastRoutes[id]?.takeUnless { retiredPhoneRoute(it.first, it.second) }
+    internal fun confirmModelSelection(id: String, provider: String, model: String, level: String?, effortChanged: Boolean, fast: Boolean? = null) = viewModelScope.launch {
+        if (sessionId.value != id || retiredPhoneRoute(provider, model)) return@launch
         val st = settings.value
         val live = store.state(id).value
         if (sessionId.value != id) return@launch
@@ -337,6 +355,9 @@ open class ConversationController(
         val sameModel = current.provider == provider && current.model == model
         val picked = SessionModel(provider, model)
         if (!SessionModels.available(picked, st)) return@launch
+        if (fast != null) {
+            if (fast) store.fastRoutes[id] = provider to model else store.fastRoutes.remove(id)
+        }
         if (sameModel && !effortChanged) {
             if (SessionModels.acceptsRecentChoice(live)) settingsRepo.rememberConversationModel(provider, model)
             return@launch
@@ -358,8 +379,11 @@ open class ConversationController(
     fun markSeen() = store.setViewing(this, id)
 
     /** The conversation's working directory (#76): chosen for its first message, else its own; null = home. */
-    val workingDirectory: StateFlow<String?> = combine(currentId, conversation, store.pendingWorkingDirectories, workspaceRepository.state) { id, c, p, index -> p[id] ?: c.cwd ?: index.bindings[id]?.rootPath }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val workingDirectory: StateFlow<String?> = combine(currentId, conversationBySession, store.pendingWorkingDirectories, workspaceRepository.state) { id, frame, pending, index ->
+        val binding = index.bindings[id]
+        io.github.jackwener.dsh.core.session.pendingSessionDirectory(binding?.takeIf { it.pendingProjectRoot }?.rootPath, pending[id])
+            ?: frame?.takeIf { it.first == id }?.second?.cwd ?: binding?.rootPath
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, null)
     fun setWorkingDirectory(path: String, onDone: (Boolean) -> Unit) = viewModelScope.launch { onDone(store.setWorkingDirectory(sessionId.value, path).isSuccess) }
 
     override fun onCleared() { store.setViewing(this, null) }
@@ -376,14 +400,15 @@ class HomeViewModel @Inject constructor(
     internal val browsers: io.github.jackwener.dsh.core.browser.BrowserController,
     internal val downloads: io.github.jackwener.dsh.core.ecosystem.BackgroundDownloads,
     internal val multiAppDiagnostics: io.github.jackwener.dsh.core.ecosystem.MultiAppDiagnostics,
+    internal val repositoryAccess: io.github.jackwener.dsh.core.feedback.RepositoryAccess,
     internal val taskDrawerHistory: TaskDrawerHistory,
 ) : ConversationController(store, engine, settings, remoteHosts, remotes) {
     init { downloads.restore() }
-    internal suspend fun reviewMemory() = store.reviewMemory(currentId.value)
 
     /** The workspace the drawer lists and new conversations run in (#51): null = this phone, else a remote host id. */
     val workspace: StateFlow<String?> = remoteHosts.workspace.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val hosts: StateFlow<List<RemoteHost>> = remoteHosts.hosts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    internal val peers get() = store.peerLinks
     val remoteStates: StateFlow<Map<String, RemoteState>> = remotes.states
 
     internal suspend fun desktopSession(host: RemoteHost) = remoteHosts.desktopSession(host)
@@ -438,7 +463,9 @@ class HomeViewModel @Inject constructor(
         closeDetails()
     }
     suspend fun temporaryReply(requestId: String, messages: List<Pair<String, String>>, instruction: String): String {
-        val route = engine.sessionRoute(SessionModels.default(settings.value))
+        val selected = SessionModels.default(settings.value)
+        check(!retiredPhoneRoute(selected.provider, selected.model)) { "请先在模型服务中选择可用的模型" }
+        val route = engine.sessionRoute(selected)
         val peer = engine.sdk(route)
         return try {
             peer.request("android/temporary/reply", buildJsonObject {
@@ -476,12 +503,30 @@ class HomeViewModel @Inject constructor(
     override fun newSession() {
         leaveTemporary()
         super.newSession()
-        val id = this.id
-        val selected = workspaceRepository.state.value.selectedProjectId
-        prepareWorkspace(id) {
+        val target = id
+        prepareWorkspace(target) {
             val host = remoteHosts.workspace.first()
-            store.setHost(id, host)
-            if (host == null && selected != null) store.selectProject(id, selected)
+            store.setHost(target, host)
+            // Only the project-specific action creates a bound chat. Never inherit the previous row's project.
+            if (host == null && id == target) workspaceRepository.setSelectedProject(null)
+        }
+    }
+
+    fun moveSessionToProject(sessionId: String, projectId: String?, done: (String?) -> Unit) {
+        viewModelScope.launch {
+            val error = try {
+                awaitWorkspace(sessionId)
+                if (store.moveSessionToProject(sessionId, projectId) && id == sessionId) {
+                    requestedWorkspaceFile.value = null
+                    workspaceDetails.value = null
+                }
+                null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                failure.message?.takeIf { it.isNotBlank() } ?: "移动对话失败，请重试"
+            }
+            done(error)
         }
     }
 
@@ -520,6 +565,7 @@ class HomeViewModel @Inject constructor(
 
     /** Switches the workspace; the screen moves to a new conversation there. */
     fun setWorkspace(hostId: String?) = viewModelScope.launch {
+        if (hostId != null && remoteHosts.get(hostId)?.coopOnly == true) return@launch
         if (hostId != remoteHosts.workspace.first()) {
             remoteHosts.setWorkspace(hostId)
             newSession()
@@ -568,7 +614,6 @@ class HomeViewModel @Inject constructor(
 
     fun rename(id: String, title: String) = viewModelScope.launch { store.renameByUser(id, title) }
     fun pin(id: String, pinned: Boolean) = viewModelScope.launch { store.setPinned(id, pinned) }
-    fun mute(id: String, muted: Boolean) = viewModelScope.launch { store.setMuted(id, muted) }
     fun archive(id: String, archived: Boolean) = viewModelScope.launch {
         store.setArchived(id, archived)
         if (archived && id == this@HomeViewModel.id) newSession()

@@ -76,7 +76,7 @@ private fun Block.canFold(): Boolean {
     if (this !is Block.Tool) return this is Block.Reasoning
     if (state != ToolState.Done) return false
     return when (ToolPresentation.info(name).body) {
-        BodyKind.Question, BodyKind.Screen, BodyKind.Todo -> false
+        BodyKind.Question, BodyKind.Screen -> false
         BodyKind.Terminal -> when (TurnCommandResult.from(this).state) {
             TurnCommandState.PASSED, TurnCommandState.UNKNOWN -> true
             else -> false

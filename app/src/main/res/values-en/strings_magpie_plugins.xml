@@ -6,7 +6,6 @@
     <string name="magpie_plugin_installed">Installed</string>
     <string name="magpie_plugin_install">Install</string>
     <string name="magpie_plugin_install_confirm">Install %1$s %2$s. What it offers is then available on this device.</string>
-    <string name="magpie_plugin_search_summary">Adds 21 Magpie search sources. Four work without an API key.</string>
     <string name="magpie_plugin_source_code">Source code</string>
     <string name="magpie_plugin_sources">Search sources</string>
     <string name="magpie_plugin_no_key">Works without a key</string>

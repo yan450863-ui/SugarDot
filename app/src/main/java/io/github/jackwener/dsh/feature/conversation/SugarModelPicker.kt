@@ -89,9 +89,7 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.pressMotion
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.extensions.BETA_PROVIDER
-import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
 import io.github.jackwener.dsh.core.provider.ModelChoice
-import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.session.ResolvedModel
 import io.github.jackwener.dsh.core.session.SessionModel
@@ -163,7 +161,7 @@ internal fun reasoningSteps(options: List<Pair<String, String>>) = options.filte
 
 internal data class ModelRoute(
     val id: String, val name: String, val models: List<String>, val mark: String = "",
-    val grouped: Boolean = false, val label: (String) -> String = ::modelLabel,
+    val label: (String) -> String = ::modelLabel,
     val window: (String) -> Long? = { null }, val levels: (String) -> List<Pair<String, String>> = { emptyList() },
     val defaultLevel: (String) -> String? = { null },
 )
@@ -173,19 +171,19 @@ internal data class ModelDraft(val provider: String, val model: String, val leve
 @Composable
 internal fun SugarModelPicker(
     current: ResolvedModel,
+    fastRoute: Pair<String, String>?,
     settings: Settings,
     height: Dp,
     nativeAvailable: Boolean,
     modelPending: Boolean,
     onManage: () -> Unit,
-    onConfirm: (String, String, String?, Boolean) -> Unit,
+    onConfirm: (String, String, String?, Boolean, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val officialDeepSeek = stringResource(R.string.deepseek_official_title)
     val routes = remember(settings, nativeAvailable, officialDeepSeek) {
-        val configured = settings.providers.filter { it.enabled && it.models.isNotEmpty() }.map { provider ->
+        val configured = settings.providers.directChatProviders().filter { it.enabled && it.models.isNotEmpty() }.map { provider ->
             ModelRoute(provider.id, provider.name, provider.models, provider.displayIcon.orEmpty(),
-                grouped = provider.id == MAGPIE_GROUP_PROVIDER,
                 label = { provider.modelNames[it] ?: modelLabel(it) },
                 window = { ModelChoice(provider, it).contextWindow },
                 levels = { id -> ReasoningLevels.of(provider, id, settings.reasoningCatalog)?.levels.orEmpty().map { it.id to it.name } },
@@ -198,7 +196,7 @@ internal fun SugarModelPicker(
     }
     val initial = current.selection
     SugarPickerContent(routes, ModelDraft(initial.provider, initial.model, initial.reasoningOverride ?: initial.effort),
-        height, onConfirm, modifier, onManage = onManage, modelPending = modelPending)
+        height, onConfirm, modifier, onManage = onManage, modelPending = modelPending, fastRoute = fastRoute)
 }
 
 /** One keyboard dock and one set of controls. A route carries only the capabilities of its source. */
@@ -206,9 +204,10 @@ internal fun SugarModelPicker(
 @Composable
 internal fun SugarPickerContent(
     routes: List<ModelRoute>, initial: ModelDraft, height: Dp,
-    onConfirm: (String, String, String?, Boolean) -> Unit,
+    onConfirm: (String, String, String?, Boolean, Boolean) -> Unit,
     modifier: Modifier = Modifier, onManage: (() -> Unit)? = null,
     onDismiss: () -> Unit = {}, modelPending: Boolean = false,
+    fastRoute: Pair<String, String>? = null,
 ) {
     val colors = Dsh.colors
     var draft by remember { mutableStateOf(initial) }
@@ -216,6 +215,9 @@ internal fun SugarPickerContent(
     val route = routes.firstOrNull { it.id == tab } ?: routes.firstOrNull()
     // Browsing providers must never apply a model from a different column.
     val validDraft = route?.takeIf { it.id == draft.provider && draft.model in it.models }
+    val showFast = onManage != null && validDraft != null && validDraft.id != BETA_PROVIDER &&
+        draft.model.substringAfterLast('/').startsWith("gpt-", ignoreCase = true) && draft.model.substringAfterLast('/').getOrNull(4)?.isDigit() == true
+    var fast by remember(draft.provider, draft.model, fastRoute) { mutableStateOf(fastRoute == (draft.provider to draft.model)) }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val confirm = stringResource(R.string.sugar_model_confirm)
@@ -237,7 +239,7 @@ internal fun SugarPickerContent(
         ) {
             val reasoningOptions = reasoningSteps(validDraft?.levels?.invoke(draft.model).orEmpty())
             Row(Modifier.fillMaxWidth().zIndex(1f).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                horizontalArrangement = Arrangement.spacedBy(if (showFast) 2.dp else 8.dp)) {
                 if (reasoningOptions.isNotEmpty()) {
                     key(draft.provider, draft.model) {
                         ReasoningRail(reasoningOptions, draft.level, Modifier.weight(1f)) {
@@ -248,13 +250,26 @@ internal fun SugarPickerContent(
                     Text(stringResource(R.string.sugar_select_model), Modifier.weight(1f).padding(start = 4.dp),
                         style = DshType.base16m, color = colors.labelPrimary)
                 }
+                if (showFast) {
+                    val hint = io.github.jackwener.dsh.feature.settings.rememberSettingHint()
+                    val label = stringResource(R.string.gpt_priority)
+                    val cost = stringResource(R.string.gpt_priority_cost)
+                    androidx.compose.material3.IconToggleButton(checked = fast, onCheckedChange = {
+                        fast = it
+                        if (it) hint(cost)
+                    }, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+                        Box(Modifier.size(32.dp).background(if (fast) Color(0xFFFFCF55) else colors.selector, CircleShape), contentAlignment = Alignment.Center) {
+                            DIcon(R.drawable.dsw_bolt_outline, size = 18.dp, tint = if (fast) Color(0xFF573600) else colors.labelSecondary)
+                        }
+                    }
+                }
                 IconButton(onClick = onManage ?: onDismiss, modifier = Modifier.size(48.dp).pressMotion(manageSource, CircleShape)
                     .clip(CircleShape).semantics { contentDescription = manage }, interactionSource = manageSource) {
                     Box(Modifier.size(36.dp).background(colors.selector, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
                         DIcon(if (onManage == null) R.drawable.dsw_close_outline else R.drawable.dsw_settings_outline, size = 18.dp, tint = colors.labelSecondary)
                     }
                 }
-                IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged) },
+                IconButton(onClick = { onConfirm(draft.provider, draft.model, draft.level, draft.effortChanged, showFast && fast) },
                     enabled = validDraft != null, modifier = Modifier.size(48.dp).pressMotion(confirmSource, CircleShape)
                         .clip(CircleShape).semantics { contentDescription = confirm }, interactionSource = confirmSource) {
                     Box(Modifier.size(36.dp).clip(CircleShape)
@@ -288,7 +303,7 @@ internal fun SugarPickerContent(
                     verticalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(4.dp)) {
                     items(routes, key = { it.id }) { candidate ->
                         val active = candidate.id == route.id
-                        val name = if (candidate.grouped) stringResource(R.string.magpie_groups) else candidate.name
+                        val name = candidate.name
                         val mark = candidate.mark.takeUnless { it.isBlank() || it == "builtin:" }
                             ?: when {
                                 name.contains("deepseek", true) -> "builtin:deepseek-color"
@@ -314,9 +329,7 @@ internal fun SugarPickerContent(
                                     scaleX = (20f + 8f * t) / 28f
                                     scaleY = scaleX
                                 }, contentAlignment = Alignment.Center) {
-                                    if (candidate.grouped) {
-                                        DIcon(R.drawable.dsw_data_outline, size = 28.dp, tint = colors.info)
-                                    } else ProviderMark(mark, name, 28.dp)
+                                    ProviderMark(mark, name, 28.dp)
                                 }
                                 Text(name, Modifier.weight(1f), style = DshType.xxs12m,
                                     color = androidx.compose.ui.graphics.lerp(mutedInk, selectedInk, t),

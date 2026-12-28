@@ -44,14 +44,21 @@ class AgentsAnywhereConnection @Inject constructor(private val extensions: Exten
         }
     }
 
+    suspend fun expirePending() {
+        val current = pending ?: return
+        kotlinx.coroutines.delay((current.deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+        if (pending === current) cancel(Status.Expired)
+    }
+
     fun cancel(status: Status = Status.Idle) {
-        if (_status.value == Status.Saving) return
+        if (_status.value == Status.Saving || _status.value == Status.Preparing) return
         pending = null
         _status.value = status
     }
 
     fun receive(uri: Uri): (suspend () -> Unit)? {
         if (uri.scheme != "dsh-android" || uri.encodedAuthority != "agents-anywhere" || uri.encodedPath != "/oauth" || uri.fragment != null) return null
+        if (_status.value != Status.Waiting) return null
         val attempt = pending ?: return null
         if (uri.getQueryParameters("state").singleOrNull() != attempt.flow.state) return null
         pending = null
@@ -87,6 +94,7 @@ class AgentsAnywhereConnection @Inject constructor(private val extensions: Exten
             val existing = attempt.existingId?.let { id ->
                 checkNotNull(servers.firstOrNull { it.id == id && it.agentsAnywhereExpiresAt != null && it.url == attempt.flow.resource.toString() })
             }
+            if (existing == null) check(servers.none { it.url == attempt.flow.resource.toString() })
             val server = McpServer(
                 id = existing?.id ?: McpServer.newId("agents_anywhere", servers.map { it.id }),
                 name = "Agents Anywhere",
@@ -99,6 +107,7 @@ class AgentsAnywhereConnection @Inject constructor(private val extensions: Exten
             val headers = mapOf("Authorization" to "Bearer ${grant.token}")
             val test = extensions.testMcp(server, headers)
             check(test.ok && test.tools.isNotEmpty() && test.tools.all { it.name in grant.tools })
+            check(extensions.servers().firstOrNull { it.id == server.id } == existing)
             extensions.client.askBeforeCall("mcp:${server.id}", true)
             extensions.saveMcp(server, headers)
             _status.value = Status.Connected

@@ -232,6 +232,8 @@ func foreignToSignin(body []byte) (checkpointWriter, bool) {
 // checkpointWriter is who sealed a compaction: the key or account
 // (candidate.who), its provider and the model it answered as.
 type checkpointWriter struct {
+	Endpoint string `json:"endpoint,omitempty"`
+
 	Who      string    `json:"who"`
 	Provider string    `json:"provider"`
 	Model    string    `json:"model,omitempty"`
@@ -326,7 +328,7 @@ func wroteCheckpoint(enc string, c candidate) {
 	now := time.Now()
 	checkpoints.Lock()
 	checkpointFor(enc) // the file's, read in first so the write keeps them
-	checkpoints.m[checkpointKey(enc)] = checkpointWriter{Who: c.who(), Provider: c.p.ID, Model: c.model, At: now}
+	checkpoints.m[checkpointKey(enc)] = checkpointWriter{Who: c.who(), Provider: c.p.ID, Model: c.model, At: now, Endpoint: checkpointKey(c.p.Base(provider.Responses))}
 	checkpoints.Unlock()
 	saveCheckpoints()
 }

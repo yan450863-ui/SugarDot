@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** #58: cache hit rate next to token usage, and the todo dock folding away once the list is done. */
+/** #58: cache hit rate next to token usage. */
 class TurnStatsTest {
     @Test fun cacheHitRateIsCacheReadOverTheWholePrompt() {
         // dsh's counts are disjoint: input = uncached + cacheRead + cacheWrite.
@@ -48,18 +48,5 @@ class TurnStatsTest {
         assertEquals(2, total.missingCacheReports)
         assertEquals(0.4, total.cacheHitRate!!, 1e-9)
         assertTrue(total.cachePartial)
-    }
-
-    private fun items(vararg s: String) = s.mapIndexed { i, st -> TodoItem("t$i", st) }
-
-    @Test fun todoDockShowsOpenListsAndFoldsFinishedOnes() {
-        assertEquals(TodoDockMode.Hidden, todoDockMode(null, true))
-        assertEquals(TodoDockMode.Hidden, todoDockMode(emptyList(), true))
-        assertEquals(TodoDockMode.Open, todoDockMode(items("completed", "in_progress", "pending"), true))
-        // Work left from an earlier turn stays visible.
-        assertEquals(TodoDockMode.Open, todoDockMode(items("completed", "pending"), false))
-        // Finished in this turn: one 全部完成 line; finished in an earlier turn: gone.
-        assertEquals(TodoDockMode.AllDone, todoDockMode(items("completed", "completed"), true))
-        assertEquals(TodoDockMode.Hidden, todoDockMode(items("completed", "completed"), false))
     }
 }

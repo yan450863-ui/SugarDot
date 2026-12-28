@@ -266,6 +266,19 @@ private fun outline(item: CanvasElement): Path {
         "bubble" -> vertices(0f to 0f, 1f to 0f, 1f to .78f, .38f to .78f, .20f to 1f, .20f to .78f, 0f to .78f)
         "star" -> polygon(radial(10) { if (it % 2 == 0) 1f else .54f })
         "gear" -> polygon(radial(32) { if (it % 4 in 1..2) 1f else .79f })
+        "svg" -> Path().apply {
+            for ((op, args) in io.github.jackwener.dsh.core.session.canvasPath(item.path).orEmpty()) {
+                fun x(i: Int) = box.left + box.width * args[i] / 100f
+                fun y(i: Int) = box.top + box.height * args[i] / 100f
+                when (op) {
+                    'M' -> moveTo(x(0), y(1))
+                    'L' -> lineTo(x(0), y(1))
+                    'C' -> cubicTo(x(0), y(1), x(2), y(3), x(4), y(5))
+                    'Q' -> quadraticTo(x(0), y(1), x(2), y(3))
+                    'Z' -> close()
+                }
+            }
+        }
         "polygon" -> polygon(item.points.map { box.topLeft + it.offset() })
         "curve" -> smoothOutline(item.points.map { box.topLeft + it.offset() })
         "cloud" -> smoothOutline(listOf(.04f to .59f, .14f to .38f, .29f to .37f, .37f to .13f,

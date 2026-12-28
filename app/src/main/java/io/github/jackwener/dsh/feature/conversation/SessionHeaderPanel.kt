@@ -14,7 +14,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -37,7 +36,6 @@ import io.github.jackwener.dsh.core.data.FunctionChoice
 import io.github.jackwener.dsh.core.data.FunctionVendor
 import io.github.jackwener.dsh.feature.settings.SubagentPicker
 import io.github.jackwener.dsh.core.designsystem.*
-import io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.provider.isNativeDeepSeek
@@ -58,7 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-internal class ContextMeter(val tokens: Long, val window: Long) {
+internal class ContextMeter(val tokens: Long, val window: Long, val estimated: Boolean = false) {
     val fraction = (tokens.toFloat() / window.coerceAtLeast(1)).coerceIn(0f, 1f)
     val percent = (fraction * 100).toInt().coerceAtLeast(if (tokens > 0) 1 else 0)
 }
@@ -75,7 +73,7 @@ internal fun SessionHeaderPanel(
     val model by vm.model.collectAsStateWithLifecycle()
     val remote by vm.remote.collectAsStateWithLifecycle()
     val local = live.hostId == null
-    val meter = ContextMeter(conversation?.contextTokens ?: 0L, model.choice.contextWindow)
+    val meter = ContextMeter(conversation?.contextTokens ?: 0L, model.choice.contextWindow, conversation?.contextEstimated == true)
     ChatTopBar(title, onMenu, trailing = {
         if (conversation != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -121,13 +119,18 @@ private fun ControlPopup(vm: HomeViewModel, live: SessionLive, meter: ContextMet
         DMenu(page != null, { page = null }, Modifier.width(296.dp)) {
             val model by vm.model.collectAsStateWithLifecycle()
             val choice = model.choice
-            val summary = choice.provider?.let {
+            val summary = if (model.retiredRoute) stringResource(R.string.sugar_select_model) else choice.provider?.let {
                 stringResource(R.string.sugar_model_with_provider, it.name, it.modelNames[choice.model] ?: modelLabel(choice.model))
             } ?: modelLabel(choice.model)
-            SessionControlCard(page ?: target, live.preset, { vm.setPreset(it) }, live.hostId == null,
-                choice, meter, summary, { page = it }, { page = null })
+            val settings by vm.settings.collectAsStateWithLifecycle()
+            val canFollow = io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
+            SessionControlCard(page ?: target, live.preset, { vm.setPreset(live.sessionId, it) }, live.hostId == null,
+                choice, meter, summary, { page = it }, { page = null }, approximate = meter.estimated,
+                permissionDefault = settings.defaultPreset.takeIf { canFollow },
+                followsDefault = canFollow && live.presetOverride == null,
+                onFollow = { vm.setPreset(live.sessionId, null) })
             if (target == HeaderPage.Context) {
-                Text(stringResource(R.string.header_remaining, Fmt.tokens((choice.contextWindow - meter.tokens).coerceAtLeast(0L))),
+                Text(stringResource(R.string.header_remaining, (if (meter.estimated) "≈" else "") + Fmt.tokens((choice.contextWindow - meter.tokens).coerceAtLeast(0L))),
                     Modifier.padding(horizontal = 10.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 if (details != null) PanelItem(R.drawable.dsw_flat_list_outline, stringResource(R.string.task_details)) {
                     page = null
@@ -150,7 +153,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     val settings by vm.settings.collectAsStateWithLifecycle()
     val remote by vm.remote.collectAsStateWithLifecycle()
     val local = live.hostId == null
-    val meter = ContextMeter(conversation?.contextTokens ?: 0L, model.choice.contextWindow)
+    val meter = ContextMeter(conversation?.contextTokens ?: 0L, model.choice.contextWindow, conversation?.contextEstimated == true)
     val title = live.title.takeIf { conversation != null && (!conversation.isEmpty || live.running) }.orEmpty().ifBlank {
         conversation?.turns?.firstOrNull()?.user?.text?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.sugar_new_conversation)
@@ -159,12 +162,12 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     val nativeAvailable by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
     val selection = model.selection
     val levels = reasoningSteps(when {
-        !local -> emptyList()
+        !local || model.retiredRoute -> emptyList()
         selection.isDeepSeek -> if (nativeAvailable) Effort.entries.map { it.id to it.label } else emptyList()
         else -> model.reasoning(settings.reasoningCatalog)?.levels.orEmpty().map { it.id to it.name }
     })
     val level = selection.reasoningOverride ?: selection.effort
-    val summary = model.choice.provider?.let {
+    val summary = if (model.retiredRoute) stringResource(R.string.sugar_select_model) else model.choice.provider?.let {
         stringResource(R.string.sugar_model_with_provider, it.name, it.modelNames[model.choice.model] ?: modelLabel(model.choice.model))
     } ?: if (nativeAvailable) modelLabel(model.choice.model) else stringResource(R.string.sugar_select_model)
     fun details(tab: Int) { vm.openDetails(tab) }
@@ -180,17 +183,18 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         return
     }
     val context = LocalContext.current
-    val providers = remember(settings.providers) { settings.providers.associate { it.id to it.name } }
+    val direct = remember(settings.providers) { settings.providers.directChatProviders() }
+    val providers = remember(direct) { direct.associate { it.id to it.name } }
     val modelId = model.choice.model
     val source = conversation?.let { workRouteSource(live, it) }
     val sourceId = source?.s("provider")
-    val active = model.choice.provider ?: settings.providers.firstOrNull {
+    val active = if (model.retiredRoute) null else model.choice.provider ?: direct.firstOrNull {
         it.id == sourceId && (modelId in it.models || modelId == source.s("model"))
-    } ?: settings.providers.singleOrNull { it.enabled && modelId in it.models }
+    } ?: direct.singleOrNull { it.enabled && modelId in it.models }
     val nativeModel = nativeAvailable && selection.isDeepSeek &&
         io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS.any { it.first == modelId }
     val providerName = active?.name ?: if (nativeModel) "DeepSeek" else "?"
-    val displayModel = active?.modelNames?.get(modelId)?.takeIf { it.isNotBlank() && it != modelId }
+    val displayModel = if (model.retiredRoute) summary else active?.modelNames?.get(modelId)?.takeIf { it.isNotBlank() && it != modelId }
         ?: modelLabel(modelId).substringAfter('/').ifBlank { summary }
     val magpie = local && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE
     val reply = remember(live.sessionId, live.events.lastOrNull()?.seq) { live.events.lastOrNull { it.type == "assistant/message" } }
@@ -284,7 +288,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
         }
         if (current == HeaderPage.Tasks) { savedTabs.SaveableStateProvider("tasks/$id") { tasks() }; return@Column }
         if (record != null) {
-            key(record, id) { ChatRecordsPanel(ChatRecordsRequest(record, id = recordId, notebookSession = id.takeIf { record == RecordKind.NOTE }), projectId = vm.workspaceRepository.binding(id)?.projectId, projectName = { vm.workspaceRepository.project(it)?.name }, review = { vm.reviewMemory() }) { receipt ->
+            key(record, id) { ChatRecordsPanel(ChatRecordsRequest(record, id = recordId, notebookSession = id.takeIf { record == RecordKind.NOTE }), projectId = vm.workspaceRepository.binding(id)?.projectId, projectName = { vm.workspaceRepository.project(it)?.name }) { receipt ->
                 val message = listOfNotNull(receipt.label, receipt.detail).joinToString(" · ") { context.getString(it) }
                 android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
             } }
@@ -307,8 +311,6 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                 when (current) {
                     HeaderPage.Menu -> {
                         WorkHeading(title, stringResource(R.string.w_now)) {
-                            IconBtn(R.drawable.dsw_sliders_two_outline, { onPage(HeaderPage.Controls) }, size = 36.dp,
-                                iconSize = 17.dp, tint = workMuted, contentDescription = stringResource(R.string.header_controls))
                             if (local) Row(Modifier.heightIn(min = 44.dp).pressable({ onPage(HeaderPage.Notes) }, Radius.md)
                                 .padding(horizontal = 9.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -319,24 +321,6 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         if (local) WorkContext(providerName, displayModel, meter, conversation, model.choice.contextWindow, parts)
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
                         WorkCard {
-                            val todo = conversation.turns.lastOrNull()?.todos.orEmpty()
-                            val count = todo.count { it.status == "completed" }
-                            WorkTitle(R.drawable.dsw_checklist_outline, stringResource(R.string.w_progress)) {
-                                if (todo.isNotEmpty()) Text("$count/" + todo.size, style = DshType.xxs12m, color = workBlue)
-                            }
-                            if (todo.isNotEmpty()) {
-                                LinearProgressIndicator(progress = { count.toFloat() / todo.size }, modifier = Modifier.fillMaxWidth(),
-                                    color = Dsh.colors.success, trackColor = workLine, drawStopIndicator = {})
-                                todo.forEach { row ->
-                                    val active = row.status == "in_progress"
-                                    val done = row.status == "completed"
-                                    Row(Modifier.fillMaxWidth().background(workBlue.copy(alpha = if (active) .09f else 0f), Radius.md)
-                                        .padding(6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text(if (done) "✓" else if (active) "●" else "○", color = if (done) Dsh.colors.success else workBlue)
-                                        Text(row.content, style = DshType.xxs12, color = if (active) workInk else workMuted)
-                                    }
-                                }
-                            }
                             CommandCard(command)
                         }
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
@@ -346,7 +330,7 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                             GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
                         }
                         if (local) {
-                            val provider = model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
+                            val provider = if (model.retiredRoute) null else model.choice.provider ?: if (nativeAvailable && selection.isDeepSeek)
                                 nativeDeepSeekProvider(settings.deepSeekProvider, true) else null
                             val tokens = conversation.usage.takeUnless { it.isEmpty }?.let { Fmt.tokens(it.total) + " token" }
                             if (magpie) PanelSummary(R.drawable.dsw_gauge_outline, stringResource(R.string.header_usage),
@@ -383,10 +367,12 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                     }
                     HeaderPage.Agents -> {
                         key(id) {
+                            if (local) DelegationControls(settings.subagentMode, settings.subagentLimit, vm)
+                            if (local) PeerPanel(vm, id)
                             WorkAgents(children)
 
                             val follow = stringResource(R.string.title_model_follow)
-                            val plan = remember(settings, follow) { settings.subagentPlan(follow) }
+                            val plan = remember(settings, follow) { settings.subagentPlan(follow).withoutRetiredRoutes() }
                             val saved = settings.sessionSubagents[id]
                             val target = if (saved == null) plan.first?.first else plan.vendors.flatMap { it.models }.find { it.id == saved }
                             var picking by remember { mutableStateOf(false) }
@@ -514,7 +500,7 @@ private fun SessionBalance(provider: ProviderConfig?, tokens: String?, onUsage: 
     var busy by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val query: (suspend () -> String?)? = when {
-        provider == null || provider.id == MAGPIE_GROUP_PROVIDER -> null
+        provider == null -> null
         provider.preset == MAGPIE_PRESET -> {
             val vm = hiltViewModel<MagpieSettingsViewModel>()
             suspend { vm.savedBalance(provider.id.removePrefix("$MAGPIE_PRESET-")) }

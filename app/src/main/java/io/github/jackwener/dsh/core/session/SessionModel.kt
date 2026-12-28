@@ -4,6 +4,9 @@ import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.SessionEntity
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.engine.EngineRoute
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_PROVIDER
+import io.github.jackwener.dsh.core.magpie.retiredMagpieRoute
 import io.github.jackwener.dsh.core.model.ruleIdOfSession
 import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
 import io.github.jackwener.dsh.core.provider.ModelChoice
@@ -57,8 +60,11 @@ data class ResolvedModel(
 }
 
 object SessionModels {
+    private val unavailable = SessionModel(UNAVAILABLE_PROVIDER, UNAVAILABLE_MODEL)
+
     /** The settings default as a conversation's model. */
     fun default(st: Settings): SessionModel {
+        if (retiredMagpieRoute(st.provider, st.model)) return unavailable
         if (st.provider.isNotEmpty()) return configuredEffort(SessionModel(st.provider, st.model), st)
         val c = st.choice
         return c.provider?.let { SessionModel(it.id, c.model, st.reasoningChoice) } ?: SessionModel("", c.model, st.effort.id)
@@ -68,6 +74,8 @@ object SessionModels {
         live.hostId == null && '/' !in live.sessionId && ruleIdOfSession(live.sessionId) == null
 
     fun lastChoice(st: Settings): SessionModel? {
+        if (retiredMagpieRoute(st.lastConversationProvider, st.lastConversationModel) ||
+            st.lastConversationProvider == UNAVAILABLE_PROVIDER) return unavailable
         val provider = st.lastConversationProvider ?: return null
         val model = st.lastConversationModel ?: return null
         return SessionModel(provider, model).takeIf { available(it, st) }
@@ -80,17 +88,24 @@ object SessionModels {
         resolve(live.model ?: lastChoice(st).takeIf { prefersLastModel(live, st) }, st)
 
     /** The row's model, or null (follows the default). */
-    fun of(row: SessionEntity?): SessionModel? =
-        row?.modelProvider?.let { p -> row.modelId?.takeIf { it.isNotEmpty() }?.let { SessionModel(p, it, row.modelEffort) } }
+    fun of(row: SessionEntity?): SessionModel? {
+        if (row == null) return null
+        if (row.hostId == null && retiredMagpieRoute(row.modelProvider, row.modelId)) return unavailable
+        return row.modelProvider?.let { p -> row.modelId?.takeIf { it.isNotEmpty() }?.let { SessionModel(p, it, row.modelEffort) } }
+    }
 
     /** Whether [m] can still run: a DeepSeek model the app offers, or an enabled provider that still lists the model. */
     fun available(m: SessionModel, st: Settings): Boolean =
-        if (m.isDeepSeek) DEEPSEEK_MODELS.any { it.first == m.model }
+        if (m.provider == UNAVAILABLE_PROVIDER || retiredMagpieRoute(m.provider, m.model)) false
+        else if (m.isDeepSeek) DEEPSEEK_MODELS.any { it.first == m.model }
         else st.providers.any { it.id == m.provider && it.enabled && m.model in it.models }
 
     /** What a conversation with [saved] (null = none of its own) runs as with [st]. */
     fun resolve(saved: SessionModel?, st: Settings): ResolvedModel {
         val current = saved
+        if (current != null && (current.provider == UNAVAILABLE_PROVIDER || retiredMagpieRoute(current.provider, current.model))) {
+            return ResolvedModel(unavailable, ModelChoice(null, UNAVAILABLE_MODEL))
+        }
         if (current?.reasoningOnly == true) {
             val fallback = default(st)
             val matchesDefault = current.provider == fallback.provider && current.model == fallback.model

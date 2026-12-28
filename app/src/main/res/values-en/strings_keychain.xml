@@ -1,0 +1,27 @@
+<resources>
+    <string name="kc_title">Local keychain</string>
+    <string name="kc_notice">Unlock with your device. Stored only here, without sync or automatic login. Leaving or waiting 90 seconds locks the vault and discards drafts. Uninstalling, clearing data or resetting the screen lock may make credentials unrecoverable.</string>
+    <string name="kc_locked">Keychain locked</string>
+    <string name="kc_screen_lock">Set a secure screen lock in system settings first.</string>
+    <string name="kc_unlock">Verify and unlock</string>
+    <string name="kc_lock">Lock</string>
+    <string name="kc_error">Operation failed or unconfirmed. Unlock and check before retrying.</string>
+    <string name="kc_empty">Add a website login or CLI token to get started.</string>
+    <string name="kc_add">Add credential</string>
+    <string name="kc_edit">Manage credential</string>
+    <string name="kc_search">Find name or account</string>
+    <string name="kc_no_result">No matching credentials</string>
+    <string name="kc_site">Website</string>
+    <string name="kc_cli">CLI token</string>
+    <string name="kc_domain">Site name or domain</string>
+    <string name="kc_service">Tool name, e.g. GitHub CLI</string>
+    <string name="kc_account">Account or label (optional)</string>
+    <string name="kc_token">Access token</string>
+    <string name="kc_password">Password</string>
+    <string name="kc_keep">Leave blank to keep the existing secret. Reveal only when needed.</string>
+    <string name="kc_invalid">Use a single line of up to 8192 characters. Enter it again.</string>
+    <string name="kc_reveal">Reveal for 10 seconds</string>
+    <string name="kc_hide">Hide now</string>
+    <string name="kc_delete">Delete credential</string>
+    <string name="kc_confirm">Delete the local entry “%1$s”? This cannot be undone and does not sign out or revoke the token.</string>
+</resources>

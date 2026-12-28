@@ -2,7 +2,27 @@
 //   node --test js/test/session-model.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { METHOD, normalizeSelection, setupSessionModel } from '../packages/plugin-guard/session-model.js'
+import { METHOD, normalizeSelection, setupSessionModel, priorityBody } from '../packages/plugin-guard/session-model.js'
+
+test('priority follows the confirmed GPT session and route only', async () => {
+  const set = harness({ efforts: { 'magpie-core-p/p/gpt-6.3-astra': ['high'], 'magpie-core-p/p/other': [] } }).method(METHOD)
+  const route = { provider: 'magpie-core-p', model: 'p/gpt-6.3-astra', sessionId: 'flash-test' }
+  const body = JSON.stringify({model:route.model, reasoning:{effort:'high'}})
+  const profile = {provider:route.provider,interfaceType:'openai-responses'}
+  assert.equal(priorityBody(body,profile,route),body)
+  await set({...route,priority:true})
+  for (const interfaceType of ['openai-responses','openai-chat-completions']) {
+    assert.deepEqual(JSON.parse(priorityBody(body,{...profile,interfaceType},route)),{...JSON.parse(body),service_tier:'priority'})
+  }
+  for (const change of [{sessionId:'other'},{purpose:'compaction'},{purpose:'session-title'},{model:'p/other'}])
+    assert.equal(priorityBody(body,profile,{...route,...change}),body)
+  assert.equal(priorityBody(body,{...profile,provider:'backup'},route),body)
+  await set({...route,priority:false})
+  assert.equal(priorityBody(body,profile,route),body)
+  await set({...route,model:'p/other',priority:true})
+  const other = JSON.stringify({model:'p/other'})
+  assert.equal(priorityBody(other,profile,{...route,model:'p/other'}),other)
+})
 
 function harness({ efforts = { 'deepseek-official/deepseek-flash': ['off', 'low', 'high', 'max'], 'kimi/kimi-k3': ['low', 'high', 'max'] } } = {}) {
   const handlers = new Map()
@@ -60,8 +80,16 @@ test('per-chat subagent override, live follow and reset are isolated', async con
     await fixture.created(child)
     return child.selected
   }
-  await fixture.method(METHOD)({ sessionId: 'first', ...route, subagentModel: 'group/team' })
-  assert.deepEqual(await createChild('first'), [{ provider: 'magpie-core-group', model: 'group/team' }])
+  const legacy = { provider: 'magpie-core-group', model: 'group/team' }
+  await assert.rejects(fixture.method(METHOD)({ sessionId: 'first', ...legacy }), /direct Magpie/)
+  await assert.rejects(fixture.method(METHOD)({ sessionId: 'first', ...route, subagentModel: legacy.model }), /direct Magpie/)
+  assert.throws(() => fixture.method('android/session/subagent')({ sessionId: 'first', subagentModel: legacy.model }), /direct Magpie/)
+  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ subagent: legacy })
+  await assert.rejects(createChild('old'), /direct Magpie/)
+  assert.equal(fixture.resolved.length, 0)
+  await fixture.method(METHOD)({ sessionId: 'first', ...route, subagentModel: route.model })
+  assert.deepEqual(await createChild('first'), [route])
+  process.env.DSH_FUNCTION_ROUTES = JSON.stringify({ subagent: route })
   assert.deepEqual(await createChild('second'), [route])
   const change = fixture.method('android/session/subagent')
   await change({ sessionId: 'first', subagentModel: '@follow' })

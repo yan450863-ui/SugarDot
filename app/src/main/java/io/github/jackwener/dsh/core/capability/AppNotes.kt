@@ -70,7 +70,8 @@ class AppNotes internal constructor(
 
     fun isInstalled(pkg: String) = !versionOf(pkg).isNullOrBlank()
 
-    fun isStale(note: Note): Boolean = note.appVersion.isBlank() || versionOf(note.pkg) != note.appVersion
+    // appVersion is provenance. A package update does not revoke approval or change the user's switch.
+    fun isStale(note: Note): Boolean = !isInstalled(note.pkg)
 
     fun isPending(note: Note): Boolean = !note.approved || isStale(note)
 
@@ -162,7 +163,39 @@ class AppNotes internal constructor(
     }
 
     private fun replace(note: Note): Note? = note.takeIf {
-        save(state.value.map { current -> if (current.id == note.id) note else current })
+        save(state.value.map { current -> if (current.id == note.id && current.pkg == note.pkg) note else current })
+    }
+
+    /** Only return content already eligible for recall. Hidden entries can still be identified by ID. */
+    internal fun managementList(pkg: String): String = synchronized(lock) {
+        buildJsonObject {
+            put("package", pkg)
+            putJsonArray("notes") {
+                state.value.filter { it.pkg == pkg }.take(MAX_PER_APP).forEach { note ->
+                    add(buildJsonObject {
+                        put("id", note.id)
+                        put("kind", note.kind.name)
+                        put("approved", note.approved)
+                        put("enabled", note.enabled)
+                        if (note.teaching) put("teaching", true)
+                        if (note.approved && note.enabled && invalid(note) == null) put("text", note.text)
+                    })
+                }
+            }
+        }.toString()
+    }
+
+    /** Validate ownership and revision under the same lock as the single-record write. */
+    internal fun editOne(pkg: String, id: String, action: String, text: String?, revision: Long): Outcome = synchronized(lock) {
+        if (revision != userRevision) return Outcome.Rejected("经验已更改，请重新核对。")
+        val old = state.value.singleOrNull { it.id == id }?.takeIf { it.pkg == pkg }
+            ?: return Outcome.Rejected("该应用没有这条经验。")
+        when (action) {
+            "update" -> correct(id, text ?: return Outcome.Rejected("请填写经验内容。"), old.goal)
+            "disable" -> setEnabled(id, false)?.let { Outcome.Saved(it) } ?: Outcome.Rejected(SAVE_ERROR)
+            "delete" -> remove(id)?.let { Outcome.Saved(it) } ?: Outcome.Rejected(SAVE_ERROR)
+            else -> Outcome.Rejected("不支持此操作。")
+        }
     }
 
     fun remove(id: String): Note? = synchronized(lock) {
@@ -181,7 +214,7 @@ class AppNotes internal constructor(
         val candidates = state.value.filter { it.pkg == pkg && it.approved && it.enabled }
         if (candidates.isEmpty()) return null
         val version = versionOf(pkg)?.takeIf { it.isNotBlank() } ?: return null
-        val shown = ExperienceText.match(candidates.filter { it.appVersion == version && invalid(it) == null }, query, label)
+        val shown = ExperienceText.match(candidates.filter { invalid(it) == null }.sortedByDescending { it.appVersion == version }, query, label)
             .take(minOf(max, MAX_NOTICE))
         if (shown.isEmpty() || revision != userRevision) return null
         return buildString {

@@ -12,7 +12,41 @@
 // A resumed conversation starts on `initialize`'s route again (the SDK server selects it) until the
 // app sends its route. Sessions the app never describes (plugins' background sessions) keep their own.
 
+import { setDelegation } from './delegation.js'
+
 export const METHOD = 'android/session/model'
+
+function requireDirectModel(provider, model) {
+  if (provider === 'magpie-core-group' || (provider?.startsWith('magpie-core-') && model?.startsWith('group/')))
+    throw new TypeError('Select a direct Magpie model')
+}
+
+// Only an explicit, live phone selection can opt this exact session and route in.
+const priorities = new Map()
+const unsupported = new Map()
+const routeKey = (profile, model) => JSON.stringify([profile.provider, profile.baseURL, profile.interfaceType, model])
+export function priorityBody(body, profile, options) {
+  const selected = priorities.get(options.sessionId)
+  if (!selected || options.purpose || selected.provider !== profile.provider || selected.model !== options.model ||
+      !['openai-responses', 'openai-chat-completions'].includes(profile.interfaceType)) return body
+  if ((unsupported.get(routeKey(profile, options.model)) ?? 0) > Date.now()) return body
+  const payload = JSON.parse(body)
+  if (payload.model !== selected.model || (payload.service_tier && payload.service_tier !== 'auto')) return body
+  payload.service_tier = 'priority'
+  return JSON.stringify(payload)
+}
+
+// Only retry an explicit rejection of the optional field before any output.
+export function rejectPriority(status, text, profile, options) {
+  if (status !== 400 && status !== 422) return false
+  const selected = priorities.get(options.sessionId)
+  if (!selected || selected.provider !== profile.provider || selected.model !== options.model) return false
+  let error
+  try { error = JSON.parse(text)?.error } catch { return false }
+  if (error?.param !== 'service_tier' || !['unsupported_parameter', 'unsupported_value', 'unknown_parameter'].includes(error.code)) return false
+  remember(unsupported, routeKey(profile, options.model), Date.now() + 30 * 60_000)
+  return true
+}
 
 /** Bounded Map: drops the oldest entries past `max`. */
 function remember(map, key, value, max = 500) {
@@ -34,6 +68,7 @@ export function normalizeSelection(params) {
   if (typeof model !== 'string' || model === '') throw new TypeError(`${METHOD}: model must be a non-empty string or null`)
   if (reasoningEffort !== undefined && reasoningEffort !== null && (typeof reasoningEffort !== 'string' || reasoningEffort === ''))
     throw new TypeError(`${METHOD}: reasoningEffort must be a non-empty string when given`)
+  requireDirectModel(provider, model)
   return {
     sessionId,
     selection: Object.freeze({ provider, model, ...typeof reasoningEffort === 'string' ? { reasoningEffort } : {} }),
@@ -57,7 +92,9 @@ export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => 
     else if (subagentModel === '@follow') remember(subagents, sessionId, null)
     else {
       if (typeof subagentModel !== 'string' || !/^[^/]+\/.+/.test(subagentModel)) throw new TypeError('Magpie model required')
-      remember(subagents, sessionId, { provider: `magpie-core-${subagentModel.split('/')[0]}`, model: subagentModel })
+      const provider = 'magpie-core-' + subagentModel.split('/')[0]
+      requireDirectModel(provider, subagentModel)
+      remember(subagents, sessionId, { provider, model: subagentModel })
     }
     return {}
   }
@@ -92,9 +129,13 @@ export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => 
   }
 
   const methods = new Map([
+    ['android/subagent/policy', setDelegation],
     ['android/session/subagent', setSubagent],
     [METHOD, async params => {
       const { sessionId, selection } = normalizeSelection(params)
+      if (typeof params.subagentModel === 'string') requireDirectModel('magpie-core-', params.subagentModel)
+      // Update before async model resolution so a later settings tap wins even on a slow route.
+      if (params.subagentMode !== undefined || params.subagentLimit !== undefined) setDelegation(params)
       if (selection === undefined) {
         selections.delete(sessionId)
       } else {
@@ -111,6 +152,9 @@ export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => 
       setSubagent(params)
       const agent = rootAgent(sessionId)
       if (agent !== undefined && isRoot(agent)) await applyTo(agent, selection)
+      if (params.priority === true && selection && selection.provider !== 'magpie-core-group' &&
+          /^gpt-[0-9]/i.test(selection.model.split('/').at(-1))) remember(priorities, sessionId, selection)
+      else priorities.delete(sessionId)
       return selection === undefined ? {} : { selected: { ...selection } }
     }],
   ])
@@ -126,6 +170,7 @@ export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => 
       if (!route) return
       const { provider, model } = route
       if (!provider?.startsWith('magpie-core-') || !model) throw new Error('Selected Magpie subagent model unavailable')
+      requireDirectModel(provider, model)
       await ctx.get('llm').resolveCallConfig({ provider, model })
       await applyTo(agent, { provider, model })
       return

@@ -27,7 +27,7 @@ internal const val GIT_SKILL = "git-management"
 internal const val GITHUB_SKILL = "github-releases"
 private val githubCommand = Regex("""^\s*(?:gh(?:\s|$)|command\s+-v\s+gh(?:\s|$)|git(?:\s+-C\s+\S+)?\s+(?:clone|fetch|ls-remote|push|pull)\s+(?:[^\s]+\s+)*(?:https://github\.com/|git@github\.com:))""")
 private val gitCommand = Regex("""^\s*(?:git(?:\s|$)|sugarapp\s+(?:git|snapshot)(?:\s|$)|sugarapp\s+init\s+[^;&|]+\s+--git(?:\s|$))""")
-private val projectCommand = Regex("""^\s*sugarapp\s+(?:doctor|inspect|init|check|venv|pack|apk)(?:\s|$)""")
+private val projectCommand = Regex("""^\s*sugarapp\s+(?:doctor|inspect|init|check|venv|pack|apk|verify)(?:\s|$)""")
 private val skills = setOf(GIT_SKILL, GITHUB_SKILL, DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
 private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read", "browser_images", "browser_choose", "browser_screenshot")
 private val downloadActions = setOf("browser_download", "jian_download_status")
@@ -44,7 +44,8 @@ private const val NO_EFFECT = "no_effect"
 
 internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null,
                               command: String? = null): SoftwareSkill? = when {
-    tool == "github_release" && error !in handoffErrors -> SoftwareSkill(GITHUB_SKILL, error ?: "first:github_release")
+    tool in setOf("github_release", "github_account", "service_cli", "github_release_upload") &&
+        error !in handoffErrors && error != "cancelled" -> SoftwareSkill(GITHUB_SKILL, error ?: "first:$tool")
     tool == "linux_exec" && (error == null || error == "linux_exit") && githubCommand.containsMatchIn(command.orEmpty()) ->
         SoftwareSkill(GITHUB_SKILL, "first:gh")
     tool == "linux_exec" && (error == null || error == "linux_exit") && gitCommand.containsMatchIn(command.orEmpty()) ->

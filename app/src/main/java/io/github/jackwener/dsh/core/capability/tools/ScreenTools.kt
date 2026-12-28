@@ -9,6 +9,8 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
 import android.content.Context
 import io.github.jackwener.dsh.core.capability.CaptureArea
 import io.github.jackwener.dsh.core.capability.ScreenDecision
+import io.github.jackwener.dsh.core.capability.DirectMessage
+import io.github.jackwener.dsh.core.engine.EngineCalls
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Rect
@@ -339,6 +341,47 @@ class ScreenTools @Inject constructor(
     /** A tap that reaches other people: an outward label on something tappable (a plain text label is not). */
     private fun outward(hit: Hit) = OutwardAction.matches(hit.label) && (hit.node == null || clickable(hit.node) != null)
 
+    /** Only a native node may send. An OCR or coordinate hit is never sufficient. */
+    private fun chatSendButton(r: Read, hit: Hit, request: String): AccessibilityNodeInfo? {
+        val pkg = r.frame.packageName ?: return null
+        if (hit.node == null || !ScreenDecision.plainSend(hit.label) || pkg == context.packageName ||
+            pkg == android.provider.Telephony.Sms.getDefaultSmsPackage(context)) return null
+        val app = runCatching {
+            val pm = context.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrNull() ?: return null
+        val nodes = r.snap.nodes
+        val index = nodes.indices.singleOrNull { i ->
+            val n = nodes[i]
+            ScreenDecision.plainSend(r.frame.elements[i].label) &&
+                n == hit.node
+        } ?: return null
+        val label = nodes[index]
+        if (nodes.indices.firstOrNull { !r.frame.elements[it].system }?.let { nodes[it].windowId } != label.windowId)
+            return null
+        val button = clickable(label) ?: return null
+        if (listOf(label, button).any { n ->
+                n.packageName?.toString() != pkg || n.windowId != label.windowId ||
+                    !n.isVisibleToUser || !n.isEnabled || n.isPassword || n.isEditable ||
+                    listOf(n.text, n.contentDescription).any { !it.isNullOrBlank() && !ScreenDecision.plainSend(it.toString()) }
+            }) return null
+        val elements = nodes.indices.filter {
+            nodes[it].windowId == label.windowId && nodes[it].packageName?.toString() == pkg
+        }.map { i ->
+            val element = r.frame.elements[i]
+            if (!element.editable) element else {
+                val field = nodes[i]
+                if (field.isPassword || field.isShowingHintText) return null
+                // Screen reads abbreviate long text. Verify the entire real draft, never the preview.
+                element.copy(text = TextInput.shownText(field))
+            }
+        }
+        val size = metrics(r.snap.displayId)
+        return button.takeIf {
+            DirectMessage.matches(request, app, elements, r.frame.elements[index], size.widthPixels, size.heightPixels)
+        }
+    }
+
     /**
      * Outward actions (send, post, follow…) in one app are spaced like a person would (§5). Waits
      * before the tap and returns the model-facing note, or null.
@@ -361,6 +404,8 @@ class ScreenTools @Inject constructor(
         abstract suspend fun run(args: JsonObject, call: CallContext, t: ScreenTarget): ToolResult
 
         override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
+            if (io.github.jackwener.dsh.feature.settings.KeychainWindow.active)
+                return ToolResult.error("secure_page", "Private keychain is open. Wait for the user to close it.")
             val t = agent.target(call.sessionId, args.str("screen"))
             t.off?.let { return ToolResult.error("agent_display_off", it) }
             if (t.agent && risk != Risk.read && agent.userTookOver(call.sessionId)) return ToolResult.error("user_took_over",
@@ -432,6 +477,7 @@ class ScreenTools @Inject constructor(
         },
         object : ScreenTool("screen_tap", Risk.write, true,
             "Tap an element (id from the latest screen read: e12, or a recognized text line: t3), visible text, or screen-pixel coordinates. " +
+                "For an explicitly requested private message, check the app, chat title and exact draft, then tap the native Send button by id once. Verify the result before reporting success. " +
                 "Returns the effect and what changed on screen.", {
                 string("node", "Element id from the latest screen read (e12) or recognized text id (t3)")
                 string("text", "Visible text/description of the element to tap")
@@ -464,12 +510,35 @@ class ScreenTools @Inject constructor(
                 }
                 if (hit.node?.refresh() == false) return ToolResult.error("stale_target",
                     "Target disappeared. No tap performed. " + full(call, t, read(call, d), 6000, false))
-                risk(hit)?.let { return takeover(call, t, name, "涉及敏感操作，请核对后手动完成", it) }
+                val send = if (!long && call.viaEngine && !call.unattended && call.sessionId.isNotBlank() &&
+                    ScreenDecision.plainSend(hit.label)) sessions.get().pendingChatSend(call.sessionId) else null
+                val chatSend = send?.takeIf { r.frame.packageName != null }
+                if (chatSend == null) risk(hit)?.let { return takeover(call, t, name, "涉及敏感操作，请核对后手动完成", it) }
                 val paced = pace(call, r.frame.packageName, hit)?.also {
-                    r = read(call, d); hit = target(r)
-                    risk(hit)?.let { return takeover(call, t, name, "操作目标已变化，请手动核对", it) }
+                    if (chatSend == null) {
+                        r = read(call, d); hit = target(r)
+                        risk(hit)?.let { return takeover(call, t, name, "操作目标已变化，请手动核对", it) }
+                    }
                 }
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
+                if (chatSend != null) {
+                    if (t.agent && (agent.userTookOver(call.sessionId) || agent.showsProtected(d)))
+                        return ToolResult.error("user_took_over", "Screen control changed. No message sent.")
+                    // Re-read after any wait and approval lookup. Never use a stale label or fall back to a tap.
+                    val fresh = read(call, d)
+                    if (fresh.frame.packageName != r.frame.packageName)
+                        return ToolResult.error("stale_target", "Foreground app changed. No message sent.")
+                    val button = chatSendButton(fresh, target(fresh), chatSend.text)
+                        ?: return ToolResult.error("chat_not_verified",
+                            "Nothing sent. Check the requested app, chat title and exact draft. Do not use another input method. If unverifiable, stop and report.")
+                    EngineCalls.ensureCallActive()
+                    if (!chatSend.claim()) return ToolResult.error("chat_send_inactive",
+                        "Request changed or Send was already attempted. No further tap. Read the chat, do not retry.")
+                    if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                        return ToolResult.error("result_unknown", "Send was not confirmed. Check the chat. Do not retry automatically.")
+                    fresh.frame.packageName?.let { guard.pacing.noteDone(it, SystemClock.elapsedRealtime()) }
+                    return after(call, t, fresh.frame, listOfNotNull(paced, "Tapped Send once. Verify delivery in the chat.").joinToString("\n"), watch)
+                }
                 val c = hit.node?.let(::clickable)
                 var tapped = true
                 val done = if (c != null && c.performAction(if (long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK)) {
@@ -609,6 +678,12 @@ class ScreenTools @Inject constructor(
                 val key = args.reqStr("key")
                 val d = t.displayId
                 val r = read(call, d)
+                if (key == "enter" || key == "search") {
+                    val focused = r.snap.nodes.firstOrNull { it.isFocused && it.isEditable }
+                    if (focused?.isPassword == true || r.frame.elements.any { ScreenDecision.plainSend(it.label) })
+                        return ToolResult.error("explicit_action_required",
+                            "Do not submit this field by keyboard. Use the verified native action or leave it to the user.")
+                }
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
                 val done: String = when (key) {
                     "enter", "search" -> pressEnter(key == "search", d, r) ?: return ToolResult.error("failed",

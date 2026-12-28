@@ -1,0 +1,27 @@
+<resources>
+    <string name="kc_title">Локальная связка ключей</string>
+    <string name="kc_notice">Подтвердите личность на устройстве. Данные хранятся только здесь, без синхронизации и автовхода. При выходе или через 90 секунд черновики удаляются. Удаление приложения, очистка данных или сброс блокировки могут привести к потере записей.</string>
+    <string name="kc_locked">Связка заблокирована</string>
+    <string name="kc_screen_lock">Сначала настройте блокировку экрана.</string>
+    <string name="kc_unlock">Подтвердить и открыть</string>
+    <string name="kc_lock">Закрыть</string>
+    <string name="kc_error">Не удалось подтвердить результат. Откройте заново и проверьте записи.</string>
+    <string name="kc_empty">Добавьте учётную запись сайта или токен CLI.</string>
+    <string name="kc_add">Добавить запись</string>
+    <string name="kc_edit">Изменить запись</string>
+    <string name="kc_search">Поиск по имени или аккаунту</string>
+    <string name="kc_no_result">Нет совпадений</string>
+    <string name="kc_site">Сайт</string>
+    <string name="kc_cli">Токен CLI</string>
+    <string name="kc_domain">Название или домен</string>
+    <string name="kc_service">Название, например GitHub CLI</string>
+    <string name="kc_account">Аккаунт или метка (необязательно)</string>
+    <string name="kc_token">Токен доступа</string>
+    <string name="kc_password">Пароль</string>
+    <string name="kc_keep">Оставьте поле пустым, чтобы не менять секрет. Показывайте его только при необходимости.</string>
+    <string name="kc_invalid">Введите заново: одна строка, не более 8192 символов.</string>
+    <string name="kc_reveal">Показать на 10 секунд</string>
+    <string name="kc_hide">Скрыть</string>
+    <string name="kc_delete">Удалить запись</string>
+    <string name="kc_confirm">Удалить локальную запись «%1$s»? Действие необратимо. Сеанс и токен останутся действующими.</string>
+</resources>

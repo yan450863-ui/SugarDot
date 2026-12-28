@@ -21,11 +21,14 @@ data class CanvasElement(
     val dashed: Boolean = false, val from: String? = null, val to: String? = null,
     val points: List<CanvasPoint> = emptyList(),
     val stroke: Int = 1, val opacity: Int = 100, val fill: String = "auto", val layer: Int = 0,
-    val group: String? = null, val locked: Boolean = false,
+    val group: String? = null, val locked: Boolean = false, val path: String? = null,
 ) {
     internal val hasBox: Boolean get() = type == "shape" || type == "text"
 
     internal fun valid(): Boolean {
+        if (shape == "svg") {
+            if (type != "shape" || points.isNotEmpty() || canvasPath(path) == null) return false
+        } else if (path != null) return false
         if (group != null && !canvasIdPattern.matches(group)) return false
         if (stroke !in 1..3 || opacity !in 10..100 || layer !in -1000..1000 || fill !in setOf("auto", "none", "solid")) return false
         if (!canvasIdPattern.matches(id) || text.length > 240 || points.size > 32 || points.any { !it.valid() }) return false
@@ -64,4 +67,28 @@ internal fun MutableMap<String, CanvasRegion>.applyCanvasPatch(data: JsonObject)
         it.from != null && (elements[it.from]?.hasBox != true || elements[it.to]?.hasBox != true)
     }) return
     this[patch.region] = CanvasRegion(patch.revision, patch.fallback, elements.values.toList(), patch.originY)
+}
+
+private val pathCharacters = Regex("[MLQCZ0-9., \\n\\r\\t]+")
+private val pathCommand = Regex("[MLQCZ]")
+private val pathNumber = Regex("[0-9]{1,3}(?:\\.[0-9]{1,4})?")
+internal fun canvasPath(raw: String?): List<Pair<Char, List<Float>>>? {
+    if (raw == null || raw.length > 1200 || !pathCharacters.matches(raw)) return null
+    val tokens = pathCommand.replace(raw) { " ${it.value} " }.trim().split(Regex("[,\\s]+"))
+    if (tokens.firstOrNull() != "M") return null
+    val commands = mutableListOf<Pair<Char, List<Float>>>()
+    var i = 0
+    while (i < tokens.size) {
+        if (commands.size >= 80) return null
+        val op = tokens[i++].singleOrNull() ?: return null
+        val n = when (op) { 'M','L' -> 2; 'Q' -> 4; 'C' -> 6; 'Z' -> 0; else -> return null }
+        val coords = mutableListOf<Float>()
+        repeat(n) {
+            val text = tokens.getOrNull(i++) ?: return null
+            if (!pathNumber.matches(text)) return null
+            coords.add(text.toFloat().takeIf { it in 0f..100f } ?: return null)
+        }
+        commands.add(op to coords)
+    }
+    return commands.takeIf { list -> list.any { it.first in "LQC" } }
 }

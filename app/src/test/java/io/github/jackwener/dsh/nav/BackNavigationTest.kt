@@ -89,7 +89,8 @@ class BackNavigationTest {
         assertEquals(SettingsRoute, pages().last())
     }
     @Test fun homeShortcutsReturnDirectlyToChat() {
-        for (name in listOf("Model", "About", "Remote", "SystemPresets", null)) {
+        assertEquals(SectionRoute(SettingsSection.Keychain, panel = "github-connect"), settingsRoute("github-connect"))
+        for (name in listOf("Model", "About", "Remote", "SystemPresets", "github-connect", null)) {
             nav.openHomeShortcut(name)
             assertEquals(home + settingsRoute(name), pages())
             assertTrue(back())
@@ -190,7 +191,7 @@ class BackNavigationTest {
             assertTrue(nav.openSettings(s.name))
             val expected = when (s) {
                 SettingsSection.Account -> section(SettingsSection.Model)
-                SettingsSection.WebSearch -> SectionRoute(SettingsSection.FunctionModels, "Search")
+                SettingsSection.WebSearch -> SectionRoute(SettingsSection.WebSearch)
                 else -> section(s)
             }
             assertEquals(settings + expected, pages())
@@ -200,7 +201,7 @@ class BackNavigationTest {
         nav.openSettings(null); assertEquals(settings, pages())
         nav.toHome(); nav.openSettings(""); assertEquals(settings, pages())
         nav.toHome(); nav.openSettings("Modes"); assertEquals(settings, pages())
-        nav.toHome(); nav.openSettings("WebSearch"); assertEquals(settings + SectionRoute(SettingsSection.FunctionModels, "Search"), pages())
+        nav.toHome(); nav.openSettings("WebSearch"); assertEquals(settings + SectionRoute(SettingsSection.WebSearch), pages())
         nav.toHome(); nav.openSettings("phone"); assertEquals(settings + section(SettingsSection.Phone), pages())
     }
 

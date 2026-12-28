@@ -14,6 +14,8 @@ internal sealed interface ReplyPart {
     data class Markdown(val text: String) : ReplyPart
     data class Visual(val kind: VisualKind, val items: List<VisualItem>) : ReplyPart
     data class Relationship(val root: String, val targets: List<VisualItem>) : ReplyPart
+    data class Cards(val layout: String, val cards: List<DisplayCard>, val fallback: String, val source: String? = null) : ReplyPart
+    data class Html(val fragment: String, val fallback: String) : ReplyPart
     data class Drawing(val svg: String, val fallback: String) : ReplyPart
     data class Canvas(val region: String, val fallback: String) : ReplyPart
     data class Graph(val graph: KnowledgeGraph) : ReplyPart
@@ -93,16 +95,18 @@ internal enum class VisualKind { Comparison, Steps }
 internal data class VisualItem(val title: String, val text: String)
 
 private val fenceLine = Regex(" {0,3}(`{3,}|~{3,})([^\r\n]*)")
+private const val htmlLanguage = "sugardot-html"
 private const val visualLanguage = "sugardot-visual"
 private const val maxVisualLength = 8_192
 private const val eagerVisuals = 3
 
 internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit: Int = eagerVisuals): List<ReplyPart> {
-    if (visualLanguage !in text) return listOf(ReplyPart.Markdown(text))
+    if (visualLanguage !in text && htmlLanguage !in text) return listOf(ReplyPart.Markdown(text))
     val parts = mutableListOf<ReplyPart>()
     var markdownStart = 0
     var lineStart = 0
     var openFence: String? = null
+    var html = false
     var visualStart = -1
     var payloadStart = 0
     var visualCount = 0
@@ -116,7 +120,8 @@ internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit:
             if (openFence == null) {
                 if (marker[0] != '`' || '`' !in info) {
                     openFence = marker
-                    if (info.trim() == visualLanguage) {
+                    html = info.trim() == htmlLanguage
+                    if (html || info.trim() == visualLanguage) {
                         visualStart = lineStart
                         payloadStart = nextLine
                     }
@@ -124,7 +129,8 @@ internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit:
             } else if (marker[0] == openFence[0] && marker.length >= openFence.length && info.isBlank()) {
                 if (visualStart >= 0) {
                     if (markdownStart < visualStart) parts += ReplyPart.Markdown(text.substring(markdownStart, visualStart))
-                    val payload = text.substring(payloadStart, lineStart).removeSuffix("\n").removeSuffix("\r")
+                    val raw = text.substring(payloadStart, lineStart).trimEnd('\n', '\r')
+                    val payload = if (html) htmlPayload(raw) else raw
                     parts += if (++visualCount <= expandedLimit) resolveVisual(payload) else ReplyPart.Deferred(payload, visualCount)
                     markdownStart = nextLine
                 }
@@ -139,7 +145,7 @@ internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit:
     if (visualStart >= 0) {
         parts += if (streaming) ReplyPart.Loading else {
             val payload = text.substring(payloadStart)
-            val description = payload.takeIf { it.length <= maxVisualLength }?.let { parseVisualObject(it).fallback() }
+            val description = if (html) "样式示例未完整生成" else payload.takeIf { it.length <= maxVisualLength }?.let { parseVisualObject(it).fallback() }
             ReplyPart.Unrendered(payload, description, "缺少结束围栏")
         }
     }
@@ -155,7 +161,7 @@ internal fun resolveVisual(payload: String): ReplyPart {
 }
 
 internal fun visualFeedback(text: String): String? {
-    if (visualLanguage !in text) return null
+    if (visualLanguage !in text && htmlLanguage !in text) return null
     return replyParts(text).asSequence().filterNot { it is ReplyPart.Markdown }
         .mapIndexedNotNull { index, source ->
             val part = if (source is ReplyPart.Deferred) resolveVisual(source.payload) else source
@@ -205,6 +211,13 @@ private fun parseVisual(payload: String): ReplyPart {
     val type = data.string("type").orEmpty()
     fun source(item:JsonObject):String? = item.string("source")?.takeIf { it in setOf("360","openverse","inat") }
     fun ref(item:JsonObject):String? = item.string("imageRef")?.takeIf { it.matches(Regex("img_[0-9a-f]{32}")) && "query" !in item && "source" !in item }
+    if (type == "card" || type == "cards") return parseDisplayCards(data, fallback)
+        ?: invalid("请核对卡片类型、数据、排版和 fallback")
+    if (type == "html") {
+        val fragment = data.string("content").orEmpty()
+        return if (fallback != null && validFragment(fragment)) ReplyPart.Html(fragment, fallback)
+            else invalid("只支持简短的静态 HTML 样式片段")
+    }
     if (type == "photo") {
         if ("imageRef" in data) return ReplyPart.Photo("",fallback ?: return invalid("需要文字替代"), imageRef=ref(data) ?: return invalid("图片引用无效"))
         if ("source" in data && source(data)==null) return invalid("图片来源不支持")
@@ -401,6 +414,8 @@ internal fun ReplyPart.readableText(): String {
         is ReplyPart.Relationship -> part.targets.joinToString("\n", prefix = "\n", postfix = "\n\n") { target ->
             "${part.root} → ${target.title}" + target.text.takeIf(String::isNotBlank)?.let { "（$it）" }.orEmpty()
         }
+        is ReplyPart.Cards -> "\n${part.fallback}\n\n"
+        is ReplyPart.Html -> "\n${part.fallback}\n\n"
         is ReplyPart.Drawing -> "\n${part.fallback}\n\n"
         is ReplyPart.Canvas -> "\n${part.fallback}\n\n"
         ReplyPart.Loading -> ""

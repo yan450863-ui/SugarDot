@@ -24,10 +24,18 @@ try {
       continue
     }
     if (!entry.resolved?.startsWith('https://')) throw new Error(`${name}: missing HTTPS tarball URL in lockfile`)
-    const response = await fetch(entry.resolved, { signal: AbortSignal.timeout(120_000) })
-    if (!response.ok) throw new Error(`${name}: download returned HTTP ${response.status}`)
-    const archive = Buffer.from(await response.arrayBuffer())
     const [algo, expected] = entry.integrity.split('-')
+    const hex = Buffer.from(expected, 'base64').toString('hex')
+    const cache = process.env.npm_config_cache && join(process.env.npm_config_cache, '_cacache', 'content-v2', algo,
+      hex.slice(0, 2), hex.slice(2, 4), hex.slice(4))
+    let archive
+    if (cache && existsSync(cache)) {
+      archive = readFileSync(cache)
+    } else {
+      const response = await fetch(entry.resolved, { signal: AbortSignal.timeout(120_000) })
+      if (!response.ok) throw new Error(`${name}: download returned HTTP ${response.status}`)
+      archive = Buffer.from(await response.arrayBuffer())
+    }
     const actual = createHash(algo).update(archive).digest('base64')
     if (actual !== expected) throw new Error(`${name}@${entry.version}: integrity mismatch (lock ${expected}, got ${actual})`)
     const file = join(tmp, 'package.tgz')

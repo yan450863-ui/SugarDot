@@ -25,19 +25,37 @@ import io.github.jackwener.dsh.core.designsystem.Radius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal val providerBrands = listOf("OpenAI" to "openai", "DeepSeek" to "deepseek-color",
-    "Gemini" to "gemini-color", "Claude" to "claude-color", "Qwen" to "qwen-color",
-    "OpenRouter" to "openrouter", "Magpie" to "magpie", "WorkBuddy" to "workbuddy-color")
+internal fun serviceBrand(host: String): String? = when (host.lowercase()) {
+    "api.openai.com", "openai.com" -> "openai"
+    "api.deepseek.com" -> "deepseek-color"
+    "api.anthropic.com" -> "claude-color"
+    "generativelanguage.googleapis.com" -> "gemini-color"
+    "openrouter.ai" -> "openrouter"
+    "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com" -> "qwen-color"
+    else -> null
+}
+
+internal fun serviceNameFromHost(host: String): String {
+    val clean = host.trim().lowercase().removePrefix("www.")
+    val known = mapOf("api.openai.com" to "OpenAI", "openai.com" to "OpenAI", "api.deepseek.com" to "DeepSeek",
+        "api.anthropic.com" to "Anthropic", "openrouter.ai" to "OpenRouter", "generativelanguage.googleapis.com" to "Google",
+        "dashscope.aliyuncs.com" to "Qwen", "dashscope-intl.aliyuncs.com" to "Qwen")
+    known[clean]?.let { return it }
+    val parts = clean.split('.').filter { it.isNotBlank() && it !in setOf("api", "www", "v1", "com", "cn", "org", "net", "ai", "io") }
+    val core = parts.lastOrNull().orEmpty().ifBlank { clean.substringBefore('.').ifBlank { "供应商" } }
+    if (core.equals("openrouter", true)) return "OpenRouter"
+    return core.split('-', '_').filter(String::isNotBlank).joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+}
 
 @Composable
-internal fun ProviderMark(icon: String, name: String, size: Dp = 36.dp) {
+internal fun ProviderMark(icon: String, name: String, size: Dp = 40.dp) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, icon) {
         value = null
         value = withContext(Dispatchers.IO) { decodeProviderIcon(context, icon) }
     }
-    Box(Modifier.size(size).background(Dsh.colors.bgLayer2, Radius.md), contentAlignment = Alignment.Center) {
-        bitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(size * .73f)) }
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        bitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(size * .9f)) }
             ?: Text(name.take(1).uppercase(), style = DshType.base16m, color = Dsh.colors.business)
     }
 }

@@ -8,8 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
@@ -44,26 +41,29 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class ExperienceTab(val title: String) { Pending("待确认"), Saved("已保存"), Learn("学习") }
+internal enum class ExperienceTab(val title: Int) {
+    Experience(R.string.experience_ui_tab), Learn(R.string.experience_ui_learn)
+}
 
 internal data class ExperienceApp(val pkg: String, val label: String)
 
-internal data class ExperienceEntry(val app: ExperienceApp, val note: AppNotes.Note, val pending: Boolean, val stale: Boolean)
+internal data class ExperienceEntry(val app: ExperienceApp, val note: AppNotes.Note) {
+    val pending get() = !note.approved
+}
 
-internal class ExperienceLibrary(records: List<AppNotes.Note>, notes: AppNotes, label: (String) -> String) {
-    val recent = records.groupBy { it.pkg }.flatMap { (pkg, items) ->
+internal data class ExperienceGroup(val app: ExperienceApp, val rows: List<ExperienceEntry>) {
+    val pendingCount = rows.count { it.pending }
+}
+
+internal class ExperienceLibrary(records: List<AppNotes.Note>, label: (String) -> String) {
+    val count = records.size
+    val groups = records.groupBy { it.pkg }.map { (pkg, notes) ->
         val app = ExperienceApp(pkg, label(pkg))
-        items.groupBy { it.appVersion to it.approved }.values.flatMap { version ->
-            val pending = notes.isPending(version.first())
-            val stale = pending && notes.isStale(version.first())
-            version.map { ExperienceEntry(app, it, pending, stale) }
-        }
-    }.sortedByDescending { maxOf(it.note.createdAt, it.note.lastConfirmedAt) }
-    val pending = recent.filter { it.pending }
-    val saved = recent.filterNot { it.pending }
-    val groups = recent.groupBy { it.app }.entries.sortedWith(
-        compareByDescending<Map.Entry<ExperienceApp, List<ExperienceEntry>>> { it.value.size }.thenBy { it.key.label.lowercase() },
-    )
+        val rows = notes.sortedWith(compareBy<AppNotes.Note> { it.approved }
+            .thenByDescending { maxOf(it.createdAt, it.lastConfirmedAt) })
+        ExperienceGroup(app, rows.map { ExperienceEntry(app, it) })
+    }.sortedWith(compareByDescending<ExperienceGroup> { it.rows.size }
+        .thenBy { it.app.label.lowercase() }.thenBy { it.app.pkg })
 }
 
 @HiltViewModel
@@ -76,11 +76,11 @@ class AppNotesViewModel @Inject constructor(
     fun setReflect(on: Boolean) { viewModelScope.launch { repo.setReflectExperience(on) } }
 
     private val refresh = MutableStateFlow(0)
-    fun refreshVersions() { refresh.value++ }
+    fun refreshLabels() { refresh.value++ }
 
     internal val library = flow { emitAll(notes.all) }.combine(refresh) { records, _ ->
         val manager = context.packageManager
-        ExperienceLibrary(records, notes) { pkg ->
+        ExperienceLibrary(records) { pkg ->
             runCatching { manager.getApplicationInfo(pkg, 0).loadLabel(manager).toString() }.getOrDefault(pkg)
         }
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
@@ -111,19 +111,17 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
     val teaching by AppTeaching.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var grouped by rememberSaveable { mutableStateOf(false) }
-    var selected by rememberSaveable { mutableStateOf(ExperienceTab.Pending) }
+    var selected by rememberSaveable(open) { mutableStateOf(ExperienceTab.Experience) }
     var clear by remember { mutableStateOf(false) }
     var help by remember { mutableStateOf(false) }
     var discard by remember { mutableStateOf<(() -> Unit)?>(null) }
     var savingLesson by remember { mutableStateOf(false) }
-    val isHome = open == null && !grouped
-    val inLesson = isHome && teaching.phase != TeachingPhase.Idle
+    val inLesson = teaching.phase != TeachingPhase.Idle
     val tab = if (inLesson) ExperienceTab.Learn else selected
-    val group = library?.groups?.firstOrNull { it.key.pkg == open }
-    val count = if (open == null) library?.recent.orEmpty().size else group?.value.orEmpty().size
-    LifecycleResumeEffect(vm) { vm.refreshVersions(); onPauseOrDispose { } }
-    if (open != null && library != null && group == null) LaunchedEffect(open) { onBack() }
+    val group = library?.groups?.firstOrNull { it.app.pkg == open }
+    val count = if (open == null) library?.count ?: 0 else group?.rows.orEmpty().size
+    LifecycleResumeEffect(vm) { vm.refreshLabels(); onPauseOrDispose { } }
+    if (open != null && library != null && group == null && !inLesson && !savingLesson) LaunchedEffect(open) { onBack() }
 
     fun leave(action: () -> Unit) {
         if (savingLesson) return
@@ -134,53 +132,50 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
             action()
         }
     }
-    val back: () -> Unit = { if (grouped) grouped = false else leave(onBack) }
-    BackHandler(enabled = grouped || inLesson, onBack = back)
+    val back: () -> Unit = { leave(onBack) }
+    BackHandler(enabled = inLesson || savingLesson, onBack = back)
 
     Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).statusBarsPadding().navigationBarsPadding().imePadding()) {
-        DTopBar(when {
-            grouped -> "按应用查看"
-            open != null -> group?.key?.label ?: open
-            else -> stringResource(R.string.settings_agent_experience)
-        }, back) {
-            if (isHome) {
-                if (!inLesson) DButton("按应用", { grouped = true }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
-                IconBtn(R.drawable.dsw_info_outline, { help = true }, contentDescription = "学习规则", iconSize = 20.dp)
-            } else if (count > 0) {
-                DButton(stringResource(if (grouped) R.string.app_notes_clear_all else R.string.app_notes_clear),
+        DTopBar(group?.app?.label ?: open ?: stringResource(R.string.settings_agent_experience), back) {
+            if (tab == ExperienceTab.Experience && count > 0) {
+                DButton(stringResource(if (open == null) R.string.app_notes_clear_all else R.string.app_notes_clear),
                     { clear = true }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
             }
+            IconBtn(R.drawable.dsw_info_outline, { help = true }, contentDescription = "学习规则", iconSize = 20.dp)
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            if (isHome) {
-                if (!inLesson) SettingsCard {
-                    SettingsRow("学习新经验", if (reflect) "新经验经你确认后才会使用" else "已停止自动学习，仍可手动示范", divider = false) {
-                        ExperienceSwitch("学习新经验", reflect, vm::setReflect)
-                    }
+            if (open == null && !inLesson) SettingsCard {
+                SettingsRow("学习新经验", if (reflect) "新经验经你确认后才会使用" else "已停止自动学习，仍可手动示范", divider = false) {
+                    ExperienceSwitch("学习新经验", reflect, vm::setReflect)
                 }
-                ExperienceTabs(tab, library) { next -> if (next != tab) leave { selected = next } }
             }
+            ExperienceTabs(tab) { next -> if (next != tab) leave { selected = next } }
             val data = library
             when {
-                isHome && tab == ExperienceTab.Learn -> ExperienceTeaching(teaching, vm, savingLesson,
-                    onSaving = { savingLesson = it }, onDiscard = { discard = {} }, onSaved = { selected = ExperienceTab.Pending })
+                tab == ExperienceTab.Learn -> ExperienceTeaching(teaching, vm, savingLesson,
+                    target = open?.let { group?.app ?: ExperienceApp(it, it) },
+                    onSaving = { savingLesson = it }, onDiscard = { discard = {} }, onSaved = { pkg ->
+                        selected = ExperienceTab.Experience
+                        if (open == null) onOpen(pkg)
+                    })
                 data == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Spinner(20.dp) }
-                grouped -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-                    if (data.groups.isEmpty()) item { EmptyNote("暂无应用经验") }
-                    items(data.groups, key = { it.key.pkg }) { (app, notes) ->
+                open != null -> key(open) { ExperienceCards(group?.rows.orEmpty(), vm) }
+                data.groups.isEmpty() -> ExperienceEmpty { selected = ExperienceTab.Learn }
+                else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(data.groups, key = { it.app.pkg }) { item ->
+                        val (app, notes) = item
+                        val pending = item.pendingCount
                         SettingsCard {
                             SettingsRow(app.label, app.pkg, onClick = { onOpen(app.pkg) }, divider = false,
                                 leading = { ExperienceIcon(app.pkg) }) {
-                                Text(stringResource(R.string.app_notes_count, notes.size), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(stringResource(R.string.app_notes_count, notes.size), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                                    if (pending > 0) Text(stringResource(R.string.experience_ui_pending, pending),
+                                        style = DshType.xxs12, color = Dsh.colors.selectionAccent)
+                                }
                                 DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
                             }
                         }
-                    }
-                }
-                else -> key(open, tab) {
-                    val rows = if (open != null) group?.value.orEmpty() else if (tab == ExperienceTab.Pending) data.pending else data.saved
-                    ExperienceCards(rows, vm, onChange = { if (isHome) selected = it }) {
-                        if (isHome) ExperienceEmpty(tab) { selected = ExperienceTab.Learn }
                     }
                 }
             }
@@ -189,7 +184,7 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
     if (help) DDialog({ help = false }, "如何学习经验", buttons = { DButton("知道了", { help = false }) }) {
         Text("开启自动学习后，糖点会从任务中整理建议，可能调用模型总结。关闭后仍可手动示范，已保存的经验可以逐条停用。", style = DshType.s14)
         Text("示范只记录所选应用里点击的通用入口，不存输入内容或截图。你可以随时停止，检查后再决定是否保存。", style = DshType.s14)
-        Text("应用版本变化后，经验会暂停使用，回到待确认。保存经验不会替你授权操作。", style = DshType.s14)
+        Text(stringResource(R.string.experience_ui_help), style = DshType.s14)
     }
     if (clear) DDialog({ clear = false }, stringResource(R.string.app_notes_clear_title), buttons = {
         DButton(stringResource(R.string.cancel), { clear = false }, variant = BtnVariant.Outline)
@@ -199,38 +194,31 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
         }, variant = BtnVariant.Danger)
     }) {
         Text(if (open == null) stringResource(R.string.app_notes_clear_all_body, count)
-            else stringResource(R.string.app_notes_clear_app_body, group?.key?.label ?: open, count), style = DshType.s14)
+            else stringResource(R.string.app_notes_clear_app_body, group?.app?.label ?: open, count), style = DshType.s14)
     }
     discard?.let { action ->
         DDialog({ discard = null }, "放弃这次示范？", buttons = {
             DButton("继续检查", { discard = null }, variant = BtnVariant.Outline)
             DButton("放弃", { AppTeaching.cancel(); discard = null; action() }, variant = BtnVariant.Danger)
-        }) { Text("本次记录的步骤尚未存入待确认，放弃后会清除。", style = DshType.s14) }
+        }) { Text(stringResource(R.string.experience_ui_discard), style = DshType.s14) }
     }
 }
 
 @Composable
-private fun ExperienceTabs(tab: ExperienceTab, data: ExperienceLibrary?, onSelect: (ExperienceTab) -> Unit) {
-    ChoiceStrip(ExperienceTab.entries.map { option ->
-        val count = when (option) {
-            ExperienceTab.Pending -> data?.pending?.size
-            ExperienceTab.Saved -> data?.saved?.size
-            ExperienceTab.Learn -> null
-        }
-        option.title + (count?.let { "  $it" } ?: "")
-    }, tab.ordinal, Modifier.fillMaxWidth().padding(vertical = 6.dp), tabs = true) { onSelect(ExperienceTab.entries[it]) }
+private fun ExperienceTabs(tab: ExperienceTab, onSelect: (ExperienceTab) -> Unit) {
+    ChoiceStrip(ExperienceTab.entries.map { stringResource(it.title) }, tab.ordinal,
+        Modifier.fillMaxWidth().padding(vertical = 6.dp), tabs = true) { onSelect(ExperienceTab.entries[it]) }
 }
 
 @Composable
-private fun ExperienceEmpty(tab: ExperienceTab, learn: () -> Unit) {
+private fun ExperienceEmpty(learn: () -> Unit) {
     SettingsCard {
         Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             DIcon(R.drawable.dsw_skill_outline, size = 28.dp, tint = Dsh.colors.selectionAccent)
-            Text("暂无${tab.title}的经验", style = DshType.base16m)
-            Text(if (tab == ExperienceTab.Pending) "示范一条常用路线，让糖点记住入口。" else "在待确认中保存后，可在这里启用或停用。",
-                style = DshType.xs13, color = Dsh.colors.labelSecondary)
-            if (tab == ExperienceTab.Pending) DButton("去示范", learn, variant = BtnVariant.Outline)
+            Text("暂无应用经验", style = DshType.base16m)
+            Text("示范一条常用路线，让糖点记住入口。", style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            DButton("去示范", learn, variant = BtnVariant.Outline)
         }
     }
 }

@@ -9,7 +9,13 @@
     <string name="svc_unchanged">Keep current headers</string>
     <string name="svc_follow">Inherit</string>
     <string name="svc_auto">Auto</string>
-    <string name="svc_quick">Quick setup</string>
+    <string name="svc_quick">Batch settings</string>
+    <string name="svc_preset">Presets</string>
+    <string name="svc_keep">Keep</string>
+    <string name="svc_state">Status</string>
+    <string name="svc_range">Enter an integer from 4096 to 10000000</string>
+    <string name="svc_other">Other</string>
+    <string name="svc_key_changed">Enter the API key again for the new endpoint</string>
     <string name="svc_all">All chat models</string>
     <string name="svc_active">Enabled chat models</string>
     <string name="svc_filtered">Filtered chat models</string>

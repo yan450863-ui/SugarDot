@@ -3651,10 +3651,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, from provider.Pro
 	// trigger goes only where it can be asked as Codex sent it.
 	var checkpoint *checkpointWriter
 	if from == provider.Responses {
-		if cp, ok := checkpointOf(body); ok {
+		cp, known := checkpointOf(body)
+		mobile, _ := r.Context().Value(mobileCompactionKey{}).(bool)
+		if mobile && (unaryCompact(r) || len(sealedCompactions(plain)) > 0 || len(sealedCompactions(body)) > 0) {
+			if isGroup || askedFor != p.ID+"/"+model || !MobileNativeCompaction(p, model) || !s.compactsUnary(p, model) ||
+				!mobileCheckpointOK(p, model, plain, body, cp, known, unaryCompact(r)) {
+				call.Status, call.Error = 400, "native compaction unavailable for this route"
+				writeError(w, from, call.Status, call.Error)
+				turnedAway()
+				return
+			}
+		}
+		if known {
 			checkpoint = &cp
 			kept, keptPl, left := checkpointReaders(cands, pl, cp)
-			if !left && compactionAside(call.Kind, asked) {
+			if !mobile && !left && compactionAside(call.Kind, asked) {
 				// a call beside the conversation (an approval's review, a
 				// memory, a subagent) on a model its writer doesn't serve:
 				// asked without the seal, which no other can read (echo_ts:

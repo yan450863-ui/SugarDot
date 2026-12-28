@@ -53,9 +53,8 @@
     <string name="row_answer">待回答</string>
     <string name="pin_session">置顶会话</string>
     <string name="unpin_session">取消置顶</string>
-    <string name="mute_session">免打扰</string>
-    <string name="unmute_session">取消免打扰</string>
-    <string name="session_muted">已开启免打扰</string>
+    <string name="move_session">移动到</string>
+    <string name="move_session_hint">移动对话并切换工作目录，原文件保留在原处。</string>
     <string name="rename">重命名</string>
     <string name="archive_session">归档会话</string>
     <string name="unarchive_session">取消归档</string>
@@ -111,23 +110,20 @@
     <string name="workspace_no_files_app">没有找到系统文件应用。可以从其他应用的文件选择器打开「SugarDot」。</string>
     <string name="preset_read_only">仅可查看</string>
     <string name="preset_ask">操作需确认</string>
-    <string name="preset_full">自动执行</string>
+    <string name="preset_full">完全访问</string>
     <string name="preset_read_only_desc">只读取信息，拒绝所有改动手机的操作</string>
-    <string name="preset_ask_desc">改动通常需要确认；工作目录和临时目录内的文件写入可直接执行</string>
-    <string name="preset_full_desc">自动执行已启用工具的操作，发送短信和回复通知仍需确认。</string>
-    <string name="full_confirm_title">启用自动执行？</string>
-    <string name="full_confirm_body">自动执行网页操作、文件修改、删除和已授权目录导出。短信、通知回复及系统和配套应用首次授权仍需确认。</string>
+    <string name="preset_ask_desc">直接读取、后台打开应用和滚动，可写入应用主目录和临时目录。其他更改通常需要确认。</string>
+    <string name="preset_full_desc">已授权的常规操作直接执行。支付、公开发布、敏感发送等仍需确认。</string>
+    <string name="full_confirm_title">启用完全访问？</string>
+    <string name="full_confirm_body">可直接操作网页、修改文件、执行命令，并在核对应用、收件人和原文后发送普通聊天消息。短信、通知回复、公开发布、高风险操作及系统授权仍需确认。</string>
     <string name="full_confirm_check">我已了解风险，并愿意继续</string>
-    <string name="full_confirm_ok">启用自动执行</string>
+    <string name="full_confirm_ok">启用完全访问</string>
     <string name="context_used">上下文已用</string>
     <string name="queued_n">%1$d 条排队消息</string>
     <string name="queue_edit">编辑排队消息</string>
     <string name="queue_delete">删除排队消息</string>
     <string name="queue_steer">插话发送</string>
     <string name="steer_pending">等待插入当前任务</string>
-    <string name="todos">任务</string>
-    <string name="todos_all_done">全部完成</string>
-    <string name="todo_progress">%1$d 已完成 · %2$d 进行中 · %3$d 待处理</string>
     <string name="view_chat">对话</string>
     <string name="open_in_app">在 App 中打开</string>
     <string name="close">关闭</string>
@@ -180,13 +176,11 @@
     <string name="retry_continue_prompt">继续</string>
     <string name="output_cap">已达到输出 token 上限</string>
     <string name="output_cap_hint">回答被截断。发送“继续”可让模型接着输出。</string>
-    <string name="auto_continue_notice">模型提前停下但待办还没做完，已自动继续</string>
+    <string name="auto_continue_notice">模型提前停下，已自动继续</string>
     <string name="user_continue_notice">已继续任务</string>
-    <string name="end_pending_title">任务未完成：模型停下了，待办还没做完</string>
+    <string name="end_pending_title">模型提前停下，任务尚未完成</string>
     <string name="end_limit_title">任务已暂停：本轮已自动继续 %1$d 次，达到上限</string>
     <string name="end_budget_title">任务已暂停：已达到用量上限</string>
-    <string name="end_progress">进度：已完成 %1$d / %2$d 项待办</string>
-    <string name="end_next">下一项：%1$s</string>
     <string name="end_continue_hint">点「继续」从记录的进度接着做，已成功的操作不会重复。</string>
     <string name="end_budget_hint">在 设置 → 智能体 调高或关闭上限后，点「继续」接着做。</string>
     <string name="end_budget_settings">调整上限</string>
@@ -222,6 +216,7 @@
     <string name="session_subagent_default">使用默认设置</string>
     <string name="session_subagent_hint">仅影响当前对话中新启动的子代理。</string>
     <string name="compacted">上下文已压缩</string>
+    <string name="compact_meter">约 %1$s → %2$s · 释放约 %3$s tokens</string>
     <string name="compacted_detail">已压缩 %1$d 条历史记录（约 %2$d tokens）</string>
     <string name="tool_rejected">已拒绝</string>
     <string name="tool_rejected_body">工具未执行：你拒绝了这次操作，或当前权限预设不允许。</string>
@@ -245,8 +240,6 @@
     <string name="act_webfetch_done">已访问网页</string>
     <string name="act_subagent_live">正在协调子智能体</string>
     <string name="act_subagent_done">已协调子智能体</string>
-    <string name="act_plan_live">正在更新计划</string>
-    <string name="act_plan_done">更新了计划</string>
     <string name="act_question_live">等待你的操作</string>
     <string name="act_question_done">向用户提出了问题</string>
     <string name="act_screen_live">正在读取屏幕</string>
@@ -296,7 +289,6 @@
     <string name="tool_bash">运行命令</string>
     <string name="tool_web_search">网页搜索</string>
     <string name="tool_web_fetch">网页获取</string>
-    <string name="tool_todo">更新任务清单</string>
     <string name="tool_ask">提问</string>
     <string name="tool_screen_read">读取屏幕</string>
     <string name="tool_screen_capture">截屏</string>
@@ -757,8 +749,6 @@
     <string name="limit_src_default">默认</string>
     <string name="context_window_src">上下文窗口 %1$s · %2$s</string>
     <string name="onb_third_party">使用其他模型服务（OpenAI 兼容）</string>
-    <string name="web_search_needs_key">需要 DeepSeek API Key</string>
-    <string name="web_search_off_desc">当前选用第三方模型。联网搜索由 DeepSeek 提供，需要 DeepSeek API Key；网页读取不受影响。</string>
     <string name="rule_missing">这个自动化任务已不存在</string>
 
     <string name="session_approval">操作规则</string>
@@ -975,4 +965,6 @@
     <string name="setup_permissions_hint">都可以稍后设置。开启后，糖点才能提醒你、读取通知或代你操作屏幕。</string>
     <string name="setup_permissions_later">暂不开启，直接对话</string>
     <string name="setup_resume">继续配置模型</string>
+    <string name="gpt_priority">GPT 加速</string>
+    <string name="gpt_priority_cost">优先处理可能额外收费，实际速度取决于供应商</string>
 </resources>

@@ -171,7 +171,49 @@ class ProjectorTest {
         assertEquals(2000L, tool.endTime)
     }
 
-    @Test fun `context counts cached input and todos survive a new turn`() {
+    @Test fun `compaction estimates are not billed and yield to fresh usage`() {
+        val start = listOf(
+            ev(0, "turn/start", """{"turn":1}"""),
+            ev(1, "assistant/message", """{"message":{"content":[]},"usage":{"inputTokens":4000,"cacheReadTokens":500,"outputTokens":20}}"""),
+            ev(2, "compaction/start", """{"compactionId":"c"}"""),
+        )
+        fun end(extra: String) = ev(3, "compaction/end", """{"compactionId":"c",$extra}""")
+        val events = start + end(""""androidContextBefore":4500,"androidContextAfter":700""")
+        val compacted = Projector.conversation(events, running = true)
+        assertEquals(true, compacted.contextEstimated)
+        assertEquals(700L, compacted.contextTokens)
+        assertEquals(4500L, compacted.usage.input)
+        listOf(""""success":true""", """"androidContextAfter":-1""", """"androidContextAfter":"5"""",
+            """"error":"cancelled","androidContextAfter":600""").forEach {
+            assertEquals(4500L, Projector.conversation(start + end(it), running = true).contextTokens)
+        }
+        val real = Projector.conversation(events + ev(4, "assistant/message",
+            """{"message":{"content":[]},"usage":{"inputTokens":791,"outputTokens":11}}"""), running = true)
+        assertEquals(791L, real.contextTokens)
+        assertEquals(false, real.contextEstimated)
+    }
+
+    @Test fun legacyChecklistCallsAndReceiptsStayHiddenWhenCallIdsAreReused() {
+        val hidden = ev(2, "tool/call", """{"callId":"c1","name":"todo_write","arguments":"{}"}""")
+        assertTrue(Projector.conversation(listOf(hidden, result(3, "old")), false).isEmpty)
+        val events = listOf(
+            ev(0, "turn/start", """{"turn":1}"""),
+            ev(1, "tool/call", """{"callId":"c1","name":"read","arguments":"{}"}"""),
+            hidden, result(3, "old"), result(4, "read result"),
+            ev(5, "tool/call", """{"callId":"c1","name":"todo_write"}"""),
+            ev(6, "tool/call", """{"callId":"c1","name":"search"}"""),
+            ev(7, "tool/result", """{"message":{"toolCallId":"c1","toolName":"todo_write","isError":true}}"""),
+            result(8, "search result"),
+        )
+        val blocks = Projector.conversation(events, true).turns.single().blocks
+        assertEquals(2, blocks.size)
+        val tools = blocks.filterIsInstance<Block.Tool>()
+        assertEquals(listOf("read", "search"), tools.map { it.name })
+        assertEquals(listOf("read result", "search result"), tools.map { it.result })
+        assertTrue(tools.all { it.state == ToolState.Done })
+    }
+
+    @Test fun `context counts cached input across turns and ignores legacy checklists`() {
         val events = listOf(
             ev(0, "turn/start", """{"turn":1}"""),
             ev(1, "todo/write", """{"todos":[{"content":"a","status":"pending"}]}"""),
@@ -182,7 +224,9 @@ class ProjectorTest {
         val conv = Projector.conversation(events, running = true)
         assertEquals(9150L, conv.contextTokens)
         assertEquals(9150L, conv.turns.first().usage.input)
-        assertEquals(1, conv.todos?.size)
+        assertEquals(EndReason.Done, conv.turns.first().endReason)
+        assertEquals("hi", conv.turns.first().reply?.text)
+        assertTrue(conv.turns.last().blocks.isEmpty())
     }
 
     @Test fun `a model switch shows as a quiet notice after the prompt it came with (#53)`() {

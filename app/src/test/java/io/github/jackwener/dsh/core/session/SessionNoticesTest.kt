@@ -60,18 +60,24 @@ class SessionNoticesTest {
     private val StatusBarNotification.title get() = notification.extras.getCharSequence(NotificationCompat.EXTRA_TITLE)?.toString()
     private val StatusBarNotification.text get() = notification.extras.getCharSequence(NotificationCompat.EXTRA_TEXT)?.toString()
 
-    @Test fun `plugin background sessions, subagents and muted conversations never notify a finished turn`() {
+    @Test fun `plugin background sessions and subagents never notify a finished turn`() {
         // A plugin's session (heartbeat, QQ bot) has no row: the app never wrote one.
         assertFalse(SessionNotices.turnFinished(app, "plugin-heartbeat", null, "", turn("""{"items":[{"id":1}]}""")))
         assertFalse(SessionNotices.turnFinished(app, "root/child", row("root/child", parentId = "root"), "", turn("done")))
-        assertFalse(SessionNotices.turnFinished(app, "s1", row("s1", muted = true), "", turn("done")))
         assertTrue(active().isEmpty())
         // Nor does a card in a plugin's session reach the user.
         assertFalse(SessionNotices.waiting(app, "plugin-qqbot", null, "", "等待审批", "sms_send"))
         assertTrue(active().isEmpty())
     }
 
-    @Test fun `a waiting card still notifies in a muted conversation and in an automation run`() {
+    @Test fun `a legacy mute flag does not suppress the finished turn notification`() {
+        assertTrue(SessionNotices.turnFinished(app, "s1", row("s1", muted = true), "", turn("done")))
+        val notice = sessionNotifications().single()
+        assertEquals("s1", notice.tag)
+        assertEquals("done", notice.text)
+    }
+
+    @Test fun `a waiting card notifies with a legacy mute flag and in an automation run`() {
         assertTrue(SessionNotices.waiting(app, "s1", row("s1", muted = true), "", app.getString(R.string.notif_approval_title), "sms_send"))
         // Rule steps without an agent have no row; their id says they are an automation.
         assertTrue(SessionNotices.waiting(app, "auto_3_x", null, "", app.getString(R.string.notif_unlock_title), null, Notifications.ID_SESSION_UNLOCK))

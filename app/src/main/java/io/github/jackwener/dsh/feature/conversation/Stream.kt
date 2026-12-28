@@ -114,7 +114,6 @@ import io.github.jackwener.dsh.core.session.SessionActivity
 import io.github.jackwener.dsh.core.session.SessionActivityKind
 import io.github.jackwener.dsh.core.session.sessionActivity
 import io.github.jackwener.dsh.core.session.Turn
-import io.github.jackwener.dsh.core.provider.NetDiagnose
 import io.github.jackwener.dsh.core.session.TurnError
 import io.github.jackwener.dsh.core.session.TurnStatus
 import io.github.jackwener.dsh.core.session.UserMsg
@@ -371,7 +370,7 @@ internal fun ChatStream(
                             val reply: @Composable () -> Unit = {
                                 val prefix = "${row.block.key}/"
                                 ChatSelection {
-                                    ReplyMarkdown(row.block.text, streaming = row.block.streaming, canvas = conv.canvas,
+                                    ReplyMarkdown(row.block.text, streaming = row.block.streaming, canvas = conv.canvas, turn = row.turn, blockKey = row.block.key,
                                         expandedRegion = expandedCanvas?.takeIf { it.startsWith(prefix) }?.removePrefix(prefix),
                                         onCanvasToggle = { region ->
                                             pauseFollowing()
@@ -481,8 +480,8 @@ private fun TurnOutcome(
     onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit, onContinue: () -> Unit,
 ) {
     val end = turn.endReason
-    if (end != null && end.continuable) EndCard(turn, end, canContinue = isLast && !sessionRunning, onContinue, onOpenSettings)
-    turn.error?.let { ErrorRow(it, onRetry, onOpenSettings, retryable = isLast && !sessionRunning) }
+    if (turn.error == null && end != null && end.continuable) EndCard(turn, end, canContinue = isLast && !sessionRunning, onContinue, onOpenSettings)
+    turn.error?.let { ErrorRow(turn, it, onRetry, onOpenSettings, retryable = isLast && !sessionRunning) }
 }
 
 @Composable
@@ -541,7 +540,6 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
     val operationLabel = remember(operation, context) {
         operation?.let { ToolPresentation.runningSummary(context, it) }?.take(160)
     }
-    val todos = turn.todoCounts?.takeIf { it.total > 0 }
     val disclosure = if (onToggle == null) Modifier else {
         val state = stringResource(if (open) R.string.reply_process_expanded else R.string.reply_process_collapsed)
         Modifier.pressable(onToggle, Radius.lg).semantics {
@@ -562,7 +560,6 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
                     if (count > 1) Text("· $count", style = DshType.xs13m, color = tone)
                 }
                 if (running && summary.active > 1) Text("${summary.active} 步并行", style = DshType.xs13, color = muted)
-                if (todos != null) Text("计划 ${todos.completed}/${todos.total}", style = DshType.xs13, color = muted)
             }
             duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
             if (onToggle != null) {
@@ -706,101 +703,66 @@ private fun PendingSteer(m: SteerMessage, onDisclosure: () -> Unit) {
     }
 }
 
-/** dsh turn error: red dot | title + message + code, with a retry affordance. */
+/** Only real turn events can offer actions; model-authored cards cannot enter this path. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ErrorRow(e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit, retryable: Boolean) {
+private fun ErrorRow(turn: Turn, e: TurnError, onRetry: (TurnError) -> Unit, onOpenSettings: (String) -> Unit, retryable: Boolean) {
     val c = Dsh.colors
+    val context = LocalContext.current
     val account = io.github.jackwener.dsh.feature.account.LocalAccount.current
     val openPlatform = io.github.jackwener.dsh.feature.account.rememberPlatformOpener()
-    val modelRoute = e.kind == io.github.jackwener.dsh.core.session.MODEL_ROUTE_ERROR
-    val modelPending = e.kind == io.github.jackwener.dsh.core.session.MODEL_SETTINGS_PENDING
-    // No credential at all, or the account route refused the request (dsh modelSignInRequired).
-    val needsSignIn = e.kind == "no_credentials" || e.kind == "no_key" || e.code == "ACCOUNT_SIGN_IN_REQUIRED" || e.code == "ACCOUNT_TOKEN_INVALID"
-    val accountQuota = e.code == "ACCOUNT_QUOTA"
-    // A third-party endpoint that could not be reached: what it means + what to check (js patch 14).
-    val net = remember(e) { if (modelRoute || modelPending) null else NetDiagnose.ofEngineError(e.code, e.message) }
-    // The provider answered in a shape the adapter cannot read (js patch 16): not the network.
-    val format = remember(e) { NetDiagnose.formatErrorOf(e.code, e.message) }
-    // The account has not enabled the model (js patch 18): not the key, not the network.
-    val unavailable = remember(e) { NetDiagnose.modelUnavailableOf(e.code, e.message) }
-    val title = when {
-        modelRoute -> stringResource(R.string.model_route_unavailable_title)
-        modelPending -> stringResource(R.string.model_route_pending_title)
-        needsSignIn -> stringResource(R.string.provider_unified_credential_title)
-        net != null -> stringResource(R.string.net_title)
-        unavailable != null -> stringResource(R.string.err_model_unavailable_title)
-        accountQuota -> stringResource(R.string.acct_quota_title)
-        e.kind == "engine" -> stringResource(R.string.err_engine_title)
-        e.kind == "engine_lost" -> stringResource(R.string.err_engine_lost_title)
-        e.kind == io.github.jackwener.dsh.core.remote.RemoteErrors.KIND -> stringResource(R.string.remote_error_title)
-        else -> stringResource(R.string.turn_error_title)
+    val issue = remember(e) { diagnoseTurn(e) }
+    val tools = turn.blocks.filterIsInstance<Block.Tool>()
+    val status = operationStatus(tools.map { it.state })
+    val accent = when (issue.source) {
+        "SugarDot" -> c.link
+        "上游服务" -> if (c.isDark) Color(0xFFC0ABFF) else Color(0xFF6844BE)
+        "原因待确认" -> c.labelSecondary
+        else -> c.warnLabel
     }
-    val message = when {
-        modelRoute || modelPending -> e.message
-        e.kind == "no_credentials" || e.kind == "no_key" -> stringResource(R.string.provider_unified_credential_body)
-        needsSignIn -> ""
-        accountQuota -> stringResource(R.string.acct_quota_desc)
-        net != null -> stringResource(net.cause.message) + (net.cause.hint?.let { " " + stringResource(it) } ?: "")
-        format != null -> stringResource(R.string.err_provider_format, format)
-        unavailable != null -> stringResource(R.string.err_model_unavailable, unavailable.model ?: "?", unavailable.serverText)
-        e.code.equals("invalid_api_key", true) -> stringResource(R.string.err_invalid_key)
-        e.code?.contains("auth", true) == true || e.code == "401" || Regex("""\b401\b""").containsMatchIn(e.message) -> stringResource(R.string.err_provider_auth)
-        e.message.contains("402") || e.message.contains("insufficient", true) -> stringResource(R.string.err_quota)
-        else -> e.message
-    }
-    // 对照稿 v1: the failure sits in a pale red box with its short red title.
-    val errorFill = if (c.isDark) c.error.copy(alpha = 0.12f) else Color(0xFFFFF1EF)
-    val errorEdge = if (c.isDark) c.error.copy(alpha = 0.32f) else Color(0xFFFFD8D2)
-    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Radius.md).background(errorFill)
-        .border(1.dp, errorEdge, Radius.md).padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(c.error))
-        Spacer(Modifier.width(8.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = DshType.xs13.copy(fontWeight = FontWeight(600)), color = c.error)
-            if (message.isNotBlank()) SelectionContainer { Text(message.take(600), style = DshType.xs13, color = c.labelSecondary) }
-            if (net != null) SelectionContainer { Text(net.detail.take(300), style = DshType.mono11, color = c.labelTertiary) }
-            else if (e.code != null && e.kind != "engine" && !needsSignIn && !accountQuota) Text(e.code.take(300), style = DshType.mono11, color = c.labelTertiary)
-            if (e.kind == "engine" && e.code != null) Text(e.code.take(600), style = DshType.mono11, color = c.labelTertiary)
-            if (retryable) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                when {
-                    needsSignIn -> {
-                        DButton(stringResource(R.string.err_open_model_settings), { onOpenSettings("Model") }, size = BtnSize.Sm)
-                        if (e.kind != "no_credentials" && e.kind != "no_key" || account?.signedIn == true)
-                            DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
+    var details by rememberSaveable(turn.key, issue.code) { mutableStateOf(false) }
+    CardSurface(accent, Modifier.padding(top = 10.dp).fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(issue.label, Modifier.weight(1f), style = DshType.xs13, color = accent, fontWeight = FontWeight.SemiBold)
+            Text(issue.code, style = DshType.mono11, color = c.labelSecondary)
+        }
+        Text(issue.title, style = DshType.s14, color = c.labelPrimary, fontWeight = FontWeight.Bold)
+        Text(issue.cause, style = DshType.xs13, color = c.labelSecondary)
+        Text(issue.advice, style = DshType.xs13, color = c.labelPrimary)
+        Text(status, style = DshType.xxs12, color = c.labelSecondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (retryable) {
+                if (e.code == "ACCOUNT_QUOTA") {
+                    DButton(stringResource(R.string.acct_quota_top_up), { openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up") }, size = BtnSize.Sm)
+                } else issue.route?.let { route ->
+                    val label = when (route) {
+                        "About" -> R.string.err_open_doctor
+                        "Remote" -> R.string.remote_open_settings
+                        else -> R.string.err_open_model_settings
                     }
-                    accountQuota -> {
-                        DButton(stringResource(R.string.acct_quota_top_up), { openPlatform(account?.state?.value?.topUpUrl ?: "https://platform.deepseek.com/top_up") }, size = BtnSize.Sm)
-                        DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
-                    }
-                    modelRoute || unavailable != null && !modelPending -> {
-                        DButton(stringResource(R.string.err_open_model_settings), { onOpenSettings("Model") }, size = BtnSize.Sm)
-                        DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
-                    }
-                    // Remote mode (#51): the computer could not be reached, refused us, or has no usable dsh.
-                    e.kind == io.github.jackwener.dsh.core.remote.RemoteErrors.KIND -> {
-                        DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, icon = R.drawable.dsw_refresh_outline)
-                        DButton(stringResource(R.string.remote_open_settings), { onOpenSettings("Remote") }, size = BtnSize.Sm, variant = BtnVariant.Outline)
-                    }
-                    e.kind == "engine" || e.kind == "engine_lost" -> {
-                        DButton(stringResource(R.string.restart_engine_retry), { onRetry(e) }, size = BtnSize.Sm, icon = R.drawable.dsw_refresh_outline)
-                        // Settings → 关于: engine status, 自检 (crash breaker, last exit), engine log, exit record.
-                        DButton(stringResource(R.string.err_open_doctor), { onOpenSettings("About") }, size = BtnSize.Sm, variant = BtnVariant.Outline)
-                    }
-                    else -> DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline, icon = R.drawable.dsw_refresh_outline)
+                    DButton(stringResource(label), { onOpenSettings(route) }, size = BtnSize.Sm)
+                }
+                if (issue.retry && tools.isEmpty() && turn.user != null && turn.blocks.none { it is Block.Notice }) {
+                    DButton(stringResource(R.string.retry), { onRetry(e) }, size = BtnSize.Sm, variant = BtnVariant.Outline)
                 }
             }
+            androidx.compose.material3.TextButton({ details = !details }) { Text(if (details) "收起详情" else "查看详情") }
+        }
+        if (details) {
+            val report = diagnosticReport(issue, status, turn)
+            SelectionContainer { Text(report, style = DshType.xxs12, color = c.labelSecondary) }
+            DiagnosticActions(report, onCopy = { copyText(context, report) })
         }
     }
 }
 
+
 /**
- * A turn that ended with work left (#37): why it stopped, the todo progress, what is next, and 继续
- * (only on the last turn while nothing runs). Never looks like a normal reply.
+ * Show why the turn stopped and offer 继续 only on the last turn while nothing runs.
  */
 @Composable
 private fun EndCard(turn: Turn, end: EndReason, canContinue: Boolean, onContinue: () -> Unit, onOpenSettings: (String) -> Unit) {
     val c = Dsh.colors
-    val todos = turn.todoCounts
     val title = when (end) {
         EndReason.PendingWork -> stringResource(R.string.end_pending_title)
         EndReason.ContinueLimit -> stringResource(R.string.end_limit_title, turn.outcome?.nudges ?: 0)
@@ -812,12 +774,9 @@ private fun EndCard(turn: Turn, end: EndReason, canContinue: Boolean, onContinue
         EndReason.MaxTokens -> stringResource(R.string.output_cap_hint)
         else -> stringResource(R.string.end_continue_hint)
     }
-    val next = turn.todos?.firstOrNull { it.status == "in_progress" } ?: turn.todos?.firstOrNull { it.status == "pending" }
     Column(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Radius.md).background(c.selector).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, style = DshType.xs13.copy(fontWeight = FontWeight(600)), color = c.amber)
-        if (todos != null && todos.total > 0) Text(stringResource(R.string.end_progress, todos.completed, todos.total), style = DshType.xs13, color = c.labelSecondary)
-        next?.let { Text(stringResource(R.string.end_next, it.content), style = DshType.xs13, color = c.labelSecondary) }
         Text(hint, style = DshType.xs13, color = c.labelTertiary)
         if (canContinue) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DButton(stringResource(R.string.continue_task), onContinue, size = BtnSize.Sm)

@@ -13,21 +13,24 @@ private const val EXTENSION_ASK_PREFIX = "@sugardot/approval:extension-confirm/v
 internal fun extensionApprovalReason(reason: String?, tool: String): String? =
     reason?.takeIf { it.startsWith(EXTENSION_ASK_PREFIX + tool + ": ") }?.removePrefix(EXTENSION_ASK_PREFIX)
 
+// The risk flag describes a tool, not a transaction. Running a compiler and permanently
+// deleting user files are both marked dangerous, but only the latter always needs review.
+private val reviewEveryTime = setOf("file_delete", "rule_delete", "setting_put", PUBLIC_FEEDBACK_TOOL)
+internal fun needsTransactionReview(tool: String) = requiresAttendedSend(tool) || tool in reviewEveryTime
+
 internal fun canGrantToolForSession(tool: String, risk: Risk, explicitAsk: Boolean): Boolean =
-    !explicitAsk && risk != Risk.dangerous && !requiresAttendedSend(tool) && tool != PUBLIC_FEEDBACK_TOOL
+    !explicitAsk && risk != Risk.dangerous && !needsTransactionReview(tool)
 
 /** Null means ask. Explicit refusals and system permissions are handled separately. */
 internal fun automaticToolApproval(preset: PermissionPreset, tool: String, risk: Risk, explicitAsk: Boolean = false): Boolean? = when {
     preset == PermissionPreset.ReadOnly -> false
-    explicitAsk || requiresAttendedSend(tool) -> null
+    explicitAsk || needsTransactionReview(tool) -> null
     preset == PermissionPreset.Full -> true
     preset == PermissionPreset.Ask && (risk == Risk.read || risk == Risk.sensitive) -> true
     else -> null
 }
 
-internal fun presetApprovalOutcome(preset: PermissionPreset, card: PendingApproval): ApprovalOutcome? {
-    if (!card.followsPreset && preset != PermissionPreset.ReadOnly) return null
-    return automaticToolApproval(preset, card.toolName, card.risk)?.let {
-        if (it) ApprovalOutcome.AllowOnce else ApprovalOutcome.Reject
-    }
-}
+internal fun browserRequiresReview(action: String, label: String): Boolean =
+    action == "submit" || action == "外发截图" ||
+        (action in setOf("click", "press") &&
+            io.github.jackwener.dsh.core.capability.ScreenDecision.takeover(label) != null)

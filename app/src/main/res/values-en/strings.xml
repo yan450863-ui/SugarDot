@@ -50,9 +50,8 @@
     <string name="row_answer">Answer</string>
     <string name="pin_session">Pin session</string>
     <string name="unpin_session">Unpin session</string>
-    <string name="mute_session">Mute notifications</string>
-    <string name="unmute_session">Unmute notifications</string>
-    <string name="session_muted">Muted</string>
+    <string name="move_session">Move to</string>
+    <string name="move_session_hint">Changes the working directory. Existing files stay where they are.</string>
     <string name="rename">Rename</string>
     <string name="archive_session">Archive session</string>
     <string name="unarchive_session">Unarchive</string>
@@ -108,23 +107,20 @@
     <string name="workspace_no_files_app">No system Files app found. You can open “SugarDot” in another app\'s file picker.</string>
     <string name="preset_read_only">Read only</string>
     <string name="preset_ask">Ask to act (recommended)</string>
-    <string name="preset_full">Automatic</string>
+    <string name="preset_full">Full access</string>
     <string name="preset_read_only_desc">Reads only; every action that changes the phone is refused</string>
-    <string name="preset_ask_desc">Usually asks before changes; file writes within the home and temporary folders can run directly</string>
-    <string name="preset_full_desc">Runs enabled tools automatically. SMS and notification replies still require confirmation.</string>
-    <string name="full_confirm_title">Enable automatic execution?</string>
-    <string name="full_confirm_body">Automatically run webpage actions, file changes, deletion and exports to authorized folders. SMS, notification replies, and first-time system or companion permissions still require confirmation.</string>
+    <string name="preset_ask_desc">Reads, background app launches, scrolling and writes under home and temp can run directly. Other changes usually need confirmation.</string>
+    <string name="preset_full_desc">Routine authorized work runs directly. Payments, public posts and sensitive sends need confirmation.</string>
+    <string name="full_confirm_title">Enable full access?</string>
+    <string name="full_confirm_body">Allows web actions, file changes, commands and ordinary chat messages after verifying the app, recipient and exact text. SMS, notification replies, public posts, high-risk actions and system permissions still require review.</string>
     <string name="full_confirm_check">I understand the risk and want to continue</string>
-    <string name="full_confirm_ok">Enable automatic execution</string>
+    <string name="full_confirm_ok">Enable full access</string>
     <string name="context_used">Context used</string>
     <string name="queued_n">%1$d queued messages</string>
     <string name="queue_edit">Edit queued message</string>
     <string name="queue_delete">Delete queued message</string>
     <string name="queue_steer">Steer</string>
     <string name="steer_pending">Pending: the agent sees it at its next step</string>
-    <string name="todos">To-dos</string>
-    <string name="todos_all_done">All done</string>
-    <string name="todo_progress">%1$d done · %2$d in progress · %3$d pending</string>
     <string name="view_chat">Chat</string>
     <string name="open_in_app">Open in app</string>
     <string name="close">Close</string>
@@ -177,13 +173,11 @@
     <string name="retry_continue_prompt">Continue</string>
     <string name="output_cap">Output token limit reached</string>
     <string name="output_cap_hint">The reply was cut off. Send “continue” to let the model keep going.</string>
-    <string name="auto_continue_notice">The model stopped early with to-dos left; continued automatically</string>
+    <string name="auto_continue_notice">The model stopped early. Work resumed automatically.</string>
     <string name="user_continue_notice">Task continued</string>
-    <string name="end_pending_title">Not finished: the model stopped with to-dos left</string>
+    <string name="end_pending_title">The model stopped before finishing the task.</string>
     <string name="end_limit_title">Paused: continued automatically %1$d times in this turn (limit)</string>
     <string name="end_budget_title">Paused: usage limit reached</string>
-    <string name="end_progress">Progress: %1$d of %2$d to-dos done</string>
-    <string name="end_next">Next: %1$s</string>
     <string name="end_continue_hint">Tap Continue to pick up from the recorded progress; steps that already succeeded are not repeated.</string>
     <string name="end_budget_hint">Raise or turn off the limit in Settings → Agent, then tap Continue.</string>
     <string name="end_budget_settings">Adjust limits</string>
@@ -219,6 +213,7 @@
     <string name="session_subagent_default">Use default settings</string>
     <string name="session_subagent_hint">Applies only to new subagents in this chat.</string>
     <string name="compacted">Context compacted</string>
+    <string name="compact_meter">≈%1$s → %2$s · ≈%3$s tokens freed</string>
     <string name="compacted_detail">Compacted %1$d records (~%2$d tokens)</string>
     <string name="tool_rejected">Rejected</string>
     <string name="tool_rejected_body">Not run: you rejected it, or the permission preset does not allow it.</string>
@@ -242,8 +237,6 @@
     <string name="act_webfetch_done">Visited web pages</string>
     <string name="act_subagent_live">Coordinating subagents</string>
     <string name="act_subagent_done">Coordinated subagents</string>
-    <string name="act_plan_live">Updating the plan</string>
-    <string name="act_plan_done">Updated the plan</string>
     <string name="act_question_live">Waiting for your action</string>
     <string name="act_question_done">Asked you a question</string>
     <string name="act_screen_live">Reading the screen</string>
@@ -293,7 +286,6 @@
     <string name="tool_bash">Bash</string>
     <string name="tool_web_search">Search</string>
     <string name="tool_web_fetch">Fetch</string>
-    <string name="tool_todo">Update to-do list</string>
     <string name="tool_ask">Ask question</string>
     <string name="tool_screen_read">Read screen</string>
     <string name="tool_screen_capture">Screenshot</string>
@@ -753,8 +745,6 @@
     <string name="limit_src_default">default</string>
     <string name="context_window_src">Context window %1$s · %2$s</string>
     <string name="onb_third_party">Use another model provider (OpenAI-compatible)</string>
-    <string name="web_search_needs_key">Needs a DeepSeek API key</string>
-    <string name="web_search_off_desc">A third-party model is selected. Web search is provided by DeepSeek and needs a DeepSeek API key; reading web pages still works.</string>
     <string name="rule_missing">This automation no longer exists</string>
 
     <string name="session_approval">Action policy</string>
@@ -970,4 +960,6 @@
     <string name="setup_permissions_hint">You can do this later. SugarDot needs permission to notify you, read notifications, or control the screen.</string>
     <string name="setup_permissions_later">Skip permissions and start chatting</string>
     <string name="setup_resume">Continue model setup</string>
+    <string name="gpt_priority">GPT Fast</string>
+    <string name="gpt_priority_cost">Priority may cost extra. Speed depends on the provider.</string>
 </resources>

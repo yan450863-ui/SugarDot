@@ -13,6 +13,27 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class MagpieModelCheckTest {
+    @Test fun legacyGroupRowsNeverReachTheModelCatalogOrManagementSnapshot() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val gateway = MagpieGateway(context, SecretStore(context))
+        val snapshot = JSONObject("""{
+            "groups":[{"id":"old"}],"providers":[{"id":"group"},{"id":"direct","name":"Direct"}],
+            "models":["group/old","direct/group/one"],"drawers":["direct/image"],
+            "entries":[{"owner":"group","id":"group/old"},{"owner":"direct","id":"group/old"},
+                {"owner":"direct","id":"direct/group/one","model":"group/one"}],
+            "features":{"vision":{"vendors":[{"id":"group","on":true,"models":[{"id":"group/old","on":true}]}]}}
+        }""")
+        gateway.updateCatalog(snapshot)
+        assertFalse(snapshot.has("groups"))
+        assertFalse(snapshot.toString().contains("group/old"))
+        assertTrue(snapshot.getJSONObject("features").getJSONObject("vision").getBoolean("disabled"))
+        assertEquals(1, snapshot.getJSONArray("entries").length())
+        val direct = gateway.catalog.value.single()
+        assertEquals("magpie-core-direct", direct.id)
+        assertEquals(listOf("direct/group/one"), direct.models)
+        assertTrue(gateway.imageChanges.value.contains("direct/image"))
+    }
+
     @Test fun `discovered account models replace the empty catalog without changing accounts`() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val gateway = MagpieGateway(context, SecretStore(context))

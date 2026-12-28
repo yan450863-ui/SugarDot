@@ -20,7 +20,8 @@ const short = (s, n = 120) => {
 }
 
 /** Whether a tool call belongs in the trace: the app and screen tools that operate other apps. */
-export const traced = name => typeof name === 'string' && (name.startsWith('screen_') || name.startsWith('app_') || name === 'hand_to_user')
+// Record management must not teach a previously disabled/deleted hint back to this or another app.
+export const traced = name => typeof name === 'string' && name !== 'app_note' && (name.startsWith('screen_') || name.startsWith('app_') || name === 'hand_to_user')
 
 /** Only the arguments that describe the step; typed text and links stay out (they may be personal). */
 function argsOf(name, a = {}) {
@@ -31,7 +32,6 @@ function argsOf(name, a = {}) {
     case 'screen_type': return ['(typed text)']
     case 'app_launch': case 'app_info': return [a.package]
     case 'app_open_link': return [typeof a.uri === 'string' ? `${a.uri.split(':')[0]}:…` : undefined]
-    case 'app_note': return [a.action, a.text !== undefined ? `"${short(a.text, 80)}"` : a.id]
     case 'hand_to_user': return [a.kind]
     default: return []
   }
@@ -41,6 +41,7 @@ const RESULT_LINE = /^(Tapped|Launched|Opened|Effect:|\[Loop guard]|Noted|Alread
 
 /** One trace line: `screen_tap("我的") → Tapped [我的] | Effect: …` or `→ error code: message`. */
 export function traceLine(name, args, result) {
+  if (name === 'app_note') return ''
   const a = argsOf(name, args ?? {}).filter(v => v !== undefined && v !== '').join(', ')
   const text = (result?.content ?? []).filter(c => c?.type === 'text').map(c => c.text).join('\n')
   let out

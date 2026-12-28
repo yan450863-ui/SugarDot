@@ -9,7 +9,13 @@
     <string name="svc_unchanged">沿用原请求头</string>
     <string name="svc_follow">跟随</string>
     <string name="svc_auto">自动</string>
-    <string name="svc_quick">一键设置</string>
+    <string name="svc_quick">统一设置</string>
+    <string name="svc_preset">预设</string>
+    <string name="svc_keep">保持原值</string>
+    <string name="svc_state">启用状态</string>
+    <string name="svc_range">请输入 4096 到 10000000 之间的整数</string>
+    <string name="svc_other">其他</string>
+    <string name="svc_key_changed">更换接口地址后，请重新输入 API Key</string>
     <string name="svc_all">全部对话模型</string>
     <string name="svc_active">已启用的对话模型</string>
     <string name="svc_filtered">当前筛选的对话模型</string>

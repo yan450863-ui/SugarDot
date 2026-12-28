@@ -23,7 +23,6 @@ enum class Activity(@StringRes val live: Int, @StringRes val done: Int, val coun
     WebSearch(R.string.act_websearch_live, R.string.act_websearch_done),
     WebFetch(R.string.act_webfetch_live, R.string.act_webfetch_done),
     Subagent(R.string.act_subagent_live, R.string.act_subagent_done),
-    Plan(R.string.act_plan_live, R.string.act_plan_done),
     Question(R.string.act_question_live, R.string.act_question_done),
     ScreenRead(R.string.act_screen_live, R.string.act_screen_done),
     Tap(R.string.act_tap_live, R.string.act_tap_done, counted = true),
@@ -46,7 +45,7 @@ enum class Activity(@StringRes val live: Int, @StringRes val done: Int, val coun
 data class ToolInfo(@DrawableRes val icon: Int, @StringRes val title: Int, val activity: Activity, val body: BodyKind = BodyKind.InOut)
 
 /** Which expanded-body renderer a tool uses. */
-enum class BodyKind { InOut, Terminal, Read, Search, Web, Todo, Screen, Gesture, Text, Question }
+enum class BodyKind { InOut, Terminal, Read, Search, Web, Screen, Gesture, Text, Question }
 
 object ToolPresentation {
     fun info(name: String): ToolInfo = when (name) {
@@ -64,7 +63,6 @@ object ToolPresentation {
         "termux_run" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_termux_run, Activity.Command, BodyKind.Terminal)
         "web_search" -> ToolInfo(R.drawable.dsw_globe_outline, R.string.tool_web_search, Activity.WebSearch, BodyKind.Web)
         "web_fetch" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_web_fetch, Activity.WebFetch, BodyKind.Web)
-        "todo_write" -> ToolInfo(R.drawable.dsw_checklist_outline, R.string.tool_todo, Activity.Plan, BodyKind.Todo)
         "ask_user_question" -> ToolInfo(R.drawable.dsw_question_outline, R.string.tool_ask, Activity.Question, BodyKind.Question)
         "screen_read" -> ToolInfo(R.drawable.dsw_inspect_outline, R.string.tool_screen_read, Activity.ScreenRead, BodyKind.Text)
         "screen_capture" -> ToolInfo(R.drawable.dsw_fullscreen_outline, R.string.tool_screen_capture, Activity.ScreenRead, BodyKind.Screen)
@@ -174,7 +172,6 @@ object ToolPresentation {
             "grep", "glob" -> a.str("pattern") ?: a.str("query")
             "web_search" -> a.str("query")
             "web_fetch" -> a.str("url")
-            "todo_write" -> null
             "load_tools" -> (a["names"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.joinToString(", ")
             "screen_tap" -> a.str("text")?.let { "“$it”" } ?: a.str("node")?.let { "#$it" }
                 ?: if (a.str("x") != null) "(${a.str("x")}, ${a.str("y")})" else null

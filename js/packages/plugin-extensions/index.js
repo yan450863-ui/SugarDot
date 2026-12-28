@@ -70,7 +70,7 @@ export function formSchema(node) {
 
 /** Readable names of the built-in rows plugins most often change ("会修改：…"). */
 const ROW_LABELS = {
-  web: ['联网搜索', 'web search'], 'tool-web': ['联网搜索工具', 'web tools'], 'web-search-deepseek': ['DeepSeek 搜索', 'DeepSeek search'],
+  web: ['联网搜索', 'web search'], 'tool-web': ['联网搜索工具', 'web tools'],
   'system-prompt': ['系统提示词', 'system prompt'], 'llm-deepseek': ['DeepSeek 模型', 'DeepSeek models'], 'llm-service-lite': ['第三方模型', 'third-party models'],
   approval: ['审批策略', 'approval policy'], permission: ['权限预设', 'permission presets'], 'sandbox-policy': ['沙箱策略', 'sandbox policy'],
   'compaction-basic': ['上下文压缩', 'context compaction'], skill: ['技能', 'skills'], 'skill-filesystem': ['技能目录', 'skill folders'],
@@ -1025,10 +1025,11 @@ export function apply(ctx) {
       const key = need(params, 'key')
       const set = new Set(state.askBeforeCall)
       if (params.enabled === true) set.add(key); else set.delete(key)
+      const previous = state.askBeforeCall
       state.askBeforeCall = [...set]
-      save()
+      try { save() } catch (error) { state.askBeforeCall = previous; throw error }
       changed()
-      return {}
+      return { key, enabled: state.askBeforeCall.includes(key) }
     },
     'android/ext/resume': params => exclusive(async () => {
       const nm = need(params, 'name')

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="permission_follow_default">Use default: %1$s</string>
-    <string name="permission_inheritance_desc">Local chats without an override follow this setting. In an older chat, use the shield beside the composer to choose Use default.</string>
+    <string name="permission_inheritance_desc">Local chats follow this default unless overridden. Restore it at any time in the chat permission menu.</string>
+    <string name="permission_sync_failed">Permission sync failed. Task paused. Check permissions and retry.</string>
+    <string name="card_say">Message</string>
+    <string name="card_input">Message the model</string>
+    <string name="card_message_skips">Sending skips this step without granting access.</string>
+    <string name="card_message_send">Send</string>
+    <string name="card_confirm">Confirm</string>
+    <string name="card_expired">This request has ended. Return to the chat.</string>
 </resources>

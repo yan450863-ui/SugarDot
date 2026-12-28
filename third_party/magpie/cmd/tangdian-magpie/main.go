@@ -27,6 +27,7 @@ import (
 	"github.com/yetone/magpie/internal/pii"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/provider"
+	"github.com/yetone/magpie/internal/redact"
 	"github.com/yetone/magpie/internal/routes"
 	"github.com/yetone/magpie/internal/settings"
 )
@@ -116,7 +117,13 @@ func run() error {
 	// the phone has no agent sign-ins to read, and its plugin sign-ins are
 	// its own.
 	_ = os.Unsetenv("MAGPIE_NO_ACCOUNTS")
+	release, err := directModelsOnly()
+	if err != nil {
+		return err
+	}
+	defer release()
 	if err := settings.Edit(func(s *settings.Settings) error {
+		retireGroupPicks(s)
 		s.NoAccountDiscovery = false
 		s.RedactModel = false
 		s.RedactModelAuto = false
@@ -191,7 +198,6 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	manage("POST /android/balance", vendorBalance)
 	manage("POST /android/icons", mobileProviderIcon)
 	manage("POST /android/provider/remove", removeVendor)
-	manage("POST /android/group", changeGroup)
 	manage("GET /android/usage", modelUsage)
 	if len(servers) > 0 {
 		mux.Handle("POST /android/session-meter", authenticated(cfg.Management, sessionMeter(servers[0])))
@@ -215,13 +221,15 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	models := authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The wire request arrived on an authenticated local socket. Go gives
 		// Unix peers a path rather than the TCP address the upstream guard uses.
-		request := r.Clone(gateway.WithMobileVideoRouting(r.Context()))
+		request := r.Clone(gateway.WithMobileCompaction(gateway.WithMobileVideoRouting(r.Context())))
 		request.RemoteAddr, request.Host = "127.0.0.1:1", "localhost"
 		request.Header.Del("Authorization")
-		core.ServeHTTP(w, request)
+		if directModelRequest(w, request) {
+			serveMobileModel(w, request, core)
+		}
 	})))
 	for _, pattern := range []string{
-		"GET /v1/models", "POST /v1/chat/completions", "POST /v1/responses",
+		"GET /v1/models", "POST /v1/chat/completions", "POST /v1/responses", "POST /v1/responses/compact",
 		"POST /v1/messages", "POST /v1/images/generations", "POST /v1/images/edits",
 		"POST /v1/videos", "GET /v1/videos/{id}", "GET /v1/videos/{id}/content",
 	} {
@@ -259,17 +267,26 @@ func mobilePrivacyScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	minimum := pii.Threshold(settings.Shared().RedactModelScore, model)
-	matched := make([]bool, len(request.Texts))
-	for index, spans := range found {
-		for _, span := range spans {
-			if span.Score >= minimum && span.End > span.Start {
-				matched[index] = true
-				break
+	if len(found) != len(request.Texts) {
+		http.Error(w, "incomplete local privacy scan", http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{"spans": imageSpans(found, minimum)})
+}
+
+// Keep every UTF-8 byte range. A clean line must encode as [] rather than null.
+func imageSpans(found [][]redact.Found, minimum float64) [][][2]int {
+	result := make([][][2]int, len(found))
+	for i, hits := range found {
+		result[i] = make([][2]int, 0, len(hits))
+		for _, hit := range hits {
+			if hit.Score >= minimum && hit.End > hit.Start {
+				result[i] = append(result[i], [2]int{hit.Start, hit.End})
 			}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"matches": matched})
+	return result
 }
 
 func withMobileImagePrivacy(path string, next http.Handler) http.Handler {
@@ -361,32 +378,28 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 	}
 	text := []string{}
 	entries := []modelEntry{}
-	priceOf := provider.EntryPricer(st, provider.GroupFinder())
+	priceOf := provider.EntryPricer(st, nil)
 	latency := gateway.MobileLatencies()
 	for _, entry := range provider.Catalog() {
-		owner := "group"
-		if entry.Group == "" {
-			if entry.Provider == nil {
-				continue
-			}
-			kind := entry.Provider.ModelKind(entry.Model)
-			if kind == provider.KindImage || kind == provider.KindVideo {
-				continue
-			}
-			owner = entry.Provider.ID
+		if entry.Group != "" || entry.Provider == nil || groupRef(entry.ID) {
+			continue
 		}
+		kind := entry.Provider.ModelKind(entry.Model)
+		if kind == provider.KindImage || kind == provider.KindVideo {
+			continue
+		}
+		owner := entry.Provider.ID
 		text = append(text, entry.ID)
 		record := modelEntry{ID: entry.ID, Model: entry.Model, Name: entry.Name, Owner: owner, Context: entry.Context, Output: entry.Output, Efforts: entry.Efforts, Images: entry.Images}
-		if entry.Group == "" {
-			record.Free = entry.Provider.PricedFree(st, entry.Model)
-			record.Latency = latency[entry.ID]
-			if price, known := priceOf(entry); known {
-				cost := price.Input + price.Output
-				record.Cost = &cost
-			}
-			if limit, ok := entry.Provider.MobileModelLimits[entry.Model]; ok {
-				record.Limits = &limit
-			}
+		record.Free = entry.Provider.PricedFree(st, entry.Model)
+		record.NativeCompaction = gateway.MobileNativeCompaction(*entry.Provider, entry.Model)
+		record.Latency = latency[entry.ID]
+		if price, known := priceOf(entry); known {
+			cost := price.Input + price.Output
+			record.Cost = &cost
+		}
+		if limit, ok := entry.Provider.MobileModelLimits[entry.Model]; ok {
+			record.Limits = &limit
 		}
 		entries = append(entries, record)
 	}
@@ -442,11 +455,10 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		Drawers              []string          `json:"drawers"`
 		Drawer               string            `json:"drawer"`
 		Entries              []modelEntry      `json:"entries"`
-		Groups               []provider.Group  `json:"groups"`
 		AccountModelsPending bool              `json:"accountModelsPending"`
 		AccountModelErrors   map[string]string `json:"accountModelErrors,omitempty"`
 		CodexUserAgent       string            `json:"codexUserAgent"`
-	}{gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, provider.Groups(), accountModelsPending, modelErrors, provider.MobileCodexUserAgent()})
+	}{gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, accountModelsPending, modelErrors, provider.MobileCodexUserAgent()})
 }
 
 func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {
@@ -475,6 +487,18 @@ func saveFunction(w http.ResponseWriter, r *http.Request) {
 	if in.Kind != "vision" && in.Kind != "image" && in.Kind != "video" {
 		http.Error(w, "unknown capability", 400)
 		return
+	}
+	for _, v := range in.Plan.Vendors {
+		if groupRef(v.ID) {
+			http.Error(w, "routing groups disabled", 400)
+			return
+		}
+		for _, m := range v.Models {
+			if groupRef(m.ID) {
+				http.Error(w, "routing groups disabled", 400)
+				return
+			}
+		}
 	}
 	plan := gateway.MobilePlan(in.Plan, gateway.MobileModels(in.Kind))
 	if len(in.Plan.Targets()) > 0 && len(plan.Targets()) == 0 {
@@ -515,8 +539,8 @@ func updatePreferences(w http.ResponseWriter, r *http.Request) {
 	if !decodeInput(w, r, &in) {
 		return
 	}
-	if in.ImageGen != settings.Shared().ImageGen && in.ImageGen != "" && in.ImageGen != "off" &&
-		gateway.DrawerMissingOf(in.ImageGen) != "" {
+	if groupRef(in.ImageGen) || (in.ImageGen != settings.Shared().ImageGen && in.ImageGen != "" && in.ImageGen != "off" &&
+		gateway.DrawerMissingOf(in.ImageGen) != "") {
 		http.Error(w, "image model unavailable", http.StatusBadRequest)
 		return
 	}

@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="permission_follow_default">По умолчанию: %1$s</string>
-    <string name="permission_inheritance_desc">Локальные чаты без своего правила используют эту настройку. В старом чате выберите режим по умолчанию через значок щита.</string>
+    <string name="permission_inheritance_desc">Локальные чаты наследуют права по умолчанию. Вернуть этот режим можно в меню прав чата.</string>
+    <string name="permission_sync_failed">Права не синхронизированы. Задача приостановлена. Проверьте права и повторите попытку.</string>
+    <string name="card_say">Написать</string>
+    <string name="card_input">Сообщение модели</string>
+    <string name="card_message_skips">Отправка пропустит шаг без разрешения действия.</string>
+    <string name="card_message_send">Отправить</string>
+    <string name="card_confirm">ОК</string>
+    <string name="card_expired">Запрос завершён. Вернитесь в чат.</string>
 </resources>

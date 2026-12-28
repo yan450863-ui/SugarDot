@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -87,9 +88,49 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import io.github.jackwener.dsh.feature.settings.isZh
 
-/** The approval-style card frame: warn border, warn strip, scrolling body, right-aligned actions. */
+/** Message sends a normal user turn. It cannot answer Yes, grant access or choose an option. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AttentionCard(strip: String, answered: Boolean, body: @Composable ColumnScope.() -> Unit, actions: @Composable () -> Unit) {
+private fun CardActions(requestKey: String, busy: Boolean, onMessage: ((String) -> Boolean)?,
+                        actions: @Composable () -> Unit) {
+    var typing by remember(requestKey) { mutableStateOf(false) }
+    var draft by remember(requestKey) { mutableStateOf("") }
+    var sent by remember(requestKey) { mutableStateOf(false) }
+    var expired by remember(requestKey) { mutableStateOf(false) }
+    val canSend = !busy && !sent
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (typing && onMessage != null) {
+            Text(stringResource(if (expired) R.string.card_expired else R.string.card_message_skips),
+                style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            DInput(draft, { draft = it }, Modifier.fillMaxWidth().focusRequester(focus),
+                placeholder = stringResource(R.string.card_input), singleLine = false, maxLines = 3, enabled = canSend)
+            LaunchedEffect(requestKey) { focus.requestFocus() }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                DButton(stringResource(R.string.cancel), { typing = false }, variant = BtnVariant.Ghost, enabled = canSend)
+                DButton(stringResource(R.string.card_message_send), {
+                    if (canSend && draft.isNotBlank()) {
+                        sent = onMessage(draft)
+                        expired = !sent
+                    }
+                }, enabled = canSend && draft.isNotBlank() && !expired)
+            }
+        } else {
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (onMessage != null) DButton(stringResource(R.string.card_say), { typing = true },
+                    variant = BtnVariant.Ghost, enabled = canSend)
+                actions()
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun AttentionCard(strip: String, answered: Boolean, requestKey: String, onMessage: ((String) -> Boolean)?, body: @Composable ColumnScope.() -> Unit, actions: @Composable () -> Unit) {
     val c = Dsh.colors
     val settled = rememberSettled(400)
     // 对照稿 v1: whatever waits on the user reads in the coral 待确认 candy.
@@ -101,18 +142,19 @@ private fun AttentionCard(strip: String, answered: Boolean, body: @Composable Co
             Text(strip, style = DshType.xs13.copy(lineHeight = DshType.xxs12.lineHeight, fontWeight = androidx.compose.ui.text.font.FontWeight(600)), color = candy.ink)
         }
         Column(Modifier.weight(1f, fill = false).heightIn(max = 336.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp), content = body)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) { actions() }
+        CardActions(requestKey, answered, onMessage, actions)
     }
 }
 
 /** dsh ApprovalCard — replaces the composer: 拒绝 / 允许一次 / 始终允许. */
 @Composable
-fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
+fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, onAnswer: (ApprovalOutcome) -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
     var answered by remember(a.requestKey) { mutableStateOf(false) }
     var details by remember(a.requestKey) { mutableStateOf(false) }
     ReenableAfter(answered) { answered = false }
+    var forSession by remember(a.requestKey) { mutableStateOf(false) }
     val info = ToolPresentation.info(a.toolName)
     val args = remember(a.toolName, a.arguments, a.reason) { approvalDisplayArgs(a.toolName, a.arguments, a.reason) }
     val files = remember(a.toolName, args) { approvalFileSummary(a.toolName, args) }
@@ -123,7 +165,7 @@ fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
     val raw = a.arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" } ?: reason?.takeUnless { it == plainReason }
     val pseudo = Block.Tool("", a.callId ?: "", a.toolName, a.arguments.orEmpty(), args, ToolState.Running, null, null, null, 0, null)
     val summary = if (!shell && files == null && args != null) ToolPresentation.summary(context, pseudo) else null
-    AttentionCard(stringResource(R.string.waiting_approval), answered, body = {
+    AttentionCard(stringResource(R.string.waiting_approval), answered, a.requestKey, onMessage, body = {
         Text(when {
             files != null -> stringResource(files.action) + " · ${files.paths.size} 项"
             shell -> stringResource(R.string.approval_run_command)
@@ -161,18 +203,26 @@ fun ApprovalCard(a: PendingApproval, onAnswer: (ApprovalOutcome) -> Unit) {
                     style = DshType.mono13, color = c.labelSecondary)
             }
         }
+        if (a.canAlwaysAllow) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            .pressable({ if (!answered) forSession = !forSession }, Radius.md),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DCheckbox(forSession, null)
+            Text(stringResource(R.string.approval_allow_session), style = DshType.xs13, color = c.labelSecondary)
+        }
     }) {
-        DButton(stringResource(R.string.reject), { answered = true; onAnswer(ApprovalOutcome.Reject) }, variant = BtnVariant.Outline, enabled = !answered)
-        DButton(stringResource(R.string.allow_once), { answered = true; onAnswer(ApprovalOutcome.AllowOnce) },
-            variant = if (a.canAlwaysAllow) BtnVariant.Outline else BtnVariant.Primary, enabled = !answered)
-        if (a.canAlwaysAllow) DButton(stringResource(R.string.approval_allow_session), { answered = true; onAnswer(ApprovalOutcome.AllowSession) }, enabled = !answered)
+        DButton(stringResource(R.string.skip), { answered = true; onAnswer(ApprovalOutcome.Reject) },
+            variant = BtnVariant.Outline, enabled = !answered)
+        DButton(stringResource(if (forSession) R.string.approval_allow_session else R.string.card_confirm), {
+            answered = true
+            onAnswer(if (forSession && a.canAlwaysAllow) ApprovalOutcome.AllowSession else ApprovalOutcome.AllowOnce)
+        }, enabled = !answered)
     }
 }
 
 /** The composer slot's permission wait: the Shizuku guide for shell steps, else the Android permission card. */
 @Composable
-fun PermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Unit) {
-    if (p.what == SHIZUKU_WHAT) ShizukuCard(p, onAnswer) else SystemPermissionCard(p, onAnswer)
+fun PermissionCard(p: PendingPermission, onMessage: ((String) -> Boolean)? = null, onAnswer: (Boolean) -> Unit) {
+    if (p.what == SHIZUKU_WHAT) ShizukuCard(p, onMessage, onAnswer) else SystemPermissionCard(p, onMessage, onAnswer)
 }
 
 /**
@@ -182,7 +232,7 @@ fun PermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Unit) {
  * the tool take its non-shell path or tell the model, and is remembered for the session.
  */
 @Composable
-private fun ShizukuCard(p: PendingPermission, onAnswer: (Boolean) -> Unit) {
+private fun ShizukuCard(p: PendingPermission, onMessage: ((String) -> Boolean)? = null, onAnswer: (Boolean) -> Unit) {
     val (access, s) = rememberShellState()
     val flow = rememberShellGuideFlow(access, s)
     val context = LocalContext.current
@@ -192,7 +242,7 @@ private fun ShizukuCard(p: PendingPermission, onAnswer: (Boolean) -> Unit) {
     var answered by remember(p.requestKey) { mutableStateOf(false) }
     // Someone who chose the ADB channel over Shizuku gets its guide, not "install Shizuku".
     val viaAdb = a.pairedOn && !a.ready && !s.ready && s == ShellState.NotInstalled
-    AttentionCard(stringResource(R.string.shz_strip), answered || s.ready || a.ready, body = {
+    AttentionCard(stringResource(R.string.shz_strip), answered || s.ready || a.ready, p.requestKey, onMessage, body = {
         if (viaAdb) {
             Text(stringResource(R.string.adb_jit_title), style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = Dsh.colors.labelPrimary)
             Text(stringResource(R.string.adb_jit_body, stringResource(ToolPresentation.info(p.toolName).title)), style = DshType.xs13, color = Dsh.colors.labelSecondary)
@@ -215,7 +265,7 @@ private fun ShizukuCard(p: PendingPermission, onAnswer: (Boolean) -> Unit) {
  * user comes back from the system page (auto-continues when the permission is now granted).
  */
 @Composable
-private fun SystemPermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Unit) {
+private fun SystemPermissionCard(p: PendingPermission, onMessage: ((String) -> Boolean)? = null, onAnswer: (Boolean) -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
     val zh = isZh()
@@ -241,7 +291,7 @@ private fun SystemPermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Un
         owner.lifecycle.addObserver(obs)
         onDispose { owner.lifecycle.removeObserver(obs) }
     }
-    AttentionCard(stringResource(R.string.perm_card_strip), answered, body = {
+    AttentionCard(stringResource(R.string.perm_card_strip), answered, p.requestKey, onMessage, body = {
         Text(item?.title(zh) ?: p.what, style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
         Text(stringResource(R.string.perm_card_body, stringResource(ToolPresentation.info(p.toolName).title)), style = DshType.xs13, color = c.labelSecondary)
         (screen?.state?.hint?.let { stringResource(it) } ?: item?.why(zh))?.let { Text(it, style = DshType.xs13, color = c.labelTertiary) }
@@ -249,7 +299,7 @@ private fun SystemPermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Un
         if (item?.restrictedSetting == true && screen?.state?.hint == null) Text(stringResource(R.string.restricted_hint), style = DshType.xxs12, color = c.labelSecondary)
         if (item == null) Text(stringResource(R.string.perm_card_manual), style = DshType.xxs12, color = c.labelSecondary)
     }) {
-        DButton(stringResource(R.string.reject), { answered = true; onAnswer(false) }, variant = BtnVariant.Outline, enabled = !answered)
+        DButton(stringResource(R.string.skip), { answered = true; onAnswer(false) }, variant = BtnVariant.Outline, enabled = !answered)
         if (screen != null) {
             if (screen.connected) DButton(stringResource(R.string.continue_), { answered = true; onAnswer(true) }, enabled = !answered)
             else if (screen.canOpen) DButton(stringResource(R.string.screen_settings), {
@@ -275,12 +325,12 @@ private fun SystemPermissionCard(p: PendingPermission, onAnswer: (Boolean) -> Un
  * screen — 不做了 / 我自己做完了 / 处理好了.
  */
 @Composable
-fun TakeoverCard(t: PendingTakeover, onAnswer: (TakeoverAnswer) -> Unit) {
+fun TakeoverCard(t: PendingTakeover, onMessage: ((String) -> Boolean)? = null, onAnswer: (TakeoverAnswer) -> Unit) {
     val c = Dsh.colors
     var answered by remember(t.requestKey, t.stage) { mutableStateOf(false) }
     ReenableAfter(answered) { answered = false }
     fun answer(a: TakeoverAnswer) { answered = true; onAnswer(a) }
-    AttentionCard(stringResource(R.string.takeover_title), answered, body = {
+    AttentionCard(stringResource(R.string.takeover_title), answered, t.requestKey, onMessage.takeIf { t.stage == PendingTakeover.Stage.Asking }, body = {
         Text(t.reason, style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
         Tag(stringResource(takeoverKind(t.kind)), Tone.Warn)
         if (t.stage == PendingTakeover.Stage.HandedOver)
@@ -355,7 +405,7 @@ private fun JianSpaceCard(q: PendingQuestion, choose: (JianSpace) -> Unit, cance
 
 /** dsh QuestionComposer — replaces the composer: options with index badges, custom answer, pager. */
 @Composable
-fun QuestionCard(q: PendingQuestion, onSubmit: (Map<String, Pair<List<String>, String?>>) -> Unit, onSkip: () -> Unit) {
+fun QuestionCard(q: PendingQuestion, onMessage: ((String) -> Boolean)? = null, onSubmit: (Map<String, Pair<List<String>, String?>>) -> Unit, onSkip: () -> Unit) {
     if (q.jianSpaceCard) {
         JianSpaceCard(q, { onSubmit(mapOf("space" to (listOf(it.label) to null))) }, onSkip)
         return
@@ -405,20 +455,24 @@ fun QuestionCard(q: PendingQuestion, onSubmit: (Map<String, Pair<List<String>, S
             }
             if (invalid) Text(stringResource(R.string.q_invalid), style = DshType.xxs12, color = c.error)
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (q.questions.size > 1) {
-                IconBtn(R.drawable.dsw_chevron_left_outline, { page-- }, enabled = page > 0, contentDescription = stringResource(R.string.prev_question))
-                Text("${page + 1} / ${q.questions.size}", style = DshType.xxs12, color = c.labelTertiary)
-                IconBtn(R.drawable.dsw_chevron_right_outline, { page++ }, enabled = page < q.questions.lastIndex, contentDescription = stringResource(R.string.next))
-            }
-            Spacer(Modifier.weight(1f))
-            DButton(stringResource(R.string.skip), onSkip, variant = BtnVariant.Outline, enabled = !submitting)
-            Spacer(Modifier.width(8.dp))
+        if (q.questions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            IconBtn(R.drawable.dsw_chevron_left_outline, { invalid = false; page-- },
+                enabled = page > 0 && !submitting, contentDescription = stringResource(R.string.prev_question))
+            Text("${page + 1} / ${q.questions.size}", style = DshType.xxs12, color = c.labelTertiary)
+            IconBtn(R.drawable.dsw_chevron_right_outline, { invalid = false; page++ },
+                enabled = page < q.questions.lastIndex && !submitting, contentDescription = stringResource(R.string.next))
+        }
+        CardActions(q.requestKey, submitting, onMessage) {
+            DButton(stringResource(R.string.skip), { submitting = true; onSkip() },
+                variant = BtnVariant.Outline, enabled = !submitting)
             val last = page == q.questions.lastIndex
-            DButton(stringResource(if (submitting) R.string.submitting else if (last) R.string.submit else R.string.next), {
+            DButton(stringResource(if (submitting) R.string.submitting else if (last) R.string.card_confirm else R.string.next), {
                 val has = !selected[question.id].isNullOrEmpty() || !custom[question.id].isNullOrBlank()
                 if (!has) { invalid = true; return@DButton }
                 if (!last) { page++; return@DButton }
+                val missing = q.questions.indexOfFirst { selected[it.id].isNullOrEmpty() && custom[it.id].isNullOrBlank() }
+                if (missing >= 0) { page = missing; invalid = true; return@DButton }
                 submitting = true
                 onSubmit(q.questions.associate { it.id to ((selected[it.id]?.toList() ?: emptyList()) to custom[it.id]) })
             }, enabled = !submitting)

@@ -9,7 +9,13 @@
     <string name="svc_unchanged">Сохранить заголовки</string>
     <string name="svc_follow">Как у сервиса</string>
     <string name="svc_auto">Авто</string>
-    <string name="svc_quick">Быстрая настройка</string>
+    <string name="svc_quick">Общие настройки</string>
+    <string name="svc_preset">Наборы</string>
+    <string name="svc_keep">Оставить</string>
+    <string name="svc_state">Состояние</string>
+    <string name="svc_range">Введите целое число от 4096 до 10000000</string>
+    <string name="svc_other">Другие</string>
+    <string name="svc_key_changed">Введите ключ API для нового адреса</string>
     <string name="svc_all">Все модели чата</string>
     <string name="svc_active">Включённые модели чата</string>
     <string name="svc_filtered">Отфильтрованные модели чата</string>

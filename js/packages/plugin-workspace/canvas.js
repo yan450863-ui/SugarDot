@@ -3,7 +3,7 @@ import { canvasSkill, visualSkill } from '../prompts/reply-visual.js'
 
 export const canvasEvent = 'plugin:android-workspace/canvas-update'
 const outlines = ['rectangle', 'rounded', 'circle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'cloud',
-  'bubble', 'cylinder', 'funnel', 'capsule', 'star', 'gear', 'ring', 'polygon', 'curve']
+  'bubble', 'cylinder', 'funnel', 'capsule', 'star', 'gear', 'ring', 'polygon', 'curve', 'svg']
 const colors = ['default', 'muted', 'accent', 'success', 'warning', 'error']
 const fonts = ['body', 'title', 'label', 'mono', 'art']
 const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/
@@ -26,7 +26,7 @@ const id = string(48, 'Stable ID using letters, digits, hyphens or underscores.'
 const point = object({ x: number, y: number }, ['x', 'y'])
 const element = object({
   id, type: choice(['shape', 'text', 'line', 'arrow']), group: id, locked: { type: 'boolean' },
-  shape: choice(outlines),
+  shape: choice(outlines), path: string(1200, 'SVG path: explicit absolute M L Q C Z, viewBox 0 0 100 100.'),
   x: number, y: number, width: number, height: number,
   text: string(240, 'A short label, in the language of the reply.'),
   color: choice(colors), font: choice(fonts), dashed: { type: 'boolean' },
@@ -40,6 +40,25 @@ const error = message => { throw new Error(message) }
 const validId = value => typeof value === 'string' && idPattern.test(value)
 const coordinate = value => Number.isFinite(value) && value >= 0 && value <= maxCoordinate
 const limitedText = (value, limit) => typeof value === 'string' && value.length <= limit
+
+// No XML, resources, script or platform-dependent path parser. Mirror SessionCanvas.kt.
+function validPath(path) {
+  if (!limitedText(path, 1200) || /[^MLQCZ0-9., \n\r\t]/.test(path)) return false
+  const tokens = path.replace(/([MLQCZ])/g, ' $1 ').trim().split(/[,\s]+/)
+  if (tokens[0] !== 'M') return false
+  let i = 0, count = 0, drawn = false
+  while (i < tokens.length) {
+    const op = tokens[i++]
+    const n = ({M:2,L:2,Q:4,C:6,Z:0})[op]
+    if (n === undefined || ++count > 80) return false
+    if (op !== 'M' && n) drawn = true
+    for (let j=0; j<n; j++) {
+      const t = tokens[i++]
+      if (!/^\d{1,3}(?:\.\d{1,4})?$/.test(t) || Number(t) > 100) return false
+    }
+  }
+  return drawn
+}
 
 function validateElement(item) {
   if (!item || !validId(item.id) || !['shape', 'text', 'line', 'arrow'].includes(item.type)) error('Invalid canvas element.')
@@ -64,7 +83,7 @@ function validateElement(item) {
     }
   }
   if (item.type === 'shape' || item.type === 'text') {
-    expect(item.type === 'shape' ? [...common, 'x', 'y', 'width', 'height', 'shape', 'points', 'stroke', 'dashed', 'fill'] :
+    expect(item.type === 'shape' ? [...common, 'x', 'y', 'width', 'height', 'shape', 'path', 'points', 'stroke', 'dashed', 'fill'] :
       [...common, 'x', 'y', 'width', 'height'])
     if (![item.x, item.y, item.width, item.height].every(coordinate) || item.width < 16 || item.height < 16 ||
         item.x + item.width > maxCoordinate || item.y + item.height > maxCoordinate) {
@@ -72,6 +91,7 @@ function validateElement(item) {
     }
     if (item.type === 'text' && !item.text?.trim()) error('Text elements need a label.')
     if (item.type === 'shape') {
+      if (item.shape === 'svg' ? !validPath(item.path) : item.path !== undefined) error('Invalid SVG path.')
       if (!outlines.includes(item.shape)) error('Choose a supported shape.')
       if (item.shape === 'polygon' || item.shape === 'curve') checkPoints(3, item.width, item.height)
       else if (item.points !== undefined) error('Only polygon and curve shapes use local points.')

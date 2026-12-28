@@ -208,9 +208,8 @@ internal fun SugarComposer(
     val closeOverlay = { attachmentsOpen = false }
     BackHandler(attachmentsOpen) { closeOverlay() }
     val placeholder = stringResource(R.string.sugar_composer_hint)
-    val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
-    val providerName = if (model.provider?.id == io.github.jackwener.dsh.core.magpie.MAGPIE_GROUP_PROVIDER)
-        stringResource(R.string.magpie_groups) else model.provider?.name ?: "DeepSeek"
+    val modelUnavailable = model.retiredRoute || model.isDeepSeek && !nativeDeepSeekAvailable
+    val providerName = model.provider?.name ?: "DeepSeek"
     val modelName = if (modelUnavailable) stringResource(R.string.sugar_select_model) else model.provider?.modelNames?.get(model.model) ?: modelLabel(model.model)
     val compactModelName = if (modelUnavailable) modelName else remember(modelName, model.model) {
         compactModelLabel(modelName, model.model)
@@ -262,7 +261,7 @@ internal fun SugarComposer(
         value = state.editorValue, onChange = { state.editorValue = it }, focusRequest = state.focusRequest,
         placeholder = placeholder, attachmentPreview = attachmentPreview, menuOpen = attachmentsOpen,
         editingMessage = editingMessage, stop = stop, pending = state.pending > 0,
-        canSend = !state.isEmpty && !(running && editingMessage),
+        canSend = !state.isEmpty && !(running && editingMessage) && (remoteLabel != null || !model.retiredRoute),
         onSend = {
             if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
             onSend()
@@ -296,7 +295,7 @@ internal fun SugarComposer(
                     SugarAttachment(attachment.name, R.drawable.sugar_doc_outline) { state.files.remove(attachment) }
                 }
             }
-            if ((state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
+            if (!model.retiredRoute && (state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
                 stringResource(if (model.isDeepSeek) R.string.images_text_only_deepseek else R.string.images_text_only, modelName),
                 Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.warn,
             )
@@ -547,6 +546,8 @@ internal fun SessionControlCard(
     choices: List<PermissionPreset> = PermissionPreset.entries, writable: Boolean = true,
     approximate: Boolean = false, desktop: Boolean = false,
     codex: Boolean = false, requestAccess: Boolean = false, directPolicy: Boolean = false,
+    permissionDefault: PermissionPreset? = null, followsDefault: Boolean = false,
+    onFollow: () -> Unit = {},
 ) {
     val colors = Dsh.colors
     fun description(candidate: PermissionPreset) = if (!desktop) PresetUi.desc(candidate) else when (candidate) {
@@ -561,8 +562,10 @@ internal fun SessionControlCard(
                 Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) { PrivacyImageControl(refresh = false) }
             }
             Column(Modifier.selectableGroup()) {
+                if (local && permissionDefault != null && preset != null)
+                    DefaultPermissionChoice(preset, permissionDefault, followsDefault) { onFollow(); closeOverlay() }
                 (if (codex) PermissionPreset.entries else choices).forEach { candidate ->
-                    val selected = preset == candidate
+                    val selected = !followsDefault && preset == candidate
                     val available = candidate in choices
                     val requestable = requestAccess && !available && !selected && candidate != PermissionPreset.ReadOnly
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(18.dp))

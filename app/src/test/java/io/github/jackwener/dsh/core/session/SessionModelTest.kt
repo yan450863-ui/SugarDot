@@ -44,6 +44,25 @@ class SessionModelTest {
         assertFalse(followsRecentModel(false, null, null))
     }
 
+    @Test fun retiredGroupDoesNotFollowAPaidDefaultOrReplaceAnExplicitDirectModel() {
+        val old = SessionModel("magpie-core-group", "group/old")
+        val paid = st.copy(provider = kimi.id, model = "kimi-k3", lastConversationProvider = old.provider,
+            lastConversationModel = old.model, providers = st.providers + kimi.copy(id = old.provider, models = listOf(old.model)))
+        val row = SessionEntity("s", "t", 0, 0, modelProvider = old.provider, modelId = old.model)
+        val blocked = listOf(SessionModels.resolveConversation(SessionLive("new"), paid),
+            SessionModels.resolve(old.withReasoningOverride("low", true), paid),
+            SessionModels.resolve(SessionModels.of(row), paid),
+            SessionModels.resolve(null, paid.copy(provider = old.provider, model = old.model)))
+        for (result in blocked) {
+            assertFalse(result.fellBack)
+            assertEquals("magpie-unavailable", result.selection.provider)
+            assertFalse(SessionModels.available(result.selection, paid))
+        }
+        assertFalse(SessionModels.available(old, paid))
+        assertEquals(kimi.id, SessionModels.resolveConversation(SessionLive("new", model = SessionModel(kimi.id, "kimi-k3")), paid).selection.provider)
+        assertEquals(kimi.id, SessionModels.resolveConversation(SessionLive("new"), paid.copy(followLastConversationModel = false)).selection.provider)
+    }
+
     @Test fun defaultIsTheSettingsSelection() {
         assertEquals(SessionModel("", "deepseek-flash", "low"), SessionModels.default(st))
         assertEquals(SessionModel("kimi", "kimi-k3", "max"), SessionModels.default(st.copy(provider = "kimi", model = "kimi-k3")))

@@ -70,7 +70,7 @@ internal fun BackupSettings(vm: BackupViewModel = hiltViewModel()) {
         pickerPassword = ""; password = ""; repeated = ""
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("备份对话记录、草稿、私有项目与附件、界面与自定义供应商设置、项目进度。使用密码加密，可选择包含安全存储的密钥。内置 Magpie 的供应商配置与插件、外部目录、账号登录态、表层记忆、Android 授权和下载历史需另行保留。对话记录上限 32 MiB，文件上限 2 GiB。请保管密码，软件无法找回。",
+        Text("备份对话记录、草稿、私有项目与附件、界面与自定义供应商设置、项目进度。使用密码加密，可选择包含安全存储的密钥。内置 Magpie 的供应商配置与插件、外部目录、账号登录态、全局与项目记忆条目、Android 授权和下载历史需另行保留。对话记录上限 32 MiB，文件上限 2 GiB。请保管密码，软件无法找回。",
             style = DshType.xs13, color = Dsh.colors.labelSecondary)
         SettingsField(password, { password = it }, "备份密码", secret = true, enabled = !busy)
         SettingsField(repeated, { repeated = it }, "再次输入密码（创建备份时）", secret = true, enabled = !busy)

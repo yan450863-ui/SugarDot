@@ -1,6 +1,9 @@
 package io.github.jackwener.dsh.core.data
 
 import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_PROVIDER
+import io.github.jackwener.dsh.core.magpie.retiredMagpieRoute
 import io.github.jackwener.dsh.core.session.SessionCompaction
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -68,6 +71,20 @@ internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVe
         return if (preferChat && fallback.isNotEmpty()) (listOf(FOLLOW to FOLLOW) + fallback).distinct() else fallback
     }
     fun encode() = wire.encodeToString(serializer(), this)
+    // Dropping an active group must not promote a different, potentially paid, fallback.
+    fun withoutRetiredRoutes(): FunctionPlan {
+        val blocked = preferred?.let { retiredMagpieRoute(it.id, it.first?.id) } == true ||
+            targets().firstOrNull()?.let { retiredMagpieRoute(it.first, it.second) } == true
+        val kept = vendors.mapNotNull { vendor ->
+            if (retiredMagpieRoute(vendor.id)) return@mapNotNull null
+            val models = vendor.models.filterNot { retiredMagpieRoute(vendor.id, it.id) }
+            if (models.isEmpty() && vendor.models.isNotEmpty()) return@mapNotNull null
+            vendor.copy(on = !blocked && vendor.on, models = models)
+        }
+        fun retiredKey(key: String) = key.startsWith("magpie-core-group/") || key.startsWith("group/")
+        return copy(vendors = kept, order = order.filterNot(::retiredKey), priority = priority.filterNot(::retiredKey),
+            preferChat = !blocked && preferChat)
+    }
     fun encodeMedia() = buildJsonObject {
         put("auto", auto)
         put("disabled", !enabled)
@@ -167,8 +184,8 @@ internal fun Settings.applyFunctionPlans(): Settings {
         val saved = decodedPlans[kind] ?: continue
         val pick = textPlan(kind, saved.vendors.any { it.id.isEmpty() }).preferred?.let { it.id to it.first!!.id }
         val follow = pick?.first == FunctionPlan.FOLLOW || (kind != "chat" && saved.preferChat && pick != null)
-        val owner = if (follow) null else pick?.first ?: "magpie-unavailable"
-        val id = if (follow) null else pick?.second ?: "dsh-no-model-configured"
+        val owner = if (follow) null else pick?.first ?: UNAVAILABLE_PROVIDER
+        val id = if (follow) null else pick?.second ?: UNAVAILABLE_MODEL
         result = when (kind) {
             "chat" -> result.copy(provider = owner ?: provider, model = id ?: model, followLastConversationModel = follow)
             "title" -> result.copy(titleProvider = owner, titleModel = id, autoTitle = autoTitle && pick != null)

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strconv"
@@ -119,10 +120,22 @@ func noteMaskedUntil(r *http.Request, what string, h maskHits, sent string, rout
 // record, and without the count an agent's page read the same as one
 // never masked (eiyuuzaki2333 on X).
 func noteChecked(r *http.Request, whole bool, h maskHits) {
-	if !redactionWantedFor(r.Context()) {
+	wanted := redactionWantedFor(r.Context())
+	if report, ok := r.Context().Value(mobileCheckKey{}).(func(bool, int)); ok {
+		report(wanted && !whole, h.n)
+	}
+	if !wanted {
 		return
 	}
 	maskrec.Checked(callerOf(r).agent, !whole, h.n > 0 || len(h.hits) > 0)
+}
+
+type mobileCheckKey struct{}
+
+// WithMobileCheck reports the gateway's decision for this request only. No
+// matched text, snippets, or reversible placeholders leave the masker.
+func WithMobileCheck(ctx context.Context, report func(checked bool, replacements int)) context.Context {
+	return context.WithValue(ctx, mobileCheckKey{}, report)
 }
 
 // noteBlocked records a request held back for a value the user set to

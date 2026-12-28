@@ -16,7 +16,7 @@ import zipfile
 
 MANIFEST = 'sugarapp.json'
 LIMIT = 16 * 1024 * 1024
-HELP = ('sugarapp doctor | apk <id> <x.y.z> | inspect <folder> | git <folder> status|diff|log|branches|init | init <id> [blank|ledger|web|python|node|android] [--git] | '
+HELP = ('sugarapp doctor | apk|release <id> <x.y.z> | gradle <folder> assembleDebug|tasks|test [--online] | verify <id> <file.apk> | inspect <folder> | git <folder> status|diff|log|branches|init | init <id> [blank|ledger|web|python|node|android|kotlin] [--git] | '
         'check <folder> | venv <folder> | snapshot <id> <message> | pack <id> <x.y.z>')
 
 
@@ -29,30 +29,75 @@ def report(**values):
     print(json.dumps(values, ensure_ascii=False))
 
 
-KIT = Path('/opt/sugar-android-java-1')
-KIT_HASH = 'edab22e385fa86b999f84c5e2b87770576ca52538ec6b99ebd8ad701cee89ce9'
+V1 = Path('/opt/sugar-android-java-1')
+V2 = Path('/opt/sugar-android-2')
+V1_HASH = 'edab22e385fa86b999f84c5e2b87770576ca52538ec6b99ebd8ad701cee89ce9'
+V2_HASH = '6882b6932ad34e311122059bd8a7c6139bc49a12ff7c5770d908e66d274814a2'
+V2_SIZE = 356687500
+V2_FILES = ('gradle/lib/gradle-launcher-9.8.2.jar', 'gradle/lib/gradle-gradle-cli-main-9.8.2.jar',
+            'gradle/lib/kotlin-compiler-embeddable-2.4.10.jar', 'gradle/lib/kotlin-stdlib-2.4.10.jar',
+            'sdk/platforms/android-36/android.jar', 'sdk/build-tools/36.0.0/aapt2',
+            'sdk/build-tools/36.0.0/dexdump')
+
+
+def valid_kit(root):
+    pin = V2_HASH if root == V2 else V1_HASH
+    files = ('android.jar', 'd8.jar', 'apksigner.jar') + (V2_FILES if root == V2 else ())
+    marker = root / 'ready'
+    try:
+        return (not root.is_symlink() and marker.is_file() and not marker.is_symlink()
+                and marker.stat().st_size == 64 and marker.read_bytes() == pin.encode()
+                and all((root / f).is_file() and not (root / f).is_symlink() and
+                        (root / f).resolve() == root / f for f in files))
+    except OSError:
+        return False
+
+
+KIT = V2 if valid_kit(V2) else V1
 
 
 def kit_ready():
-    marker = KIT / 'ready'
-    return (not KIT.is_symlink() and marker.is_file() and not marker.is_symlink()
-            and marker.stat().st_size == 64 and marker.read_bytes() == KIT_HASH.encode()
-            and all((KIT / f).is_file() and not (KIT / f).is_symlink()
-                    for f in ('android.jar', 'd8.jar', 'apksigner.jar')))
+    return valid_kit(KIT)
+
+
+def prepare_sdk(stage):
+    sdk = stage / 'sdk'
+    build = sdk / 'build-tools/36.0.0'
+    # Install regular files instead of links so Android can also verify the layout.
+    shutil.copyfile(sdk / 'platforms/android-36/android.jar', stage / 'android.jar')
+    (build / 'lib').mkdir(exist_ok=True)
+    for name in ('d8.jar', 'apksigner.jar'):
+        shutil.copyfile(stage / name, build / 'lib' / name)
+    for name in ('aapt2', 'aidl', 'split-select', 'zipalign'):
+        tool = build / name
+        tool.chmod(0o755)
+        target = stage / 'usr/bin' / name
+        target.unlink(missing_ok=True)
+        shutil.copy(tool, target)
+    # AGP validates these paths even when the project only uses aapt2 and D8.
+    for name in ('aapt', 'dexdump'):
+        shutil.copy(stage / 'usr/bin' / name, build / name)
+    (stage / 'gradle/bin/gradle').chmod(0o755)
+    require(all((stage / name).is_file() for name in V2_FILES), 'Incomplete V2 toolkit')
 
 
 def install_kit(source):
     require(sys.platform == 'linux' and os.uname().machine == 'aarch64' and shutil.which('dpkg-deb'), 'Requires ARM64 Debian')
-    require(not KIT.exists() and not KIT.is_symlink(), 'Android kit already present')
-    require(source.is_file() and source.stat().st_size == 172768031, 'Invalid Android Java kit size')
-    with tempfile.TemporaryDirectory(dir=KIT.parent) as tmp:
+    require(source.is_file() and source.stat().st_size in (172768031, V2_SIZE), 'Invalid Android kit size')
+    dest, pin = (V2, V2_HASH) if source.stat().st_size == V2_SIZE else (V1, V1_HASH)
+    require(not dest.exists() and not dest.is_symlink(), 'Android kit already present')
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         stage = Path(tmp)
         archive = stage / 'kit.zip'
         shutil.copyfile(source, archive)
         with archive.open('rb') as stream:
-            require(hashlib.file_digest(stream, 'sha256').hexdigest() == KIT_HASH, 'Android kit checksum mismatch')
+            require(hashlib.file_digest(stream, 'sha256').hexdigest() == pin, 'Android kit checksum mismatch')
         with zipfile.ZipFile(archive) as z:
             for name in z.namelist():
+                if dest == V2 and name.startswith(('gradle/', 'sdk/', 'notices/')):
+                    require(all(p not in ('', '.', '..') for p in name.split('/')), 'Invalid SDK entry')
+                    z.extract(name, stage)
+                    continue
                 require(Path(name).name == name and name.endswith(('.deb', '.jar')), 'Invalid kit entry')
                 item = Path(z.extract(name, stage))
                 if name.endswith('.deb'):
@@ -64,9 +109,11 @@ def install_kit(source):
                 target = stage / link.readlink().relative_to('/')
                 link.unlink()
                 link.symlink_to(os.path.relpath(target, link.parent))
-        (stage / 'ready').write_text(KIT_HASH)
-        stage.rename(KIT)
-    report(androidJavaKit=1, sha256=KIT_HASH)
+        if dest == V2:
+            prepare_sdk(stage)
+        (stage / 'ready').write_text(pin)
+        stage.rename(dest)
+    report(androidJavaKit=2 if dest == V2 else 1, sha256=pin)
 
 
 def android_template(name):
@@ -108,50 +155,158 @@ public class MainActivity extends Activity {{
 '''}
 
 
-def build_apk(folder, version, data):
+def kotlin_template(name):
+    files = android_template(name)
+    package = files.pop('src/MainActivity.java').split(';', 1)[0]
+    files['src/MainActivity.kt'] = package + '''
+
+import android.app.Activity
+import android.os.Bundle
+import android.widget.Button
+
+class MainActivity : Activity() {
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val store = getPreferences(MODE_PRIVATE)
+        val button = Button(this)
+        var count = store.getInt("count", 0)
+        button.text = "Count $count"
+        button.setOnClickListener {
+            count++
+            store.edit().putInt("count", count).apply()
+            button.text = "Count $count"
+        }
+        setContentView(button)
+    }
+}
+'''
+    return files
+
+
+def release_manifest(raw):
+    ns = 'http://schemas.android.com/apk/res/android'
+    ET.register_namespace('android', ns)
+    root = ET.fromstring(raw)
+    apps = root.findall('application')
+    require(len(apps) == 1, 'Release requires one application')
+    apps[0].set('{' + ns + '}debuggable', 'false')
+    require(apps[0].get('{' + ns + '}testOnly', 'false') == 'false', 'Cannot release a test-only app')
+    return ET.tostring(root, encoding='utf-8')
+
+
+def build_apk(folder, version, data, release=False):
     require(re.fullmatch(r'[0-9]{1,4}\.[0-9]{1,3}\.[0-9]{1,3}', version), 'Expected major.minor.patch')
     major, minor, patch = map(int, version.split('.'))
     code = major * 1000000 + minor * 1000 + patch + 1
     require(code <= 2100000000, 'Version too large')
-    target = folder / f'{folder.name}-{version}-debug.apk'
+    variant = 'release-unsigned' if release else 'debug'
+    target = folder / f'{folder.name}-{version}-{variant}.apk'
     require(not target.exists(), 'Choose a new version')
-    require(kit_ready(), 'android_kit_missing: 请在设置 → 安装扩展 → 编程工具中导入 SugarDot-Android-Java-1.zip，安装完成后再编译。')
+    if release or any(k.startswith('src/') and k.endswith('.kt') for k in data):
+        require(KIT == V2 and kit_ready(), 'android_kit_missing: Kotlin 和未签名正式包需要在安装扩展 → 编程工具中导入 SugarDot-Android-2.zip。')
+    require(kit_ready(), 'android_kit_missing: 请在设置 → 安装扩展 → 编程工具中导入 SugarDot-Android-2.zip 或 Java V1。')
+    return compile_apk(folder, version, code, target, data, release)
+
+
+def android_env():
     java = KIT / 'usr/lib/jvm/java-21-openjdk-arm64'
     lib = KIT / 'usr/lib'
     arch = lib / 'aarch64-linux-gnu'
     env = dict(PATH=f'{java}/bin:{KIT}/usr/bin:/usr/bin:/bin', JAVA_HOME=str(java), LANG='C.UTF-8',
                LD_LIBRARY_PATH=f'{java}/lib:{java}/lib/server:{lib}:{lib}/7zip:{arch}/android:{arch}',
-               JAVA_TOOL_OPTIONS='-Xmx512m -XX:ActiveProcessorCount=3 -XX:-UsePerfData -XX:-UseContainerSupport')
+               JAVA_TOOL_OPTIONS='-Xmx512m -XX:ActiveProcessorCount=3 -XX:-UsePerfData -XX:-UseContainerSupport -Djava.awt.headless=true')
+    return env
+
+
+def android_run(work, stage, *args):
+    try:
+        return subprocess.run(args, cwd=work, env=android_env(), check=True, timeout=120,
+                              stdout=subprocess.PIPE, text=True).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        sys.exit(json.dumps(dict(status='failed', stage=stage, error=type(error).__name__,
+                                 exitCode=getattr(error, 'returncode', None))))
+
+
+def verify_signed(work):
+    text = android_run(work, 'verify', 'java', '-jar', KIT / 'apksigner.jar', 'verify',
+                       '--verbose', '--print-certs', 'signed.apk')
+    fingerprints = re.findall(r'(?m)^Signer #\d+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$', text)
+    require(fingerprints, 'No verified signing certificate')
+    schemes = re.findall(r'(?m)^Verified using (v[\d.]+) scheme .*: true$', text)
+    android_run(work, 'alignment', 'zipalign', '-c', '4', 'signed.apk')
+    return dict(certificateSha256=[s.lower() for s in fingerprints], schemes=schemes,
+                verified='signature and zip alignment only', runtimeTested=False)
+
+
+def verify_apk(folder, name):
+    require(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,190}\.apk', name), 'Expected an APK filename')
+    source = folder / name
+    require(not source.is_symlink() and source.is_file() and source.stat().st_size <= 512 * 1024 * 1024,
+            'Expected regular APK up to 512 MiB')
+    require(kit_ready(), 'android_kit_missing')
+    with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
+        work = Path(tmp)
+        copy = work / 'signed.apk'
+        shutil.copyfile(source, copy)
+        result = verify_signed(work)
+        with copy.open('rb') as stream:
+            report(file=str(source), sha256=hashlib.file_digest(stream, 'sha256').hexdigest(), **result)
+
+
+def compile_apk(folder, version, code, target, data, release):
     sdk = KIT / 'android.jar'
     signer = ('java', '-jar', KIT / 'apksigner.jar')
     with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
         work = Path(tmp)
         def run(*args):
-            subprocess.run(args, cwd=work, env=env, check=True, timeout=120)
+            stage = {'aapt2': 'resources', 'javac': 'compile', 'java': 'dex',
+                     'zipalign': 'align', 'keytool': 'debug-key'}[args[0]]
+            android_run(work, 'sign' if args[:3] == signer else stage, *args)
 
         for name, raw in data.items():
             path = work / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(raw)
+            path.write_bytes(release_manifest(raw) if release and name == 'AndroidManifest.xml' else raw)
         for sub in ('generated', 'classes'):
             (work / sub).mkdir()
         run('aapt2', 'compile', '--dir', 'res', '-o', 'resources.zip')
         assets = ['-A', 'assets'] if (work / 'assets').is_dir() else []
         run('aapt2', 'link', '-I', sdk, '--manifest', 'AndroidManifest.xml', '--java', 'generated',
-            '--min-sdk-version', '29', '--target-sdk-version', '34', '--version-code', str(code),
+            '--min-sdk-version', '29', '--target-sdk-version', '36' if KIT == V2 else '34', '--version-code', str(code),
             '--version-name', version, '-o', 'base.apk', 'resources.zip', *assets)
         sources = [p for sub in ('src', 'generated') for p in (work / sub).rglob('*.java')]
-        run('javac', '-proc:none', '-encoding', 'UTF-8', '--release', '8', '-Xlint:-options',
-            '-classpath', sdk, '-d', 'classes', *sources)
+        kotlin = list((work / 'src').rglob('*.kt'))
+        classpath, runtime = [sdk, work / 'classes'], []
+        if kotlin:
+            libs = KIT / 'gradle/lib'
+            runtime = [libs / 'kotlin-stdlib-2.4.10.jar']
+            classpath.extend(runtime + [libs / 'annotations-24.0.1.jar'])
+            # Kotlin resolves references to project Java and generated R.java, javac emits those classes next.
+            android_run(work, 'kotlin', 'java', '-Xmx768m', '-cp', str(libs / '*'),
+                        'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-no-reflect', '-no-stdlib',
+                        '-jvm-target', '1.8', '-classpath', os.pathsep.join(map(str, classpath)),
+                        '-d', 'classes', *kotlin, *sources)
+        if sources:
+            run('javac', '-proc:none', '-encoding', 'UTF-8', '--release', '8', '-Xlint:-options',
+                '-classpath', os.pathsep.join(map(str, classpath)), '-d', 'classes', *sources)
         run('java', '-cp', KIT / 'd8.jar', 'com.android.tools.r8.D8', '--lib', sdk, '--min-api', '29',
-            '--output', 'dex.zip', *(work / 'classes').rglob('*.class'))
+            '--release' if release else '--debug', '--output', 'dex.zip', *(work / 'classes').rglob('*.class'), *runtime)
         with zipfile.ZipFile(work / 'dex.zip') as dex, zipfile.ZipFile(work / 'base.apk', 'a') as apk:
             require('classes.dex' in dex.namelist(), 'Missing classes.dex')
             for item in dex.namelist():
                 if item.endswith('.dex'):
                     apk.writestr(item, dex.read(item))
         run('zipalign', '4', 'base.apk', 'aligned.apk')
-        legacy = KIT / 'debug.jks'
+        if release:
+            android_run(work, 'alignment', 'zipalign', '-c', '4', 'aligned.apk')
+            raw = (work / 'aligned.apk').read_bytes()
+            with target.open('xb') as output:
+                output.write(raw)
+            return report(file=str(target), sha256=hashlib.sha256(raw).hexdigest(), format='release-unsigned-apk',
+                          version=version, versionCode=code, androidApk=True, signed=False, runtimeTested=False,
+                          next='请在安装扩展 → 编程工具中手动签名，然后再安装。')
+        # Older installs can still hold a per-kit debug key. Never rotate it on V2 import.
+        legacy = V1 / 'debug.jks' if (V1 / 'debug.jks').exists() else KIT / 'debug.jks'
         key = legacy if legacy.exists() else KIT.parent / 'sugar-android-debug.jks'
         require(not key.is_symlink(), 'Invalid debug key path')
         if not key.exists():
@@ -160,13 +315,12 @@ def build_apk(folder, version, data):
             with key.open('xb') as output:
                 output.write((work / 'new.jks').read_bytes())
         run(*signer, 'sign', '--ks', key, '--ks-pass', 'pass:android', '--out', 'signed.apk', 'aligned.apk')
-        run(*signer, 'verify', '--verbose', 'signed.apk')
-        run('zipalign', '-c', '4', 'signed.apk')
+        receipt = verify_signed(work)
         raw = (work / 'signed.apk').read_bytes()
         with target.open('xb') as output:
             output.write(raw)
     report(file=str(target), sha256=hashlib.sha256(raw).hexdigest(), format='debug-apk',
-           versionCode=code, androidApk=True, verified='signature and zip alignment only')
+           version=version, versionCode=code, androidApk=True, **receipt)
 
 
 def doctor():
@@ -175,15 +329,31 @@ def doctor():
     tools = {name: bool(shutil.which(name)) for name in commands}
     sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
     platforms = bool(sdk and any(f.is_file() for f in Path(sdk).glob('platforms/*/android.jar')))
-    report(tools=tools, androidPlatformJar=platforms, python=sys.version.split()[0],
-           templates=['web', 'node', 'python', 'blank', 'ledger', 'android'],
-           builtInPackage=['offline-html-zip', 'static-web-zip', 'source-zip'], androidJavaKit=kit_ready(), apkBuild='not verified',
+    installed = kit_ready()
+    binaries = {name: KIT / 'usr/lib/jvm/java-21-openjdk-arm64/bin' / name for name in ('java', 'javac', 'keytool')}
+    binaries.update({name: KIT / 'usr/bin' / name for name in ('aapt2', 'zipalign')})
+    missing = [name for name, path in binaries.items() if not (path.is_file() and os.access(path, os.X_OK))]
+    ready = installed and not missing
+    enhanced = ready and KIT == V2
+    module = dict(id='android-2' if enhanced else 'android-java-1', isolated=True,
+                  status='available' if ready else 'incomplete' if installed else 'missing',
+                  missingExecutables=missing, javaRelease=8, minApi=29, targetApi=36 if enhanced else 34,
+                  signing='debug-or-unsigned-release' if enhanced else 'debug-only',
+                  capabilities=['java.compile', 'android.dex', 'android.package', 'android.sign.debug', 'android.verify'] if ready else [],
+                  commands=['check', 'apk', 'verify'] if ready else [], gradle=enhanced, kotlin=enhanced)
+    if enhanced:
+        module['commands'].extend(['release', 'gradle'])
+        module['capabilities'].extend(['kotlin.compile', 'gradle.build', 'android.release.unsigned'])
+        module.update(gradleVersion='9.8.2', kotlinVersion='2.4.10', gradleDefault='offline')
+    report(modules=[module], tools=tools, androidPlatformJar=platforms, python=sys.version.split()[0],
+           templates=['web', 'node', 'python', 'blank', 'ledger', 'android', 'kotlin'],
+           builtInPackage=['offline-html-zip', 'static-web-zip', 'source-zip'], androidJavaKit=ready, apkBuild='not verified',
            scope='tools reports PATH only. androidJavaKit is isolated. Presence does not prove a working build.')
 
 
 def inspect(folder):
     markers = {'android': ('AndroidManifest.xml', 'app/src/main/AndroidManifest.xml'),
-               'gradle': ('gradlew', 'build.gradle', 'build.gradle.kts', 'settings.gradle.kts'),
+               'gradle': ('gradlew', 'build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'),
                'node': ('package.json',), 'python': ('pyproject.toml', 'requirements.txt', 'main.py', 'setup.py'),
                'web': ('index.html',), 'go': ('go.mod',), 'rust': ('Cargo.toml',),
                'cmake': ('CMakeLists.txt',), 'flutter': ('pubspec.yaml',)}
@@ -202,13 +372,16 @@ def inspect(folder):
 
 
 def init(folder, mode, git):
-    require(mode in ('web', 'node', 'python', 'blank', 'ledger', 'android'), HELP)
+    require(mode in ('web', 'node', 'python', 'blank', 'ledger', 'android', 'kotlin'), HELP)
     require(not folder.exists(), 'Project exists. Edit existing files or choose another ID.')
     if git:
         require(shutil.which('git'), 'Git unavailable')
         require(not any((parent / '.git').exists() for parent in folder.resolve().parents), 'Already inside another repository')
     name = folder.name
-    if mode == 'android':
+    if mode == 'kotlin':
+        files = kotlin_template(name)
+        mode = 'android'
+    elif mode == 'android':
         files = android_template(name)
     elif mode in ('blank', 'ledger'):
         files = {'index.html': LEDGER if mode == 'ledger' else '<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>我的应用</title><main>开始制作</main></html>'}
@@ -228,9 +401,10 @@ def init(folder, mode, git):
         (folder / path).write_text(text.replace('__APP_ID__', name), encoding='utf8')
     kind = 'inline' if mode in ('blank', 'ledger') else mode
     (folder / MANIFEST).write_text(json.dumps({'kind': kind, 'files': list(files)}, indent=2), encoding='utf8')
-    (folder / '.gitignore').write_text('node_modules/\n.venv/\n__pycache__/\n.env*\n*.zip\n*.apk\n*.pem\n*.jks\n', encoding='utf8')
+    (folder / '.gitignore').write_text('node_modules/\n.venv/\n__pycache__/\n.env*\n*.zip\n*.apk\n*.pem\n*.jks\n*.p12\n*.pfx\n*.keystore\n', encoding='utf8')
+    command = 'apk' if kind == 'android' else 'pack'
     (folder / 'README.md').write_text(f'# {name}\n在 {MANIFEST} 的 files 中列出要交付的文件。保留存储键，升级前备份。\n'
-        f'在上级目录执行 sugarapp check {name}，测试通过后执行 sugarapp pack {name} 1.0.0。\n', encoding='utf8')
+        f'在上级目录执行 sugarapp check {name}，检查通过后执行 sugarapp {command} {name} 1.0.0。\n', encoding='utf8')
     if git:
         git_operation(folder, 'init', quiet=True)
     report(created=name, kind=kind, files=list(files), git=git)
@@ -254,7 +428,7 @@ def read_files(folder):
             require(part and not part.startswith('.') and part == part.strip(' .') and part.lower() not in ('node_modules', '__pycache__'), 'Unsafe file name: ' + name)
             path /= part
             require(not path.is_symlink(), 'Symlink excluded: ' + name)
-        require(name.casefold() not in seen and not name.lower().endswith(('.zip','.jks','.keystore','.pem','.key','.p12','.env')), 'Duplicate or private file: ' + name)
+        require(name.casefold() not in seen and not name.lower().endswith(('.zip','.jks','.keystore','.pem','.key','.p12','.pfx','.env')), 'Duplicate or private file: ' + name)
         seen.add(name.casefold())
         require(path.is_file(), 'Missing file: ' + name)
         total += path.stat().st_size
@@ -284,9 +458,9 @@ class References(HTMLParser):
 def check(kind, data):
     if kind == 'android':
         require('AndroidManifest.xml' in data and any(k.startswith('res/') for k in data)
-                and any(k.startswith('src/') and k.endswith('.java') for k in data), 'Missing manifest, resources or Java')
+                and any(k.startswith('src/') and k.endswith(('.java', '.kt')) for k in data), 'Missing manifest, resources or Java/Kotlin')
         require(all(k == 'AndroidManifest.xml' or k.startswith(('res/', 'assets/')) or
-                    (k.startswith('src/') and k.endswith('.java')) for k in data), 'Unsupported Android layout')
+                    (k.startswith('src/') and k.endswith(('.java', '.kt'))) for k in data), 'Unsupported Android layout')
         try:
             require(ET.fromstring(data['AndroidManifest.xml']).tag == 'manifest', 'Invalid manifest')
         except ET.ParseError as error:
@@ -386,6 +560,9 @@ def pack(folder, version, kind, data):
            format=fmt, androidApk=False, files=len(data), verified='archive bytes only')
 
 
+# SUGAR_GRADLE_RUNNER
+
+
 def build():
     args = sys.argv[1:]
     if len(args) == 2 and args[0] == 'install-android':
@@ -396,6 +573,18 @@ def build():
     require(len(args) >= 2, HELP)
     action, name, *rest = args
     folder = Path(name)
+    if action == 'gradle':
+        require(len(rest) == 1 or len(rest) == 2 and rest[1] == '--online', HELP)
+        require(KIT == V2 and kit_ready(), 'android_kit_missing: Gradle 需要 SugarDot-Android-2.zip。')
+        require('gradle_project' in globals(), 'Gradle runner unavailable. Use the built-in linux_exec tool.')
+        if sys.platform == 'linux' and not Path('/proc/self/fd').is_dir():
+            # This CLI exits after the task. Without /proc, jspawnhelper closes every
+            # possible fd through PRoot (524288 on the K70) on each Java fork.
+            import resource
+            soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+            if hard == resource.RLIM_INFINITY or hard > 8192:
+                resource.setrlimit(resource.RLIMIT_NOFILE, (8192 if soft == resource.RLIM_INFINITY else min(soft, 8192), 8192))
+        return gradle_project(folder, rest[0], online=len(rest) == 2)
     require(re.fullmatch('[a-z][a-z0-9-]{1,39}', name) or
             (action in ('inspect', 'git') and (name == '.' or re.fullmatch(r'[\w -][\w .-]{0,127}', name))), 'Invalid project ID')
     require(not folder.is_symlink(), 'Choose a regular project directory')
@@ -406,6 +595,8 @@ def build():
         require(len(rest) <= 1, HELP)
         return init(folder, rest[0] if rest else 'blank', git)
     require(folder.is_dir(), 'Missing project folder')
+    if action == 'verify' and len(rest) == 1:
+        return verify_apk(folder, rest[0])
     if action == 'git' and len(rest) == 1:
         return git_operation(folder, rest[0])
     if action == 'inspect' and not rest:
@@ -415,12 +606,12 @@ def build():
         require(not target.exists() and not target.is_symlink(), 'Environment already exists')
         subprocess.run([sys.executable, '-I', '-m', 'venv', '--copies', str(target)], check=True)
         return report(environment=str(target), python=str(target / 'bin/python'))
-    require((action == 'check' and not rest) or (action in ('pack', 'snapshot', 'apk') and len(rest) == 1), HELP)
+    require((action == 'check' and not rest) or (action in ('pack', 'snapshot', 'apk', 'release') and len(rest) == 1), HELP)
     kind, data = read_files(folder)
     check(kind, data)
-    if action == 'apk':
-        require(kind == 'android', 'Requires Android Java project')
-        return build_apk(folder, rest[0], data)
+    if action in ('apk', 'release'):
+        require(kind == 'android', 'Requires Android Java or Kotlin project')
+        return build_apk(folder, rest[0], data, release=action == 'release')
     if action == 'check' and kind == 'android':
         return report(kind=kind, verified='layout and manifest XML only')
     if action == 'check':

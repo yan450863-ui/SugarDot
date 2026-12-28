@@ -227,7 +227,7 @@ test('updates: a newer compatible version is found and installed', async () => {
 
 test('disable, ask-before-call, remove (deferred while running) with profile patch cleanup', async () => {
   writeFileSync(join(profile(), 'cordis.patch.yml'), readFileSync(join(profile(), 'cordis.patch.yml'), 'utf8').replace(/\[\]\s*$/, '') + '- id: row-dsh-optional\n  disabled: true\n')
-  await engine.call('android/ext/askBeforeCall', { key: 'dsh-hello', enabled: true })
+  assert.equal((await engine.call('android/ext/askBeforeCall', { key: 'dsh-hello', enabled: true })).enabled, true)
   assert.equal((await plugin('dsh-hello')).askBeforeCall, true)
   const r = await engine.call('android/ext/remove', { name: 'dsh-optional' })
   assert.equal(r.application, 'restart-required')

@@ -9,7 +9,7 @@ import { publicSearchRoutes, publicSearchUrl } from '../packages/plugin-search/p
 
 const hook = Symbol.for('dsh.android.privacyFetch')
 
-test('search prefers configured sources, keeps the switch, and ranks merged results', async context => {
+test('search uses only public sources, keeps the switch, and ranks merged results', async context => {
   const previous = process.env.DSH_ANDROID_SEARCH_CONFIG
   const previousHook = globalThis[hook]
   context.after(() => {
@@ -27,8 +27,6 @@ test('search prefers configured sources, keeps the switch, and ranks merged resu
   apply({
     web: {
       registerSearchProvider: value => { tool = value },
-      searchReadyWithProvider: (_id, route) => route === 'deepseek-account',
-      searchWithProvider: () => ({ sources: [first, duplicate, official] }),
     },
     provide: (name, value) => services.set(name, value), on() {}, effect() {},
   })

@@ -26,6 +26,13 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     private val file = File(dir, "deepseek.key")
     // Named provider slots are offered in explicit key backups. The GitHub OAuth grant must
     // stay local and must never be bundled with provider credentials or exported to the engine.
+    private val githubRepository = File(dir, "repository-grant.enc")
+    internal fun repositoryGrant() = read(githubRepository)
+    internal fun storeRepositoryGrant(value: String) = write(githubRepository, value)
+    @Synchronized internal fun forgetRepositoryGrant() {
+        AtomicFile(githubRepository).delete()
+        check(!githubRepository.exists() && !File(dir, "repository-grant.enc.bak").exists())
+    }
     private val githubFeedback = File(dir, "github-feedback-session.enc")
     internal fun readGitHubFeedback(): String? = read(githubFeedback)
     internal fun writeGitHubFeedback(value: String) = write(githubFeedback, value)
@@ -36,8 +43,14 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     fun write(value: String) = write(file, value)
     @Synchronized fun clear() { AtomicFile(file).delete() }
 
-    fun read(name: String): String? = read(named(name))
-    fun write(name: String, value: String) = write(named(name), value)
+    // Browser-issued MCP grants are local sessions, not portable provider keys.
+    private fun slot(name: String): File {
+        if (!name.startsWith("oauth-mcp:")) return named(name)
+        require(name.matches(Regex("oauth-mcp:[a-z0-9_]{1,64}:Authorization")))
+        return File(dir, "mcp-grant-${name.split(':')[1]}.enc")
+    }
+    fun read(name: String): String? = read(slot(name))
+    fun write(name: String, value: String) = write(slot(name), value)
     @Synchronized internal fun exportSlots(): Map<String, String> = dir.listFiles().orEmpty()
         .filter { it.name == "deepseek.key" || it.name.startsWith("secret-") && it.name.endsWith(".key") }
         .associate { file ->
@@ -52,7 +65,7 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
             else if (read(name) == null) write(name, value)
         }
     }
-    @Synchronized fun clear(name: String) { AtomicFile(named(name)).delete() }
+    @Synchronized fun clear(name: String) { AtomicFile(slot(name)).delete() }
 
     @Synchronized private fun read(file: File): String? = runCatching {
         val (iv, data) = AtomicFile(file).openRead().bufferedReader().use { it.readText() }.split(':').map { Base64.decode(it, Base64.NO_WRAP) }

@@ -1,0 +1,5 @@
+<resources>
+    <string name="install_search_builtin">内置联网搜索</string>
+    <string name="install_search_features">内置联网搜索 · 网页搜索 + 图片搜索</string>
+    <string name="install_linux_status">Linux %1$s</string>
+</resources>

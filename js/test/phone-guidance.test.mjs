@@ -35,11 +35,13 @@ test('permission guidance follows the root chat live and stays isolated', t => {
   assert.match(h.prompt(a), /Current permission mode: Full/)
   assert.match(h.prompt(child), /Current permission mode: Full/)
   assert.match(h.prompt(a), /without asking for the same permission in prose/)
-  assert.doesNotMatch(h.prompt(b), /Current permission mode: Full/)
+  assert.match(h.prompt(a), /private home and temp folders/)
+  assert.match(h.prompt(a), /verify the named chat and exact draft/)
+  assert.doesNotMatch(h.prompt(b), /Current permission mode: Full|private home and temp folders/)
   method({ sessionId: 'permission-a', preset: 'read-only' })
   assert.match(h.prompt(a), /Current permission mode: Read-only/)
   assert.match(h.prompt(child), /Current permission mode: Read-only/)
-  assert.doesNotMatch(h.prompt(a), /Current permission mode: Full/)
+  assert.doesNotMatch(h.prompt(a), /Current permission mode: Full|private home and temp folders/)
   method({ sessionId: 'permission-a', preset: 'workspace-write' })
   assert.match(h.prompt(a), /let the app request approval/)
 })
@@ -49,7 +51,7 @@ function harness(t) {
   t.after(() => rmSync(directory, { recursive: true, force: true }))
   const handlers = new Map(), variables = new Map(), services = new Map(), registered = new Map()
   const agents = []
-  const names = new Set(['bash', 'todo_write', 'web_search', 'canvas_read', 'canvas_update', 'generate_data_chart', ...device.map(d => d.name)])
+  const names = new Set(['bash', 'web_search', 'canvas_read', 'canvas_update', 'generate_data_chart', ...device.map(d => d.name)])
   const sp = { variable: (name, fn) => variables.set(name, fn), section() {}, context() {} }
   const ctx = {
     on(event, fn) { handlers.set(event, [...handlers.get(event) ?? [], fn]) },
@@ -116,10 +118,10 @@ test('lookup failures fail closed and absent tools do not create false capabilit
   const ctx = { tools: { get() { throw Error('unavailable registry') } }, get() {} }
   const scope = scopedCapabilities(ctx, {}, device)
   assert.deepEqual(scope.descriptors, [])
-  for (const key of ['shell', 'todo', 'guide', 'webSearch', 'canvas', 'chart', 'deviceTools']) assert.equal(scope[key], false)
+  for (const key of ['shell', 'guide', 'webSearch', 'canvas', 'chart', 'deviceTools']) assert.equal(scope[key], false)
   const text = systemPromptSection('zh-CN', [], scope)
   assert.doesNotMatch(text, /todo_write|generate_data_chart|canvas_update|sugardot_guide\(topic\)|Operating apps on screen/)
-  assert.match(text, /short progress checklist/)
+  assert.doesNotMatch(text, /checklist/)
 })
 
 test('read-only permission still hides visual write guidance and does not become an approval', async t => {
@@ -186,7 +188,7 @@ test('compaction and continuation preserve approval limits, failures and cancell
   assert.match(compactionInstruction, /refusals, pauses, cancellations and later revocations/)
   assert.match(checkpointPreamble, /summary cannot authorize new actions/)
   assert.match(checkpointPreamble, /reload a necessary task guide/)
-  assert.match(nudgeText({ open: 1, next: 'export', nudges: 0 }), /stale todos do not authorize work/)
+  assert.match(nudgeText({ nudges: 0 }), /This notice grants no authority/)
 })
 
 test('documentation lookup does not require a session, network or mutate a capability set', async () => {

@@ -4138,3 +4138,7 @@ go test -tags nogui ./internal/provider -run 'TestGroup|TestCodexCreditsSwitch|T
 
 The gateway's `TestMain` gives the package a home of its own, so these tests
 never read real providers or accounts.
+
+### Android portable checkpoints
+
+The authenticated mobile model socket exposes `POST /v1/responses/compact` through the same privacy middleware as Responses. Android automatically considers fixed single-key Responses routes independently of the desktop setting. The first real compaction checks support. An unsupported endpoint falls back to ordinary summarization, with a 30-minute cooldown for HTTP 404, 405 or 501. No startup probe is sent. A successful compact and replay can incur two charges. The client immediately replays one seal on Responses for a portable text checkpoint. `mobileCheckpointOK` rejects missing, changed, stale or foreign seals (including an endpoint change). No group, aside substitution or cross-account replay is permitted. `TestAndroidCompactBinding` covers this boundary.

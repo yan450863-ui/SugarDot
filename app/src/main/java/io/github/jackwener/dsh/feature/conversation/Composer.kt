@@ -32,7 +32,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
@@ -70,13 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
 import io.github.jackwener.dsh.core.provider.ModelChoice
 import io.github.jackwener.dsh.core.provider.ModelSearch
-import io.github.jackwener.dsh.core.session.TodoDockMode
-import io.github.jackwener.dsh.core.session.todoDockMode
 import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DIcon
@@ -95,7 +91,6 @@ import io.github.jackwener.dsh.core.designsystem.elevated
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.model.PermissionPreset
 import io.github.jackwener.dsh.core.session.QueuedMessage
-import io.github.jackwener.dsh.core.session.TodoItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -289,6 +284,9 @@ fun Composer(
     remoteLabel: String? = null,
     nativeDeepSeekAvailable: Boolean,
     honorDraftFocusRequests: Boolean = true,
+    permissionDefault: PermissionPreset? = null,
+    followsDefault: Boolean = false,
+    onFollow: () -> Unit = {},
 ) {
     val c = Dsh.colors
     val context = LocalContext.current
@@ -374,7 +372,7 @@ fun Composer(
         if (running && largeTextRequestPending) Text(stringResource(R.string.privacy_large_text_processing),
             Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = DshType.xxs12, color = c.labelSecondary)
         // #39: a text-only model gets "[image omitted …]" instead of the picture; say so before it is sent.
-        if ((state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
+        if (!model.retiredRoute && (state.images.isNotEmpty() || state.pending > 0) && !model.acceptsImages) Text(
             stringResource(if (model.isDeepSeek) R.string.images_text_only_deepseek else R.string.images_text_only, modelLabel(model.model)),
             Modifier.padding(horizontal = 14.dp, vertical = 4.dp), style = DshType.xxs12, color = c.amber)
         BasicTextField(
@@ -410,7 +408,8 @@ fun Composer(
                 }
             }
             if (showChips) androidx.compose.runtime.key(state) {
-                ApprovalChip(preset, narrow, onPreset, approvalOpen, { approvalOpen = it }, settled)
+                ApprovalChip(preset, narrow, onPreset, approvalOpen, { approvalOpen = it }, settled,
+                    permissionDefault, followsDefault, onFollow)
             }
             // The context ring and model chip take only the space left, so Send always stays on screen.
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
@@ -419,7 +418,7 @@ fun Composer(
             if (showChips && remoteLabel == null && contextTokens > 0) ContextRing(contextTokens, model.contextWindow, model.contextSource)
             if (showChips && remoteLabel == null && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) PrivacyImageControl(compact = true)
             if (showChips && remoteLabel == null) Box(Modifier.weight(1f, fill = false)) {
-                val modelUnavailable = model.isDeepSeek && !nativeDeepSeekAvailable
+                val modelUnavailable = model.retiredRoute || model.isDeepSeek && !nativeDeepSeekAvailable
                 val chipModel = if (modelUnavailable) stringResource(R.string.sugar_select_model) else modelLabel(model.model).removePrefix("DeepSeek-")
                 Row(Modifier.heightIn(min = 28.dp).widthIn(max = 200.dp).clip(Radius.sm).pressable({ if (settled()) modelOpen = true }, Radius.sm)
                     .semantics(mergeDescendants = true) { contentDescription = chipModel }.padding(start = 6.dp, end = 2.dp),
@@ -428,7 +427,7 @@ fun Composer(
                     Chevron(Modifier.padding(start = 2.dp), size = 12.dp)
                 }
                 DMenu(modelOpen, { modelOpen = false }) {
-                    val listed = providers.filter { it.enabled && it.models.isNotEmpty() }
+                    val listed = remember(providers) { providers.directChatProviders().filter { it.enabled && it.models.isNotEmpty() } }
                     val nativeModels = Models.takeIf { nativeDeepSeekAvailable }.orEmpty()
                     // A long list (many third-party models) gets a search field: model id, display name or provider.
                     val searchable = ModelSearch.shown(nativeModels.size + listed.sumOf { it.models.size })
@@ -664,47 +663,6 @@ fun QueueDock(queue: List<QueuedMessage>, onEdit: (QueuedMessage) -> Unit, onDel
         }
     }
 }
-
-/**
- * Todo dock (dsh TodoPanel): collapsed header with progress, expands to the checklist. A finished
- * list is one 全部完成 line, and gone once a later turn runs ([todoDockMode]).
- */
-@Composable
-fun TodoDock(todos: List<TodoItem>?, writtenThisTurn: Boolean) {
-    val mode = todoDockMode(todos, writtenThisTurn)
-    if (todos == null || mode == TodoDockMode.Hidden) return
-    val c = Dsh.colors
-    if (mode == TodoDockMode.AllDone) {
-        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Radius.lg).background(c.menuFill).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            DIcon(R.drawable.dsw_checklist_outline, size = 14.dp, tint = c.labelSecondary)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.todos), style = DshType.xs13m, color = c.labelPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.todos_all_done) + " · ${todos.size}/${todos.size}", Modifier.weight(1f), style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
-        }
-        return
-    }
-    var open by remember { mutableStateOf(false) }
-    val done = todos.count { it.status == "completed" }
-    val active = todos.count { it.status == "in_progress" }
-    val pending = todos.size - done - active
-    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Radius.lg).background(c.menuFill).border0().padding(horizontal = 12.dp, vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth().pressable({ open = !open }, Radius.sm).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            DIcon(R.drawable.dsw_checklist_outline, size = 14.dp, tint = c.labelSecondary)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.todos), style = DshType.xs13m.copy(lineHeight = 24.sp), color = c.labelPrimary)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.todo_progress, done, active, pending), Modifier.weight(1f), style = DshType.xxs12, color = c.labelTertiary, maxLines = 1)
-            Chevron(open = open)
-        }
-        if (open) Box(Modifier.heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
-            TodoList(todos.map { it.content to it.status })
-        }
-    }
-}
-
-private fun Modifier.border0() = this
 
 /** Adds picked/shared images (up to [MAX_IMAGES]) with a placeholder while each decodes. */
 suspend fun addImages(context: Context, state: ComposerState, uris: List<Uri>) {

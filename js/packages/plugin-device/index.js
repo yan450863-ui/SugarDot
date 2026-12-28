@@ -323,6 +323,7 @@ export function apply(ctx, config = {}) {
     if (argsText.length > 2000) argsText = argsText.slice(0, 2000) + '…'
     return {
       kind: 'ask',
+      androidDeviceDefault: true,
       reason: `Android ${d.group} tool "${d.name}" (risk: ${d.risk}${d.needsUnlock ? ', needs unlock' : ''}) wants to run with ${argsText}`,
     }
   })

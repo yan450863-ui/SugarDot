@@ -791,7 +791,8 @@ private fun ContextTab(conversation: Conversation, model: ResolvedModel, events:
                     io.github.jackwener.dsh.core.provider.LimitSource.MANUAL -> R.string.sd_source_manual
                     io.github.jackwener.dsh.core.provider.LimitSource.DEFAULT -> R.string.sd_source_default
                 })) }
-                KeyValue(stringResource(R.string.sd_last_input), if (lastUsage == null) stringResource(R.string.sd_not_returned) else Fmt.tokens(conversation.contextTokens))
+                KeyValue(stringResource(R.string.sd_last_input), io.github.jackwener.dsh.core.session.Usage.of(lastUsage?.data?.objectValue("usage"))?.input?.let { Fmt.tokens(it) } ?: stringResource(R.string.sd_not_returned))
+                if (conversation.contextEstimated) KeyValue(stringResource(R.string.sd_context), "≈" + Fmt.tokens(conversation.contextTokens))
                 lastUsage?.let { KeyValue(stringResource(R.string.sd_last_request), timeText(it.time)) }
                 usageModel?.let { KeyValue(stringResource(R.string.sd_last_model), it) }
                 Text(stringResource(R.string.sd_context_note), style = DshType.xxs12, color = Dsh.colors.labelTertiary)
@@ -810,7 +811,17 @@ private fun ContextTab(conversation: Conversation, model: ResolvedModel, events:
         Text(stringResource(R.string.sd_compaction_records), style = DshType.s14m)
         if (compactions.isEmpty()) Text(stringResource(R.string.sd_no_compaction), style = DshType.xs13, color = Dsh.colors.labelTertiary)
         compactions.asReversed().take(30).forEach { event ->
-            val summary = textOf(event.data["summary"])
+            val block = if (event.type == "compaction/end") conversation.turns.asSequence().flatMap { it.blocks.asSequence() }
+                .filterIsInstance<io.github.jackwener.dsh.core.session.Block.Compaction>()
+                .firstOrNull { it.key == "m" + event.data.textValue("compactionId") } else null
+            val before = block?.beforeTokens
+            val after = block?.afterTokens
+            val summary = when {
+                block?.failed == true -> event.data.textValue("error") ?: stringResource(R.string.sd_failed)
+                before != null && after != null -> stringResource(R.string.compact_meter, Fmt.tokens(before), Fmt.tokens(after),
+                    Fmt.tokens((before - after).coerceAtLeast(0L)))
+                else -> textOf(event.data["summary"])
+            }
             PromptCard(timeText(event.time) + " · " + stringResource(if (event.type == "compaction/summary") R.string.sd_compaction_summary else R.string.sd_compaction_end),
                 summary.ifBlank { event.data.textValue("error") ?: contextCompactionLabel(event.data.booleanValue("success")) })
         }

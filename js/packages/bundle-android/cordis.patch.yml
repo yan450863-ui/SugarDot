@@ -70,6 +70,8 @@
     catalogDescriptionMaxLength: 250
 
 # The enabled search settings select android-search. Limit each tool call to a few focused queries.
+- id: web-search-deepseek
+  disabled: true
 - id: tool-web
   config:
     searchMaxQueries: 3
@@ -129,12 +131,12 @@
   disabled: true
 - id: tool-schedule
   disabled: true
-# Same-session goals (create_goal / update_goal, /goal, automatic goal rounds). A goal round is
-# a new turn started while the session is idle: on the phone each round ended the run in the app,
-# rounds never stopped by themselves (256 by default, also after a text-only answer), and any engine
-# restart (idle shutdown, crash recovery, route change) silently disarmed them; their prompt taught
-# the model to say the "next round" continues. Long tasks continue inside the turn instead, from
-# the todo list (plugin-guard continuation.js, #37). The `goal` domain stays for old sessions' logs.
+# Phone /plan and /goal are single-turn requests handled by plugin-guard.
+# Disable the upstream checklist, approval-to-execution plan and idle round driver.
+- id: tool-todo
+  disabled: true
+- id: plan-mode
+  disabled: true
 - id: tool-goal
   disabled: true
 - id: goal-round-driver

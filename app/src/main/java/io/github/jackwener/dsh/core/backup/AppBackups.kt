@@ -165,8 +165,12 @@ class AppBackups @Inject constructor(
                     }
                 }
                 val bindings = workspaces.importBackup(saved.workspaces, saved.sourceFiles, restoredRoot, ids)
+                val localDefault = settings.defaultPermission()
                 db.withTransaction {
-                    incoming.forEach { db.sessions().upsert(it.copy(running = false, preset = null, unread = true)) }
+                    incoming.forEach {
+                        val preset = io.github.jackwener.dsh.core.session.importedPermission(it.preset, localDefault)
+                        db.sessions().upsert(it.copy(running = false, preset = preset, unread = true))
+                    }
                     saved.events.filter { it.sessionId in ids }.chunked(500).forEach { db.sessions().insertEvents(it) }
                     incoming.filter { it.running }.forEach { session ->
                         val notice = """{"kind":"engine_lost","message":"从加密备份恢复，任务已中断。请核对原执行结果和恢复后的工作目录，再继续任务。"}"""

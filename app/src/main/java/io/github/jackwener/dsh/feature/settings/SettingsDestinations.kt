@@ -44,13 +44,11 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     page(model, R.string.magpie_add_provider, SectionRoute(model, panel = "addProvider"), "API Key apikey 接口 地址 密钥 添加模型 供应商 服务商 渠道 自定义 中转站")
     page(model, R.string.settings_model_test, SectionRoute(SettingsSection.CapabilityChecks), "检测模型 检查模型连接 测试连接 连通性 验证 上下文预算")
     if (BuildConfig.HAS_MAGPIE) {
-        page(model, R.string.magpie_groups, MagpieRoute(MagpiePageKind.Groups.name), "路由 负载均衡 分组")
         row(model, R.string.magpie_refresh, "刷新模型 同步供应商")
     }
     val functions = SettingsSection.FunctionModels
-    page(functions, R.string.memory_model, SectionRoute(functions, FunctionModelGroup.Memory.name), "提取 记忆模型 做梦")
     page(functions, R.string.subagent_model, SectionRoute(functions, FunctionModelGroup.Subagent.name), "子代理 子智能体 Magpie subagent")
-    page(functions, R.string.search_settings_title, SectionRoute(functions, FunctionModelGroup.Search.name), "网页搜索 搜索引擎 搜索源 联网查询 网络搜索 websearch")
+    add(SearchDestination(text(R.string.search_settings_title), text(R.string.overview_install), R.drawable.dsw_search_outline, "网页搜索 图片搜索 公开配图 图源 联网查询 websearch", SectionRoute(SettingsSection.WebSearch)))
     page(functions, R.string.fr_image, SectionRoute(functions, FunctionModelGroup.Image.name), "绘画 生图模型 文生图 生图预览")
     page(functions, R.string.fr_video, SectionRoute(functions, FunctionModelGroup.Video.name), "视频 生成视频 文生视频")
     page(functions, R.string.fr_vision, SectionRoute(functions, FunctionModelGroup.Vision.name), "识图 看图 视觉")

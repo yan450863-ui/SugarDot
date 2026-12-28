@@ -184,3 +184,16 @@ test('locked groups survive round trips and reject ordinary edits', async () => 
   assert.equal(data.elements[0].locked, true)
   assert.equal(log.length, 1)
 })
+
+test('SVG paths are scoped, bounded and survive collaborative updates', async () => {
+  const { call } = engine()
+  const shape1 = {...shape('wave', 12, 'svg'), path:'M0 50 C20 0 80 100 100 50 L0 50 Z'}
+  const {region,revision} = await call('canvas_update',{fallback:'wave',elements:[shape1]})
+  await call('canvas_update',{region,revision,elements:[{id:'wave',x:77}]})
+  const read = await call('canvas_read',{region})
+  assert.equal(read.elements[0].path,shape1.path)
+  assert.equal(read.elements[0].x,77)
+  for (const path of ['<svg/>','M0 0','M1 1 L101 50','M0 1 Q5','M0 0 L1 2 Z<script>', 'M0 0'+' L1 2'.repeat(81)]) {
+    await assert.rejects(call('canvas_update',{fallback:'invalid',elements:[{...shape1,path}]}),/SVG path/)
+  }
+})

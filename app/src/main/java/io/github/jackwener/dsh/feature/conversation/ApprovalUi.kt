@@ -43,6 +43,9 @@ internal fun ApprovalChip(
     open: Boolean,
     onOpen: (Boolean) -> Unit,
     settled: () -> Boolean,
+    permissionDefault: PermissionPreset? = null,
+    followsDefault: Boolean = false,
+    onFollow: () -> Unit = {},
 ) {
     val c = Dsh.colors
     val presetLabel = stringResource(PresetUi.label(preset))
@@ -64,13 +67,17 @@ internal fun ApprovalChip(
     if (open) DDialog({ onOpen(false) }, stringResource(R.string.session_approval), buttons = {
         DButton(stringResource(R.string.close), { onOpen(false) })
     }) {
+        if (permissionDefault != null) DefaultPermissionChoice(preset, permissionDefault, followsDefault) {
+            onFollow()
+            onOpen(false)
+        }
         PermissionPreset.entries.forEach { candidate ->
             MenuItem(stringResource(PresetUi.label(candidate)), {
                 if (candidate == PermissionPreset.Full && preset != PermissionPreset.Full) {
                     confirmFull = true
-                } else if (candidate != preset) onPreset(candidate)
+                } else if (candidate != preset || followsDefault) onPreset(candidate)
             }, PresetUi.icon(candidate), stringResource(PresetUi.desc(candidate)),
-                selected = candidate == preset)
+                selected = !followsDefault && candidate == preset)
         }
     }
     if (confirmFull) RiskConfirmDialog(
@@ -80,5 +87,19 @@ internal fun ApprovalChip(
             confirmFull = false
             onPreset(PermissionPreset.Full)
         }, onDismiss = { confirmFull = false },
+    )
+}
+
+@Composable
+internal fun DefaultPermissionChoice(current: PermissionPreset, default: PermissionPreset,
+                                     follows: Boolean, onFollow: () -> Unit) {
+    var confirm by remember(current, default) { mutableStateOf(false) }
+    MenuItem(stringResource(R.string.permission_follow_default, stringResource(PresetUi.label(default))), {
+        if (default == PermissionPreset.Full && current != default) confirm = true else onFollow()
+    }, selected = follows)
+    if (confirm) RiskConfirmDialog(
+        stringResource(R.string.full_confirm_title), stringResource(R.string.full_confirm_body), stringResource(R.string.full_confirm_check),
+        stringResource(R.string.full_confirm_ok), stringResource(R.string.cancel),
+        onConfirm = { confirm = false; onFollow() }, onDismiss = { confirm = false },
     )
 }

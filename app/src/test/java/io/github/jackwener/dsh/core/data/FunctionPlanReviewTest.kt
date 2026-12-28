@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.core.data
 
 import io.github.jackwener.dsh.core.provider.ProviderConfig
-import io.github.jackwener.dsh.core.search.SearchSettings
 import io.github.jackwener.dsh.core.session.SessionLive
 import io.github.jackwener.dsh.core.session.SessionModels
 import org.junit.Assert.*
@@ -80,13 +79,12 @@ class FunctionPlanReviewTest {
         assertNull(plan.copy(auto = false).merge(listOf(b)).first)
     }
 
-    @Test fun currentSearchPlanOverridesLegacyAndUsesLiveCatalog() {
-        val locked = plan.copy(auto = false)
-        val search = SearchSettings(routePlan = locked.encode())
-        assertNull(search.resolvePlan(plan, listOf(b)).first)
-        assertEquals(locked.targets(), search.resolvePlan(null, listOf(b, a)).targets())
-        assertNull(search.copy(enabled = false).resolvePlan(null, listOf(a)).first)
-        assertEquals(locked.targets(), SearchSettings().resolvePlan(locked, listOf(b, a)).targets())
+    @Test fun legacySearchPlanLeavesTheUsersModelSettingsUnchanged() {
+        val saved = Settings(providers = providers, provider = "b", model = "b/three",
+            followLastConversationModel = false, functionPlans = mapOf("search" to plan.encode()))
+        val restored = saved.applyFunctionPlans()
+        assertEquals(saved, restored)
+        assertEquals(listOf("b" to "b/three"), restored.textPlan("chat", false).targets())
     }
 
     @Test fun compressionSkipsInvalidProviderAndBlankModel() {

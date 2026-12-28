@@ -1,7 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -28,7 +26,7 @@ import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.service.TeachingSteps
 import kotlinx.coroutines.launch
 
-private enum class ExperienceDialog { Detail, Correct, Delete, Reconfirm }
+private enum class ExperienceDialog { Detail, Correct, Delete }
 
 internal fun Note.experienceSteps(): List<String> = when {
     teaching -> steps.map { it.removeSurrounding("点击「", "」") }
@@ -52,8 +50,7 @@ private val Note.title: String get() = goal.ifBlank {
     if (kind == AppNotes.Kind.route) AppNotes.routeTarget(text) ?: kind.zh else kind.zh
 }
 
-private val ExperienceEntry.status: String get() = when {
-    stale -> "应用版本已变化或未知，已暂停使用"
+internal val ExperienceEntry.status: String get() = when {
     pending && !note.enabled -> "待确认 · 保存后仍停用"
     pending && note.teaching -> "你的示范 · 确认后才会使用"
     pending -> "待确认 · 确认后才会使用"
@@ -61,9 +58,7 @@ private val ExperienceEntry.status: String get() = when {
 }
 
 @Composable
-internal fun ExperienceCards(
-    rows: List<ExperienceEntry>, vm: AppNotesViewModel, onChange: (ExperienceTab) -> Unit, empty: @Composable () -> Unit,
-) {
+internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<Pair<String, ExperienceDialog>?>(null) }
@@ -78,11 +73,9 @@ internal fun ExperienceCards(
         val saved = vm.approve(entry.note.id)
         dialog = null
         if (saved == null) {
-            vm.refreshVersions()
-            context.experienceNotice("未能保存，请检查应用版本和经验内容")
+            context.experienceNotice(context.getString(R.string.experience_ui_save_error))
         } else {
             context.experienceNotice(if (saved.enabled) "经验已保存" else "已保存，仍处于停用状态")
-            onChange(ExperienceTab.Saved)
         }
     }
     fun remove(entry: ExperienceEntry, message: String) = submit(entry) {
@@ -91,14 +84,13 @@ internal fun ExperienceCards(
     }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
-        if (rows.isEmpty()) item { empty() }
         items(rows, key = { it.note.id }) { entry ->
             val note = entry.note
             ExperienceCard(entry, busy == note.id,
                 detail = { dialog = note.id to ExperienceDialog.Detail },
                 correct = { dialog = note.id to ExperienceDialog.Correct },
-                ignore = { if (note.approved) dialog = note.id to ExperienceDialog.Delete else remove(entry, "已忽略本次建议") },
-                save = { if (entry.stale) dialog = note.id to ExperienceDialog.Reconfirm else approve(entry) },
+                ignore = { remove(entry, "已忽略本次建议") },
+                save = { approve(entry) },
                 enable = { enabled -> submit(entry) {
                     if (vm.setEnabled(note.id, enabled) == null) context.experienceNotice("未能更改状态，请重试")
                 } },
@@ -116,7 +108,6 @@ internal fun ExperienceCards(
                     is Outcome.Saved -> {
                         dialog = null
                         context.experienceNotice("已改正，请重新确认")
-                        onChange(ExperienceTab.Pending)
                     }
                     is Outcome.Duplicate -> reject("此应用已有相同经验，原记录已保留。")
                     is Outcome.Rejected -> reject(result.reason)
@@ -129,7 +120,7 @@ internal fun ExperienceCards(
         }) {
             ExperienceHeader(entry)
             ExperienceBody(note)
-            Text(entry.status, style = DshType.s14, color = if (entry.stale) Dsh.colors.warnLabel else Dsh.colors.labelSecondary)
+            Text(entry.status, style = DshType.s14, color = Dsh.colors.labelSecondary)
             Text(listOfNotNull(
                 "应用包名  ${note.pkg}",
                 "来源  ${if (note.teaching) "你的示范" else "应用经验 · ${note.kind.zh}"}",
@@ -144,14 +135,6 @@ internal fun ExperienceCards(
             ExperienceHeader(entry)
             ExperienceBody(note)
             Text("删除后无法恢复。", style = DshType.s14)
-        }
-        ExperienceDialog.Reconfirm -> DDialog(dismiss, "当前版本仍适用吗？", buttons = {
-            DButton("取消", dismiss, variant = BtnVariant.Outline)
-            DButton("确认保存", { approve(entry) }, enabled = busy == null)
-        }) {
-            ExperienceHeader(entry)
-            ExperienceBody(note)
-            Text("请核对当前版本的入口。${if (!note.enabled) "确认后仍会保持停用。" else "不再适用时，请先改正。"}", style = DshType.s14)
         }
     }
 }
@@ -171,12 +154,11 @@ private fun ExperienceCard(
                 ExperienceBody(entry.note)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val icon = when {
-                        entry.stale -> R.drawable.dsw_warning_triangle_outline
                         entry.pending -> R.drawable.dsw_info_outline
                         entry.note.enabled -> R.drawable.dsw_check_circle_outline
                         else -> R.drawable.dsw_pause_outline
                     }
-                    val statusColor = if (entry.stale) colors.warnLabel else colors.labelSecondary
+                    val statusColor = colors.labelSecondary
                     DIcon(icon, tint = if (!entry.pending && entry.note.enabled) colors.success else statusColor)
                     Text(entry.status, style = DshType.xs13, color = statusColor)
                 }
@@ -187,12 +169,11 @@ private fun ExperienceCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row {
                         TextButton(onClick = ignore, enabled = !busy) {
-                            if (entry.note.approved) Text("删除", style = DshType.s14, color = colors.error)
-                            else Text("忽略", style = DshType.s14, color = colors.labelSecondary)
+                            Text("忽略", style = DshType.s14, color = colors.labelSecondary)
                         }
                         TextButton(onClick = correct, enabled = !busy) { Text("改正", style = DshType.s14m, color = colors.selectionAccent) }
                     }
-                    DButton(if (entry.stale) "重新确认" else "保存经验", save, enabled = !busy)
+                    DButton("保存经验", save, enabled = !busy)
                 }
             } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("允许下次参考", Modifier.weight(1f), style = DshType.s14)
@@ -205,11 +186,10 @@ private fun ExperienceCard(
 @Composable
 private fun ExperienceHeader(entry: ExperienceEntry, chevron: Boolean = false) {
     val note = entry.note
-    val version = note.appVersion.substringBefore(" (").ifBlank { "版本未知" }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         ExperienceIcon(note.pkg, 44.dp)
         Column(Modifier.weight(1f)) {
-            Text("${entry.app.label} · $version",
+            Text(entry.app.label,
                 style = DshType.xxs12, color = Dsh.colors.labelSecondary, maxLines = if (chevron) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
             Text(note.title, style = DshType.base16m, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Dsh.colors.labelPrimary,
                 maxLines = if (chevron) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis)
@@ -270,6 +250,6 @@ private fun ExperienceCorrection(
             placeholder = "经验内容", singleLine = false, minLines = 2, enabled = !saving)
         error?.let { Text(it, style = DshType.s14, color = Dsh.colors.error) }
         if (steps.isNotEmpty()) Text("用箭头、斜杠或换行分隔入口名称。", style = DshType.xs13)
-        Text("只填通用入口，不填个人信息。改正后暂停使用，移入待确认。", style = DshType.xs13)
+        Text(stringResource(R.string.experience_ui_correct), style = DshType.xs13)
     }
 }

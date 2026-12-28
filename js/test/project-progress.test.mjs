@@ -37,12 +37,16 @@ test('corrupt progress is preserved and limits are enforced', () => inProject(ro
 
 test('model tool and injected project context use the same persisted record', async () => {
   const root = mkdtempSync(join(tmpdir(), 'sugardot-progress-tool-'))
-  let tool, context
-  registerProjectProgress({ tools: { register(value) { tool = value } }, systemPrompt: { context(value) { context = value } } }, agent => agent?.projectRoot)
+  let tool
+  const summary = registerProjectProgress({ tools: { register(value) { tool = value } } }, agent => agent?.projectRoot)
   try {
     await tool.execute({ operation: 'save', ...example }, { agent: { projectRoot: root } })
-    assert.match(context.text({ agent: { projectRoot: root } }), /完成合成项目/)
-    assert.equal(context.text({ agent: {} }), '')
+    assert.match(summary({ projectRoot: root }, root, 1000), /完成合成项目/)
+    assert.equal(summary({}, root, 1000), '')
+    assert.equal(summary({projectRoot:root}, tmpdir(), 1000), '')
+    assert.equal(summary({projectRoot:root}, root, 2), '')
+    const budget = [...'目标：完成合成项目'].length
+    assert.ok([...summary({projectRoot:root}, root, budget)].length <= budget)
     await assert.rejects(tool.execute({ operation: 'read' }, { agent: {} }), /project conversation/)
   } finally {
     assert.ok(resolve(root).startsWith(resolve(tmpdir()) + sep))

@@ -17,6 +17,8 @@ import (
 )
 
 type modelEntry struct {
+	NativeCompaction bool `json:"nativeCompaction"`
+
 	Free    bool                       `json:"free,omitempty"`
 	Cost    *float64                   `json:"cost,omitempty"`
 	Latency float64                    `json:"latency,omitempty"`

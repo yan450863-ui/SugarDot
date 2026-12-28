@@ -8,6 +8,8 @@ import android.graphics.Rect
 import android.system.Os
 import android.util.Base64
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.jackwener.dsh.core.capability.OcrLine
+import io.github.jackwener.dsh.core.capability.ScreenOcr
 import io.github.jackwener.dsh.core.data.SecretStore
 import java.io.File
 import java.io.FileOutputStream
@@ -121,16 +123,19 @@ class PrivacyRepository @Inject constructor(@ApplicationContext private val cont
             readConfig(context).takeIf { it.enabled && it.imageEnabled }
         }
 
-        suspend fun maskScreen(context: Context, bitmap: Bitmap, lines: List<io.github.jackwener.dsh.core.capability.OcrLine>,
+        suspend fun maskScreen(context: Context, bitmap: Bitmap, lines: List<OcrLine>,
                                snapshot: PrivacyConfig? = imageConfig(context)): Bitmap {
             val config = snapshot ?: return bitmap
             val model = config.imageModel
             if (lines.isEmpty()) return bitmap
             val scan = io.github.jackwener.dsh.core.magpie.MagpieGateway.from(context).scanPrivateImageText(model, lines.map { it.text })
             if (scan.size != lines.size) throw IOException("Incomplete local privacy scan")
-            val sensitive = lines.filterIndexed { index, line -> scan[index] || io.github.jackwener.dsh.core.capability.ScreenOcr.sensitive(listOf(line)).isNotEmpty() }
-            if (sensitive.isEmpty()) return bitmap
-            return PrivacyMaskRenderer.render(bitmap, sensitive.map { it.bounds }, config.imageMaskCellSize)
+            val areas = lines.flatMapIndexed { index, line ->
+                (scan[index] + ScreenOcr.sensitiveSpans(line.text)).distinct()
+                    .flatMap { line.redactionRects(it.first, it.last + 1) }
+            }
+            if (areas.isEmpty()) return bitmap
+            return PrivacyMaskRenderer.render(bitmap, areas, config.imageMaskCellSize)
         }
 
         fun environment(context: Context): Map<String, String> = locked(context) {
@@ -242,9 +247,9 @@ internal object PrivacyMaskRenderer {
         val paint = Paint().apply { style = Paint.Style.FILL }
         areas.forEach { original ->
             val bounds = Rect(original)
-            val paddingX = maxOf(6, bounds.height() / 4)
-            val paddingY = maxOf(4, bounds.height() / 5)
-            bounds.inset(-paddingX, -paddingY)
+            // Cover the sensitive glyphs and a small optical margin only.
+            val padding = (bounds.height() / 8).coerceIn(2, cellSize)
+            bounds.inset(-padding, -padding)
             if (!bounds.intersect(0, 0, source.width, source.height)) return@forEach
             val columns = (bounds.width() + cellSize - 1) / cellSize
             val rows = (bounds.height() + cellSize - 1) / cellSize
@@ -263,4 +268,49 @@ internal object PrivacyMaskRenderer {
         }
         return output
     }
+}
+
+/** Finds only the sensitive substring in word boxes so labels stay readable. */
+internal fun OcrLine.redactionRects(start: Int, end: Int): List<Rect> {
+    if (start < 0 || end <= start || end > text.length) return emptyList()
+    val result = Rect()
+    var cursor = 0
+    var previousRight = bounds.left
+    // If ML Kit omits a box, locate the missing characters between their neighbours.
+    fun includeGap(until: Int, nextLeft: Int) {
+        val from = maxOf(start, cursor)
+        val to = minOf(end, until)
+        if (from >= to || text.substring(from, to).isBlank()) return
+        val gap = Rect(previousRight, bounds.top, nextLeft, bounds.bottom)
+        if (gap.isEmpty) {
+            result.union(bounds.sliceText(text, from, to))
+        } else {
+            result.union(gap.sliceText(text.substring(cursor, until), from - cursor, to - cursor))
+        }
+    }
+    for (element in elements) {
+        if (cursor >= end) break
+        if (element.text.isEmpty() || element.bounds.isEmpty) continue
+        val elementStart = text.indexOf(element.text, cursor).takeIf { it >= 0 } ?: continue
+        val elementEnd = elementStart + element.text.length
+        includeGap(elementStart, element.bounds.left)
+        cursor = elementEnd
+        previousRight = element.bounds.right
+        val left = maxOf(start, elementStart)
+        val right = minOf(end, elementEnd)
+        if (left >= right) continue
+        result.union(element.bounds.sliceText(element.text, left - elementStart, right - elementStart))
+    }
+    includeGap(text.length, bounds.right)
+    return if (result.isEmpty) emptyList() else listOf(result)
+}
+
+private fun Rect.sliceText(text: String, start: Int, end: Int): Rect {
+    if (start == 0 && end == text.length) return this
+    val points = text.codePointCount(0, text.length).toLong()
+    val first = text.codePointCount(0, start)
+    val last = text.codePointCount(0, end)
+    val x1 = left + (first.toLong() * width() / points).toInt()
+    val x2 = left + ((last.toLong() * width() + points - 1) / points).toInt()
+    return Rect(x1, top, x2, bottom)
 }

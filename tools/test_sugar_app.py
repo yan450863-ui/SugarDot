@@ -26,6 +26,51 @@ class SugarAppTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout)
 
+    def test_module_capabilities(self):
+        doctor = self.call('doctor')
+        module, = doctor['modules']
+        self.assertIn(module['id'], ('android-java-1', 'android-2'))
+        self.assertTrue(module['isolated'])
+        self.assertEqual(module['status'] == 'available', doctor['androidJavaKit'])
+        self.assertEqual('android.verify' in module['capabilities'], doctor['androidJavaKit'])
+        enhanced = module['id'] == 'android-2'
+        self.assertEqual(module['gradle'], enhanced)
+        self.assertEqual(module['kotlin'], enhanced)
+        self.assertEqual(module['targetApi'], 36 if enhanced else 34)
+        self.assertEqual(module['signing'], 'debug-or-unsigned-release' if enhanced else 'debug-only')
+        self.assertEqual('release' in module['commands'], enhanced)
+
+    def test_kotlin_and_release(self):
+        self.call('init', 'example', 'kotlin')
+        folder = self.root / 'example'
+        self.assertTrue((folder / 'src/MainActivity.kt').is_file())
+        self.assertEqual(self.call('check', 'example')['kind'], 'android')
+        before = (folder / 'AndroidManifest.xml').read_bytes()
+        if not self.call('doctor')['modules'][0]['kotlin']:
+            for action in ('apk', 'release'):
+                self.assertIn('android_kit_missing', self.call(action, 'example', '1.0.0', fail=True))
+        else:
+            result = self.call('release', 'example', '1.0.0')
+            self.assertFalse(result['signed'] or result['runtimeTested'])
+            apk = self.root / result['file']
+            self.assertEqual(hashlib.sha256(apk.read_bytes()).hexdigest(), result['sha256'])
+            self.assertIn('classes.dex', zipfile.ZipFile(apk).namelist())
+            self.assertIn('Choose a new version', self.call('release', 'example', '1.0.0', fail=True))
+        self.assertEqual((folder / 'AndroidManifest.xml').read_bytes(), before)
+
+    def test_verify_rejects_external_files(self):
+        project = self.root / 'demo'
+        project.mkdir()
+        (self.root / 'outside.apk').write_bytes(b'not an apk')
+        self.assertIn('filename', self.call('verify', 'demo', '../outside.apk', fail=True))
+        try:
+            (project / 'link.apk').symlink_to('../outside.apk')
+        except OSError as exc:
+            if getattr(exc, 'winerror', None) != 1314:
+                raise
+            self.skipTest('Windows lacks symlink privilege. Run this test on Linux as well.')
+        self.assertIn('regular APK', self.call('verify', 'demo', 'link.apk', fail=True))
+
     def test_android_requires_explicit_build(self):
         self.call('init', 'demo-app', 'android')
         self.assertEqual(self.call('check', 'demo-app')['kind'], 'android')

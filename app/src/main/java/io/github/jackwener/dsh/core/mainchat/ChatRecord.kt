@@ -25,6 +25,7 @@ internal data class RecordDraft(
     val fromChat: Boolean = false,
     val projectId: String? = null,
     val notebookSession: String? = null,
+    val until: LocalDate? = null,
 ) {
     fun reminderAt(): Long? {
         if (kind != RecordKind.PLAN || date == null || time == null || done) return null
@@ -137,10 +138,11 @@ internal fun parseRecordCommand(text: String, now: ZonedDateTime): RecordCommand
     return null
 }
 
-internal val memoryCategories = listOf("个人信息", "偏好", "项目", "任务", "决策", "经验")
-internal fun memoryKey(text: String) = text.lowercase().replace(Regex("\\s+"), "").trimEnd('。', '.')
+internal val memoryCategories = listOf("个人信息", "偏好", "项目", "任务", "决策", "经验", "兴趣", "近期关注")
+private val memoryWhitespace = Regex("\\s+")
+internal fun memoryKey(text: String) = text.lowercase().replace(memoryWhitespace, "").trimEnd('。', '.')
 internal fun memoryConflict(a: RecordDraft, b: RecordDraft): Boolean {
-    if (a.projectId != b.projectId || a.kind != RecordKind.MEMORY || b.kind != a.kind || a.category != b.category || a.folder != b.folder || a.layer != b.layer) return false
+    if (a.projectId != b.projectId || a.kind != RecordKind.MEMORY || b.kind != a.kind || a.category != b.category || a.folder != b.folder || a.layer == MemoryLayer.Archive || b.layer == MemoryLayer.Archive) return false
     fun key(s: String) = memoryKey(s).split('：', ':', '=', limit = 2).takeIf { it.size == 2 }?.firstOrNull()?.takeIf { it.isNotBlank() }
     return key(a.text) != null && key(a.text) == key(b.text) && memoryKey(a.text) != memoryKey(b.text)
 }

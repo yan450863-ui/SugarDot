@@ -6,7 +6,6 @@
     <string name="magpie_plugin_installed">已安装</string>
     <string name="magpie_plugin_install">安装</string>
     <string name="magpie_plugin_install_confirm">安装 %1$s %2$s。安装后可在本机使用它提供的能力。</string>
-    <string name="magpie_plugin_search_summary">为 Magpie 整合搜索添加 21 个来源，其中 4 个可免 API Key 使用。</string>
     <string name="magpie_plugin_source_code">源码</string>
     <string name="magpie_plugin_sources">搜索来源</string>
     <string name="magpie_plugin_no_key">可免 Key 使用</string>

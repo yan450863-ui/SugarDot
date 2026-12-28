@@ -44,7 +44,7 @@ data class SessionEntity(
     val preset: String? = null,
     /** Legacy column kept to open existing databases. No session behavior reads it. */
     val modeId: String? = null,
-    /** 免打扰 (#43): finished turns post no notification; a run blocked on the user still does. */
+    /** Legacy Room column. Existing values are preserved but never suppress notifications. */
     @ColumnInfo(defaultValue = "0") val muted: Boolean = false,
     /**
      * The conversation's own model (#53, core/session/SessionModel.kt): route ("" = DeepSeek, else a
@@ -114,8 +114,6 @@ interface SessionDao {
     suspend fun setPinned(id: String, pinned: Boolean)
     @Query("UPDATE sessions SET archived = :archived WHERE id = :id")
     suspend fun setArchived(id: String, archived: Boolean)
-    @Query("UPDATE sessions SET muted = :muted WHERE id = :id")
-    suspend fun setMuted(id: String, muted: Boolean)
     @Query("UPDATE sessions SET unread = :unread WHERE id = :id")
     suspend fun setUnread(id: String, unread: Boolean)
     @Query("UPDATE sessions SET preset = :preset WHERE id = :id")
@@ -146,6 +144,13 @@ interface SessionDao {
     suspend fun localEditsWithSource(): List<SessionEntity>
     @Query("SELECT * FROM events WHERE sessionId = :id AND seq >= 0 AND type = 'user/message'")
     suspend fun engineUserMessages(id: String): List<EventEntity>
+    // Bound the candidate set and row size. Never retrieve tool results, remote or automated turns.
+    @Query("""SELECT e.* FROM events e JOIN sessions s ON s.id = e.sessionId
+        WHERE e.sessionId IN (:ids) AND s.parentId IS NULL AND s.hostId IS NULL AND s.ruleId IS NULL
+        AND s.forkOf IS NULL AND e.seq >= 0 AND e.type = 'user/message' AND length(e.json) <= 8192
+        AND instr(lower(e.json), lower(:term)) > 0 ORDER BY e.time DESC, e.seq DESC LIMIT 40""")
+    suspend fun memoryHistory(ids: List<String>, term: String): List<EventEntity>
+
     @Query("SELECT EXISTS(SELECT 1 FROM events WHERE sessionId = :id AND seq >= 0)")
     suspend fun hasEngineHistory(id: String): Boolean
     @Query("SELECT * FROM events WHERE sessionId = :id ORDER BY time, seq")
@@ -240,7 +245,7 @@ object Migrations {
         override fun migrate(db: SupportSQLiteDatabase) { SQL_2_3.forEach(db::execSQL) }
     }
 
-    /** v4: `sessions.muted` (免打扰, #43). Existing rows read false = notifications as before. */
+    /** v4 introduced the legacy sessions.muted column. */
     val SQL_3_4 = listOf("ALTER TABLE `sessions` ADD COLUMN `muted` INTEGER NOT NULL DEFAULT 0")
 
     val M_3_4 = object : Migration(3, 4) {

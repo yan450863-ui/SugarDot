@@ -38,27 +38,31 @@ class ApprovalPolicyTest {
         assertEquals(false, automaticToolApproval(ReadOnly, tool, Risk.write, explicitAsk = true))
         assertFalse(canGrantToolForSession(tool, Risk.write, explicitAsk = true))
         assertTrue(canGrantToolForSession(tool, Risk.write, explicitAsk = false))
-        val card = PendingApproval("one", "chat", tool, "call", reason, null, Risk.write,
-            canAlwaysAllow = false, followsPreset = false)
-        assertNull(presetApprovalOutcome(Full, card))
-        assertEquals(ApprovalOutcome.Reject, presetApprovalOutcome(ReadOnly, card))
     }
 
     @Test fun publicIssueInAskCannotReuseSessionApproval() {
         assertNull(automaticToolApproval(Ask, PUBLIC_FEEDBACK_TOOL, Risk.write))
-        assertEquals(true, automaticToolApproval(Full, PUBLIC_FEEDBACK_TOOL, Risk.write))
+        assertNull(automaticToolApproval(Full, PUBLIC_FEEDBACK_TOOL, Risk.write))
         assertEquals(false, automaticToolApproval(ReadOnly, PUBLIC_FEEDBACK_TOOL, Risk.write))
         assertFalse(canGrantToolForSession(PUBLIC_FEEDBACK_TOOL, Risk.write, explicitAsk = false))
     }
 
-    @Test fun modeChangeSettlesPendingOrdinaryApprovalButCannotGrantCompanionAccess() {
-        val click = PendingApproval("one", "chat", "jian_browser_click", "call", null, null, Risk.write, true)
-        assertNull(presetApprovalOutcome(Ask, click))
-        assertEquals(ApprovalOutcome.AllowOnce, presetApprovalOutcome(Full, click))
-        assertEquals(ApprovalOutcome.Reject, presetApprovalOutcome(ReadOnly, click))
-        val download = click.copy(toolName = "browser_download", followsPreset = false)
-        assertNull(presetApprovalOutcome(Full, download))
-        assertEquals(ApprovalOutcome.Reject, presetApprovalOutcome(ReadOnly, download))
-        assertNull(presetApprovalOutcome(Full, click.copy(toolName = "sms_send")))
+    @Test fun anExplicitReviewIsNeverApprovedByTheCurrentPreset() {
+        for (mode in listOf(Full, Ask)) {
+            assertNull(automaticToolApproval(mode, "browser_act", Risk.write, explicitAsk = true))
+            assertNull(automaticToolApproval(mode, "sms_send", Risk.write))
+        }
+        assertEquals(false, automaticToolApproval(ReadOnly, "browser_act", Risk.write, explicitAsk = true))
+    }
+
+    @Test fun destructiveTransactionsAndBrowserSubmissionAreAlwaysReviewed() {
+        for (name in listOf("file_delete", "setting_put", "rule_delete")) {
+            assertNull(automaticToolApproval(Full, name, Risk.dangerous))
+            assertFalse(canGrantToolForSession(name, Risk.write, false))
+        }
+        assertTrue(browserRequiresReview("click", "支付"))
+        assertTrue(browserRequiresReview("press", "删除"))
+        assertTrue(browserRequiresReview("submit", ""))
+        assertFalse(browserRequiresReview("click", "下一页"))
     }
 }

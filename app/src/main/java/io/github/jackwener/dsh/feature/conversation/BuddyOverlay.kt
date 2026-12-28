@@ -62,10 +62,10 @@ private fun BuddyCard(buddy: Buddy, position: IntOffset, bounds: BuddyBounds, di
     val status = stringResource(buddy.label)
     val tool = progress?.activity?.tool
     val detail = when {
-        turn?.error != null -> turn.error.message
+        turn?.error != null -> diagnoseTurn(turn.error).title
         turn?.reply != null -> turn.reply?.text
         tool != null -> stringResource(ToolPresentation.info(tool.name).title)
-        else -> turn?.todos?.firstOrNull { it.status == "in_progress" }?.content
+        else -> null
     }?.trim()?.take(360).orEmpty()
     Surface(Modifier.absoluteOffset { bounds.cardPosition(position, size, diameter, occupied) }
         .widthIn(max = 248.dp).onSizeChanged { size = it }.zIndex(1f),

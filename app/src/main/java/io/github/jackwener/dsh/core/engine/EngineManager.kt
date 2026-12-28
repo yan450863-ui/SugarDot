@@ -27,6 +27,9 @@ import io.github.jackwener.dsh.core.provider.readProviderKey
 import io.github.jackwener.dsh.core.provider.renderProfilePatch
 import io.github.jackwener.dsh.core.search.SearchEngineInputs
 import io.github.jackwener.dsh.core.search.SearchSettings
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_MODEL
+import io.github.jackwener.dsh.core.magpie.UNAVAILABLE_PROVIDER
+import io.github.jackwener.dsh.core.magpie.retiredMagpieRoute
 import io.github.jackwener.dsh.core.session.SessionCompaction
 import io.github.jackwener.dsh.core.session.SessionModel
 import io.github.jackwener.dsh.core.session.SessionModels
@@ -190,16 +193,16 @@ class EngineManager @Inject constructor(
                                  requested: SessionModel): SessionModel = requested
 
     private fun configuredRoutes(st: io.github.jackwener.dsh.core.data.Settings) = st.providers.filter {
-        it.enabled && ((it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET && it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API) ||
+        it.enabled && !retiredMagpieRoute(it.id) && ((it.preset == io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET && it.baseUrl == io.github.jackwener.dsh.core.magpie.MAGPIE_API) ||
             (it.id == io.github.jackwener.dsh.core.extensions.BETA_PROVIDER && it.baseUrl == io.github.jackwener.dsh.core.extensions.BETA_API))
     }
 
     private fun canRun(st: io.github.jackwener.dsh.core.data.Settings, route: EngineRoute) =
         (route.provider in setOf(DEEPSEEK_API_ROUTE, DEEPSEEK_ACCOUNT_ROUTE) && route.provider == deepSeekRoute(st) &&
             io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS.any { it.first == route.model }) ||
-            configuredRoutes(st).any { it.id == route.provider && route.model in it.models }
+            (!retiredMagpieRoute(route.provider, route.model) && configuredRoutes(st).any { it.id == route.provider && route.model in it.models })
 
-    private val unavailable = EngineRoute("magpie-unavailable", "dsh-no-model-configured", "")
+    private val unavailable = EngineRoute(UNAVAILABLE_PROVIDER, UNAVAILABLE_MODEL, "")
 
     private fun controlRoute(st: io.github.jackwener.dsh.core.data.Settings): EngineRoute =
         wantedRoute(st).takeIf { canRun(st, it) } ?: unavailable
@@ -227,8 +230,8 @@ class EngineManager @Inject constructor(
         }.distinctBy { it.provider to it.model }
     }
 
-    private fun functionEnvironment(st: io.github.jackwener.dsh.core.data.Settings, search: SearchSettings): Map<String, String> {
-        if (st.functionPlans.isEmpty() && search.routePlan == null) return emptyMap()
+    private fun functionEnvironment(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
+        if (st.functionPlans.isEmpty()) return emptyMap()
         val wire = buildJsonObject {
             if (st.decodedPlans["subagent"] != null) {
                 val target = st.subagentPlan().first
@@ -243,14 +246,8 @@ class EngineManager @Inject constructor(
                     routes.forEach { route -> addJsonObject { put("provider", route.provider); put("model", route.model) } }
                 }
             }
-            if (search.routePlan != null || st.decodedPlans["search"] != null) {
-                val plan = search.resolvePlan(st.decodedPlans["search"], magpie.searchPlan?.vendors.orEmpty())
-                putJsonArray("search") { plan.targets().forEach { add(JsonPrimitive(it.second)) } }
-                if (plan.preferChat) putJsonArray("searchChatModels") {
-                    plan.enabledTargets().filterNot { it.first.startsWith("@") }.forEach { add(JsonPrimitive(it.second)) }
-                }
-            }
         }
+        if (wire.isEmpty()) return emptyMap()
         return mapOf("DSH_FUNCTION_ROUTES" to wire.toString())
     }
 
@@ -284,7 +281,7 @@ class EngineManager @Inject constructor(
         return mapOf("DSH_VISUAL_MODE" to st.visuals.mode.name,
             "DSH_VISUAL_IMAGES" to if (st.visuals.images && search.enabled && st.visuals.mode != io.github.jackwener.dsh.core.data.VisualMode.Simple) "1" else "0",
             "DSH_VISUAL_GENERATE" to if (st.visuals.generate) "1" else "0",
-            "DSH_VISUAL_WIDGETS" to if (st.visuals.widgets) "1" else "0") + functionEnvironment(st, search) + magpie.environment() + settings.betaEnvironment() + official +
+            "DSH_VISUAL_WIDGETS" to if (st.visuals.widgets) "1" else "0") + functionEnvironment(st) + magpie.environment() + settings.betaEnvironment() + official +
             io.github.jackwener.dsh.core.extensions.ExtensionsEngineInputs.env(st.pluginRegistry, st.pluginRegistryCustom, st.mcpServers, secrets::read)
     }
 
@@ -595,7 +592,7 @@ class EngineManager @Inject constructor(
             val sdkOut = ParcelFileDescriptor.AutoCloseInputStream(handles[1])
             val bridgeFd = handles[2]
             val peer = JsonRpcPeer("sdk", sdkOut, sdkIn, scope,
-                onRequest = { m, p -> sessions.get().onServerRequest(m, p) },
+                onRequest = { m, p -> sessions.get().onServerRequest(m, p, gen, this) },
                 onNotification = { m, p -> if (m.startsWith("account.")) account.get().onNotification(m, p) else sessions.get().onNotification(m, p, gen) },
                 onClosed = { onEngineGone(gen) })
             val bridgePeer = JsonRpcPeer("bridge",

@@ -309,7 +309,7 @@ internal fun OverviewGroup(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: Boolean = true,
-    trailing: @Composable () -> Unit = {}) {
+    subtitle: String? = null, trailing: @Composable () -> Unit = {}) {
     val c = Dsh.colors
     val tone = when (icon) {
         R.drawable.sugar_night, R.drawable.dsw_skill_outline, R.drawable.dsw_clock_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
@@ -324,7 +324,10 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
         Box(Modifier.size(29.dp).background(tone.copy(.13f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
             DIcon(icon, size = 17.dp, tint = lerp(tone, c.labelPrimary, .19f))
         }
-        Text(title, Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = DshType.s14m, color = c.labelPrimary)
+            if (subtitle != null) Text(subtitle, style = DshType.xxs12, color = c.labelSecondary)
+        }
         trailing()
         if (arrow) DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
     }
@@ -334,11 +337,13 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
 internal fun InstallationRow(state: Installation) {
     val c = Dsh.colors
     val compact = LocalConfiguration.current.screenWidthDp < 370 || LocalDensity.current.fontScale > 1.1f || !isZh()
-    OverviewRow(stringResource(R.string.overview_install), R.drawable.dsw_code_outline, LinuxExtension::requestManage) {
-        if (state.message != null) Text(stringResource(state.message), color = if (state.message == R.string.overview_broken) c.error else c.labelSecondary,
+    OverviewRow(stringResource(R.string.overview_install), R.drawable.dsw_code_outline, LinuxExtension::requestManage,
+        subtitle = stringResource(R.string.install_search_builtin)) {
+        if (state.message != null) Text(stringResource(R.string.install_linux_status, stringResource(state.message)),
+            color = if (state.message == R.string.overview_broken) c.error else c.labelSecondary,
             style = DshType.xxs12, modifier = Modifier.widthIn(max = 100.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         else {
-            val tags = if (compact) listOf(stringResource(R.string.overview_installed, if (state.kit) 2 else 1))
+            val tags = if (compact) listOf(if (state.kit) "Linux + Android" else "Linux")
                 else listOfNotNull("Linux", if (state.kit) stringResource(R.string.overview_kit) else null)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 tags.forEach { tag ->
@@ -405,10 +410,20 @@ internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected
     }
 }
 
+// Informational feedback stays in the lower middle of the window as the settings row scrolls.
+internal object BusyHintPosition : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+        popupContentSize: IntSize): IntOffset {
+        val x = (windowSize.width - popupContentSize.width).coerceAtLeast(0) / 2
+        val y = windowSize.height * 7 / 10 - popupContentSize.height / 2
+        return IntOffset(x, y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
+    }
+}
+
+/** One transient, window-relative confirmation. Repeat taps replace it and restart the accessible timeout. */
 @Composable
-internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
+internal fun rememberSettingHint(): (String) -> Unit {
     val c = Dsh.colors
-    val motion = LocalMotion.current
     var message by remember { mutableStateOf("") }
     var tap by remember { mutableIntStateOf(0) }
     val accessibility = LocalAccessibilityManager.current
@@ -417,12 +432,25 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
         kotlinx.coroutines.delay(accessibility?.calculateRecommendedTimeoutMillis(2600L, containsText = true) ?: 2600L)
         message = ""
     }
-    val target = if (steer) 1f else 0f
-    // The leading edge moves first. Separate springs retain their velocity on reversal.
-    val lead = spring<Float>(dampingRatio = .75f, stiffness = 560f)
-    val trail = spring<Float>(dampingRatio = .62f, stiffness = 245f)
-    val start by animateFloatAsState(target, if (!motion) snap() else if (steer) trail else lead, label = "busy start")
-    val end by animateFloatAsState(target, if (!motion) snap() else if (steer) lead else trail, label = "busy end")
+    if (message.isNotEmpty()) {
+        Popup(BusyHintPosition, onDismissRequest = { message = "" },
+            properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
+            Text(message, Modifier.widthIn(max = 264.dp).padding(4.dp).shadow(4.dp, Radius.md)
+                .background(c.bgLayer1, Radius.md).border(1.dp, c.borderL2, Radius.md)
+                .padding(horizontal = 12.dp, vertical = 9.dp), style = DshType.xs13, color = c.labelPrimary)
+        }
+    }
+    return { text -> message = text; tap++ }
+}
+
+@Composable
+internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
+    val c = Dsh.colors
+    val motion = LocalMotion.current
+    val showHint = rememberSettingHint()
+    val edges = jellyEdges(if (steer) 1 else 0, motion)
+    val start by edges.start
+    val end by edges.end
     val fraction = ((start + end) * .5f).coerceIn(0f, 1f)
     val fontScale = LocalDensity.current.fontScale
     val large = fontScale > 1.22f || !isZh() || LocalConfiguration.current.screenWidthDp < 335
@@ -454,8 +482,7 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
                     Row(Modifier.weight(1f).heightIn(min = 48.dp)
                         .selectable(selected = chosen, interactionSource = remember { MutableInteractionSource() },
                             indication = null, role = Role.RadioButton) {
-                                message = hint
-                                tap++
+                                showHint(hint)
                                 if (!chosen) change(i == 1)
                             }
                         .semantics { contentDescription = hint }.padding(vertical = 9.dp),
@@ -467,15 +494,7 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
                     }
                 }
             }
-            if (message.isNotEmpty()) {
-                val gap = with(LocalDensity.current) { 6.dp.roundToPx() }
-                Popup(remember(gap) { ChoicePosition(gap) }, onDismissRequest = { message = "" },
-                    properties = PopupProperties(focusable = false, dismissOnClickOutside = false)) {
-                    Text(message, Modifier.widthIn(max = 264.dp).padding(4.dp).shadow(4.dp, Radius.md)
-                        .background(c.bgLayer1, Radius.md).border(1.dp, c.borderL2, Radius.md)
-                        .padding(horizontal = 12.dp, vertical = 9.dp), style = DshType.xs13, color = c.labelPrimary)
-                }
-            }
+
         }
     }
     OverviewRow(stringResource(R.string.busy_send_short), R.drawable.dsw_send_outline, null, arrow = false) {

@@ -4,10 +4,45 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createPrivacyStats } from '../packages/bundle-android/privacy-stats.mjs'
+import { createPrivacyFetch } from '../packages/bundle-android/privacy-fetch.mjs'
 
 const firstEpoch = 'a'.repeat(32)
 const nextEpoch = 'b'.repeat(32)
 const successful = { ok: true, enabled: true, maskedValues: 3 }
+
+test('mobile gateway counts only its own reports and leaves streams and prompts intact', async context => {
+  const { directory } = fixture(context)
+  const url = 'http://dsh-magpie.internal/v1/'
+  const meta = { providerId: 'magpie-core-fixture' }
+  const wrapped = createPrivacyFetch({
+    statistics: createPrivacyStats({ directory }),
+    getConfig() { assert.fail('attempted to mask twice') },
+    async localModelFetch(input, init) {
+      assert.equal(init.body, 'private fixture')
+      if (init.report === 'offline') throw new Error('offline')
+      const headers = init.report == null ? {} : { 'X-Dsh-Local-Privacy': init.report }
+      return new Response('data: [DONE]', { headers, status: init.status })
+    },
+  })
+  async function send(path, report, status = 200, options = meta) {
+    const response = await wrapped(url + path, { body: 'private fixture', report, status }, options)
+    assert.equal(response.bodyUsed, false)
+    assert.equal(response.headers.has('X-Dsh-Local-Privacy'), false)
+    assert.equal(await response.text(), 'data: [DONE]')
+  }
+  await send('chat/completions', '2')
+  await send('messages', '0')
+  await send('responses', 'disabled')
+  await send('responses', '12', 503)
+  await assert.rejects(send('messages', 'offline'), /offline/)
+  await send('messages', null)
+  await send('responses', '2, 3')
+  await send('responses', '3', 200, { ...meta, trackStatistics: false })
+  await send('images/generations', null)
+  assert.deepEqual([...aggregate(directory).values()], [{ kind: 'model', providerId: meta.providerId,
+    checked: 2, maskedRequests: 1, maskedValues: 2, unchanged: 1, disabled: 1, failed: 2 }])
+  assert.equal(JSON.stringify(snapshots(directory)).includes('private fixture'), false)
+})
 
 function fixture(context) {
   const parent = mkdtempSync(join(tmpdir(), 'dsh-privacy-stats-'))

@@ -72,9 +72,9 @@ class AppNotesTest {
         assertEquals(approved, store(file).get(old.id))
         assertNotNull(notes.notice(listOf("com.a"), "商城", query = "发现"))
         versions["com.a"] = "1.1 (11)"
-        assertTrue(notes.isStale(approved))
-        assertTrue(notes.isPending(approved))
-        assertNull(notes.notice(listOf("com.a"), "商城", query = "发现"))
+        assertFalse(notes.isStale(approved))
+        assertFalse(notes.isPending(approved))
+        assertNotNull(store(file).notice(listOf("com.a"), "商城", query = "发现"))
         assertEquals("1.0 (10)", notes.get(old.id)!!.appVersion)
         now += 10
         val reviewed = notes.approve(old.id)!!
@@ -203,10 +203,10 @@ class AppNotesTest {
         assertNull(knowledge.firstVisitNotice("session/sub", "com.a"))
         notes.setEnabled(entry.id, false)
         assertFalse(lookup().contains("点击「我的」"))
-        notes.setEnabled(entry.id, true)
         versions["com.a"] = "2.0"
         assertFalse(lookup().contains("点击「我的」"))
-        notes.approve(entry.id)
+        assertFalse(store().get(entry.id)!!.enabled)
+        notes.setEnabled(entry.id, true)
         assertTrue(lookup().contains("点击「我的」"))
         notes.remove(entry.id)
         assertFalse(lookup().contains("点击「我的」"))
