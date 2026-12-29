@@ -47,7 +47,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
         row(model, R.string.magpie_refresh, "刷新模型 同步供应商")
     }
     val functions = SettingsSection.FunctionModels
-    page(functions, R.string.search_settings_title, SectionRoute(functions, FunctionModelGroup.Search.name), "联网搜索 内置整合搜索器 搜索条数")
+    page(functions, R.string.search_settings_title, SectionRoute(functions, FunctionModelGroup.Search.name), "联网搜索 搜索源 内置整合搜索器 搜索条数")
     page(functions, R.string.subagent_model, SectionRoute(functions, FunctionModelGroup.Subagent.name), "子代理 子智能体 Magpie subagent")
     add(SearchDestination(text(R.string.search_settings_title), text(R.string.overview_install), R.drawable.dsw_search_outline, "网页搜索 图片搜索 公开配图 图源 联网查询 websearch", SectionRoute(SettingsSection.WebSearch)))
     page(functions, R.string.fr_image, SectionRoute(functions, FunctionModelGroup.Image.name), "绘画 生图模型 文生图 生图预览")
@@ -75,6 +75,8 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     row(privacy, R.string.privacy_personal, "脱敏 手机号 身份证 邮箱")
     row(privacy, R.string.privacy_notice_title, "短信验证码 通知保护")
     row(privacy, R.string.privacy_scope_title, "脱敏规则", R.string.privacy_scope_title)
+    row(privacy, R.string.privacy_browser_sharing, "本机钥匙串 跨对话 登录共享 隔离 keychain browser sign-in")
+    row(privacy, R.string.privacy_repository_access, "GitHub 仓库授权 发行版 CLI", R.string.privacy_repository_access)
     row(privacy, R.string.browser_site_data, "清理缓存 清除网站数据 cookie 浏览器数据 登录状态")
     row(privacy, R.string.privacy_stats_title, "脱敏次数 清空统计")
     val phone = SettingsSection.Phone

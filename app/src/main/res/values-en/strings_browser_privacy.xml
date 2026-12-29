@@ -1,0 +1,7 @@
+<resources>
+    <string name="privacy_browser_sharing">Built-in browser</string>
+    <string name="privacy_browser_shared">Share website sign-ins across chats</string>
+    <string name="privacy_browser_separate">Keep sign-ins separate for each chat</string>
+    <string name="privacy_webview_update">Update Android System WebView to change this setting.</string>
+    <string name="privacy_repository_access">GitHub repository access</string>
+</resources>

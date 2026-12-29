@@ -139,7 +139,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
     ExportFolders(R.string.app_authorization_storage, R.drawable.dsw_data_outline),
     MultiApp(R.string.multi_app_title, R.drawable.dsw_share_outline),
     CapabilityChecks(R.string.capability_check_title, R.drawable.dsw_check_circle_outline),
-    Keychain(R.string.kc_title, R.drawable.dsw_shield_outline),
+    Keychain(R.string.privacy_repository_access, R.drawable.dsw_shield_outline),
     Backup(R.string.backup_title, R.drawable.dsw_archive_outline);
     companion object {
         fun of(name: String?): SettingsSection? = when {
@@ -244,8 +244,9 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                         projectIds = home.workspaceRepository.state.collectAsStateWithLifecycle().value.projects.map { it.id }
                     ) { android.widget.Toast.makeText(context, it.label, android.widget.Toast.LENGTH_SHORT).show() }
                 }
-                SettingsSection.Keychain -> ConnectionsPage(vm,
-                    returnToChat = if (panel == "github-connect" && onTop) onBack else null) { open(SectionRoute(it)) }
+                // Preserve existing conversation links to the GitHub authorization flow.
+                SettingsSection.Keychain -> RepositoryAccessSettings(
+                    returnToChat = if (panel == "github-connect" && onTop) onBack else null)
                 SettingsSection.VisualReplies -> VisualReplySettings(vm)
                 SettingsSection.General -> GeneralSection(vm)
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
@@ -403,8 +404,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                 settingsIndexEntry(SettingsSection.VisualReplies, onOpen, summary = stringResource(visualModes[settings.visuals.mode.ordinal]),
                     keywords = "图文 配图 画廊 交互 图表 visual images"),
                 settingsIndexEntry(SettingsSection.General, onOpen),
-                settingsIndexEntry(SettingsSection.Keychain, onOpen, keywords = "登录 密码 网站 凭据 令牌 授权 钥匙串 GitHub CLI MCP OAuth Token password keychain credentials"),
-                settingsIndexEntry(SettingsSection.Privacy, onOpen),
+                settingsIndexEntry(SettingsSection.Privacy, onOpen, keywords = "登录 网站 钥匙串 浏览器 GitHub privacy keychain"),
         ),
         R.string.set_more to listOf(
                 SettingsIndexEntry(stringResource(R.string.agent_project_site), keywords = "GitHub") {

@@ -68,6 +68,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.browser.BrowserController
+import io.github.jackwener.dsh.core.browser.BrowserFailure
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
@@ -122,6 +123,31 @@ class PrivacySettingsViewModel @Inject constructor(
 ) : ViewModel() {
     val state = repository.state
     val filterInstalled get() = repository.filterInstalled
+
+    // Sharing is independent of message redaction and survives a screen rotation.
+    private val browserSaving = MutableStateFlow(false)
+    val savingBrowser = browserSaving.asStateFlow()
+    private val browserSaveError = MutableStateFlow<Int?>(null)
+    val browserError = browserSaveError.asStateFlow()
+
+    fun setBrowserSharing(enabled: Boolean) {
+        if (enabled == browserController.sharedData.value || !browserSaving.compareAndSet(false, true)) return
+        browserSaveError.value = null
+        viewModelScope.launch {
+            try {
+                browserController.setSharedData(enabled)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: BrowserFailure) {
+                browserSaveError.value = if (failure.code == "webview_update_required")
+                    R.string.privacy_webview_update else R.string.privacy_write_error
+            } catch (_: Exception) {
+                browserSaveError.value = R.string.privacy_write_error
+            } finally {
+                browserSaving.value = false
+            }
+        }
+    }
 
     private val mutableStats = MutableStateFlow(PrivacyStatsUiState())
     val stats = mutableStats.asStateFlow()
@@ -269,17 +295,35 @@ private fun PrivacyContent(settingsViewModel: SettingsViewModel, viewModel: Priv
         }
     }
     if (BuildConfig.HAS_MAGPIE) MagpieRedactionWords(enabled && canChange)
-    var browserDataOpen by rememberSaveable { mutableStateOf(false) }
     SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow(stringResource(R.string.privacy_notice_title), stringResource(R.string.privacy_notice_desc), divider = false)
         HDivider(Modifier.padding(start = 18.dp))
         DefaultApprovalRow(settings.defaultPreset, settingsViewModel::setDefaultPreset)
+    }
+    BrowserPrivacySection(viewModel)
+}
+
+@Composable
+private fun BrowserPrivacySection(viewModel: PrivacySettingsViewModel) {
+    val browser = viewModel.browserController
+    val shared by browser.sharedData.collectAsStateWithLifecycle()
+    val saving by viewModel.savingBrowser.collectAsStateWithLifecycle()
+    val error by viewModel.browserError.collectAsStateWithLifecycle()
+    var browserDataOpen by rememberSaveable { mutableStateOf(false) }
+    SettingsCard(Modifier.padding(top = 8.dp)) {
+        PrivacySwitchRow(stringResource(R.string.privacy_browser_sharing),
+            stringResource(if (shared) R.string.privacy_browser_shared else R.string.privacy_browser_separate),
+            shared, !saving, viewModel::setBrowserSharing)
+        error?.let { Box(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) { PrivacyError(stringResource(it)) } }
         HDivider(Modifier.padding(start = 18.dp))
         PreferenceRow(stringResource(R.string.browser_site_data), stringResource(R.string.browser_site_scope_shared),
             icon = null) { browserDataOpen = true }
+        HDivider(Modifier.padding(start = 18.dp))
+        SettingsDisclosure(R.string.privacy_repository_access, stringResource(R.string.privacy_repository_access)) {
+            RepositoryAccessSettings()
+        }
     }
     if (browserDataOpen) {
-        val browser = viewModel.browserController
         BrowserSiteDataDialog(browser, browser.siteDataScope(null)) { browserDataOpen = false }
     }
 }

@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_1_8">Manage browser sign-in sharing, website data, and GitHub repository access under Privacy. Removed the separate keychain entry and redundant links. Existing sign-ins, permissions, and isolation settings are preserved.</string>
+</resources>

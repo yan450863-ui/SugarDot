@@ -20,6 +20,17 @@ import org.robolectric.annotation.SQLiteMode
 class SettingsDestinationsTest {
     private val items get() = settingsDestinations(ApplicationProvider.getApplicationContext(), Settings(), true)
     private fun best(query: String) = items.maxBy { SettingTerms(it.title, it.path, it.aliases).score(SettingTerms.words(query)) }
+    @Test fun browserAndRepositorySearchStayInPrivacy() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val share = context.getString(R.string.privacy_browser_sharing)
+        val data = context.getString(R.string.browser_site_data)
+        val repo = context.getString(R.string.privacy_repository_access)
+        assertEquals(SectionRoute(SettingsSection.Privacy, target = share), best("本机钥匙串").route)
+        assertEquals(SectionRoute(SettingsSection.Privacy, target = data), best(data).route)
+        assertEquals(SectionRoute(SettingsSection.Privacy, target = repo, panel = repo), best(repo).route)
+        assertTrue(items.none { (it.route as? SectionRoute)?.section == SettingsSection.Keychain.name })
+    }
+
     @Test fun deepLinksAndAliases() {
         assertEquals(SectionRoute(SettingsSection.AppUpdate), best("应用升级").route)
         assertEquals(SectionRoute(SettingsSection.FunctionModels, "Search"), best("联网搜索").route)
@@ -68,8 +79,8 @@ class SettingsDestinationsTest {
     }
     @Test fun phoneAccessTargets() {
         val phone = SettingsSection.Phone
-        assertEquals(SectionRoute(phone, target = "屏幕操作"), best("基础能力").route)
-        assertEquals(SectionRoute(phone, target = "屏幕操作"), best("高级能力").route)
+        assertEquals(SectionRoute(phone, target = ApplicationProvider.getApplicationContext<Application>().getString(R.string.phone_screen_access)), best("基础能力").route)
+        assertEquals(SectionRoute(phone, target = ApplicationProvider.getApplicationContext<Application>().getString(R.string.phone_screen_access)), best("高级能力").route)
         assertEquals(SectionRoute(phone, target = "通知"), best("通知").route)
         assertEquals(SectionRoute(phone, target = "通知使用权"), best("通知使用权").route)
         assertEquals(NotifAppsRoute, best("读取通知").route)

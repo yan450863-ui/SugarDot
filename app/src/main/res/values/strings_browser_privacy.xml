@@ -1,0 +1,7 @@
+<resources>
+    <string name="privacy_browser_sharing">内置浏览器</string>
+    <string name="privacy_browser_shared">跨对话共享网站登录</string>
+    <string name="privacy_browser_separate">各对话独立登录</string>
+    <string name="privacy_webview_update">请更新 Android System WebView 后再切换。</string>
+    <string name="privacy_repository_access">GitHub 仓库授权</string>
+</resources>
