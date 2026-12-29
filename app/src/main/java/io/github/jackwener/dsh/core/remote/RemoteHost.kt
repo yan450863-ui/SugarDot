@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 
 enum class RemoteAuth { Password, Key }
 
-enum class RemoteKind { Ssh, DshNext, Codex, CodexBridge }
+enum class RemoteKind { Ssh, DshNext, Codex, CodexBridge, DshWeb }
 
 /**
  * A computer the app drives over SSH (remote mode, #51): `ssh user@host -p port`, then the dsh installed
@@ -36,7 +36,11 @@ data class RemoteHost(
     val kind: RemoteKind = RemoteKind.Ssh,
     val lastProject: String = "",
     val coopOnly: Boolean = false,
+    val filesOnly: Boolean = false,
+    val workspaceTools: Boolean = false,
+    val webRoot: String = "",
 ) {
+    val webHost: Boolean get() = kind == RemoteKind.DshWeb
     val displayKind: RemoteKind get() = when {
         kind != RemoteKind.Ssh -> kind
         !shareApiKey && hostKeyFingerprint != null && user.matches(pairedUser) ->
@@ -46,17 +50,18 @@ data class RemoteHost(
 
     // Keep retired pairings in storage for compatibility, never offer them as a workspace.
     val available: Boolean get() = displayKind != RemoteKind.Codex
-    val desktopBridge: Boolean get() = displayKind == RemoteKind.DshNext || displayKind == RemoteKind.CodexBridge
+    val desktopBridge: Boolean get() = !filesOnly && (displayKind == RemoteKind.DshNext || displayKind == RemoteKind.CodexBridge)
+    val workspaceHost: Boolean get() = available && !coopOnly && !filesOnly
     val displayName: String get() = name
 
-    val endpoint: String get() = if (displayKind == RemoteKind.Ssh) address else "${RemoteAddress.display(host)}:$port"
+    val endpoint: String get() = if (webHost) webRoot else if (displayKind == RemoteKind.Ssh) address else "${RemoteAddress.display(host)}:$port"
 
     /** `user@host:port` for display (IPv6 in brackets). */
     val address: String get() = "$user@${RemoteAddress.display(host)}" + if (port != 22) ":$port" else ""
 
     fun secretName(kind: Secret) = "remote-$id-${kind.slot}"
 
-    enum class Secret(val slot: String) { Password("password"), Key("key"), Passphrase("passphrase"), Env("env") }
+    enum class Secret(val slot: String) { Password("password"), Key("key"), Passphrase("passphrase"), Env("env"), Web("web-login") }
 
     companion object {
         private val pairedUser = Regex("sd-[a-f0-9]{16}")

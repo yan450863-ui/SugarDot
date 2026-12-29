@@ -2,20 +2,21 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">Remote hosts</string>
-    <string name="remote_intro">Scan each plugin’s code on the same local network. Switch hosts at the bottom of the sidebar.</string>
-    <string name="remote_scope_note">Remote tasks run on the computer and cannot operate your phone. Manual Linux or macOS connections need SSH and dsh 0.2.2 or later.</string>
-    <string name="remote_scan">Scan DSH / Codex code</string>
-    <string name="remote_scan_prompt">Scan the SugarDot pairing code on your computer</string>
+    <string name="remote_intro">Scan, paste a link or use SSH</string>
+    <string name="remote_scope_note">Tap a saved host to connect. Files and desktop tools are in the right panel of local chats.</string>
+    <string name="remote_scan_picture">Scan a pairing code from an image</string>
+    <string name="remote_scan">Scan a code</string>
+    <string name="remote_scan_prompt">Scan a SugarDot pairing code or a DSH Web login code</string>
     <string name="remote_scan_camera">Allow camera access and scan again</string>
     <string name="remote_scan_expired">Pairing code expired. Refresh it on your computer.</string>
     <string name="remote_scan_failed">Pairing failed. Refresh the code and try again.</string>
-    <string name="remote_paired">Saved pairing for %1$s</string>
+    <string name="remote_paired">Paired with %1$s. Tap the host next time.</string>
     <string name="remote_state_idle">Not connected</string>
     <string name="remote_state_offline">Offline</string>
     <string name="remote_tap_connect">Tap to connect</string>
     <string name="remote_tap_retry">Tap to retry</string>
     <string name="remote_dsh_pair_again">Pairing failed. Open Connect phone on your computer and scan again.</string>
-    <string name="remote_dsh_check_address">Check the DSH plugin. Scan again if the computer address changed.</string>
+    <string name="remote_dsh_check_address">Check the desktop service and network. Scan again if the address changed.</string>
     <string name="remote_reconnect">Reconnect</string>
     <string name="remote_cancel_connect">Cancel connection</string>
     <string name="remote_workspace">Workspace</string>
@@ -24,9 +25,10 @@
     <string name="remote_this_phone">This phone</string>
     <string name="remote_this_phone_desc">Runs on the phone and can operate it</string>
     <string name="remote_hosts">Hosts</string>
-    <string name="remote_add">Add remote host</string>
+    <string name="remote_ssh_hint">Sign in over SSH and start DSH</string>
+    <string name="remote_add">Add SSH host manually</string>
     <string name="remote_edit">Remote host</string>
-    <string name="remote_connect_computer">Connect a computer…</string>
+    <string name="remote_connect_computer">Connect a computer</string>
     <string name="remote_manage">Manage remote hosts…</string>
     <string name="remote_state_connected">Connected</string>
     <string name="remote_state_connecting">Connecting…</string>
@@ -40,9 +42,9 @@
     <string name="remote_hero">Running on %1$s</string>
 
     <string name="remote_name">Name</string>
-    <string name="remote_name_hint">Home desktop</string>
+    <string name="remote_name_hint">Cloud DSH</string>
     <string name="remote_host">Host</string>
-    <string name="remote_host_desc">IPv4, IPv6 or a domain name, e.g. 192.168.1.10, home.example.com</string>
+    <string name="remote_host_desc">Use an IP, hostname or reachable Tailscale address without https:// or a path</string>
     <string name="remote_port">Port</string>
     <string name="remote_user">User name</string>
     <string name="remote_auth">Authentication</string>
@@ -55,15 +57,15 @@
     <string name="remote_passphrase">Key passphrase</string>
     <string name="remote_passphrase_desc">Leave empty if the key is not encrypted</string>
     <string name="remote_secret_stored">Saved (leave empty to keep)</string>
-    <string name="remote_dsh_group">dsh on the computer</string>
+    <string name="remote_dsh_group">Remote DSH</string>
     <string name="remote_workdir">Working directory</string>
     <string name="remote_workdir_desc">New conversations start here; empty = the home directory, ~/ works</string>
     <string name="remote_command">dsh command</string>
-    <string name="remote_command_desc">If it is not found, enter the full path (run which dsh on the computer), or e.g. npx -y @deepseek-ai/dsh</string>
+    <string name="remote_command_desc">Enter dsh or its full path. SugarDot adds --profile sdk automatically.</string>
     <string name="remote_model">Model</string>
-    <string name="remote_model_desc">A provider and model id the computer\'s dsh can use, e.g. deepseek-official / deepseek-flash</string>
+    <string name="remote_model_desc">Use the provider and model ID configured on the host</string>
     <string name="remote_share_key">Use this phone\'s DeepSeek API key</string>
-    <string name="remote_share_key_desc">Handed to the computer\'s dsh over the SSH channel (never written to its disk or shown in its command line); off = the computer\'s own configuration</string>
+    <string name="remote_share_key_desc">Uses the host configuration by default. Turning this on sends the phone key to remote DSH.</string>
     <string name="remote_env">Environment variables</string>
     <string name="remote_env_desc">One KEY=value per line, passed to dsh on the computer</string>
     <string name="remote_hostkey">Host key fingerprint</string>
@@ -72,7 +74,7 @@
     <string name="remote_hostkey_none_desc">The first Test connection shows the computer\'s SHA256 fingerprint; nothing connects until you confirm it</string>
     <string name="remote_test">Test connection</string>
     <string name="remote_testing">Connecting and starting dsh…</string>
-    <string name="remote_test_ok">Test passed: dsh can start in %1$s. Save this host, select it as your workspace, then send a message to connect.</string>
+    <string name="remote_test_ok">DSH initialized in %1$s. Save and select this host in the sidebar. No model request was sent.</string>
     <string name="remote_invalid_host">Enter a valid host</string>
     <string name="remote_invalid_port">The port must be 1–65535</string>
     <string name="remote_invalid_user">Enter a user name</string>
@@ -112,4 +114,27 @@
     <string name="remote_err_host_missing">This remote host was deleted.</string>
     <string name="remote_fork_unsupported">the computer\'s dsh cannot fork</string>
     <string name="remote_err_other">Remote connection error: %1$s</string>
+    <string name="remote_linked_tools">Paired tools</string>
+    <string name="remote_tool_work">Transfer files and run desktop tasks</string>
+    <string name="remote_tool_files">Transfer files between phone and computer</string>
+    <string name="remote_tool_coop">Link a desktop assistant to a local chat</string>
+    <string name="remote_web_paste">Paste connection details</string>
+    <string name="remote_web_link_hint">Detect a SugarDot code or DSH Web link</string>
+    <string name="remote_web_connect">Connect to DSH Web</string>
+    <string name="remote_web_continue">Connect</string>
+    <string name="remote_web_invalid">Use a complete DSH Web login link or code for this host.</string>
+    <string name="remote_web_http_body">HTTP exposes login credentials and chats to interception. Use HTTPS on public networks.</string>
+    <string name="remote_web_secret">Check the address. The link or code grants chat access. Keep it private.</string>
+    <string name="remote_web_pair_again">Login expired. Use a new link or code from this host.</string>
+    <string name="remote_web_pair_failed">Could not verify DSH Web. Check the address, network and version. Generate a fresh one-time code.</string>
+    <string name="remote_web_tls">Secure connection failed. Check the server certificate.</string>
+    <string name="remote_web_refresh">Renew host login</string>
+    <string name="remote_web_delete">Remove the address and login from this phone. Remote chats are kept.</string>
+    <string name="remote_web_choose">Select a chat in the sidebar or start a new one on the host.</string>
+    <string name="remote_web_send">Message DSH Web</string>
+    <string name="remote_web_stop">Stop current response</string>
+    <string name="remote_web_return">Back to remote chats</string>
+    <string name="remote_web_disconnected">Disconnect this phone. Remote tasks keep running.</string>
+    <string name="remote_web_transport">Unencrypted HTTP</string>
+    <string name="remote_first_auth">First connection requires a pairing code, login link or host authorization. Tap a saved host to reconnect.</string>
 </resources>

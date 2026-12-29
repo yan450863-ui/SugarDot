@@ -23,7 +23,7 @@ import kotlinx.serialization.json.put
 internal data class DesktopDrawer(
     val rows: List<DesktopRow>, val selected: String?, val loading: Boolean,
     val connection: RemoteState, val error: String?, val assistants: List<String>,
-    val refresh: () -> Unit, val create: (String) -> Unit, val open: (DesktopRow) -> Unit,
+    val web: Boolean = false, val refresh: () -> Unit, val create: (String) -> Unit, val open: (DesktopRow) -> Unit,
 )
 
 /** List, never create or send, when the user opens or refreshes the sidebar. */
@@ -84,7 +84,7 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
         }
     }
     val busy = loading || creating || state is RemoteState.Connecting
-    DesktopDrawer(rows, browser.id, busy, state, error, assistants, refresh = {
+    DesktopDrawer(rows, browser.id, busy, state, error, assistants, web = host.webHost, refresh = {
         if (!busy) {
             if (chat == null) vm.connectRemote(host.id) else revision++
             browser.refresh++
@@ -115,9 +115,9 @@ internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, n
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             DIcon(R.drawable.sugar_desktop, size = 18.dp, tint = c.labelSecondary)
-            Text(stringResource(R.string.desktop_chats), Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
+            Text(if (feed.web) "DSH Web" else stringResource(R.string.desktop_chats), Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
             if (feed.connection !is RemoteState.Connected) Text(remoteStateText(feed.connection), style = DshType.xxs12, color = c.labelSecondary)
-            else if (feed.error == null && feed.assistants.isNotEmpty()) {
+            else if (!feed.web && feed.error == null && feed.assistants.isNotEmpty()) {
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     IconBtn(R.drawable.dsw_new_chat_outline, {

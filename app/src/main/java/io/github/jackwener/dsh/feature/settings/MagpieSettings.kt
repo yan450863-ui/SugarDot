@@ -730,11 +730,15 @@ internal fun MagpieProviderForm(
         if (working) return
         if (dirty) pendingExit = { resetDraft(); destination() } else destination()
     }
+    var scannedEndpoint by remember { mutableStateOf("") }
+    var scanning by remember { mutableStateOf(false) }
+    var scanError by remember { mutableStateOf(false) }
     fun fetch() = query(R.string.magpie_fetching_models, { listingFailed = true }) {
         val reply = listModels(request())
         val ids = reply.strings("models").filter(String::isNotBlank).distinct()
         if (ids.isEmpty()) { listingFailed = true; return@query }
 
+        if (scannedEndpoint.isNotEmpty() && base == scannedEndpoint && models.isEmpty()) selectedModels = ids.toSet()
         missing = modelChoices.toSet() - ids.toSet() - manual
         models = (ids + modelChoices).distinct()
         modelLimits = modelLimits + reply.magpieModelLimits().mapValues { (id, facts) ->
@@ -744,6 +748,26 @@ internal fun MagpieProviderForm(
         results = emptyList()
         eachModel = emptyList()
 
+    }
+    val shareScan = androidx.activity.compose.rememberLauncherForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { result ->
+        result.contents?.let { text ->
+            val invite = parseModelInvite(text)
+            scanError = invite == null
+            if (invite != null) {
+                protocol = "chat"
+                addresses = endpoints.associateWith { if (it == "chat") invite.endpoint else "" }
+                name = "SugarDot · " + java.net.URI(invite.endpoint).host
+                nameEdited = true
+                apiKey = invite.key
+                scannedEndpoint = invite.endpoint
+                models = emptyList(); selectedModels = emptySet(); manual = emptySet(); missing = emptySet()
+                modelsUrl = ""; media = ""; balanceUrl = ""; imageModels = ""; headers = ""
+                scanning = true
+            }
+        }
+    }
+    LaunchedEffect(scanning) {
+        if (scanning) { scanning = false; fetch() }
     }
     fun detect(ids: List<String>, codex: Boolean) = query(R.string.magpie_probe_running) {
         results = emptyList()
@@ -822,11 +846,20 @@ internal fun MagpieProviderForm(
         val canQueryBalance = (hasAddress || balanceUrl.isNotBlank()) && validHeaders && !needsKey
         ServiceIdentity(name.ifBlank { host }, savedMark.takeIf { sameHost && brand == null && it.isNotBlank() } ?: mark,
             balanceDisplay ?: savedAmount.takeIf { keys == original && sameHost && !balanceFailed }, checkingBalance, enabled, canEdit) { enabled = it }
+        if (savedId.isEmpty() && initial.optString("icon").isBlank() && original.isEmpty()) {
+            DButton("扫码连接电脑模型", {
+                shareScan.launch(com.journeyapps.barcodescanner.ScanOptions().setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                    .setBeepEnabled(false).setBarcodeImageEnabled(false).setOrientationLocked(false).setPrompt("扫描桌面助手的模型共享码"))
+            }, variant = BtnVariant.Outline, enabled = canEdit)
+            if (scanError) Text("请扫描桌面助手的模型共享码", color = Dsh.colors.error)
+        }
+        if (scannedEndpoint.isNotEmpty()) Text("仅在可信局域网使用，HTTP 明文传输。核对模型后保存。", style = DshType.xs13, color = Dsh.colors.warn)
         ServiceSection(stringResource(R.string.ms_connection))
         ServiceCard {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 ServiceLabeledInput(stringResource(R.string.magpie_name), name, serviceNameFromHost(host), canEdit) { nameEdited = true; name = it }
                 ServiceLabeledInput(stringResource(R.string.magpie_base), base, "https://", canEdit, KeyboardType.Uri) { value ->
+                    if (scannedEndpoint.isNotEmpty() && value != scannedEndpoint) { apiKey = ""; scannedEndpoint = "" }
                     addresses = addresses + (main to value)
                     if (!nameEdited) name = serviceNameFromHost(runCatching { java.net.URI(value.trim()).host }.getOrNull().orEmpty())
                 }

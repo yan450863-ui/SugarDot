@@ -126,8 +126,8 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
     val progress by animateFloatAsState(if (open) 1f else 0f, tween(if (!motion) 0 else if (open) 400 else 240), label = "workspace")
     if (!open && progress == 0f) return
     var manage by remember { mutableStateOf(false) }
-    var tall by remember { mutableStateOf(hosts.size > 2) }
-    LaunchedEffect(open) { if (open) { manage = false; tall = hosts.size > 2 } }
+    var tall by remember { mutableStateOf(hosts.isNotEmpty()) }
+    LaunchedEffect(open) { if (open) { manage = false; tall = hosts.isNotEmpty() } }
     val c = Dsh.colors
     fun finish(action: () -> Unit) { if (layer.workspace) { layer.dismiss(); action() } }
     val fraction by animateFloatAsState(if (tall || manage) .667f else .35f, tween(if (motion) 340 else 0), label = "sheet height")
@@ -174,19 +174,22 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
                     hosts.forEach { host -> key(host.id) {
                         val state = states[host.id] ?: RemoteState.Idle
                         Column(Modifier.fillMaxWidth().background(if (selected == host.id) c.selectedFill else c.sidebar, Radius.md)) {
-                            MenuItem(host.displayName, { finish { switch(host.id) } },
-                                host.remoteIcon, host.remoteSummary(state), selected = selected == host.id,
-                                trailing = { RemoteStateDot(state) })
-                            if (manage) MenuItem(stringResource(R.string.remote_edit), { finish { edit(host.id) } }, R.drawable.dsw_edit_outline)
-                            if (manage || selected == host.id) RemoteConnectionAction(state,
-                                { finish { switch(host.id) } }, { finish { disconnect(host.id) } })
+                            val toggle = host.primaryAction(state, selected)
+                            MenuItem(host.displayName, {
+                                if (manage) finish { edit(host.id) }
+                                else if (toggle != null) finish { disconnect(host.id) }
+                                else finish { switch(host.id) }
+                            }, host.remoteIcon, host.remoteSummary(state), selected = selected == host.id,
+                                trailing = {
+                                    if (manage) DIcon(R.drawable.dsw_edit_outline, size = 18.dp, tint = c.labelSecondary)
+                                    else if (toggle != null) Text(stringResource(toggle), style = DshType.xs13, color = c.link)
+                                    else RemoteStateDot(state)
+                                })
                         }
                     } }
-                    if (manage) {
-                        PairDesktopRow(hiltViewModel(), false) { id -> finish { switch(id) } }
-                        MenuItem(stringResource(R.string.remote_add), { finish { edit(null) } }, R.drawable.dsw_plus_outline)
-                    } else {
-                        MenuDivider()
+                    MenuDivider()
+                    ConnectComputer(hiltViewModel(), { finish { edit(null) } }) { id -> finish { switch(id) } }
+                    if (!manage && hosts.isNotEmpty()) {
                         MenuItem(stringResource(R.string.sidebar_manage), { manage = true }, R.drawable.dsw_settings_outline)
                     }
                 }

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { realpath, stat } from 'node:fs/promises'
+import { realpath, stat, readFile, lstat, unlink } from 'node:fs/promises'
+import { renameSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -12,23 +13,47 @@ const require = createRequire(import.meta.url)
 const digest = value => createHash('sha256').update(value).digest('hex')
 const randomSecret = () => randomBytes(24).toString('base64url')
 
-export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, background = false, fixedRoot = false, extraRoots = [] }) {
+// A rename claims a complete local tray message once, even if fs.watch reports it twice.
+export async function consumeTrayRequest(file, manager) {
+  const claimed = file + '.' + randomBytes(12).toString('hex')
+  // On Windows two concurrent async renames can both open the same source handle.
+  try { renameSync(file, claimed) }
+  catch (error) { if (error.code === 'ENOENT') return; throw error }
+  let text
+  try {
+    const info = await lstat(claimed)
+    if (!info.isFile() || info.size > 32768) return
+    text = await readFile(claimed, 'utf8')
+  } finally { await unlink(claimed) }
+  if (text === '') return manager.show()
+  if (text === 'first') return manager.showIfNew()
+  let message
+  try { message = JSON.parse(text) } catch { return }
+  if (message?.first === true && typeof message.folder === 'string' && message.folder &&
+      Object.keys(message).length === 2) return manager.showIfNew(message.folder)
+}
+
+export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, background = false, fixedRoot = false, extraRoots = [], configuredRoot = false }) {
+  const workspaceTools = user === 'sugardot-work'
+  const filesOnly = user === 'sugardot-files' || workspaceTools
   const coopOnly = user === 'sugardot-coop'
   let devices = record.devices ?? []
+  let initialized = fixedRoot || configuredRoot || !!record.root || devices.length > 0
+  let closed = false
   const connections = new Map()
   const paired = username => devices.some(device => device.username === username)
   let networkStatus = ''
   const canUseDesktop = username => !fixedRoot && devices.some(device => device.username === username && device.desktopRoot === root)
   const canUseDesktopAll = username => !fixedRoot && devices.some(device => device.username === username && device.desktopScope === 'all')
-  const canUseCodex = username => fixedRoot && paired(username)
+  const canUseCodex = username => !filesOnly && fixedRoot && paired(username)
   const canUpload = username => fixedRoot ? canUseCodex(username) : canPreview(username) && devices.some(d => d.username === username && d.uploadRoot === root)
   const shared = username => canUseDesktop(username) || canUseDesktopAll(username)
   const canPreview = username => shared(username) && devices.some(d => d.username === username && d.previewRoot === root)
   // An explicit device restriction always wins, including after a restart.
-  const canControl = username => devices.some(d => d.username === username && (fixedRoot
+  const canControl = username => !filesOnly && devices.some(d => d.username === username && (fixedRoot
     ? d.controlRoot === undefined || d.controlRoot === root
     : shared(username) && d.controlRoot === root))
-  const canCooperate = username => devices.some(d => d.username === username && (coopOnly || d.coopRoot === root))
+  const canCooperate = username => !filesOnly && devices.some(d => d.username === username && (coopOnly || d.coopRoot === root))
   const canFull = username => !coopOnly && fixedRoot && canControl(username) && devices.some(d => d.username === username && d.allowFull !== false)
   const workAccess = scope => ({ desktopScope: scope, desktopRoot: scope === 'root' ? root : null,
     uploadRoot: root, previewRoot: root, controlRoot: root })
@@ -51,7 +76,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   }
   function render(status = '', activate = false, requestedDevice) {
     if (!window?.stdin.writable) return
-    window.stdin.write(JSON.stringify({ host, port, root, extraRoots, fixedRoot, coopOnly, background, activate, requestedDevice, devices: devices.map(device => device.username),
+    window.stdin.write(JSON.stringify({ host, port, root, extraRoots, fixedRoot, coopOnly, filesOnly, workspaceTools, background, activate, requestedDevice, devices: devices.map(device => device.username),
       online: [...connections.keys()].filter(paired), networkStatus,
       shared: devices.map(device => device.username).filter(canUseDesktop),
       sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
@@ -98,24 +123,34 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     const device = devices.find(item => item.username === username)
     if (device && timingSafeEqual(Buffer.from(hash), Buffer.from(device.hash))) return { username }
   }
+  // A device that still has its original SSH credential can confirm a fresh
+  // one-time QR ticket without being added to the device list again.
+  function resume(username, codeHash) {
+    if (!paired(username) || !invite || invite.root !== root || Date.now() >= invite.expires ||
+        !/^[0-9a-f]{64}$/.test(codeHash) || !timingSafeEqual(Buffer.from(codeHash), Buffer.from(invite.hash))) return false
+    invite = undefined
+    render('已连接原设备，保留原有权限', false, username)
+    return true
+  }
   async function issue(ticket, channel) {
     await enqueue(async () => {
       if (ticket.root !== root || ticket.used || Date.now() >= ticket.expires || devices.length >= 32) throw new Error('Invalid pairing request')
       ticket.used = true
       const username = 'sd-' + randomBytes(8).toString('hex')
       const password = randomSecret()
-      const updated = [...devices, { username, hash: digest(password), ...(fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
+      const updated = [...devices, { username, hash: digest(password), ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
       await save(updated, root)
       devices = updated
+      initialized = true
       channel.end(JSON.stringify({ username, password, key }) + '\n')
-      render('配对成功 · ' + username)
+      render('配对成功', false, username)
     })
     if (!channel.writableEnded) channel.end()
   }
   function handle(action) {
     if (action === 'ready') return onReady?.()
     if (action === 'refresh') return refresh()
-    if (coopOnly && !action.startsWith('remove:')) return
+    if ((coopOnly || filesOnly) && !action.startsWith('remove:')) return
     if (action.startsWith('coop:')) return enqueue(async () => {
       const {username,enable,directory}=JSON.parse(action.slice(5))
       if (!paired(username)||directory!==root||typeof enable!=='boolean') throw Error('Invalid collaboration grant')
@@ -176,11 +211,31 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       await save(updated, target)
       devices = updated
       root = target
+      initialized = true
       disconnect()
       refresh()
     })
   }
+  function showIfNew(folder) {
+    // Serialize with issue/remove/folder. An offline phone still counts as paired.
+    const task = pending.then(async () => {
+      if (closed || devices.length || window || invite) return
+      if (folder && !initialized) {
+        const { localProject } = await import('./projects.js')
+        const target = await localProject(folder)
+        if (!target) throw new Error('Invalid initial workspace')
+        if (closed || window || invite) return
+        await save(devices, target, true)
+        root = target
+        initialized = true
+      }
+      if (!closed && !window && !invite) return show()
+    })
+    pending = task.catch(() => {})
+    return task
+  }
   function show() {
+    if (closed) return
     if (window) {
       if (!invite || invite.expires <= Date.now()) refresh()
       render('', true)
@@ -217,8 +272,9 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return opening
     }
   }
-  return { requestAccess: background && fixedRoot ? requestAccess : undefined, show, refresh, authenticate, issue, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
-    paired, endpoint, connected, get online() { return connections.size }, get root() { return root }, async close() {
+  return { requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
+    filesOnly, paired, endpoint, connected, showIfNew, get online() { return connections.size }, get root() { return root }, async close() {
+    closed = true
     invite = undefined
     window?.stdin.end()
     await pending

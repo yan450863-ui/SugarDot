@@ -19,7 +19,8 @@ private val reviewEveryTime = setOf("file_delete", "rule_delete", "setting_put",
 internal fun needsTransactionReview(tool: String) = requiresAttendedSend(tool) || tool in reviewEveryTime
 
 internal fun canGrantToolForSession(tool: String, risk: Risk, explicitAsk: Boolean): Boolean =
-    !explicitAsk && risk != Risk.dangerous && !needsTransactionReview(tool)
+    // A new computer can be selected in the same chat. An Ask response belongs to the shown target.
+    !explicitAsk && risk != Risk.dangerous && !needsTransactionReview(tool) && tool !in setOf("peer_send", "lan_fetch", "lan_run", "lan_cancel")
 
 /** Null means ask. Explicit refusals and system permissions are handled separately. */
 internal fun automaticToolApproval(preset: PermissionPreset, tool: String, risk: Risk, explicitAsk: Boolean = false): Boolean? = when {

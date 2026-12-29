@@ -28,6 +28,9 @@ import io.github.jackwener.dsh.core.engine.EngineMetrics
 import io.github.jackwener.dsh.core.engine.EngineState
 import io.github.jackwener.dsh.core.engine.JsonRpcPeer
 import io.github.jackwener.dsh.core.remote.PhoneModels
+import io.github.jackwener.dsh.core.remote.PeerLinks
+import io.github.jackwener.dsh.core.remote.PeerCall
+import io.github.jackwener.dsh.core.remote.PeerResult
 import io.github.jackwener.dsh.core.remote.confirmPhoneModel
 import io.github.jackwener.dsh.core.remote.DesktopFailure
 import io.github.jackwener.dsh.core.engine.TurnWakeLock
@@ -267,23 +270,52 @@ class SessionStore @Inject constructor(
         }
         scope.launch { settings.defaultPermissions.collect { refreshPermissionDefaults() } }
     }
+    internal val lanFiles get() = remotes.lanFiles
     internal val peerLinks = io.github.jackwener.dsh.core.remote.PeerLinks(remotes)
+    internal suspend fun handlePhoneCall(id: String, link: PeerLinks.Link, call: PeerCall,
+        foreground: () -> Boolean, confirm: suspend () -> Boolean): PeerResult {
+        val rejected = PeerResult("rejected","not_permitted")
+        suspend fun active(): Boolean {
+            val row = dao.get(id) ?: return false
+            return link.phoneTools && peerLinks.links.value[id] === link && row.parentId == null && row.hostId == null &&
+                row.ruleId == null && ruleIdOfSession(id) == null && id !in deletedIds && !flowOf(id).value.running &&
+                foreground()
+        }
+        if (!active()) return rejected
+        val initial = currentPermission(id)
+        if (call.write) {
+            if (initial == PermissionPreset.ReadOnly) return rejected
+            capabilities.peerDisplayIssue()?.let { return PeerResult("failed", it) }
+            if (call.action == "screen_scroll" && capabilities.peerScreenPackage(id) != call.app)
+                return PeerResult("failed", "agent_app_not_visible")
+        }
+        val confirmed = call.write && initial == PermissionPreset.Ask && confirm()
+        if (!call.permitted(initial,confirmed) || !active()) return rejected
+        if (!peerLinks.verifyCall(id,link,call)) return PeerResult("rejected","link_expired")
+        val result = capabilities.peerInvoke(call.invocation(id)) {
+            call.permitted(currentPermission(id),confirmed) && active() &&
+                (call.action != "screen_scroll" || capabilities.peerScreenPackage(id) == call.app)
+        }
+        if (!active()) return PeerResult("unknown","chat_changed")
+        return call.summary(result,if (call.write) capabilities.peerScreenPackage(id) else null)
+    }
+    // Resolve the target before using the ordinary conversation approval. No second device prompt.
+    internal suspend fun approveComputerWrite(id: String, callId: String, tool: String, reason: String): Boolean {
+        if (notebookPrompt(id) == null) return false
+        val result = approve(buildJsonObject {
+            put("sessionId", id)
+            put("callId", callId)
+            put("toolName", tool)
+            put("reason", reason)
+        })
+        return result == "allowed-once" && allowsDeviceMutation(id) && notebookPrompt(id) != null
+    }
+
     internal suspend fun cooperate(id: String, callId: String, op: String, args: JsonObject): String? {
         val link = peerLinks.links.value[id] ?: return null
         if (notebookPrompt(id) == null) return null
-        if (op !in setOf("read", "info")) {
-            if (!allowsDeviceMutation(id)) return null
-            val key = UUID.randomUUID().toString()
-            val answer = CompletableDeferred<ApprovalOutcome>()
-            approvals[key] = answer
-            val headline = "向 ${link.title} 提交本次协作请求？电脑可能执行任务。\n$args"
-            val item = PendingApproval(key, id, "peer_send", callId, headline, null, Risk.write,
-                canAlwaysAllow = false)
-            val result = awaitCard(id, item, key, approvals, answer) {
-                if (!AppVisibility.isForeground) announceWaiting(id, context.getString(R.string.notif_approval_title), context.getString(R.string.notif_approval_text, "peer_send"))
-            }
-            if (result != ApprovalOutcome.AllowOnce || !allowsDeviceMutation(id) || notebookPrompt(id) == null) return null
-        }
+        if (op !in setOf("read", "info") && !approveComputerWrite(id, callId, "peer_send",
+                "向 ${link.title} 提交协作请求，电脑可能执行任务。\n$args")) return null
         return peerLinks.exchange(id, link, op, args)
     }
 
@@ -1046,7 +1078,10 @@ class SessionStore @Inject constructor(
      */
     suspend fun restartEngine() { stopEngine(); engine.restartInForeground() }
 
-    suspend fun stopRemote(hostId: String) = stopRuntime(remotes.engine(hostId))
+    suspend fun stopRemote(hostId: String) {
+        peerLinks.forgetHost(hostId)
+        stopRuntime(remotes.engine(hostId))
+    }
 
     private suspend fun stopEngine() = stopRuntime(engine)
 
@@ -1453,6 +1488,7 @@ class SessionStore @Inject constructor(
         // Ignore late engine events while removing the app's records.
         localDispatchFor(sessionId).lock.withLock { deletedIds += sessionId }
         peerLinks.forget(sessionId)
+        lanFiles.forget(sessionId)
         endBrowserTask(sessionId)
         capabilities.cancelSession(sessionId, "session deleted")
         if ('/' !in sessionId) capabilities.releaseScreenAfterTurn(sessionId) { true }

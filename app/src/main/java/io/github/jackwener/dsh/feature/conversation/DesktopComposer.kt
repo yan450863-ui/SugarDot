@@ -94,7 +94,7 @@ private fun DesktopAttachmentCard(name: String, modifier: Modifier) {
 internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: DesktopModel?, enabled: Boolean,
                              busy: Boolean, codex: Boolean, onModel: () -> Unit, onCommands: () -> Unit,
                              commands: List<String>, dismiss: () -> Unit, focusRequest: Int, onEdit: () -> Unit,
-                             pickFile: (() -> Unit)?, hasFile: Boolean,
+                             pickFile: (() -> Unit)?, hasFile: Boolean, web: Boolean = false, cleartext: Boolean = false,
                              send: () -> Unit) {
     // Keep IME selection/composition in memory. Desktop drafts never enter the phone draft journal.
     var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
@@ -109,14 +109,14 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
                     if (next.text != draft) edit(next.text)
                 }
             }, focusRequest = focusRequest, readOnly = busy, menuOpen = commands.isNotEmpty(),
-            placeholder = stringResource(if (codex) R.string.desktop_codex_hint else R.string.desktop_placeholder),
+            placeholder = stringResource(if (web) R.string.remote_web_send else if (codex) R.string.desktop_codex_hint else R.string.desktop_placeholder),
             canSend = enabled && (draft.isNotBlank() || hasFile) && !((codex || hasFile) && draft.trimStart().startsWith('/')),
             onSend = send,
             leading = {
                 if (pickFile != null) IconBtn(R.drawable.dsw_paperclip_outline, pickFile, enabled = !busy,
                     size = 44.dp, iconSize = 21.dp, tint = Dsh.colors.labelSecondary,
                     contentDescription = stringResource(R.string.desktop_pick_upload))
-                if (!codex) Box {
+                if (!web && !codex) Box {
                     IconBtn(R.drawable.sugar_command_symbol, onCommands, enabled = enabled,
                         size = 48.dp, iconSize = 21.dp, tint = Dsh.colors.labelSecondary,
                         contentDescription = stringResource(R.string.desktop_command))
@@ -133,7 +133,9 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
             },
             controls = {
                 val label = model?.let { compactModelLabel(it.name.ifBlank { it.model }.removePrefix("auto/"), it.model) }
-                SugarModelChip(label ?: stringResource(R.string.desktop_model),
+                if (web) Text(if (cleartext) stringResource(R.string.remote_web_transport) else "DSH Web",
+                    style = DshType.xxs12m, color = if (cleartext) Dsh.colors.error else ChatPalette.mutedInk)
+                else SugarModelChip(label ?: stringResource(R.string.desktop_model),
                     model?.let { it.provider + " · " + it.model } ?: stringResource(R.string.desktop_model),
                     dock?.open == true, enabled, onModel)
             },

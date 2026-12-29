@@ -106,7 +106,7 @@ internal fun DesktopWarning(reason: String) {
 
 @Composable
 internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, browser: DesktopBrowse, connection: RemoteState.Connected,
-                                              onPanel: () -> Unit, forget: () -> Unit, onList: () -> Unit, drawerOpen: Boolean) {
+                                              onPanel: () -> Unit, forget: () -> Unit, onList: () -> Unit, drawerOpen: Boolean, cleartext: Boolean = false) {
     val scope = rememberCoroutineScope()
     val scroll = rememberLazyListState()
     val speaker = rememberReadAloud(id)
@@ -119,7 +119,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     var error by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf("") }
     val lifecycle = LocalLifecycleOwner.current
-    val codex = id.startsWith("codex:")
+    val codex = !connection.web && id.startsWith("codex:")
     val expanded = remember(id) { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
     var live by remember(id, chat) { mutableStateOf<DesktopLive?>(null) }
     LaunchedEffect(id, chat, lifecycle) {
@@ -155,7 +155,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         val current = history
         val page = chat.request("read", id) {
             if (codex && !older) { put("stream", 1); put("syncPolicy", 1) }
-            if (older) put("before", current?.messages?.firstOrNull()?.seq ?: 0L)
+            if (older) put("before", current?.webBefore ?: current?.messages?.firstOrNull()?.seq ?: 0L)
         }
         currentCoroutineContext().ensureActive()
         val atLatest = scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0
@@ -333,7 +333,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         focusRequest++
     }
     fun choose(kind: String) {
-        if (!enabled || latestDrawer) return
+        if (connection.web || !enabled || latestDrawer) return
         if (kind == "models") {
             // Reserve the IME immediately, before the catalog round-trip. Dismissing cancels the read.
             dock.show((ime.getBottom(density) - nav.getBottom(density)).coerceAtLeast(0),
@@ -381,7 +381,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         busy || page == null && error == null, page?.running == true, codex, onPanel, {
             error = null
             browser.refresh++
-        }, shared = page != null)
+        }, shared = page != null, web = connection.web)
     else if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
     (error ?: page?.failure)?.let { DesktopWarning(it) }
     if (page == null) {
@@ -396,7 +396,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { dock.viewportHeightPx = it.height }) {
         CompositionLocalProvider(LocalComposerOutsideTap provides outside, LocalModelPickerDock provides dock) {
             Column(with(outside) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
-                if (page.messages.isEmpty() && !page.running) {
+                if (page.messages.isEmpty() && !page.running && !page.more) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         HomeBackdrop(welcome = true)
                         HomeStarlight(null, io.github.jackwener.dsh.core.session.RowStatus.Idle, onOpen = {},
@@ -404,6 +404,14 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             animateHome = !drawerOpen && !pickerOpen)
                     }
                 } else DesktopMessages(page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
+                if (connection.web && page.running) {
+                    DButton(stringResource(R.string.remote_web_stop), {
+                        if (!busy && browser.id == id && history?.running == true) action(write = true) {
+                            chat.request("interrupt", id)
+                            read()
+                        }
+                    }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy)
+                }
                 if (codex && !pickerOpen && (permissions != null || page.interruptible)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -454,7 +462,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                     commands.takeIf { menu == "commands" }.orEmpty(), { menu = "" }, focusRequest, { focusRequest++ },
                     pickFile = if (page.uploadAllowed != null && page.preview != "outside") ({
                         if (page.uploadAllowed == true) picker.launch(arrayOf("*/*")) else error = "inbox_denied"
-                    }) else null, hasFile = draft.file != null) {
+                    }) else null, hasFile = draft.file != null, web = connection.web, cleartext = cleartext) {
                     val sending = draft.submitting()
                     val text = sending.text.trim()
                     if (!enabled || text.isEmpty() && sending.file == null || busy || browser.id != id) return@DesktopComposer
@@ -476,7 +484,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             } finally { transferred = null }
                         }
                         if (browser.id != id || browser.verifiedGeneration != connection.generation) return@action
-                        val result = chat.request(if (text.startsWith('/')) "execute" else "send", id) {
+                        val result = chat.request(if (!connection.web && text.startsWith('/')) "execute" else "send", id) {
                             file?.let { put("uploadId", checkNotNull(it.receipt)) }
                             put("text", text)
                             put("requestId", checkNotNull(sending.requestId))

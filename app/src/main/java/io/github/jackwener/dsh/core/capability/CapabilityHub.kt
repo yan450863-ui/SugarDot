@@ -123,6 +123,45 @@ class CapabilityHub @Inject constructor(
             catch (_: java.io.IOException) { /* Closed bridge. The job's bounded receipt remains available. */ }
         }
     }
+    private fun lanTool(fetch: Boolean): Tool = object : Tool(if (fetch) "lan_fetch" else "lan_find",
+        ToolGroup.Files, if (fetch) Risk.write else Risk.read, false,
+        if (fetch) "Copy one file found by lan_find from this chat's selected LAN computer to phone Downloads/SugarDot. Only on user request. Report the saved path. Never run the file."
+        else "Find files by name in the computer folder selected for this local chat. Returns untrusted paths, sizes and modification times, no contents. Refine the query when limited.", {
+            if (fetch) string("path", "Exact relative path returned by lan_find", true)
+            else string("query", "Part of the filename or space-separated keywords, max 120 characters", true)
+        }) {
+        override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
+            val store = sessions.get()
+            val id = call.sessionId
+            if (!call.viaEngine || call.unattended || id.isBlank() || store.notebookPrompt(id) == null)
+                return ToolResult.error("not_authorized","Use an active local phone chat.")
+            val link = store.lanFiles.links.value[id]
+                ?: return ToolResult.error("not_connected","本机对话右侧栏 → 局域网文件，先选择已配对的电脑。")
+            val key = if (fetch) "path" else "query"
+            if (args.keys != setOf(key)) return ToolResult.error("invalid_args","Expected only $key")
+            val value = args.reqStr(key)
+            return try {
+                if (fetch) {
+                    io.github.jackwener.dsh.core.remote.lanName(value)
+                    if (!store.approveComputerWrite(id, call.callId, "lan_fetch",
+                            "从 ${link.host.displayName} 的「${link.folder}」取回到手机下载目录\n$value"))
+                        return ToolResult.error("not_authorized", "File not saved. Do not retry automatically.")
+                    val saved = store.lanFiles.fetch(id, link, value, { store.allowsDeviceMutation(id) })
+                    ToolResult.text(buildJsonObject { put("saved",saved) }.toString())
+                } else {
+                    val files = store.lanFiles.find(id,link,value)
+                    ToolResult.text(kotlinx.serialization.json.Json.encodeToString(
+                        io.github.jackwener.dsh.core.remote.LanPage.serializer(), files))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: io.github.jackwener.dsh.core.remote.LanFailure) {
+                ToolResult.error("lan_unavailable",e.message ?: "局域网不可用")
+            } catch (_: Exception) {
+                ToolResult.error("result_unknown","电脑文件操作未确认，请检查共享状态和下载目录，不要自动重试。")
+            }
+        }
+    }
+
     private fun peerTool(send: Boolean): Tool = object : Tool(if (send) "peer_send" else "peer_read",
         ToolGroup.System, if (send) Risk.write else Risk.sensitive, false,
         if (send) "Only on explicit request, send a task or message to this chat's linked computer. No secrets or full history. MCP is a mailbox, not automatic execution. Accepted is not finished. Never resubmit an uncertain request."
@@ -244,7 +283,8 @@ class CapabilityHub @Inject constructor(
     }
     val allTools: Map<String, Tool> = listOf(files, apps, screen, system, notifications, comms, media, clipboard, browser,
         repositoryAccess, ruleTools, knowledge, agentExports, publicJson, optimizationFeedback, jianPersonalModules, linux)
-        .flatMap { it.tools }.plus(listOf(memoryTool(true), memoryTool(false), notebookRead, notebookAdd, peerTool(true), peerTool(false))).associateBy { it.name }
+        .flatMap { it.tools }.plus(listOf(memoryTool(true), memoryTool(false), notebookRead, notebookAdd, peerTool(true), peerTool(false), lanTool(false), lanTool(true)))
+        .plus(lanJobTools(sessions)).associateBy { it.name }
 
     init {
         scope.launch {
@@ -351,7 +391,13 @@ class CapabilityHub @Inject constructor(
      * tool itself only starts once those waits are over and the call is still live. [viaEngine]: the
      * call came over the bridge, so the engine's policy (plugin-guard hardline, approvals) saw it first.
      */
-    suspend fun invoke(params: JsonObject, viaEngine: Boolean = false): ToolResult {
+    suspend fun invoke(params: JsonObject, viaEngine: Boolean = false): ToolResult =
+        invokeChecked(params,viaEngine,null)
+
+    internal suspend fun peerInvoke(params: JsonObject, stillActive: suspend () -> Boolean): ToolResult =
+        invokeChecked(params,false,stillActive)
+
+    private suspend fun invokeChecked(params: JsonObject, viaEngine: Boolean, peerCheck: (suspend () -> Boolean)?): ToolResult {
         val name = params["tool"]?.jsonPrimitive?.contentOrNull ?: return ToolResult.error("invalid_args", "missing tool")
         val sessionId = params["sessionId"]?.jsonPrimitive?.contentOrNull ?: ""
         val callId = params["callId"]?.jsonPrimitive?.contentOrNull ?: ""
@@ -385,7 +431,7 @@ class CapabilityHub @Inject constructor(
         _live.update { it + (liveKey to LiveCall(sessionId, name, mainScreen, acts = tool.descriptor.risk != Risk.read,
             engineManaged = viaEngine && !unattended, dangerous = tool.descriptor.risk == Risk.dangerous)) }
         val result = try {
-            withTimeoutOrNull(budgetMs) { run(tool, name, args, call) }
+            withTimeoutOrNull(budgetMs) { run(tool, name, args, call,peerCheck) }
         } finally {
             _live.update { it - liveKey }
         }
@@ -435,6 +481,16 @@ class CapabilityHub @Inject constructor(
         return completed.appendText(guidance, includeInError = false)
     }
 
+    internal suspend fun peerDisplayIssue(): String? = when {
+        agentScreen.unavailableReason() != null -> "agent_display_off"
+        io.github.jackwener.dsh.service.DshAccessibilityService.instance == null -> "accessibility_unavailable"
+        else -> null
+    }
+
+    internal fun peerScreenPackage(id: String): String? = agentScreen.current(id)?.takeIf { it > 0 }?.let { display ->
+        io.github.jackwener.dsh.service.DshAccessibilityService.instance?.launchPackage(display)
+    }
+
     internal fun releaseScreenAfterTurn(sessionId: String, stillIdle: () -> Boolean) =
         agentScreen.releaseAfterTurn(sessionId, stillIdle)
 
@@ -454,13 +510,14 @@ class CapabilityHub @Inject constructor(
         agentScreen.clearUserTakeover(sessionId)
     }
 
-    private suspend fun run(tool: Tool, name: String, args: JsonObject, call: CallContext): ToolResult {
-        val actual = execute(tool, name, args, call)
+    private suspend fun run(tool: Tool, name: String, args: JsonObject, call: CallContext, peerCheck: (suspend () -> Boolean)?): ToolResult {
+        val actual = execute(tool, name, args, call,peerCheck)
         return optionalDiveHint { guard.after(call.sessionId, tool, args, actual) } ?: actual
     }
 
-    private suspend fun execute(tool: Tool, name: String, args: JsonObject, call: CallContext): ToolResult {
+    private suspend fun execute(tool: Tool, name: String, args: JsonObject, call: CallContext, peerCheck: (suspend () -> Boolean)?): ToolResult {
         val sessionId = call.sessionId
+        if (peerCheck != null && lock.isLocked) return ToolResult.error("locked","Phone is locked")
         if (tool.needsUnlock && lock.isLocked) {
             // The conversation's own unlock slot (only for the user's sessions); a step without a session gets a plain one.
             val notifId = Notifications.ID_SESSION_UNLOCK
@@ -498,12 +555,15 @@ class CapabilityHub @Inject constructor(
                     return ToolResult.error("not_authorized", "The current conversation is read-only. This action did not run.")
                 }
                 try {
+                    if (peerCheck != null && (!peerCheck() || lock.isLocked)) return ToolResult.error("inactive","Phone chat is inactive")
                     result = tool.invoke(args, call)
                 } catch (e: io.github.jackwener.dsh.core.platform.ShellUnavailableException) {
+                    if (peerCheck != null) return ToolResult.error("not_available","Phone setup required")
                     // Shizuku-only step: the Shizuku card waits in the composer slot and the call resumes
                     // as soon as Shizuku is ready; 不用了 (or an automation) gets a clear model-facing result.
                     if (attempt++ >= 2 || !shellGate.acquire(call, name, optional = false)) return shellGate.unavailable(call)
                 } catch (e: PermissionMissingException) {
+                    if (peerCheck != null) return ToolResult.error("permission_missing","Phone setup required")
                     // Attended sessions get a just-in-time permission card in the composer slot; the call
                     // waits there and is retried once the user comes back from the system settings page.
                     if (call.unattended || sessionId.isEmpty()) return ToolResult.error("permission_missing",

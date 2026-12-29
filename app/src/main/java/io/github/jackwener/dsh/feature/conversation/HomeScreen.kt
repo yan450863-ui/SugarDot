@@ -121,6 +121,8 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
     val panelLive by vm.live.collectAsStateWithLifecycle()
+    if (panelLive.hostId == null && panelLive.sessionId == currentId)
+        PhoneRequests(vm,currentId,panelLive.running)
     val panelComposer = rememberComposerState(panelLive.sessionId)
     var panelPage by rememberSaveable(currentId) { mutableStateOf(HeaderPage.Menu) }
     var recordId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -170,11 +172,11 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val temporary by vm.temporary.collectAsStateWithLifecycle()
     val host by vm.workspace.collectAsStateWithLifecycle()
     val allPairedHosts by vm.hosts.collectAsStateWithLifecycle()
-    val hosts = allPairedHosts.filterNot { it.coopOnly }
+    val hosts = allPairedHosts.filter { it.workspaceHost }
     val remoteStates by vm.remoteStates.collectAsStateWithLifecycle()
-    val desktop = hosts.firstOrNull { it.id == host && it.desktopBridge }
+    val desktop = hosts.firstOrNull { it.id == host && (it.desktopBridge || it.webHost) }
     val browser = remember(desktop?.id) { DesktopBrowse() }
-    val inDesktop = desktop != null && browser.id != null
+    val inDesktop = desktop != null && (desktop.webHost || browser.id != null)
     fun showDesktop(row: DesktopRow) {
         if (desktop == null) return
         focusManager.clearFocus()
@@ -249,7 +251,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
         }
         hadRightDrawer = rightActive
     }
-    BackHandler(inDesktop && !leftActive && !rightActive) {
+    BackHandler(inDesktop && browser.id != null && !leftActive && !rightActive) {
         leaveDesktop()
     }
     BackHandler(rightActive) {
@@ -273,6 +275,10 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
         io.github.jackwener.dsh.core.session.PanelSession.leftApp(context, vm.id.takeIf { !inDesktop && !vm.conversation.value.isEmpty })
     }
+    val webFeed = desktop?.takeIf { it.webHost }?.let { selected ->
+        rememberDesktopDrawer(vm, selected, remoteStates[selected.id] ?: RemoteState.Idle,
+            browser, leftActive || browser.id == null, ::showDesktop)
+    }
     CapsulePreviewHost {
         HomeMenus(menus, leftActive, rightActive, detailView == SessionView.Details,
             dismissLayer = drawerLayer::dismiss,
@@ -289,11 +295,16 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 ProjectPicker(vm) { createProject, _, projectFeedback ->
                     val local = host == null
                     SessionDrawer(
-                        sessions = sessions, status = status, currentId = currentId,
+                        sessions = if (webFeed != null) emptyList() else sessions, status = status, currentId = currentId,
                         tasks = if (local) visibleTasks else emptyList(),
                         layer = drawerLayer,
                         onRemoteHost = { id -> scope.launch { menus.show(HomeMenu.Closed) }; onRemoteHost(id) },
-                        onNew = { leaveDesktop(); vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) } },
+                        onNew = {
+                            if (webFeed != null) webFeed.create("dsh")
+                            else if (host == null || hosts.any { it.id == host && !it.webHost }) {
+                                leaveDesktop(); vm.newSession(null); scope.launch { menus.show(HomeMenu.Closed) }
+                            }
+                        },
                         onTemporary = if (local) ({ vm.openTemporary(); scope.launch { menus.show(HomeMenu.Closed) } }) else null,
                         onOpen = { leaveDesktop(); vm.open(it); scope.launch { menus.show(HomeMenu.Closed) } },
                         onSettings = { section -> scope.launch { menus.show(HomeMenu.Closed) }; onSettings(section) },
@@ -306,7 +317,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                         },
                         onCreateProject = createProject.takeIf { local },
                         projectFeedback = { if (local) projectFeedback() },
-                        desktop = desktop?.let { selected ->
+                        desktop = webFeed ?: desktop?.let { selected ->
                             rememberDesktopDrawer(vm, selected, remoteStates[selected.id] ?: RemoteState.Idle,
                                 browser, leftActive, ::showDesktop)
                         },
@@ -332,7 +343,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                         (state as? RemoteState.Connected)?.takeIf { it.desktop }?.let { vm.desktopChat(desktop.id, it) }
                     }
                     DesktopPanel(desktop, state, browser, chat, rightActive,
-                        onExit = ::leaveDesktop,
+                        onExit = { leaveDesktop(); if (desktop.webHost) openDesktop() },
                         onRefresh = { vm.connectRemote(desktop.id); browser.refresh++ },
                         close = { scope.launch { menus.show(HomeMenu.Closed) } })
                     return@right
@@ -375,7 +386,9 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 }
                 DesktopPane(vm, desktop, remoteStates[desktop.id] ?: RemoteState.Idle, browser,
                     onMenu = { reveal(HomeMenu.Left) }, onPanel = { reveal(HomeMenu.Right) },
-                    drawerOpen = leftActive || rightActive)
+                    drawerOpen = leftActive || rightActive, webFeed = webFeed)
+            } else if (host != null && hosts.none { it.id == host }) {
+                DesktopEmpty(stringResource(R.string.loading), Modifier.fillMaxSize())
             } else if (temporary != null) androidx.compose.runtime.key(temporary) {
                 temporary?.let { chat -> TemporaryPane(chat, { vm.sendTemporary(chat) }, onMenu = { scope.launch { menus.show(HomeMenu.Left) } }) }
             } else ConversationPane(vm, panelComposer, leftActive || rightActive, onMenu = {

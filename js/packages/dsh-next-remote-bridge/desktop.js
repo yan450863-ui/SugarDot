@@ -145,7 +145,8 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
         await checkPath(snapshot.session.cwd)
       } catch { continue }
       known.add(row.sessionId)
-      sessions.push({ id: row.sessionId, title: snapshot.title?.title?.slice(0, 160) ?? '', running: Boolean(row.running),
+      const live = ctx.agents.get(row.sessionId)
+      sessions.push({ id: row.sessionId, title: snapshot.title?.title?.slice(0, 160) ?? '', running: live ? live.status === 'running' : Boolean(row.running),
         project: allSessions() ? path.basename(snapshot.session.cwd) || snapshot.session.cwd
           : path.relative(root, snapshot.session.cwd) || path.basename(root), updated: Number(new Date(row.updatedAt)) || 0 })
     }

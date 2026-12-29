@@ -298,7 +298,7 @@ test('profile budget, scope changes, disable and isolation', () => {
   assert.equal(read('a'), '')
 })
 
-test('only device navigation skips Ask and browser actions still have their native review', async () => {
+test('device navigation skips Ask and browser and computer actions use their native review', async () => {
   const requests = []
   const agent = { session: { id: 'personal', header: {} } }
   const { ctx, listeners } = fakeContext({
@@ -315,7 +315,8 @@ test('only device navigation skips Ask and browser actions still have their nati
   for (const [name, args] of [
     ['app_launch', { package: 'test.chat' }], ['screen_scroll', { direction: 'up' }],
     ['screen_key', { key: 'home' }], ['screen_key', { key: 'back', screen: 'agent' }],
-    ['browser_act', { action: 'click' }],
+    ['browser_act', { action: 'click' }], ['lan_fetch',{ path:'demo.pdf' }], ['peer_send',{ op:'task' }],
+    ['lan_run',{ request:'job1', kind:'zip', paths:['test.txt'] }], ['lan_cancel',{ request:'job1' }],
   ]) assert.equal((await run(name, args)).kind, 'allow')
   assert.equal(requests.length, 0)
   assert.equal((await run('screen_key', { key: 'back' }, false)).kind, 'deny')
@@ -326,5 +327,9 @@ test('only device navigation skips Ask and browser actions still have their nati
   preset({ ...mode, preset: 'read-only' })
   assert.equal((await run('screen_scroll', { direction: 'up' })).kind, 'deny')
   assert.equal((await run('browser_act', { action: 'click' })).kind, 'deny')
+  assert.equal((await run('lan_fetch', { path:'demo.pdf' })).kind, 'deny')
+  assert.equal((await run('lan_run', { request:'job1' })).kind, 'deny')
+  assert.equal((await run('lan_cancel', { request:'job1' })).kind, 'deny')
+  assert.equal((await run('peer_send', { op:'task' })).kind, 'deny')
   assert.equal(requests.length, 4)
 })

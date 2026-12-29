@@ -57,6 +57,8 @@ import io.github.jackwener.dsh.core.remote.RemoteErrors
 import io.github.jackwener.dsh.core.remote.RemoteException
 import io.github.jackwener.dsh.core.remote.RemoteHost
 import io.github.jackwener.dsh.core.remote.RemoteHostStore
+import io.github.jackwener.dsh.core.remote.DshWeb
+import io.github.jackwener.dsh.core.remote.WebInvite
 import io.github.jackwener.dsh.core.remote.RemoteKind
 import io.github.jackwener.dsh.core.remote.RemotePairing
 import com.journeyapps.barcodescanner.ScanContract
@@ -104,12 +106,28 @@ class RemoteViewModel @Inject constructor(
 
     fun newId() = store.newId()
     internal suspend fun pair(code: RemotePairing): String {
-        val existing = store.all().firstOrNull { it.hostKeyFingerprint == code.fingerprint && it.displayKind == code.kind }
-        val (host, secrets) = code.exchange(existing?.id ?: newId(), existing)
-        if (existing != null) sessions.stopRemote(existing.id)
-        store.save(host, secrets.copy(env = "", privateKey = "", passphrase = ""))
+        val existing = store.all().firstOrNull(code::matches)
+        val (host, secrets) = code.exchange(existing?.id ?: newId(), existing, existing?.let { store.secret(it, RemoteHost.Secret.Password) })
+        if (host == existing && secrets.password == null) return host.id
+        if (existing != null) {
+            if (existing.filesOnly) remotes.lanFiles.forgetHost(existing.id) else sessions.stopRemote(existing.id)
+        }
+        store.save(host, if (secrets.password == null) secrets else secrets.copy(env = "", privateKey = "", passphrase = ""))
         return host.id
     }
+    internal suspend fun pairWeb(invite: WebInvite): String {
+        val address = invite.root.toString()
+        val web = DshWeb.pair(invite)
+        try {
+            val existing = store.all().firstOrNull { it.webHost && it.webRoot == address }
+            val host = existing ?: RemoteHost(newId(), "DSH Web · " + address.substringAfter("://").removeSuffix("/"),
+                invite.root.host, invite.root.port, user = "", shareApiKey = false, kind = RemoteKind.DshWeb, webRoot = address)
+            if (existing != null) remotes.reset(existing.id)
+            store.saveWeb(host, web)
+            return host.id
+        } finally { web.close() }
+    }
+    fun reconnectWeb(id: String) { remotes.engine(id).connect() }
     fun disconnect(id: String) { remotes.disconnect(id) }
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
@@ -142,7 +160,7 @@ class RemoteViewModel @Inject constructor(
             privateKey = if (h.auth == RemoteAuth.Key) pick(d.privateKey, RemoteHost.Secret.Key) else null,
             passphrase = if (h.auth == RemoteAuth.Key) pick(d.passphrase, RemoteHost.Secret.Passphrase) else null,
             trustedHostKey = h.hostKey)
-        val launch = store.launch(h).copy(env = store.launch(h).env.filter { it.first == "DEEPSEEK_API_KEY" } + RemoteEnv.parse(d.env).getOrDefault(emptyList()))
+        val launch = store.launch(h, draftEnv = d.env)
         return try {
             RemoteTest.Ok(remotes.test(target, launch))
         } catch (e: RemoteException) {
@@ -173,8 +191,10 @@ class RemoteViewModel @Inject constructor(
 
     /** Removes the entry, its secrets and its conversations on this phone (the computer keeps its dsh sessions). */
     fun delete(id: String, onDone: () -> Unit) = viewModelScope.launch {
-        sessions.stopRemote(id)
-        sessions.deleteHostConversations(id)
+        if (store.get(id)?.filesOnly == true) remotes.lanFiles.forgetHost(id) else {
+            sessions.stopRemote(id)
+            sessions.deleteHostConversations(id)
+        }
         store.delete(id)
         onDone()
     }
@@ -192,69 +212,104 @@ fun RemoteSection(vm: RemoteViewModel, onSwitchWorkspace: (String?) -> Unit, onH
     val hosts by vm.hosts.collectAsStateWithLifecycle()
     val workspace by vm.workspace.collectAsStateWithLifecycle()
     val states by vm.states.collectAsStateWithLifecycle()
-    Text(stringResource(R.string.remote_intro), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xs13, color = c.labelTertiary)
     SettingsGroupTitle(stringResource(R.string.remote_workspace))
     SettingsCard {
-        val selectedHost = workspace?.let { id -> hosts.firstOrNull { it.id == id } }
-        if (selectedHost != null) {
-            SettingsRow(stringResource(R.string.remote_refresh_connection), stringResource(R.string.remote_refresh_connection_desc), divider = false,
-                onClick = { onSwitchWorkspace(selectedHost.id) }, leading = { SettingsRowIcon(R.drawable.dsw_refresh_outline) })
-        }
-        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = selectedHost == null, onClick = { onSwitchWorkspace(null) },
-            leading = { SettingsRowIcon(R.drawable.sugar_tetrahedron) },
+        SettingsRow(stringResource(R.string.remote_this_phone), stringResource(R.string.remote_this_phone_desc), divider = false,
+            onClick = { onSwitchWorkspace(null) }, leading = { SettingsRowIcon(R.drawable.sugar_tetrahedron) },
             trailing = { if (workspace == null) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
-        hosts.filterNot { it.coopOnly }.forEach { h ->
+        hosts.filter { it.workspaceHost }.forEach { h ->
             val state = states[h.id] ?: RemoteState.Idle
-            SettingsRow(h.displayName, h.remoteSummary(state), onClick = { onSwitchWorkspace(h.id) },
+            val toggle = h.primaryAction(state, workspace)
+            SettingsRow(h.displayName, h.remoteSummary(state), onClick = {
+                if (toggle != null) vm.disconnect(h.id) else onSwitchWorkspace(h.id)
+            },
                 leading = { SettingsRowIcon(h.remoteIcon) }, trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        RemoteStateDot(state)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         if (workspace == h.id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
+                        if (toggle != null) Text(stringResource(toggle), style = DshType.xs13, color = c.link)
+                        androidx.compose.material3.IconButton({ onHost(h.id) }) {
+                            DIcon(R.drawable.dsw_settings_outline, size = 20.dp, tint = c.labelSecondary,
+                                contentDescription = stringResource(R.string.remote_host_settings))
+                        }
                     }
                 })
-            if (state is RemoteState.Connected || state is RemoteState.Connecting) {
-                SettingsRow(stringResource(if (state is RemoteState.Connecting) R.string.remote_cancel_connect else R.string.remote_disconnect),
-                    if (state is RemoteState.Connected) stringResource(R.string.remote_disconnect_desc) else null,
-                    onClick = { vm.disconnect(h.id) }, leading = { SettingsRowIcon(R.drawable.dsw_logout_outline) })
+        }
+    }
+    val tools = hosts.filterNot { it.workspaceHost }
+    if (tools.isNotEmpty()) {
+        SettingsGroupTitle(stringResource(R.string.remote_linked_tools))
+        SettingsCard {
+            tools.forEachIndexed { i, h ->
+                SettingsRow(h.displayName, stringResource(when {
+                    h.coopOnly -> R.string.remote_tool_coop
+                    h.workspaceTools -> R.string.remote_tool_work
+                    else -> R.string.remote_tool_files
+                }), divider = i > 0, onClick = { onHost(h.id) }, leading = { SettingsRowIcon(h.remoteIcon) },
+                    trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
             }
         }
     }
-    SettingsGroupTitle(stringResource(R.string.remote_hosts))
-    SettingsCard {
-        hosts.forEachIndexed { i, h ->
-            SettingsRow(h.displayName, h.endpoint, divider = i > 0, onClick = { onHost(h.id) },
-                leading = { SettingsRowIcon(h.remoteIcon) },
-                trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
-        }
-        PairDesktopRow(vm, hosts.isNotEmpty(), onSwitchWorkspace)
-        SettingsRow(stringResource(R.string.remote_add), null, onClick = { onHost(null) },
-            dividerInset = 62.dp, leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) })
-    }
+    SettingsCard { ConnectComputer(vm, { onHost(null) }, onSwitchWorkspace) }
     Text(stringResource(R.string.remote_scope_note), Modifier.padding(start = 4.dp, top = 8.dp, end = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
 }
 
+internal fun RemoteHost.primaryAction(state: RemoteState, selected: String?): Int? = when {
+    state is RemoteState.Connecting -> R.string.remote_cancel_connect
+    state is RemoteState.Connected && selected == id -> R.string.remote_disconnect
+    else -> null
+}
+
 @Composable
-internal fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, onSwitch: (String) -> Unit) {
+internal fun ConnectComputer(vm: RemoteViewModel, ssh: () -> Unit, onSwitch: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    SettingsRow(stringResource(R.string.remote_connect_computer), stringResource(R.string.remote_intro),
+        divider = false, onClick = { open = true }, leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) })
+    if (open) DDialog({ open = false }, stringResource(R.string.remote_connect_computer), buttons = {
+        DButton(stringResource(R.string.close), { open = false }, variant = BtnVariant.Ghost)
+    }) {
+        Text(stringResource(R.string.remote_first_auth), style = DshType.xs13)
+        SettingsCard {
+            PairDesktopRow(vm, false) { id -> open = false; onSwitch(id) }
+            SettingsRow(stringResource(R.string.remote_add), stringResource(R.string.remote_ssh_hint),
+                onClick = { open = false; ssh() }, dividerInset = 62.dp, leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) })
+        }
+    }
+}
+
+@Composable
+private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, webHost: RemoteHost? = null, onSwitch: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     var pairing by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
-        val text = result.contents
-        if (text == null) {
-            if (result.originalIntent?.getBooleanExtra("MISSING_CAMERA_PERMISSION", false) == true) error = context.getString(R.string.remote_scan_camera)
-            return@rememberLauncherForActivityResult
+    var pending by remember { mutableStateOf<WebInvite?>(null) }
+    fun connect(text: String) {
+        if (pairing != null || pending != null) return
+        error = null
+        val invite = WebInvite.parse(text)
+        if (invite != null && (webHost == null || webHost.webRoot == invite.root.toString())) {
+            pending = invite
+            return
+        }
+        if (webHost != null || text.trimStart().startsWith("http", true)) {
+            error = context.getString(R.string.remote_web_invalid)
+            return
         }
         val code = runCatching { RemotePairing.parse(text) }.getOrNull()
         if (code == null) {
             error = context.getString(R.string.remote_scan_prompt)
-            return@rememberLauncherForActivityResult
+            return
         }
         pairing = scope.launch {
             try {
                 val pairedId = vm.pair(code)
-                if (!code.coopOnly) onSwitch(pairedId)
-                android.widget.Toast.makeText(context, context.getString(R.string.remote_paired, code.label), android.widget.Toast.LENGTH_SHORT).show()
+                if (!code.coopOnly && !code.filesOnly) onSwitch(pairedId)
+                android.widget.Toast.makeText(context, when {
+                    code.coopOnly -> context.getString(R.string.remote_tool_coop)
+                    code.workspaceTools -> context.getString(R.string.remote_tool_work)
+                    code.filesOnly -> context.getString(R.string.remote_tool_files)
+                    else -> context.getString(R.string.remote_paired, code.label)
+                }, android.widget.Toast.LENGTH_SHORT).show()
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: RemoteException) {
@@ -266,14 +321,90 @@ internal fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, onSwitch: (St
             }
         }
     }
+    val scan = rememberLauncherForActivityResult(ScanContract()) { result ->
+        result.contents?.let { connect(it) }
+        if (result.originalIntent?.getBooleanExtra("MISSING_CAMERA_PERMISSION", false) == true)
+            error = context.getString(R.string.remote_scan_camera)
+    }
+    val image = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null || uri.scheme != "content" || pairing != null) return@rememberLauncherForActivityResult
+        pairing = scope.launch {
+            val text = try {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        val bytes = input.readNBytes(8 * 1024 * 1024 + 1)
+                        if (bytes.size > 8 * 1024 * 1024) null else readPairingImage(bytes)
+                    }
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { null }
+            finally { pairing = null }
+            if (text == null) error = context.getString(R.string.remote_scan_prompt) else connect(text)
+        }
+    }
     SettingsRow(stringResource(if (pairing != null) R.string.remote_state_connecting else R.string.remote_scan), error, divider = divider, dividerInset = 62.dp,
         leading = { SettingsRowIcon(R.drawable.sugar_camera) }, trailing = {
             if (pairing != null) DButton(stringResource(R.string.remote_cancel_connect), { pairing?.cancel() }, size = BtnSize.Sm, variant = BtnVariant.Outline)
+            else androidx.compose.material3.IconButton({ error = null; image.launch("image/*") }) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.sugar_gallery),
+                    stringResource(R.string.remote_scan_picture),Modifier.height(22.dp),
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Dsh.colors.labelSecondary))
+            }
         }, onClick = if (pairing != null) null else ({
             error = null
             scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setBeepEnabled(false)
                 .setBarcodeImageEnabled(false).setOrientationLocked(false).setPrompt(context.getString(R.string.remote_scan_prompt)))
         }))
+    SettingsRow(stringResource(R.string.remote_web_paste), stringResource(R.string.remote_web_link_hint),
+        dividerInset = 62.dp, leading = { SettingsRowIcon(R.drawable.sugar_desktop) },
+        onClick = if (pairing != null) null else ({
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.text?.toString() }.getOrNull().orEmpty()
+            connect(text)
+        }))
+    pending?.let { invite ->
+        DDialog({ pending = null }, stringResource(R.string.remote_web_connect), buttons = {
+            DButton(stringResource(R.string.cancel), { pending = null }, variant = BtnVariant.Outline)
+            DButton(stringResource(R.string.remote_web_continue), {
+                if (pending === invite && pairing == null) {
+                    pending = null
+                    pairing = scope.launch {
+                        try { onSwitch(vm.pairWeb(invite)) }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            error = context.getString(when {
+                                e is io.github.jackwener.dsh.core.remote.DesktopFailure && e.reason == "locked" -> R.string.remote_web_pair_again
+                                e is javax.net.ssl.SSLException -> R.string.remote_web_tls
+                                else -> R.string.remote_web_pair_failed
+                            })
+                        } finally { pairing = null }
+                    }
+                }
+            })
+        }) {
+            Text(invite.root.toString(), style = DshType.s14m, color = Dsh.colors.labelPrimary)
+            if (!invite.root.isHttps) Text(stringResource(R.string.remote_web_http_body), style = DshType.s14, color = Dsh.colors.error)
+            Text(stringResource(R.string.remote_web_secret), style = DshType.xs13)
+        }
+    }
+}
+
+internal fun readPairingImage(bytes: ByteArray): String? {
+    val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts)
+    if (opts.outWidth !in 32..16384 || opts.outHeight !in 32..16384) return null
+    opts.inJustDecodeBounds = false
+    while (maxOf(opts.outWidth,opts.outHeight) / opts.inSampleSize.coerceAtLeast(1) > 2048)
+        opts.inSampleSize = opts.inSampleSize.coerceAtLeast(1) * 2
+    val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.size,opts) ?: return null
+    try {
+        val data = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(data,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+        val source = com.google.zxing.RGBLuminanceSource(bitmap.width,bitmap.height,data)
+        val qr = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+        return com.google.zxing.qrcode.QRCodeReader().decode(qr).text
+    } catch (_: com.google.zxing.ReaderException) { return null }
+    finally { bitmap.recycle() }
 }
 
 @Composable
@@ -297,10 +428,16 @@ fun remoteStateText(st: RemoteState): String = when (st) {
 internal val RemoteHost.remoteIcon: Int get() = when (displayKind) {
     RemoteKind.DshNext -> R.drawable.sugar_desktop
     RemoteKind.CodexBridge, RemoteKind.Ssh, RemoteKind.Codex -> R.drawable.dsw_workspace_tree_outline
+    RemoteKind.DshWeb -> R.drawable.sugar_desktop
 }
 
 @Composable
 internal fun RemoteHost.remoteSummary(state: RemoteState): String {
+    if (webHost) return when {
+        state is RemoteState.Failed && state.error.kind == RemoteException.Kind.Auth -> stringResource(R.string.remote_web_pair_again)
+        state is RemoteState.Failed && state.error.kind == RemoteException.Kind.Initialize -> stringResource(R.string.remote_web_pair_failed)
+        else -> listOf(remoteStateText(state), webRoot.substringBefore(":").uppercase()).joinToString(" · ")
+    }
     val project = if (state is RemoteState.Connected) state.cwd.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\') else lastProject
     val hint = when (state) {
         RemoteState.Idle -> stringResource(R.string.remote_tap_connect)
@@ -331,6 +468,49 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         LaunchedEffect(hosts) { if (hosts.isNotEmpty()) onDone() }
         return
     }
+    if (existing?.webHost == true) {
+        val states by vm.states.collectAsStateWithLifecycle()
+        val state = states[existing.id] ?: RemoteState.Idle
+        val active = state is RemoteState.Connected || state is RemoteState.Connecting
+        var deleting by remember { mutableStateOf(false) }
+        SettingsGroupTitle(existing.displayName)
+        SettingsCard {
+            SettingsRow(existing.endpoint, existing.remoteSummary(state), divider = false, trailing = { RemoteStateDot(state) })
+            SettingsRow(stringResource(when (state) {
+                RemoteState.Connecting -> R.string.remote_cancel_connect
+                is RemoteState.Connected -> R.string.remote_disconnect
+                else -> R.string.remote_reconnect
+            }), onClick = { if (active) vm.disconnect(existing.id) else vm.reconnectWeb(existing.id) })
+        }
+        if (existing.webRoot.startsWith("http:")) Text(stringResource(R.string.remote_web_http_body), style = DshType.xs13, color = c.error)
+        SettingsGroupTitle(stringResource(R.string.remote_web_refresh))
+        SettingsCard { PairDesktopRow(vm, false, existing) { vm.reconnectWeb(it); onDone() } }
+        DButton(stringResource(R.string.delete), { deleting = true }, variant = BtnVariant.Danger)
+        if (deleting) DDialog({ deleting = false }, stringResource(R.string.remote_delete_title), buttons = {
+            DButton(stringResource(R.string.cancel), { deleting = false }, variant = BtnVariant.Outline)
+            DButton(stringResource(R.string.delete), { deleting = false; vm.delete(existing.id, onDone) }, variant = BtnVariant.Danger)
+        }) { Text(stringResource(R.string.remote_web_delete)) }
+        return
+    }
+    if (existing != null && (existing.filesOnly || existing.coopOnly)) {
+        var ask by remember { mutableStateOf(false) }
+        SettingsGroupTitle(existing.displayName)
+        SettingsCard {
+            SettingsRow(when {
+                existing.coopOnly -> "跨设备协作"
+                existing.workspaceTools -> "电脑工具"
+                else -> "局域网文件"
+            }, existing.endpoint, divider = false, onClick = {})
+        }
+        Text(if (existing.coopOnly) "在本机对话右侧栏打开「子代理 → 跨设备协作」，选择这台电脑。"
+            else "在本机对话右侧栏选择这台电脑。换网后地址变化，可重新扫码。", style = DshType.s14, color = c.labelSecondary)
+        DButton("移除设备", { ask = true }, variant = BtnVariant.Danger)
+        if (ask) DDialog({ ask = false }, "移除这台电脑？", buttons = {
+            DButton(stringResource(R.string.cancel), { ask = false }, variant = BtnVariant.Outline)
+            DButton("移除", { ask = false; vm.delete(existing.id, onDone) }, variant = BtnVariant.Danger)
+        }) { Text("断开本机对话中的连接，保留两端已传输的文件。") }
+        return
+    }
     val id = rememberSaveable { hostId ?: vm.newId() }
     var name by rememberSaveable { mutableStateOf(existing?.displayName.orEmpty()) }
     var host by rememberSaveable { mutableStateOf(existing?.host.orEmpty()) }
@@ -344,7 +524,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     var command by rememberSaveable { mutableStateOf(existing?.dshCommand ?: RemoteHost.DEFAULT_COMMAND) }
     var provider by rememberSaveable { mutableStateOf(existing?.provider ?: RemoteHost.DEFAULT_PROVIDER) }
     var model by rememberSaveable { mutableStateOf(existing?.model ?: DEFAULT_DEEPSEEK_MODEL) }
-    var share by rememberSaveable { mutableStateOf(existing?.shareApiKey ?: true) }
+    var share by rememberSaveable { mutableStateOf(existing?.shareApiKey ?: false) }
     var env by rememberSaveable { mutableStateOf(existing?.let(vm::storedEnv).orEmpty()) }
     var hostKey by rememberSaveable { mutableStateOf(existing?.hostKey) }
     var fingerprint by rememberSaveable { mutableStateOf(existing?.hostKeyFingerprint) }
@@ -357,7 +537,14 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     }
     val draft = { RemoteDraft(name, host, port, user, auth, password, privateKey, passphrase, workdir, command, provider, model, share, env, hostKey, fingerprint) }
     val problem = vm.invalid(draft(), existing)
-    val runTest = { scope.launch { test = RemoteTest.Running; test = vm.test(id, draft(), existing) } }
+    val runTest = {
+        val submitted = draft()
+        test = RemoteTest.Running
+        scope.launch {
+            val result = vm.test(id, submitted, existing)
+            if (submitted.copy(name = name) == draft()) test = result
+        }
+    }
     val pickKey = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { scope.launch { vm.readKey(it)?.let { k -> privateKey = k; test = null } } }
     }
@@ -367,7 +554,7 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
     SettingsCard {
         SettingsRow(stringResource(R.string.remote_name), null, divider = false, stacked = true) { DInput(name, { name = it.take(40) }, placeholder = stringResource(R.string.remote_name_hint)) }
         SettingsRow(stringResource(R.string.remote_host), stringResource(R.string.remote_host_desc), stacked = true) {
-            DInput(host, { host = it.trim(); resetKey(host, port); test = null }, placeholder = "192.168.1.10", keyboardType = KeyboardType.Uri)
+            DInput(host, { host = it.trim(); resetKey(host, port); test = null }, placeholder = "dsh.example.com", keyboardType = KeyboardType.Uri)
         }
         SettingsRow(stringResource(R.string.remote_port), null, stacked = true) { DInput(port, { port = it.filter(Char::isDigit).take(5); resetKey(host, port); test = null }, keyboardType = KeyboardType.Number) }
         SettingsRow(stringResource(R.string.remote_user), null, stacked = true) { DInput(user, { user = it.trim(); test = null }, placeholder = "me") }

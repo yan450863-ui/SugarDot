@@ -2,132 +2,345 @@
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 [Windows.Forms.Application]::EnableVisualStyles()
+
+$ink = [Drawing.Color]::FromArgb(32, 43, 63)
+$muted = [Drawing.Color]::FromArgb(82, 97, 118)
+$blue = [Drawing.Color]::FromArgb(41, 86, 188)
+$paper = [Drawing.Color]::FromArgb(243, 246, 252)
 $form = [Windows.Forms.Form]::new()
-$form.Text = 'SugarDot · 连接手机'
+$form.Text = 'SugarDot · 手机配对'
 $form.StartPosition = 'CenterScreen'
 $form.FormBorderStyle = 'FixedDialog'
 $form.MaximizeBox = $false
-$form.BackColor = 'White'
+$form.BackColor = $paper
+$form.ForeColor = $ink
 $form.Font = [Drawing.Font]::new('Microsoft YaHei UI', 10)
-$form.ClientSize = [Drawing.Size]::new(460, 625)
-function Add-PairControl($type, $label, $left, $top, $width, $height) {
-    $control = New-Object "System.Windows.Forms.$type"
-    $control.SetBounds($left, $top, $width, $height)
-    $control.Text = $label
-    $form.Controls.Add($control)
-    return $control
+$form.ClientSize = [Drawing.Size]::new(492, 612)
+$strong = [Drawing.Font]::new($form.Font, [Drawing.FontStyle]::Bold)
+$heading = [Drawing.Font]::new($form.Font.FontFamily, 14, [Drawing.FontStyle]::Bold)
+$tips = [Windows.Forms.ToolTip]::new()
+
+function Add-PairControl($parent, $type, $label, $left, $top, $width, $height) {
+    $item = New-Object "System.Windows.Forms.$type"
+    $item.SetBounds($left, $top, $width, $height)
+    $item.Text = $label
+    if ($type -eq 'Button') {
+        $item.FlatStyle = 'Flat'
+        $item.FlatAppearance.BorderSize = 0
+        $item.BackColor = $paper
+        $item.ForeColor = $blue
+        $item.Cursor = [Windows.Forms.Cursors]::Hand
+    } elseif ($type -eq 'Label') {
+        $item.UseMnemonic = $false
+        $item.TextAlign = 'MiddleLeft'
+    }
+    $parent.Controls.Add($item)
+    return $item
 }
-$title = Add-PairControl Label '扫码连接电脑' 26 20 400 36
-$title.Font = [Drawing.Font]::new('Microsoft YaHei UI', 16, [Drawing.FontStyle]::Bold)
-$hint = Add-PairControl Label '扫码即共享下方目录的 DSH 对话、文件收发和权限切换' 28 63 420 26
-$picture = Add-PairControl PictureBox '' 74 91 312 312
-$picture.SizeMode = 'CenterImage'
-$picture.AccessibleName = 'SugarDot 五分钟配对码'
-$status = Add-PairControl Label '' 28 413 300 30
-$refresh = Add-PairControl Button '刷新配对码' 330 406 106 36
-$folder = Add-PairControl Label '' 28 463 293 30
+
+$tabs = Add-PairControl $form TabControl '' 16 14 460 582
+$tabs.SizeMode = 'Fixed'
+$tabs.ItemSize = [Drawing.Size]::new(222, 38)
+$mine = [Windows.Forms.TabPage]::new('我的设备')
+$add = [Windows.Forms.TabPage]::new('添加手机')
+foreach ($page in @($mine, $add)) {
+    $page.BackColor = [Drawing.Color]::White
+    [void]$tabs.TabPages.Add($page)
+}
+$tabs.SelectedTab = $mine
+$title = Add-PairControl $mine Label '正在读取设备…' 20 12 410 36
+$title.Font = $heading
+$devices = Add-PairControl $mine ListBox '' 22 60 408 112
+$devices.AccessibleName = '已配对手机和连接状态'
+$devices.BorderStyle = 'None'
+$devices.BackColor = $paper
+$devices.IntegralHeight = $false
+$devices.HorizontalScrollbar = $true
+$empty = Add-PairControl $mine Label '用手机上的糖点扫码，连接这台电脑。' 22 60 408 45
+$empty.TextAlign = 'MiddleCenter'
+$addFirst = Add-PairControl $mine Button '添加手机' 151 116 150 40
+$addFirst.BackColor = $blue
+$addFirst.ForeColor = [Drawing.Color]::White
+$addFirst.Add_Click({ $tabs.SelectedTab = $add })
+$summary = Add-PairControl $mine Label '' 22 181 408 55
+$summary.ForeColor = $ink
+$actions = Add-PairControl $mine FlowLayoutPanel '' 22 244 414 90
+$actions.WrapContents = $true
+$share = Add-PairControl $actions Button '共享对话' 0 0 132 38
+$allShare = Add-PairControl $actions Button '共享全部对话' 0 0 132 38
+$completeShare = Add-PairControl $actions Button '补全共享' 0 0 132 38
+$tips.SetToolTip($completeShare, '为原有对话共享补上文件预览、收发和权限切换')
+$coop = Add-PairControl $actions Button '允许协作' 0 0 132 38
+$disconnect = Add-PairControl $actions Button '断开' 0 0 132 38
+$remove = Add-PairControl $actions Button '移除' 0 0 132 38
+$remove.ForeColor = [Drawing.Color]::FromArgb(174, 49, 55)
+$remove.BackColor = [Drawing.Color]::FromArgb(255, 241, 241)
+$context = Add-PairControl $mine Panel '' 22 345 408 122
+$context.BackColor = $paper
+$folderTitle = Add-PairControl $context Label '默认项目文件夹' 12 5 252 28
+$folderTitle.Font = $strong
+$choose = Add-PairControl $context Button '切换文件夹' 280 3 120 32
+$folder = Add-PairControl $context Label '' 12 35 384 26
 $folder.AutoEllipsis = $true
-$choose = Add-PairControl Button '工作目录' 330 456 106 36
-$network = Add-PairControl Label '' 28 512 400 26
-$devices = Add-PairControl ComboBox '' 28 549 290 36
-$devices.DropDownStyle = 'DropDownList'
-$devices.AccessibleName = '已配对设备'
-$remove = Add-PairControl Button '解除配对' 330 545 106 36
-$remove.Enabled = $false
-$share = Add-PairControl Button '共享 DSH 对话' 28 594 199 36
-$allShare = Add-PairControl Button '共享全部 DSH' 237 594 199 36
-$disconnect = Add-PairControl Button '断开连接' 28 636 199 36
-$coop = Add-PairControl Button '允许协作' 237 636 199 36
-$script:cooperation = @()
-$coop.Add_Click({
-    $device = $devices.SelectedItem
-    if (!$device) { return }
-    $enable = $script:cooperation -notcontains $device
-    if ($enable -and [Windows.Forms.MessageBox]::Show($form, '允许该手机交换 MCP 消息，并在已有控制权限内新建电脑任务？不会为其增加文件和系统权限。','跨设备协作','YesNo','Question','Button2') -ne 'Yes') { return }
-    $coop.Enabled = $false
-    [Console]::WriteLine('coop:' + (@{username=$device;enable=$enable;directory=$folder.Text} | ConvertTo-Json -Compress))
-})
-$script:uploads = @()
-$script:previews = @()
-$script:controls = @()
-$disconnect.Visible = $false
-$script:online = @()
-$script:address = ''
-$allShare.Visible = $false
-$share.Visible = $false
-$script:shared = @()
-$script:sharedAll = @()
-function Update-DesktopShare {
-    $connected = $script:online -contains $devices.SelectedItem
-    $disconnect.Enabled = $connected
-    $state = if ($connected) { '在线' } else { '离线' }
-    $network.Text = if ($devices.SelectedItem) { "$script:address    ·    所选手机$state" } else { $script:address }
-    $coop.Enabled = $null -ne $devices.SelectedItem
-    $coop.Text = if ($script:cooperation -contains $devices.SelectedItem) { '停用协作' } else { '允许协作' }
-    $share.Enabled = $null -ne $devices.SelectedItem
-    if ($script:fixed) {
-        $share.Text = if ($script:controls -contains $devices.SelectedItem) { '撤销手机审批并恢复只读' } else { '允许手机切换权限和审批' }
-        $allShare.Enabled = $script:controls -contains $devices.SelectedItem
-        $allShare.Text = if ($script:full -contains $devices.SelectedItem) { '撤销完全访问' } else { '允许切换完全访问' }
-        return
+$folderHint = Add-PairControl $context Label '' 12 62 384 55
+$folderHint.ForeColor = $muted
+$status = Add-PairControl $mine Label '' 22 472 408 52
+$status.ForeColor = $blue
+
+$addTitle = Add-PairControl $add Label '只给自己的手机扫码' 20 8 412 36
+$addTitle.Font = $heading
+$addHint = Add-PairControl $add Label '' 22 46 408 50
+$addHint.ForeColor = $muted
+$warning = Add-PairControl $add Label '重要  扫码即可获得访问权限。请勿截图、转发或向他人展示二维码。' 22 101 408 58
+$warning.BackColor = [Drawing.Color]::FromArgb(255, 243, 219)
+$warning.ForeColor = [Drawing.Color]::FromArgb(135, 68, 12)
+$warning.Padding = [Windows.Forms.Padding]::new(10, 0, 10, 0)
+$warning.Font = $strong
+$picture = Add-PairControl $add PictureBox '' 70 162 312 312
+$picture.SizeMode = 'CenterImage'
+$picture.AccessibleName = '本人手机配对二维码，五分钟内有效'
+$pairStatus = Add-PairControl $add Label '正在读取配对信息…' 22 477 272 52
+$pairStatus.ForeColor = $muted
+$refresh = Add-PairControl $add Button '刷新配对码' 302 484 128 38
+$refresh.Enabled = $false
+$refresh.Add_Click({ [Console]::WriteLine('refresh') })
+
+$script:snapshot = $null
+$script:updating = $false
+$script:expires = 0
+$script:noticeUntil = [DateTime]::MinValue
+$actions.Visible = $false
+$context.Visible = $false
+$devices.Visible = $false
+$empty.Visible = $false
+$addFirst.Visible = $false
+
+function Get-PairDevice {
+    $index = $devices.SelectedIndex
+    if ($index -ge 0 -and $index -lt $script:snapshot.devices.Count) {
+        return $script:snapshot.devices[$index]
     }
-    $allShare.Enabled = $share.Enabled
-    $allShare.Text = if ($script:sharedAll -contains $devices.SelectedItem) { '停止共享全部 DSH' } else { '共享全部 DSH' }
-    $share.Text = if ($script:sharedAll -contains $devices.SelectedItem -or $script:shared -contains $devices.SelectedItem) {
-        if (($script:uploads -contains $devices.SelectedItem) -and ($script:previews -contains $devices.SelectedItem) -and ($script:controls -contains $devices.SelectedItem)) { '停止远程工作' } else { '开启远程工作和文件收发' }
-    } else { '开启远程工作和文件收发' }
 }
-$devices.Add_SelectedIndexChanged({ Update-DesktopShare })
-$share.Add_Click({
-    $device = $devices.SelectedItem
-    if (!$device) { return }
-    if ($script:fixed) {
-        $enable = $script:controls -notcontains $device
-        if ($enable -and [Windows.Forms.MessageBox]::Show($form, "允许所选手机切换权限（含完全访问）、确认命令和文件变更？获批的命令可能越过项目沙箱。仅授权你信任的手机。", '允许手机审批', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
-        $share.Enabled = $false
-        [Console]::WriteLine('control:' + (@{username=$device; enable=$enable; directory=$folder.Text} | ConvertTo-Json -Compress))
+
+function Update-PairDevice {
+    if ($script:updating -or !$script:snapshot) { return }
+    $state = $script:snapshot
+    $device = Get-PairDevice
+    $desktop = !$state.filesOnly -and !$state.coopOnly
+    $dsh = $desktop -and !$state.fixedRoot
+    $controlled = $state.controls -contains $device
+    $cooperating = $state.cooperation -contains $device
+    $all = $state.sharedAll -contains $device
+    $sharing = $all -or $state.shared -contains $device
+    $actions.Visible = [bool]$device
+    $share.Visible = $desktop
+    $allShare.Visible = $dsh -or ($desktop -and $controlled)
+    # Older DSH pairings may share conversations without the current file and control grants.
+    $completeShare.Visible = $dsh -and $sharing -and (!$controlled -or
+        $state.uploads -notcontains $device -or $state.previews -notcontains $device)
+    $coop.Visible = $desktop
+    $disconnect.Visible = $dsh -and $state.online -contains $device
+    $coop.Text = if ($cooperating) { '停用协作' } else { '允许协作' }
+    $context.Top = if (!$device) { 247 } elseif ($desktop) { 345 } else { 302 }
+    if (!$device) {
+        $summary.Text = '已配对的手机可直接重连，无需重复扫码。'
         return
     }
-    $enable = $share.Text -ne '停止远程工作'
-    $scope = if ($script:sharedAll -contains $device) { 'all' } else { 'root' }
-    $request = @{ username = $device; directory = $folder.Text; enable = $enable; scope = $scope } | ConvertTo-Json -Compress
-    $share.Enabled = $false
-    [Console]::WriteLine('desktop:' + $request)
+    if ($state.coopOnly -or $state.filesOnly) {
+        $summary.Text = $addHint.Text
+        return
+    }
+    $features = @()
+    if ($dsh) {
+        $share.Text = if ($sharing) { '停止共享' } else { '共享对话' }
+        $allShare.Text = '共享全部对话'
+        $allShare.Visible = !$all
+        if ($all) { $features += '全部未归档对话' }
+        elseif ($sharing) { $features += '项目对话' }
+        else { $features += '未共享对话' }
+        if ($state.previews -contains $device) { $features += '文件预览' }
+        if ($state.uploads -contains $device) { $features += '文件收发' }
+        if ($controlled) { $features += '切换权限' }
+    } else {
+        $share.Text = if ($controlled) { '只读' } else { '允许手机审批' }
+        $allShare.Text = if ($state.full -contains $device) { '撤销完全访问' } else { '允许完全访问' }
+        $features += 'Codex 对话'
+        if ($state.uploads -contains $device) { $features += '上传文件' }
+        if (!$controlled) { $features += '只读，修改需先允许手机审批' }
+        else {
+            $features += '手机审批'
+            if ($state.full -contains $device) { $features += '可切换至完全访问' }
+        }
+    }
+    if ($cooperating) { $features += '协作' }
+    $summary.Text = $features -join ' · '
+}
+$devices.Add_SelectedIndexChanged({ Update-PairDevice })
+
+# Keep the action bound to the selected phone and project while a confirmation is open.
+function Send-PairChange($action, $enable, $scope = '', $question = '', $caption = '') {
+    $device = Get-PairDevice
+    $root = $script:snapshot.root
+    if (!$device) { return }
+    if ($question -and [Windows.Forms.MessageBox]::Show($form, $question, $caption, 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
+    if ($device -ne (Get-PairDevice) -or $root -ne $script:snapshot.root) { return }
+    $request = @{ username = $device; directory = $root; enable = [bool]$enable }
+    if ($scope) { $request.scope = $scope }
+    [Console]::WriteLine($action + ':' + ($request | ConvertTo-Json -Compress))
+}
+$share.Add_Click({
+    $device = Get-PairDevice
+    $state = $script:snapshot
+    if (!$device -or $state.filesOnly -or $state.coopOnly) { return }
+    if ($state.fixedRoot) {
+        $enable = $state.controls -notcontains $device
+        $question = if ($enable) { '允许该手机切换权限、审批命令和文件变更？获批命令可能越过项目沙箱，手机也可能切换至完全访问。仅允许自己的手机。' } else { '' }
+        Send-PairChange 'control' $enable '' $question '允许手机审批'
+    } elseif ($state.sharedAll -contains $device) {
+        Send-PairChange 'desktop' $false 'all' "停止向 $device 共享全部 DSH 对话并断开连接？" '停止共享'
+    } else {
+        Send-PairChange 'desktop' ($state.shared -notcontains $device) 'root'
+    }
 })
 $allShare.Add_Click({
-    $device = $devices.SelectedItem
-    if (!$device) { return }
-    if ($script:fixed) {
-        $enable = $script:full -notcontains $device
-        if ($enable -and [Windows.Forms.MessageBox]::Show($form, "允许 $device 在手机确认后让 Codex 完全访问电脑？可访问项目外文件、联网和执行命令，无需逐次批准。只允许自己信任的手机。", '完全访问电脑', 'YesNo', 'Warning', 'Button2') -ne 'Yes') { return }
-        [Console]::WriteLine('full:' + (@{username=$device; enable=$enable; directory=$folder.Text} | ConvertTo-Json -Compress))
-        return
+    $device = Get-PairDevice
+    $state = $script:snapshot
+    if (!$device -or $state.filesOnly -or $state.coopOnly) { return }
+    if ($state.fixedRoot) {
+        if ($state.controls -notcontains $device) { return }
+        $enable = $state.full -notcontains $device
+        $question = if ($enable) { "允许 $device 在手机确认后让 Codex 完全访问电脑？可访问项目外文件、联网及执行命令，无需逐次批准。只允许自己的手机。" } else { '' }
+        Send-PairChange 'full' $enable '' $question '完全访问电脑'
+    } else {
+        Send-PairChange 'desktop' $true 'all' "允许 $device 查看并续聊所有项目的未归档 DSH 对话？内容可能含敏感信息。仅授权自己的手机。" '共享全部对话'
     }
-    $enable = $script:sharedAll -notcontains $device
-    $message = if ($enable) { "允许 $device 查看此电脑上 DSH 的全部非归档对话，并在空闲时继续对话？`n`n包含不同工作目录的项目。对话内容可能包含敏感信息，只授权自己的手机。" } else { "停止向 $device 共享全部 DSH 对话并断开该手机？" }
-    if ([Windows.Forms.MessageBox]::Show($form, $message, $allShare.Text, 'YesNo') -eq 'Yes') {
-        $request = @{ username = $device; directory = $folder.Text; enable = $enable; scope = 'all' } | ConvertTo-Json -Compress
-        [Console]::WriteLine('desktop:' + $request)
-    }
+})
+$completeShare.Add_Click({
+    $scope = if ($script:snapshot.sharedAll -contains (Get-PairDevice)) { 'all' } else { 'root' }
+    Send-PairChange 'desktop' $true $scope '允许这台手机预览和收发文件、切换权限？已共享的对话范围保持不变。' '补全共享'
+})
+$coop.Add_Click({
+    $enable = $script:snapshot.cooperation -notcontains (Get-PairDevice)
+    $question = if ($enable) { '允许手机交换协作消息，并在已有权限内新建电脑任务？不会增加文件和系统权限。' } else { '' }
+    Send-PairChange 'coop' $enable '' $question '允许协作'
 })
 $disconnect.Add_Click({
-    if ($devices.SelectedItem -and [Windows.Forms.MessageBox]::Show($form, '断开该手机的当前连接？保留配对和共享设置，手机可以重新连接。', '断开连接', 'YesNo') -eq 'Yes') {
-        [Console]::WriteLine('disconnect:' + $devices.SelectedItem)
+    $device = Get-PairDevice
+    if ($device -and [Windows.Forms.MessageBox]::Show($form, "断开 $device 的当前连接？保留配对和共享设置，可重新连接。", '断开', 'YesNo') -eq 'Yes') {
+        [Console]::WriteLine('disconnect:' + $device)
     }
-})
-$refresh.Add_Click({ [Console]::WriteLine('refresh') })
-$choose.Add_Click({
-    $picker = [Windows.Forms.FolderBrowserDialog]::new()
-    $picker.SelectedPath = $folder.Text
-    $picker.Description = '选择工作目录。切换将断开所有手机并停止共享电脑对话。'
-    if ($picker.ShowDialog($form) -eq 'OK') { [Console]::WriteLine('folder:' + $picker.SelectedPath) }
-    $picker.Dispose()
 })
 $remove.Add_Click({
-    if ($devices.SelectedItem -and [Windows.Forms.MessageBox]::Show($form, "断开 $($devices.SelectedItem) 并撤销访问？", '解除配对', 'YesNo') -eq 'Yes') {
-        [Console]::WriteLine('remove:' + $devices.SelectedItem)
+    $device = Get-PairDevice
+    if ($device -and [Windows.Forms.MessageBox]::Show($form, "断开 $device 并撤销访问？下次连接需要重新扫码。", '移除设备', 'YesNo', 'Warning', 'Button2') -eq 'Yes') {
+        [Console]::WriteLine('remove:' + $device)
     }
 })
+$choose.Add_Click({
+    $picker = [Windows.Forms.FolderBrowserDialog]::new()
+    try {
+        $picker.SelectedPath = $script:snapshot.root
+        $picker.Description = '选择一个默认项目文件夹。切换会断开所有手机，停止共享对话和协作，保留配对。'
+        if ($picker.ShowDialog($form) -eq 'OK' -and $picker.SelectedPath -ne $script:snapshot.root) {
+            [Console]::WriteLine('folder:' + $picker.SelectedPath)
+        }
+    } finally { $picker.Dispose() }
+})
+
+function Clear-PairImage {
+    $bitmap = $picture.Image
+    $picture.Image = $null
+    if ($bitmap) { $bitmap.Dispose() }
+    $script:expires = 0
+}
+function Update-PairImage {
+    $state = $script:snapshot
+    if (!$state -or $tabs.SelectedTab -ne $add) { Clear-PairImage; return }
+    $refresh.Enabled = [bool]$state.host
+    if (!$state.host -or !$state.qr) {
+        Clear-PairImage
+        $pairStatus.Text = if ($state.status) { $state.status } elseif ($state.networkStatus) { $state.networkStatus } else { '暂无配对码，请刷新' }
+        return
+    }
+    $seconds = [Math]::Ceiling(($state.expires - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000)
+    if ($seconds -le 0) { Clear-PairImage; $pairStatus.Text = '配对码已过期，请刷新'; return }
+    if ($script:expires -ne $state.expires) {
+        Clear-PairImage
+        $stream = [IO.MemoryStream]::new([Convert]::FromBase64String($state.qr))
+        try {
+            $image = [Drawing.Image]::FromStream($stream)
+            try {
+                $picture.SizeMode = if ($image.Width -gt $picture.Width -or $image.Height -gt $picture.Height) { 'Zoom' } else { 'CenterImage' }
+                $picture.Image = [Drawing.Bitmap]::new($image)
+            } finally { $image.Dispose() }
+        } finally { $stream.Dispose() }
+        $script:expires = $state.expires
+    }
+    $pairStatus.Text = '手机打开糖点扫码  ·  {0}:{1:00}' -f [Math]::Floor($seconds / 60), ($seconds % 60)
+}
+$tabs.Add_SelectedIndexChanged({
+    Update-PairImage
+    if ($tabs.SelectedTab -eq $add -and $script:snapshot.host -and !$picture.Image -and
+        $script:snapshot.status -ne '正在配对…') { [Console]::WriteLine('refresh') }
+})
+
+function Set-PairSnapshot($state) {
+    $previous = Get-PairDevice
+    $script:snapshot = $state
+    $desktop = !$state.coopOnly -and !$state.filesOnly
+    $choose.Visible = $desktop -and !$state.fixedRoot
+    $context.Visible = !$state.coopOnly
+    $folder.Text = $state.root
+    $tips.SetToolTip($folder, $state.root)
+    $folderTitle.Text = if ($desktop) { '默认项目文件夹' } else { '共享文件夹' }
+    if ($state.coopOnly) {
+        $mode = '跨设备协作'
+        $addHint.Text = '只可收发协作消息，不共享电脑文件或远程对话。'
+    } elseif ($state.workspaceTools) {
+        $mode = '电脑工具'
+        $addHint.Text = '可收发文件、打包软件、处理视频和调用已配置的本机模型。'
+        $folderHint.Text = '手机传入的文件放在 SugarDot-Inbox，处理结果放在 SugarDot-Output。'
+    } elseif ($state.filesOnly) {
+        $mode = '文件互传'
+        $addHint.Text = '可查找和取回共享文件夹里的文件，也可向电脑发送文件。'
+        $folderHint.Text = '手机传入的文件放在 SugarDot-Inbox。此连接不共享桌面对话或终端。'
+    } elseif ($state.fixedRoot) {
+        $mode = 'Codex'
+        $addHint.Text = '新手机可续聊、上传文件、审批操作和切换至完全访问。请先核对默认项目。'
+        $folderHint.Text = '新对话中模型从这里开始。项目外访问取决于所选权限，超出范围时需批准或提高权限。'
+    } else {
+        $mode = 'DSH NEXT'
+        $addHint.Text = '新手机可续聊默认项目的对话、预览和收发文件、切换权限。'
+        $folderHint.Text = '模型从这里开始。访问项目外内容超出所选权限时需批准。切换会断开所有手机并停止共享。'
+    }
+    $form.Text = "SugarDot · $mode"
+    $count = $state.devices.Count
+    $title.Text = if ($count) { "$mode  ·  已配对 $count 台" } else { "$mode  ·  还没有设备" }
+    $devices.Visible = $count -gt 0
+    $empty.Visible = $count -eq 0
+    $addFirst.Visible = $count -eq 0
+    $script:updating = $true
+    $devices.BeginUpdate()
+    try {
+        $devices.Items.Clear()
+        foreach ($name in $state.devices) {
+            $presence = if ($state.online -contains $name) { '● 在线' } elseif ($state.filesOnly) { '○ 待连接' } else { '○ 离线' }
+            [void]$devices.Items.Add("  $presence       $name")
+        }
+        $target = if ($state.requestedDevice) { $state.requestedDevice } else { $previous }
+        $index = [Array]::IndexOf([object[]]$state.devices, $target)
+        if ($count) { $devices.SelectedIndex = [Math]::Max(0, $index) }
+    } finally { $devices.EndUpdate(); $script:updating = $false }
+    Update-PairDevice
+    if ($state.requestedDevice) { $tabs.SelectedTab = $mine }
+    if ($state.activate) { $form.WindowState = 'Normal'; $form.Activate() }
+    if ($state.status) {
+        $status.Text = $state.status
+        $script:noticeUntil = [DateTime]::UtcNow.AddSeconds($(if ($state.requestedDevice) { 30 } else { 5 }))
+    }
+    Update-PairImage
+}
+
 Add-Type -TypeDefinition @'
 using System;
 using System.IO;
@@ -146,77 +359,21 @@ $timer.Add_Tick({
         $text = $script:line.Result
         if (!$text) { $form.Close(); return }
         $script:line = [PairInput]::Next()
-        $data = $text | ConvertFrom-Json
-        if ($data.activate) {
-            $form.WindowState = 'Normal'
-            $form.Activate()
-        }
-        $script:cooperation = @($data.cooperation)
-        $coop.Visible = !$data.coopOnly
-        $script:fixed = $data.fixedRoot
-        if ($data.fixedRoot) {
-            $form.ClientSize = [Drawing.Size]::new(460, 688)
-            $allShare.SetBounds(28,636,199,36)
-            $allShare.Visible = $true
-            $share.Visible = $true
-            $share.Width = 408
-            $form.Text = 'SugarDot · Codex 手机连接'
-            $title.Text = '扫码连接 Codex'
-            $choose.Visible = $false
-            $folder.Width = 408
-            $hint.Text = "扫码共享 $(@($data.extraRoots).Count + 1) 个文件夹，手机可切换至完全访问电脑"
-        } else {
-            $form.ClientSize = [Drawing.Size]::new(460, 688)
-            $title.Text = '扫码连接 DSH NEXT'
-            $share.Visible = $true
-            $allShare.Visible = $true
-            $disconnect.Visible = $true
-            $hint.Text = '扫码即共享下方目录的 DSH 对话、文件收发和权限切换'
-        }
-        $folder.Text = $data.root
-        if ($data.coopOnly) {
-            $form.Text = 'SugarDot · MCP 协作'
-            $title.Text = '扫码连接协作收件箱'
-            $hint.Text = '仅授权协作通道，不共享电脑文件或远程会话'
-            $folder.Text = '在手机本机对话的子代理栏输入协作名称和一次码'
-            $allShare.Visible = $false
-            $share.Visible = $false
-        }
-        $script:address = if ($data.host) { "$($data.host):$($data.port)    ·    已配对 $($data.devices.Count) 台" } else { $data.networkStatus }
-        $script:online = @($data.online)
-        $refresh.Enabled = [bool]$data.host
-        $previous = $devices.SelectedItem
-        $script:shared = @($data.shared)
-        $script:sharedAll = @($data.sharedAll)
-        $script:uploads = @($data.uploads)
-        $script:previews = @($data.previews)
-        $script:controls = @($data.controls)
-        $script:full = @($data.full)
-        $devices.Items.Clear()
-        foreach ($device in $data.devices) { [void]$devices.Items.Add($device) }
-        $remove.Enabled = $devices.Items.Count -gt 0
-        if ($data.requestedDevice -and $devices.Items.Contains($data.requestedDevice)) { $devices.SelectedItem = $data.requestedDevice }
-        elseif ($previous -and $devices.Items.Contains($previous)) { $devices.SelectedItem = $previous }
-        elseif ($remove.Enabled) { $devices.SelectedIndex = $devices.Items.Count - 1 }
-        Update-DesktopShare
-        $status.Text = $data.status
-        $script:statusUntil = [DateTime]::UtcNow.AddSeconds($(if ($data.requestedDevice) { 30 } else { 4 }))
-        $script:expires = $data.expires
-        if ($picture.Image) { $picture.Image.Dispose(); $picture.Image = $null }
-        if ($data.qr) {
-            $stream = [IO.MemoryStream]::new([Convert]::FromBase64String($data.qr))
-            $image = [Drawing.Image]::FromStream($stream)
-            $picture.Image = [Drawing.Bitmap]::new($image)
-            $image.Dispose(); $stream.Dispose()
-        }
+        Set-PairSnapshot ($text | ConvertFrom-Json)
     }
-    if ($picture.Image) {
-        $seconds = [Math]::Ceiling(($script:expires - [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()) / 1000)
-        if (!$status.Text -or [DateTime]::UtcNow -ge $script:statusUntil) { $status.Text = "配对码剩余 $seconds 秒 · 请勿分享" }
-        if ($seconds -le 0) { $picture.Image.Dispose(); $picture.Image = $null; $status.Text = '配对码已过期，请刷新' }
+    if ($picture.Image) { Update-PairImage }
+    if ($script:snapshot -and [DateTime]::UtcNow -ge $script:noticeUntil) {
+        $status.Text = if (!$script:snapshot.host) { $script:snapshot.networkStatus } else { '' }
     }
 })
 $timer.Start()
-$form.Add_Shown({ $form.Show(); $form.Activate(); [Console]::WriteLine('ready') })
-[Windows.Forms.Application]::Run($form)
-$timer.Dispose()
+$form.Add_Shown({ $form.Activate(); [Console]::WriteLine('ready') })
+try { [Windows.Forms.Application]::Run($form) }
+finally {
+    $timer.Dispose()
+    Clear-PairImage
+    $tips.Dispose()
+    $form.Dispose()
+    $strong.Dispose()
+    $heading.Dispose()
+}

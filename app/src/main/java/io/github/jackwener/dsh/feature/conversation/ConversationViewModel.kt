@@ -412,6 +412,15 @@ class HomeViewModel @Inject constructor(
     val workspace: StateFlow<String?> = remoteHosts.workspace.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val hosts: StateFlow<List<RemoteHost>> = remoteHosts.hosts.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     internal val peers get() = store.peerLinks
+    internal suspend fun processPhoneCall(id: String, link: io.github.jackwener.dsh.core.remote.PeerLinks.Link,
+        call: io.github.jackwener.dsh.core.remote.PeerCall, confirm: suspend () -> Boolean) =
+        store.handlePhoneCall(id,link,call,{
+            currentId.value == id && live.value.sessionId == id && live.value.hostId == null && workspace.value == null &&
+                io.github.jackwener.dsh.core.platform.AppVisibility.isForeground
+        },confirm)
+    internal val lanFiles get() = store.lanFiles
+    internal suspend fun canTransfer(id: String) = currentId.value == id && live.value.sessionId == id &&
+        live.value.hostId == null && store.allowsDeviceMutation(id)
     val remoteStates: StateFlow<Map<String, RemoteState>> = remotes.states
 
     internal suspend fun desktopSession(host: RemoteHost) = remoteHosts.desktopSession(host)
@@ -568,7 +577,7 @@ class HomeViewModel @Inject constructor(
 
     /** Switches the workspace; the screen moves to a new conversation there. */
     fun setWorkspace(hostId: String?) = viewModelScope.launch {
-        if (hostId != null && remoteHosts.get(hostId)?.coopOnly == true) return@launch
+        if (hostId != null && remoteHosts.get(hostId)?.workspaceHost != true) return@launch
         if (hostId != remoteHosts.workspace.first()) {
             remoteHosts.setWorkspace(hostId)
             newSession()

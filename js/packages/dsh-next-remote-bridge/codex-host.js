@@ -5,7 +5,9 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import ssh2 from 'ssh2'
 import { createInterface } from 'node:readline'
-import { connectClient, createAccessRecord, privateAddresses } from './transport.js'
+import { connectClient, createAccessRecord, privateAddresses, isPrivateIpv4 } from './transport.js'
+import { lanFiles } from './lan-files.js'
+import { lanJobs } from './lan-jobs.js'
 import { pairingManager } from './pairing.js'
 import { assistants } from './assistants.js'
 import { executable, sharedAppServer } from './codex.js'
@@ -51,13 +53,23 @@ export async function installCodex(channel, variables, extra, registry, manager,
   const id = variables.DSH_REMOTE_ID
   if (!id || id.length > 80 || !valid()) throw new Error('Invalid device')
   await registry.open(username, id, channel, signal => {
-    const desktop = manager.pool?.attach(username, id, signal) ?? assistants(null, manager.root, manager, username, signal)
+    const files = manager.filesOnly ? lanFiles(manager.root, signal, valid) : null
+    const desktop = files ? null : manager.pool?.attach(username, id, signal) ?? assistants(null, manager.root, manager, username, signal)
     let initialized = false
     async function request({ method, params }) {
       if (!valid() || signal.aborted) throw new Error('Disconnected')
       if (method === 'initialize') {
         initialized = true
+        if (files) return {sugarDotFiles:1}
         return { sugarDotDesktop: 1, sugarDotAssistants: 2, sugarDotMetrics: 1 }
+      }
+      if (files) {
+        if (!initialized || typeof method !== 'string' || !method.startsWith('lan/')) return {error:'unsupported'}
+        if (manager.jobs && method.startsWith('lan/job/'))
+          return manager.jobs.dispatch(username,method.slice(8),params,valid)
+        const result = await files(method.slice(4), params ?? {})
+        if (manager.jobs && method==='lan/info' && !result.error) result.tools = manager.jobs.info()
+        return result
       }
       if (!initialized || !method.startsWith('desktop/') || method === 'desktop/phoneModels') throw new Error('Unsupported method')
       if (manager.coopOnly && (method !== 'desktop/coop' || params?.mode !== 'mcp')) return {error:'unsupported'}
@@ -94,7 +106,7 @@ export async function installCodex(channel, variables, extra, registry, manager,
         request(message).then(result => reply({ result }), () => reply({ error: { code: -32601, message: 'Unsupported Codex request' } }))
       }
     })
-    channel.write('DSH-REMOTE-OK ' + manager.root + '\n')
+    channel.write('DSH-REMOTE-OK ' + (files ? 'lan-files' : manager.root) + '\n')
     if (extra.length) channel.unshift(extra)
     channel.resume()
   })
@@ -159,8 +171,43 @@ export async function joinDesktop(name) {
   return start
 }
 
-export async function run(root, background = false, token, desktop, extraRoots = [], coopOnly = false) {
-  if (background && !coopOnly) {
+// Keep the existing per-folder key file. A change in ordering alone must not create
+// a second identity. Store only a permutation, never a path or a credential.
+export async function pairingScope(dir, folders) {
+  const names = folders.map(p => p.toLowerCase())
+  const hash = items => createHash('sha256').update(items.join('\0')).digest('hex')
+  const fileFor = items => path.join(dir,hash(items)+'.bin')
+  if (names.length === 1) return {file:fileFor(names),primary:folders[0]}
+  const sorted = [...names].sort()
+  const index = path.join(dir,hash(sorted)+'.order')
+  let order
+  try { order = JSON.parse(await readFile(index,'utf8')) }
+  catch (error) { if (error.code !== 'ENOENT') throw error }
+  if (order == null) {
+    const remaining = [...sorted]
+    order = names.map(name => { const n = remaining.indexOf(name); remaining[n] = null; return n })
+    try { await writeFile(index,JSON.stringify(order),{flag:'wx'}) }
+    catch (error) { if (error.code === 'EEXIST') return pairingScope(dir,folders); throw error }
+  }
+  if (!Array.isArray(order) || order.length !== names.length || new Set(order).size !== names.length ||
+      !order.every(i => Number.isInteger(i) && i >= 0 && i < names.length)) throw Error('Invalid folder order')
+  const original = order.map(i => sorted[i])
+  return {file:fileFor(original),primary:folders[names.indexOf(original[0])]}
+}
+
+export async function pairingCommand(manager, command) {
+  if (command === 'show-if-new') return manager.showIfNew()
+  if (command === 'show') return manager.show()
+}
+
+export async function run(root, background = false, token, desktop, extraRoots = [], coopOnly = false, filesOnly = false, workspaceTools = false) {
+  if (workspaceTools && !filesOnly) throw new Error('Invalid transport')
+  if (filesOnly) {
+    const { localProject } = await import('./projects.js')
+    if (!background || token || desktop || coopOnly || extraRoots.length || !await localProject(root))
+      throw new Error('Invalid shared folder')
+  }
+  if (background && !coopOnly && !filesOnly) {
     try { await realpath(await executable()) }
     catch { process.stdout.write('missing:0\n'); return }
   }
@@ -171,11 +218,10 @@ export async function run(root, background = false, token, desktop, extraRoots =
     if (extraRoots.some(p=>!p)) throw new Error('Invalid additional project')
   }
   root = await realpath(root)
-  const dir = path.join(process.env.LOCALAPPDATA,'SugarDot',coopOnly?'Collaboration':'Codex')
+  const dir = path.join(process.env.LOCALAPPDATA,'SugarDot',workspaceTools?'LanWork':filesOnly?'LanFiles':coopOnly?'Collaboration':'Codex')
   await mkdir(dir, { recursive: true })
   // Pairing for a set must never extend the grant for an existing single project.
-  const scope = [root,...extraRoots].map(p=>p.toLowerCase()).join('\0')
-  const file = path.join(dir,createHash('sha256').update(scope).digest('hex') + '.bin')
+  const {file, primary} = await pairingScope(dir,[root,...extraRoots])
   let record
   try { record = JSON.parse(protect('read',await readFile(file))) }
   catch (error) {
@@ -183,12 +229,19 @@ export async function run(root, background = false, token, desktop, extraRoots =
     record = createAccessRecord().payload
     await writeFile(file,protect('write',JSON.stringify(record)),{ flag: 'wx' })
   }
+  // Keep per-device restrictions across changes to the default folder within the same set.
+  const previousPrimary = record.primary ?? primary
+  if (extraRoots.length && previousPrimary !== root && [root,...extraRoots].includes(previousPrimary)) {
+    record.devices = record.devices.map(d => ({ ...d,
+      controlRoot: d.controlRoot === previousPrimary ? root : d.controlRoot,
+      coopRoot: d.coopRoot === previousPrimary ? root : d.coopRoot }))
+  }
   const save = async devices => {
     const tmp = file + '.' + process.pid
-    await writeFile(tmp,protect('write',JSON.stringify({ ...record, devices })))
+    await writeFile(tmp,protect('write',JSON.stringify({ ...record, devices, primary: root })))
     await rename(tmp,file)
   }
-  const port = 2223
+  const port = filesOnly ? 2224 : 2223
   const clients = new Map()
   let state = 'starting'
   function report() {
@@ -196,6 +249,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
   }
   const registry = channelRegistry((user, active) => { manager.connected(user, active); report() })
   function disconnect(user) {
+    if (user) manager.jobs?.revoke(user)
     if (user) manager.pool.drop(user)
     void registry.disconnect(user)
     for (const [client, owner] of clients) if (!user || user === owner) {
@@ -204,7 +258,8 @@ export async function run(root, background = false, token, desktop, extraRoots =
     }
   }
   const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
-  const manager = pairingManager({ record, port, user:coopOnly?'sugardot-coop':'sugardot-codex', key, root, save, disconnect, fixedRoot:true, extraRoots, background, onExit:background ? undefined : stop })
+  const manager = pairingManager({ record, port, user:workspaceTools?'sugardot-work':filesOnly?'sugardot-files':coopOnly?'sugardot-coop':'sugardot-codex', key, root, save, disconnect, fixedRoot:true, extraRoots, background, onExit:background ? undefined : stop })
+  if (workspaceTools) manager.jobs = await lanJobs(root, manager.paired)
   let shared
   const desktopLife = new AbortController()
   manager.coopOnly = coopOnly
@@ -219,7 +274,12 @@ export async function run(root, background = false, token, desktop, extraRoots =
     detach(server) { disconnect(); server.close() },
     listen(address) {
       return new Promise((resolve,reject) => {
-        const server = new ssh2.Server({hostKeys:[record.privateKey],keepaliveInterval:15000,keepaliveCountMax:3},client => {
+        const server = new ssh2.Server({hostKeys:[record.privateKey],keepaliveInterval:15000,keepaliveCountMax:3},(client,info) => {
+          if (filesOnly && !isPrivateIpv4(info.ip)) {
+            client.on('error',()=>{})
+            client.end()
+            return
+          }
           clients.set(client,undefined)
           connectClient(client, installCodex, manager, clients, registry)
           client.once('close',() => clients.delete(client))
@@ -240,6 +300,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
     desktopLife.abort()
     input?.close()
     if (background) process.stdin.pause()
+    await manager.jobs?.stop()
     await listener.stop()
     manager.pool.drop()
     shared?.close()
@@ -280,13 +341,13 @@ export async function run(root, background = false, token, desktop, extraRoots =
       input = createInterface({input: process.stdin})
       input.on('line', async command => {
         if (command === 'stop') return stop()
-        if (!coopOnly && command.startsWith('link:') && !stopping) {
+        if (!filesOnly && !coopOnly && command.startsWith('link:') && !stopping) {
           try { await connectDesktop(command.slice(5)) }
           catch { process.stdout.write('link-error:0\n') }
           return
         }
-        if (command !== 'show' || stopping) return
-        try { await manager.show() }
+        if (stopping) return
+        try { await pairingCommand(manager, command) }
         catch { process.stdout.write('panel-error:0\n') }
       })
       input.once('close', stop)
@@ -296,7 +357,11 @@ export async function run(root, background = false, token, desktop, extraRoots =
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const token = process.env.SUGARDOT_LOCAL_SESSION
   delete process.env.SUGARDOT_LOCAL_SESSION
-  if (process.argv[2] === '--coop') {
+  if (['--lan-files','--lan-work'].includes(process.argv[2])) {
+    const folder = process.env.SUGARDOT_FILE_ROOT
+    delete process.env.SUGARDOT_FILE_ROOT
+    await run(folder,true,undefined,undefined,[],false,true,process.argv[2] === '--lan-work')
+  } else if (process.argv[2] === '--coop') {
     await run(process.cwd(),true,undefined,undefined,[],true)
   } else if (process.argv[2] === '--open-desktop') {
     const name = process.argv[3]

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Cache,[Parameter(Mandatory)][string]$Output,[Parameter(Mandatory)][string]$NpmCli)
+param([Parameter(Mandatory)][string]$Cache,[Parameter(Mandatory)][string]$Output,[Parameter(Mandatory)][string]$NpmCli,[string]$GoExe='go')
 $ErrorActionPreference='Stop'
 $source=Split-Path $PSScriptRoot
 $node=Join-Path $Cache 'node.exe'
@@ -20,7 +20,7 @@ try{
   if($LASTEXITCODE){throw 'npm pack failed'}
   tar.exe -xf (Join-Path $Output $pack) -C $plugin --strip-components 1
   if($LASTEXITCODE){throw 'Plugin extraction failed'}
-  foreach($file in 'node_modules/ssh2/package.json','node_modules/qrcode-generator/package.json','codex-host.js','collaboration.js','peer-channel.js','client-config.js','protect.ps1','.codex-plugin/plugin.json'){
+  foreach($file in 'node_modules/ssh2/package.json','node_modules/qrcode-generator/package.json','codex-host.js','official-cloud.js','model-code.cjs','lan-files.js','lan-jobs.js','lan-recipes.js','collaboration.js','peer-channel.js','client-config.js','protect.ps1','.codex-plugin/plugin.json'){
     if(!(Test-Path (Join-Path $plugin $file))){throw "Missing $file"}
   }
   & $node --input-type=module -e "import { pathToFileURL } from 'node:url';await import(pathToFileURL(process.argv[2]))" check "$plugin/codex-host.js"
@@ -35,9 +35,16 @@ try{$icon.Save($file)}finally{$file.Dispose();$thumb.Dispose();$img.Dispose()}
 $csc="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 & $csc /nologo /target:exe /platform:x64 /optimize+ /codepage:65001 "/out:$stage/SugarDotDesktopTransport.exe" (Join-Path $PSScriptRoot 'DesktopTransport.cs')
 if($LASTEXITCODE){throw 'Desktop transport compile failed'}
+$magpie=(Resolve-Path "$source/../../../third_party/magpie").Path
+Push-Location $magpie
+try {
+  & $GoExe build -trimpath -ldflags '-s -w' -o "$stage/SugarDotModels.exe" ./cmd/sugardot-share
+  if($LASTEXITCODE){throw 'Magpie model sharing compile failed'}
+  Copy-Item LICENSE "$stage/Magpie-LICENSE.txt"
+} finally {Pop-Location}
 $zip="$stage.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
 $csc="$env:WINDIR/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-& $csc /nologo /target:winexe /r:System.Web.Extensions.dll /platform:x64 /optimize+ /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/win32icon:$Cache/bridge.ico" "/resource:$zip,runtime.zip" "/out:$Output/SugarDotBridge.exe" (Join-Path $PSScriptRoot 'Bridge.cs') (Join-Path $PSScriptRoot 'Collaboration.cs')
+& $csc /nologo /target:winexe /r:System.Web.Extensions.dll /r:System.Security.dll /platform:x64 /optimize+ /codepage:65001 /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "/win32icon:$Cache/bridge.ico" "/resource:$zip,runtime.zip" "/out:$Output/SugarDotBridge.exe" (Join-Path $PSScriptRoot 'Bridge.cs') (Join-Path $PSScriptRoot 'Collaboration.cs') (Join-Path $PSScriptRoot 'ModelShare.cs') (Join-Path $PSScriptRoot 'ModelProfiles.cs') (Join-Path $PSScriptRoot 'ModelCatalog.cs') (Join-Path $PSScriptRoot 'ModelSources.cs')
 if($LASTEXITCODE){throw 'Compile failed'}
 Get-FileHash "$Output/SugarDotBridge.exe",(Join-Path $Output $pack)|Format-Table Hash

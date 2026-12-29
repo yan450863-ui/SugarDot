@@ -2,15 +2,17 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">Удалённые хосты</string>
-    <string name="remote_intro">Подключитесь к своему компьютеру или серверу по SSH и используйте установленный там dsh (0.2.2 или новее): диалоги, траектории и подтверждения остаются на телефоне, а команды и работа с файлами выполняются на компьютере. На компьютере должен работать sshd и запускаться dsh (Linux / macOS).</string>
-    <string name="remote_scope_note">В удалённых диалогах нет возможностей телефона (экран, уведомления, SMS, вложения файлов…); модель предоставляет dsh на компьютере, изображения отправляются вместе с сообщениями. После обрыва или смены сети приложение переподключится и продолжит задачу.</string>
+    <string name="remote_intro">QR-код, ссылка или SSH</string>
+    <string name="remote_scope_note">Нажмите на сохранённый хост для подключения. Файлы и инструменты доступны справа в локальном чате.</string>
+    <string name="remote_scan_picture">Считать код сопряжения с изображения</string>
     <string name="remote_workspace">Рабочая среда</string>
     <string name="remote_this_phone">Этот телефон</string>
     <string name="remote_this_phone_desc">Работает на телефоне и может им управлять</string>
     <string name="remote_hosts">Хосты</string>
-    <string name="remote_add">Добавить удалённый хост</string>
+    <string name="remote_ssh_hint">Подключиться по SSH и запустить DSH</string>
+    <string name="remote_add">Добавить SSH-хост вручную</string>
     <string name="remote_edit">Удалённый хост</string>
-    <string name="remote_connect_computer">Подключить компьютер…</string>
+    <string name="remote_connect_computer">Подключить компьютер</string>
     <string name="remote_manage">Управление удалёнными хостами…</string>
     <string name="remote_state_connected">Подключено</string>
     <string name="remote_state_connecting">Подключение…</string>
@@ -24,9 +26,9 @@
     <string name="remote_hero">Работает на %1$s</string>
 
     <string name="remote_name">Название</string>
-    <string name="remote_name_hint">Домашний компьютер</string>
+    <string name="remote_name_hint">Облачный DSH</string>
     <string name="remote_host">Адрес хоста</string>
-    <string name="remote_host_desc">IPv4, IPv6 или доменное имя, например 192.168.1.10, home.example.com</string>
+    <string name="remote_host_desc">IP, доменное имя или доступный адрес Tailscale без https:// и пути</string>
     <string name="remote_port">Порт</string>
     <string name="remote_user">Имя пользователя</string>
     <string name="remote_auth">Аутентификация</string>
@@ -39,15 +41,15 @@
     <string name="remote_passphrase">Пароль ключа</string>
     <string name="remote_passphrase_desc">Оставьте пустым, если ключ не зашифрован</string>
     <string name="remote_secret_stored">Сохранено (оставьте пустым, чтобы не менять)</string>
-    <string name="remote_dsh_group">dsh на компьютере</string>
+    <string name="remote_dsh_group">Удалённый DSH</string>
     <string name="remote_workdir">Рабочий каталог</string>
     <string name="remote_workdir_desc">Новые диалоги начинаются здесь; пусто — домашний каталог, поддерживается ~/</string>
     <string name="remote_command">Команда dsh</string>
-    <string name="remote_command_desc">Если команда не найдена, укажите полный путь (выполните which dsh на компьютере) или, например, npx -y @deepseek-ai/dsh</string>
+    <string name="remote_command_desc">Введите dsh или полный путь. SugarDot добавит --profile sdk автоматически.</string>
     <string name="remote_model">Модель</string>
-    <string name="remote_model_desc">Провайдер и id модели, доступные dsh на компьютере, например deepseek-official / deepseek-flash</string>
+    <string name="remote_model_desc">Провайдер и ID модели на хосте</string>
     <string name="remote_share_key">Использовать API-ключ DeepSeek с телефона</string>
-    <string name="remote_share_key_desc">Передаётся dsh на компьютере по SSH-каналу (не записывается на его диск и не видна в командной строке); выкл. — собственные настройки компьютера</string>
+    <string name="remote_share_key_desc">По умолчанию используются настройки хоста. При включении ключ телефона передаётся удалённому DSH.</string>
     <string name="remote_env">Переменные окружения</string>
     <string name="remote_env_desc">По одной KEY=value на строку, передаются dsh на компьютере</string>
     <string name="remote_hostkey">Отпечаток ключа хоста</string>
@@ -56,7 +58,7 @@
     <string name="remote_hostkey_none_desc">Первая «Проверка подключения» покажет SHA256-отпечаток компьютера; подключение начнётся только после подтверждения</string>
     <string name="remote_test">Проверить подключение</string>
     <string name="remote_testing">Подключение и запуск dsh…</string>
-    <string name="remote_test_ok">Проверка пройдена: dsh запускается в %1$s. Сохраните хост, выберите его как рабочую среду и отправьте сообщение.</string>
+    <string name="remote_test_ok">DSH запущен в %1$s. Сохраните и выберите хост в боковом меню. Запрос к модели не отправлялся.</string>
     <string name="remote_invalid_host">Укажите корректный адрес хоста</string>
     <string name="remote_invalid_port">Порт должен быть от 1 до 65535</string>
     <string name="remote_invalid_user">Укажите имя пользователя</string>
@@ -99,5 +101,31 @@
     <string name="remote_refresh_connection">Обновить соединение</string>
     <string name="remote_refresh_connection_desc">Проверить адрес и восстановить рабочую среду</string>
     <string name="remote_dsh_pair_again">Повторите сопряжение с помощью QR-кода на компьютере</string>
-    <string name="remote_dsh_check_address">Проверьте модуль DSH и адрес компьютера</string>
+    <string name="remote_dsh_check_address">Проверьте службу и сеть. Если адрес изменился, снова отсканируйте код.</string>
+    <string name="remote_scan">Сканировать код</string>
+    <string name="remote_scan_prompt">Отсканируйте код сопряжения SugarDot или код входа DSH Web</string>
+    <string name="remote_paired">Сопряжение с %1$s выполнено. В следующий раз нажмите на хост.</string>
+    <string name="remote_linked_tools">Подключённые инструменты</string>
+    <string name="remote_tool_work">Передача файлов и запуск задач на компьютере</string>
+    <string name="remote_tool_files">Обмен файлами между телефоном и компьютером</string>
+    <string name="remote_tool_coop">Подключить помощника к локальному чату</string>
+    <string name="remote_web_paste">Вставить данные подключения</string>
+    <string name="remote_web_link_hint">Код SugarDot или ссылка DSH Web</string>
+    <string name="remote_web_connect">Подключение к DSH Web</string>
+    <string name="remote_web_continue">Подключить</string>
+    <string name="remote_web_invalid">Нужна полная ссылка или QR-код входа DSH Web для этого хоста.</string>
+    <string name="remote_web_http_body">По HTTP данные входа и чаты могут быть перехвачены. В публичной сети используйте HTTPS.</string>
+    <string name="remote_web_secret">Проверьте адрес. Не передавайте ссылку или код, они дают доступ к чатам.</string>
+    <string name="remote_web_pair_again">Вход устарел. Используйте новую ссылку или код этого хоста.</string>
+    <string name="remote_web_pair_failed">Проверьте адрес, сеть и версию DSH Web. Создайте новый одноразовый код.</string>
+    <string name="remote_web_tls">Не удалось установить защищённое соединение. Проверьте сертификат.</string>
+    <string name="remote_web_refresh">Обновить вход на хост</string>
+    <string name="remote_web_delete">Адрес и данные входа удалятся только с телефона. Чаты на сервере сохранятся.</string>
+    <string name="remote_web_choose">Выберите чат слева или создайте новый на хосте.</string>
+    <string name="remote_web_send">Сообщение в DSH Web</string>
+    <string name="remote_web_stop">Остановить ответ</string>
+    <string name="remote_web_return">К списку удалённых чатов</string>
+    <string name="remote_web_disconnected">Отключить телефон. Задачи на сервере продолжат работу.</string>
+    <string name="remote_web_transport">HTTP без шифрования</string>
+    <string name="remote_first_auth">Для первого входа нужен код, ссылка или авторизация на хосте. Для повтора нажмите на хост.</string>
 </resources>

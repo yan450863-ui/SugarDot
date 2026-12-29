@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { pairingManager } from './pairing.js'
+import { pairingManager, consumeTrayRequest } from './pairing.js'
 import { assistants, phoneModels } from './assistants.js'
 import { channelRegistry, lanListener } from './connections.js'
 import { promises as fs, watch } from 'node:fs'
@@ -169,15 +169,19 @@ export async function apply(ctx, config) {
       const canonicalRoot = await fs.realpath(allowedRoot)
       const rootStat = await fs.stat(canonicalRoot)
       if (!rootStat.isDirectory()) throw new Error('The allowed workspace path is not a directory')
-      const save = async (devices, root) => {
+      const save = async (devices, root, initial = false) => {
         await ctx.credentials.modifyRecord(secretKey, async current => {
           if (current?.payload?.fingerprint !== record.fingerprint) throw new Error('Host key changed')
+          if (initial) {
+            if (config.allowedRoot || current.payload.root || current.payload.devices?.length) throw new Error('Workspace already configured')
+            return { ...current, payload: { ...current.payload, root } }
+          }
           return { kind: 'grant', payload: { privateKey: record.privateKey, fingerprint: record.fingerprint, devices, root } }
         })
       }
       const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
       manager = pairingManager({ record, host: null, port: FIXED_PORT, user: config.username,
-        key, root: canonicalRoot, save, disconnect })
+        key, root: canonicalRoot, save, disconnect, configuredRoot: !!config.allowedRoot })
       listener = lanListener({
         preferred, addresses: privateAddresses,
         changed: manager.endpoint,
@@ -207,7 +211,7 @@ export async function apply(ctx, config) {
       })
       await listener.start()
       new PairingPanel(ctx, manager)
-      // Local, one-way signal only. No code, grants or device data cross this boundary.
+      // A local first-run request may suggest one project. It never carries a grant.
       if (process.env.LOCALAPPDATA && !process.env.NODE_TEST_CONTEXT) {
         try {
           const tray = path.join(process.env.LOCALAPPDATA, 'SugarDot', 'Bridge')
@@ -215,8 +219,7 @@ export async function apply(ctx, config) {
           const request = path.join(tray, 'show-dsh')
           trayWatcher = watch(tray, { persistent: false }, async (_, file) => {
             if (file !== 'show-dsh') return
-            try { await fs.unlink(request) } catch { return }
-            try { await manager.show() } catch { console.warn('SugarDot pairing panel unavailable') }
+            try { await consumeTrayRequest(request, manager) } catch { console.warn('SugarDot pairing panel unavailable') }
           })
           trayWatcher.on('error', () => trayWatcher.close())
         } catch { console.warn('SugarDot tray integration unavailable') }

@@ -12,6 +12,7 @@ test('tray owns Codex listener across pairing window closes and stops on parent 
   skip:process.platform !== 'win32', timeout:25000,
 }, async t => {
   const home = await mkdtemp(path.join(tmpdir(),'sugardot-tray-'))
+  t.after(()=>rm(home,{recursive:true,force:true,maxRetries:3}))
   const project = path.join(home,'project')
   await mkdir(project)
   // Exercise the real server and DPAPI in a disposable profile. Isolate the LAN
@@ -35,8 +36,8 @@ test('tray owns Codex listener across pairing window closes and stops on parent 
     const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]()
     child.stderr.pipe(process.stderr)
     assert.equal((await lines.next()).value,'ready:0')
-    for(let n=0;n<2;n++) {
-      child.stdin.write('show\n')
+    for(const command of ['show-if-new','show']) {
+      child.stdin.write(command+'\n')
       assert.equal((await lines.next()).value,'closed')
       assert.equal(child.exitCode,null)
     }
@@ -44,5 +45,4 @@ test('tray owns Codex listener across pairing window closes and stops on parent 
     child.stdin.end(stop?'stop\n':'')
     assert.equal((await done)[0],0)
   }
-  await rm(home,{recursive:true,force:true})
 })
