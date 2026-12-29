@@ -162,8 +162,6 @@ class MagpieGateway @Inject constructor(
     suspend fun saveProvider(body: JSONObject): JSONObject = catalogRequest("/provider", body)
     suspend fun setProviderEnabled(id: String, enabled: Boolean): JSONObject =
         catalogRequest("/provider/enabled", JSONObject().put("id", id).put("enabled", enabled))
-    suspend fun addKey(body: JSONObject): JSONObject = catalogRequest("/key", body)
-    suspend fun updateKey(body: JSONObject): JSONObject = catalogRequest("/key/update", body)
     suspend fun removeProvider(id: String): JSONObject =
         catalogRequest("/provider/remove", JSONObject().put("id", id))
     suspend fun probe(body: JSONObject): JSONObject = request("/probe", body, 125_000)
@@ -501,4 +499,3 @@ internal fun magpieModelCheck(reply: JSONObject): io.github.jackwener.dsh.core.p
     return io.github.jackwener.dsh.core.provider.VerifyFailure.NoToolCall(
         io.github.jackwener.dsh.core.diagnostics.Redactor.redact(message.optString("content")).take(160))
 }
-

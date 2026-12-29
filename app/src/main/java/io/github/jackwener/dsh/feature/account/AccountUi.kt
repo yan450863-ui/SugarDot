@@ -6,20 +6,16 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -59,12 +55,10 @@ import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DIcon
-import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.Hairline
-import io.github.jackwener.dsh.core.designsystem.MenuItem
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.copyText
@@ -316,44 +310,6 @@ private fun BalanceColumn(label: String, wallets: List<io.github.jackwener.dsh.c
 private fun Card(content: @Composable () -> Unit) {
     val c = Dsh.colors
     Column(Modifier.fillMaxWidth().clip(Radius.xl).background(c.bgLayer2).border(Hairline, c.borderL4, Radius.xl)) { content() }
-}
-
-/**
- * dsh sidebar account launcher: signed in → 24 dp avatar + name (menu: 设置, 退出登录); signed out →
- * a plain 设置 row with a 登录 button beside it (spec §3.7: no account → just 设置).
- */
-@Composable
-fun DrawerAccountRow(account: AccountRepository, onSettings: () -> Unit) {
-    val c = Dsh.colors
-    val s by account.state.collectAsStateWithLifecycle()
-    var menu by remember { mutableStateOf(false) }
-    val (requestSignOut, signOutDialog) = rememberSignOut(account)
-    val profile = s.displayProfile
-    if (!s.signedIn) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).heightIn(min = 44.dp).pressable(onSettings, Radius.md).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DIcon(R.drawable.dsw_settings_outline, size = 16.dp, tint = c.labelSecondary)
-                Text(stringResource(R.string.settings), style = DshType.s14, color = c.labelPrimary)
-            }
-            DButton(stringResource(R.string.acct_sign_in), { account.startSignIn() }, variant = BtnVariant.Outline,
-                size = BtnSize.Sm, icon = R.drawable.deepseek_official_mark, iconTint = Color.Unspecified)
-        }
-        return
-    }
-    val label = profile?.name ?: profile?.contact ?: stringResource(R.string.acct_signed_in)
-    Box {
-        Row(Modifier.fillMaxWidth().height(44.dp).pressable({ menu = true }, Radius.md).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AccountAvatar(account, 24.dp)
-            Text(label, Modifier.weight(1f), style = DshType.s14, color = c.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        DMenu(menu, { menu = false }) {
-            MenuItem(stringResource(R.string.settings), { menu = false; onSettings() }, R.drawable.dsw_settings_outline)
-            MenuItem(stringResource(R.string.acct_sign_out), { menu = false; requestSignOut() }, R.drawable.dsw_logout_outline)
-        }
-    }
-    signOutDialog()
 }
 
 /** dsh Toast (toast-bg, white text) for the account's live notices. */

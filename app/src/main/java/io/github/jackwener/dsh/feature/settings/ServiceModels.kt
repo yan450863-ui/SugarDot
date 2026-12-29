@@ -18,17 +18,7 @@ import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.provider.ModelLimits
 import io.github.jackwener.dsh.core.provider.defaultContextWindow
-import io.github.jackwener.dsh.core.provider.isGptFamilyModel
 import org.json.JSONObject
-
-@Composable
-internal fun ServiceAction(label: Int, action: Int, icon: Int, enabled: Boolean, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(label), Modifier.weight(1f), style = DshType.xs13m, color = Dsh.colors.labelSecondary)
-        DButton(stringResource(action), click, variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = enabled,
-            icon = icon, iconTint = Dsh.colors.selectionAccent)
-    }
-}
 
 internal enum class ServiceAbility(val wire: String, val label: Int, val icon: Int) {
     Chat("chat", R.string.ms_chat, R.drawable.dsw_data_outline),

@@ -46,19 +46,3 @@ fun ProviderContextEditor(
             style = DshType.xxs12, color = colors.labelTertiary)
     }
 }
-
-@Composable
-fun NativeDeepSeekContextEditor(compactionText: String, onCompactionChange: (String) -> Unit) {
-    val colors = Dsh.colors
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.provider_context_native_window), style = DshType.xs13, color = colors.labelSecondary)
-        Text(stringResource(R.string.provider_context_compact_at), style = DshType.xs13m, color = colors.labelSecondary)
-        DInput(compactionText, onCompactionChange,
-            placeholder = stringResource(R.string.provider_context_percent_inherited, ThirdParty.DEFAULT_COMPACTION_PERCENT),
-            keyboardType = KeyboardType.Number)
-        if (parseCompactionPercent(compactionText).isFailure) {
-            Text(stringResource(R.string.provider_context_percent_invalid), style = DshType.xxs12, color = colors.error)
-        }
-        Text(stringResource(R.string.provider_context_native_hint), style = DshType.xxs12, color = colors.labelTertiary)
-    }
-}

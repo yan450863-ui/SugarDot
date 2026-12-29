@@ -191,8 +191,7 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	manage("POST /android/settings", updatePreferences)
 	manage("POST /android/provider", saveVendor)
 	manage("POST /android/provider/enabled", setVendorEnabled)
-	manage("POST /android/key", addKey)
-	manage("POST /android/key/update", updateKey)
+
 	manage("POST /android/probe", probeVendor)
 	manage("POST /android/models", fetchVendorModels)
 	manage("POST /android/balance", vendorBalance)
@@ -615,18 +614,6 @@ func saveVendor(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := saveImageModels(p.ID, in.ImageModels); err != nil {
 		http.Error(w, "image model settings could not be saved", http.StatusBadRequest)
-		return
-	}
-	snapshot(w, r)
-}
-
-func addKey(w http.ResponseWriter, r *http.Request) {
-	var in struct{ ID, Name, Key, Protocol string }
-	if !decodeInput(w, r, &in) {
-		return
-	}
-	if err := provider.AddKey(in.ID, in.Name, in.Key, provider.Protocol(in.Protocol)); err != nil {
-		http.Error(w, "key could not be saved", http.StatusBadRequest)
 		return
 	}
 	snapshot(w, r)

@@ -160,42 +160,6 @@ class ExtensionsRepository @Inject constructor(
         store.scheduleRestart()
     }
 
-    /** `npx -y <pkg>` servers: installs the package into `dsh-home/mcp-servers/` first (native deps are refused there too). */
-    suspend fun installNpmMcp(server: McpServer): Result<McpServer> {
-        val pkg = server.`package` ?: return Result.failure(ExtException(UserError("bad-input")))
-        val r = try { client.mcpInstall(pkg) } catch (e: ExtException) { return Result.failure(e) }
-        if (!r.ok || r.bin == null) return Result.failure(ExtException(r.error ?: UserError("pnpm-failed")))
-        val saved = server.copy(bin = r.bin)
-        // Over the local-server limit: saved, but switched off until another is.
-        val localOn = servers().count { it.local && it.enabled && it.id != server.id }
-        val final = if (localOn >= McpServer.MAX_LOCAL_ENABLED) saved.copy(enabled = false) else saved
-        saveMcp(final, emptyMap())
-        return Result.success(final)
-    }
-
-    /** false when switching on would exceed [McpServer.MAX_LOCAL_ENABLED] local servers. */
-    suspend fun setMcpEnabled(id: String, on: Boolean): Boolean {
-        val all = servers()
-        val s = all.firstOrNull { it.id == id } ?: return false
-        if (on && s.local && all.count { it.local && it.enabled && it.id != id } >= McpServer.MAX_LOCAL_ENABLED) return false
-        settings.updateMcpServer(id) { it.copy(enabled = on) }
-        store.scheduleRestart()
-        return true
-    }
-
-    suspend fun setMcpAskBeforeCall(id: String, on: Boolean) {
-        client.askBeforeCall("mcp:$id", on)
-        settings.updateMcpServer(id) { it.copy(askBeforeCall = on) }
-    }
-
-    suspend fun removeMcp(id: String) {
-        val s = servers().firstOrNull { it.id == id } ?: return
-        withContext(Dispatchers.IO) { s.headerNames.forEach { secrets.clear(s.secretName(it)) } }
-        settings.deleteMcpServer(id)
-        if (s.local) s.`package`?.let { pkg -> runCatching { client.mcpRemove(pkg) } }
-        store.scheduleRestart()
-    }
-
     suspend fun mcpStatus(): McpStatusResult? = runCatching { client.mcpStatus() }.getOrNull()
 
     private class FileListCache(private val file: File) : ExtListCache {
@@ -214,7 +178,7 @@ class ExtensionsRepository @Inject constructor(
         private const val CONNECT_MS = 25_000L
         private const val LOCAL_READ_MS = 12_000L
         private val LOCAL_READS = setOf(ExtMethods.LIST, ExtMethods.SKILLS_LIST, ExtMethods.MCP_STATUS,
-            ExtMethods.DETAIL, ExtMethods.CONFIG_GET, ExtMethods.LOG, ExtMethods.MARKET_INDEXES)
+            ExtMethods.DETAIL, ExtMethods.CONFIG_GET, ExtMethods.LOG)
 
         /** A staging file name: the picked name without path separators or control characters. */
         fun safeFileName(name: String): String =

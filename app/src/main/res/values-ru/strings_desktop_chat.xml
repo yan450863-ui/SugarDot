@@ -51,12 +51,9 @@
     <string name="desktop_request_expired">Запрос устарел или обработан. Обновите данные.</string>
     <string name="desktop_writer">Диалог занят другим подключением Codex. Черновик сохранён. Освободите диалог и отправьте снова.</string>
     <string name="desktop_turn_failed">Ошибка выполнения. Проверьте Codex на компьютере.</string>
-    <string name="desktop_attach">Подключить</string>
     <string name="desktop_cancel_wait">Отмена</string>
-    <string name="desktop_detach">Отключить</string>
     <string name="desktop_stop_own">Остановить</string>
     <string name="desktop_access_label">Доступ · %1$s</string>
-    <string name="desktop_view">Просмотр</string>
     <string name="desktop_project_write">Запись</string>
     <string name="desktop_grant_help">Изменение прав ограничено на компьютере.</string>
     <string name="desktop_attached">Связано</string>

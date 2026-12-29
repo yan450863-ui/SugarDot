@@ -48,7 +48,6 @@ import io.github.jackwener.dsh.core.remote.RemoteState
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
@@ -116,9 +115,6 @@ open class ConversationController(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     private val mutableDetailsTab = MutableStateFlow(2)
     val detailsTab: StateFlow<Int> = mutableDetailsTab
-    internal data class TurnReview(val sessionId: String, val turnKey: String)
-    private val mutableTurnReview = MutableStateFlow<TurnReview?>(null)
-    internal val turnReview: StateFlow<TurnReview?> = mutableTurnReview
     data class RequestedWorkspaceFile(val sessionId: String, val rootPath: String, val relativePath: String)
     val requestedWorkspaceFile = MutableStateFlow<RequestedWorkspaceFile?>(null)
     val workspaceDetails = MutableStateFlow<kotlinx.serialization.json.JsonObject?>(null)
@@ -158,21 +154,13 @@ open class ConversationController(
         }
     }
 
-    fun openDetails(tab: Int = 2) = showDetails(tab)
-
-    internal fun openTurnReview(targetId: String, turnKey: String) {
-        if (id == targetId) showDetails(1, TurnReview(targetId, turnKey))
-    }
-
-    private fun showDetails(tab: Int, review: TurnReview? = null) {
+    fun openDetails(tab: Int = 2) {
         requestedWorkspaceFile.value = null
-        mutableTurnReview.value = review
         mutableDetailsTab.value = tab
         view.value = SessionView.Details
     }
 
     internal fun closeDetails() {
-        mutableTurnReview.value = null
         view.value = SessionView.Chat
     }
 

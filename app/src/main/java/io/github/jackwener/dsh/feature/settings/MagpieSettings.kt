@@ -6,31 +6,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,14 +29,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -65,11 +48,9 @@ import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
-import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
@@ -82,7 +63,6 @@ import io.github.jackwener.dsh.core.magpie.magpieJson
 import io.github.jackwener.dsh.core.magpie.magpieModelLimits
 import io.github.jackwener.dsh.core.magpie.withMagpieListing
 import io.github.jackwener.dsh.core.provider.ModelLimits
-import io.github.jackwener.dsh.core.provider.ThirdParty
 import io.github.jackwener.dsh.core.provider.presetOf
 import io.github.jackwener.dsh.nav.MagpieRoute
 import io.github.jackwener.dsh.nav.MagpiePluginRoute
@@ -265,15 +245,6 @@ internal class MagpieSettingsViewModel @Inject constructor(
     fun setProvidersEnabled(ids: List<String>, enabled: Boolean) = run {
         ids.map { id -> gateway.setProviderEnabled(id, enabled).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }.lastOrNull() ?: gateway.settings()
     }
-    fun addKey(id: String, key: String, done: () -> Unit) = run(done) {
-        gateway.addKey(JSONObject().put("ID", id).put("Name", "").put("Key", key))
-    }
-    fun updateKey(id: String, ref: String, action: String, on: Boolean = true) = run {
-        gateway.updateKey(JSONObject().put("ID", id).put("Ref", ref).put("Action", action).put("On", on))
-    }
-    fun setKeyProtocol(id: String, ref: String, protocol: String, done: () -> Unit) = run(done) {
-        gateway.updateKey(JSONObject().put("ID", id).put("Ref", ref).put("Action", "protocol").put("Protocol", protocol))
-    }
     fun removeProvider(id: String, done: () -> Unit) = run(done) { gateway.removeProvider(id).also { serviceFeedback.remove(id); serviceIcons.remove(id) } }
     suspend fun probe(body: JSONObject) = gateway.probe(body)
     suspend fun listModels(body: JSONObject) = gateway.listModels(body)
@@ -314,9 +285,7 @@ internal class MagpieSettingsViewModel @Inject constructor(
 
 internal enum class MagpiePageKind(val title: Int) {
     Providers(R.string.routing_provider), Provider(R.string.routing_provider),
-    Key(R.string.magpie_key), KeyProtocol(R.string.magpie_key_protocol),
-    AddKey(R.string.magpie_add_key), RemoveProvider(R.string.magpie_remove),
-    ImageModel(R.string.magpie_image_default), Preview(R.string.magpie_preview),
+Preview(R.string.magpie_preview),
 }
 
 @Composable
@@ -405,41 +374,6 @@ internal fun MagpieProviders(providers: List<MagpieProviderRow>, working: Boolea
 }
 
 @Composable
-internal fun MagpieImageSettings(open: (Route) -> Unit, hasDirectDefault: Boolean, initiallyPicking: Boolean = false,
-                                 vm: MagpieSettingsViewModel = hiltViewModel()) {
-    var picking by rememberSaveable { mutableStateOf(initiallyPicking) }
-    MagpieContent(vm) { snapshot, working ->
-        val selected = snapshot.optString("imageGen")
-        val drawer = snapshot.optString("drawer")
-        val summary = when (selected) {
-            "off" -> stringResource(R.string.off)
-            "" -> stringResource(R.string.magpie_auto)
-            else -> selected
-        }
-        Column {
-            SettingsRow(stringResource(R.string.routing_image), summary, divider = true,
-                leading = { SettingsRowIcon(R.drawable.dsw_apps_add_outline) },
-                onClick = if (working) null else ({ picking = true }),
-                trailing = { DIcon(R.drawable.dsw_chevrons_up_down_outline, size = 14.dp) })
-            if (hasDirectDefault) SettingsRow(stringResource(
-                if (selected.isNotBlank() && selected != "off") R.string.magpie_image_uses_explicit
-                else R.string.magpie_image_uses_direct))
-            if (selected != "off" && drawer.isNotBlank()) SettingsRow(stringResource(R.string.magpie_preview),
-                drawer, leading = { SettingsRowIcon(R.drawable.dsw_browse_outline) }, dividerInset = 62.dp,
-                onClick = { open(MagpieRoute(MagpiePageKind.Preview.name)) })
-        }
-        if (picking) {
-            val dismiss = { picking = false }
-            DDialog(dismiss, stringResource(R.string.routing_image),
-                buttons = { DButton(stringResource(R.string.close), dismiss, variant = BtnVariant.Outline) }) {
-                MagpieOptions(listOf("" to stringResource(R.string.magpie_auto), "off" to stringResource(R.string.off)) +
-                    snapshot.strings("drawers").distinct().map { it to it }, selected, working) { vm.update("imageGen", it, dismiss) }
-            }
-        }
-    }
-}
-
-@Composable
 private fun MagpieContent(vm: MagpieSettingsViewModel, content: @Composable (JSONObject, Boolean) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     LifecycleResumeEffect(vm) { vm.refresh(); onPauseOrDispose {} }
@@ -477,7 +411,6 @@ internal fun MagpiePage(
         return
     }
     val title = if (page != MagpiePageKind.Provider) page.title else if (route.providerId == null) R.string.provider_unified_add else R.string.ms_detail
-    fun next(kind: MagpiePageKind, id: String? = null, keyId: String? = null) = open(MagpieRoute(kind.name, id, keyId))
     if (page == MagpiePageKind.Provider) {
         val state by vm.state.collectAsStateWithLifecycle()
         LifecycleResumeEffect(vm) { vm.refresh(); onPauseOrDispose {} }
@@ -503,7 +436,7 @@ internal fun MagpiePage(
                 DDialog(cancel, stringResource(R.string.magpie_remove), buttons = {
                     DButton(stringResource(R.string.cancel), cancel, variant = BtnVariant.Ghost, enabled = !state.working)
                     DButton(stringResource(R.string.magpie_remove), {
-                        vm.removeProvider(vendor.getString("id")) { deleting = false; back() }
+                        vm.removeProvider(vendor.getString("id")) { deleting = false; onProviderRemoved() }
                     }, variant = BtnVariant.Danger, enabled = !state.working)
                 }) {
                     Text(vendor.optString("name").ifBlank { vendor.getString("id") }, style = DshType.base16m)
@@ -529,51 +462,12 @@ internal fun MagpiePage(
     SettingsPage(stringResource(title), back) {
         MagpieContent(vm) { snapshot, working ->
             val vendors = snapshot.rows("providers")
-            val vendor = vendors.firstOrNull { it.optString("id") == route.providerId }
-            val selectedKey = vendor?.rows("keys")?.firstOrNull { it.optString("id") == route.keyId }
-            val image = snapshot.optString("imageGen")
             when (page) {
                 MagpiePageKind.Providers -> MagpieProviders(magpieProviderRows(vendors, snapshot.rows("entries")), working, vm::setProvidersEnabled) { row ->
                     if (row.plugin) open(MagpiePluginRoute(row.id))
-                    else next(MagpiePageKind.Provider, row.id)
+                    else open(MagpieRoute(MagpiePageKind.Provider.name, row.id))
                 }
                 MagpiePageKind.Provider -> Unit
-                MagpiePageKind.Key -> if (vendor != null && selectedKey != null) {
-                    val id = vendor.getString("id")
-                    val ref = selectedKey.getString("id")
-                    SettingsCard {
-                        SettingsRow(selectedKey.optString("name").ifBlank { selectedKey.optString("masked") }, divider = false, trailing = {
-                            DSwitch(selectedKey.optBoolean("on"), { vm.updateKey(id, ref, "on", it) }, enabled = !working)
-                        })
-                        SettingsRow(stringResource(R.string.magpie_key_protocol),
-                            magpieKeyProtocols().firstOrNull { it.first == selectedKey.optString("protocol") }?.second,
-                            leading = { SettingsRowIcon(R.drawable.dsw_api_outline) }, dividerInset = 62.dp,
-                            onClick = { next(MagpiePageKind.KeyProtocol, id, ref) })
-                        if (selectedKey.optBoolean("active")) {
-                            SettingsRow(stringResource(R.string.magpie_key_primary),
-                                leading = { SettingsRowIcon(R.drawable.dsw_check_circle_outline) }, dividerInset = 62.dp)
-                        } else {
-                            SettingsRow(stringResource(R.string.magpie_key_make_primary),
-                                leading = { SettingsRowIcon(R.drawable.dsw_pin_outline) }, dividerInset = 62.dp,
-                                onClick = if (working) null else ({ vm.updateKey(id, ref, "primary") }))
-                        }
-                    }
-                } else Text(stringResource(R.string.magpie_failed))
-                MagpiePageKind.KeyProtocol -> if (vendor != null && selectedKey != null) {
-                    MagpieOptions(magpieKeyProtocols(), selectedKey.optString("protocol"), working) {
-                        vm.setKeyProtocol(vendor.getString("id"), selectedKey.getString("id"), it, back)
-                    }
-                } else Text(stringResource(R.string.magpie_failed))
-                MagpiePageKind.AddKey -> vendor?.let { item ->
-                    MagpieTextForm("", R.string.magpie_key, true, working) { vm.addKey(item.getString("id"), it.trim(), back) }
-                }
-                MagpiePageKind.RemoveProvider -> vendor?.let { item ->
-                    Text(item.optString("name"))
-                    DButton(stringResource(R.string.magpie_remove), { vm.removeProvider(item.getString("id"), onProviderRemoved) },
-                        variant = BtnVariant.Danger, enabled = !working)
-                }
-                MagpiePageKind.ImageModel -> MagpieOptions(listOf("" to stringResource(R.string.magpie_auto), "off" to stringResource(R.string.off)) +
-                    snapshot.strings("drawers").distinct().map { it to it }, image, working) { vm.update("imageGen", it, back) }
                 MagpiePageKind.Preview -> MagpieImagePreview(vm::preview)
             }
         }
@@ -629,14 +523,6 @@ internal fun MagpieRedactionWords(enabled: Boolean, vm: MagpieSettingsViewModel 
             if (enabled) MagpieStatus(state, vm::refresh)
         }
     }
-}
-
-@Composable
-private fun MagpieTextForm(initial: String, label: Int, secret: Boolean, working: Boolean, save: (String) -> Unit) {
-    var value by remember(initial) { mutableStateOf(initial) }
-    SettingsField(value, { value = it }, stringResource(label), enabled = !working,
-        secret = secret, minLines = if (secret) 1 else 3, maxLines = if (secret) 1 else 6)
-    DButton(stringResource(R.string.save), { save(value) }, enabled = !working && (!secret || value.isNotBlank()))
 }
 
 @Composable

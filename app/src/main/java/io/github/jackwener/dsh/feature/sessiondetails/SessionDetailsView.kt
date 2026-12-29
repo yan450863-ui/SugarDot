@@ -131,10 +131,8 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
     val statuses by vm.rowStatus.collectAsStateWithLifecycle()
     val rawDetails by vm.workspaceDetails.collectAsStateWithLifecycle()
     val tab by vm.detailsTab.collectAsStateWithLifecycle()
-    val turnReview by vm.turnReview.collectAsStateWithLifecycle()
     val projection by vm.conversationBySession.collectAsStateWithLifecycle()
     val conversation = projection?.takeIf { it.first == live.sessionId }?.second ?: Conversation()
-    val focusedTurnKey = turnReview?.takeIf { tab == 1 && it.sessionId == live.sessionId }?.turnKey
     val model by vm.model.collectAsStateWithLifecycle()
     val state: SessionDetailsStateModel = hiltViewModel()
     val details = remember(rawDetails) { SessionDetailsData.from(rawDetails) }
@@ -188,10 +186,10 @@ fun SessionDetailsView(vm: HomeViewModel, repository: WorkspaceRepository, onBac
                 if (needsWorkspace) workspaceError?.let { ErrorMessage(it) }
                 Box(Modifier.weight(1f)) {
                     val pageKey = "${live.sessionId}/$tab"
-                    pages.SaveableStateProvider(focusedTurnKey?.let { "$pageKey/review/$it" } ?: pageKey) {
+                    pages.SaveableStateProvider(pageKey) {
                         when (tab) {
                             1 -> if (remote) EmptyMessage(R.string.sd_remote_files) else
-                                ChangesTab(live.sessionId, state.changes, refresh, conversation, focusedTurnKey, binding?.rootPath, workspaceRunning) { changePreview = it }
+                                ChangesTab(live.sessionId, state.changes, refresh, conversation, binding?.rootPath, workspaceRunning) { changePreview = it }
                             2 -> if (remote) EmptyMessage(R.string.sd_remote_files) else FilesTab(live.sessionId, binding, repository, workspaceRunning, refresh,
                                 ensureReady = { vm.ensureWorkspace(displayedSessionId) })
                             3 -> if (remote) EmptyMessage(R.string.sd_remote_instructions) else InstructionsTab(live.sessionId, vm.conversationInstructions, details, refresh,
@@ -623,7 +621,7 @@ private fun PromptCard(title: String, content: String) {
 
 @Composable
 private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh: Int, conversation: Conversation,
-    focusedTurnKey: String?, rootPath: String?, running: Boolean, openFile: (String) -> Unit) {
+    rootPath: String?, running: Boolean, openFile: (String) -> Unit) {
     val revision by repository.revision.collectAsStateWithLifecycle()
     var history by remember(sessionId) { mutableStateOf<List<WorkspaceChangeSet>?>(null) }
     var error by remember(sessionId) { mutableStateOf<String?>(null) }
@@ -640,30 +638,19 @@ private fun ChangesTab(sessionId: String, repository: WorkspaceChanges, refresh:
         catch (cancelled: CancellationException) { throw cancelled }
         catch (failure: Exception) { error = failure.message ?: failure.javaClass.simpleName }
     }
-    val selectedTurn = focusedTurnKey?.let { key -> conversation.turns.firstOrNull { it.key == key } }
-    val changeSets = if (focusedTurnKey != null) {
-        selectedTurn?.endTime?.let { time -> history.orEmpty().filter { it.turnEndedAt == time } }.orEmpty()
-    } else if (all) history.orEmpty() else history.orEmpty().take(1)
-    val reviewTurns = if (focusedTurnKey != null) listOfNotNull(selectedTurn)
-        else conversation.turns.asReversed().take(if (all) 20 else 1)
+    val changeSets = if (all) history.orEmpty() else history.orEmpty().take(1)
+    val reviewTurns = conversation.turns.asReversed().take(if (all) 20 else 1)
     Column(Modifier.fillMaxSize()) {
-        if (focusedTurnKey == null) {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DButton(stringResource(R.string.sd_latest_turn), { all = false }, size = BtnSize.Sm,
-                    variant = if (!all) BtnVariant.Primary else BtnVariant.Ghost)
-                DButton(stringResource(R.string.sd_recorded_turns), { all = true }, size = BtnSize.Sm,
-                    variant = if (all) BtnVariant.Primary else BtnVariant.Ghost)
-            }
-        } else {
-            Text(stringResource(R.string.turn_review_open), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = DshType.s14m, color = Dsh.colors.labelPrimary)
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DButton(stringResource(R.string.sd_latest_turn), { all = false }, size = BtnSize.Sm,
+                variant = if (!all) BtnVariant.Primary else BtnVariant.Ghost)
+            DButton(stringResource(R.string.sd_recorded_turns), { all = true }, size = BtnSize.Sm,
+                variant = if (all) BtnVariant.Primary else BtnVariant.Ghost)
         }
         error?.let { ErrorMessage(it) }
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-            if (focusedTurnKey != null && selectedTurn == null) {
-                item { EmptyMessage(R.string.turn_review_unavailable) }
-            } else if (changeSets.isEmpty() && history != null && error == null) {
-                item { EmptyMessage(if (focusedTurnKey == null) R.string.sd_changes_not_recorded else R.string.turn_review_changes_unrecorded) }
+            if (changeSets.isEmpty() && history != null && error == null) {
+                item { EmptyMessage(R.string.sd_changes_not_recorded) }
             }
             changeSets.forEach { set ->
                 item(key = "header-${set.id}") {
@@ -899,4 +886,3 @@ private fun sizeText(bytes: Long): String = when {
     bytes >= 1024L -> String.format(java.util.Locale.getDefault(), "%.1f KB", bytes / 1024.0)
     else -> "$bytes B"
 }
-

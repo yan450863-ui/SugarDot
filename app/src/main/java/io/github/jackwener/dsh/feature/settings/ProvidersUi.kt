@@ -41,7 +41,6 @@ import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
-import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.FilterPill
@@ -52,10 +51,8 @@ import io.github.jackwener.dsh.core.designsystem.Segmented
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
-import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.provider.CUSTOM
-import io.github.jackwener.dsh.core.provider.DEEPSEEK_MODELS
 import io.github.jackwener.dsh.core.provider.EffectiveLimits
 import io.github.jackwener.dsh.core.provider.FetchedModels
 import io.github.jackwener.dsh.core.provider.HeaderRow
@@ -82,7 +79,6 @@ import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.provider.NetDiagnose
 import io.github.jackwener.dsh.core.provider.NetDiagnosis
 import io.github.jackwener.dsh.core.provider.PRESETS
-import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.provider.ProviderConfig
 import io.github.jackwener.dsh.core.provider.ProviderPreset
 import io.github.jackwener.dsh.core.provider.RemoteModel
@@ -119,54 +115,6 @@ private fun Long.toIntSat(): Int = coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 @Composable
 private fun chevron() = DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
 
-/** 第三方服务商: one row per provider (switch = shown in the picker), then 添加服务商. */
-@Composable
-fun ProvidersCard(vm: SettingsViewModel, onOpen: (String) -> Unit, legacyOnly: Boolean = false) {
-    val c = Dsh.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val account by vm.account.state.collectAsStateWithLifecycle()
-    val hasKey by vm.hasKeyFlow.collectAsStateWithLifecycle()
-    val providers = if (legacyOnly) s.providers.filterNot { it.preset == MAGPIE_PRESET } else s.providers
-    val hasDeepSeek = s.deepSeekProvider != null || hasKey || account.signedIn
-    val check by vm.modelCheck.collectAsStateWithLifecycle()
-    if (providers.isEmpty() && !hasDeepSeek && !legacyOnly) {
-        ProviderEmptyState(onAdd = { onOpen(NEW_PROVIDER) })
-        return
-    }
-    SettingsGroupTitle(stringResource(R.string.provider_unified_list))
-    SettingsCard {
-        providers.forEachIndexed { i, p ->
-            SettingsRow(p.name, stringResource(R.string.prov_models_count, p.models.size) + " · " + (Uri.parse(p.baseUrl).host ?: p.baseUrl),
-                onClick = { onOpen(p.id) }, divider = i > 0,
-                trailing = { DSwitch(p.enabled, { vm.setProviderEnabled(p, it) }) })
-            // The main model of this provider has not passed the connection test (never tested, or failed): offer a retest.
-            val main = s.choice.takeIf { it.provider?.id == p.id }?.model
-            val mine = check?.takeIf { it.provider == p.id }
-            if (main != null && (main !in p.verified || mine?.model == main)) {
-                if (main !in p.verified) SettingsRow(stringResource(R.string.prov_main_untested, main), divider = false, titleColor = c.amber,
-                    trailing = {
-                        if (mine?.busy == true) Spinner(14.dp)
-                        else DButton(stringResource(R.string.prov_retest), { vm.checkModel(p, main, select = false) }, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                    })
-                mine?.message?.let { CheckMessage(it, mine.ok) }
-            }
-        }
-        if (hasDeepSeek) {
-            val accountMode = when (s.deepSeekAuth) {
-                "account" -> true
-                "key" -> false
-                else -> !hasKey && account.signedIn
-            }
-            SettingsRow("DeepSeek", stringResource(if (accountMode)
-                R.string.provider_unified_account else R.string.api_key_label), onClick = { onOpen(io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK) },
-                divider = providers.isNotEmpty(), trailing = { chevron() })
-        }
-        if (!legacyOnly) SettingsRow(stringResource(R.string.prov_add), onClick = { onOpen(NEW_PROVIDER) },
-            divider = providers.isNotEmpty() || hasDeepSeek, titleColor = c.link,
-            leading = { SettingsRowIcon(R.drawable.dsw_plus_outline) }, dividerInset = 62.dp)
-    }
-}
-
 @Composable
 internal fun ProviderEmptyState(onAdd: () -> Unit, enabled: Boolean = true) {
     SettingsCard {
@@ -189,68 +137,6 @@ private fun CheckMessage(text: String, ok: Boolean) {
  * 默认模型 (new conversations start from it, #53; each conversation then keeps its own, changed in the
  * composer): DeepSeek models, then each enabled provider's models; the effort of the selected model.
  */
-@Composable
-internal fun DefaultModelCard(vm: SettingsViewModel, nativeDeepSeekAvailable: Boolean) {
-    val c = Dsh.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val selected = s.choice
-    val effective = if (s.followLastConversationModel) io.github.jackwener.dsh.core.session.SessionModels.lastChoice(s) else null
-    val choice = effective?.let { io.github.jackwener.dsh.core.session.SessionModels.resolve(it, s).choice } ?: selected
-    val enabled = s.providers.filter { it.enabled && it.models.isNotEmpty() }
-    val nativeModels = DEEPSEEK_MODELS.takeIf { nativeDeepSeekAvailable }.orEmpty()
-    // A long list gets a search field (model id, display name, provider); the selected model stays listed.
-    val searchable = ModelSearch.shown(nativeModels.size + enabled.sumOf { it.models.size })
-    var query by remember { mutableStateOf("") }
-    val q = if (searchable) query else ""
-    SettingsCard {
-        SettingsRow(stringResource(R.string.function_model_follow_last), onClick = { vm.followLastModel() }, divider = false,
-            trailing = {
-                if (s.followLastConversationModel) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
-            })
-        if (searchable) DInput(query, { query = it }, Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-            placeholder = stringResource(R.string.search_models), minHeight = 36.dp)
-        if (nativeModels.isEmpty() && enabled.isEmpty()) {
-            SettingsRow(stringResource(R.string.search_models_none))
-            return@SettingsCard
-        }
-        val deepseek = nativeModels.filter { (id, label) -> ModelSearch.matches(q, id, label, "DeepSeek") || (choice.isDeepSeek && choice.model == id) }
-        val check by vm.modelCheck.collectAsStateWithLifecycle()
-        enabled.forEach { p ->
-            p.models.filter { m -> ModelSearch.matches(q, m, p.modelNames[m] ?: m, p.name) || (choice.provider?.id == p.id && choice.model == m) }.forEach { m ->
-                val mine = check?.takeIf { it.provider == p.id && it.model == m }
-                // Picking an untested model tests it first (ModelVerify.kt); a verified one switches at once.
-                SettingsRow(p.modelNames[m] ?: m, p.name, onClick = {
-                    if (p.preset == MAGPIE_PRESET || p.id == io.github.jackwener.dsh.core.extensions.BETA_PROVIDER) vm.setModel(p.id, m)
-                    else vm.checkModel(p, m, select = true)
-                },
-                    trailing = {
-                        if (mine?.busy == true) Spinner(14.dp)
-                        else if (!s.followLastConversationModel && selected.provider?.id == p.id && selected.model == m) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary)
-                    })
-                mine?.message?.let { CheckMessage(it, mine.ok) }
-            }
-        }
-        deepseek.forEachIndexed { index, (id, label) ->
-            SettingsRow(label, "DeepSeek", onClick = { vm.setModel("", id) }, divider = enabled.isNotEmpty() || index > 0,
-                trailing = { if (!s.followLastConversationModel && selected.isDeepSeek && selected.model == id) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.labelPrimary) })
-        }
-        if (choice.isDeepSeek && nativeDeepSeekAvailable) SettingsRow(stringResource(R.string.effort), stringResource(R.string.effort_desc), stacked = true) {
-            Segmented(Effort.entries.map { it.label }, s.effort.ordinal, { vm.setEffort(Effort.entries[it]) })
-        } else if (!choice.isDeepSeek) {
-            // The levels the engine reported for the model (#46); 默认 = none sent.
-            val p = choice.provider
-            val levels = p?.let { ReasoningLevels.of(it, choice.model, s.reasoningCatalog) }?.levels.orEmpty()
-            if (levels.isEmpty() || p == null) SettingsRow(stringResource(R.string.effort), stringResource(R.string.prov_model_desc))
-            else SettingsRow(stringResource(R.string.effort), stringResource(R.string.effort_desc), stacked = true) {
-                val chosen = s.reasoningChoices[ReasoningLevels.key(p.id, choice.model)]
-                Segmented(listOf(stringResource(R.string.effort_default)) + levels.map { it.name },
-                    levels.indexOfFirst { it.id == chosen } + 1,
-                    { i -> vm.setReasoningChoice(p.id, choice.model, if (i == 0) null else levels[i - 1].id) })
-            }
-        }
-    }
-}
-
 /** Add (preset list → [onPreset] opens the editor for it) or edit one provider ([presetId]: the new provider's preset). */
 @Composable
 fun ProviderPage(vm: SettingsViewModel, target: String, presetId: String?, onPreset: (String) -> Unit, onDone: () -> Unit) {

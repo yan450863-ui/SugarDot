@@ -32,15 +32,10 @@
     <string name="magpie_sync">Sync models to chat</string>
     <string name="magpie_synced">Chat models synced</string>
     <string name="magpie_add_provider">Add custom provider</string>
-    <string name="magpie_add_key">Add key</string>
     <string name="magpie_name">Provider name</string>
     <string name="magpie_model_count">%1$d models</string>
     <string name="magpie_media">Media service URL (optional)</string>
     <string name="magpie_model_ids">Model IDs (one per line)</string>
-    <string name="magpie_key">API key</string>
-    <string name="magpie_key_protocol">Key protocol</string>
-    <string name="magpie_key_primary">Primary key</string>
-    <string name="magpie_key_make_primary">Set as primary key</string>
     <string name="magpie_key_keep">API key (blank keeps existing key)</string>
     <string name="magpie_auto">Automatic</string>
     <string name="magpie_follow_conversation">Follow conversation model</string>
@@ -60,7 +55,6 @@
     <string name="magpie_probe_failed">No usable result. Check the address, key and model.</string>
     <string name="magpie_detect_ok">Available</string>
     <string name="magpie_detect_no_reply">Unavailable</string>
-    <string name="magpie_manage_keys">Additional API keys</string>
     <string name="magpie_key_placeholder">Leave blank to keep the current key</string>
     <string name="magpie_keep_editing">Keep editing</string>
     <string name="magpie_discard_edits">Discard changes</string>
@@ -83,12 +77,8 @@
     <string name="magpie_manage">Model services</string>
     <string name="magpie_title_unavailable">Title model unavailable</string>
     <string name="magpie_image_ids">Explicit image model IDs (one per line)</string>
-    <string name="magpie_routing">Key routing</string>
     <string name="magpie_order">In order</string>
-    <string name="magpie_rotate">Rotate</string>
-    <string name="magpie_drain">Use up before switching</string>
     <string name="magpie_usage">Least used</string>
-    <string name="magpie_weight">Weighted</string>
     <string name="magpie_fast">Fastest</string>
     <string name="magpie_remove">Remove provider</string>
     <string name="magpie_preview">Image preview</string>
@@ -99,7 +89,6 @@
     <string name="magpie_preview_generate">Generate image</string>
     <string name="magpie_legacy_providers">Existing direct providers</string>
     <string name="magpie_privacy_settings">Magpie redaction rules</string>
-    <string name="magpie_image_default">Magpie image model</string>
     <string name="magpie_direct_image_default">Default direct image model</string>
     <string name="magpie_image_uses_explicit">The selected Magpie image model is the default</string>
     <string name="magpie_image_uses_direct">The saved direct image model is the default</string>

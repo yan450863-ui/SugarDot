@@ -51,9 +51,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import javax.inject.Inject
 import kotlinx.serialization.json.*
 
@@ -87,7 +84,6 @@ class SettingsViewModel @Inject constructor(
     internal val videoTool = engine.videoTool
     internal val nativeDeepSeekAvailable = engine.nativeDeepSeekAvailable
     val doctor = MutableStateFlow<List<DoctorCheck>>(emptyList())
-    val keyStatus = MutableStateFlow<String?>(null)
     internal val peerChecks = MutableStateFlow<Map<String, io.github.jackwener.dsh.core.ecosystem.LinkCheck>>(emptyMap())
     val checkingPeers = MutableStateFlow(false)
     private var recheckPeers = false
@@ -169,11 +165,6 @@ class SettingsViewModel @Inject constructor(
 
     val hasKey get() = secrets.readProviderKey(deepSeekProvider) != null
     val hasKeyFlow = MutableStateFlow(secrets.read() != null)
-    fun clearKey() = viewModelScope.launch {
-        deepSeekProvider.activeCredential?.let { credentials.delete(deepSeekProvider, it.id) }
-        hasKeyFlow.value = false
-        sessions.restartEngine()
-    }
     val maskedKey get() = secrets.readProviderKey(deepSeekProvider)?.let { it.take(5) + "…" + it.takeLast(4) }
 
     init {
@@ -417,15 +408,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    /** Validates against DeepSeek's /models before saving. Returns null on success, else the error. */
-    suspend fun saveKey(key: String): String? {
-        keyStatus.value = "checking"
-        val err = validateKey(key.trim())
-        keyStatus.value = err
-        if (err == null) { credentials.save(deepSeekProvider, key.trim(), null); hasKeyFlow.value = true; sessions.restartEngine() }
-        return err
-    }
-
     /** (label, package) of user apps for the notification whitelist; null while loading. */
     val installedApps = MutableStateFlow<List<Pair<String, String>>?>(null)
     fun loadInstalledApps() = viewModelScope.launch {
@@ -469,17 +451,6 @@ class SettingsViewModel @Inject constructor(
             "${context.filesDir.usableSpace / 1_000_000} MB free")
         checks += withContext(Dispatchers.IO) { ReliabilityDoctor.checks(context, zh) }
         doctor.value = checks
-    }
-
-    private suspend fun validateKey(key: String): String? = withContext(Dispatchers.IO) {
-        if (key.length < 20) return@withContext "too short"
-        runCatching {
-            val c = URL("https://api.deepseek.com/models").openConnection() as HttpURLConnection
-            c.setRequestProperty("Authorization", "Bearer $key"); c.connectTimeout = 10_000; c.readTimeout = 10_000
-            val code = c.responseCode
-            c.disconnect()
-            if (code == 200) null else "HTTP $code"
-        }.getOrElse { it.message ?: "network error" }
     }
 
     /** DSH holds the assistant role (默认数字助理). */

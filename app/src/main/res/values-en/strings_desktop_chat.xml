@@ -51,12 +51,9 @@
     <string name="desktop_request_expired">Request expired or resolved. Refresh to check.</string>
     <string name="desktop_writer">Another Codex connection is using this conversation. Your draft is saved. Release the conversation before sending again.</string>
     <string name="desktop_turn_failed">This turn failed. Check Codex on the computer for details.</string>
-    <string name="desktop_attach">Connect</string>
     <string name="desktop_cancel_wait">Cancel wait</string>
-    <string name="desktop_detach">Disconnect</string>
     <string name="desktop_stop_own">Stop</string>
     <string name="desktop_access_label">Access · %1$s</string>
-    <string name="desktop_view">View</string>
     <string name="desktop_project_write">Project write</string>
     <string name="desktop_grant_help">Permission changes are restricted for this device.</string>
     <string name="desktop_attached">Connected</string>

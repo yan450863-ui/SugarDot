@@ -1,5 +1,7 @@
 # Notes for coding agents
 
+SugarDot maintains an Android gateway subset. Use cmd/tangdian-magpie as the entry point. Upstream desktop, site and plugin registry instructions apply only to the full upstream checkout.
+
 ## Subsystem design and review
 
 Before changing a documented subsystem, read its

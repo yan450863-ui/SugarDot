@@ -6,36 +6,53 @@ internal object DirectMessage {
     private val filler = Regex("""^(?:嗯|你|请|帮我|麻烦|还是|再|直接|打开|去|在|用|通过|进入|给|向|到|的|上|里|[，, ])+""")
     private val verb = Regex("""^(?:给我|帮我)?(?:发送|发)(?:一条消息|一条信息|一句话|一条|一句|一个|个|条|消息)?[：:，, ]*""")
 
-    fun matches(request: String, app: String, elements: List<UiElement>, button: UiElement, width: Int, height: Int): Boolean {
-        if (width <= 0 || height <= 0 || request.length !in 3..256 ||
-            button.system || !ScreenDecision.plainSend(button.label)) return false
-        val draft = elements.singleOrNull { it.editable && !it.system } ?: return false
-        val body = draft.text ?: return false
-        if (!ScreenDecision.ordinaryText(body) || "disabled" in draft.flags ||
-            button.x <= draft.x || kotlin.math.abs(button.y - draft.y) > width / 8) return false
+    enum class Issue(val code: String, val guidance: String) {
+        APP("chat_app_mismatch", "应用与指令不符或已切换。重新打开用户指定的应用，再读取聊天页。"),
+        TITLE("chat_title_unreadable", "没有读到唯一的聊天标题。收起遮挡或等待页面稳定后重新读屏，不能用消息气泡代替标题。"),
+        RECIPIENT("chat_recipient_mismatch", "标题与指定对象不匹配。保留现有草稿，返回会话列表，重新选择指定对象并核对标题。"),
+        FIELD("chat_input_unavailable", "找不到唯一可读的正文输入框。关闭弹窗或搜索面板，重新定位聊天输入框。"),
+        DRAFT("chat_draft_mismatch", "草稿与原文不一致。核对标题和完整输入框，只修正本轮自己输入的内容，已有草稿先询问。"),
+        BUTTON("chat_button_unavailable", "未定位到当前输入框旁可用的原生发送按钮。重新读屏并使用最新按钮编号。"),
+        REQUEST("chat_request_unclear", "本轮未能明确识别应用、对象和发送原文。只向用户确认不明确的部分，不能自行推测。"),
+        SENSITIVE("chat_sensitive", "正文含连续数字等潜在敏感内容或超出普通文本范围。保留原文，请用户核对后接手，不要改写或拆分。"),
+        PROTECTED("chat_protected", "此窗口或输入框需要用户处理。保留现场，请用户接手。"),
+        ;
+
+        fun result() = ToolResult.error(code, "未点击发送。$guidance")
+    }
+
+    fun issue(request: String, app: String, elements: List<UiElement>, button: UiElement, width: Int, height: Int): Issue? {
+        if (width <= 0 || height <= 0 || button.system || !ScreenDecision.plainSend(button.label)) return Issue.BUTTON
+        val draft = elements.singleOrNull { it.editable && !it.system } ?: return Issue.FIELD
+        val body = draft.text ?: return Issue.FIELD
+        if ("disabled" in draft.flags) return Issue.FIELD
+        if (button.x <= draft.x || kotlin.math.abs(button.y - draft.y) > width / 8) return Issue.BUTTON
         val header = elements.filter { !it.system && !it.editable && it.y in 1..(height / 5) }
         val controls = header.filter { it.label in titleControls && (it.x < width / 4 || it.x > width * 3 / 4) }
         val title = header.singleOrNull { el ->
             el.readable && el !in controls && el.x in width / 7..width * 3 / 4 && el.y < draft.y &&
                 controls.any { kotlin.math.abs(it.y - el.y) <= width / 24 }
-        }?.label ?: return false
+        }?.label ?: return Issue.TITLE
+        if (!ScreenDecision.ordinaryText(body)) return Issue.SENSITIVE
+        if (request.length !in 3..256) return Issue.REQUEST
         return requested(request.trim(), app, title, body)
     }
 
     // Parse only the instruction around the two literal values. Never treat a substring of a
     // longer recipient, quoted instruction, negation or generated paraphrase as authorization.
-    private fun requested(request: String, app: String, title: String, body: String): Boolean {
-        if (title.length !in 1..32 || title.any { it in "()（）\n" }) return false
-        if (app.length !in 2..40 || app.isBlank() || app.any { it.isISOControl() }) return false
+    private fun requested(request: String, app: String, title: String, body: String): Issue? {
+        if (title.length !in 1..32 || title.any { it in "()（）\n" }) return Issue.TITLE
+        if (app.length !in 2..40 || app.isBlank() || app.any { it.isISOControl() }) return Issue.APP
+        if (app !in request) return Issue.REQUEST
         val at = request.indexOf(title, request.lastIndexOf(app) + app.length)
-        if (at < 0) return false
+        if (at < 0) return Issue.RECIPIENT
         val prefix = request.take(at)
-        if (app !in prefix || prefix.split(app).any { it.isNotEmpty() && !filler.matches(it) }) return false
+        if (app !in prefix || prefix.split(app).any { it.isNotEmpty() && !filler.matches(it) }) return Issue.REQUEST
         val rest = request.drop(at + title.length).trimStart(' ', '，', ',')
-        val action = verb.find(rest) ?: return false
+        val action = verb.find(rest) ?: return Issue.REQUEST
         val message = rest.drop(action.value.length).trim()
         val literal = message.removeSuffix("。").trimEnd()
-        return body == message || body == literal || literal == "“$body”" ||
-            literal == "「$body」" || literal == "\"$body\""
+        return if (body == message || body == literal || literal == "“$body”" ||
+            literal == "「$body」" || literal == "\"$body\"") null else Issue.DRAFT
     }
 }

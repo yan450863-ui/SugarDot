@@ -24,7 +24,23 @@ class DirectMessageTest {
     private val live = SessionLive("chat", running = true, events = listOf(start, message(spoken)), preset = Full)
     private fun checkChat(request: String = spoken, header: UiElement = title, input: UiElement = draft,
                           button: UiElement = send, extras: List<UiElement> = emptyList(), app: String = "微信") =
-        DirectMessage.matches(request, app, listOf(back, header, input, button) + extras, button, 1080, 2340)
+        DirectMessage.issue(request, app, listOf(back, header, input, button) + extras, button, 1080, 2340) == null
+
+    @Test fun correctionDoesNotConsumeSendOrLeakTheDraft() {
+        val gate = ChatSendGate()
+        val pending = requireNotNull(gate.pending(Full) { live })
+        fun inspect(h: UiElement = title, d: UiElement = draft) =
+            DirectMessage.issue(pending.text, "微信", listOf(back, h, d, send), send, 1080, 2340)
+        assertEquals(DirectMessage.Issue.RECIPIENT, inspect(title.copy(text = "另一个人")))
+        assertEquals(DirectMessage.Issue.TITLE, inspect(title.copy(y = 620)))
+        assertEquals(DirectMessage.Issue.DRAFT, inspect(d = draft.copy(text = "问好")))
+        val sensitive = requireNotNull(inspect(d = draft.copy(text = "1234567")))
+        assertEquals(DirectMessage.Issue.SENSITIVE, sensitive)
+        assertFalse(sensitive.guidance.contains("1234567"))
+        assertNull(inspect())
+        assertTrue(pending.claim())
+        assertFalse(pending.claim())
+    }
 
     @Test fun reportedVoiceRequestCanTapExactlyOnceInFull() {
         val gate = ChatSendGate()

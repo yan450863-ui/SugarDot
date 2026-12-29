@@ -15,8 +15,8 @@ import org.robolectric.annotation.Config
 class MagpieSettingsPagesTest {
     @Test fun retiredPagesAreUnavailableWhileDirectProviderPagesRemain() {
         val pages = MagpiePageKind.entries.map { it.name }
-        assertFalse(pages.any { it in setOf("Groups", "Group", "RemoveGroup") })
-        assertTrue(pages.containsAll(listOf("Providers", "Provider", "RemoveProvider", "Key", "AddKey", "KeyProtocol")))
+        assertFalse(pages.any { it in setOf("Groups", "Group", "RemoveGroup", "RemoveProvider", "Key", "AddKey", "KeyProtocol", "ImageModel") })
+        assertTrue(pages.containsAll(listOf("Providers", "Provider", "Preview")))
     }
 
     @Test fun legacySnapshotListsOnlyDirectProvidersAndKeepsTheirModels() {

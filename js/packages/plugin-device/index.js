@@ -146,6 +146,35 @@ async function toDshContent(ctx, exec, content) {
   return out
 }
 
+// Only structured Android codes can establish that a send was blocked before the tap.
+const chatPreflight = new Set([
+  'chat_title_unreadable', 'chat_recipient_mismatch', 'chat_draft_mismatch',
+  'chat_app_mismatch', 'chat_button_unavailable', 'chat_input_unavailable',
+])
+
+export function deviceFailure(result) {
+  const code = result.error?.code ?? 'failed'
+  const message = String(result.error?.message ?? 'the device capability failed').trim()
+  const lines = new Set(['[' + code + '] ' + message])
+  for (const block of Array.isArray(result.content) ? result.content : []) {
+    if (block?.type !== 'text' || typeof block.text !== 'string') continue
+    const text = block.text.trim()
+    if (text && text !== message) lines.add(text)
+  }
+  if (chatPreflight.has(code)) {
+    lines.add('Correct only the reported issue within the original request, then re-read the app, chat title, exact draft and native Send button. Never repeat an unchanged tap or bypass a check.')
+  } else if (code === 'chat_request_unclear') {
+    lines.add('Stop and ask the user for the missing details. Do not infer them from the screen.')
+  } else if (code === 'chat_sensitive' || code === 'chat_protected') {
+    lines.add('Stop. Do not retry, rewrite the message or bypass the safety check.')
+  } else if (code === 'permission_missing') {
+    lines.add('This tool needs an Android permission or system access. Follow the permission instructions in the app.')
+  } else if (code === 'failed') {
+    lines.add('The app did not identify a specific cause. Report the original details. For an uncertain submission use read-only verification and never resend.')
+  }
+  return Object.assign(new Error([...lines].join('\n')), { code })
+}
+
 export function apply(ctx, config = {}) {
   const rawFd = config.fd ?? process.env.DSH_BRIDGE_FD
   const socketName = config.fd == null ? process.env.DSH_BRIDGE_SOCKET : undefined
@@ -217,19 +246,7 @@ export function apply(ctx, config = {}) {
         throw error
       }
       if (result === null || typeof result !== 'object') throw new Error(`${d.name}: the app returned an invalid ToolResult`)
-      if (result.ok !== true) {
-        const code = result.error?.code ?? 'failed'
-        const message = result.error?.message ?? 'the device capability failed'
-        const detail = (Array.isArray(result.content) ? result.content : [])
-          .filter(b => b?.type === 'text' && typeof b.text === 'string').map(b => b.text).join('\n')
-        // Use the app's structured failure code. Messages and tool content can contain external text.
-        const diagnostic = code === 'permission_missing'
-          ? 'This tool needs an Android permission or system access. Follow the permission instructions in the app.'
-          : code === 'failed'
-            ? 'The app did not identify a specific cause. Report the failure with its original details and verify the outcome before retrying.'
-            : ''
-        throw Object.assign(new Error([`[${code}] ${message}`, detail, diagnostic].filter(Boolean).join('\n')), { code })
-      }
+      if (result.ok !== true) throw deviceFailure(result)
       return { content: await toDshContent(ctx, exec, result.content) }
     },
   })

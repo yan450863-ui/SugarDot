@@ -93,11 +93,11 @@ class LocalizedDecodingTest {
         assertEquals("网页搜索（Bing）", ExtensionsClient(engine).list().plugins.single().title!!.get("zh-cn"))
     }
 
-    @Test fun `market search answers its error as a UserError`() = runBlocking {
+    @Test fun `market entry answers its error as a UserError`() = runBlocking {
         val engine = FakeExtEngine()
-        engine.on(ExtMethods.MARKET_SEARCH, """{"error":{"code":"index-unreachable","message":"连不上插件索引。试过：plugin.dshdesk.com（连接超时）。","actions":["retry"],
+        engine.on(ExtMethods.MARKET_ENTRY, """{"error":{"code":"index-unreachable","message":"连不上插件索引。试过：plugin.dshdesk.com（连接超时）。","actions":["retry"],
             "params":{"attempts":[{"host":"plugin.dshdesk.com","reason":"timeout"}]}}}""")
-        try { ExtensionsClient(engine).marketSearch(MarketIndex.DEFAULT_URL, ""); fail("expected ExtException") } catch (e: ExtException) {
+        try { ExtensionsClient(engine).marketEntry(MarketIndex.DEFAULT_URL, "fixture"); fail("expected ExtException") } catch (e: ExtException) {
             assertEquals("index-unreachable", e.error.code)
             assertEquals(listOf(UserError.RETRY), e.error.actions)
         }

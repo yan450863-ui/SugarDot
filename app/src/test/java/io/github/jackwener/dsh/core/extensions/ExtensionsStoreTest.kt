@@ -182,17 +182,9 @@ class ExtensionsStoreTest {
         assertEquals(listOf("b"), ExtensionsStore.activationReport(before, after, setOf("b")).map { it.name })
     }
 
-    @Test fun `client sends flat market queries and unwraps wrapped index lists`() = runBlocking {
-        engine.on(ExtMethods.MARKET_INDEXES, """{"indexes":[{"url":"u","title":{"en":"M"}}]}""")
-        engine.on(ExtMethods.MARKET_SEARCH, """{"url":"u","entries":[],"total":0,"nextOffset":null}""")
+    @Test fun `client handles a missing market entry`() = runBlocking {
         engine.on(ExtMethods.MARKET_ENTRY, """{"entry":null}""")
         val c = ExtensionsClient(engine)
-        assertEquals("u", c.marketIndexes().single().url)
-        c.marketSearch("u", "web")
-        val p = engine.last(ExtMethods.MARKET_SEARCH)
-        assertEquals(JsonPrimitive("web"), p["text"])
-        assertEquals(JsonPrimitive(0), p["offset"])
-        assertEquals("""{"kind":"relevance"}""", p["sort"].toString())
         assertNull(c.marketEntry("u", "x"))
     }
 

@@ -29,6 +29,5 @@
     <string name="header_agent">Agent 预设</string>
     <string name="header_host">主机</string>
     <string name="header_usage">余额与用量</string>
-    <string name="header_version">版本</string>
     <string-array name="work_parts"><item>系统提示词</item><item>工具定义</item><item>对话</item><item>工具结果</item><item>文件</item><item>记忆</item><item>技能</item></string-array>
 </resources>

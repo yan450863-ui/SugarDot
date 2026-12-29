@@ -3,7 +3,6 @@ package io.github.jackwener.dsh.core.extensions
 import io.github.jackwener.dsh.core.engine.JsonRpcException
 import io.github.jackwener.dsh.core.engine.RpcJson
 import kotlinx.serialization.DeserializationStrategy
-import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -12,7 +11,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.putJsonObject
 
 /** One request on the SDK channel; the app's EngineManager peer in production, a fake engine in tests. */
 fun interface ExtRpc {
@@ -43,9 +41,6 @@ object ExtMethods {
     const val ASK_BEFORE_CALL = "android/ext/askBeforeCall"
     const val RESUME = "android/ext/resume"
     const val LOG = "android/ext/log"
-    const val MARKET_INDEXES = "android/ext/market/indexes"
-    const val MARKET_SET_INDEXES = "android/ext/market/setIndexes"
-    const val MARKET_SEARCH = "android/ext/market/search"
     const val MARKET_ENTRY = "android/ext/market/entry"
     const val SKILLS_LIST = "android/ext/skills/list"
     const val SKILLS_PREVIEW = "android/ext/skills/preview"
@@ -54,8 +49,6 @@ object ExtMethods {
     const val SKILLS_REMOVE = "android/ext/skills/remove"
     const val MCP_TEST = "android/ext/mcp/test"
     const val MCP_STATUS = "android/ext/mcp/status"
-    const val MCP_INSTALL = "android/ext/mcp/install"
-    const val MCP_REMOVE = "android/ext/mcp/remove"
 
     /** Notifications (engine → app). */
     const val N_PROGRESS = "android.ext.progress"
@@ -164,21 +157,6 @@ class ExtensionsClient(private val rpc: ExtRpc) {
     suspend fun log(name: String? = null, requestId: String? = null): LogResult =
         call(ExtMethods.LOG, LogResult.serializer(), obj { name?.let { put("name", it) }; requestId?.let { put("requestId", it) } })
 
-    suspend fun marketIndexes(): List<MarketIndexSummary> = call(ExtMethods.MARKET_INDEXES, IndexListDecoder)
-    suspend fun setMarketIndexes(urls: List<String>) {
-        checked(call(ExtMethods.MARKET_SET_INDEXES, JsonElement.serializer(), obj { putJsonArray("urls") { urls.forEach { add(JsonPrimitive(it)) } } }))
-    }
-    /** A failed read throws [ExtException] with the engine's UserError (`index-unreachable` names the sources tried). */
-    suspend fun marketSearch(url: String, text: String?, offset: Int = 0, limit: Int = 30, category: String? = null, refresh: Boolean = false): MarketSearchResult =
-        // The engine passes these on as dsh's MarketQuery (flat on the params).
-        decoded(ExtMethods.MARKET_SEARCH, MarketSearchResult.serializer(), call(ExtMethods.MARKET_SEARCH, JsonElement.serializer(), obj {
-            put("url", url)
-            put("text", text?.trim().orEmpty())
-            category?.let { put("category", it) }
-            putJsonObject("sort") { put("kind", if (text.isNullOrBlank()) "index" else "relevance") }
-            put("offset", offset); put("limit", limit)
-            if (refresh) put("refresh", true)
-        }).let(::checked))
     suspend fun marketEntry(url: String, name: String): MarketEntry? =
         checked(call(ExtMethods.MARKET_ENTRY, JsonElement.serializer(), obj { put("url", url); put("name", name) })).let { el ->
             // `{entry: …|null}`, or the entry itself.
@@ -201,9 +179,6 @@ class ExtensionsClient(private val rpc: ExtRpc) {
     /** [config]: one dsh-mcp-client row config (`transport`, `url`, `headers` with real values, or `command`/`args`). */
     suspend fun mcpTest(config: JsonObject): McpTestResult = call(ExtMethods.MCP_TEST, McpTestResult.serializer(), obj { put("config", config) })
     suspend fun mcpStatus(): McpStatusResult = call(ExtMethods.MCP_STATUS, McpStatusResult.serializer())
-    suspend fun mcpInstall(pkg: String): McpInstallResult = call(ExtMethods.MCP_INSTALL, McpInstallResult.serializer(), obj { put("package", pkg) })
-    suspend fun mcpRemove(pkg: String) { checked(call(ExtMethods.MCP_REMOVE, JsonElement.serializer(), obj { put("package", pkg) })) }
-
     private fun <T> decoded(method: String, de: DeserializationStrategy<T>, el: JsonElement): T = try {
         RpcJson.decodeFromJsonElement(de, el)
     } catch (e: Exception) {
@@ -231,16 +206,5 @@ class ExtensionsClient(private val rpc: ExtRpc) {
                 return UserError(ExtCodes.ENGINE_UNAVAILABLE, e.message.orEmpty())
             return UserError(ExtCodes.UNKNOWN, e.message ?: "error")
         }
-    }
-}
-
-/** `listIndexes` answers a bare array; some engines wrap it as `{indexes: [...]}`. */
-private object IndexListDecoder : DeserializationStrategy<List<MarketIndexSummary>> {
-    private val list = ListSerializer(MarketIndexSummary.serializer())
-    override val descriptor = list.descriptor
-    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): List<MarketIndexSummary> {
-        val el = (decoder as kotlinx.serialization.json.JsonDecoder).decodeJsonElement()
-        val arr = (el as? JsonObject)?.get("indexes") ?: el
-        return decoder.json.decodeFromJsonElement(list, arr)
     }
 }

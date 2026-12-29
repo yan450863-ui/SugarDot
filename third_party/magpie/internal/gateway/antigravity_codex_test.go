@@ -6,8 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -145,21 +143,5 @@ func TestAntigravityForeseesCodexsGPT5Prompt(t *testing.T) {
 	}
 	if c := s.Recent()[0]; !strings.Contains(c.Fallback, antigravityCodexHint) {
 		t.Fatalf("the skip doesn't say why: %q", c.Fallback)
-	}
-}
-
-func TestAntigravityCodexHintIsTheRoutingPages(t *testing.T) {
-	t.Cleanup(provider.AntigravityBuiltinForTest()) // the retired built-in route
-	b, err := os.ReadFile(filepath.Join("..", "gui", "assets", "plugins", "routing", "client.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(b), quote(antigravityCodexHint)) {
-		t.Fatal("plugins/routing/client.js doesn't know the note the gateway adds to Antigravity's refusal of Codex's prompt")
-	}
-	for _, hint := range []string{antigravityHermesHint, antigravityOpenCodeHint, antigravityCodexCLIHint, antigravityPiHint, antigravityRFCHint} {
-		if !strings.Contains(string(b), quote(hint)) {
-			t.Fatalf("plugins/routing/client.js doesn't know the note %.60q", hint)
-		}
 	}
 }

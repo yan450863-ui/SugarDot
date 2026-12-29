@@ -32,15 +32,10 @@
     <string name="magpie_sync">Синхронизировать модели чата</string>
     <string name="magpie_synced">Модели чата синхронизированы</string>
     <string name="magpie_add_provider">Добавить провайдера</string>
-    <string name="magpie_add_key">Добавить ключ</string>
     <string name="magpie_name">Имя провайдера</string>
     <string name="magpie_model_count">Моделей: %1$d</string>
     <string name="magpie_media">URL медиасервиса (необязательно)</string>
     <string name="magpie_model_ids">ID моделей (по одному в строке)</string>
-    <string name="magpie_key">Ключ API</string>
-    <string name="magpie_key_protocol">Протокол ключа</string>
-    <string name="magpie_key_primary">Основной ключ</string>
-    <string name="magpie_key_make_primary">Сделать ключ основным</string>
     <string name="magpie_key_keep">Ключ API (оставьте пустым, чтобы сохранить текущий)</string>
     <string name="magpie_auto">Автоматически</string>
     <string name="magpie_follow_conversation">Использовать модель чата</string>
@@ -60,7 +55,6 @@
     <string name="magpie_probe_failed">Нет данных. Проверьте адрес, ключ и модель.</string>
     <string name="magpie_detect_ok">Доступно</string>
     <string name="magpie_detect_no_reply">Недоступно</string>
-    <string name="magpie_manage_keys">Дополнительные ключи API</string>
     <string name="magpie_key_placeholder">Оставьте пустым, чтобы сохранить текущий ключ</string>
     <string name="magpie_keep_editing">Продолжить правку</string>
     <string name="magpie_discard_edits">Отменить изменения</string>
@@ -83,12 +77,8 @@
     <string name="magpie_manage">Модельные сервисы</string>
     <string name="magpie_title_unavailable">Модель заголовков недоступна</string>
     <string name="magpie_image_ids">ID моделей изображений (по одному в строке)</string>
-    <string name="magpie_routing">Маршрутизация ключей</string>
     <string name="magpie_order">По порядку</string>
-    <string name="magpie_rotate">По очереди</string>
-    <string name="magpie_drain">До исчерпания</string>
     <string name="magpie_usage">Наименьший расход</string>
-    <string name="magpie_weight">По весу</string>
     <string name="magpie_fast">Самый быстрый</string>
     <string name="magpie_remove">Удалить провайдера</string>
     <string name="magpie_preview">Предпросмотр изображения</string>
@@ -99,7 +89,6 @@
     <string name="magpie_preview_generate">Создать изображение</string>
     <string name="magpie_legacy_providers">Настроенные прямые поставщики</string>
     <string name="magpie_privacy_settings">Правила маскировки Magpie</string>
-    <string name="magpie_image_default">Модель изображений Magpie</string>
     <string name="magpie_direct_image_default">Прямая модель изображений по умолчанию</string>
     <string name="magpie_image_uses_explicit">По умолчанию используется выбранная модель Magpie</string>
     <string name="magpie_image_uses_direct">По умолчанию используется сохранённая прямая модель</string>

@@ -173,7 +173,6 @@ class BackNavigationTest {
         val providers = MagpieRoute(MagpiePageKind.Providers.name)
         nav.navigate(providers)
         nav.navigate(MagpieRoute(MagpiePageKind.Provider.name, "fixture"))
-        nav.navigate(MagpieRoute(MagpiePageKind.RemoveProvider.name, "fixture"))
         val confirmation = nav.currentBackStackEntry!!
 
         nav.finishMagpieProviderRemoval(confirmation)

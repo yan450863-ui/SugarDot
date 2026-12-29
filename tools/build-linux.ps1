@@ -71,6 +71,13 @@ if (!$GoExe) { $GoExe = (Get-Command go -ErrorAction SilentlyContinue).Source }
 if (!$GoExe -or !(Test-Path -LiteralPath $GoExe -PathType Leaf)) { throw 'Install Go 1.26.8 or pass -GoExe.' }
 $GoExe = (Resolve-Path -LiteralPath $GoExe).ProviderPath
 $MagpieAssets = Join-Path $toolRoot "out/magpie-native-assets-$Architecture"
+$magpieLicenses = @{
+    'qoder-LICENSE.txt' = 'internal/qoder/LICENSE'
+    'yaml-LICENSE.txt' = 'third_party/yaml.v3/LICENSE'
+    'yaml-NOTICE.txt' = 'third_party/yaml.v3/NOTICE'
+    'jsonschema-LICENSE.txt' = 'third_party/jsonschema/LICENSE'
+}
+
 function Build-Magpie {
     $module = Join-Path $repo 'third_party/magpie'
     $magpieDir = Join-Path $MagpieAssets 'magpie'
@@ -120,6 +127,11 @@ function Build-Magpie {
     }
     foreach ($notice in @('LICENSE', 'THIRD_PARTY_NOTICES')) {
         Copy-Item -LiteralPath (Join-Path $module $notice) -Destination (Join-Path $magpieDir $notice) -Force
+    }
+    $licenseDir = Join-Path $magpieDir 'licenses'
+    New-Item -ItemType Directory -Path $licenseDir -Force | Out-Null
+    foreach ($file in $magpieLicenses.Keys) {
+        Copy-Item -LiteralPath (Join-Path $module $magpieLicenses[$file]) -Destination (Join-Path $licenseDir $file) -Force
     }
     $magpieHash = (Get-FileHash -LiteralPath $magpieCore -Algorithm SHA256).Hash
     $elf = [byte[]]::new(20)
@@ -279,6 +291,9 @@ try {
     if ($magpieHash) {
         $zip = [IO.Compression.ZipFile]::OpenRead($apk)
         try {
+            foreach ($file in $magpieLicenses.Keys) {
+                if (!$zip.GetEntry("assets/magpie/licenses/$file").Length) { throw "Missing Magpie license: $file" }
+            }
             $entry = $zip.GetEntry("lib/$abi/libmagpie.so")
             if (!$entry) { throw 'APK does not contain the Magpie core.' }
             $stream = $entry.Open()

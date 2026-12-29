@@ -1,11 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import io.github.jackwener.dsh.core.mainchat.RecordKind
@@ -21,7 +17,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -52,7 +47,6 @@ import io.github.jackwener.dsh.feature.settings.RoutedProviderBalanceViewModel
 import io.github.jackwener.dsh.feature.settings.ProviderBalanceSettings
 import io.github.jackwener.dsh.feature.settings.SettingsSection
 import io.github.jackwener.dsh.feature.sessiondetails.AgentExportModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -565,33 +559,6 @@ private fun SessionBalance(provider: ProviderConfig?, tokens: String?, onUsage: 
 internal fun PanelGroup(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = Radius.lg, color = Dsh.colors.floating, contentColor = Dsh.colors.labelPrimary) {
         Column(Modifier.padding(vertical = 4.dp), content = content)
-    }
-}
-
-/** One stable entry for both workspace roots. The large hit area opens the file viewer,
- * while the small trailing action chooses the external export folder. */
-@Composable
-internal fun WorkspaceFolderItem(
-    internalName: String, externalName: String, onOpen: () -> Unit, onBrowse: () -> Unit,
-) {
-    val c = Dsh.colors
-    Row(Modifier.fillMaxWidth().heightIn(min = 78.dp).padding(start = 4.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.weight(1f).heightIn(min = 64.dp).pressable(onOpen, Radius.md).padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            DIcon(R.drawable.dsw_folder_open_outline, size = 20.dp, tint = c.labelSecondary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(R.string.header_workspace_files), style = DshType.s14m, color = c.labelPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.header_workspace_internal_summary, internalName),
-                    style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(stringResource(R.string.header_workspace_external_summary, externalName),
-                    style = DshType.xxs12, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
-        }
-        IconBtn(R.drawable.dsw_upload_outline, onBrowse, size = 48.dp, iconSize = 18.dp, tint = c.link,
-            contentDescription = stringResource(R.string.header_external))
     }
 }
 

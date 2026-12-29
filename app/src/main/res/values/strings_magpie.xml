@@ -31,15 +31,10 @@
     <string name="magpie_sync">将模型同步到聊天</string>
     <string name="magpie_synced">聊天模型已同步</string>
     <string name="magpie_add_provider">添加自定义供应商</string>
-    <string name="magpie_add_key">添加密钥</string>
     <string name="magpie_name">供应商名称</string>
     <string name="magpie_model_count">%1$d 个模型</string>
     <string name="magpie_media">媒体服务 URL（可选）</string>
     <string name="magpie_model_ids">模型 ID（每行一个）</string>
-    <string name="magpie_key">API Key</string>
-    <string name="magpie_key_protocol">密钥协议</string>
-    <string name="magpie_key_primary">主用密钥</string>
-    <string name="magpie_key_make_primary">设为主用密钥</string>
     <string name="magpie_key_keep">API Key（留空沿用原密钥）</string>
     <string name="magpie_auto">自动选择</string>
     <string name="magpie_follow_conversation">跟随会话模型</string>
@@ -59,7 +54,6 @@
     <string name="magpie_probe_failed">没有获得有效结果。请核对网址、密钥和模型。</string>
     <string name="magpie_detect_ok">可用</string>
     <string name="magpie_detect_no_reply">未探测到可用接口</string>
-    <string name="magpie_manage_keys">多密钥</string>
     <string name="magpie_key_placeholder">留空沿用原密钥</string>
     <string name="magpie_keep_editing">继续编辑</string>
     <string name="magpie_discard_edits">放弃修改</string>
@@ -96,12 +90,8 @@
     <string name="magpie_manage">模型服务</string>
     <string name="magpie_title_unavailable">标题模型当前不可用</string>
     <string name="magpie_image_ids">显式生图模型 ID（每行一个）</string>
-    <string name="magpie_routing">密钥路由</string>
     <string name="magpie_order">按顺序</string>
-    <string name="magpie_rotate">轮换</string>
-    <string name="magpie_drain">用完再切换</string>
     <string name="magpie_usage">用量最少</string>
-    <string name="magpie_weight">按权重</string>
     <string name="magpie_fast">速度优先</string>
     <string name="magpie_remove">删除供应商</string>
     <string name="magpie_preview">生图预览</string>
@@ -112,7 +102,6 @@
     <string name="magpie_preview_generate">生成图片</string>
     <string name="magpie_legacy_providers">已有直连供应商</string>
     <string name="magpie_privacy_settings">Magpie 脱敏规则</string>
-    <string name="magpie_image_default">Magpie 生图模型</string>
     <string name="magpie_direct_image_default">直连默认生图模型</string>
     <string name="magpie_image_uses_explicit">默认使用指定的 Magpie 生图模型</string>
     <string name="magpie_image_uses_direct">默认使用已保存的直连生图模型</string>

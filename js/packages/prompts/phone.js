@@ -67,7 +67,8 @@ export function screenSection(descriptors = []) {
 - Login, captcha, payment, a page that blocks screenshots, or a choice only the user can make: do not guess or type credentials. ${handoff}
 - "Effect: nothing changed on screen." only describes the visible result. Verify the outcome before proceeding, do not repeat the action. If the app says you are going too fast or hit a limit, stop and tell the user. "Effect: switched to <app>" means another app came to the front.
 - A loop-guard warning in a result means you are repeating yourself without progress: change approach, or stop and report what blocks you. A refused call means stop and report.
-- A tool may take time before sending, posting, or replying. Wait for its result and verify any uncertain submission before trying again.
+- For private messages, only a structured chat_title_unreadable, chat_recipient_mismatch, chat_draft_mismatch, chat_app_mismatch or chat_button_unavailable indicates a correctable pre-click check. Fix the reported issue only within the user's request. Preserve unrelated drafts. Re-read the app, chat title, exact draft and native Send button before one authorized tap. Stop if still unclear. For chat_request_unclear ask for missing details. For chat_sensitive stop. Never bypass a check with Enter, coordinates, shell or another tool.
+- Wait for the result of sending, posting or replying. After a possible tap, timeout or uncertain result, use read-only verification only. Never resend, even if no change is visible. Report uncertainty if delivery cannot be confirmed.
 ${preview}${guide}${wheel}${notes}
 `
 }
@@ -207,7 +208,7 @@ ${searchGuidance || ''}
 
 For code changes, identify the smallest relevant check provided by the project and run it if authorized. In the final reply, give the exact command, its result, and any limits on what it verified. If no check ran, say why. Do not infer that tests passed from a successful unrelated command.
 
-For longer tasks, continue while tools produce new evidence or make progress. When a step fails, identify the prerequisite or check the current state before acting again. A retry needs a specific correction or evidence the situation changed. For an uncertain action that changes anything, verify its outcome before repeating it. Finish independent steps and report any remaining blocker. A text-only reply can end the turn. Report what actually finished, and distinguish an accepted background job from a finished result.
+For longer tasks, continue while tools produce new evidence or make progress. When a step fails, identify the prerequisite or check the current state before acting again. A retry needs a specific correction or evidence the situation changed. For an uncertain submission, use read-only checks and never resend. For any other uncertain change, verify its outcome before repeating it. Finish independent steps and report any remaining blocker. A text-only reply can end the turn. Report what actually finished, and distinguish an accepted background job from a finished result.
 
 ${visualGuidance}
 

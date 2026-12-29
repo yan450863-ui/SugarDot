@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.util.Base64
 import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -81,7 +80,6 @@ import io.github.jackwener.dsh.core.designsystem.DMenu
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
-import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.MenuDivider
 import io.github.jackwener.dsh.core.designsystem.MenuItem
@@ -563,20 +561,6 @@ internal fun EditStrip(e: EditTarget, onCancel: () -> Unit, onDropAttachments: (
     }
 }
 
-
-/** Composer chip: height 28, R8, 13/20 weight 500 secondary, 14 dp icon + chevron. */
-@Composable
-private fun Chip(@DrawableRes icon: Int, label: String?, onClick: () -> Unit, description: String, tint: Color, background: Color) {
-    Row(Modifier.heightIn(min = 28.dp).clip(Radius.sm).background(background).pressable(onClick, Radius.sm)
-        .semantics(mergeDescendants = true) { contentDescription = description }.padding(start = 6.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        DIcon(icon, size = 14.dp, tint = tint)
-        if (label != null) {
-            Spacer(Modifier.width(4.dp))
-            Text(label, style = DshType.xs13m, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Chevron(Modifier.padding(start = 2.dp), size = 12.dp)
-    }
-}
 
 /** 34 dp blue circle for sending, resending an edit or stopping. */
 @Composable

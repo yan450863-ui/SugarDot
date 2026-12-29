@@ -10,9 +10,6 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +31,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme
@@ -46,14 +42,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -61,11 +55,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -74,22 +65,17 @@ import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.BusySend
 import io.github.jackwener.dsh.core.data.ThemeMode
-import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.findActivity
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DInput
-import io.github.jackwener.dsh.core.designsystem.DDialog
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.DTopBar
 import io.github.jackwener.dsh.core.designsystem.DotKind
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.FilterPill
-import io.github.jackwener.dsh.core.designsystem.Fmt
-import io.github.jackwener.dsh.core.designsystem.Hairline
 import io.github.jackwener.dsh.core.designsystem.HDivider
 import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.LocalSugarSettings
@@ -107,7 +93,6 @@ import io.github.jackwener.dsh.core.designsystem.Tag
 import io.github.jackwener.dsh.core.designsystem.Tone
 import io.github.jackwener.dsh.core.diagnostics.Redactor
 import io.github.jackwener.dsh.core.engine.EngineState
-import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.designsystem.LocalSearchPanel
 import io.github.jackwener.dsh.core.designsystem.LocalSearchTarget
@@ -115,7 +100,6 @@ import io.github.jackwener.dsh.core.designsystem.settingSearchTarget
 import io.github.jackwener.dsh.core.provider.PRESETS
 import io.github.jackwener.dsh.core.provider.CUSTOM
 import io.github.jackwener.dsh.core.provider.NATIVE_DEEPSEEK
-import io.github.jackwener.dsh.feature.account.DeepSeekOfficialMark
 import io.github.jackwener.dsh.feature.conversation.HomeViewModel
 import io.github.jackwener.dsh.nav.AppNotesRoute
 import io.github.jackwener.dsh.nav.AutomationRoute
@@ -124,12 +108,7 @@ import io.github.jackwener.dsh.nav.NotifAppsRoute
 import io.github.jackwener.dsh.nav.ProviderRoute
 import io.github.jackwener.dsh.nav.Route
 import io.github.jackwener.dsh.nav.SectionRoute
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-private fun openKeyPage(context: android.content.Context) {
-    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://platform.deepseek.com/api_keys")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-}
 
 @Composable
 fun isZh(): Boolean = LocalConfiguration.current.locales[0].language == "zh"
@@ -618,68 +597,6 @@ private fun GeneralSection(vm: SettingsViewModel) {
             trailing = { DSwitch(s.allowExternalApps, { vm.setAllowExternalApps(it) }) })
     }
     SettingsCard(Modifier.padding(top = 8.dp)) { ReadAloudVoiceSetting() }
-}
-
-@Composable
-private fun ModelSection(vm: SettingsViewModel, onProvider: (String) -> Unit, onBalance: () -> Unit, legacyOnly: Boolean = false) {
-    Spacer(Modifier.height(8.dp))
-    ProvidersCard(vm, onProvider, legacyOnly)
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsLink(stringResource(R.string.routing_balance), icon = R.drawable.dsw_branch_outline, divider = false, onClick = onBalance)
-    }
-}
-
-@Composable
-private fun AgentSection(vm: SettingsViewModel, onAppNotes: () -> Unit) {
-    val c = Dsh.colors
-    val s by vm.settings.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    SettingsCard(Modifier.padding(top = 8.dp)) {
-        SettingsRow(stringResource(R.string.app_notes), stringResource(R.string.app_notes_desc), divider = false, onClick = onAppNotes,
-            trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
-    }
-    var daily by remember(s.dailyTokenLimit) { mutableStateOf(s.dailyTokenLimit.takeIf { it > 0 }?.toString().orEmpty()) }
-    var session by remember(s.sessionTokenLimit) { mutableStateOf(s.sessionTokenLimit.takeIf { it > 0 }?.toString().orEmpty()) }
-    var savingLimits by remember { mutableStateOf(false) }
-    var limitNotice by remember { mutableStateOf<Int?>(null) }
-    val limitSummary = listOfNotNull(
-        s.sessionTokenLimit.takeIf { it > 0 }?.let { "${stringResource(R.string.session_limit)} ${Fmt.tokens(it)}" },
-        s.dailyTokenLimit.takeIf { it > 0 }?.let { "${stringResource(R.string.daily_limit)} ${Fmt.tokens(it)}" },
-    ).joinToString(" · ")
-    SettingsDisclosure(R.string.set_agent_loop, stringResource(R.string.set_agent_loop),
-        limitNotice?.let { stringResource(it) } ?: limitSummary.ifBlank { stringResource(R.string.off) },
-        icon = R.drawable.dsw_gauge_outline) {
-        val dailyValue = daily.ifBlank { "0" }.toLongOrNull()
-        val sessionValue = session.ifBlank { "0" }.toLongOrNull()
-        val valid = dailyValue != null && sessionValue != null
-        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsField(session, { session = it.filter(Char::isDigit); limitNotice = null }, stringResource(R.string.session_limit),
-                enabled = !savingLimits, keyboardType = KeyboardType.Number, isError = sessionValue == null)
-            SettingsField(daily, { daily = it.filter(Char::isDigit); limitNotice = null }, stringResource(R.string.daily_limit),
-                enabled = !savingLimits, keyboardType = KeyboardType.Number, isError = dailyValue == null)
-            val status = if (valid) limitNotice ?: R.string.limit_hint else R.string.sugar_token_limit_invalid
-            Text(stringResource(status), style = DshType.xxs12,
-                color = if (!valid || status == R.string.sugar_settings_save_failed) c.error else c.labelSecondary)
-            DButton(stringResource(if (savingLimits) R.string.system_preset_saving else R.string.save), {
-                if (dailyValue == null || sessionValue == null || savingLimits) return@DButton
-                savingLimits = true
-                limitNotice = null
-                scope.launch {
-                    try {
-                        vm.setLimits(dailyValue, sessionValue)
-                        limitNotice = R.string.saved
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        limitNotice = R.string.sugar_settings_save_failed
-                    } finally {
-                        savingLimits = false
-                    }
-                }
-            }, Modifier.align(Alignment.End), size = BtnSize.Sm, enabled = valid && !savingLimits &&
-                (dailyValue != s.dailyTokenLimit || sessionValue != s.sessionTokenLimit))
-        }
-    }
 }
 
 internal fun groupLabel(g: ToolGroup) = when (g) {

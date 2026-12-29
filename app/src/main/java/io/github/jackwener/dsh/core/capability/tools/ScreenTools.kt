@@ -408,44 +408,51 @@ class ScreenTools @Inject constructor(
     private fun outward(hit: Hit) = OutwardAction.matches(hit.label) && (hit.node == null || clickable(hit.node) != null)
 
     /** Only a native node may send. An OCR or coordinate hit is never sufficient. */
-    private fun chatSendButton(r: Read, hit: Hit, request: String): AccessibilityNodeInfo? {
-        val pkg = r.frame.packageName ?: return null
-        if (hit.node == null || !ScreenDecision.plainSend(hit.label) || pkg == context.packageName ||
-            pkg == android.provider.Telephony.Sms.getDefaultSmsPackage(context)) return null
+    private sealed interface SendCheck {
+        class Ready(val button: AccessibilityNodeInfo) : SendCheck
+        class Correct(val issue: DirectMessage.Issue) : SendCheck
+    }
+
+    private fun chatSendButton(r: Read, hit: Hit, request: String): SendCheck {
+        val pkg = r.frame.packageName ?: return SendCheck.Correct(DirectMessage.Issue.APP)
+        if (hit.node == null || !ScreenDecision.plainSend(hit.label))
+            return SendCheck.Correct(DirectMessage.Issue.BUTTON)
+        if (pkg == context.packageName ||
+            pkg == android.provider.Telephony.Sms.getDefaultSmsPackage(context)) return SendCheck.Correct(DirectMessage.Issue.PROTECTED)
         val app = runCatching {
             val pm = context.packageManager
             pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-        }.getOrNull() ?: return null
+        }.getOrNull() ?: return SendCheck.Correct(DirectMessage.Issue.APP)
         val nodes = r.snap.nodes
         val index = nodes.indices.singleOrNull { i ->
             val n = nodes[i]
             ScreenDecision.plainSend(r.frame.elements[i].label) &&
                 n == hit.node
-        } ?: return null
+        } ?: return SendCheck.Correct(DirectMessage.Issue.BUTTON)
         val label = nodes[index]
         if (nodes.indices.firstOrNull { !r.frame.elements[it].system }?.let { nodes[it].windowId } != label.windowId)
-            return null
-        val button = clickable(label) ?: return null
+            return SendCheck.Correct(DirectMessage.Issue.BUTTON)
+        val button = clickable(label) ?: return SendCheck.Correct(DirectMessage.Issue.BUTTON)
         if (listOf(label, button).any { n ->
                 n.packageName?.toString() != pkg || n.windowId != label.windowId ||
                     !n.isVisibleToUser || !n.isEnabled || n.isPassword || n.isEditable ||
                     listOf(n.text, n.contentDescription).any { !it.isNullOrBlank() && !ScreenDecision.plainSend(it.toString()) }
-            }) return null
+            }) return SendCheck.Correct(DirectMessage.Issue.BUTTON)
         val elements = nodes.indices.filter {
             nodes[it].windowId == label.windowId && nodes[it].packageName?.toString() == pkg
         }.map { i ->
             val element = r.frame.elements[i]
             if (!element.editable) element else {
                 val field = nodes[i]
-                if (field.isPassword || field.isShowingHintText) return null
+                if (field.isPassword) return SendCheck.Correct(DirectMessage.Issue.PROTECTED)
+                if (field.isShowingHintText) return SendCheck.Correct(DirectMessage.Issue.FIELD)
                 // Screen reads abbreviate long text. Verify the entire real draft, never the preview.
                 element.copy(text = TextInput.shownText(field))
             }
         }
         val size = metrics(r.snap.displayId)
-        return button.takeIf {
-            DirectMessage.matches(request, app, elements, r.frame.elements[index], size.widthPixels, size.heightPixels)
-        }
+        val issue = DirectMessage.issue(request, app, elements, r.frame.elements[index], size.widthPixels, size.heightPixels)
+        return if (issue == null) SendCheck.Ready(button) else SendCheck.Correct(issue)
     }
 
     /**
@@ -593,10 +600,11 @@ class ScreenTools @Inject constructor(
                     // Re-read after any wait and approval lookup. Never use a stale label or fall back to a tap.
                     val fresh = read(call, d)
                     if (fresh.frame.packageName != r.frame.packageName)
-                        return ToolResult.error("stale_target", "Foreground app changed. No message sent.")
-                    val button = chatSendButton(fresh, target(fresh), chatSend.text)
-                        ?: return ToolResult.error("chat_not_verified",
-                            "Nothing sent. Check the requested app, chat title and exact draft. Do not use another input method. If unverifiable, stop and report.")
+                        return DirectMessage.Issue.APP.result()
+                    val button = when (val check = chatSendButton(fresh, target(fresh), chatSend.text)) {
+                        is SendCheck.Correct -> return check.issue.result()
+                        is SendCheck.Ready -> check.button
+                    }
                     EngineCalls.ensureCallActive()
                     if (!chatSend.claim()) return ToolResult.error("chat_send_inactive",
                         "Request changed or Send was already attempted. No further tap. Read the chat, do not retry.")

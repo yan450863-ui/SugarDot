@@ -88,9 +88,7 @@ func TestCompatible(t *testing.T) {
 	}
 }
 
-// Core never imports a plugin, and a plugin never imports another: they
-// reach each other through services. main.go and plugins/all alone gather
-// them; a test may too.
+// Android uses the gateway directly. Desktop plugin imports are forbidden.
 func TestPluginsImportOnlyCore(t *testing.T) {
 	root := filepath.Join("..", "..")
 	const mod = "github.com/yetone/magpie/plugins/"
@@ -118,32 +116,15 @@ func TestPluginsImportOnlyCore(t *testing.T) {
 			if !strings.HasPrefix(p, mod) {
 				continue
 			}
-			switch {
-			case rel == "main.go" && p == mod+"all":
-			case strings.HasPrefix(rel, "plugins/all/"):
-			case strings.HasPrefix(rel, "plugins/"):
-				t.Errorf("%s imports %s: a plugin never imports another", rel, p)
-			default:
-				t.Errorf("%s imports %s: core never imports a plugin", rel, p)
-			}
+			t.Errorf("%s imports desktop plugin %s", rel, p)
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// and every plugin is gathered
-	dirs, err := os.ReadDir(filepath.Join(root, "plugins"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	all, err := os.ReadFile(filepath.Join(root, "plugins", "all", "all.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, d := range dirs {
-		if d.IsDir() && d.Name() != "all" && !strings.Contains(string(all), `"`+mod+d.Name()+`"`) {
-			t.Errorf("plugins/all doesn't import plugins/%s", d.Name())
-		}
+	// The Android gateway intentionally has no desktop plugin registry.
+	if _, err := os.Stat(filepath.Join(root, "plugins")); !os.IsNotExist(err) {
+		t.Fatal("unexpected desktop plugin registry", err)
 	}
 }

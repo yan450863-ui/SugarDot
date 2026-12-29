@@ -3,8 +3,6 @@ package io.github.jackwener.dsh.feature.settings
 import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,21 +19,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Radius
-import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
-import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.designsystem.choiceTile
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -61,40 +50,6 @@ internal fun SettingsDisclosure(
             Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState())
                 .padding(bottom = 20.dp)) { content(close) }
         }
-    }
-}
-
-@Composable
-internal fun SettingsDisclosureHeader(
-    title: String,
-    summary: String?,
-    expanded: Boolean,
-    group: Boolean = false,
-    icon: Int? = null,
-    enabled: Boolean = true,
-    onToggle: () -> Unit,
-) {
-    val colors = Dsh.colors
-    val state = stringResource(if (expanded) R.string.sugar_settings_expanded else R.string.sugar_settings_collapsed)
-    val enlarged = LocalDensity.current.fontScale >= 1.2f
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
-            .semantics { stateDescription = state }.pressable(onToggle, Radius.md, enabled)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        icon?.let {
-            if (group) DIcon(it, size = 18.dp, tint = colors.labelSecondary)
-            else SettingsRowIcon(it)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(title, style = if (group) DshType.xxs12m else DshType.s14m,
-                color = if (group) colors.labelSecondary else colors.labelPrimary)
-            if (!summary.isNullOrBlank()) Text(summary, style = DshType.xxxs11, color = colors.labelSecondary,
-                maxLines = if (enlarged) 2 else 1, overflow = TextOverflow.Ellipsis)
-        }
-        DIcon(if (expanded) R.drawable.dsw_chevron_up_outline else R.drawable.dsw_chevron_down_outline,
-            size = 16.dp, tint = colors.labelSecondary)
     }
 }
 

@@ -51,12 +51,9 @@
     <string name="desktop_request_expired">请求已失效或已处理，请刷新。</string>
     <string name="desktop_writer">接入失败。电脑仍占用原对话，请先在电脑端释放。草稿已保留。</string>
     <string name="desktop_turn_failed">Codex 本轮执行失败，请在电脑上查看原因。</string>
-    <string name="desktop_attach">接入</string>
     <string name="desktop_cancel_wait">取消等待</string>
-    <string name="desktop_detach">取消接入</string>
     <string name="desktop_stop_own">停止生成</string>
     <string name="desktop_access_label">权限 · %1$s</string>
-    <string name="desktop_view">查看</string>
     <string name="desktop_project_write">项目写入</string>
     <string name="desktop_grant_help">电脑已限制此设备的权限切换。</string>
     <string name="desktop_attached">已接入</string>

@@ -384,30 +384,3 @@ func saveImageModels(id string, models []string) error {
 		return nil
 	})
 }
-
-func updateKey(w http.ResponseWriter, r *http.Request) {
-	var in struct {
-		ID, Ref, Action, Protocol string
-		On                        bool
-	}
-	if !decodeInput(w, r, &in) {
-		return
-	}
-	var err error
-	switch in.Action {
-	case "on":
-		err = provider.SetKeyOn(in.ID, in.Ref, in.On)
-	case "protocol":
-		err = provider.SetKeyProtocol(in.ID, in.Ref, provider.Protocol(in.Protocol))
-	case "primary":
-		err = provider.UseKey(in.ID, in.Ref)
-	default:
-		http.Error(w, "unsupported key action", http.StatusBadRequest)
-		return
-	}
-	if err != nil {
-		http.Error(w, "key could not be updated", http.StatusBadRequest)
-		return
-	}
-	snapshot(w, r)
-}
