@@ -15,6 +15,9 @@ import kotlinx.serialization.json.*
 internal class PeerLinks(private val remotes: RemoteEngines) {
     internal class Link(val host: RemoteHost, val agent: String, val mode: String, val room: String = UUID.randomUUID().toString()) {
         val title get() = "${host.displayName} · $agent"
+        var phoneTools = false
+            internal set
+        val seen = ConcurrentHashMap.newKeySet<String>()
     }
     private val active = MutableStateFlow<Map<String, Link>>(emptyMap())
     val links = active.asStateFlow()
@@ -31,7 +34,10 @@ internal class PeerLinks(private val remotes: RemoteEngines) {
                 if (!state.desktop) return@withTimeoutOrNull null
                 val result = peer.request("desktop/coop", buildJsonObject {
                     put("mode", link.mode); put("room", link.room); put("agent", link.agent); put("op", op)
-                    for (key in listOf("pin", "after", "request", "text", "task")) args[key]?.let { put(key, it) }
+                    if (op == "link" && link.mode == "mcp") put("phoneTools",1)
+                    val keys = if (op == "phone_check" || op == "phone_done") listOf("claim","request","state","text")
+                        else listOf("pin", "after", "request", "text", "task")
+                    for (key in keys) args[key]?.let { put(key, it) }
                 })
                 (result as? JsonObject)?.takeIf { engine.sdkIfReady() === peer }
             }
@@ -46,9 +52,14 @@ internal class PeerLinks(private val remotes: RemoteEngines) {
         try {
             val r = rpc(link, "link", buildJsonObject { if (pin.isNotEmpty()) put("pin", pin) }, true)
             if (r?.get("linked") != JsonPrimitive(true) || pending[id] !== link) return@withLock false
+            link.phoneTools = link.mode == "mcp" && r["phoneTools"] == JsonPrimitive(1)
             active.update { it + (id to link) }
             true
         } finally { pending.remove(id, link) }
+    }
+    fun forgetHost(hostId: String) {
+        pending.forEach { (id, link) -> if (link.host.id == hostId) pending.remove(id, link) }
+        active.update { links -> links.filterValues { it.host.id != hostId } }
     }
     fun forget(id: String): Link? {
         pending.remove(id)
@@ -67,11 +78,28 @@ internal class PeerLinks(private val remotes: RemoteEngines) {
     }
     suspend fun close(id: String) { forget(id)?.let { rpc(it, "close") } }
     suspend fun exchange(id: String, link: Link, op: String, args: JsonObject): String? = lock(id).withLock {
-        if (active.value[id] !== link) return@withLock null
+        if (active.value[id] !== link || op !in setOf("info","read","task","send","cancel")) return@withLock null
         val response = rpc(link, op, args) ?: return@withLock null
         if (active.value[id] !== link) return@withLock null
         buildJsonObject {
             put("peer", link.title); put("mode", link.mode); put("untrustedPeerData", response)
         }.toString()
+    }
+    suspend fun nextPhoneCall(id: String, link: Link): PeerCall? {
+        if (!link.phoneTools || active.value[id] !== link || link.seen.size >= 64) return null
+        val result = rpc(link,"phone_next") ?: return null
+        if (result["error"] == JsonPrimitive("offline") || result["error"] == JsonPrimitive("locked")) {
+            active.update { if (it[id] === link) it - id else it }
+            return null
+        }
+        if (result["pending"] != JsonPrimitive(true) || active.value[id] !== link) return null
+        val call = runCatching { Json.decodeFromJsonElement<PeerCall>(result).checked() }.getOrNull() ?: return null
+        return call.takeIf { link.seen.add(it.request) }
+    }
+    suspend fun verifyCall(id: String, link: Link, call: PeerCall): Boolean =
+        active.value[id] === link && rpc(link,"phone_check",call.response())?.get("active") == JsonPrimitive(true) &&
+            active.value[id] === link
+    suspend fun finishCall(id: String, link: Link, call: PeerCall, result: PeerResult) {
+        if (active.value[id] === link) rpc(link,"phone_done",call.response(result))
     }
 }

@@ -1,0 +1,14 @@
+<resources>
+    <string name="cap_manual">Manual</string>
+    <string name="cap_auto">Auto</string>
+    <string name="cap_last">Last used</string>
+    <string name="cap_decide">Model decides</string>
+    <string name="cap_force">Force</string>
+    <string name="cap_force_hint">New subagents use the selected model.</string>
+    <string name="cap_decide_hint">The chat model chooses a model for each subagent.</string>
+    <string name="cap_unspecified">Defaults to the chat model</string>
+    <string name="cap_only_free">Free only</string>
+    <string name="cap_count">Search results</string>
+    <string name="cap_search_count">Built-in search · %1$d results</string>
+    <string name="cap_vision_fallback">%1$s · image reader</string>
+</resources>

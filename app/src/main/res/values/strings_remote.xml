@@ -2,20 +2,21 @@
 <!-- Remote mode (#51): SSH to a computer and drive the dsh installed there. -->
 <resources>
     <string name="set_remote">远程主机</string>
-    <string name="remote_intro">手机和电脑连到同一局域网，分别扫描 DSH NEXT 或 Codex 插件的配对码。在左侧栏底部切换主机。</string>
-    <string name="remote_scope_note">远程任务在电脑上运行，无法操作手机。手动添加 Linux 或 macOS 主机需开启 SSH 并安装 dsh 0.2.2 或更高版本。</string>
-    <string name="remote_scan">扫码连接 DSH / Codex</string>
-    <string name="remote_scan_prompt">请扫描电脑上的 SugarDot 配对码</string>
+    <string name="remote_intro">扫码、粘贴链接或用 SSH 登录</string>
+    <string name="remote_scope_note">已配对的设备直接点名称连接。文件和电脑工具在本机对话右侧栏使用。</string>
+    <string name="remote_scan_picture">从图片扫描配对码</string>
+    <string name="remote_scan">扫码连接</string>
+    <string name="remote_scan_prompt">请扫描糖点配对码或 DSH Web 登录码</string>
     <string name="remote_scan_camera">请允许相机权限后重新扫码</string>
     <string name="remote_scan_expired">配对码已失效，请在电脑上刷新</string>
     <string name="remote_scan_failed">配对未完成，请在电脑上刷新二维码后重试</string>
-    <string name="remote_paired">已保存 %1$s 配对信息</string>
+    <string name="remote_paired">已配对 %1$s，下次点主机即可连接</string>
     <string name="remote_state_idle">未连接</string>
     <string name="remote_state_offline">离线</string>
     <string name="remote_tap_connect">点击连接</string>
     <string name="remote_tap_retry">点击重试</string>
     <string name="remote_dsh_pair_again">配对验证失败，请在电脑上点「连接手机」重新扫码</string>
-    <string name="remote_dsh_check_address">检查 DSH 插件，电脑地址变更后请重新扫码</string>
+    <string name="remote_dsh_check_address">请先检查电脑服务和网络，地址变更时再扫码</string>
     <string name="remote_reconnect">重新连接</string>
     <string name="remote_cancel_connect">取消连接</string>
     <string name="remote_workspace">工作区</string>
@@ -24,9 +25,10 @@
     <string name="remote_this_phone">本机</string>
     <string name="remote_this_phone_desc">在手机上运行，可操作手机</string>
     <string name="remote_hosts">主机</string>
-    <string name="remote_add">添加远程主机</string>
+    <string name="remote_ssh_hint">使用 SSH 登录远端并启动 DSH</string>
+    <string name="remote_add">手动添加 SSH 主机</string>
     <string name="remote_edit">远程主机</string>
-    <string name="remote_connect_computer">连接电脑…</string>
+    <string name="remote_connect_computer">连接电脑</string>
     <string name="remote_manage">管理远程主机…</string>
     <string name="remote_state_connected">已连接</string>
     <string name="remote_state_connecting">正在连接…</string>
@@ -40,9 +42,9 @@
     <string name="remote_hero">在 %1$s 上运行</string>
 
     <string name="remote_name">名称</string>
-    <string name="remote_name_hint">家里的电脑</string>
+    <string name="remote_name_hint">云端 DSH</string>
     <string name="remote_host">主机地址</string>
-    <string name="remote_host_desc">IPv4、IPv6 或域名，例如 192.168.1.10、home.example.com</string>
+    <string name="remote_host_desc">填服务器 IP、域名或手机可达的 Tailscale 地址，不含 https:// 和路径</string>
     <string name="remote_port">端口</string>
     <string name="remote_user">用户名</string>
     <string name="remote_auth">认证方式</string>
@@ -55,15 +57,15 @@
     <string name="remote_passphrase">私钥密码</string>
     <string name="remote_passphrase_desc">私钥没有加密就留空</string>
     <string name="remote_secret_stored">已保存（留空则不修改）</string>
-    <string name="remote_dsh_group">电脑上的 dsh</string>
+    <string name="remote_dsh_group">远端 DSH</string>
     <string name="remote_workdir">工作目录</string>
     <string name="remote_workdir_desc">新会话从这里开始；留空为用户主目录，支持 ~/</string>
     <string name="remote_command">dsh 命令</string>
-    <string name="remote_command_desc">找不到时填完整路径（在电脑上运行 which dsh 查看），也可以是 npx -y @deepseek-ai/dsh</string>
+    <string name="remote_command_desc">通常填 dsh，糖点自动添加 --profile sdk。找不到命令时填完整路径。</string>
     <string name="remote_model">模型</string>
-    <string name="remote_model_desc">电脑上 dsh 可用的模型服务和模型 id，例如 deepseek-official / deepseek-flash</string>
+    <string name="remote_model_desc">填写远端已配置的供应商和模型 ID</string>
     <string name="remote_share_key">使用本机的 DeepSeek API key</string>
-    <string name="remote_share_key_desc">通过 SSH 通道交给电脑上的 dsh（不写入电脑磁盘，也不出现在命令行里）；关闭则使用电脑自己的配置</string>
+    <string name="remote_share_key_desc">默认使用远端配置。开启后会把手机密钥传给远端 DSH。</string>
     <string name="remote_env">环境变量</string>
     <string name="remote_env_desc">每行一个 KEY=value，传给电脑上的 dsh</string>
     <string name="remote_hostkey">主机指纹</string>
@@ -72,7 +74,7 @@
     <string name="remote_hostkey_none_desc">首次「测试连接」时会显示电脑的 SHA256 指纹，确认后才会连接</string>
     <string name="remote_test">测试连接</string>
     <string name="remote_testing">正在连接并启动 dsh…</string>
-    <string name="remote_test_ok">测试通过：dsh 可在 %1$s 启动。请保存主机，在工作区选中它，再发送消息建立会话。</string>
+    <string name="remote_test_ok">已在 %1$s 初始化 DSH。保存后从左下角选择主机。尚未调用模型。</string>
     <string name="remote_invalid_host">请填写有效的主机地址</string>
     <string name="remote_invalid_port">端口应为 1–65535</string>
     <string name="remote_invalid_user">请填写用户名</string>
@@ -112,4 +114,27 @@
     <string name="remote_err_host_missing">这台远程主机已被删除。</string>
     <string name="remote_fork_unsupported">电脑上的 dsh 不支持分叉</string>
     <string name="remote_err_other">远程连接出错：%1$s</string>
+    <string name="remote_linked_tools">已配对的工具</string>
+    <string name="remote_tool_work">传文件、运行电脑任务</string>
+    <string name="remote_tool_files">在手机与电脑间传文件</string>
+    <string name="remote_tool_coop">在本机对话中连接电脑助手</string>
+    <string name="remote_web_paste">粘贴连接信息</string>
+    <string name="remote_web_link_hint">自动识别糖点配对码或 DSH Web 链接</string>
+    <string name="remote_web_connect">连接 DSH Web</string>
+    <string name="remote_web_continue">连接</string>
+    <string name="remote_web_invalid">请使用此主机完整的 DSH Web 登录链接或二维码</string>
+    <string name="remote_web_http_body">HTTP 明文传输登录凭据和对话，可能被截取。公网请改用 HTTPS。</string>
+    <string name="remote_web_secret">请核对地址。登录链接和二维码能访问对话，请勿转发。</string>
+    <string name="remote_web_pair_again">登录已失效，请使用此主机的新链接或二维码</string>
+    <string name="remote_web_pair_failed">无法验证 DSH Web，请检查地址、网络和服务版本。一次性码请重新生成。</string>
+    <string name="remote_web_tls">无法建立安全连接，请检查主机证书</string>
+    <string name="remote_web_refresh">更新此主机的登录</string>
+    <string name="remote_web_delete">仅移除本机保存的地址和登录信息，远端对话会保留。</string>
+    <string name="remote_web_choose">选择左侧的已有对话，或在远端新建对话</string>
+    <string name="remote_web_send">发送到 DSH Web</string>
+    <string name="remote_web_stop">停止当前生成</string>
+    <string name="remote_web_return">返回远端对话列表</string>
+    <string name="remote_web_disconnected">仅断开手机连接，远端任务继续运行</string>
+    <string name="remote_web_transport">HTTP 明文连接</string>
+    <string name="remote_first_auth">首次连接需配对码、登录链接或主机授权。已有设备直接点名称连接。</string>
 </resources>

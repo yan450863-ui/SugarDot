@@ -100,7 +100,7 @@ const safeName = name => typeof name === 'string' && !name.includes('://') && na
 export function desktopChannel(ctx, root, authorized, signal, options = {}) {
   const known = new Set()
   const canUpload = () => authorized() && Boolean(options.uploads?.())
-  const inbox = mobileInbox(signal, canUpload)
+  const inbox = mobileInbox(signal, canUpload, true)
   const writing = new Set()
   const cached = new Map()
   const labels = new Map()
@@ -145,7 +145,8 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
         await checkPath(snapshot.session.cwd)
       } catch { continue }
       known.add(row.sessionId)
-      sessions.push({ id: row.sessionId, title: snapshot.title?.title?.slice(0, 160) ?? '', running: Boolean(row.running),
+      const live = ctx.agents.get(row.sessionId)
+      sessions.push({ id: row.sessionId, title: snapshot.title?.title?.slice(0, 160) ?? '', running: live ? live.status === 'running' : Boolean(row.running),
         project: allSessions() ? path.basename(snapshot.session.cwd) || snapshot.session.cwd
           : path.relative(root, snapshot.session.cwd) || path.basename(root), updated: Number(new Date(row.updatedAt)) || 0 })
     }
@@ -212,7 +213,7 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
         inside(root, await realpath(header.cwd)) && inside(root, await realpath(folder))
       if (before === scopeOnly) return { folder, withinProject, origin: header.origin }
       const page = history(events, before, client.tools === 1, agent?.status === 'running')
-      if (before === Infinity && options.uploads && client.workspace === 1) page.uploadAllowed = withinProject && canUpload()
+      if (before === Infinity && options.uploads && client.workspace === 1) page.uploadAllowed = canUpload()
       if (metrics) {
         const summary = desktopMetrics(events, observation.projections?.values, page.messages, before === Infinity ? client.zone : undefined)
         if (before === Infinity) page.summary = summary
@@ -324,11 +325,11 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       let cwd
       if (action === 'uploadStart' || action === 'uploadFinish') {
         const scope = await read(query, id, scopeOnly)
-        requireDesktop(scope.withinProject && !writing.has(id), 'files-locked')
+        requireDesktop(!writing.has(id), 'files-locked')
         const agent = ctx.agents.get(id)
         requireDesktop(!agent || agent.status === 'idle' && !agent.inbox?.hasPending, 'busy')
         cwd = await realpath(scope.folder)
-        requireDesktop(inside(root,cwd) && visible(id,scope.origin), 'hidden')
+        requireDesktop(visible(id,scope.origin), 'hidden')
       }
       try { return await inbox.transfer(action, params, cwd) }
       catch { return {error:canUpload() ? 'upload_failed' : 'inbox_denied'} }
@@ -398,7 +399,7 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       requireDesktop(typeof requestId === 'string' && /^[a-f0-9-]{36}$/.test(requestId))
       let prompt = text
       if (uploadId) {
-        requireDesktop(scope.withinProject && canUpload(), 'inbox_denied')
+        requireDesktop(canUpload(), 'inbox_denied')
         try { prompt = await inbox.prompt(id, await realpath(scope.folder), uploadId, text) }
         catch { return {error:'upload_failed'} }
         ready()

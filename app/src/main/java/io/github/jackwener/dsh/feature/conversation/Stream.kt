@@ -2,6 +2,7 @@ package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.designsystem.*
 
+import io.github.jackwener.dsh.core.designsystem.Hairline
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -190,36 +191,6 @@ internal fun ChatStream(
     val hasLineage by rememberUpdatedState(!lineage.isEmpty)
     val currentRows by rememberUpdatedState(rows)
     val pauseFollowing by rememberUpdatedState({ follow = false })
-    // Seed the first layout from the unchanged row below the insertion. No post-frame scroll.
-    val toggleProcess: (String, String) -> Unit = { control, stateKey ->
-        pauseFollowing()
-        val visible = listState.layoutInfo.visibleItemsInfo
-        val position = visible.indexOfFirst { it.key == control }
-        if (expanded[stateKey] == true) expanded.remove(stateKey) else expanded[stateKey] = true
-        if (position >= 0) {
-            val next = rowCache.project(conv, expanded.toMap())
-            val below = visible.getOrNull(position + 1)
-            val edge = below?.takeIf { next.any { r -> r.key == it.key } } ?: visible[position]
-            val target = next.indexOfFirst { it.key == edge.key }
-            if (target >= 0) listState.requestScrollToItem(target + if (hasLineage) 1 else 0, -edge.offset)
-        }
-    }
-    val navigation = LocalStreamNavigation.current
-    val currentPhase by rememberUpdatedState(LocalStreamPhase.current)
-    androidx.compose.runtime.DisposableEffect(navigation, listState) {
-        navigation?.locate = {
-            val phase = currentPhase
-            val index = currentRows.indexOfLast { item ->
-                item.turn.status == TurnStatus.Running && item is ConversationRow.Step && item.live &&
-                    item.block.key == phase?.activity?.tool?.key
-            }.takeIf { it >= 0 } ?: currentRows.indexOfLast { it is ConversationRow.Header }
-            if (index >= 0 && phase?.kind != StreamKind.Reply) {
-                follow = false
-                listState.requestScrollToItem(index + if (hasLineage) 1 else 0)
-            } else follow = true
-        }
-        onDispose { navigation?.locate = null }
-    }
     val turnPicker = remember(live.sessionId) { TurnPickerState() }
     val mascotOutcome = rememberMascotOutcome(live, conv.turns.lastOrNull())
     val followThreshold = with(LocalDensity.current) { 16.dp.roundToPx() }
@@ -361,8 +332,9 @@ internal fun ChatStream(
                         if (DshNotice.isNotice(user.text)) DshNoticeRow(user.text)
                         else UserMessage(user, compact, rowActions?.takeIf { user.messageId != null }, live.hostId == null, pauseFollowing)
                     }
-                    is ConversationRow.Header -> ProcessHeader(row, live, turn.key == conv.turns.lastOrNull()?.key,
-                        artifacts?.changes(turn.endTime)) { toggleProcess(row.key, processExpansionKey(turn)) }
+                    is ConversationRow.Header, is ConversationRow.Group, is ConversationRow.Step ->
+                        TurnProcessRow(row, live, turn.key == conv.turns.lastOrNull()?.key, artifacts?.changes(turn.endTime),
+                            !showRunStatusInStream, pauseFollowing) { key -> expanded[key] = expanded[key] != true }
                     is ConversationRow.Outcome -> Column {
                         InlineDataCharts(turn, artifacts)
                         InlineWorkspaceImages(turn, artifacts, row.directory)
@@ -374,18 +346,6 @@ internal fun ChatStream(
                         }
                         TurnOutcome(turn, turn.key == conv.turns.lastOrNull()?.key, live.running, onRetry, onOpenSettings, onContinue)
                     }
-                    is ConversationRow.Group -> ProcessGroup(row) { toggleProcess(row.key, row.expansionKey) }
-                    is ConversationRow.Detail -> ProcessDetail(row.tool, live.sessionId)
-                    is ConversationRow.Step -> when (val block = row.block) {
-                        is Block.Compaction -> CompactionRow(block, pauseFollowing)
-                        is Block.Notice -> NoticeRow(block)
-                        is Block.Reasoning -> ProcessThought(block, row.count, row.live &&
-                            LocalStreamPhase.current?.kind == StreamKind.Think, pauseFollowing)
-                        is Block.Tool -> ProcessTool(block, row.grouped, row.detail) {
-                            toggleProcess(row.key, turn.key + "/raw/" + block.key)
-                        }
-                        is Block.Text -> Unit
-                    }
                     is ConversationRow.Text -> Column(Modifier
                         .padding(top = 10.dp, bottom = 2.dp).replyBubble()) {
                         val raw = row.block.text
@@ -394,9 +354,7 @@ internal fun ChatStream(
                         val visible = if (hasMarker) raw.trimEnd().substringBeforeLast('\n', "").trimEnd() else raw
                         if (visible.isNotBlank()) ReplyLinkPreview {
                             val reply: @Composable () -> Unit = {
-                                ChatSelection {
-                                    ReplyMarkdown(visible, streaming = row.block.streaming, canvas = conv.canvas, turn = row.turn, blockKey = row.block.key)
-                                }
+                                AssistantMarkdown(visible, row.block.streaming, canvas = conv.canvas, turn = turn, blockKey = row.block.key)
                             }
                             if (row.isReply && artifacts != null) {
                                 WorkspaceReplyLinks(artifacts, turn.endTime, row.directory, reply)
@@ -520,6 +478,139 @@ private fun TurnFooter(turn: Turn, actions: TurnActions?, readAloud: ReadAloud) 
         if (!running && (finalReplyBlocks(turn).isNotEmpty() || !turn.usage.isEmpty || actions != null || turn.endTime != null)) {
             ReplyActions(turn, actions?.let { it::fork }, readAloud, forkEnabled = actions?.enabled == true)
         }
+    }
+}
+
+
+@Composable
+internal fun TurnProcessRow(
+    row: ConversationRow, live: SessionLive, latest: Boolean,
+    changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?, showTail: Boolean,
+    onDisclosure: () -> Unit, toggle: (String) -> Unit,
+) {
+    val turn = row.turn
+    when (row) {
+        is ConversationRow.Header -> Column(Modifier.padding(top = 12.dp, bottom = if (row.expanded) 4.dp else 0.dp)) {
+            val onToggle: (() -> Unit)? = if (row.hasProcess) ({
+                onDisclosure()
+                toggle(processExpansionKey(turn))
+            }) else null
+            val activity = if (latest && live.running && turn.status == TurnStatus.Running) sessionActivity(live, turn) else null
+            TurnHeader(turn, row.process, row.expanded, onToggle, activity, changes, showTail)
+        }
+        is ConversationRow.Group -> ProcessItem {
+            StepGroupHeader(row.tools, row.thoughts, row.expanded) {
+                onDisclosure()
+                toggle(row.expansionKey)
+            }
+        }
+        is ConversationRow.Step -> ProcessItem(row.grouped) {
+            when (val block = row.block) {
+                is Block.Compaction -> CompactionRow(block, onDisclosure)
+                is Block.Notice -> NoticeRow(block)
+                is Block.Reasoning -> ReplyLinkPreview { ReasoningRow(block, row.live, onDisclosure) }
+                else -> StepBlock(block, row.live, live.sessionId, onDisclosure)
+            }
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+internal fun AssistantMarkdown(text: String, streaming: Boolean, offline: Boolean = false,
+                               canvas: Map<String, io.github.jackwener.dsh.core.session.CanvasRegion> = emptyMap(),
+                               turn: Turn? = null, blockKey: String? = null) {
+    ChatSelection {
+        ReplyMarkdown(text, streaming = streaming, offlinePreview = offline, canvas = canvas, turn = turn, blockKey = blockKey)
+    }
+}
+
+/** Elapsed time and disclosure of the turn's process. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle: (() -> Unit)?, activity: SessionActivity?,
+                       changes: io.github.jackwener.dsh.core.workspace.WorkspaceChangeSet?, showTail: Boolean) {
+    val context = LocalContext.current
+    val running = turn.status == TurnStatus.Running
+    val now = visibleClock(running)
+    val c = Dsh.colors
+    val waiting = when (activity?.kind) {
+        SessionActivityKind.Unlock, SessionActivityKind.Takeover, SessionActivityKind.Approval,
+        SessionActivityKind.Question, SessionActivityKind.Offline -> true
+        else -> false
+    }
+    val summary = remember(process) { executionSummary(process) }
+    val current = when {
+        waiting -> SugarActivity.Attention
+        activity?.kind == SessionActivityKind.Thinking -> SugarActivity.Thinking
+        else -> activity?.tool?.sugarActivity() ?: SugarActivity.Tool
+    }
+    val (label, candy, tone) = when (turn.status) {
+        TurnStatus.Completed -> when {
+            turn.endReason == EndReason.NeedsUser -> Triple(R.string.waiting_answer_inline, SugarCandy.Confirm, c.warnLabel)
+            turn.endReason?.continuable == true -> Triple(R.string.turn_stopped, SugarCandy.Think, c.amber)
+            summary.hasIssues -> Triple(R.string.reply_process_issues, SugarCandy.Confirm, c.labelSecondary)
+            else -> Triple(R.string.reply_status_done_short, SugarCandy.Done, c.success)
+        }
+        TurnStatus.MaxTokens -> Triple(R.string.output_cap, SugarCandy.Context, c.amber)
+        TurnStatus.Failed -> Triple(R.string.sugar_status_failed, SugarCandy.Confirm, c.error)
+        TurnStatus.Stopped -> Triple(R.string.turn_stopped, SugarCandy.Think, c.labelSecondary)
+        TurnStatus.Steered -> Triple(R.string.turn_steered, SugarCandy.Tool, c.labelSecondary)
+        TurnStatus.Running -> Triple(activity?.let(::sessionActivityLabel) ?: R.string.reply_process_running,
+            current.candy, if (waiting) c.warnLabel else if (c.isDark) current.candy.start else current.candy.ink)
+    }
+    val duration = (if (running) now else turn.endTime)?.takeIf { turn.startTime > 0 && it >= turn.startTime }?.let { Fmt.duration(context, it - (turn.user?.time ?: turn.startTime)) }
+    val glyph = if (running) current.glyph else when (candy) {
+        SugarCandy.Done -> R.drawable.dsw_check_outline
+        SugarCandy.Confirm -> R.drawable.dsw_warning_outline
+        SugarCandy.Context -> SugarActivity.Context.glyph
+        SugarCandy.Think -> R.drawable.dsw_stop_fill
+        else -> SugarActivity.Tool.glyph
+    }
+    val operation = activity?.tool
+    val operationLabel = remember(operation, context) {
+        operation?.let { ToolPresentation.runningSummary(context, it) }?.take(160)
+    }
+    val disclosure = if (onToggle == null) Modifier else {
+        val state = stringResource(if (open) R.string.reply_process_expanded else R.string.reply_process_collapsed)
+        Modifier.pressable(onToggle, Radius.lg).semantics {
+            role = androidx.compose.ui.semantics.Role.Button
+            stateDescription = state
+        }
+    }
+    val muted = if (c.isDark) c.labelSecondary else ChatPalette.mutedInk
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(if (c.isDark) c.bgModule else ChatPalette.detail)
+        .border(Hairline, if (running) tone.copy(alpha = .33f) else c.borderL1, Radius.lg)
+        .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            ProcessMark(candy, glyph, running && !waiting)
+            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(label), style = DshType.xs13.copy(fontWeight = FontWeight.SemiBold), color = tone)
+                if (running && current == SugarActivity.Command) {
+                    val count = process.asReversed().takeWhile { it.sugarActivity() == current }.size
+                    if (count > 1) Text("· $count", style = DshType.xs13m, color = tone)
+                }
+                if (running && summary.active > 1) Text("${summary.active} 步并行", style = DshType.xs13, color = muted)
+            }
+            duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
+            if (onToggle != null) {
+                Text(stringResource(if (open) R.string.magpie_collapse else R.string.magpie_expand),
+                    style = DshType.xxs12, color = muted, maxLines = 1)
+                Chevron(open = open, tint = muted)
+            }
+        }
+        val files = if (!running && changes != null) remember(changes) { changeSummary(changes) } else null
+        // One line during execution and after settlement. Never expand a rolling event list above the reply.
+        val counts = processCounts(process.count { it is Block.Tool }, process.count { it is Block.Reasoning })
+        val detail = if (open) files else listOfNotNull(counts.takeIf { it.isNotEmpty() }, files,
+            operationLabel?.takeIf { running && it.isNotBlank() }).joinToString(" · ")
+        if (!detail.isNullOrBlank()) Text(detail, Modifier.padding(start = 6.dp, bottom = 4.dp),
+            style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (showTail && !open && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
+            turn.blocks.lastOrNull() !is Block.Text) BuddyProgressTail(muted)
+        if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
+            style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)
     }
 }
 

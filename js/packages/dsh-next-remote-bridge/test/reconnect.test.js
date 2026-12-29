@@ -153,3 +153,11 @@ test('reconnect retains grants, revalidates original chat and never expands fold
   await restored.handle('remove:one')
   assert.equal((await remote('list')).error, 'locked')
 })
+
+test('DSH pause persists over network changes until explicit resume',async()=>{
+  let opens=0,closed=0
+  const l=lanListener({addresses:()=>['192.168.1.8'],changed(){},detach(){closed++},listen:async()=>{opens++;return {address:()=>true}}})
+  await l.start(true);await l.check();assert.equal(opens,0)
+  await l.resume();assert.equal(l.active,true);await l.pause();await l.check();assert.equal(opens,1);assert.equal(closed,1)
+  await l.resume();assert.equal(opens,2);await l.stop();assert.equal(closed,2)
+})

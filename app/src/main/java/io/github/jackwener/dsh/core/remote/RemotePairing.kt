@@ -12,19 +12,35 @@ internal class RemotePairing(
     val host: String, val port: Int, val user: String, val fingerprint: String, val token: String,
 ) {
     init { require(!user.equals("codex", ignoreCase = true)) }
+    val workspaceTools get() = user == "sugardot-work"
+    val filesOnly get() = user == "sugardot-files" || workspaceTools
     val coopOnly get() = user == "sugardot-coop"
-    val kind: RemoteKind get() = if (coopOnly || user == "sugardot-codex") RemoteKind.CodexBridge else RemoteKind.DshNext
-    val label: String get() = if (coopOnly) "MCP" else if (kind == RemoteKind.CodexBridge) "Codex" else "DSH NEXT"
+    val kind: RemoteKind get() = if (filesOnly || coopOnly || user == "sugardot-codex") RemoteKind.CodexBridge else RemoteKind.DshNext
+    val label: String get() = if (workspaceTools) "电脑工具" else if (filesOnly) "局域网文件" else if (coopOnly) "MCP" else if (kind == RemoteKind.CodexBridge) "Codex" else "DSH NEXT"
 
     fun pairedHost(id: String, username: String, key: String, previous: RemoteHost?): RemoteHost {
-        val saved = previous?.takeIf { it.displayKind == kind && it.id == id && it.hostKeyFingerprint == fingerprint }
+        val saved = previous?.takeIf { it.displayKind == kind && it.filesOnly == filesOnly && it.workspaceTools == workspaceTools && it.coopOnly == coopOnly && it.id == id && it.hostKeyFingerprint == fingerprint }
         val customName = saved?.name?.takeUnless { it == "$label · ${saved.host}" }
         return RemoteHost(id, customName ?: "$label · $host", host, port, username, shareApiKey = false,
-            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, coopOnly = coopOnly, lastProject = saved?.lastProject.orEmpty())
+            hostKey = key, hostKeyFingerprint = fingerprint, kind = kind, coopOnly = coopOnly, filesOnly = filesOnly, workspaceTools = workspaceTools, lastProject = saved?.lastProject.orEmpty())
     }
 
     companion object {
         private const val PREFIX = "SugarDot/1 "
+
+        fun parseScan(text: String): List<RemotePairing> {
+            val prefix = "SugarDotPair/1 "
+            if (!text.startsWith(prefix)) return listOf(parse(text))
+            require(text.length <= 768)
+            val entries = Json.decodeFromString<List<String>>(text.removePrefix(prefix))
+            require(entries.size == 2)
+            val codes = entries.map { parse(it) }
+            val (codex, dsh) = codes
+            require(codex.user == "sugardot-codex" && codex.port == 2223)
+            require(dsh.kind == RemoteKind.DshNext && dsh.port == 2222)
+            require(codex.host == dsh.host && codex.fingerprint != dsh.fingerprint && codex.token != dsh.token)
+            return codes
+        }
 
         fun parse(text: String): RemotePairing {
             require(text.length <= 768 && text.startsWith(PREFIX))
@@ -44,7 +60,27 @@ internal class RemotePairing(
     @Serializable
     private class Reply(val key: String, val password: String, val username: String)
 
-    suspend fun exchange(id: String, previous: RemoteHost? = null): Pair<RemoteHost, RemoteSecrets> = runInterruptible(Dispatchers.IO) {
+    internal fun matches(saved: RemoteHost) = saved.hostKeyFingerprint == fingerprint && saved.displayKind == kind &&
+        saved.filesOnly == filesOnly && saved.workspaceTools == workspaceTools && saved.coopOnly == coopOnly
+
+    suspend fun exchange(id: String, previous: RemoteHost? = null, savedPassword: String? = null): Pair<RemoteHost, RemoteSecrets> = runInterruptible(Dispatchers.IO) {
+        if (previous != null && previous.id == id && matches(previous) && previous.hostKey != null &&
+            previous.user.matches(Regex("sd-[a-f0-9]{16}")) && !savedPassword.isNullOrBlank()) {
+            require(HostKeys.parse(previous.hostKey)?.let(HostKeys::fingerprint) == fingerprint)
+            val saved = SshTarget(host, port, previous.user, password = savedPassword, trustedHostKey = previous.hostKey)
+            val receipt = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
+            // Never issue a replacement device on a transport failure or use an expired invitation.
+            SshConnection.open(saved, "sugardot-resume-v1 $receipt").use { connection ->
+                val timeout = Timer("resume-pairing", true)
+                timeout.schedule(10_000L) { connection.close() }
+                try {
+                    if (connection.stdout.readNBytes(3).decodeToString() != "OK\n")
+                        throw RemoteException(RemoteException.Kind.Auth, "Pairing code expired")
+                } finally { timeout.cancel() }
+            }
+            val name = if (previous.name == "$label · ${previous.host}") "$label · $host" else previous.name
+            return@runInterruptible previous.copy(host = host, port = port, name = name) to RemoteSecrets()
+        }
         val target = SshTarget(host, port, user, password = token, pairingFingerprint = fingerprint)
         SshConnection.open(target, "sugardot-pair-v1").use { connection ->
             val timer = Timer("pairing-timeout", true)

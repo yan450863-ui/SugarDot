@@ -12,7 +12,7 @@ export const insideRoot = (root, candidate) => {
   const relative = path.relative(root, candidate)
   return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep)
 }
-function permitted(name) {
+export function permitted(name) {
   return name.length > 0 && name.length <= 240 && !name.startsWith('.') && !/[. ]$/.test(name) &&
     !/[\x00-\x1f\x7f<>:"/\\|?*\u202a-\u202e\u2066-\u2069]/.test(name) && !windowsDevice.test(name) &&
     !blocked.test(name) && !/^(?:local\.properties|node_modules|__pycache__|desktop\.ini)$/i.test(name)
@@ -25,7 +25,7 @@ function format(name) {
 }
 const bad = () => { throw new Error('preview unavailable') }
 const same = (left, right) => left.ino === right.ino && left.dev === right.dev && left.nlink === right.nlink
-async function checkNode(root, candidate, directory) {
+export async function checkNode(root, candidate, directory) {
   const stat = await lstat(candidate)
   if (stat.isSymbolicLink() || !(directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1)) bad()
   const canonical = await realpath(candidate)

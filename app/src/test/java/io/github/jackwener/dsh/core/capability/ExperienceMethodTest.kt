@@ -31,12 +31,12 @@ class ExperienceMethodTest {
         return (result.content.single() as Content.Text).text
     }
 
-    @Test fun mixedMethodSurvivesApprovalUpdateAndRestartWithoutAuthorizingPlayback() = runBlocking {
+    @Test fun mixedMethodIsImmediatelyAvailableAndSurvivesRestartWithoutAuthorizingPlayback() = runBlocking {
         x.newTurn("s", "收藏")
         assertTrue(writer.invoke(method(steps), call).ok)
         val n = store.all.value.single()
-        assertFalse(read(pkg, "query", "收藏").contains("screen_find"))
-        store.approve(n.id)
+        assertTrue(read(pkg, "query", "收藏").contains("screen_find"))
+        assertTrue(n.approved && n.enabled)
         val saved = AppNotes(file, { "2" }).get(n.id)!!
         assertEquals(json(steps), saved.method)
         assertNull(DiveRoute.labels(saved))
@@ -53,9 +53,8 @@ class ExperienceMethodTest {
             put("steps", json(steps.replace("350", "400")))
         }
         assertTrue(writer.invoke(edit, call).ok)
-        assertTrue(read(pkg, "id", n.id).contains("350"))
-        val correction = store.all.value.single { !it.approved }
-        store.approve(correction.id)
+        assertFalse(read(pkg, "id", n.id).contains("350"))
+        assertEquals(n.id, store.all.value.single().id)
         assertTrue(read(pkg, "id", n.id).contains("400"))
         store.setEnabled(n.id, false)
         assertFalse(read(pkg, "query", "screen_find").contains("distancePct"))
@@ -67,7 +66,6 @@ class ExperienceMethodTest {
         assertTrue(writer.invoke(method(command, "sugardot", "版本记录"), call).ok)
         val note = store.all.value.single()
         assertEquals(own, note.pkg)
-        store.approve(note.id)
         val data = read("sugardot", "query", "git log")
         assertEquals(json(command), json(data.lines()[1]).jsonObject["steps"])
         assertFalse(read(pkg, "query", "git log").contains("git log"))
@@ -77,8 +75,8 @@ class ExperienceMethodTest {
             put("steps", json(command.replace("%h", "%H")))
         }
         assertTrue(writer.invoke(correction, call).ok)
-        assertTrue(read("sugardot", "id", note.id).contains("%h"))
-        store.approve(store.all.value.single { !it.approved }.id)
+        assertFalse(read("sugardot", "id", note.id).contains("%h"))
+        assertEquals(note.id, store.all.value.single().id)
         assertTrue(read("sugardot", "id", note.id).contains("%H"))
     }
 
@@ -132,7 +130,7 @@ class ExperienceMethodTest {
         assertTrue(store.all.value.isEmpty())
         finish(true)
         val record = store.all.value.single()
-        assertFalse(record.approved)
+        assertTrue(record.approved && record.enabled)
         assertEquals(stroke, record.method!![0])
         assertFalse(record.method.toString().contains("850") || record.method.toString().contains("e72"))
     }

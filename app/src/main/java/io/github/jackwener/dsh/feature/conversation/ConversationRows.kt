@@ -56,11 +56,8 @@ internal sealed interface ConversationRow {
     data class Group(override val turn: Turn, val tools: List<Block.Tool>, val thoughts: Int, val expanded: Boolean, val expansionKey: String) : ConversationRow {
         override val key = expansionKey
     }
-    data class Step(override val turn: Turn, val block: Block, val live: Boolean, val grouped: Boolean, val detail: Boolean = false, val count: Int = 1) : ConversationRow {
+    data class Step(override val turn: Turn, val block: Block, val live: Boolean, val grouped: Boolean) : ConversationRow {
         override val key = "${turn.key}/block/${block.key}"
-    }
-    data class Detail(override val turn: Turn, val tool: Block.Tool) : ConversationRow {
-        override val key = "${turn.key}/raw/${tool.key}"
     }
     data class Text(override val turn: Turn, val block: Block.Text, val isReply: Boolean, val directory: String?, val ordinal: Int) : ConversationRow {
         // Preview attempts and persisted messages have different log keys. The text slot survives both.
@@ -152,7 +149,6 @@ private fun MutableList<ConversationRow>.appendTurn(
     val change = turn.blocks.lastOrNull { it is Block.Notice && it.kind == WORKDIR_CHANGE } as? Block.Notice
     val directory = change?.text ?: previousDirectory
     val running = turn.status == TurnStatus.Running
-    val open = expanded[processExpansionKey(turn)] == true
     if (turn.user != null) add(ConversationRow.User(turn))
     // A streaming reply still belongs in the main chat. Once another tool
     // starts, the earlier assistant text becomes part of the work process.
@@ -165,51 +161,53 @@ private fun MutableList<ConversationRow>.appendTurn(
         val replyKeys = replies.mapTo(hashSetOf()) { it.key }
         turn.blocks.filterNot { it is Block.Text && it.key in replyKeys }
     }
-    val header = process.isNotEmpty() || replies.isNotEmpty() || running || turn.error != null || turn.endReason != null
-    var ordinal = 0
-    // Insert details before the control. Its stable list key survives every disclosure.
-    if (open) {
-        var pos = 0
-        while (pos < process.size) {
-            val start = pos++
-            val first = process[start]
-            if (first is Block.Reasoning) {
-                while (pos < process.size && process[pos] is Block.Reasoning) pos++
-                val parts = process.subList(start, pos).filterIsInstance<Block.Reasoning>()
-                val thought = if (parts.size == 1) first else first.copy(
-                    text = parts.joinToString("\n\n") { it.text },
-                    durationMs = parts.mapNotNull { it.durationMs }.takeIf { it.size == parts.size }?.sum())
-                add(ConversationRow.Step(turn, thought, running && pos == process.size, false, count = pos - start))
-                continue
-            }
-            if (first is Block.Tool && first.canFold()) {
-                while (pos < process.size) {
-                    val next = process[pos] as? Block.Tool ?: break
-                    if (!next.canFold() || next.isShell != first.isShell) break
-                    pos++
-                }
-            }
-            val group = if (pos - start > 1) {
-                val tools = process.subList(start, pos).filterIsInstance<Block.Tool>()
-                val key = turn.key + "/group/" + first.key
-                ConversationRow.Group(turn, tools, 0, expanded[key] == true, key)
-            } else null
-            if (group?.expanded != false) for (index in start until pos) {
-                val block = process[index]
-                if (block is Block.Text) add(ConversationRow.Text(turn, block, false, null, ordinal++))
-                else {
-                    val detail = block is Block.Tool && expanded[turn.key + "/raw/" + block.key] == true
-                    if (detail) add(ConversationRow.Detail(turn, block))
-                    add(ConversationRow.Step(turn, block, running && block is Block.Tool && block.state == ToolState.Running,
-                        group != null, detail))
-                }
-            }
-            if (group != null) add(group)
-        }
-    } else ordinal = process.count { it is Block.Text }
-    if (header) add(ConversationRow.Header(turn, open, process))
+    var ordinal = appendProcessRows(turn, process, replies.isNotEmpty(), expanded)
     replies.forEach { add(ConversationRow.Text(turn, it, isReply = true, directory = directory, ordinal = ordinal++)) }
     if (!running) add(ConversationRow.Outcome(turn, directory))
     add(ConversationRow.Footer(turn, directory))
     return directory
+}
+
+// A bridge already separates its commentary from the final answer. Share the
+// actual folding and grouping rules without classifying commentary a second time.
+internal fun MutableList<ConversationRow>.appendProcessRows(
+    turn: Turn, process: List<Block>, hasReply: Boolean, expanded: Map<String, Boolean>,
+): Int {
+    val running = turn.status == TurnStatus.Running
+    val open = expanded[processExpansionKey(turn)] == true
+    if (process.isNotEmpty() || hasReply || running || turn.error != null || turn.endReason != null) {
+        add(ConversationRow.Header(turn, open, process))
+    }
+    var ordinal = 0
+    fun addProcess() {
+        var position = 0
+        while (position < process.size) {
+            val start = position
+            if (process[start].canFold()) {
+                position++
+                while (position < process.size && process[position].canFold()) {
+                    if (running && position == process.lastIndex && process[position] is Block.Reasoning) break
+                    position++
+                }
+            } else position++
+            val run = process.subList(start, position)
+            val tools = run.filterIsInstance<Block.Tool>()
+            val grouped = tools.isNotEmpty() && run.size > 1
+            if (grouped) {
+                val key = "${turn.key}/group/${run.first().key}"
+                val show = expanded[key] == true
+                add(ConversationRow.Group(turn, tools, run.size - tools.size, show, key))
+                if (!show) continue
+            }
+            for (block in run) {
+                if (block is Block.Text) add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
+                else {
+                    val live = running && if (block is Block.Tool) block.state == ToolState.Running else block === process.last()
+                    add(ConversationRow.Step(turn, block, live, grouped))
+                }
+            }
+        }
+    }
+    if (open) addProcess() else ordinal = process.count { it is Block.Text }
+    return ordinal
 }

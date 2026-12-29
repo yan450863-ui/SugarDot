@@ -10,6 +10,9 @@ import {pairingManager} from '../pairing.js'
 
 async function setup(t) {
   const root=await realpath(await mkdtemp(path.join(tmpdir(),'sugardot-shared-')))
+  const prior=process.env.LOCALAPPDATA
+  process.env.LOCALAPPDATA=root
+  t.after(()=>{if(prior===undefined)delete process.env.LOCALAPPDATA;else process.env.LOCALAPPDATA=prior})
   const ctrl=new AbortController()
   t.after(async()=>{ctrl.abort();await rm(root,{recursive:true,force:true})})
   return {root,signal:ctrl.signal}
@@ -47,7 +50,7 @@ test('DSH uploads require a send grant, surface tools, and wait for explicit sen
   assert.ok(sent[0].content[0].text.includes(uploadPath));assert.equal(sent.length,1)
 })
 
-test('Codex lists only selected projects and uploads inside the selected thread folder',async t=>{
+test('Codex lists only selected projects and uploads to Bridge without sharing a folder',async t=>{
   const {root,signal}=await setup(t)
   const data=[]
   for(const id of ['one','two','other']){const cwd=path.join(root,id);await mkdir(cwd);data.push({id,cwd,turns:[]})}
@@ -57,5 +60,13 @@ test('Codex lists only selected projects and uploads inside the selected thread 
   const id='two';assert.equal((await channel('read',{id})).uploadAllowed,true)
   const {uploadId}=await channel('uploadStart',{id,name:'empty.txt',size:0})
   const {uploadPath}=await channel('uploadFinish',{id,uploadId,offset:0,sha256:createHash('sha256').digest('hex')})
-  assert.ok(uploadPath.startsWith(data[1].cwd+path.sep))
+  assert.equal(uploadPath,path.join(root,'SugarDot','Bridge','文件','empty.txt'))
+})
+
+test('legacy DSH device may receive attachments without gaining project preview or control',async()=>{
+  const manager=pairingManager({root:'demo',record:{devices:[{username:'a',desktopRoot:'demo'}]},save:async()=>{},disconnect(){}})
+  const change=enable=>manager.handle('attachment:'+JSON.stringify({username:'a',directory:'demo',enable}))
+  assert.equal(manager.canUpload('a'),false);await change(true);assert.equal(manager.canUpload('a'),true)
+  assert.equal(manager.canPreview('a'),false);assert.equal(manager.canControl('a'),false)
+  await change(false);assert.equal(manager.canUpload('a'),false)
 })

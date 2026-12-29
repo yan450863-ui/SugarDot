@@ -212,7 +212,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
   const unloadConfig = { thread_unload_delay_secs: 1 }
   const options = { cwd: rootPath, sandbox: 'read-only', approvalPolicy: 'never', config: unloadConfig }
   const authorized = () => !signal.aborted && allowed()
-  const inbox = mobileInbox(signal, () => authorized() && uploads())
+  const inbox = mobileInbox(signal, () => authorized() && uploads(), true)
   let watch
   function push(state, threadId) {
     const frame = state.frame

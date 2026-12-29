@@ -251,12 +251,9 @@ internal fun SugarPickerContent(
                         style = DshType.base16m, color = colors.labelPrimary)
                 }
                 if (showFast) {
-                    val hint = io.github.jackwener.dsh.feature.settings.rememberSettingHint()
                     val label = stringResource(R.string.gpt_priority)
-                    val cost = stringResource(R.string.gpt_priority_cost)
                     androidx.compose.material3.IconToggleButton(checked = fast, onCheckedChange = {
                         fast = it
-                        if (it) hint(cost)
                     }, modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
                         Box(Modifier.size(32.dp).background(if (fast) Color(0xFFFFCF55) else colors.selector, CircleShape), contentAlignment = Alignment.Center) {
                             DIcon(R.drawable.dsw_bolt_outline, size = 18.dp, tint = if (fast) Color(0xFF573600) else colors.labelSecondary)

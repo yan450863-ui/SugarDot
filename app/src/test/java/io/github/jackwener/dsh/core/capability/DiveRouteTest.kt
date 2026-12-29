@@ -17,7 +17,7 @@ class DiveRouteTest {
     private fun store() = AppNotes(File(tmp.root, AppNotes.FILE), { "2" })
     private fun route(notes: AppNotes): AppNotes.Note {
         val added = (notes.addRoute(app, path) as AppNotes.Outcome.Saved).note
-        return notes.approve(added.id)!!
+        return added
     }
     private fun args(vararg fields: Pair<String, String>) = JsonObject(fields.associate { it.first to JsonPrimitive(it.second) })
     private fun element(text: String, vararg flags: String, x: Int = 20, y: Int = 50) =
@@ -108,7 +108,7 @@ class DiveRouteTest {
         assertNull(k.offeredRoute("s", token, app, original.id))
     }
 
-    @Test fun modelCorrectionRequiresVerificationAndPreservesOriginalAcrossRestart() = runBlocking {
+    @Test fun modelCorrectionRequiresVerificationAndPreservesIdAcrossRestart() = runBlocking {
         val n = store()
         val original = route(n)
         val x = AppExperience(n, { true }) { "商城" }
@@ -117,35 +117,35 @@ class DiveRouteTest {
         val fix = args("action" to "correct", "id" to original.id, "app" to app, "text" to "个人中心 → 全部订单")
         x.newTurn("s", "查看全部订单")
         assertFalse(tool.invoke(fix, call).ok)
+        val update = JsonObject(fix + ("action" to JsonPrimitive("update")))
+        assertFalse(tool.invoke(update, call).ok)
         x.tracker.read(); x.tracker.tap("个人中心"); x.tracker.tap("全部订单")
         val unseen = JsonObject(fix + ("text" to JsonPrimitive("设置 → 全部订单")))
         assertFalse(tool.invoke(unseen, call).ok)
         assertTrue(tool.invoke(fix, call).ok)
-        assertFalse(tool.invoke(fix, call).ok)
-        assertEquals(original, n.get(original.id))
         val reviewed = store()
-        val pending = reviewed.all.value.single { !it.approved }
-        assertEquals(original.id, pending.replaces)
-        assertTrue(reviewed.notice(listOf(app), "商城", query = "订单列表")!!.contains("我的 → 全部订单"))
-        reviewed.setEnabled(original.id, false)
-        val merged = reviewed.approve(pending.id)!!
-        assertFalse(merged.enabled)
+        val merged = reviewed.all.value.single()
         assertEquals(original.id, merged.id)
+        assertTrue(merged.approved && merged.enabled)
         assertTrue(merged.text.contains("个人中心"))
-        assertEquals(listOf(merged), store().all.value)
+        assertTrue(reviewed.notice(listOf(app), "商城", query = "订单列表")!!.contains("个人中心 → 全部订单"))
+        reviewed.setEnabled(original.id, false)
+        assertFalse(store().all.value.single().enabled)
     }
 
-    @Test fun dismissAndManualEditDoNotResurrectEarlierSuggestion() {
+    @Test fun learningKeepsManualOptOutAndUsageAcrossRestart() {
         val n = store()
         val old = route(n)
-        fun proposal() = (n.learnRoute(app, listOf("个人中心", "全部订单"), n.userRevision) as AppNotes.Outcome.Saved).note
-        val first = proposal()
-        n.remove(first.id)
-        assertEquals(listOf(old), n.all.value)
-        val second = proposal()
-        n.correct(old.id, AppNotes.routeText(listOf("菜单", "全部订单")), "全部订单")
-        assertNull(n.approve(second.id))
-        assertEquals(1, n.all.value.size)
+        n.used(old)
+        val revision = n.userRevision
+        val changed = (n.learnRoute(app, listOf("个人中心", "全部订单"), revision) as AppNotes.Outcome.Saved).note
+        assertEquals(old.id, changed.id)
+        assertEquals(1, changed.uses)
+        assertEquals(revision, n.userRevision)
+        n.setEnabled(old.id, false)
+        assertTrue(n.learnRoute(app, path, revision) is AppNotes.Outcome.Rejected)
+        assertTrue(n.learnRoute(app, path, n.userRevision) is AppNotes.Outcome.Duplicate)
+        assertEquals(changed.copy(enabled = false), store().all.value.single())
     }
 
     @Test fun onlyVerifiedUseCountsAndNoAutomaticDuplicate() {
@@ -188,13 +188,13 @@ packages: ["com.shop"]
         assertFalse(full.contains("routeId"))
     }
 
-    @Test fun userOnlyApprovesTheSuggestionTheyActuallySaw() {
+    @Test fun staleSwitchCannotEnableAnEditedEntry() {
         val n = store()
         val old = route(n)
         val shown = (n.learnRoute(app, listOf("个人中心", "全部订单"), n.userRevision) as AppNotes.Outcome.Saved).note
         val edited = (n.correct(shown.id, AppNotes.routeText(listOf("菜单", "全部订单")), "全部订单") as AppNotes.Outcome.Saved).note
         assertNull(n.approve(shown.id, shown))
-        assertEquals(old, n.get(old.id))
+        assertEquals(edited, n.get(old.id))
         assertEquals(edited.text, n.approve(edited.id, edited)!!.text)
     }
 

@@ -77,9 +77,9 @@
     <string name="desktop_tool_failed">Ошибка</string>
     <string name="desktop_tool_done">Готово</string>
     <string name="desktop_pick_upload">Выбрать изображение или файл</string>
-    <string name="desktop_upload_target">С телефона · Не отправлено</string>
+    <string name="desktop_upload_target">Сохранить на компьютере и передать путь в чат</string>
     <string name="desktop_pick_failed">Не удалось прочитать вложение на телефоне. Выберите его ещё раз.</string>
-    <string name="desktop_inbox_denied">Приём файлов отключён. Проверьте доступ к папке и подключение на компьютере.</string>
+    <string name="desktop_inbox_denied">Проверьте доступ устройства к отправке файлов на компьютере</string>
     <string name="desktop_upload_outside">Не отправлено. Откройте доступ к папке чата на компьютере и повторите отправку.</string>
     <string name="desktop_upload_unsupported">Приём файлов недоступен. Обновите помощник или плагин DSH на компьютере.</string>
     <string name="desktop_upload_failed">Проверьте подключение или выберите файл снова.</string>

@@ -965,5 +965,4 @@
     <string name="setup_permissions_later">暂不开启，直接对话</string>
     <string name="setup_resume">继续配置模型</string>
     <string name="gpt_priority">GPT 加速</string>
-    <string name="gpt_priority_cost">优先处理可能额外收费，实际速度取决于供应商</string>
 </resources>

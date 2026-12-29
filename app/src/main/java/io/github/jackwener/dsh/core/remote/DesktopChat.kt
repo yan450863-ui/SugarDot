@@ -106,7 +106,7 @@ internal data class DesktopReply(
     val error: String? = null, val dsh: Boolean = false, val codex: Boolean = false, val version: Int = 0,
     val sessions: List<DesktopRow> = emptyList(), val next: Int? = null, val id: String? = null,
     val messages: List<DesktopMessage> = emptyList(), val more: Boolean = false,
-    val cursor: Long? = null, val running: Boolean = false, val accepted: Boolean = false,
+    val webBefore: Long? = null, val cursor: Long? = null, val running: Boolean = false, val accepted: Boolean = false,
     val models: List<DesktopModel> = emptyList(), val selected: DesktopModel? = null,
     val commands: List<String> = emptyList(),
     val summary: DesktopMetrics? = null,
@@ -128,7 +128,6 @@ internal fun JsonObjectBuilder.desktopReadFeatures(metrics: Boolean) {
 }
 
 internal fun DesktopReply.uploadIssue(): String? = when {
-    preview == "outside" -> "outside"
     uploadAllowed == null -> "upload_unsupported"
     !uploadAllowed -> "inbox_denied"
     else -> null
@@ -148,6 +147,18 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
 
     suspend fun request(action: String, id: String? = null, params: JsonObjectBuilder.() -> Unit = {}): DesktopReply =
         withContext(Dispatchers.IO) {
+            if (connection.web) {
+                val web = engine.webClient ?: throw DesktopFailure("offline")
+                if (engine.state.value != connection) throw DesktopFailure("offline")
+                engine.scheduleIdleShutdown()
+                val result = try { web.dispatch(action, id, buildJsonObject(params)) }
+                catch (e: DesktopFailure) {
+                    if (e.reason == "locked") engine.webExpired(web)
+                    throw e
+                }
+                if (engine.webClient !== web || engine.state.value != connection) throw DesktopFailure("offline")
+                return@withContext result
+            }
             val peer = engine.sdkIfReady() ?: throw DesktopFailure("offline")
             if (!connection.desktop || engine.state.value != connection) throw DesktopFailure("offline")
             engine.scheduleIdleShutdown()
@@ -176,11 +187,11 @@ internal data class DesktopDraft(val text: String = "", val requestId: String? =
 }
 
 internal fun DesktopReply.mergePage(page: DesktopReply, older: Boolean): DesktopReply {
-    if (older) return copy(messages = (page.messages + messages).distinctBy { it.seq }, more = page.more)
+    if (older) return copy(messages = (page.messages + messages).distinctBy { it.seq }, more = page.more, webBefore = page.webBefore)
     val first = page.messages.firstOrNull()?.seq ?: return page
     // A busy desktop may have produced more than one page while the phone was away.
     // Never splice the old page onto a disjoint tail and hide the gap from the user.
     if (!page.more || messages.none { it.seq == first }) return page
     val prefix = messages.takeWhile { it.seq < first }
-    return if (prefix.isEmpty()) page else page.copy(messages = prefix + page.messages, more = more)
+    return if (prefix.isEmpty()) page else page.copy(messages = prefix + page.messages, more = more, webBefore = webBefore)
 }

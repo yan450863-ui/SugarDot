@@ -58,9 +58,10 @@ export function lanListener({ addresses, preferred, listen, detach, changed, int
   let timer
   let pending
   let stopped = false
+  let paused = false
   let lastFailure
   async function refresh() {
-    if (stopped) return
+    if (stopped || paused) return
     const available = addresses()
     if (active && available.includes(active.host) && active.server.address()) return
     if (active) {
@@ -74,7 +75,7 @@ export function lanListener({ addresses, preferred, listen, detach, changed, int
     if (!host) { changed(null, '等待电脑连接局域网'); return }
     try {
       const server = await listen(host)
-      if (stopped) { detach(server); return }
+      if (stopped || paused) { detach(server); return }
       active = { server, host }
       lastFailure = undefined
       changed(host)
@@ -91,7 +92,17 @@ export function lanListener({ addresses, preferred, listen, detach, changed, int
   }
   return {
     check,
-    start() {
+    get active() { return Boolean(active && !paused && !stopped) },
+    async pause() {
+      paused=true
+      await pending
+      if (active) detach(active.server)
+      active=undefined
+      changed(null, '连接已关闭')
+    },
+    async resume() { paused=false; await check() },
+    start(disabled=false) {
+      paused=disabled
       timer = setInterval(() => { check()?.catch(error => console.warn('LAN check failed', error.message)) }, interval)
       timer.unref?.()
       return check()

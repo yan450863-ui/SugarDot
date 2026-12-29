@@ -25,7 +25,13 @@ class DesktopAttachmentTest {
         val final = intro.copy(seq = 6, phase = "final_answer", text = "完成")
         val pending = desktopReplyRows(steps, true).single()
         assertTrue(pending.processOnly)
-        assertEquals(listOf(1, 2, 1, 1), desktopToolGroups(pending.process).map { it.size })
+        val projected = pending.displayTurn(true, emptyList())
+        val shown = buildList<ConversationRow> {
+            appendProcessRows(projected, projected.blocks, false, mapOf(processExpansionKey(projected) to true))
+        }
+        assertTrue(shown.first() is ConversationRow.Header)
+        assertEquals(3, shown.filterIsInstance<ConversationRow.Step>().size)
+        assertEquals(2, shown.filterIsInstance<ConversationRow.Text>().size)
         val rows = desktopReplyRows(steps + final + intro.copy(seq = 7, turnId = "b"), true)
         assertEquals(2, rows.size)
         assertEquals(steps, rows.first().process)

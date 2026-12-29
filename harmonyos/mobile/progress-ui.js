@@ -20,12 +20,12 @@ function startEvent(trace, kind, name) {
   trace.events.push(event);
   return event;
 }
-async function trackedCall(trace, req, signal) {
-  const event = startEvent(trace, 'model', '模型请求');
+async function trackedCall(trace, req, signal, reading=false) {
+  const event = startEvent(trace, 'model', reading?'图片代读':'模型请求');
   try {
-    const limit = currentModelWindow();
+    const limit = !reading && currentModelWindow();
     if (limit) event.windowSize = limit;
-    const message = await modelCall(req, signal, previewText, usage => A.usageSample(event, usage));
+    const message = await modelCall(req, signal, reading?()=>{}:previewText, usage => A.usageSample(event, usage));
     signal.throwIfAborted();
     finishEvent(event, 'done');
     return message;

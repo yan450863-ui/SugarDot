@@ -162,7 +162,7 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}) {
     }
     // Directory listing off the main thread (one per tool row).
     val shots by androidx.compose.runtime.produceState(emptyList<java.io.File>(), sessionId, t.callId, t.state) {
-        value = if (t.state == ToolState.Done) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShotStore.files(context, sessionId, t.callId) } else emptyList()
+        value = if (sessionId.isNotEmpty() && t.state == ToolState.Done) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShotStore.files(context, sessionId, t.callId) } else emptyList()
     }
     Column {
         val failed = t.state == ToolState.Error
@@ -181,7 +181,7 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}) {
         ExpandBody(open, animate = false) {
             Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val timestamp = remember(t.startTime) { Fmt.dateTime(t.startTime).substringAfter(' ') }
-                Text("$timestamp · ${t.name}", style = DshType.xxs12, color = c.labelSecondary)
+                Text(if (sessionId.isEmpty()) t.name else "$timestamp · ${t.name}", style = DshType.xxs12, color = c.labelSecondary)
                 ToolBody(t, info.body)
                 shots.forEach { Screenshot(it) }
             }
@@ -194,7 +194,7 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}) {
 private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
 
 @Composable
-internal fun ToolBody(t: Block.Tool, kind: BodyKind) {
+private fun ToolBody(t: Block.Tool, kind: BodyKind) {
     val c = Dsh.colors
     val out = t.result.orEmpty()
     if (t.state == ToolState.Rejected) {
@@ -223,6 +223,45 @@ private fun numbered(text: String, window: Int): String {
     val shown = lines.take(window)
     val pad = shown.size.toString().length
     return shown.mapIndexed { i, l -> "${(i + 1).toString().padStart(pad)}  $l" }.joinToString("\n") + if (lines.size > window) "\n… +${lines.size - window}" else ""
+}
+
+@Composable
+internal fun processCounts(calls: Int, thoughts: Int): String = listOfNotNull(
+    if (calls > 0) stringResource(R.string.process_calls, calls) else null,
+    if (thoughts > 0) stringResource(R.string.process_thoughts, thoughts) else null,
+).joinToString(" · ")
+
+@Composable
+internal fun StepGroupHeader(tools: List<Block.Tool>, thoughts: Int, expanded: Boolean, onToggle: () -> Unit) {
+    val c = Dsh.colors
+    val context = LocalContext.current
+    val last = tools.last()
+    val label = ToolPresentation.groupTitle(context, listOf(last))
+    val detail = remember(context, last) { ToolPresentation.summary(context, last)?.take(160) }
+    val state = stringResource(if (expanded) R.string.reply_process_expanded else R.string.reply_process_collapsed)
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
+        .background(c.labelPrimary.copy(alpha = if (c.isDark) .07f else .035f), Radius.md)
+        .border(1.dp, c.borderL2, Radius.md).pressable(onToggle, Radius.md)
+        .semantics { role = Role.Button; stateDescription = state }
+        .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        ProcessMark(SugarCandy.Done, R.drawable.dsw_check_outline, false)
+        Column(Modifier.weight(1f)) {
+            Text(processCounts(tools.size, thoughts), style = DshType.s14m, color = c.labelPrimary)
+            Text(listOfNotNull(label, detail?.takeIf { it.isNotBlank() }).joinToString(" · "),
+                style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Chevron(open = expanded, tint = c.labelSecondary)
+    }
+}
+
+@Composable
+internal fun StepBlock(b: Block, live: Boolean, sessionId: String, onDisclosure: () -> Unit) {
+    when (b) {
+        is Block.Reasoning -> ReasoningRow(b, live, onDisclosure)
+        is Block.Tool -> ToolRow(b, sessionId, onDisclosure)
+        else -> {}
+    }
 }
 
 /** Compaction row (dsh CompactionItem). */

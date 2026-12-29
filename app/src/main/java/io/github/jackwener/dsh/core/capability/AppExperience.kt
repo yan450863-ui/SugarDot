@@ -63,8 +63,8 @@ class AppExperience internal constructor(
     internal suspend fun editOne(sessionId: String, pkg: String, id: String, action: String, text: String?, method: JsonArray? = null): AppNotes.Outcome {
         val revision = tracker.revision(sessionId) ?: return AppNotes.Outcome.Rejected("本次任务已结束。")
         if (!notes.isInstalled(pkg)) return AppNotes.Outcome.Rejected("应用未安装。")
-        if (action == "correct") {
-            // Non-screen methods have no navigation sample. A correction can only create a review candidate.
+        // Route changes must match an observed path even when the caller uses "update".
+        if (action == "correct" || (action == "update" && notes.get(id)?.kind == AppNotes.Kind.route)) {
             val old = notes.get(id)
             val commands = ExperienceMethod.isToolMethod(old?.method) && ExperienceMethod.isToolMethod(method)
             if (!reflectOn() || (!commands && !tracker.verifiedIn(sessionId, pkg)))

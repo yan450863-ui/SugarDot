@@ -146,7 +146,7 @@ internal fun SessionDrawer(
     val motion = rememberHomeMotion()
     val hit = remember { SearchBounds() }
     var query by remember { mutableStateOf("") }
-    var filter by rememberSaveable { mutableStateOf(ArchiveFilter.Hide) }
+    var filter by rememberSaveable(workspaceId) { mutableStateOf(ArchiveFilter.Hide) }
     val searchFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -214,7 +214,7 @@ internal fun SessionDrawer(
             Row(Modifier.padding(vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clip(Radius.lg).background(c.floating),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Bridge conversations must use the same phone attachment flow from both new-chat buttons.
-                val bridge = desktop?.takeIf { (it.connection as? RemoteState.Connected)?.desktop == true }
+                val bridge = desktop?.takeUnless { it.web }?.takeIf { (it.connection as? RemoteState.Connected)?.desktop == true }
                 Row(Modifier.weight(1f).heightIn(min = 52.dp).pressable({
                     when {
                         bridge == null -> onNew()
@@ -222,7 +222,7 @@ internal fun SessionDrawer(
                         bridge.assistants.size == 1 -> bridge.create(bridge.assistants.single())
                         else -> chooseAssistant = true
                     }
-                }, Radius.lg, enabled = bridge?.loading != true).padding(horizontal = 16.dp, vertical = 6.dp),
+                }, Radius.lg, enabled = bridge?.loading != true && (desktop?.web != true || !desktop.loading && "dsh" in desktop.assistants)).padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DIcon(R.drawable.dsw_new_chat_outline, size = 20.dp, tint = c.labelPrimary)
                     Text(stringResource(R.string.sugar_new_conversation), style = DshType.s14m, color = c.labelPrimary,
@@ -266,7 +266,7 @@ internal fun SessionDrawer(
                         modifier = Modifier.onGloballyPositioned { hit.icon = it.boundsInRoot().center.x },
                         size = 40.dp, iconSize = 17.dp, tint = c.labelSecondary,
                         contentDescription = stringResource(R.string.search_sessions))
-                    Box {
+                    if (desktop?.web != true) Box {
                         IconBtn(R.drawable.dsw_sliders_two_outline, { filterOpen = true }, size = 40.dp, iconSize = 17.dp, tint = if (filter == ArchiveFilter.Hide) c.labelSecondary else c.info,
                             contentDescription = stringResource(R.string.filter_sessions) + "，" + groupLabel)
                         DMenu(filterOpen, { filterOpen = false }) {

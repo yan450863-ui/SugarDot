@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,13 +49,8 @@ private val Note.title: String get() = goal.ifBlank {
     if (kind == AppNotes.Kind.route) AppNotes.routeTarget(text) ?: kind.zh else kind.zh
 }
 
-internal val ExperienceEntry.status: String get() = when {
-    pending && note.replaces != null -> "建议更正 · 确认后替换原经验"
-    pending && !note.enabled -> "待确认 · 保存后仍停用"
-    pending && note.teaching -> "你的示范 · 确认后才会使用"
-    pending -> "待确认 · 确认后才会使用"
-    else -> "${if (note.enabled) "已启用" else "已停用"} · ${if (note.teaching) "你的示范" else "用过 ${note.uses} 次"}"
-}
+internal val ExperienceEntry.status: String get() =
+    "${if (active) "已启用" else "已停用"} · ${if (note.teaching) "你的示范" else "用过 ${note.uses} 次"}"
 
 @Composable
 internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel) {
@@ -70,15 +64,6 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
         busy = entry.note.id
         scope.launch { try { action() } finally { busy = null } }
     }
-    fun approve(entry: ExperienceEntry) = submit(entry) {
-        val saved = vm.approve(entry.note)
-        dialog = null
-        if (saved == null) {
-            context.experienceNotice(context.getString(R.string.experience_ui_save_error))
-        } else {
-            context.experienceNotice(if (saved.enabled) "经验已保存" else "已保存，仍处于停用状态")
-        }
-    }
     fun remove(entry: ExperienceEntry, message: String) = submit(entry) {
         dialog = null
         context.experienceNotice(if (vm.remove(entry.note.id) != null) message else "未能移除经验，请重试")
@@ -89,9 +74,6 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
             val note = entry.note
             ExperienceCard(entry, busy == note.id,
                 detail = { dialog = note.id to ExperienceDialog.Detail },
-                correct = { dialog = note.id to ExperienceDialog.Correct },
-                ignore = { remove(entry, "已忽略本次建议") },
-                save = { approve(entry) },
                 enable = { enabled -> submit(entry) {
                     if (vm.setEnabled(note.id, enabled) == null) context.experienceNotice("未能更改状态，请重试")
                 } },
@@ -108,7 +90,7 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
                 when (val result = vm.correct(id, text, goal)) {
                     is Outcome.Saved -> {
                         dialog = null
-                        context.experienceNotice("已改正，请重新确认")
+                        context.experienceNotice("经验已更新")
                     }
                     is Outcome.Duplicate -> reject("此应用已有相同经验，原记录已保留。")
                     is Outcome.Rejected -> reject(result.reason)
@@ -133,7 +115,7 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
                 "应用包名  ${note.pkg}",
                 "来源  ${if (note.teaching) "你的示范" else "应用经验 · ${note.kind.zh}"}",
                 "使用次数  ${note.uses}",
-                if (note.lastConfirmedAt > 0L) "最近确认  ${Fmt.relative(context, note.lastConfirmedAt)}" else null,
+                if (note.lastConfirmedAt > 0L) "最近更新  ${Fmt.relative(context, note.lastConfirmedAt)}" else null,
             ).joinToString("\n"), style = DshType.s14)
         }
         ExperienceDialog.Delete -> DDialog(dismiss, "删除这条经验？", buttons = {
@@ -150,8 +132,7 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ExperienceCard(
-    entry: ExperienceEntry, busy: Boolean, detail: () -> Unit, correct: () -> Unit, ignore: () -> Unit,
-    save: () -> Unit, enable: (Boolean) -> Unit,
+    entry: ExperienceEntry, busy: Boolean, detail: () -> Unit, enable: (Boolean) -> Unit,
 ) {
     val colors = Dsh.colors
     SettingsCard {
@@ -159,33 +140,21 @@ private fun ExperienceCard(
             Column(Modifier.fillMaxWidth().pressable(detail, onClickLabel = "查看经验详情"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExperienceHeader(entry, chevron = true)
-                ExperienceBody(entry.note, preview = !entry.pending)
+                ExperienceBody(entry.note, preview = true)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val icon = when {
-                        entry.pending -> R.drawable.dsw_info_outline
-                        entry.note.enabled -> R.drawable.dsw_check_circle_outline
+                        entry.active -> R.drawable.dsw_check_circle_outline
                         else -> R.drawable.dsw_pause_outline
                     }
                     val statusColor = colors.labelSecondary
-                    DIcon(icon, tint = if (!entry.pending && entry.note.enabled) colors.success else statusColor)
+                    DIcon(icon, tint = if (entry.active) colors.success else statusColor)
                     Text(entry.status, style = DshType.xs13, color = statusColor)
                 }
             }
             HDivider(Modifier.padding(top = 14.dp, bottom = 4.dp))
-            if (entry.pending) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row {
-                        TextButton(onClick = ignore, enabled = !busy) {
-                            Text("忽略", style = DshType.s14, color = colors.labelSecondary)
-                        }
-                        TextButton(onClick = correct, enabled = !busy) { Text("改正", style = DshType.s14m, color = colors.selectionAccent) }
-                    }
-                    DButton(if (entry.note.replaces != null) "确认更正" else "保存经验", save, enabled = !busy)
-                }
-            } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("允许下次参考", Modifier.weight(1f), style = DshType.s14)
-                ExperienceSwitch("允许下次参考${entry.note.title}", entry.note.enabled, enable)
+                ExperienceSwitch("允许下次参考${entry.note.title}", entry.active, enable)
             }
         }
     }

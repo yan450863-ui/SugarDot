@@ -88,26 +88,22 @@ class AppExperienceTest {
         assertTrue("one step is not a route", r.finish("s1", ok = true).let { it.success && it.route == null })
     }
 
-    @Test fun `upgrade retains the last confirmed route until the replacement is approved`() {
+    @Test fun `verified navigation updates in place and survives package upgrade`() {
         var version = "1 (1)"
         val notes = AppNotes(File(tmp.root, AppNotes.FILE), { if (it == "com.shop") version else null })
         val a = (notes.addRoute("com.shop", listOf("我的", "全部订单")) as AppNotes.Outcome.Saved).note
         assertEquals(Kind.route, a.kind)
         assertEquals("到「全部订单」：我的 → 全部订单", a.text)
         assertEquals("全部订单", AppNotes.routeTarget(a.text))
-        assertTrue(notes.isPending(a))
-        val original = notes.approve(a.id)!!
+        assertFalse(notes.isPending(a))
+        val original = a
         assertEquals(original, (notes.addRoute("com.shop", listOf("我的", "全部订单")) as Outcome.Duplicate).note)
         version = "2 (2)"
-        val candidate = (notes.addRoute("com.shop", listOf("个人中心", "全部订单")) as Outcome.Saved).note
-        assertTrue(a.id != candidate.id)
-        assertEquals(original, notes.get(a.id))
+        val candidate = (notes.learnRoute("com.shop", listOf("个人中心", "全部订单"), notes.userRevision) as Outcome.Saved).note
+        assertEquals(a.id, candidate.id)
+        assertEquals(candidate, notes.all.value.single())
         assertTrue(notes.addRoute("com.shop", listOf("我的", "张三")) is Outcome.Rejected)
         assertTrue(notes.addRoute("com.shop", listOf("我的")) is Outcome.Rejected)
-        val retained = notes.notice(listOf("com.shop"), "商城", query = "全部订单")!!
-        assertTrue(retained.contains("我的 → 全部订单"))
-        assertFalse(retained.contains("个人中心 → 全部订单"))
-        notes.approve(candidate.id)
         val notice = notes.notice(listOf("com.shop"), "商城", query = "全部订单")!!
         assertTrue(notice.contains("个人中心 → 全部订单"))
         assertFalse(notice.contains("我的 → 全部订单"))
@@ -160,8 +156,10 @@ class AppExperienceTest {
         assertEquals(Kind.entry, notes.all.value.last().kind)
         assertEquals("down", notes.all.value.last().method!![1].jsonObject["scroll"]!!.jsonPrimitive.content)
         assertEquals("退款入口在订单详情页底部", notes.all.value.last().text)
-        assertTrue(notes.all.value.all(notes::isPending))
-        assertNull(notes.notice(listOf("com.shop"), "商城", query = "退款入口"))
+        assertTrue(notes.all.value.all { it.approved && it.enabled })
+        val method = notes.all.value.last()
+        assertTrue(notes.managementList("com.shop").contains("\"more\":true"))
+        assertTrue(notes.notice(listOf("com.shop"), "商城", id = method.id)!!.contains("down"))
         assertEquals(0, x.reflected(reflection))
         on = false
         x.newTurn("s1", "查看设置")
@@ -174,7 +172,7 @@ class AppExperienceTest {
         assertEquals(2, notes.all.value.size)
     }
 
-    @Test fun `app note preserves teaching on invalid edits and only adds candidates while learning`() = runBlocking {
+    @Test fun `app note preserves teaching on invalid edits and only saves entries while learning`() = runBlocking {
         val notes = AppNotes(File(tmp.root, AppNotes.FILE), { "1 (1)" })
         val teaching = (notes.addTeaching("com.shop", "查看设置", listOf("点击「我的」", "点击「设置」")) as Outcome.Saved).note
         val approved = notes.approve(teaching.id)!!
@@ -190,7 +188,7 @@ class AppExperienceTest {
         val proposal = args("action" to "add", "app" to "com.shop", "kind" to "entry", "text" to "设置在个人中心的右上角")
         val result = tool.invoke(proposal, call)
         assertTrue(result.ok)
-        assertTrue(notes.isPending(notes.all.value.last()))
+        assertFalse(notes.isPending(notes.all.value.last()))
         assertTrue(tool.invoke(proposal, call).ok)
         learning = false
         assertFalse(tool.invoke(proposal, call).ok)
@@ -199,7 +197,7 @@ class AppExperienceTest {
         assertFalse(result.content.filterIsInstance<Content.Text>().any { it.text.contains("右上角") })
     }
 
-    @Test fun modelEditsOnePackageAndKeepsDisabledAndPendingRecordsOutOfRecall() = runBlocking {
+    @Test fun modelEditsOnePackageAndKeepsDisabledRecordsOutOfRecall() = runBlocking {
         val file = File(tmp.root, AppNotes.FILE)
         val notes = AppNotes(file, { "1 (1)" })
         val other = (notes.add("com.other", "搜索在右上角", Kind.entry) as Outcome.Saved).note
@@ -210,8 +208,8 @@ class AppExperienceTest {
         experience.newTurn("s1", "记录设置入口")
         assertTrue(tool.invoke(input("add", "text" to "设置在个人中心右上角"), call).ok)
         val added = notes.all.value.last()
-        assertTrue(notes.isPending(added))
-        notes.approve(added.id)
+        assertFalse(notes.isPending(added))
+        assertTrue(added.enabled)
         experience.newTurn("s1", "关闭并修改设置入口")
         val id = "id" to added.id
         val listed = tool.invoke(input("list"), call).content.filterIsInstance<Content.Text>().single().text
@@ -222,7 +220,9 @@ class AppExperienceTest {
         assertTrue(tool.invoke(input("update", id, "text" to "设置在首页底部"), call).ok)
         val changed = AppNotes(file, { "2 (2)" }).get(added.id)!!
         assertEquals("设置在首页底部", changed.text)
-        assertFalse(changed.enabled || changed.approved)
+        assertFalse(changed.enabled)
+        assertTrue(changed.approved)
+        assertNull(notes.notice(listOf("com.shop"), "商城", query = "设置"))
         val hidden = tool.invoke(input("list"), call).content.filterIsInstance<Content.Text>().single().text
         assertTrue(hidden.contains(added.id) && !hidden.contains(changed.text))
         assertTrue(tool.invoke(input("delete", id), call).ok)

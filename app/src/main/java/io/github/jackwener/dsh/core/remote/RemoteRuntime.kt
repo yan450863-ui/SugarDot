@@ -31,6 +31,7 @@ class RemoteRuntime private constructor(
     val phoneModels: Boolean,
     val assistants: Boolean,
     val metrics: Boolean,
+    val filesOnly: Boolean,
 ) : Closeable {
     val isOpen: Boolean get() = connection.isOpen
 
@@ -111,7 +112,7 @@ class RemoteRuntime private constructor(
                 val caps = initialization as? JsonObject
                 return RemoteRuntime(connection, peer, cwd, caps?.get("sugarDotDesktop") == JsonPrimitive(1),
                     supportsPhoneModels(caps), caps?.get("sugarDotAssistants") == JsonPrimitive(2),
-                    caps?.get("sugarDotMetrics") == JsonPrimitive(1))
+                    caps?.get("sugarDotMetrics") == JsonPrimitive(1), caps?.get("sugarDotFiles") == JsonPrimitive(1))
             } catch (e: Throwable) {
                 opened?.close()
                 if (e is RemoteException || e is kotlinx.coroutines.CancellationException) throw e

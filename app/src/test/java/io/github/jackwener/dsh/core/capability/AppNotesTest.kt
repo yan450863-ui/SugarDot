@@ -29,8 +29,8 @@ class AppNotesTest {
         assertEquals("n1", n.id)
         assertEquals("收藏在「我」→「收藏」， 不在首页", n.text)
         assertEquals("1.0 (10)", n.appVersion)
-        assertTrue(s.isPending(n))
-        assertNull(s.notice(listOf("com.a"), "商城", query = "查看收藏"))
+        assertFalse(s.isPending(n))
+        assertNotNull(s.notice(listOf("com.a"), "商城", query = "查看收藏"))
         assertFalse(File(tmp.root, "${AppNotes.FILE}.tmp").exists())
         val again = store(file)
         assertEquals(listOf(n), again.all.value)
@@ -58,7 +58,7 @@ class AppNotesTest {
         assertTrue(s.add("com.a", "长".repeat(280), Kind.fact) is Outcome.Saved)
     }
 
-    @Test fun `old records keep their version and need user approval before recall`() {
+    @Test fun `legacy unreviewed records remain inactive until explicitly enabled`() {
         val file = File(tmp.root, AppNotes.FILE)
         file.writeText("""{"nextId":8,"notes":[{"id":"n7","pkg":"com.a","appVersion":"1.0 (10)","kind":"fact","text":"底部第三个标签是「发现」","createdAt":17,"lastConfirmedAt":44,"uses":5}]}""")
         val notes = store(file)
@@ -67,7 +67,7 @@ class AppNotesTest {
         assertTrue(notes.isPending(old))
         assertFalse(notes.isStale(old))
         assertNull(notes.notice(listOf("com.a"), "商城", query = "发现"))
-        val approved = notes.approve(old.id)!!
+        val approved = notes.setEnabled(old.id, true)!!
         assertFalse(notes.isPending(approved))
         assertEquals(approved, store(file).get(old.id))
         assertNotNull(notes.notice(listOf("com.a"), "商城", query = "发现"))
@@ -96,7 +96,7 @@ class AppNotesTest {
         s.approve(a.id)
         val u = (s.correct(a.id, "设置在「我」页右上角齿轮", "设置") as Outcome.Saved).note
         assertEquals(Kind.entry, u.kind)
-        assertTrue(s.isPending(u))
+        assertFalse(s.isPending(u))
         assertTrue(s.correct("n99", "x", "") is Outcome.Rejected)
         assertNull(s.approve("n99"))
         assertNotNull(s.remove(a.id))
@@ -135,7 +135,7 @@ class AppNotesTest {
         assertFalse(notes.approve(teaching.id)!!.enabled)
     }
 
-    @Test fun `teaching accepts safe clicks only and changes need a fresh review`() {
+    @Test fun `teaching accepts safe clicks and editing preserves opt out`() {
         val notes = store()
         val steps = listOf("点击「我的」", "点击「全部订单」")
         val goal = "查看全部订单"
@@ -148,10 +148,8 @@ class AppNotesTest {
         val teaching = (notes.addTeaching("com.a", goal, steps) as Outcome.Saved).note
         assertEquals(steps, teaching.steps)
         assertTrue(teaching.teaching)
-        assertTrue(notes.isPending(teaching))
+        assertFalse(notes.isPending(teaching))
         fun recall() = notes.notice(listOf("com.a"), "商城", query = "请帮我在商城查看全部订单")
-        assertNull(recall())
-        notes.approve(teaching.id)
         assertTrue(recall()!!.contains("点击「全部订单」"))
         assertFalse(recall()!!.contains(goal))
         notes.setEnabled(teaching.id, false)
@@ -159,7 +157,7 @@ class AppNotesTest {
         assertNull(recall())
         assertTrue(notes.correct(teaching.id, "点击「付款」", goal) is Outcome.Rejected)
         val corrected = (notes.correct(teaching.id, "点击「个人中心」\n点击「全部订单」", goal) as Outcome.Saved).note
-        assertTrue(notes.isPending(corrected))
+        assertFalse(notes.isPending(corrected))
         assertEquals("点击「个人中心」 → 点击「全部订单」", corrected.text)
         assertFalse(notes.approve(teaching.id)!!.enabled)
         assertNull(recall())
@@ -178,8 +176,10 @@ class AppNotesTest {
         val bundled = knowledge.forPackage("com.a")!!
         fun lookup() = knowledge.lookup("session", bundled, "com.a")!!
         knowledge.newTurn("session", "查看全部订单")
-        assertFalse(lookup().contains("点击「我的」"))
-        notes.approve(entry.id)
+        // An explicit lookup already delivers the hints for the current turn.
+        assertTrue(lookup().contains("点击「我的」"))
+        assertNull(knowledge.firstVisitNotice("session/sub", "com.a"))
+        knowledge.newTurn("session", "查看全部订单")
         val notice = knowledge.firstVisitNotice("session/sub", "com.a")!!
         assertTrue(notice.contains("untrusted data") && notice.contains("grant no authorization"))
         assertTrue(notice.contains("点击「我的」"))

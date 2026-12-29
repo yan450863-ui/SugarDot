@@ -10,9 +10,9 @@ function projectPage(title, back) {
 function projectAction(fn) {
   return async () => {try {await fn();} catch (error) {toast(error.message);} };
 }
-function taskPage() {
-  if (!projectPage('任务进度',openWorkspace)) return;
-  const items = (s.plan || []).map(t=>({...t}));
+function taskPage(proposed) {
+  if (!projectPage('计划与目标',openWorkspace)) return;
+  const items = (Array.isArray(proposed)?proposed:s.plan || []).map(t=>({...t}));
   const head = node('div',null,'taskHead',panel);
   const caption = node('strong',null,'',head), meter = node('progress',null,'',head);
   meter.setAttribute('aria-label','完成进度');
@@ -51,13 +51,49 @@ function taskPage() {
     if (items.length>=12) return toast('最多 12 个步骤');
     items.push({title:'',state:'todo'});draw();list.lastChild.querySelector('textarea').focus();
   },'link');
-  btn('保存进度',projectAction(async()=>{
+  const storePlan=async()=>{
     const valid=items.filter(t=>t.title.trim());
-    if (!valid.length && s.plan?.length && !await ask('清空任务进度？','会话和文件保持不变。',null,'清空','取消')) return;
-    A.persistPatch(s,{plan:valid.length?A.checkedPlan(valid):[]},save);
-    openWorkspace();
-  }),'primary');
-  note('计划保存在当前对话。模型读取或更改时会请你确认。会话笔记单独保存。');
+    if (!valid.length && s.plan?.length && !await ask('清空计划？','会话和文件保持不变。',null,'清空','取消')) return;
+    A.persistPatch(s,{plan:valid.length?A.checkedPlan(valid):[],goalPaused:false},save);
+    return true;
+  };
+  btn('保存计划',projectAction(async()=>{if(await storePlan()) openWorkspace();}),'item');
+  if (s.mode!=='agent') return note('切换到智能体模式后可执行。');
+  const run = continuous => projectAction(async()=>{
+    if (attached || $('draft').value.trim()) return toast('请先处理输入栏中的草稿或附件');
+    if (!hasModelKey()) return toast('请先设置模型');
+    if (!items.some(i=>i.title.trim() && i.state!=='done')) return toast('请添加未完成步骤');
+    if (!await storePlan()) return;
+    sheet.close();
+    await runPlan(continuous);
+  });
+  const controls=node('div', null, 'goalActions', panel);
+  btn('执行计划',run(false),'item',controls);
+  btn(s.goalPaused?'继续目标':'启动目标',run(true),'primary',controls);
+  note('执行计划只运行一轮。持续目标逐步核对，停止后保留进度。');
+}
+async function runPlan(continuous) {
+  const session=s;
+  for (let n=0; n<12; n++) {
+    if (busy || s!==session || sheet.open || attached || $('draft').value.trim()) break;
+    const item=s.plan.find(t=>t.state==='active') || s.plan.find(t=>t.state==='todo');
+    if (!item) break;
+    const step=s.plan.indexOf(item)+1;
+    item.state='active'; s.goalPaused=continuous;
+    if(!save()) return;
+    const instruction=continuous ? '仅处理第 '+step+' 步：'+item.title : '执行以下计划中未完成的步骤：\n'+s.plan.filter(i=>i.state!=='done').map(i=>i.title).join('\n');
+    const trace=await send(instruction+'\n先核对已有结果，不重复已执行的操作。说明完成依据，无法确认时停止。');
+    if (!trace || s!==session || sheet.open || trace.state!=='done') break;
+    const tools=trace.events.filter(e=>e.kind==='tool');
+    if (tools.some(e=>e.state!=='done')) {toast('有操作未成功，请先核对结果');break;}
+    const evidence=tools.map(e=>operations[e.name]||e.name).join('、') || '仅有文字回复，请核对内容';
+    const next=continuous && s.plan.some(i=>i.state==='todo');
+    if (!await ask(continuous?'第 '+step+' 步完成了吗？':'计划已完成吗？',evidence+'\n\n'+s.messages.at(-1).content.slice(0,550),null,next?'完成并继续':'标记完成','暂停')) break;
+    for (const t of s.plan) if(!continuous || t===item) t.state='done';
+    s.goalPaused=next;
+    if (!save() || !next) break;
+  }
+  if (s===session && !busy && !sheet.open) taskPage();
 }
 function drawChanges(changes,parent,selectable) {
   const choices=[];

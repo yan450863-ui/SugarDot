@@ -79,11 +79,12 @@ internal fun String.desktopFolder(): String = trimEnd('/', '\\').substringAfterL
 
 @Composable
 internal fun DesktopPane(vm: HomeViewModel, host: RemoteHost, state: RemoteState, browser: DesktopBrowse,
-                         onMenu: () -> Unit, onPanel: () -> Unit, drawerOpen: Boolean) {
-    val id = browser.id ?: return
+                         onMenu: () -> Unit, onPanel: () -> Unit, drawerOpen: Boolean, webFeed: DesktopDrawer? = null) {
+    val id = browser.id
     val row = browser.row.takeIf { state is RemoteState.Connected && state.generation == browser.verifiedGeneration }
     val title = when {
         !row?.title.isNullOrBlank() -> row.title
+        host.webHost -> host.displayName
         else -> stringResource(R.string.desktop_chats)
     }
     val session = browser.session.takeIf { state is RemoteState.Connected && state.generation == browser.verifiedGeneration }
@@ -110,11 +111,19 @@ internal fun DesktopPane(vm: HomeViewModel, host: RemoteHost, state: RemoteState
                     }, variant = if (connecting) BtnVariant.Outline else BtnVariant.Primary)
                 }
                 !state.desktop -> DesktopEmpty(stringResource(R.string.desktop_upgrade), Modifier.weight(1f))
-                else -> key(state.generation) {
+                id == null && webFeed != null -> DesktopEmpty(stringResource(R.string.remote_web_choose), Modifier.weight(1f)) {
+                    if (webFeed.loading) Spinner(18.dp)
+                    webFeed.error?.let { DesktopWarning(it) }
+                    DButton(stringResource(R.string.sessions), onMenu, variant = BtnVariant.Outline)
+                    DButton(stringResource(R.string.sugar_new_conversation), { webFeed.create("dsh") },
+                        enabled = !webFeed.loading && "dsh" in webFeed.assistants)
+                    if (webFeed.error != null) DButton(stringResource(R.string.desktop_refresh), webFeed.refresh, variant = BtnVariant.Ghost)
+                }
+                id != null -> key(state.generation) {
                     val chat = remember { vm.desktopChat(host.id, state) }
                     key(id) {
                         DesktopConversation(chat, id, browser, state, onPanel,
-                            forget = { vm.selectDesktop(host, null) }, onList = onMenu, drawerOpen = drawerOpen || web)
+                            forget = { vm.selectDesktop(host, null) }, onList = onMenu, drawerOpen = drawerOpen || web, cleartext = host.webRoot.startsWith("http:"))
                     }
                 }
             }
@@ -137,13 +146,13 @@ internal fun DesktopEmpty(label: String, modifier: Modifier, action: @Composable
 
 @Composable
 internal fun DesktopStrip(project: String, busy: Boolean, running: Boolean, codex: Boolean, onPanel: () -> Unit,
-                          onRefresh: () -> Unit, shared: Boolean = true) {
+                          onRefresh: () -> Unit, shared: Boolean = true, web: Boolean = false) {
     val c = Dsh.colors
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).pressable(onPanel, Radius.lg).heightIn(min = 44.dp).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             DIcon(R.drawable.sugar_desktop, size = 17.dp, tint = ChatPalette.mutedInk)
-            Text(if (codex) "Codex" else "DSH NEXT", style = DshType.xxs12m, color = ChatPalette.mutedInk)
+            Text(if (web) "DSH Web" else if (codex) "Codex" else "DSH NEXT", style = DshType.xxs12m, color = ChatPalette.mutedInk)
             if (project.isNotBlank()) {
                 Text("/", style = DshType.xxs12, color = c.labelTertiary)
                 Text(project.desktopFolder(), Modifier.weight(1f, fill = false), style = DshType.xxs12m, color = c.labelPrimary,
@@ -247,21 +256,24 @@ internal fun DesktopPanel(host: RemoteHost, state: RemoteState, browser: Desktop
                 }
             }
             if (session != null) {
-                DesktopContext(session) { browser.panelRequest = "models"; close() }
-                DesktopRoute(session, false) { page = HeaderPage.Route }
+                if (!host.webHost) {
+                    DesktopContext(session) { browser.panelRequest = "models"; close() }
+                    DesktopRoute(session, false) { page = HeaderPage.Route }
+                }
                 session.metrics?.let { info ->
                     DesktopUsageEntry(info, session.latest) { page = HeaderPage.Usage }
                     DesktopProgress(info)
                 }
                 if (!folder.isNullOrBlank()) {
                     val preview = chat != null && session.preview in listOf("available", "grant")
-                    WorkEnvironment(if (codex) "Codex" else "DSH NEXT", folder, null, showExternal = false,
+                    WorkEnvironment(if (host.webHost) "DSH Web" else if (codex) "Codex" else "DSH NEXT", folder, null, showExternal = false,
                         onOpen = if (preview) ({ page = HeaderPage.Files }) else null)
                 }
             }
             WorkCard {
                 WorkTitle(R.drawable.sugar_desktop, host.displayName) { RemoteStateDot(state) }
                 if (session != null) Text(stringResource(when {
+                    host.webHost -> R.string.remote_web_disconnected
                     codex -> R.string.desktop_codex_scope
                     session.running -> R.string.desktop_running
                     else -> R.string.desktop_approval
@@ -269,14 +281,14 @@ internal fun DesktopPanel(host: RemoteHost, state: RemoteState, browser: Desktop
                 else Text(host.remoteSummary(state), style = DshType.xs13, color = workMuted)
             }
             SettingsCard {
-                if (session != null && !codex && !session.running) {
+                if (session != null && !host.webHost && !codex && !session.running) {
                     PanelItem(R.drawable.sugar_command_symbol, stringResource(R.string.desktop_command)) {
                         browser.panelRequest = "commands"; close()
                     }
                 }
                 if (state !is RemoteState.Connecting) PanelItem(R.drawable.dsw_refresh_outline,
                     stringResource(R.string.remote_refresh_connection)) { close(); onRefresh() }
-                PanelItem(R.drawable.dsw_chevron_left_outline, stringResource(R.string.desktop_leave)) { close(); onExit() }
+                PanelItem(R.drawable.dsw_chevron_left_outline, stringResource(if (host.webHost) R.string.remote_web_return else R.string.desktop_leave)) { close(); onExit() }
             }
         }
     }

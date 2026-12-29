@@ -15,7 +15,7 @@
     <string name="software_skill_recent_empty">No skills have been loaded yet.</string>
     <string name="software_skill_sugardive_title">SugarDive controls and experience</string>
     <string name="software_skill_sugardive_trigger">When inspecting the screen or looking up a method</string>
-    <string name="software_skill_sugardive_body">Adapt reviewed methods to the current screen. After verification, suggest commands, tool arguments or gestures for review. Turning this off only stops loading this guide.</string>
+    <string name="software_skill_sugardive_body">Adapt enabled methods to the current screen. Save or correct commands, tool arguments and gestures after verification. Turning this off only stops loading this guide.</string>
     <string name="software_skill_troubleshooting_title">Troubleshooting and retries</string>
     <string name="software_skill_troubleshooting_trigger">A tool fails, has no effect or leaves an unknown outcome</string>
     <string name="software_skill_troubleshooting_body">Do one focused check. Retry once after identifying a specific correction or confirming recovery. Stop that path if the problem persists. Verify the receipt of an uncertain send, submission or write. If it succeeded or remains uncertain, do not repeat it.</string>

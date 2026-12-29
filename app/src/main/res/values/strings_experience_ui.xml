@@ -1,12 +1,11 @@
 <resources>
     <string name="experience_ui_tab">经验</string>
     <string name="experience_ui_learn">学习</string>
-    <string name="experience_ui_pending">%1$d 条待确认</string>
     <string name="experience_ui_help">应用更新后，已启用的经验会继续生效。保存经验不会授予操作权限。</string>
     <string name="experience_ui_discard">示范步骤尚未保存，放弃后会清除。</string>
     <string name="experience_ui_save_error">未能保存，请检查应用和经验内容。</string>
-    <string name="experience_ui_correct">只填通用入口，不填个人信息。改正后需要再次确认才能使用。</string>
+    <string name="experience_ui_correct">只填通用入口，不填个人信息。</string>
     <string name="experience_ui_saving">正在保存…</string>
     <string name="experience_ui_submit">保存示范</string>
-    <string name="experience_ui_review">示范已保存，请在该应用的经验中确认。</string>
+    <string name="experience_ui_review">示范已保存</string>
 </resources>

@@ -44,7 +44,7 @@ const BUILTIN_GROUPS = Object.freeze({
 
 /** Device tool groups (app ToolGroup ids) → catalog summary. */
 const DEVICE_SUMMARY = Object.freeze({
-  files: 'shared storage /sdcard',
+  files: 'phone storage /sdcard and selected LAN folder',
   apps: 'list, launch, links, per-app guides and notes, Jian App offline web-module install and inspect',
   screen: 'operate apps on screen; needs the phone unlocked',
   system: 'settings, toggles, volume, alarms, location, adb_shell, termux_run',

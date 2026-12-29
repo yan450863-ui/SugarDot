@@ -33,12 +33,10 @@ internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: 
         }
     } else {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = if (streaming) 2.dp else 16.dp)) {
-            if (row.process.isNotEmpty() || active.isNotEmpty()) {
-                DesktopProcessSummary(row, active, streaming, open, toggle)
-            }
+            DesktopProcessSummary(row, active, streaming, open, toggle)
             if (row.processOnly) return@Column
-            Box(Modifier.fillMaxWidth().padding(top = if (row.process.isEmpty()) 4.dp else 10.dp, bottom = 4.dp)) {
-                ReplyLinkPreview { ChatSelection { ReplyMarkdown(item.text, streaming = streaming, offlinePreview = true) } }
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).replyBubble()) {
+                ReplyLinkPreview { AssistantMarkdown(item.text, streaming, offline = true) }
             }
             if (streaming) return@Column
             item.stats?.let { ReplyUsage("desktop:" + item.seq, it.metrics()) }
@@ -83,6 +81,7 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
                              busy: Boolean, codex: Boolean, onModel: () -> Unit, onCommands: () -> Unit,
                              commands: List<String>, dismiss: () -> Unit, focusRequest: Int, onEdit: () -> Unit,
                              pickPhoto: () -> Unit, pickFile: () -> Unit, fileName: String?, attachment: @Composable () -> Unit,
+                             web: Boolean = false, cleartext: Boolean = false,
                              send: () -> Unit) {
     // Keep IME selection/composition in memory. Desktop drafts never enter the phone draft journal.
     var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
@@ -95,7 +94,7 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
     val actions = buildList {
         add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.sugar_gallery, run = pickPhoto))
         add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, run = pickFile))
-        if (!codex && enabled && !hasFile) add(ComposerCommand("commands", stringResource(R.string.desktop_command),
+        if (!web && !codex && enabled && !hasFile) add(ComposerCommand("commands", stringResource(R.string.desktop_command),
             R.drawable.sugar_command_symbol, run = onCommands))
     }
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 8.dp)) {
@@ -108,11 +107,11 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
             }, focusRequest = focusRequest, readOnly = busy, menuOpen = adding || commands.isNotEmpty(),
             attachmentPreview = fileName, attachments = attachment,
             popup = { top -> if (adding) ComposerActionMenu(top, actions) { adding = false } },
-            placeholder = stringResource(if (codex) R.string.desktop_codex_hint else R.string.desktop_placeholder),
+            placeholder = stringResource(if (web) R.string.remote_web_send else if (codex) R.string.desktop_codex_hint else R.string.desktop_placeholder),
             canSend = enabled && (draft.isNotBlank() || hasFile) && !((codex || hasFile) && draft.trimStart().startsWith('/')),
             onSend = send,
             leading = {
-                Box {
+                if (!web) Box {
                     ComposerPlusButton(!busy) { adding = true }
                     DMenu(commands.isNotEmpty(), dismiss) {
                         commands.forEach { command ->
@@ -127,7 +126,9 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
             },
             controls = {
                 val label = model?.let { compactModelLabel(it.name.ifBlank { it.model }.removePrefix("auto/"), it.model) }
-                SugarModelChip(label ?: stringResource(R.string.desktop_model),
+                if (web) Text(if (cleartext) stringResource(R.string.remote_web_transport) else "DSH Web",
+                    style = DshType.xxs12m, color = if (cleartext) Dsh.colors.error else ChatPalette.mutedInk)
+                else SugarModelChip(label ?: stringResource(R.string.desktop_model),
                     model?.let { it.provider + " · " + it.model } ?: stringResource(R.string.desktop_model),
                     dock?.open == true, enabled, onModel)
             },

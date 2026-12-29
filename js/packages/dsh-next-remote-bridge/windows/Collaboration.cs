@@ -40,15 +40,16 @@ partial class Bridge {
         var data=json.Deserialize<Dictionary<string,object>>(await broker.StandardOutput.ReadLineAsync());
         if(data==null||data.ContainsKey("error"))throw new IOException();return data;
     }
-    void Collaboration(){
+    void Collaboration(){Collaboration(false);}
+    void Collaboration(bool anti){
         using(var f=new Form{Text="Agent 管理 · MCP 协作",Font=panel.Font,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(600,500),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,AutoScaleMode=AutoScaleMode.Dpi}){
             var names=new[]{"DSH NEXT","Codex","Cursor","Gemini","ClaudeDesktop","Claude","OpenCode","Windsurf","Other"};
             var detected=names.Where(n=>n!="Other"&&Seen(n)).ToArray();
-            var list=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};list.Items.AddRange(names);list.SelectedIndex=0;
+            var list=new ComboBox{DropDownStyle=ComboBoxStyle.DropDownList};list.Items.AddRange(names);list.SelectedIndex=anti?names.Length-1:0;list.Enabled=!anti;if(anti)f.Text="Antigravity · MCP 设置";
             list.SetBounds(18,62,218,34);f.Controls.Add(list);
             var note=new Label{Text="检测到命令或配置目录："+(detected.Length>0?String.Join("、",detected):"可手动选择")};note.SetBounds(18,16,560,44);f.Controls.Add(note);
             var status=new Label{ForeColor=ink};status.SetBounds(18,106,565,80);f.Controls.Add(status);
-            var help=new Label{Text="① 手机已配对 DSH / Codex 可直接复用。否则点“仅协作配对”。\n② 生成 5 分钟有效的一次码，手机本机对话 → 子代理 → 跨设备协作。\n③ 安装或复制 MCP 配置后重载客户端。配置仅交给选中的可信软件。\n仅交换文字，需客户端主动读取；退出助手结束协作，远程功能不受撤销影响。"};help.SetBounds(18,349,570,141);f.Controls.Add(help);
+            var help=new Label{Text="① 已配对 DSH / Codex 可复用，否则点“仅协作配对”。\n② 生成一次码，在手机本机对话 → 子代理 → 跨设备协作中绑定。\n③ 将 MCP 配置交给可信客户端，重载后可派工、查看手机状态和操作辅助屏。\n手机仅在绑定对话前台接收请求，跟随当前对话权限。退出助手结束协作。"};help.SetBounds(18,349,570,141);f.Controls.Add(help);
             Func<string> agent=()=>list.Text.Replace(" ","");
             Action refresh=()=>{status.Text=grants.ContainsKey(agent())?"协作名称："+agent()+"   一次码："+grants[agent()]["pin"]+"（绑定后失效）":"选择目标后生成接入配置。原生派工请在配对窗口点允许协作。";};
             list.SelectedIndexChanged+=(s,e)=>refresh();refresh();

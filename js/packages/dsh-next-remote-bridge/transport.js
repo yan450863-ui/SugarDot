@@ -93,6 +93,12 @@ export function connectClient(sshClient, install, manager, clients, registry) {
           void manager.issue(identity.ticket, channel)
           return
         }
+        if (command.startsWith('sugardot-resume-v1 ')) {
+          const channel = acceptExec()
+          channel.on('error', () => channel.destroy())
+          channel.end(manager.resume(identity.username, command.slice('sugardot-resume-v1 '.length)) ? 'OK\n' : 'EXPIRED\n')
+          return
+        }
         if (command.length > 8192 || !command.startsWith("sh -c 'while IFS= read -r l") || !command.includes('--profile sdk')) {
           rejectExec?.()
           return

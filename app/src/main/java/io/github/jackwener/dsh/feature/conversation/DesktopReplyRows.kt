@@ -32,4 +32,4 @@ internal fun desktopReplyRows(messages: List<DesktopMessage>, codex: Boolean): L
 }
 
 internal fun io.github.jackwener.dsh.core.remote.DesktopReply.needsToolRow() =
-    running && activeTools.isNotEmpty() && (messages.isEmpty() || messages.last().role == "user")
+    running && (messages.isEmpty() || messages.last().role in setOf("user", "command"))

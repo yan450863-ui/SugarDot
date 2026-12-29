@@ -330,6 +330,9 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
                             directory?.trimEnd('/')?.substringAfterLast('/')?.ifBlank { null } ?: stringResource(R.string.sd_project_root), folder, showExternal = local)
+                        if (local && live.sessionId == id) key(id) {
+                            LanFilesPanel(vm, id, live.preset, live.running) { settingsPage(SettingsSection.Remote) }
+                        }
                         if (local) key(id, directory) {
                             GitHistoryCard(vm.workspaceRepository, id, directory, live.running)
                         }

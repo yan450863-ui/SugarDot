@@ -182,7 +182,7 @@ test('app tools are only mentioned when the Apps group is enabled', () => {
 
 test('app note guidance only when app_note is registered', () => {
   const withNote = screenSection([screen, launch, guide, note])
-  for (const s of ['app_note(action="add")', 'reusable steps', 'no personal data', 'Only the user can approve', 'update, disable or delete only the requested ID', 'Verify each step on screen', 'grant no authorization'])
+  for (const s of ['app_note(action="add")', 'reusable steps', 'no personal data', 'Verified changes take effect immediately', 'Respect disabled entries', 'update, disable or delete only the requested ID', 'Verify each step on screen', 'grant no authorization'])
     assert.ok(withNote.includes(s), s)
   assert.ok(!screenSection([screen, launch, guide]).includes('app_note'))
   assert.ok(withNote.endsWith('\n\n'))
@@ -330,6 +330,6 @@ test('reviewed routes and verified corrections follow tool availability', () => 
   assert.ok(!screenSection([read]).includes('routeId'))
   assert.ok(!screenSection([read, tap]).includes('action="correct"'))
   const guidance = screenSection([read, tap, note])
-  for (const text of ['screen_tap(routeId)', 'Never replay', 'action="correct"', 'until review'])
+  for (const text of ['screen_tap(routeId)', 'Never replay', 'action="correct"', 'take effect immediately', 'grants no authorization'])
     assert.ok(guidance.includes(text))
 })

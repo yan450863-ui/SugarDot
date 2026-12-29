@@ -8,6 +8,18 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class RemoteLaunchTest {
+    @Test fun pairedScanRequiresTwoDistinctServicesOnOnePrivateHost() {
+        val codex = """SugarDot/1 {"host":"192.168.2.9","port":2223,"user":"sugardot-codex","fingerprint":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","token":"TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"}"""
+        val dsh = codex.replace("2223", "2222").replace("-codex", "").replace("AAA", "BBB").replace("TTT", "UUU")
+        fun scan(other: String) = RemotePairing.parseScan("SugarDotPair/1 " +
+            kotlinx.serialization.json.JsonArray(listOf(codex, other).map { kotlinx.serialization.json.JsonPrimitive(it) }))
+        assertEquals(listOf("Codex", "DSH NEXT"), scan(dsh).map { it.label })
+        assertEquals("Codex", RemotePairing.parseScan(codex).single().label)
+        for (bad in listOf(codex, dsh.replace("2.9", "2.8"), dsh.replace("2222", "2224"), dsh.replace("sugardot", "sugardot-files"))) {
+            assertTrue(runCatching { scan(bad) }.isFailure)
+        }
+    }
+
     @Test fun `saved DSH pairing keeps its custom name and last project across address changes`() {
         val code = RemotePairing("192.168.1.2", 2223, "sugardot", "fingerprint", "temporary")
         val saved = code.pairedHost("id", "sd-0123456789abcdef", "key", null)

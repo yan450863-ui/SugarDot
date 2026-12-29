@@ -1,0 +1,5 @@
+const q = require('qrcode-generator')(0,'M')
+const code = require('node:fs').readFileSync(0,'utf8').trim()
+if (!['SugarDotModels/1 ','SugarDot/1 ','SugarDotPair/1 '].some(s=>code.startsWith(s)) || code.length > 768) process.exit(1)
+q.addData(code);q.make()
+process.stdout.write(q.createDataURL(5,20).split(',')[1])

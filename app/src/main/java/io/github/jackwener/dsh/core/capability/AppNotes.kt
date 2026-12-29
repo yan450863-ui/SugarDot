@@ -103,14 +103,14 @@ class AppNotes internal constructor(
         insert(pkg, routeText(steps), Kind.route, steps.last(), revision = revision)
     }
 
-    /** A changed path to an existing destination is a reviewable replacement, not a second active route. */
+    /** Update a verified path in place. Never displace a disabled or user-taught path. */
     internal fun learnRoute(pkg: String, steps: List<String>, revision: Long): Outcome = synchronized(lock) {
         if (revision != userRevision || steps.size !in 2..RouteTracker.MAX_STEPS)
             return Outcome.Rejected("请重新核对经验。")
         val same = state.value.filter { it.pkg == pkg && it.kind == Kind.route && it.goal == steps.last() }
         same.firstOrNull { it.text == routeText(steps) || !it.enabled || it.teaching }?.let { return Outcome.Duplicate(it) }
         val current = same.filter { it.approved }.maxByOrNull { it.lastConfirmedAt }
-        if (current != null) propose(current, routeText(steps)) else addRoute(pkg, steps, revision)
+        if (current != null) replaceVerified(current, routeText(steps), automatic = true) else addRoute(pkg, steps, revision)
     }
 
     fun addTeaching(pkg: String, goal: String, steps: List<String>): Outcome = synchronized(lock) {
@@ -125,7 +125,9 @@ class AppNotes internal constructor(
         if (revision != userRevision) return Outcome.Rejected("经验已更改，请重新核对。")
         val version = versionOf(pkg)?.takeIf { it.isNotBlank() } ?: return Outcome.Rejected("无法读取应用版本，请检查应用是否已安装。")
         val notes = state.value
-        val note = Note("n$nextId", pkg, version, text, kind, clock(), 0L, goal = goal, steps = steps, method = method)
+        val now = clock()
+        val note = Note("n$nextId", pkg, version, text, kind, now, now, approved = true,
+            goal = goal, steps = steps, method = method)
         invalid(note)?.let { return Outcome.Rejected(it) }
         duplicate(note)?.let { return Outcome.Duplicate(it) }
         if (notes.size >= MAX_TOTAL || notes.count { it.pkg == pkg } >= MAX_PER_APP) {
@@ -148,7 +150,8 @@ class AppNotes internal constructor(
         if (displayed != null && displayed != old) return null
         if (invalid(old) != null) return null
         val version = versionOf(old.pkg)?.takeIf { it.isNotBlank() } ?: return null
-        val approved = old.copy(approved = true, lastConfirmedAt = clock(), appVersion = version, replaces = null)
+        val approved = old.copy(approved = true, enabled = old.enabled || !old.approved,
+            lastConfirmedAt = clock(), appVersion = version, replaces = null)
         val originalId = old.replaces ?: return replace(approved)
         val original = get(originalId)?.takeIf { it.pkg == old.pkg && it.kind == old.kind && it.approved } ?: return null
         val merged = approved.copy(id = original.id, enabled = original.enabled, uses = original.uses)
@@ -157,6 +160,9 @@ class AppNotes internal constructor(
 
     fun setEnabled(id: String, enabled: Boolean): Note? = synchronized(lock) {
         val old = get(id) ?: return null
+        // Older versions may have staged an unreviewed entry. Only an explicit
+        // switch on may promote it, and the same validation still applies.
+        if (enabled && !old.approved) return approve(id, old)
         replace(old.copy(enabled = enabled))
     }
 
@@ -170,7 +176,7 @@ class AppNotes internal constructor(
         val steps = if (old.teaching) text.split('→', '\n').map { it.trim() } else emptyList()
         val next = old.copy(
             text = if (old.teaching) steps.joinToString(SEPARATOR) else clean(text), goal = clean(goal), steps = steps,
-            approved = false, lastConfirmedAt = 0L, uses = 0, method = method ?: old.method,
+            approved = old.approved, lastConfirmedAt = clock(), method = method ?: old.method,
         )
         invalid(next)?.let { return Outcome.Rejected(it) }
         duplicate(next)?.let { return Outcome.Duplicate(it) }
@@ -213,10 +219,8 @@ class AppNotes internal constructor(
         }.toString()
     }
 
-    // Keep the last approved entry until the owner explicitly accepts a correction.
-    private fun propose(old: Note, text: String, method: JsonArray? = null): Outcome {
+    private fun replaceVerified(old: Note, text: String, method: JsonArray? = null, automatic: Boolean = false): Outcome {
         if (old.replaces != null || !old.enabled || !old.approved) return Outcome.Rejected("请选择一条已启用的经验。")
-        if (state.value.any { it.replaces == old.id }) return Outcome.Rejected("该经验已有待确认的更正。")
         val labels = if (old.kind == Kind.route) routeLabels(text) else emptyList()
         if (old.kind == Kind.route && (labels.size !in (if (old.teaching) 1..12 else 2..RouteTracker.MAX_STEPS) ||
                 labels.any { !TeachingSteps.isSafe("点击「$it」") }))
@@ -230,13 +234,13 @@ class AppNotes internal constructor(
         if (old.kind == Kind.route && !old.teaching && labels.last() != routeTarget(old.text))
             return Outcome.Rejected("请保留原路线的目标。")
         if (body == old.text && (method == null || method == old.method)) return Outcome.Duplicate(old)
-        val candidate = old.copy(id = "n$nextId", text = body, steps = steps, approved = false,
-            method = method ?: old.method, replaces = old.id, createdAt = clock(), lastConfirmedAt = 0L, uses = 0)
-        invalid(candidate)?.let { return Outcome.Rejected(it) }
-        if (state.value.size >= MAX_TOTAL || state.value.count { it.pkg == old.pkg } >= MAX_PER_APP)
-            return Outcome.Rejected("经验已满，请先整理。")
-        nextId++
-        return if (save(state.value + candidate)) Outcome.Saved(candidate) else Outcome.Rejected(SAVE_ERROR)
+        val version = versionOf(old.pkg)?.takeIf { it.isNotBlank() } ?: return Outcome.Rejected("应用未安装。")
+        val next = old.copy(text = body, steps = steps, method = method ?: old.method,
+            appVersion = version, lastConfirmedAt = clock())
+        invalid(next)?.let { return Outcome.Rejected(it) }
+        duplicate(next)?.let { return Outcome.Duplicate(it) }
+        val rows = state.value.filterNot { it.replaces == old.id }.map { if (it.id == old.id) next else it }
+        return if (save(rows, userChange = !automatic)) Outcome.Saved(next) else Outcome.Rejected(SAVE_ERROR)
     }
 
     /** Validate ownership and revision under the same lock as the single-record write. */
@@ -249,7 +253,7 @@ class AppNotes internal constructor(
         when (action) {
             "correct", "update" -> {
                 if (body == null) return Outcome.Rejected("请填写经验内容。")
-                if (action == "correct" || old.approved && old.enabled) propose(old, body, method)
+                if (action == "correct" || old.approved && old.enabled) replaceVerified(old, body, method)
                 else correct(id, body, old.goal, method)
             }
             "disable" -> setEnabled(id, false)?.let { Outcome.Saved(it) } ?: Outcome.Rejected(SAVE_ERROR)

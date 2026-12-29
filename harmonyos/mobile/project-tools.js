@@ -65,7 +65,7 @@ function projectTools(session, db, opts, add, confirm) {
       recent:history.commits.slice(-10).reverse().map(({files,...meta})=>meta)};
   });
   if (opts.readonly) return;
-  add('update_plan','复杂任务可记录或更新完整步骤列表。todo 待办，active 进行中，done 已完成。',
+  if (!opts.goal) add('update_plan','仅在用户要求编写计划时使用。todo 待办，active 进行中，done 已完成。',
     {items:arrayOf(task)}, async ({items})=>{
       const plan=checkedPlan(items);
       await confirm('保存本次任务进度？',plan.map(t=>({todo:'○ ',active:'→ ',done:'✓ '})[t.state]+t.title).join('\n'));

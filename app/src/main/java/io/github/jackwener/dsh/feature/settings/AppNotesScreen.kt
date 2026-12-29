@@ -48,19 +48,16 @@ internal enum class ExperienceTab(val title: Int) {
 internal data class ExperienceApp(val pkg: String, val label: String)
 
 internal data class ExperienceEntry(val app: ExperienceApp, val note: AppNotes.Note) {
-    val pending get() = !note.approved
+    val active get() = note.enabled && note.approved
 }
 
-internal data class ExperienceGroup(val app: ExperienceApp, val rows: List<ExperienceEntry>) {
-    val pendingCount = rows.count { it.pending }
-}
+internal data class ExperienceGroup(val app: ExperienceApp, val rows: List<ExperienceEntry>)
 
 internal class ExperienceLibrary(records: List<AppNotes.Note>, label: (String) -> String) {
     val count = records.size
     val groups = records.groupBy { it.pkg }.map { (pkg, notes) ->
         val app = ExperienceApp(pkg, label(pkg))
-        val rows = notes.sortedWith(compareBy<AppNotes.Note> { it.approved }
-            .thenByDescending { maxOf(it.createdAt, it.lastConfirmedAt) })
+        val rows = notes.sortedByDescending { maxOf(it.createdAt, it.lastConfirmedAt) }
         ExperienceGroup(app, rows.map { ExperienceEntry(app, it) })
     }.sortedWith(compareByDescending<ExperienceGroup> { it.rows.size }
         .thenBy { it.app.label.lowercase() }.thenBy { it.app.pkg })
@@ -85,7 +82,6 @@ class AppNotesViewModel @Inject constructor(
         }
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    internal suspend fun approve(note: AppNotes.Note) = withContext(Dispatchers.IO) { notes.approve(note.id, note) }
     internal suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) { notes.setEnabled(id, enabled) }
     internal suspend fun remove(id: String) = withContext(Dispatchers.IO) { notes.remove(id) }
     internal suspend fun clear(pkg: String?) = withContext(Dispatchers.IO) { if (pkg == null) notes.clearAll() else notes.clear(pkg) }
@@ -145,7 +141,7 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
         }
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             if (open == null && !inLesson) SettingsCard {
-                SettingsRow("学习新经验", if (reflect) "新经验经你确认后才会使用" else "已停止自动学习，仍可手动示范", divider = false) {
+                SettingsRow("学习新经验", if (reflect) "模型会自动保留可复用经验" else "已停止自动学习，仍可手动示范", divider = false) {
                     ExperienceSwitch("学习新经验", reflect, vm::setReflect)
                 }
             }
@@ -165,15 +161,10 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
                     items(data.groups, key = { it.app.pkg }) { item ->
                         val (app, notes) = item
-                        val pending = item.pendingCount
                         SettingsCard {
                             SettingsRow(app.label, app.pkg, onClick = { onOpen(app.pkg) }, divider = false,
                                 leading = { ExperienceIcon(app.pkg) }) {
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(stringResource(R.string.app_notes_count, notes.size), style = DshType.xs13, color = Dsh.colors.labelSecondary)
-                                    if (pending > 0) Text(stringResource(R.string.experience_ui_pending, pending),
-                                        style = DshType.xxs12, color = Dsh.colors.selectionAccent)
-                                }
+                                Text(stringResource(R.string.app_notes_count, notes.size), style = DshType.xs13, color = Dsh.colors.labelSecondary)
                                 DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
                             }
                         }
@@ -184,7 +175,7 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
     }
     if (help) DDialog({ help = false }, "如何学习经验", buttons = { DButton("知道了", { help = false }) }) {
         Text("模型按任务查找可复用的命令、工具用法和应用操作。", style = DshType.s14)
-        Text("自动学习可能调用模型。新做法和更正由你确认后生效。", style = DshType.s14)
+        Text("自动学习可能调用模型。模型会保留可复用的经验，你可以随时停用或删除。", style = DshType.s14)
         Text("手动示范只记通用入口，不存输入内容和截图。", style = DshType.s14)
     }
     if (clear) DDialog({ clear = false }, stringResource(R.string.app_notes_clear_title), buttons = {

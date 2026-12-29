@@ -18,6 +18,8 @@ val releaseConfig = Properties().apply {
 
 val magpieAssets = providers.gradleProperty("dsh.magpieAssets").orNull
 val appAbi = providers.gradleProperty("dsh.abi").orElse("arm64-v8a").get()
+val nativeRuntimeDir = file(providers.gradleProperty("dsh.nativeOut").orElse("../toolchains/out/jniLibs").get())
+val engineAssetsDir = file(providers.gradleProperty("dsh.engineOut").orElse("../toolchains/out/engine").get())
 val updateIndexUrl = releaseConfig.getProperty("updateIndexUrl", "")
 require(updateIndexUrl.isEmpty() || (Regex("https://[A-Za-z0-9.-]+/[A-Za-z0-9_./-]+\\.json").matches(updateIndexUrl) &&
     !URI(updateIndexUrl).host.isNullOrBlank() && ".." !in updateIndexUrl)) {
@@ -142,10 +144,34 @@ android {
     }
     // Native engine (libnode, JNI wrapper, addons, rg) and the dsh engine bundle are built outside Gradle:
     // native/build.sh and js/build-engine.sh. Point these at their output directories.
-    sourceSets["main"].jniLibs.directories += providers.gradleProperty("dsh.nativeOut").orElse("../toolchains/out/jniLibs").get()
-    sourceSets["main"].assets.directories += providers.gradleProperty("dsh.engineOut").orElse("../toolchains/out/engine").get()
+    sourceSets["main"].jniLibs.directories += nativeRuntimeDir.path
+    sourceSets["main"].assets.directories += engineAssetsDir.path
     sourceSets["main"].assets.directories += "../js/packages/prompts/data"
     magpieAssets?.let { sourceSets["main"].assets.directories += it }
+}
+
+// AGP silently ignores missing asset directories. A debug APK can replace a user's
+// signed install, so check both variants while keeping JVM tests independent.
+val verifyPhoneRuntime = tasks.register("verifyPhoneRuntime") {
+    val assets = listOf("engine.zip", "engine.sha256", "engine-version.txt",
+        "linux-v2/manifest.json", "linux-v2/manifest.json.sig", "linux-v2/layers.json",
+        "linux-v2/download.json").map { engineAssetsDir.resolve(it) }
+    val libraries = listOf("dshengine", "dshnode", "node", "dshlinux", "proot", "proot-loader",
+        "dsh_flock", "dsh_pty", "rg", "bun").map { nativeRuntimeDir.resolve("$appAbi/lib$it.so") }
+    val gateway = magpieAssets?.let { file(it).resolve("magpie/sha256.txt") }
+    val support = listOf("magpie", "c++_shared", "privacyfilter").map { nativeRuntimeDir.resolve("$appAbi/lib$it.so") }
+    val required = assets + libraries + support + listOfNotNull(gateway)
+    doLast {
+        val missing = required.filterNot { it.isFile && it.length() > 0 }.map { it.name } +
+            if (gateway == null) listOf("magpie/sha256.txt") else emptyList()
+        check(missing.isEmpty()) {
+            "Incomplete SugarDot runtime. Build via tools/build-linux.ps1. Missing: " +
+                missing.joinToString()
+        }
+    }
+}
+tasks.matching { it.name == "packageDebug" || it.name == "packageRelease" }.configureEach {
+    dependsOn(verifyPhoneRuntime)
 }
 
 kotlin { jvmToolchain(21) }

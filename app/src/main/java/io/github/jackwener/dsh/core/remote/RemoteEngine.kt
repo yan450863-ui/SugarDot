@@ -43,7 +43,7 @@ sealed interface RemoteState {
     data object Connecting : RemoteState
     data class Connected(val cwd: String, val desktop: Boolean = false, val generation: Int = 0,
                          val phoneModels: Boolean = false, val assistants: Boolean = false,
-                         val metrics: Boolean = false) : RemoteState
+                         val metrics: Boolean = false, val web: Boolean = false) : RemoteState
     /** The last connection attempt failed, or the link dropped ([RemoteException.Kind.Disconnected]). */
     data class Failed(val error: RemoteException) : RemoteState
 }
@@ -71,6 +71,8 @@ class RemoteEngine internal constructor(
     val state: StateFlow<RemoteState> = _state.asStateFlow()
     internal val desktopLive = kotlinx.coroutines.flow.MutableSharedFlow<Pair<Int, kotlinx.serialization.json.JsonObject>>()
     @Volatile private var runtime: RemoteRuntime? = null
+    @Volatile internal var webClient: DshWeb? = null
+        private set
     private var connectedHost: RemoteHost? = null // Bound to runtime under mutex.
     @Volatile override var generation: Int = 0; private set
     @Volatile override var retiredGeneration: Int = 0; private set
@@ -130,6 +132,11 @@ class RemoteEngine internal constructor(
         val epoch = stopEpoch.get()
         scope.launch {
             try {
+                val host = hosts.get(hostId)
+                if (host?.webHost == true) {
+                    connectWeb(host, epoch)
+                    return@launch
+                }
                 if (paired && runtime != null) probe(epoch)
                 sdk(epoch, false, selecting = true)
                 if (!sessions.get().hasRunning(hostId)) scheduleIdleShutdown()
@@ -137,6 +144,48 @@ class RemoteEngine internal constructor(
                 // A manual failure remains visible. Only a saved pairing may resume automatically.
             }
         }
+    }
+
+    private suspend fun connectWeb(host: RemoteHost, epoch: Long) = mutex.withLock {
+        if (epoch != stopEpoch.get() || hosts.get(hostId) != host) return@withLock
+        paused = false
+        webClient?.close()
+        webClient = null
+        setState(RemoteState.Connecting)
+        val job = currentCoroutineContext()[Job]
+        connecting = job
+        var next: DshWeb? = null
+        try {
+            val client = DshWeb.restore(host.webRoot, hosts.secret(host, RemoteHost.Secret.Web))
+            next = client
+            withContext(Dispatchers.IO) { client.list() }
+            if (epoch != stopEpoch.get() || hosts.get(hostId) != host) throw CancellationException()
+            generation = ++nextGeneration
+            webClient = client
+            next = null
+            setState(RemoteState.Connected(host.displayName, desktop = true, generation = generation, web = true))
+            scheduleIdleShutdown()
+        } catch (e: CancellationException) {
+            setState(RemoteState.Idle)
+            throw e
+        } catch (e: Exception) {
+            val reason = when ((e as? DesktopFailure)?.reason) {
+                "locked" -> RemoteException.Kind.Auth
+                "unsupported" -> RemoteException.Kind.Initialize
+                else -> RemoteException.Kind.Unreachable
+            }
+            setState(RemoteState.Failed(RemoteException(reason, "DSH Web")))
+        } finally {
+            next?.close()
+            connecting = null
+        }
+    }
+
+    internal suspend fun webExpired(client: DshWeb) = mutex.withLock {
+        if (webClient !== client) return@withLock
+        client.close()
+        webClient = null
+        setState(RemoteState.Failed(RemoteException(RemoteException.Kind.Auth, "DSH Web")))
     }
 
     private suspend fun probe(epoch: Long) {
@@ -180,6 +229,7 @@ class RemoteEngine internal constructor(
 
     private suspend fun connectLocked(epoch: Long): JsonRpcPeer {
         val host = hosts.get(hostId) ?: throw RemoteException(RemoteException.Kind.HostMissing, "host $hostId was removed")
+        if (host.webHost) throw RemoteException(RemoteException.Kind.Initialize, "DSH Web")
         setState(RemoteState.Connecting)
         paired = host.canRestoreDsh()
         val gen = ++nextGeneration
@@ -347,6 +397,8 @@ class RemoteEngine internal constructor(
         mutex.withLock {
             if (!manual && (sessions.get().hasRunning(hostId) || paired && foreground() && hosts.restoreId() == hostId)) return@withLock
             if (manual) hosts.forgetConnection(hostId)
+            webClient?.close()
+            webClient = null
             unwatchNetwork()
             val rt = runtime
             if (rt != null) {
@@ -378,6 +430,7 @@ class RemoteEngines @Inject constructor(
     private val sessions: Lazy<SessionStore>,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> Log.e("RemoteEngines", "remote task crashed", e) })
+    internal val lanFiles by lazy { LanFiles(context, hosts) }
     private val engines = ConcurrentHashMap<String, RemoteEngine>()
     @Volatile private var foreground = false
     fun onForeground() {

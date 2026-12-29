@@ -48,7 +48,7 @@ class SoftwareSkillBookTest {
         val extra = checkNotNull(reopened.guidance("methods", "", screen, offerGuide = true))
         assertTrue("distancePct" in extra && "app_guide" !in extra && "app_note" !in extra)
         val learn = checkNotNull(reopened.guidance("methods", "", screen, offerGuide = true, offerLearning = true))
-        assertTrue("app_note" in learn && "action=\"correct\"" in learn && "until review" in learn)
+        assertTrue("app_note" in learn && "action=\"correct\"" in learn && "take effect immediately" in learn && "grants no authorization" in learn)
         assertTrue("app_guide" !in learn && "uncertain send" !in learn)
         assertNull(reopened.guidance("methods", "", screen, true, true))
         assertNull(reopened.guidance("methods", "", lookup, true, true))

@@ -116,7 +116,7 @@ private val attachmentErrors = setOf("pick_failed", "upload_failed", "upload_siz
 
 @Composable
 internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, browser: DesktopBrowse, connection: RemoteState.Connected,
-                                              onPanel: () -> Unit, forget: () -> Unit, onList: () -> Unit, drawerOpen: Boolean) {
+                                              onPanel: () -> Unit, forget: () -> Unit, onList: () -> Unit, drawerOpen: Boolean, cleartext: Boolean = false) {
     val scope = rememberCoroutineScope()
     val scroll = rememberLazyListState()
     val speaker = rememberReadAloud(id)
@@ -129,7 +129,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     var error by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf("") }
     val lifecycle = LocalLifecycleOwner.current
-    val codex = id.startsWith("codex:")
+    val codex = !connection.web && id.startsWith("codex:")
     val expanded = remember(id) { androidx.compose.runtime.mutableStateMapOf<Long, Boolean>() }
     var live by remember(id, chat) { mutableStateOf<DesktopLive?>(null) }
     LaunchedEffect(id, chat, lifecycle) {
@@ -188,7 +188,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         val current = history
         val page = chat.request("read", id) {
             if (codex && !older) { put("stream", 1); put("syncPolicy", 1) }
-            if (older) put("before", current?.messages?.firstOrNull()?.seq ?: 0L)
+            if (older) put("before", current?.webBefore ?: current?.messages?.firstOrNull()?.seq ?: 0L)
         }
         currentCoroutineContext().ensureActive()
         val atLatest = scroll.firstVisibleItemIndex == 0 && scroll.firstVisibleItemScrollOffset == 0
@@ -296,7 +296,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                                 browser.session = browser.session?.copy(preview = "grant")
                             }
                             if (previous == null || status.running != previous.running || status.cursor != null && status.cursor != previous.cursor ||
-                                previous.preview != "outside" && status.uploadAllowed != previous.uploadAllowed ||
+                                status.uploadAllowed != null && status.uploadAllowed != previous.uploadAllowed ||
                                 status.filesAllowed != null && previous.preview in listOf("available", "grant") &&
                                     status.filesAllowed != (previous.preview == "available") ||
                                 status.controlsAllowed == false && previous.permissions?.writable == true ||
@@ -366,7 +366,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         focusRequest++
     }
     fun choose(kind: String) {
-        if (!enabled || latestDrawer) return
+        if (connection.web || !enabled || latestDrawer) return
         if (kind == "models") {
             // Reserve the IME immediately, before the catalog round-trip. Dismissing cancels the read.
             dock.show((ime.getBottom(density) - nav.getBottom(density)).coerceAtLeast(0),
@@ -414,7 +414,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         busy || page == null && error == null, page?.running == true, codex, onPanel, {
             error = null
             browser.refresh++
-        }, shared = page != null)
+        }, shared = page != null, web = connection.web)
     else if (busy) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
     (error ?: page?.failure)?.let { DesktopWarning(it) }
     if (page == null) {
@@ -429,7 +429,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { dock.viewportHeightPx = it.height }) {
         CompositionLocalProvider(LocalComposerOutsideTap provides outside, LocalModelPickerDock provides dock) {
             Column(with(outside) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
-                if (page.messages.isEmpty() && !page.running) {
+                if (page.messages.isEmpty() && !page.running && !page.more) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         HomeBackdrop(welcome = true)
                         HomeStarlight(null, io.github.jackwener.dsh.core.session.RowStatus.Idle, onOpen = {},
@@ -437,8 +437,14 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             animateHome = !drawerOpen && !pickerOpen)
                     }
                 } else DesktopMessages(page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
-                if (page.running && !pickerOpen && page.approval == null) DesktopStatusLine(page) {
-                    scope.launch { scroll.scrollToItem(0) }
+                if (page.running && !pickerOpen && page.approval == null) DesktopStatusLine(page)
+                if (connection.web && page.running) {
+                    DButton(stringResource(R.string.remote_web_stop), {
+                        if (!busy && browser.id == id && history?.running == true) action(write = true) {
+                            chat.request("interrupt", id)
+                            read()
+                        }
+                    }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = !busy)
                 }
                 if (codex && !pickerOpen && (permissions != null || page.interruptible)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
@@ -484,6 +490,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                 } else {
                 DesktopComposer(draft.text, ::edit, route, enabled, sendingDraft || selecting, codex, { choose("models") }, { choose("commands") },
                     commands.takeIf { menu == "commands" }.orEmpty(), { menu = "" }, focusRequest, { focusRequest++ },
+                    web = connection.web, cleartext = cleartext,
                     pickPhoto = { pickOnPhone(true) }, pickFile = { pickOnPhone(false) },
                     fileName = draft.file?.name, attachment = {
                         if (draft.file != null) DesktopUploadChip(draft.file, transferred, busy || selecting) {
@@ -522,7 +529,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             } finally { transferred = null }
                         }
                         if (browser.id != id || browser.verifiedGeneration != connection.generation) return@action
-                        val result = chat.request(if (text.startsWith('/')) "execute" else "send", id) {
+                        val result = chat.request(if (!connection.web && text.startsWith('/')) "execute" else "send", id) {
                             file?.let { put("uploadId", checkNotNull(it.receipt)) }
                             put("text", text)
                             put("requestId", checkNotNull(sending.requestId))
@@ -628,11 +635,13 @@ internal fun DesktopMessages(page: DesktopReply, scroll: LazyListState, speaker:
         LazyColumn(Modifier.fillMaxSize().nestedScroll(track), state = scroll, reverseLayout = true, verticalArrangement = Arrangement.Top,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             if (separateTool) item(key = "active-tool") {
-                page.activeTools.forEach { DesktopToolLine(it) }
+                val pending = io.github.jackwener.dsh.core.remote.DesktopMessage(Long.MIN_VALUE, "assistant", "", phase = "commentary")
+                DesktopProcessSummary(DesktopReplyRow(pending), page.activeTools, true,
+                    expanded[pending.seq] == true) { expanded[pending.seq] = expanded[pending.seq] != true }
             }
             items(rows.asReversed(), key = { it.key }) { row ->
                 val open = expanded[row.key] == true
-                val current = page.running && row === rows.lastOrNull() && row.message.role != "user"
+                val current = page.running && row === rows.lastOrNull() && row.message.role != "user" && row.message.role != "command"
                 DesktopBubble(row, speaker, current, open, if (current) page.activeTools else emptyList()) {
                     expanded[row.key] = !open
                 }

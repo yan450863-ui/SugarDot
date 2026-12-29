@@ -1,5 +1,6 @@
+import { createConnection } from 'node:net'
 import { createHash } from 'node:crypto'
-import { pairingManager } from './pairing.js'
+import { pairingManager, consumeTrayRequest } from './pairing.js'
 import { assistants, phoneModels } from './assistants.js'
 import { channelRegistry, lanListener } from './connections.js'
 import { promises as fs, watch } from 'node:fs'
@@ -150,7 +151,7 @@ export async function apply(ctx, config) {
   const clients = new Map()
 
   await ctx.effect(async () => {
-    let trayWatcher
+    let trayWatcher, controls=Promise.resolve()
     let listener
     let manager
     const registry = channelRegistry((username, active) => manager.connected(username, active))
@@ -169,15 +170,19 @@ export async function apply(ctx, config) {
       const canonicalRoot = await fs.realpath(allowedRoot)
       const rootStat = await fs.stat(canonicalRoot)
       if (!rootStat.isDirectory()) throw new Error('The allowed workspace path is not a directory')
-      const save = async (devices, root) => {
+      const save = async (devices, root, initial = false) => {
         await ctx.credentials.modifyRecord(secretKey, async current => {
           if (current?.payload?.fingerprint !== record.fingerprint) throw new Error('Host key changed')
+          if (initial) {
+            if (config.allowedRoot || current.payload.root || current.payload.devices?.length) throw new Error('Workspace already configured')
+            return { ...current, payload: { ...current.payload, root } }
+          }
           return { kind: 'grant', payload: { privateKey: record.privateKey, fingerprint: record.fingerprint, devices, root } }
         })
       }
       const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
       manager = pairingManager({ record, host: null, port: FIXED_PORT, user: config.username,
-        key, root: canonicalRoot, save, disconnect })
+        key, root: canonicalRoot, save, disconnect, configuredRoot: !!config.allowedRoot })
       listener = lanListener({
         preferred, addresses: privateAddresses,
         changed: manager.endpoint,
@@ -205,18 +210,44 @@ export async function apply(ctx, config) {
           return server
         },
       })
-      await listener.start()
+      const home = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,'SugarDot','Bridge')
+      const paused = home && path.join(home,'dsh-paused.flag')
+      await listener.start(Boolean(paused && await fs.stat(paused).catch(()=>false)))
       new PairingPanel(ctx, manager)
-      // Local, one-way signal only. No code, grants or device data cross this boundary.
+      // A local first-run request may suggest one project. It never carries a grant.
       if (process.env.LOCALAPPDATA && !process.env.NODE_TEST_CONTEXT) {
         try {
           const tray = path.join(process.env.LOCALAPPDATA, 'SugarDot', 'Bridge')
           await fs.mkdir(tray, { recursive: true })
           const request = path.join(tray, 'show-dsh')
           trayWatcher = watch(tray, { persistent: false }, async (_, file) => {
+            // The request file contains no pairing data. Return a ticket only over the user's private pipe.
+            if (/^ctl-[0-9a-f]{32}$/.test(file)) {
+              controls=controls.then(async()=>{
+                const token=file.slice(4), message=path.join(tray,file)
+                const info=await fs.lstat(message).catch(()=>null)
+                if (!info?.isFile() || info.size>8192 || Date.now()-info.mtimeMs>5000) return
+                const payload=JSON.parse(await fs.readFile(message,'utf8'))
+                await fs.unlink(message)
+                const pipe=createConnection('\\\\.\\pipe\\SugarDot-'+token)
+                pipe.on('error',()=>pipe.destroy())
+                pipe.setTimeout(4500,()=>pipe.destroy())
+                await new Promise((resolve,reject)=>pipe.once('connect',resolve).once('error',reject))
+                try {
+                  if (payload.action==='stop') {
+                    await fs.writeFile(paused,'1'); await listener.pause()
+                  } else if (payload.action==='start') {
+                    if (payload.folder) await manager.showIfNew(payload.folder,true)
+                    await fs.rm(paused,{force:true}); await listener.resume()
+                  }
+                  const code=payload.action==='invite' && listener.active ? manager.refresh() : ''
+                  pipe.end((code || (listener.active?'active':'inactive'))+'\n')
+                } catch { pipe.end('failed\n') }
+              }).catch(()=>{})
+              return
+            }
             if (file !== 'show-dsh') return
-            try { await fs.unlink(request) } catch { return }
-            try { await manager.show() } catch { console.warn('SugarDot pairing panel unavailable') }
+            try { await consumeTrayRequest(request, manager) } catch { console.warn('SugarDot pairing panel unavailable') }
           })
           trayWatcher.on('error', () => trayWatcher.close())
         } catch { console.warn('SugarDot tray integration unavailable') }
@@ -224,6 +255,7 @@ export async function apply(ctx, config) {
     }
     const stop = async () => {
       trayWatcher?.close()
+      await controls
       await listener?.stop()
       await registry.stop()
       await manager?.close()

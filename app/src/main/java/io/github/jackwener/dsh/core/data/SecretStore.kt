@@ -52,6 +52,7 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     fun read(name: String): String? = read(slot(name))
     fun write(name: String, value: String) = write(slot(name), value)
     @Synchronized internal fun exportSlots(): Map<String, String> = dir.listFiles().orEmpty()
+        .filterNot { it.name.endsWith("-web-login.key") }
         .filter { it.name == "deepseek.key" || it.name.startsWith("secret-") && it.name.endsWith(".key") }
         .associate { file ->
             val name = if (file.name == "deepseek.key") "__deepseek" else file.name.removePrefix("secret-").removeSuffix(".key")
@@ -61,6 +62,7 @@ class SecretStore @Inject constructor(@ApplicationContext context: Context) {
     @Synchronized internal fun importMissingSlots(slots: Map<String, String>) {
         require(slots.size <= 500 && slots.keys.all { it.matches(Regex("[A-Za-z0-9_-]{1,200}")) }) { "密钥备份格式无效" }
         slots.forEach { (name, value) ->
+            if (name.endsWith("-web-login")) return@forEach
             if (name == "__deepseek") { if (read() == null) write(value) }
             else if (read(name) == null) write(name, value)
         }

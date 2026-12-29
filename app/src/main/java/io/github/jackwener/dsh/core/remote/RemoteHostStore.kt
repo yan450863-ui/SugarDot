@@ -42,7 +42,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
 
     val hosts: Flow<List<RemoteHost>> = context.remoteStore.data.map { decode(it[K.hosts]).filter { host -> host.available } }
     /** The active workspace's host id (null = this phone); a deleted host reads as the phone. */
-    val workspace: Flow<String?> = context.remoteStore.data.map { p -> p[K.workspace]?.takeIf { id -> decode(p[K.hosts]).any { it.id == id && it.available } } }
+    val workspace: Flow<String?> = context.remoteStore.data.map { p -> p[K.workspace]?.takeIf { id -> decode(p[K.hosts]).any { it.id == id && it.workspaceHost } } }
 
     suspend fun all(): List<RemoteHost> = hosts.first()
     suspend fun get(id: String): RemoteHost? = all().firstOrNull { it.id == id }
@@ -94,6 +94,12 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
 
     fun newId(): String = UUID.randomUUID().toString().take(8)
 
+    internal suspend fun saveWeb(host: RemoteHost, web: DshWeb) {
+        require(host.webHost && host.webRoot == web.root.toString())
+        secrets.write(host.secretName(RemoteHost.Secret.Web), web.storedLogin())
+        save(host, RemoteSecrets())
+    }
+
     /** Adds or replaces [host]; non-null [s] fields replace the stored secrets ("" clears one). */
     suspend fun save(host: RemoteHost, s: RemoteSecrets) {
         fun put(kind: RemoteHost.Secret, v: String?) {
@@ -130,6 +136,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
     }
 
     suspend fun setWorkspace(id: String?) = context.remoteStore.edit {
+        if (id != null && decode(it[K.hosts]).none { h -> h.id == id && h.workspaceHost }) return@edit
         if (it[K.workspace] != id) {
             it.remove(K.lastConnected)
             it.remove(K.desktopSession)
@@ -149,9 +156,10 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
     )
 
     /** The remote dsh's environment: this phone's DeepSeek API key (when shared), then the user's variables. */
-    suspend fun launch(host: RemoteHost): RemoteRuntime.Launch {
+    suspend fun launch(host: RemoteHost, draftEnv: String? = null): RemoteRuntime.Launch {
+        require(!host.filesOnly && !host.webHost)
         val apiKey = if (host.shareApiKey) secrets.readProviderKey(nativeDeepSeekProvider(settings.current().deepSeekProvider, secrets.read() != null)) else null
-        val user = RemoteEnv.parse(secret(host, RemoteHost.Secret.Env).orEmpty()).getOrDefault(emptyList())
+        val user = RemoteEnv.parse(draftEnv ?: secret(host, RemoteHost.Secret.Env).orEmpty()).getOrDefault(emptyList())
         val env = listOfNotNull(apiKey?.let { "DEEPSEEK_API_KEY" to it }) + user
         return RemoteRuntime.Launch(host.id, host.workdir, host.dshCommand.ifBlank { RemoteHost.DEFAULT_COMMAND },
             host.provider.ifBlank { RemoteHost.DEFAULT_PROVIDER }, host.model.ifBlank { io.github.jackwener.dsh.core.provider.DEFAULT_DEEPSEEK_MODEL }, env)

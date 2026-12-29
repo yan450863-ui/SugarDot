@@ -490,8 +490,9 @@ export function apply(ctx, config = {}) {
     if (root && !unattended && decision?.kind === 'ask' && decision.androidDeviceDefault === true &&
         bridge()?.descriptorOf?.(exec.name)?.risk === 'write') {
       if (preset === PRESETS.readOnly) return { kind: 'deny', reason: readOnlyRefusal(exec.name) }
-      // browser_act resolves the actual page and target before its single native decision.
-      if (exec.name === 'browser_act' || (preset === PRESETS.ask && simpleNavigation(exec))) return { kind: 'allow' }
+      // Android resolves the actual page or selected computer, then checks this chat's preset once.
+      if (['browser_act','peer_send','lan_fetch','lan_run','lan_cancel'].includes(exec.name) ||
+          (preset === PRESETS.ask && simpleNavigation(exec))) return { kind: 'allow' }
     }
     let ask
     if (decision?.kind === 'ask') ask = decision

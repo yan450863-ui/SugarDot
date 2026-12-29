@@ -10,6 +10,9 @@ import {pairingManager} from '../pairing.js'
 
 async function fixture(t,items=[]) {
   const cwd=await realpath(await mkdtemp(path.join(tmpdir(),'sugardot-inbox-')))
+  const prior=process.env.LOCALAPPDATA
+  process.env.LOCALAPPDATA=cwd
+  t.after(()=>{if(prior===undefined)delete process.env.LOCALAPPDATA;else process.env.LOCALAPPDATA=prior})
   const ctrl=new AbortController(), sent=[]
   t.after(async()=>{ctrl.abort();await rm(cwd,{recursive:true,force:true})})
   let granted=false, notify
@@ -47,7 +50,7 @@ test('real binary chunks and Chinese file name, exact digest, caption and reques
     assert.equal((await call('uploadChunk',{uploadId,offset,data:block.toString('base64')})).offset,offset+block.length)
   }
   const {uploadPath}=await call('uploadFinish',{uploadId,offset:data.length,sha256:createHash('sha256').update(data).digest('hex')})
-  assert.equal(path.dirname(path.dirname(uploadPath)),path.join(cwd,'SugarDot-Inbox'))
+  assert.equal(path.dirname(uploadPath),path.join(cwd,'SugarDot','Bridge','图片'))
   assert.equal(path.basename(uploadPath),name)
   assert.deepEqual(await readFile(uploadPath),data)
   assert.equal(sent.length,0)
@@ -67,7 +70,7 @@ test('failed checksum, path, size and mismatched offsets cannot publish or send'
   assert.equal((await call('uploadChunk',{uploadId:first.uploadId,offset:1,data:'YQ=='})).error,'upload_failed')
   const {uploadId}=await call('uploadStart',{name:'x.txt',size:0})
   assert.equal((await call('uploadFinish',{uploadId,offset:0,sha256:'wrong'})).error,'upload_failed')
-  assert.deepEqual(await readdir(path.join(cwd,'SugarDot-Inbox')),[])
+  assert.deepEqual(await readdir(path.join(cwd,'SugarDot','Bridge','文件')),[])
   assert.equal((await call('send',{text:'不要单发',requestId:randomUUID(),uploadId})).error,'upload_failed')
   assert.equal(sent.length,0)
 })
@@ -90,4 +93,23 @@ test('history and live tools keep phase, exit and bounded output, preserve legac
   notify('item/completed',p)
   assert.deepEqual((await call('read',{tools:1})).activeTools,[])
   assert.equal(mobileTool({type:'mcpToolCall',tool:'lookup'}).kind,'tool')
+})
+
+test('one flat folder per category, duplicate names preserve both files and send the resolved name',async t=>{
+  const {call,cwd,allow,sent}=await fixture(t);allow()
+  for (const [name,folder] of [['照片.JPG','图片'],['合同.pdf','文件']]) {
+    for (const n of [0,1]) {
+      const bytes=Buffer.from(String(n))
+      const {uploadId}=await call('uploadStart',{name,size:1})
+      await call('uploadChunk',{uploadId,offset:0,data:bytes.toString('base64')})
+      const {uploadPath}=await call('uploadFinish',{uploadId,offset:1,sha256:createHash('sha256').update(bytes).digest('hex')})
+      assert.equal(uploadPath,path.join(cwd,'SugarDot','Bridge',folder,n?name.replace('.',' (1).'):name))
+      assert.equal(await readFile(uploadPath,'utf8'),String(n))
+      if(n && folder==='文件') {
+        assert.ok((await call('send',{text:'',requestId:randomUUID(),uploadId})).accepted)
+        assert.ok(sent[0].input[0].text.includes('合同 (1).pdf: '+uploadPath))
+      }
+    }
+    assert.equal(await readFile(path.join(cwd,'SugarDot','Bridge',folder,name),'utf8'),'0')
+  }
 })

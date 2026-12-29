@@ -204,7 +204,7 @@ private fun TeachingReview(
             else -> error
         }
         if (problem != null) TeachingMessage(problem, error = true)
-        Text("选中 $selected 步 · 另行确认后才会使用", style = DshType.xs13, color = Dsh.colors.labelSecondary)
+        Text("选中 $selected 步", style = DshType.xs13, color = Dsh.colors.labelSecondary)
         DButton(stringResource(if (saving) R.string.experience_ui_saving else R.string.experience_ui_submit), {
             val steps = state.reviewSteps(pkg, AppTeaching.state.value, omitted.toSet(), acceptMissing)
             val goal = name.trim()

@@ -59,7 +59,7 @@ internal class AppGuideTool(
     private val host: HostProfiles? = null,
     private val resolve: (String) -> String?,
 ) : Tool("app_guide", ToolGroup.Apps, Risk.read, false,
-    "Find reviewed methods by task, tool, command or ID. Omit both for the guide. Resolve variables from current evidence. No execution or permission.", {
+    "Find enabled methods by task, tool, command or ID. Omit both for the guide. Resolve variables from current evidence. No execution or permission.", {
         string("app", "Package/name, sugardot for general methods, or sugardot:host alone for measured main screen and calibration id.", required = true)
         string("query", "Task or operation, 2–80 characters. No personal data.")
         string("id", "Hint ID, e.g. n7")
@@ -92,7 +92,7 @@ internal class AppNoteTool(
     private val host: HostProfiles? = null,
     private val resolve: (String) -> String?,
 ) : Tool("app_note", ToolGroup.Apps, Risk.dangerous, false,
-    "Save a verified method for review. Prefer concise steps, keep necessary detail. No personal data, live IDs, approvals or secrets. List before edits. Update, disable or delete only the requested ID.", {
+    "Save a verified method for immediate reuse. Prefer concise steps, keep necessary detail. No personal data, live IDs, approvals or secrets. List before edits. Update, disable or delete only the requested ID.", {
         string("action", "", required = true, enum = listOf("list", "add", "correct", "update", "disable", "delete"))
         string("app", "Exact package, sugardot, or sugardot:host for verified visual calibration only (update/delete with id from app_guide).", required = true)
         string("id", "Note ID or current display calibration id")
@@ -152,7 +152,11 @@ internal class AppNoteTool(
         }
         when (result) {
             is AppNotes.Outcome.Saved -> {
-                val status = when (action) { "delete" -> "deleted"; "disable" -> "disabled"; else -> "pending user review" }
+                val status = when {
+                    action == "delete" -> "deleted"
+                    !result.note.enabled || !result.note.approved -> "disabled"
+                    else -> "saved"
+                }
                 ToolResult.text("$pkg / ${result.note.id} $status.")
             }
             is AppNotes.Outcome.Duplicate -> ToolResult.text("Duplicate. Existing records unchanged.")
