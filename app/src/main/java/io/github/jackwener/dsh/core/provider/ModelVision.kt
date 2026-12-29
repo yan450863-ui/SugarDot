@@ -105,22 +105,30 @@ object ModelVision {
      * (LiteLLM, Fireworks). Null = the listing does not say.
      */
     internal fun listed(o: JsonObject): Boolean? {
-        fun strings(e: Any?) = (e as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.content?.lowercase() }
-        val inputs = strings((o["architecture"] as? JsonObject)?.get("input_modalities")) ?: strings(o["input_modalities"])
-            ?: strings((o["modalities"] as? JsonObject)?.get("input"))
-        if (!inputs.isNullOrEmpty()) return "image" in inputs
-        when (val caps = o["capabilities"]) {
-            is JsonArray -> strings(caps)?.takeIf { it.isNotEmpty() }?.let { return "vision" in it || "image" in it }
-            is JsonObject -> (caps["vision"] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()?.let { return it }
-            else -> {}
+        fun strings(e: Any?): List<String>? = (e as? JsonArray)?.map {
+            (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim()?.lowercase() ?: return null
         }
-        return listOf("supports_vision", "supports_image_input", "vision").firstNotNullOfOrNull { (o[it] as? JsonPrimitive)?.content?.toBooleanStrictOrNull() }
+        fun isImage(name: String) = name == "image" || name.startsWith("image/")
+        val modalities = o["modalities"] as? JsonObject
+        val inputs = strings(modalities?.get("input")) ?: strings(modalities?.get("input_modalities"))
+            ?: strings(o["input_modalities"]) ?: strings((o["architecture"] as? JsonObject)?.get("input_modalities"))
+            ?: strings(o["modalities"])
+        if (inputs != null) return inputs.any(::isImage)
+        val caps = o["capabilities"]
+        ((caps as? JsonObject)?.get("vision") as? JsonPrimitive)?.content?.toBooleanStrictOrNull()?.let { return it }
+        listOf("supports_vision", "supports_image_input", "vision").firstNotNullOfOrNull {
+            (o[it] as? JsonPrimitive)?.content?.toBooleanStrictOrNull()
+        }?.let { return it }
+        // A partial capability list (for example, just "tools") says nothing about images.
+        if (strings(caps)?.any { it == "vision" || isImage(it) } == true) return true
+        return null
     }
 
     /** Effective image input and where it came from: the user's setting, the listing, else the name ([LimitSource.DEFAULT]). */
-    fun resolve(id: String, limits: ModelLimits?): Pair<Boolean, LimitSource> = when {
+    fun resolve(id: String, limits: ModelLimits?, detected: Boolean? = limits?.detectedImages,
+                allowGuess: Boolean = true): Pair<Boolean, LimitSource> = when {
         limits?.images != null -> limits.images to LimitSource.MANUAL
-        limits?.detectedImages != null -> limits.detectedImages to LimitSource.DETECTED
-        else -> guess(id) to LimitSource.DEFAULT
+        detected != null -> detected to LimitSource.DETECTED
+        else -> (allowGuess && guess(id)) to LimitSource.DEFAULT
     }
 }

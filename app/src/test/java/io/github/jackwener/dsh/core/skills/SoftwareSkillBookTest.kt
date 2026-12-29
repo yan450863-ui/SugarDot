@@ -22,6 +22,58 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class, sdk = [36])
 class SoftwareSkillBookTest {
+    @Test fun diveStartsWithAPreviewFreshObservationOrMethodLookup() {
+        assertNull(softwareSkillFor("app_launch", null))
+        assertEquals(SUGARDIVE_SKILL, softwareSkillFor("app_launch", null, launchPreview = true)?.id)
+        assertEquals(SUGARDIVE_SKILL, softwareSkillFor("screen_read", null, ActionOutcome.ReadChanged)?.id)
+        for (name in listOf("screen_find", "app_guide"))
+            assertEquals(SUGARDIVE_SKILL, softwareSkillFor(name, null)?.id)
+        for (name in listOf("app_note", "app_list", "screen_tap", "screen_swipe", "file_read", "linux_exec"))
+            assertNull(softwareSkillFor(name, null))
+        assertEquals("user-handoff", softwareSkillFor("app_launch", "user_took_over", launchPreview = true)?.id)
+        assertEquals("user-handoff", softwareSkillFor("screen_find", "not_authorized")?.id)
+        assertEquals(TROUBLESHOOTING_SKILL, softwareSkillFor("app_guide", "invalid_args")?.id)
+        assertEquals(TROUBLESHOOTING_SKILL, softwareSkillFor("screen_read", "result_unknown")?.id)
+    }
+
+    @Test fun diveOnlyAddsThePartsNewToThisConversationAndCompactionInterval() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val lookup = checkNotNull(softwareSkillFor("app_guide", null))
+        val screen = checkNotNull(softwareSkillFor("screen_read", null, ActionOutcome.ReadChanged))
+        val book = SoftwareSkillBook(context)
+        val text = checkNotNull(book.guidance("methods", "", lookup))
+        assertTrue("app_guide(app, id)" in text && "more=true" in text)
+        assertTrue("app_note" !in text && "distancePct" !in text)
+        val reopened = SoftwareSkillBook(context)
+        val extra = checkNotNull(reopened.guidance("methods", "", screen, offerGuide = true))
+        assertTrue("distancePct" in extra && "app_guide" !in extra && "app_note" !in extra)
+        val learn = checkNotNull(reopened.guidance("methods", "", screen, offerGuide = true, offerLearning = true))
+        assertTrue("app_note" in learn && "action=\"correct\"" in learn && "until review" in learn)
+        assertTrue("app_guide" !in learn && "uncertain send" !in learn)
+        assertNull(reopened.guidance("methods", "", screen, true, true))
+        assertNull(reopened.guidance("methods", "", lookup, true, true))
+        val after = checkNotNull(reopened.guidance("methods", "compact-1", screen, true, true))
+        assertTrue("uncertain send" in after && "app_guide" in after && "app_note" in after)
+        assertTrue(after.length < 1400)
+        assertNull(reopened.guidance("methods", "compact-1", screen, true, true))
+        val other = checkNotNull(reopened.guidance("other", "", screen))
+        assertTrue("app_guide" !in other && "app_note" !in other)
+        assertEquals(SUGARDIVE_SKILL, reopened.recent.value.first().id)
+    }
+
+    @Test fun diveSwitchSurvivesReopenWithoutDisablingErrorGuidanceOrConsumingNewParts() {
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val screen = checkNotNull(softwareSkillFor("screen_find", null))
+        SoftwareSkillBook(context).setEnabled(SUGARDIVE_SKILL, false)
+        val book = SoftwareSkillBook(context)
+        assertNull(book.guidance("switch", "", screen, true, true))
+        assertNotNull(book.guidance("switch", "", checkNotNull(softwareSkillFor("screen_tap", "failed"))))
+        book.setEnabled(SUGARDIVE_SKILL, true)
+        assertNull(book.guidance("", "", screen))
+        assertNotNull(book.guidance("switch", "", screen, true, true))
+        assertNull(book.guidance("switch", "", screen))
+    }
+
     @Test fun githubUsesItsOwnSwitchAndOnlyMatchesRelevantCommands() {
         val book = SoftwareSkillBook(ApplicationProvider.getApplicationContext<Application>())
         val guide = checkNotNull(softwareSkillFor("github_release", null))

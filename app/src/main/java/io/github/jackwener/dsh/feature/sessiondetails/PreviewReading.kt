@@ -131,7 +131,7 @@ internal fun PreviewBitmapLightbox(image: ImageBitmap, onDismiss: () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color(0xE0000000)).clipToBounds(), contentAlignment = Alignment.Center) {
             Image(image, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize()
-                .imageZoom(image, image.width.toFloat() / image.height), contentScale = ContentScale.Fit)
+                .imageZoom(image, image.width.toFloat() / image.height, onDismiss), contentScale = ContentScale.Fit)
             IconBtn(R.drawable.dsw_close_outline, onDismiss, Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
                 size = 48.dp, iconSize = 20.dp, tint = Color.White, contentDescription = stringResource(R.string.close))
         }

@@ -199,6 +199,7 @@ func surface(cfg startup, core, search http.Handler, servers ...*gateway.Server)
 	manage("POST /android/provider/remove", removeVendor)
 	manage("GET /android/usage", modelUsage)
 	if len(servers) > 0 {
+		mux.Handle("POST /android/vision", authenticated(cfg.Model, withMobilePrivacy(cfg.PrivacyConfig, http.HandlerFunc(servers[0].MobileVision))))
 		mux.Handle("POST /android/session-meter", authenticated(cfg.Management, sessionMeter(servers[0])))
 	}
 	manage("GET /android/accounts", mobileAccounts)
@@ -389,7 +390,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		}
 		owner := entry.Provider.ID
 		text = append(text, entry.ID)
-		record := modelEntry{ID: entry.ID, Model: entry.Model, Name: entry.Name, Owner: owner, Context: entry.Context, Output: entry.Output, Efforts: entry.Efforts, Images: entry.Images}
+		record := modelEntry{ID: entry.ID, Model: entry.Model, Name: entry.Name, Owner: owner, Context: entry.Context, Output: entry.Output, Efforts: entry.Efforts, Images: entry.Images, ImageInput: entry.ImageInput}
 		record.Free = entry.Provider.PricedFree(st, entry.Model)
 		record.NativeCompaction = gateway.MobileNativeCompaction(*entry.Provider, entry.Model)
 		record.Latency = latency[entry.ID]
@@ -445,6 +446,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		features[kind] = plan
 	}
 	writeJSON(w, struct {
+		VisionReady  bool                            `json:"visionReady"`
 		Videomaker   string                          `json:"videomaker"`
 		ImageManaged bool                            `json:"imageManaged"`
 		Features     map[string]settings.MobileRoute `json:"features"`
@@ -457,7 +459,7 @@ func accountSnapshot(w http.ResponseWriter, modelErrors map[string]string) {
 		AccountModelsPending bool              `json:"accountModelsPending"`
 		AccountModelErrors   map[string]string `json:"accountModelErrors,omitempty"`
 		CodexUserAgent       string            `json:"codexUserAgent"`
-	}{gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, accountModelsPending, modelErrors, provider.MobileCodexUserAgent()})
+	}{provider.Described(), gateway.MobileVideomaker(), imageManaged, features, preferences{st.Redact, st.RedactPersonal, st.RedactWords, st.ImageGen}, vendors, text, draw, gateway.Drawer(), entries, accountModelsPending, modelErrors, provider.MobileCodexUserAgent()})
 }
 
 func decodeInput(w http.ResponseWriter, r *http.Request, value any) bool {

@@ -67,6 +67,94 @@ class ProjectorTest {
     private fun ev(seq: Long, type: String, json: String, time: Long = seq * 1000) =
         LoggedEvent(seq, type, time, RpcJson.parseToJsonElement(json) as JsonObject)
 
+    @Test fun finalUsageSurvivesNullHeadersAndUnrelatedTimingFrames() {
+        val data = slimAssistantData(ev(1, "assistant/message", """{"usage":null,"stream":[
+            {"type":"chunk","time0":1,"dt":[9500],"chunk":{"type":"usage","usage":{"outputTokens":1}}},
+            {"type":"text-chunks","time0":1000,"dt":[500]},
+            {"type":"tool-call-chunks","time0":1500,"dt":[250]},
+            {"type":"chunk","chunk":{"type":"usage","usage":{"outputTokens":30,"cacheReadTokens":0}}}
+        ]}""").data)
+        assertNull(data["stream"])
+        assertEquals(1000L, data.l("firstTokenTime"))
+        assertEquals(750L, data.l("outputDurationMs"))
+        assertEquals(30L, data.o("usage")?.l("outputTokens"))
+        assertEquals(0L, data.o("usage")?.l("cacheReadTokens"))
+        val broken = slimAssistantData(ev(2, "assistant/message", """{"stream":[
+            {"type":"text-chunks","time0":1000,"dt":[500]},
+            {"type":"tool-call-chunks","time0":1700},
+            {"type":"chunk","chunk":{"type":"usage","usage":{"outputTokens":40}}}
+        ]}""").data)
+        assertNull(broken["outputDurationMs"])
+        assertEquals(40L, broken.o("usage")?.l("outputTokens"))
+    }
+
+    @Test fun onlyAStartedRetryCountsTheEarlierSampleSeparately() {
+        val start = listOf(
+            ev(0, "turn/start", """{"turn":1}"""),
+            ev(1, "step/start", """{"turn":1,"step":1}"""),
+            ev(2, "assistant/attempt", """{"turn":1,"step":1,"usage":{"inputTokens":60,"cacheReadTokens":40,"outputTokens":20}}"""),
+        )
+        val answer = ev(5, "assistant/message", """{"turn":1,"step":1,"usage":{"inputTokens":100,"cacheReadTokens":0,"outputTokens":30},"message":{"content":"done"}}""")
+        val retry = ev(4, "llm/retry-started", """{"turn":1,"step":1}""")
+        val retried = Projector.conversation(start + retry + answer, false)
+        assertEquals(250L, retried.usage.total)
+        assertEquals(100L, retried.contextTokens)
+        assertEquals(0.2, retried.usage.cacheHitRate!!, 1e-9)
+        val turn = retried.turns.single()
+        assertEquals(turn.usage, retried.usage)
+        assertEquals(25.0, turn.outputTokensPerSecond!!, 1e-9)
+        assertTrue(turn.outputSpeedEstimated && !turn.outputSpeedPartial)
+        assertEquals(1, turn.blocks.size)
+        val twice = Projector.conversation(start + retry + answer + answer.copy(seq = 6), false)
+        assertEquals(retried.usage, twice.usage)
+        assertEquals(turn.outputTokensPerSecond, twice.turns.single().outputTokensPerSecond)
+        val unrelated = ev(4, "llm/retry-started", """{"turn":1,"step":2}""")
+        val settled = Projector.conversation(start + unrelated + answer, false)
+        assertEquals(130L, settled.usage.total)
+        assertEquals(0.0, settled.usage.cacheHitRate!!, 1e-9)
+        assertNull(settled.turns.single().outputTokensPerSecond)
+    }
+
+    @Test fun routeDetailAndFooterUseTheSameRetryBoundaries() {
+        val events = listOf(
+            ev(0, "turn/start", """{"turn":1}"""),
+            ev(1, "step/start", """{"turn":1,"step":1}"""),
+            ev(2, "assistant/attempt", """{"turn":1,"step":1,"firstTokenTime":1500,"usage":{"outputTokens":15}}"""),
+            ev(8, "llm/retry-started", """{"turn":1,"step":1}"""),
+            ev(9, "assistant/message", """{"turn":1,"step":1,"firstTokenTime":8250,"usage":{"outputTokens":25}}"""),
+            ev(10, "assistant/message", """{"turn":1,"step":1,"$SURFACE_OP_KEY":{"op":"replace"}}"""),
+        )
+        val rows = Projector.latestRequests(events, 0)
+        assertEquals(listOf(Projector.RequestTiming(true, 1000L, 500L), Projector.RequestTiming(false, 1000L, 250L)), rows)
+        val turn = Projector.conversation(events, false).turns.single()
+        assertEquals(20.0, turn.outputTokensPerSecond!!, 1e-9)
+        assertEquals(8250L, turn.firstTokenLatencyMs)
+        val settled = events.filterNot { it.type == "llm/retry-started" }
+        assertEquals(Projector.RequestTiming(false, 8000L, 7250L), Projector.latestRequests(settled, 0).single())
+        assertTrue(Projector.latestRequests(events + ev(11, "turn/start", """{"turn":2}"""), 0).isEmpty())
+    }
+
+    @Test fun placeholderCountersCannotOverwriteTheFinalStreamReceipt() {
+        val data = slimAssistantData(ev(1, "assistant/message", """{"usage":{"totalTokens":40},"stream":[
+            {"type":"chunk","chunk":{"type":"usage","usage":{"outputTokens":30,"cacheReadTokens":0}}},
+            {"type":"chunk","chunk":{"type":"usage","usage":{"inputTokens":null,"outputTokens":-1}}}
+        ]}""").data)
+        assertEquals(30L, Usage.of(data.o("usage"))?.output)
+        assertEquals(true, Usage.of(data.o("usage"))?.cacheReported)
+    }
+
+    @Test fun missingSettlementAndHistoryRewritesDoNotEraseOrDuplicateUsage() {
+        val start = ev(0, "turn/start", """{"turn":1}""")
+        val attempt = ev(1, "assistant/attempt", """{"turn":1,"step":1,"usage":{"inputTokens":20,"outputTokens":8},"outputDurationMs":500}""")
+        val settle = ev(2, "assistant/message", """{"turn":1,"step":1,"message":{"content":"ok"}}""")
+        val rewrite = ev(3, "assistant/message", """{"turn":1,"step":1,"message":{"content":"old"},"usage":{"inputTokens":90},"$SURFACE_OP_KEY":{"op":"replace"}}""")
+        val turn = Projector.conversation(listOf(start, attempt, settle, rewrite), false).turns.single()
+        assertEquals(28L, turn.usage.total)
+        assertEquals(16.0, turn.outputTokensPerSecond!!, 1e-9)
+        assertEquals("ok", turn.reply?.text)
+        assertEquals(28L, Projector.conversation(listOf(start, attempt), false).usage.total)
+    }
+
     @Test fun `approval rejection survives old and structured receipts without changing regular outputs`() {
         val start = ev(0, "turn/start", """{"turn":1}""")
         val call = ev(1, "tool/call", """{"callId":"c1","name":"write","arguments":"{}"}""")
@@ -85,7 +173,7 @@ class ProjectorTest {
             {"type":"text-chunks","time0":2500,"dt":[500]},
             {"type":"chunk","time":9000,"chunk":{"type":"usage"}}
         ]""") as kotlinx.serialization.json.JsonArray
-        assertEquals(1000L, assistantOutputDurationMs(stream))
+        assertEquals(1000L, slimAssistantData(JsonObject(mapOf("stream" to stream))).l("outputDurationMs"))
         val started = ev(0, "turn/start", """{"turn":1}""")
         val first = ev(1, "assistant/message", """{"usage":{"outputTokens":30},"outputDurationMs":1000}""", 9000)
         val second = ev(2, "assistant/message", """{"usage":{"outputTokens":90},"outputDurationMs":2000}""", 100_000)
@@ -100,7 +188,8 @@ class ProjectorTest {
 
     @Test fun `buffered deltas or unobserved reasoning do not imply an output rate`() {
         val text = RpcJson.parseToJsonElement("""[{"type":"text-chunks","time0":1000,"dt":[500]}]""") as kotlinx.serialization.json.JsonArray
-        assertNull(assistantOutputDurationMs(text, includesReasoning = true))
+        val usage = RpcJson.parseToJsonElement("""{"reasoningTokens":75}""")
+        assertNull(slimAssistantData(JsonObject(mapOf("stream" to text, "usage" to usage)))["outputDurationMs"])
         val start = ev(0, "turn/start", """{"turn":1}""")
         val burst = ev(1, "assistant/message", """{"usage":{"inputTokens":10781,"outputTokens":82,"reasoningTokens":75},"outputDurationMs":11}""")
         val steady = ev(2, "assistant/message", """{"usage":{"outputTokens":30},"outputDurationMs":1000}""")

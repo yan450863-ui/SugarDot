@@ -269,6 +269,21 @@ open class ConversationController(
     }
 
     /** The session's preset is the store's own; [live] can still be the previous session's right after open/newSession. */
+    internal val mission = sessionId.flatMapLatest { key -> flow { emitAll(store.missionState(key)) } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null as io.github.jackwener.dsh.core.session.Mission?)
+
+    internal fun taskAction(key: String, expected: io.github.jackwener.dsh.core.session.Mission?,
+        action: io.github.jackwener.dsh.core.session.MissionAction?, raw: String = "", value: String = "",
+        images: List<Pair<String, String>> = emptyList(), space: io.github.jackwener.dsh.core.ecosystem.JianSpace? = null,
+        result: (Boolean) -> Unit = {}) = viewModelScope.launch {
+        val ok = runCatching {
+            if (sessionId.value != key) return@runCatching false
+            awaitWorkspace(key)
+            sessionId.value == key && store.taskAction(key, expected, action, raw, value, images, space)
+        }.getOrDefault(false)
+        result(ok)
+    }
+
     fun send(text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false,
              space: io.github.jackwener.dsh.core.ecosystem.JianSpace? = null) = viewModelScope.launch {
         val requested = sessionId.value

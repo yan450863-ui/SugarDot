@@ -160,6 +160,10 @@ test('visual examples and canvas style edits survive replay without duplicate ID
   const { skill, call } = engine(events)
   const visual = skill.find(s => s.name === 'sugardot-inline-visual')
   const examples = [...visual.content.matchAll(/```sugardot-visual\n([^\n]+)\n```/g)].map(m => JSON.parse(m[1]))
+  const cards = examples.find(v => v.type === 'cards')
+  assert.equal(cards.layout, 'grid')
+  assert.ok(cards.fallback && cards.cards.length === 2)
+  assert.ok(!('preview' in cards) && cards.cards.every(c => c.preview === true))
   for (const type of ['bars', 'trend', 'trends', 'metrics', 'changes', 'matrix', 'flowchart', 'mindmap', 'gantt']) {
     assert.ok(examples.some(v => v.type === type && v.fallback), type)
   }

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { activeTaskMode, selectedTaskMode } from './task-mode.js'
+import { activeTaskMode, selectedTaskMode, taskReceipts } from './task-mode.js'
 import { nudgeText, CONTINUE_LIMIT } from '../prompts/tasks.js'
 export { nudgeText, CONTINUE_LIMIT } from '../prompts/tasks.js'
 
@@ -70,7 +70,8 @@ let defaultMessage
 async function appendRecord(session, type, data) {
   defaultRecord ??= import('@deepseek-ai/dsh-session').then(m => m.appendPluginRecord).catch(() => null)
   const append = await defaultRecord
-  if (typeof append === 'function') append(session, type, data)
+  if (typeof append !== 'function') throw new Error('Session recorder unavailable')
+  await append(session, type, data)
 }
 async function userMessage(input) {
   defaultMessage ??= import('@deepseek-ai/dsh-llm').then(m => m.createUserMessage).catch(() => null)
@@ -83,35 +84,72 @@ async function userMessage(input) {
  * turn-ending decisions (the budget refusal). Options: `limit`, `log(ctx, level, text)`,
  * `appendRecord`, `createMessage` (tests).
  */
-export function setupContinuation(ctx, { limit = CONTINUE_LIMIT, log = () => {}, appendRecord: append = appendRecord, createMessage = userMessage } = {}) {
-  const record = (session, data) => Promise.resolve(append(session, OUTCOME_TYPE, data)).catch(error => log(ctx, 'warn', `turn outcome not recorded: ${error?.message ?? error}`))
+export function setupContinuation(ctx, { limit = CONTINUE_LIMIT, missionOf = () => undefined, log = () => {}, appendRecord: append = appendRecord, createMessage = userMessage } = {}) {
+  const record = async (session, data) => {
+    try {
+      await append(session, OUTCOME_TYPE, data)
+      return true
+    } catch {
+      log(ctx, 'warn', 'Turn outcome unavailable. No additional goal step will be dispatched.')
+      return false
+    }
+  }
   ctx.on('agent/turn-stopping', async ({ agent, turn, signal }) => {
     const session = agent?.session
     if (session === undefined || signal?.aborted) return
     // Subagents report to their parent through their result; only the conversation is continued.
     if (session.header?.parentSession !== undefined) return
     let verdict
+    const task = missionOf(agent)
+    const ceiling = task ? Math.min(limit, Math.max(0, task.limit - task.used)) : limit
+    let evidence
     try {
       const events = session.snapshotEvents?.() ?? []
       const start = events.findLastIndex(e => e?.type === 'turn/start' || e?.type === 'turn/end')
       if (events[start]?.type !== 'turn/start' || events[start].data?.turn !== turn) return
-      verdict = assessStop(events.slice(start), { limit, mode: activeTaskMode(session) })
+      const current = events.slice(start)
+      const mode = task?.mode ?? activeTaskMode(session)
+      verdict = assessStop(current, { limit: ceiling, mode })
+      if (task) {
+        evidence = taskReceipts(current, task)
+        const reply = current.findLast(e => e.type === 'assistant/message')?.data
+        const blocks = reply?.message?.content
+        const text = textOf(blocks)
+        const chunks = Array.isArray(reply?.stream) ? reply.stream : reply?.stream?.chunks
+        const finish = chunks?.findLast(c => c.type === 'finish')?.reason
+        const complete = !evidence.issue && task.checks.length && task.checks.every((_, i) => {
+          const proof = evidence.checks.find(p => p.index === i)
+          return proof ? !proof.failed && !proof.reset : task.proofs.includes('C' + (i + 1))
+        })
+        // A goal can progress after a terse final answer too. Never nudge on a claim alone.
+        const progress = mode === 'goal' && !complete && !evidence.issue && text &&
+          (!finish || (finish.kind ?? finish) === 'stop') && !blocks.some(b => b.type === 'tool-call') &&
+          !ASKS_USER.test(text) && !BLOCKED.test(text) && goalProgress(current)
+        verdict = { continue: !!progress && verdict.nudges < ceiling, nudges: verdict.nudges,
+          reason: complete ? 'done' : progress && verdict.nudges >= ceiling ? 'continue_limit' : verdict.reason ?? 'pending_work' }
+      }
     } catch (error) {
       log(ctx, 'warn', `continuation check failed: ${error?.message ?? error}`)
       return
     }
-    if (!verdict.continue) {
+    if (task) {
+      if (signal?.aborted || missionOf(agent) !== task) return
+      const recorded = await record(session, { turn, reason: verdict.reason, nudges: verdict.nudges, task: {
+        ticket: task.ticket, used: task.used + verdict.nudges + Number(verdict.continue), ...evidence,
+      } })
+      if (!recorded || !verdict.continue || signal?.aborted || missionOf(agent) !== task) return
+    } else if (!verdict.continue) {
       await record(session, { turn, reason: verdict.reason, nudges: verdict.nudges })
       return
     }
-    const text = nudgeText(verdict, limit)
+    const text = nudgeText(verdict, ceiling)
     const message = await createMessage({
       content: [{ type: 'text', text }],
       source: { kind: CONTINUE_SOURCE, form: 'notice', summary: `continue ${verdict.nudges + 1}/${limit}` },
     })
     if (signal?.aborted) return
     log(ctx, 'info', `turn ${turn} of ${session.id}: goal made progress, continuing (${verdict.nudges + 1}/${limit})`)
-    agent.inject(message)
+    if (!task || missionOf(agent) === task) agent.inject(message)
   })
   return { record }
 }

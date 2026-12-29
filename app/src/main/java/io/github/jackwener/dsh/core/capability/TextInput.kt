@@ -39,85 +39,90 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
     suspend fun type(svc: DshAccessibilityService, target: AccessibilityNodeInfo?, text: String, append: Boolean, displayId: Int = Display.DEFAULT_DISPLAY): Typed? {
         // The input connection, the keyboard and `ime set` belong to the user's focused field: on the
         // agent screen only paths bound to the target node (or to that display) are safe.
+        if (target == null) return null
         val main = displayId == Display.DEFAULT_DISPLAY
-        val before = target?.let(::shownText)
-        val full = if (append) (before.orEmpty() + text) else text
+        val window = target.windowId
+        val pkg = target.packageName?.toString() ?: return null
+        val before = shownText(target)
+        if (append && before == null) return null
+        val full = if (append) before.orEmpty() + text else text
         fun done(method: String) = Typed(method, readBack(target))
-        fun changed(): Boolean {
-            if (target == null || target.isPassword) return false
-            target.refresh()
-            return shownText(target) != before
+        // Only use a focus-based fallback when the original field is still the actual input target.
+        fun valid(focused: Boolean): Boolean {
+            if (DshAccessibilityService.instance !== svc || io.github.jackwener.dsh.feature.settings.KeychainWindow.active) return false
+            if (!target.refresh() || target.isPassword || !target.isVisibleToUser || !target.isEnabled || !target.isEditable ||
+                target.windowId != window || target.packageName?.toString() != pkg || shownText(target) != before) return false
+            val snap = svc.snapshot(displayId)
+            if (snap.windowId != window || snap.packageName != pkg || target !in snap.nodes) return false
+            return !focused || target.isFocused && (if (main) svc.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) == target
+                else snap.nodes.singleOrNull { it.isEditable && it.isFocused } == target)
         }
-        if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+        suspend fun result(method: String): Typed {
+            verify(target, full)
+            val active = svc.snapshot(displayId)
+            if (active.windowId != window || active.packageName != pkg || target !in active.nodes ||
+                DshAccessibilityService.instance !== svc) return Typed(method, null)
+            return done(method)
+        }
+
+        if (!valid(false)) return null
+        if (target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, full)
-            })) {
-            if (verify(target, text)) return done("set_text")
-            if (changed()) return done("set_text (partial: the field reformatted the text; check it)")
-        }
+            })) return result("set_text")
 
-        target?.let { focus(it) }
-        if (main && svc.commitViaA11yInput(text, replace = !append)) {
-            if (verify(target, text, trustWithoutNode = true)) return done("a11y_input" + unverified(target))
-            if (changed()) return done("a11y_input (partial: the field reformatted the text; check it)")
+        if (!target.isFocused) {
+            if (!valid(false)) return null
+            target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+            if (!valid(true) && valid(false)) target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
-        if (main && DshInputMethodService.isCurrent(context) && DshInputMethodService.instance?.commit(text, replace = !append) == true) {
-            if (verify(target, text, trustWithoutNode = true)) return done("dsh_ime" + unverified(target))
-            if (changed()) return done("dsh_ime (partial: the field reformatted the text; check it)")
-        }
+        if (!valid(true)) return null
+        if (main && svc.commitViaA11yInput(text, replace = !append)) return result("a11y_input")
+        if (main && DshInputMethodService.isCurrent(context) && valid(true) &&
+            DshInputMethodService.instance?.commit(text, replace = !append) == true) return result("dsh_ime")
 
-        if (shizuku.available()) {
+        if (shizuku.available() && valid(true)) {
             if (text.all { it.code in 0x20..0x7e }) {
-                if (!append && target != null) clear(target)
-                if (shizuku.exec((if (main) "input text " else "input -d $displayId text ") + shellQuote(text.replace(" ", "%s"))).code == 0) {
-                    if (verify(target, text, trustWithoutNode = true)) return done("shell_input" + unverified(target))
-                    if (changed()) return done("shell_input (partial: the field reformatted the text; check it)")
-                }
-            } else if (main && viaImeSwitch(text, !append)) {
-                if (verify(target, text, trustWithoutNode = true)) return done("shell_ime" + unverified(target))
-                if (changed()) return done("shell_ime (partial: the field reformatted the text; check it)")
-            }
+                if (!append && !before.isNullOrEmpty() && !clear(target)) return null
+                if (!valid(true)) return null
+                val command = (if (main) "input text " else "input -d $displayId text ") + shellQuote(text.replace(" ", "%s"))
+                val sent = shizuku.exec(command).code == 0
+                if (sent || !valid(true)) return result("shell_input")
+            } else if (main && viaImeSwitch(text, !append) { valid(true) }) return result("shell_ime")
         }
 
-        if (target != null) {
+        if (valid(true)) {
+            if (!append && !before.isNullOrEmpty() && !clear(target)) return null
             val cm = context.getSystemService(ClipboardManager::class.java)
             val saved = runCatching { cm.primaryClip }.getOrNull()
             cm.setPrimaryClip(ClipData.newPlainText("dsh", text))
-            if (!append) clear(target)
-            val ok = target.performAction(AccessibilityNodeInfo.ACTION_PASTE) && (verify(target, text) || changed())
-            // Give the user's clipboard back (paste is synchronous for the target app by now).
-            runCatching { if (saved != null) cm.setPrimaryClip(saved) else if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() }
-            if (ok) return done("paste")
+            try {
+                if (valid(true) && target.performAction(AccessibilityNodeInfo.ACTION_PASTE)) return result("paste")
+            } finally {
+                runCatching { if (saved != null) cm.setPrimaryClip(saved) else if (android.os.Build.VERSION.SDK_INT >= 28) cm.clearPrimaryClip() }
+            }
         }
         return null
     }
 
-    private fun unverified(n: AccessibilityNodeInfo?) = if (n == null) " (no field to read back; verify on screen)" else ""
-
     private fun readBack(n: AccessibilityNodeInfo?): String? {
         if (n == null || n.isPassword) return null
-        n.refresh()
-        return shownText(n)
+        return if (n.refresh() && !n.isPassword) shownText(n) else null
     }
 
-    private fun focus(n: AccessibilityNodeInfo) {
-        if (!n.isFocused) { n.performAction(AccessibilityNodeInfo.ACTION_FOCUS); n.performAction(AccessibilityNodeInfo.ACTION_CLICK) }
-    }
-
-    private fun clear(n: AccessibilityNodeInfo) {
+    private fun clear(n: AccessibilityNodeInfo): Boolean =
         n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, n.text?.length ?: 0)
         })
-    }
 
     /** Temporarily selects DSH 输入法 through Shizuku, commits, then restores the user's keyboard. */
-    private suspend fun viaImeSwitch(text: String, replace: Boolean): Boolean {
+    private suspend fun viaImeSwitch(text: String, replace: Boolean, valid: () -> Boolean): Boolean {
         val ours = DshInputMethodService.id(context)
         val previous = DshInputMethodService.currentId(context)
         if (shizuku.exec("ime enable $ours && ime set $ours").code != 0) return false
         try {
             repeat(20) {
-                DshInputMethodService.instance?.let { if (it.commit(text, replace)) return true }
+                DshInputMethodService.instance?.let { if (!valid()) return false; if (it.commit(text, replace)) return true }
                 delay(100)
             }
             return false
@@ -126,23 +131,29 @@ class TextInput @Inject constructor(@ApplicationContext private val context: Con
         }
     }
 
-    /** The field shows the text now (password fields cannot be read back: trust the action). */
-    private suspend fun verify(n: AccessibilityNodeInfo?, expected: String, trustWithoutNode: Boolean = false): Boolean {
-        if (n == null) return trustWithoutNode
-        if (n.isPassword) return true
-        // Editors update their text asynchronously; poll for ~600 ms before calling it a failure.
-        repeat(4) {
-            delay(150)
-            n.refresh()
-            val now = n.text?.toString()
-            if (now != null && (now.contains(expected) || now.replace(Regex("\\s"), "").contains(expected.replace(Regex("\\s"), "")))) return true
+    // Never issue another write after a method accepted input, even if the readback is delayed.
+    private suspend fun verify(n: AccessibilityNodeInfo, expected: String) {
+        for (wait in listOf(0L, 45L, 90L, 160L, 300L)) {
+            if (wait > 0) delay(wait)
+            if (!n.refresh() || n.isPassword || shownText(n) == expected) return
         }
-        return false
     }
 
     private fun shellQuote(s: String) = "'" + s.replace("'", "'\\''") + "'"
 
     companion object {
+        fun exactReadback(expected: String?, shown: String?) = expected != null && expected == shown
+
+        fun deleteRange(text: String, start: Int, end: Int): Pair<String, Int>? {
+            if (start !in 0..text.length || end !in 0..text.length) return null
+            val left = minOf(start, end)
+            val right = maxOf(start, end)
+            if (right == 0) return null
+            val from = if (left == right) text.offsetByCodePoints(left, -1) else left
+            if (listOf(from, right).any { it in 1 until text.length && text[it].isLowSurrogate() && text[it - 1].isHighSurrogate() }) return null
+            return text.removeRange(from, right) to from
+        }
+
         /** What the field contains: an empty field reports its hint as its text, which is not content. */
         fun shownText(n: AccessibilityNodeInfo): String? =
             if (n.isShowingHintText) "" else n.text?.toString()

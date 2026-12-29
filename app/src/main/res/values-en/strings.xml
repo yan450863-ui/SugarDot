@@ -287,6 +287,7 @@
     <string name="tool_web_search">Search</string>
     <string name="tool_web_fetch">Fetch</string>
     <string name="tool_ask">Ask question</string>
+    <string name="tool_screen_find">Find controls</string>
     <string name="tool_screen_read">Read screen</string>
     <string name="tool_screen_capture">Screenshot</string>
     <string name="tool_screen_tap">Tap</string>
@@ -749,8 +750,6 @@
 
     <string name="session_approval">Action policy</string>
     <string name="session_approval_desc">Action policy: %1$s</string>
-    <string name="prov_hint_ollama">Ollama only accepts connections from the computer itself by default. On the computer, set the environment variable OLLAMA_HOST=0.0.0.0 and restart Ollama, then replace localhost in the address with the computer\'s LAN IP. The phone and computer must be on the same Wi-Fi.</string>
-    <string name="prov_hint_lmstudio">In LM Studio\'s local server settings, turn on Serve on Local Network and start the server, then replace localhost in the address with the computer\'s LAN IP. The phone and computer must be on the same Wi-Fi.</string>
     <string name="prov_test">Test</string>
     <string name="prov_save">Save</string>
     <string name="prov_err_no_model">Check at least one model</string>

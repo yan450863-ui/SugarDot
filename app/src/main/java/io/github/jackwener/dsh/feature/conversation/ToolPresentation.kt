@@ -64,6 +64,7 @@ object ToolPresentation {
         "web_search" -> ToolInfo(R.drawable.dsw_globe_outline, R.string.tool_web_search, Activity.WebSearch, BodyKind.Web)
         "web_fetch" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_web_fetch, Activity.WebFetch, BodyKind.Web)
         "ask_user_question" -> ToolInfo(R.drawable.dsw_question_outline, R.string.tool_ask, Activity.Question, BodyKind.Question)
+        "screen_find" -> ToolInfo(R.drawable.dsw_inspect_outline, R.string.tool_screen_find, Activity.ScreenRead, BodyKind.Text)
         "screen_read" -> ToolInfo(R.drawable.dsw_inspect_outline, R.string.tool_screen_read, Activity.ScreenRead, BodyKind.Text)
         "screen_capture" -> ToolInfo(R.drawable.dsw_fullscreen_outline, R.string.tool_screen_capture, Activity.ScreenRead, BodyKind.Screen)
         "screen_tap" -> ToolInfo(R.drawable.dsw_right_up_outline, R.string.tool_screen_tap, Activity.Tap, BodyKind.Gesture)
@@ -173,6 +174,7 @@ object ToolPresentation {
             "web_search" -> a.str("query")
             "web_fetch" -> a.str("url")
             "load_tools" -> (a["names"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.joinToString(", ")
+            "screen_find" -> a.str("query")
             "screen_tap" -> a.str("text")?.let { "“$it”" } ?: a.str("node")?.let { "#$it" }
                 ?: if (a.str("x") != null) "(${a.str("x")}, ${a.str("y")})" else null
             "screen_swipe" -> "(${a.str("x1")}, ${a.str("y1")}) → (${a.str("x2")}, ${a.str("y2")})"
@@ -184,7 +186,7 @@ object ToolPresentation {
             "app_launch", "app_info", "share_to_app" -> a.str("package")
             "app_open_link" -> a.str("uri")
             "hand_to_user" -> a.str("reason")
-            "app_guide" -> a.str("app")
+            "app_guide" -> listOfNotNull(a.str("app"), a.str("query") ?: a.str("id")).joinToString(" · ")
             "app_note" -> a.str("text")?.let { "“${it.take(60)}”" } ?: a.str("id") ?: a.str("app")
             "app_send_intent" -> a.str("action")
             "browser_open", "jian_browser_open" -> a.str("url")

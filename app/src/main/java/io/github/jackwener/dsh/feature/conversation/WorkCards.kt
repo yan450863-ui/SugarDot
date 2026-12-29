@@ -121,7 +121,7 @@ internal fun RowScope.WorkMetric(label: String, value: String, fraction: Float, 
 internal fun workRouteSource(live: SessionLive, conversation: Conversation) = conversation.turns.lastOrNull().let { last ->
     remember(live.events.lastOrNull()?.seq, last?.key, live.sessionId) {
         live.events.asReversed().asSequence().takeWhile { it.type != "turn/start" }
-            .filter { it.type == "assistant/message" && last != null && it.time >= last.startTime }
+            .filter { it.type == "assistant/message" && !it.isReplacement() && last != null && it.time >= last.startTime }
             .mapNotNull { it.data.o("message")?.o("source") }.firstOrNull()
             ?.takeUnless { live.hostId == null && retiredPhoneRoute(it.s("provider"), it.s("model")) }
     }
@@ -148,17 +148,10 @@ internal fun WorkRoute(live: SessionLive, conversation: Conversation, detail: Bo
         if (detail) {
             Text(route?.s("model")?.takeIf { it.length <= 100 && !it.contains("://") } ?: stringResource(R.string.work_none),
                 style = DshType.s14, color = Dsh.colors.labelSecondary)
-            val events = remember(live.sessionId, last?.key, live.events.lastOrNull()?.seq) {
-                live.events.asReversed().takeWhile { it.type != "turn/start" && last != null && it.time >= last.startTime }
-                    .asReversed().filter { it.type in setOf("step/start", "assistant/message", "assistant/attempt") }
+            val requests = remember(live.sessionId, last?.key, live.events.lastOrNull()?.seq) {
+                last?.let { Projector.latestRequests(live.events, it.startTime) }.orEmpty()
             }
-            val starts = events.filter { it.type == "step/start" }.associate { it.data.i("step") to it.time }
-            events.filter { it.type != "step/start" }.forEachIndexed { i, event ->
-                val start = starts[event.data.i("step")]
-                val first = event.data.l("firstTokenTime")
-                val length = start?.let { event.time - it }?.takeIf { it > 0 }
-                val wait = if (start != null && first != null && first in start..event.time) first - start else null
-                val failed = event.type == "assistant/attempt" || event.data.b("interrupted") == true
+            requests.forEachIndexed { i, (failed, length, wait) ->
                 val label = stringResource(if (failed) R.string.work_stopped else R.string.work_finished)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("#" + (i + 1) + "  " + label, Modifier.weight(1f), style = DshType.xs13m)

@@ -126,7 +126,7 @@ class CommsTools @Inject constructor(
             }
         },
         object : Tool("calendar_read", ToolGroup.Comms, Risk.sensitive, false,
-            "Calendar events in a time range (default: the next 7 days). Times are ISO-8601 local time like 2026-10-29T15:00 (or epoch ms).", {
+            "List events (default next 7 days). ISO local time or epoch ms.", {
             string("from", "Start, ISO-8601 local time or date"); string("to", "End, ISO-8601 local time or date")
             int("fromMs", "Start (epoch ms), alternative to from"); int("toMs", "End (epoch ms), alternative to to")
         }) {
@@ -144,11 +144,10 @@ class CommsTools @Inject constructor(
             }
         },
         object : Tool("calendar_add", ToolGroup.Comms, Risk.write, false,
-            "Add an event to the user's main writable calendar. Give start/end as ISO-8601 local time (2026-10-29T15:00) — the phone's time zone is applied. " +
-                "Needs calendar permission; without it, calendar_new_event opens the calendar app's own new-event page instead.", {
+            "Add event in phone time zone. Without calendar permission use calendar_new_event.", {
             string("title", "", required = true)
-            string("start", "Start, ISO-8601 local time (or a date for all-day)"); string("end", "End, ISO-8601 local time (default start + 1h)")
-            int("startMs", "Start epoch ms (alternative)"); int("endMs", "End epoch ms (alternative)")
+            string("start", "ISO local or all-day date"); string("end", "ISO local, default +1h")
+            int("startMs", "Epoch ms"); int("endMs", "Epoch ms")
             string("location", ""); string("description", "")
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -184,13 +183,11 @@ class CommsTools @Inject constructor(
             }
         },
         object : Tool("calendar_new_event", ToolGroup.Comms, Risk.write, true,
-            "Open the calendar app's new-event page prefilled with title, time, location and notes (no calendar permission needed). " +
-                "Nothing is saved yet: then read the screen and tap its save button (screen_read → screen_tap), and check the result. " +
-                "Like app_launch it opens on your background screen when there is one. Times are ISO-8601 local time (2026-10-29T15:00); a bare date is all-day.", {
+            "Prefill unsaved event without calendar permission. Read screen, tap Save and verify. Use local time or an all-day date.", {
             string("title", "", required = true)
-            string("start", "Start, ISO-8601 local time (or a date for all-day)"); string("end", "End, ISO-8601 local time or date (default: start + 1h; all-day: the start day)")
-            int("startMs", "Start epoch ms (alternative)"); int("endMs", "End epoch ms (alternative)")
-            bool("allDay", "All-day event (also implied by a bare date)")
+            string("start", "ISO local or all-day date"); string("end", "ISO local (default +1h or same day)")
+            int("startMs", "Epoch ms"); int("endMs", "Epoch ms")
+            bool("allDay", "Implied by date")
             string("location", ""); string("description", "")
             screen()
         }) {

@@ -38,6 +38,9 @@ internal fun chatCandidates(ids: List<String>, abilities: Map<String, Set<String
         ("chat" in tags || tags.all { it == "vision" || it == "tools" || it == "search" })
 }
 
+internal fun initialSetupListing(preset: String, canFetch: Boolean): JSONObject? =
+    if (canFetch && preset == "xhyapi") servicePresetDraft(preset) else null
+
 /** Only this destination's ViewModel holds the draft key. Never put it into a route or saved state. */
 @HiltViewModel
 internal class SetupViewModel @Inject constructor(
@@ -107,8 +110,9 @@ internal class SetupViewModel @Inject constructor(
 
     fun choosePreset(id: String) {
         if (id == preset || busy) return
+        val item = presetOf(id) ?: return
         preset = id
-        address = presetOf(id)!!.baseUrl
+        address = item.baseUrl
         key = ""
         resetListing()
     }
@@ -124,13 +128,19 @@ internal class SetupViewModel @Inject constructor(
         if (key == value || busy) return
         key = value
         resetListing()
+        // The preset has a known enabled model. A relay need not expose GET /models.
+        initialSetupListing(preset, canFetch)?.let { draft ->
+            listing = draft
+            choices = draft.strings("enabledModels").map { SetupChoice(it) }
+            selected = choices.firstOrNull()?.id.orEmpty()
+        }
     }
 
     private fun request(): JSONObject {
         val base = normalizeBaseUrl(address)
         val name = if (preset == CUSTOM) checkNotNull(base.toHttpUrlOrNull()).host else presetOf(preset)!!.name
-        return JSONObject().put("id", providerId).put("name", name).put("chat", base).put("base", base)
-            .put("icon", if (preset == CUSTOM) "" else preset).put("key", key.trim())
+        return JSONObject().put("id", providerId).put("name", name).put(if (preset == "xhyapi") "responses" else "chat", base).put("base", base)
+            .put("icon", if (preset == CUSTOM) "" else serviceBrand(checkNotNull(base.toHttpUrlOrNull()).host) ?: preset).put("key", key.trim())
     }
 
     fun fetch() {

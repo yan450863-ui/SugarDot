@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"github.com/yetone/magpie/internal/gateway"
+	"github.com/yetone/magpie/internal/provider"
 	"github.com/yetone/magpie/internal/settings"
 	"net/http/httptest"
 	"slices"
@@ -71,6 +73,33 @@ func TestMobileVideoRouteToggle(t *testing.T) {
 		st := settings.Load()
 		if w.Code != 200 || st.MobileRoutes["video"].Disabled != disabled || st.VideoGen != want || gateway.MobileVideomaker() != want {
 			t.Fatalf("disabled=%t status=%d model=%q route=%q", disabled, w.Code, st.VideoGen, gateway.MobileVideomaker())
+		}
+	}
+}
+
+func TestMobileVisionReadinessInSettings(t *testing.T) {
+	useFixtureStore(t)
+	if err := provider.Save(provider.Provider{ID: "relay", Name: "Relay", Chat: "http://127.0.0.1:1/v1", Key: "fixture", Models: []string{"gpt-6.3-astra", "text"}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, disabled := range []bool{false, true, false} {
+		body := `{"kind":"vision","plan":{"disabled":` + strconv.FormatBool(disabled) + `,"preferNative":true,"auto":false,"vendors":[{"id":"relay","on":true,"models":[{"id":"relay/gpt-6.3-astra","on":true}]}]}}`
+		w := httptest.NewRecorder()
+		saveFunction(w, httptest.NewRequest("POST", "/android/function", strings.NewReader(body)))
+		var snapshot struct {
+			VisionReady *bool        `json:"visionReady"`
+			Entries     []modelEntry `json:"entries"`
+		}
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &snapshot) != nil || snapshot.VisionReady == nil || *snapshot.VisionReady == disabled {
+			t.Fatalf("disabled=%v: %d %s", disabled, w.Code, w.Body)
+		}
+		if len(snapshot.Entries) != 2 {
+			t.Fatal(snapshot.Entries)
+		}
+		for _, e := range snapshot.Entries {
+			if e.Images != (e.Model == "gpt-6.3-astra") {
+				t.Fatalf("route changed native capabilities: %+v", e)
+			}
 		}
 	}
 }

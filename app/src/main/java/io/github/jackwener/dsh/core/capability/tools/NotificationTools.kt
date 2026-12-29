@@ -107,7 +107,7 @@ class NotificationTools @Inject constructor(
             }
         },
         object : Tool("notification_open", ToolGroup.Notifications, Risk.write, true,
-            "Open a notification (like tapping it), or press one of its action buttons by title (e.g. \"Mark as read\"). Use notification_reply to reply.", {
+            "Open notification or named action. For replies use notification_reply.", {
                 string("key", "Key from notification_list", required = true)
                 string("action", "Action button title to press instead of opening")
             }) {
@@ -129,8 +129,7 @@ class NotificationTools @Inject constructor(
             }
         },
         object : Tool("notification_reply", ToolGroup.Notifications, Risk.dangerous, false,
-            "Reply to a chat notification through its inline Reply action (WeChat, QQ, Telegram, WhatsApp, SMS…) without opening the app. " +
-                "Use the app's one-time confirmation card, even in Full; do not ask again in chat when the target and text are clear. Not available to unattended automations. Only works when notification_list shows an action marked (reply).", {
+            "Only a (reply) action from notification_list. One-time confirmation card even in Full. No duplicate chat prompt for clear requests. No unattended replies.", {
                 string("key", "Key from notification_list", required = true)
                 string("text", "Reply text", required = true)
             }) {

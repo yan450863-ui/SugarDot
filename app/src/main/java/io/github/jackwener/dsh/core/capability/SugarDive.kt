@@ -113,6 +113,29 @@ internal object SugarDive {
         }.distinctBy(owner)
     }
 
+    /** A focused read never taps or reuses coordinates. Keep duplicate rows visible for disambiguation. */
+    fun find(frame: Frame, query: String, exact: Boolean): String {
+        val matches = frame.elements.indices.filter { i ->
+            val e = frame.elements[i]
+            !e.system && listOfNotNull(e.text?.takeUnless { e.editable }, e.desc, e.resId).any {
+                if (exact) it.equals(query, true) else it.contains(query, true)
+            }
+        }
+        return buildString {
+            append("Matches: ${matches.size}. ")
+            append(when {
+                matches.isEmpty() -> "Check the page or use screen_read. Nothing tapped."
+                matches.size > 1 -> "Check the correct row before choosing an id. Nothing tapped."
+                else -> "Verify the target before acting. Nothing tapped."
+            })
+            matches.take(8).forEach { i ->
+                val e = frame.elements[i]
+                append('\n').append((if (e.editable) e.copy(text = null) else e).line(frame.ids[i]).take(160))
+            }
+            if (matches.size > 8) append("\nShowing 8. Narrow the query.")
+        }
+    }
+
     fun canPreview(viaEngine: Boolean, unattended: Boolean, sessionId: String, enabled: Boolean, locked: Boolean) =
         viaEngine && !unattended && sessionId.isNotBlank() && enabled && !locked
 

@@ -5,7 +5,7 @@
 // Steps share one profile and run in order (each is a test so failures are reported per step).
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { STDIO_MCP_SERVER, fakeMcpHttp, fakeRegistry } from './fixtures/fake-registry.mjs'
@@ -89,7 +89,8 @@ before(async () => {
   primary = await fakeRegistry({ packages })
   mirror = await fakeRegistry({ packages })
   mcpHttp = await fakeMcpHttp({ token: 'secret-token' })
-  root = mkdtempSync(join(process.env.DSH_TEST_TMP ?? tmpdir(), 'dsh-ext-'))
+  // Keep the loader and pnpm on the same canonical root, including Windows short TEMP paths.
+  root = realpathSync.native(mkdtempSync(join(process.env.DSH_TEST_TMP ?? tmpdir(), 'dsh-ext-')))
   engineDir = copyEngine(STAGE, join(root, 'engine-a'))
   home = join(root, 'home')
   await boot()
@@ -101,7 +102,7 @@ test('fresh profile: no plugins, gate and pnpm settings in place, registry plan 
   assert.deepEqual(l.plugins, [])
   assert.deepEqual(l.registries, [primary.url, mirror.url])
   assert.equal(l.dshVersion, JSON.parse(readFileSync(join(NM, '@deepseek-ai/dsh/package.json'), 'utf8')).version)
-  assert.match(readFileSync(join(profile(), '.pnpmfile.cjs'), 'utf8'), /engine-a\/node_modules\/@dsh-android\/plugin-extensions\/pnpmfile\.cjs/)
+  assertGate(engineDir)
   assert.match(readFileSync(join(profile(), 'pnpm-workspace.yaml'), 'utf8'), /packageImportMethod: copy/)
 })
 
@@ -284,9 +285,14 @@ test('plugins survive an engine.zip replacement (new engine directory)', async (
   const engineB = copyEngine(STAGE, join(root, 'engine-b'))
   await boot({}, engineB)
   assert.equal((await plugin('dsh-hello')).status, 'active')
-  assert.match(readFileSync(join(profile(), '.pnpmfile.cjs'), 'utf8'), /engine-b\//)
+  assertGate(engineB)
   engineDir = engineB
 })
+
+function assertGate(dir) {
+  const gate = join(dir, 'node_modules', '@dsh-android', 'plugin-extensions', 'pnpmfile.cjs')
+  assert.ok(readFileSync(join(profile(), '.pnpmfile.cjs'), 'utf8').includes(`require(${JSON.stringify(gate)})`))
+}
 
 test('MCP: remote Streamable HTTP server tested, then mounted from the app overlay', async () => {
   const unauth = await engine.call('android/ext/mcp/test', { config: { kind: 'remote', url: mcpHttp.url } })

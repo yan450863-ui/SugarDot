@@ -20,6 +20,16 @@ internal data class ImageZoom(val scale: Float = 1f, val offset: Offset = Offset
         return ImageZoom(next, anchor + (offset - anchor) * (next / scale) + pan).clamp(viewport, aspectRatio)
     }
 
+    // Fit is centered before graphicsLayer applies its scale and translation.
+    fun inMargin(point: Offset, viewport: IntSize, aspectRatio: Float): Boolean {
+        if (viewport.width <= 0 || viewport.height <= 0 || !aspectRatio.isFinite() || aspectRatio <= 0f) return false
+        val dx = kotlin.math.abs(point.x - viewport.width / 2f - offset.x)
+        val dy = kotlin.math.abs(point.y - viewport.height / 2f - offset.y)
+        val width = min(viewport.width.toFloat(), viewport.height * aspectRatio) * scale
+        // Allow for pixel rounding at the edge of ContentScale.Fit.
+        return dx > width / 2f + 1f || dy > width / (2f * aspectRatio) + 1f
+    }
+
     fun clamp(viewport: IntSize, aspectRatio: Float): ImageZoom {
         val ratio = aspectRatio.takeIf { it.isFinite() && it > 0f } ?: 1f
         val width = min(viewport.width.toFloat(), viewport.height * ratio)
@@ -31,14 +41,17 @@ internal data class ImageZoom(val scale: Float = 1f, val offset: Offset = Offset
 }
 
 @Composable
-internal fun Modifier.imageZoom(identity: Any, aspectRatio: Float): Modifier {
+internal fun Modifier.imageZoom(identity: Any, aspectRatio: Float, onMarginTap: (() -> Unit)? = null): Modifier {
+    val dismiss by rememberUpdatedState(onMarginTap)
     var zoom by remember(identity) { mutableStateOf(ImageZoom()) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     return this.clipToBounds().onSizeChanged {
         viewport = it
         zoom = zoom.clamp(it, aspectRatio)
     }.pointerInput(identity, aspectRatio) {
-        detectTapGestures(onDoubleTap = { pivot ->
+        detectTapGestures(onTap = { point ->
+            if (zoom.inMargin(point, viewport, aspectRatio)) dismiss?.invoke()
+        }, onDoubleTap = { pivot ->
             zoom = if (zoom.scale > 1.01f) ImageZoom()
                 else zoom.transform(pivot, Offset.Zero, 2.5f, viewport, aspectRatio)
         })

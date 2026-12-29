@@ -1,5 +1,9 @@
 # Providers and accounts
 
+The Android snapshot's `visionReady` reports the gateway's actual describer availability separately from native capabilities. The chat gateway describes images for text-only providers. Direct DeepSeek and beta routes use the private model socket's `POST /android/vision` for inline image data only, reusing the same route selection and description cache. The main model receives text. Disabled or unavailable vision never authorizes a new description.
+
+Android catalog snapshots carry the effective `images` flag and a nullable `imageInput` declaration. An absent declaration leaves name-based detection available to older catalogs. The mobile editor and engine respect explicit overrides and text-only listings. The gateway recognizes newly released GPT chat variants even before the bundled catalog includes them.
+
 SugarDot's Android editor supports Chat, Responses, Anthropic Messages and Gemini endpoints. The optional `keyDraft` in the mobile provider handlers uses the original ordered fingerprints and the desired rows. [ApplyMobileKeys](../../internal/provider/mobile_keys.go) resolves saved keys locally, preserving plans and weights, and puts the first enabled row in the primary slot. Queries use a draft copy. Only the provider save writes the new order. An omitted draft keeps the legacy key behavior.
 
 SugarDot's native settings editor exposes OpenAI Chat Completions and Responses using the existing Android provider save/list/probe handlers. Its management-only `POST /android/icons` delegates fetching and validation to `FaviconFor` and `StoreIcon`; `IconServed` supplies bounded image data to the settings snapshot. Model credentials cannot call it. Provider edits include optional `icon` and `headers`; an omitted field preserves the saved value. See [`icons.go`](../../cmd/tangdian-magpie/icons.go) and [`icons_test.go`](../../cmd/tangdian-magpie/icons_test.go).

@@ -57,6 +57,14 @@ const DEVICE_SUMMARY = Object.freeze({
 })
 const DEVICE_ORDER = Object.keys(DEVICE_SUMMARY)
 
+// A shortcut over the current agent's catalog. This adds no tool and grants no access.
+function sugarDiveTools(groups) {
+  const screen = groups.find(g => g.id === 'screen')?.tools ?? []
+  if (!screen.length) return []
+  const apps = groups.find(g => g.id === 'apps')?.tools ?? []
+  return [...screen, ...apps.filter(n => ['app_launch', 'app_list', 'app_guide'].includes(n))]
+}
+
 /** Fewer deferrable tools than this are simply loaded: the catalog and loader would cost more. */
 export const MIN_DEFERRED = 3
 
@@ -126,6 +134,7 @@ export function catalogSection(groups, describe = () => undefined) {
     if (id === EXTENSIONS_GROUP) return `- ${id} (third-party plugins and MCP servers): ${tools.map(n => { const h = shortHint(describe(n)); return h ? `${n} (${h})` : n }).join('; ')}`
     return `- ${id}${summary ? ` (${summary})` : ''}: ${tools.join(', ')}`
   })
+  if (sugarDiveTools(groups).length) lines.push('- sugardive: load screen controls and available app launch, list and guide tools together.')
   return deferredToolGuidance(LOADER, lines)
 }
 
@@ -159,6 +168,8 @@ export function loaderDefinition(execute) {
 export function resolveLoad(requested, groups, loaded, isOffered = () => false) {
   const byGroup = new Map(groups.map(g => [g.id, g.tools]))
   const deferred = new Set(groups.flatMap(g => g.tools))
+  const kit = sugarDiveTools(groups)
+  if (kit.length) byGroup.set('sugardive', kit)
   const add = new Set()
   const already = new Set()
   const unknown = []

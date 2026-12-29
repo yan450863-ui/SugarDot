@@ -12,12 +12,14 @@
     "privacy-core.mjs",
     "privacy-fetch.mjs",
     "magpie-transport.mjs",
+    "vision.mjs",
     "privacy-stats.mjs",
     "main.mjs"
   ],
   "exports": {
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./main.mjs": "./main.mjs",
+    "./vision.mjs": "./vision.mjs",
     "./android-env.cjs": "./android-env.cjs",
     "./privacy-fetch.mjs": "./privacy-fetch.mjs",
     "./package.json": "./package.json"

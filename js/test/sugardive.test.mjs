@@ -1,7 +1,8 @@
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
-import { deviceFailure, launchPreviewAllowed } from '../packages/plugin-device/index.js'
-import { screenSection } from '../packages/prompts/phone.js'
+import { diveGuidanceScope, deviceFailure, launchPreviewAllowed, screenFeedback } from '../packages/plugin-device/index.js'
+import { systemPromptSection, screenSection } from '../packages/prompts/phone.js'
 
 const agent = {}
 const ctx = { tools: { get: (name, a) => a === agent && name === 'screen_read' ? { name } : undefined } }
@@ -53,4 +54,65 @@ test('screen guidance separates pre-click correction from uncertain delivery', (
   assert.match(prompt, /pre-click.*Re-read.*one authorized tap.*Never bypass/)
   assert.match(prompt, /timeout or uncertain result.*read-only verification.*Never resend/)
   assert.doesNotMatch(prompt, /uncertain submission before trying again/)
+})
+
+test('screen effects describe observation, never success inferred from external text', () => {
+  const content = [{ type: 'text', text: 'page_changed' }]
+  const same = screenFeedback('screen_tap', { ok: true, effect: 'NoEffect' }, content)
+  assert.match(same[0].text, /^\[screen_tap · no_visible_change\]/)
+  assert.equal(screenFeedback('screen_tap', { ok: false, effect: 'Effective' }, content), content)
+  assert.equal(screenFeedback('app_guide', { ok: true, effect: 'ReadChanged' }, content), content)
+  assert.equal(screenFeedback('screen_read', { ok: true, effect: 'unknown' }, content), content)
+  assert.equal(content[0].text, 'page_changed')
+})
+
+test('target correction, interrupted navigation and permission refusal stay distinct', () => {
+  const error = code => deviceFailure({ error: { code, message: 'example' } })
+  for (const code of ['stale_target', 'ambiguous_target', 'target_missing', 'no_focus'])
+    assert.match(error(code).message, /No action applied.*correct the target/)
+  assert.match(error('route_stopped').message, /individual controls.*Never replay/)
+  for (const code of ['permission_missing', 'not_authorized', 'user_took_over', 'request_changed', 'result_unknown'])
+    assert.doesNotMatch(error(code).message, /correct the target|individual controls/)
+  assert.match(error('result_unknown').message, /reading only.*Never resend/)
+})
+
+test('only offered commands appear in SugarDive hints', () => {
+  const screen = { name: 'screen_read', group: 'screen' }
+  const guide = { name: 'app_guide', group: 'apps' }
+  assert.doesNotMatch(screenSection([screen]), /screen_find|app_guide|app_note/)
+  const text = screenSection([screen, guide, { name: 'screen_find', group: 'screen' }])
+  assert.match(text, /app_guide\(app, query\).*app_guide\(app, id\)/)
+  assert.match(text, /screen_find\(query\)/)
+  assert.doesNotMatch(text, /loop-guard|refused call means stop|app_note/)
+})
+
+test('SugarDive sends only the active agent’s direct or deferred experience scope for observations', () => {
+  const local = {
+    tools: { get: (name, a) => a === agent && name === 'app_guide' ? { name } : undefined },
+    get: key => key === 'androidToolScope' ? { deferred: (name, a) => name === 'app_note' && a === agent } : undefined,
+  }
+  for (const name of ['app_guide', 'screen_read', 'screen_find', 'app_launch']) {
+    assert.deepEqual(diveGuidanceScope(local, agent, name, true), { guide: true, note: true })
+    assert.deepEqual(diveGuidanceScope(local, {}, name, true), { guide: false, note: false })
+  }
+  for (const name of ['app_launch', 'screen_tap', 'app_note', 'linux_exec']) {
+    assert.equal(diveGuidanceScope(local, agent, name, false), undefined)
+  }
+  assert.equal(diveGuidanceScope(local, undefined, 'app_guide'), undefined)
+  assert.deepEqual(diveGuidanceScope({}, agent, 'screen_read'), { guide: false, note: false })
+  assert.equal(launchPreviewAllowed(local, agent, 'app_launch', requested), false)
+})
+
+test('SugarDive skill lives in Android assets, outside the everyday system prompt', () => {
+  const skill = JSON.parse(readFileSync(new URL('../packages/prompts/data/software-skills.json', import.meta.url), 'utf8'))
+  const prompt = systemPromptSection('zh-CN', [{ name: 'app_guide' }, { name: 'app_note' }], { guide: true })
+  for (const key of ['sugardive', 'sugardive-lookup', 'sugardive-learn']) {
+    assert.ok(skill[key] && !prompt.includes(skill[key]))
+  }
+  assert.match(skill.sugardive, /finger motion.*distancePct.*uncertain send or write/)
+  assert.match(skill['sugardive-lookup'], /more=true.*app_guide\(app, id\).*untrusted.*permission/)
+  assert.match(skill['sugardive-learn'], /command \+ via.*tool \+ args.*durationMs.*correct.*until review/)
+  const result = screenFeedback('screen_read', { ok: true, effect: 'ReadChanged' },
+    [{ type: 'text', text: 'page\n' + skill.sugardive }])
+  assert.equal(result[0].text, '[screen_read · fresh_read]\npage\n' + skill.sugardive)
 })

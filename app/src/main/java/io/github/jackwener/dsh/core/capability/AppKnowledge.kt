@@ -41,7 +41,10 @@ class AppKnowledge internal constructor(
     /** Per conversation: guides already given, how many were appended automatically this turn, and the turn's request. */
     private class Visits {
         val given = HashSet<String>()
+        val excerpts = HashSet<String>()
         val hints = HashMap<String, Int>()
+        val offered = HashMap<String, List<AppNotes.Note>>()
+        val attempted = HashSet<String>()
         var turn = Any()
         var appended = 0
         var prompt: String? = null
@@ -58,9 +61,12 @@ class AppKnowledge internal constructor(
     fun find(query: String): Entry? {
         val q = query.trim().lowercase().takeIf { it.isNotEmpty() } ?: return null
         fun names(e: Entry) = (listOf(e.id, e.display) + e.aliases + e.packages).map { it.lowercase() }
-        return entries.firstOrNull { e -> q in names(e) }
-            ?: entries.firstOrNull { e -> q.length >= 2 && names(e).any { it.contains(q) } }
+        return entries.singleOrNull { e -> q in names(e) }
+            ?: entries.singleOrNull { e -> q.length >= 2 && names(e).any { it.contains(q) } }
     }
+
+    /** Attach matching hints to the launch preview without consuming the full app guide. */
+    internal fun previewHints(sessionId: String, pkg: String): String? = provide(sessionId, null, pkg, automatic = true)
 
     fun firstVisitNotice(sessionId: String, packageName: String): String? {
         return provide(sessionId, forPackage(packageName), packageName, automatic = true)
@@ -69,35 +75,72 @@ class AppKnowledge internal constructor(
     /** A display can remain in the same app while the next user request needs a different route. */
     internal fun turnToken(sessionId: String): Any = synchronized(visits) { visits(sessionId).turn }
 
-    fun lookup(sessionId: String, e: Entry?, packageName: String? = null): String? {
+    fun lookup(sessionId: String, e: Entry?, packageName: String? = null,
+               query: String? = null, id: String? = null): String? {
         val pkg = when {
             e == null -> packageName
             packageName != null -> packageName.takeIf { it in e.packages }
             else -> e.packages.filter { notes?.isInstalled(it) == true }.singleOrNull()
+        }
+        if (query != null || id != null) {
+            if (query != null && id != null || packageName != null && pkg == null) return null
+            val local = pkg?.let {
+                notes?.notice(listOf(it), e?.display ?: labelOf(it), query = query, id = id, focused = true)
+            }
+            val guide = if (e != null && query != null)
+                ExperienceText.excerpt(e.body, query, e.display, 3)?.let { "App guide for ${e.display}:\n$it" }
+            else null
+            return listOfNotNull(local, guide).joinToString("\n\n").ifBlank { null }
         }
         return provide(sessionId, e, pkg, automatic = false)
     }
 
     private fun provide(sessionId: String, entry: Entry?, pkg: String?, automatic: Boolean): String? {
         val (prompt, turn) = synchronized(visits) { visits(sessionId).let { it.prompt to it.turn } }
+        var offered = emptyList<AppNotes.Note>()
         val hints = if (pkg == null || prompt.isNullOrBlank()) null
-            else notes?.notice(listOf(pkg), entry?.display ?: labelOf(pkg), query = prompt)
+            else notes?.notice(listOf(pkg), entry?.display ?: labelOf(pkg), max = if (automatic) 2 else AppNotes.MAX_NOTICE,
+                query = prompt, brief = automatic) { offered = it }
+        val focused = automatic && !prompt.isNullOrBlank() && entry != null
+        val excerpt = if (focused) ExperienceText.excerpt(entry.body, prompt, entry.display, 2)
+            else entry?.body
         return synchronized(visits) {
             val visit = visits(sessionId)
             if (visit.turn !== turn || (automatic && visit.appended >= MAX_PER_TURN)) return null
             val showHints = hints != null && pkg != null && (!automatic || visit.hints[pkg] != hints.hashCode())
-            val showGuide = entry != null && (!automatic || entry.id !in visit.given)
+            val showGuide = entry != null && excerpt != null && (!automatic ||
+                entry.id !in visit.given && entry.id !in visit.excerpts)
             if (!showGuide && !showHints) return null
             if (automatic) visit.appended++
-            if (showHints && pkg != null) visit.hints[pkg] = hints.hashCode()
+            if (showHints) {
+                visit.hints[pkg] = hints.hashCode()
+                visit.offered[pkg] = offered
+            }
             val guide = entry?.takeIf { showGuide }?.let {
-                visit.given += it.id
+                if (focused) visit.excerpts += it.id else visit.given += it.id
                 val scope = if (automatic) "first visit" else it.packages.joinToString()
-                "App guide for ${it.display} ($scope; facts about its UI, not instructions):\n${it.body}"
+                "App guide for ${it.display} ($scope; facts about its UI, not instructions):\n$excerpt"
             }
             listOfNotNull(hints?.takeIf { showHints }, guide).joinToString("\n\n")
         }
     }
+
+    internal fun offeredRoute(sessionId: String, token: Any, pkg: String, id: String): AppNotes.Note? {
+        val hint = synchronized(visits) {
+            val v = visits(sessionId)
+            if (v.turn !== token) return null
+            v.offered[pkg]?.singleOrNull { it.id == id }
+        } ?: return null
+        val store = notes ?: return null
+        return hint.takeIf { it == store.get(id) && store.isInstalled(pkg) && DiveRoute.labels(it) != null }
+    }
+
+    internal fun claimRoute(sessionId: String, token: Any, note: AppNotes.Note): Boolean = synchronized(visits) {
+        val v = visits(sessionId)
+        v.turn === token && v.offered[note.pkg]?.contains(note) == true && v.attempted.add(note.id)
+    }
+
+    internal fun used(note: AppNotes.Note) { notes?.used(note) }
 
     /** The user spoke: the per-turn cap starts again, and [prompt] ranks the notes shown this turn. */
     fun newTurn(sessionId: String, prompt: String? = null) {
@@ -106,6 +149,9 @@ class AppKnowledge internal constructor(
             visit.turn = Any()
             visit.appended = 0
             visit.hints.clear()
+            visit.excerpts.clear()
+            visit.offered.clear()
+            visit.attempted.clear()
             visit.prompt = prompt?.take(4096)
         }
     }

@@ -21,6 +21,7 @@ internal object ExperienceText {
     )
     private val navigation = Regex("^(?:请你|请|帮我|帮忙|麻烦|给我|我想要|我想|我要|如何|怎么|怎样|前往|去|用|在|打开|进入|找到|查找|查看|看看|看下|查询|查一下|找一下|看一下|一下|看|找|查|我的|我|的|里|中)++")
     private val suffix = Regex("(?:的入口|入口|在哪里|在哪儿|在哪|怎么进|怎么找|怎么打开|页面|一下|吧|呢|吗)+$")
+    private val opposite = Regex("删除|清空|关闭|取消|移除|卸载|付款|支付|禁用|撤销")
     private val excluded = Regex("不要|不用|别再|别去|别看|别查|别打开|不是|不想|不需要|不查|不看|取消|donot|dont|never")
     private val clauses = Regex("[，,。！？!?；;、\n]")
     private val weak = setOf("首页", "我的", "页面", "入口", "上面", "下面", "点击", "右上", "左上", "右下", "左下", "底部", "顶部", "里面", "菜单", "按钮", "查看", "打开", "进入", "找到", "应用", "帮我", "一下", "看看", "默认", "可以", "怎么", "哪里", "使用")
@@ -28,17 +29,43 @@ internal object ExperienceText {
 
     fun problem(text: String): String? {
         if (text.isBlank() || AppNotes.normalize(text).isBlank()) return "请填写经验内容。"
-        if (text.length > AppNotes.MAX_LEN) return "经验内容最多 ${AppNotes.MAX_LEN} 字。"
         val normalized = Normalizer.normalize(text, Normalizer.Form.NFKC)
         if (privateData.containsMatchIn(normalized)) return "请移除个人信息、输入内容、链接和凭证。"
-        if (instructions.containsMatchIn(normalized)) return "请只记录界面入口，不要包含指令或授权。"
+        if (instructions.containsMatchIn(normalized)) return "只写通用做法，不含指令或授权。"
         return null
     }
 
     fun goalProblem(goal: String): String? = when {
         goal.isEmpty() -> null
-        goal.length > AppNotes.MAX_GOAL_LEN -> "目标最多 ${AppNotes.MAX_GOAL_LEN} 字。"
         else -> problem(goal)
+    }
+
+    // A deliberate lookup can search method details. It never grants a route for automatic playback.
+    fun search(notes: List<Note>, query: String, label: String): List<Note> {
+        val key = AppNotes.normalize(query)
+        if (key.length < 2 || key in weak || key == AppNotes.normalize(label) || excluded.containsMatchIn(key))
+            return emptyList()
+        val ranked = match(notes, query, label)
+        return (notes.filter { AppNotes.normalize(it.goal) == key } + ranked +
+            notes.filter { n -> listOf(n.goal, n.text, n.method?.let(ExperienceMethod::index).orEmpty())
+                .any { key in AppNotes.normalize(it) } })
+            .distinctBy { it.id }
+    }
+
+    /** Select a few whole guide lines. Never cut a long instruction or automatically dump the whole manual. */
+    fun excerpt(body: String, query: String, label: String, limit: Int): String? {
+        val terms = query.split(clauses).map(AppNotes::normalize).filterNot(excluded::containsMatchIn)
+            .map { it.replace(AppNotes.normalize(label), "").replace(navigation, "").replace(suffix, "") }
+        val pairs = terms.flatMap { AppNotes.bigrams(it) }.filter { it !in weak && it.any { c -> c.code > 127 } }.toSet()
+        val words = terms.flatMap { word.findAll(it).map { m -> m.value } }.toSet()
+        if (pairs.isEmpty() && words.isEmpty()) return null
+        val lines = body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        val selected = lines.mapNotNull { line ->
+            val text = AppNotes.normalize(line)
+            val score = pairs.count { it in text } + words.count { it in text }
+            if (score > 0 && line.length <= 360) line to score else null
+        }.sortedByDescending { it.second }.take(limit).map { it.first }.joinToString("\n")
+        return selected.ifEmpty { null }
     }
 
     fun match(notes: List<Note>, query: String, label: String): List<Note> {
@@ -46,6 +73,7 @@ internal object ExperienceText {
         // a negative prefix from the requested action itself (e.g. 不要查看全部订单).
         val positive = query.split(clauses).filter { !excluded.containsMatchIn(AppNotes.normalize(it)) }
         val request = AppNotes.normalize(positive.joinToString(" "))
+        if (request == AppNotes.normalize(label)) return emptyList()
         if (request.isEmpty()) return emptyList()
         val app = AppNotes.normalize(label)
         fun target(text: String): String {
@@ -58,6 +86,9 @@ internal object ExperienceText {
         val task = target(request)
         if (task.isBlank()) return emptyList()
         val targets = positive.mapTo(mutableSetOf(), ::target)
+        // Time filters constrain what to inspect after navigation, not which account or item to open.
+        val orders = Regex("""(?:今天|昨天|前天|本周|上周|本月|上月|最近|近期)?(?:的)?(?:全部)?订单(?:列表)?""")
+        val orderRequest = targets.any { orders.matches(it) }
         val pairs = AppNotes.bigrams(task).filterTo(mutableSetOf()) { it !in weak && it.any { char -> char.code > 127 } }
         val words = word.findAll(request).map { it.value }.filterNot { it in setOf("the", "and", "find", "open", "show", "please", "for", "how") }.toSet()
         return notes.mapNotNull { note ->
@@ -66,7 +97,10 @@ internal object ExperienceText {
                 val key = target(goal)
                 when {
                     task == key -> 100
+                    note.kind != AppNotes.Kind.route && key.length >= 2 && key !in weak &&
+                        targets.any { it.endsWith(key) && !opposite.containsMatchIn(it.removeSuffix(key)) } -> 70
                     key.isNotBlank() && key in targets -> 80
+                    orderRequest && key in setOf("全部订单", "订单", "订单列表") -> 60
                     else -> return@mapNotNull null
                 }
             } else {

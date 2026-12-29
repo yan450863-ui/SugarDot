@@ -78,7 +78,7 @@ func TestAndroidModelLimitsRoundTripFromListingToCatalog(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		io.WriteString(w, `{"data":[{"id":"`+id+`","context_length":98304,"max_output_tokens":8192}]}`)
+		io.WriteString(w, `{"data":[{"id":"`+id+`","context_window":"98304","architecture":{"input_modalities":["text","image/jpeg"]},"top_provider":{"max_completion_tokens":8192}}]}`)
 	}))
 	defer upstream.Close()
 
@@ -101,7 +101,7 @@ func TestAndroidModelLimitsRoundTripFromListingToCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	limit := listing.ModelLimits[id]
-	if !slices.Equal(listing.Models, []string{id}) || limit.DetectedContextWindow != 98304 || limit.DetectedMaxTokens != 8192 {
+	if !slices.Equal(listing.Models, []string{id}) || limit.DetectedContextWindow != 98304 || limit.DetectedMaxTokens != 8192 || limit.DetectedImages == nil || !*limit.DetectedImages {
 		t.Fatalf("listing defaults not found: %+v", listing)
 	}
 	edit.Models, edit.EnabledModels, edit.ModelLimits = listing.Models, &listing.Models, listing.ModelLimits
@@ -112,12 +112,12 @@ func TestAndroidModelLimitsRoundTripFromListingToCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := stored.MobileModelLimits[id]; got.DetectedContextWindow != 98304 || got.DetectedMaxTokens != 8192 {
+		if got := stored.MobileModelLimits[id]; got.DetectedContextWindow != 98304 || got.DetectedMaxTokens != 8192 || got.DetectedImages == nil || !*got.DetectedImages {
 			t.Fatalf("defaults were lost on save: %+v", got)
 		}
 		for _, entry := range provider.Catalog() {
 			if entry.ID == edit.ID+"/"+id {
-				if entry.Context != wantContext || entry.Output != wantOutput || entry.OutputSet != expectOverride {
+				if entry.Context != wantContext || entry.Output != wantOutput || entry.OutputSet != expectOverride || entry.Images == expectOverride {
 					t.Fatalf("unexpected catalog limits: %+v", entry)
 				}
 				return
@@ -127,9 +127,11 @@ func TestAndroidModelLimitsRoundTripFromListingToCatalog(t *testing.T) {
 	}
 	check(98304, 8192, false)
 	limit.ContextWindow, limit.MaxTokens, limit.CompactionPercent = 32768, 4096, 70
+	limit.Images = new(bool)
 	edit.ModelLimits[id] = limit
 	check(32768, 4096, true)
 	limit.ContextWindow, limit.MaxTokens, limit.CompactionPercent = 0, 0, 0
+	limit.Images = nil
 	edit.ModelLimits[id] = limit
 	check(98304, 8192, false)
 }

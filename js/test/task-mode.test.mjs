@@ -58,3 +58,140 @@ test('planning restriction is enforced at pre-execute and hard backstop, indepen
   events = [start, message('/goal improve this')]
   assert.equal(guards[0]({ name: 'bash', arguments: { command: 'reboot' }, agent: root }).includes('HARDLINE_BLOCKED'), true)
 })
+
+import { contractPrompt, taskDispatchRefusal, taskModeRefusal, taskReceipts, taskRegistry } from '../packages/plugin-guard/task-mode.js'
+import { setupContinuation } from '../packages/plugin-guard/continuation.js'
+
+const contract = { ticket:'one', mode:'goal', objective:'Build and verify', steps:['构建'], checks:['生成 Debug APK','验签','安装到真机'],
+  used:1, limit:6, jobs:[], proofs:[] }
+const invoke = (name, args, result, id = 'call', failed = false) => [
+  { type:'tool/call', data:{ name, arguments:JSON.stringify(args), callId:id } },
+  { type:'tool/result', data:{ message:{toolCallId:id, isError:failed, content:[{type:'text', text:typeof result === 'string' ? result : JSON.stringify(result)}]} } },
+]
+const build = invoke('linux_exec',{command:'./gradlew assembleDebug'}, {status:'exited', exit_code:0, stdout:'BUILD SUCCESSFUL\n/app/build/debug/app-debug.apk'})
+const signed = invoke('linux_exec',{command:'apksigner verify --verbose /app/build/debug/app-debug.apk'}, {status:'exited',exit_code:0,stdout:'Verifies\nVerified using v2 scheme: true'})
+
+test('task contracts are bound to an explicit SDK session, not user or model markup', () => {
+  const tasks = taskRegistry()
+  assert.throws(() => tasks.set({sessionId:'auto_1',task:contract}))
+  assert.throws(() => tasks.set({sessionId:'s',task:{...contract,used:7}}))
+  assert.deepEqual(tasks.set({sessionId:'s',task:contract}),{ticket:'one'})
+  assert.equal(tasks.get('other'),undefined)
+  assert.match(contractPrompt(tasks.get('s')), /Build and verify/)
+  tasks.set({sessionId:'s',task:null})
+  assert.equal(tasks.get('s'),undefined)
+  assert.equal(selectedTaskMode([message('/goal　测试')]),'goal')
+})
+test('APK build, signing and installation are separate checks, with no proof from generated text', () => {
+  assert.deepEqual(taskReceipts([reply('BUILD SUCCESSFUL and verified')],contract).checks,[])
+  const result = taskReceipts(build,contract)
+  assert.deepEqual(result.checks.filter(c=>!c.reset).map(c=>c.index),[0])
+  assert.deepEqual(taskReceipts([...build,...signed],contract).checks.map(c=>c.index),[0,1])
+  assert.equal(JSON.stringify(result).includes('/app'),false)
+  const error = invoke('linux_exec',{command:'apksigner verify broken.apk'},{status:'exited',exit_code:1,stdout:'DOES NOT VERIFY'})
+  assert.equal(taskReceipts(error,{...contract,checks:['验签']}).checks[0].failed,true)
+  assert.deepEqual(taskReceipts(invoke('linux_exec',{command:'echo apksigner verify'}, {exit_code:0,stdout:'Verifies'}),contract).checks,[])
+})
+test('missing SDK and permission denial stop mutations, not inspection', () => {
+  for (const [text,issue] of [['android-37.2 not installed','dependency'],['permission denied','permission'],['TIMEOUT','unknown'],['rate_limit','quota']]) {
+    const history = [start,...invoke('linux_exec',{command:'./gradlew assembleDebug'},text,'id',true)]
+    assert.equal(taskReceipts(history,contract).issue,issue)
+    const agent = {session:{snapshotEvents:()=>history}}
+    assert.match(taskDispatchRefusal(contract,agent,'write',{}),/paused/)
+    assert.equal(taskDispatchRefusal(contract,agent,'read',{}),undefined)
+  }
+})
+test('only the original in-flight job can be read back and it never counts as a build', () => {
+  const launch = invoke('linux_exec',{command:'./gradlew assembleDebug'}, {job_id:'job1',status:'running',stdout:'BUILD SUCCESSFUL'})
+  const receipt = taskReceipts(launch,contract)
+  assert.deepEqual(receipt.jobs,['job1']); assert.deepEqual(receipt.checks,[])
+  assert.equal(taskModeRefusal('verify','linux_output',{job_id:'job1'},receipt),undefined)
+  assert.match(taskModeRefusal('verify','linux_output',{job_id:'job2'},receipt),/Receipt/)
+  assert.match(taskModeRefusal('verify','linux_exec',{},receipt),/Receipt/)
+  const finished = invoke('linux_output',{job_id:'job1'}, {job_id:'job1',status:'exited',exit_code:0,stdout:'BUILD SUCCESSFUL\n/app/debug.apk'})
+  const done = taskReceipts([...launch,...finished],contract)
+  assert.deepEqual(done.jobs,[]); assert.deepEqual(done.checks.filter(c=>!c.reset).map(c=>c.index),[0])
+})
+test('read proof requires the requested target, subjective content still needs review', () => {
+  const checks = ['读取 demo.md','读取 other.md','核对 demo.md 内容正确']
+  const receipt = taskReceipts(invoke('read',{file_path:'demo.md'},'other.md'),{...contract,checks})
+  assert.deepEqual(receipt.checks.map(c=>c.index),[0])
+})
+test('only an active goal with fresh evidence receives an in-turn continuation, bounded by attempts', async () => {
+  for (const [mode,used,expected] of [['goal',1,1],['goal',6,0],['execute',1,0],['plan',0,0],['verify',1,0]]) {
+    const task={...contract,mode,used}
+    const injected=[], records=[]
+    let handler
+    const agent={session:{id:'s',snapshotEvents:()=>[start,message('开始'),...build,reply('构建完成。')]}, inject:m=>injected.push(m)}
+    setupContinuation({on:(_,h)=>{handler=h}}, {missionOf:()=>task, appendRecord:(_s,_type,d)=>records.push(d),createMessage:x=>x})
+    await handler({agent,turn:1})
+    assert.equal(injected.length,expected,mode)
+    assert.equal(records[0].task.used,used+expected)
+  }
+})
+test('a cancellation while saving a receipt cannot revive the goal', async () => {
+  let handler, task = contract
+  const agent={session:{id:'s',snapshotEvents:()=>[start,message('go'),...build,reply('will verify')]}, inject:()=>assert.fail('revived')}
+  setupContinuation({on:(_,h)=>{handler=h}}, {missionOf:()=>task, appendRecord:()=>{task=null},createMessage:x=>x})
+  await handler({agent,turn:1})
+  assert.equal(task,null)
+})
+
+test('only the original receipt definition may be loaded during recovery', () => {
+  assert.equal(taskModeRefusal('verify','load_tools',{names:['linux_output']},contract),undefined)
+  assert.match(taskModeRefusal('verify','load_tools',{names:['linux_output','linux_exec']},contract),/Receipt/)
+  assert.equal(selectedTaskMode([message('/goal 怎么用？')]),'standard')
+})
+test('a JSON document is not a job receipt and an unrelated build cannot prove a version', () => {
+  const read = invoke('read',{file_path:'demo.md'},'{"job_id":"wrong","status":"failed","exit_code":2}')
+  const report = taskReceipts(read,{...contract,checks:['读取 demo.md']})
+  assert.equal(report.issue,'')
+  assert.equal(report.checks.length,1)
+  assert.deepEqual(taskReceipts(build,{...contract,checks:['打包4.1.6版本 Debug APK']}).checks.filter(c=>!c.reset),[])
+})
+
+test('a signature can cover only the latest build at the same path, even across a resume', () => {
+  const apk = taskReceipts(build,contract).apk
+  assert.match(apk,/^[a-f0-9]{64}$/)
+  const other = invoke('linux_exec',{command:'apksigner verify --verbose /other/app-debug.apk'},
+    {status:'exited',exit_code:0,stdout:'Verifies'})
+  const signature = (events,prior = '') => taskReceipts(events,{...contract,apk:prior}).checks.find(c=>c.index===1)
+  assert.equal(signature([...build,...other]).reset,true)
+  assert.equal(signature([...signed,...build]).reset,true)
+  assert.equal(signature(other,apk).reset,true)
+  assert.equal(signature(signed,apk).tool,'linux_exec')
+})
+
+test('read back a background build after reopening using only its ID and operation class', () => {
+  const started = invoke('linux_exec',{command:'./gradlew assembleDebug -Plocal=private'},
+    {job_id:'job1',status:'running'})
+  const pending = taskReceipts(started,contract)
+  assert.deepEqual(pending.jobKinds,{job1:'debug'})
+  assert.equal(JSON.stringify(pending).includes('private'),false)
+  const restored = {...contract,mode:'verify',jobs:pending.jobs,jobKinds:pending.jobKinds}
+  const result = id => invoke('linux_output',{job_id:id},{job_id:id,status:'exited',exit_code:0,
+    stdout:'BUILD SUCCESSFUL\n/app/build/debug/app-debug.apk'})
+  const done = taskReceipts(result('job1'),restored)
+  assert.deepEqual(done.jobs,[])
+  assert.equal(done.checks[0].tool,'linux_output')
+  assert.equal(done.apk,taskReceipts(build,contract).apk)
+  const unrelated = taskReceipts(result('job2'),restored)
+  assert.deepEqual(unrelated.jobs,['job1'])
+  assert.deepEqual(unrelated.checks,[])
+  assert.deepEqual(taskReceipts(result('job1'),{...restored,jobKinds:{}}).checks,[])
+})
+test('a different version or unrelated Gradle task cannot verify the build', () => {
+  const proof = (command,version) => taskReceipts(invoke('linux_exec',{command},{status:'exited',exit_code:0,
+    stdout:'BUILD SUCCESSFUL\nversion '+version+'\n/app/build/debug/app-debug.apk'}),{...contract,checks:['生成4.1.6版本 Debug APK']})
+    .checks.filter(c=>c.tool).length
+  assert.equal(proof('./gradlew assembleDebug','4.1.60'),0)
+  assert.equal(proof('./gradlew help','4.1.6'),0)
+  assert.equal(proof('./gradlew assembleDebug','4.1.6'),1)
+})
+
+test('a missing progress record stops the next step even if a fresh tool succeeded', async () => {
+  let handler
+  const agent={session:{id:'s',snapshotEvents:()=>[start,message('go'),...build,reply('will verify')]}, inject:()=>assert.fail('unexpected retry')}
+  setupContinuation({on:(_,h)=>{handler=h}}, {missionOf:()=>contract, appendRecord:()=>{throw new Error('disk unavailable')},createMessage:x=>x})
+  await handler({agent,turn:1})
+})

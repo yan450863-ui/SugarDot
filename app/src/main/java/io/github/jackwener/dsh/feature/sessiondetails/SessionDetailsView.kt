@@ -92,6 +92,7 @@ import io.github.jackwener.dsh.core.session.RowStatus
 import io.github.jackwener.dsh.core.session.TurnCommandResult
 import io.github.jackwener.dsh.core.session.TurnCommandState
 import io.github.jackwener.dsh.core.session.commandResults
+import io.github.jackwener.dsh.core.session.isReplacement
 import io.github.jackwener.dsh.core.session.textOf
 import io.github.jackwener.dsh.core.workspace.WorkspaceBinding
 import io.github.jackwener.dsh.core.workspace.WorkspaceChange
@@ -765,7 +766,8 @@ private fun CommandResult(result: TurnCommandResult) {
 private fun ContextTab(conversation: Conversation, model: ResolvedModel, events: List<LoggedEvent>) {
     val usage = conversation.usage
     val choice = model.choice
-    val lastUsage = events.lastOrNull { it.type == "assistant/message" && it.data.objectValue("usage") != null }
+    val lastUsage = events.lastOrNull { it.type == "assistant/message" && !it.isReplacement() &&
+        io.github.jackwener.dsh.core.session.Usage.of(it.data.objectValue("usage")) != null }
     val compactions = events.filter { it.type == "compaction/summary" || it.type == "compaction/end" }
     val usageModel = lastUsage?.data?.objectValue("message")?.textValue("model") ?: lastUsage?.data?.textValue("model")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -1,41 +1,30 @@
 // node --test js/test/experience.test.mjs
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { TRACE_LIMIT, Trace, parseNotes, reflectionPrompt, setupExperience, traceLine, traced } from '../packages/plugin-guard/experience.js'
+import { parseNotes, reflectionPrompt, setupExperience, traced } from '../packages/plugin-guard/experience.js'
 
 const text = t => ({ isError: false, content: [{ type: 'text', text: t }] })
 
-test('trace lines keep steps and effects, not typed text or screen contents', () => {
-  assert.equal(traceLine('screen_tap', { text: '我的' }, text('Tapped [我的]\nEffect: page changed.\n-- screen --\n张三: 晚上吃饭')),
-    'screen_tap("我的") → Tapped [我的] | Effect: page changed.')
-  assert.equal(traceLine('screen_type', { text: '我的密码 hunter2' }, text('Typed.')), 'screen_type((typed text)) → ok')
-  assert.equal(traceLine('app_open_link', { uri: 'weixin://dl/chat?u=secret' }, text('Opened')), 'app_open_link(weixin:…) → Opened')
-  assert.equal(traceLine('screen_read', {}, text('-- screen --\n消息 张三')), 'screen_read() → ok')
-  assert.equal(traceLine('screen_tap', { node: 'e3' }, { isError: true, content: [], error: { message: 'No element e3', info: { code: 'invalid_args' } } }),
-    'screen_tap(e3) → error invalid_args: No element e3')
-  assert.ok(traced('screen_tap') && traced('app_launch') && traced('hand_to_user') && !traced('bash') && !traced('sms_read'))
-})
-
-test('the trace keeps the newest lines within the limit', () => {
-  const t = new Trace()
-  for (let i = 0; i < 200; i++) t.push(`screen_scroll(down) → Effect: page ${i} changed.`)
-  assert.ok(t.text().length <= TRACE_LIMIT)
-  assert.ok(t.text().endsWith('page 199 changed.'))
+test('only phone interactions register a turn', () => {
+  assert.ok(traced('screen_tap') && traced('app_launch') && traced('hand_to_user'))
+  assert.ok(!traced('bash') && !traced('sms_read') && !traced('app_note') && !traced('app_guide') && !traced('screen_find'))
 })
 
 test('reflection answers are parsed defensively', () => {
   assert.deepEqual(parseNotes('```json\n{"notes":[{"kind":"trap","text":"首页「+」是发布，不是添加好友"},{"kind":"route","text":"设置在「我」页右上角"},{"text":"x"}]}\n```'),
-    [{ kind: 'trap', text: '首页「+」是发布，不是添加好友' }, { kind: 'fact', text: '设置在「我」页右上角' }])
+    [{ kind: 'trap', text: '首页「+」是发布，不是添加好友' }])
   assert.deepEqual(parseNotes('{"notes":[]}'), [])
   assert.deepEqual(parseNotes('nothing to remember'), [])
+  assert.deepEqual(parseNotes(JSON.stringify({ notes: [{ text: '步骤'.repeat(150) }] })), [{ kind: 'fact', text: '步骤'.repeat(150) }])
   assert.deepEqual(parseNotes('{"notes": [oops'), [])
-  assert.equal(parseNotes(JSON.stringify({ notes: Array.from({ length: 5 }, (_, i) => ({ kind: 'fact', text: `第${i}条界面经验` })) })).length, 3)
+  assert.equal(parseNotes(JSON.stringify({ notes: Array.from({ length: 5 }, (_, i) => ({ kind: 'fact', text: `第${i}条界面经验` })) })).length, 1)
+  assert.deepEqual(parseNotes(JSON.stringify({ notes: [{ text: '字'.repeat(60) }] })), [{ kind: 'fact', text: '字'.repeat(60) }])
   const p = reflectionPrompt({ label: '淘宝', pkg: 'com.taobao.taobao', trace: 'app_launch(com.taobao.taobao) → Launched' })
   assert.ok(p.system.includes('淘宝 (com.taobao.taobao)') && p.system.includes('Never include personal data') && p.system.includes('"notes"'))
   assert.ok(p.text.endsWith('Launched'))
 })
 
-function harness({ reflect = true, answer = '{"notes":[{"kind":"entry","text":"退款在订单详情底部"}]}', finish = { kind: 'stop' } } = {}) {
+function harness({ reflect = true, trace = "Verified navigation with scrolling: 我的 → 设置", reflectionId = "attempt-1", answer = '{"notes":[{"kind":"entry","text":"退款在订单详情底部"}]}', finish = { kind: 'stop' } } = {}) {
   const handlers = new Map()
   const sent = []
   const metered = []
@@ -54,7 +43,7 @@ function harness({ reflect = true, answer = '{"notes":[{"kind":"entry","text":"�
     } : undefined,
   }
   const bridge = {
-    request: async (method, params) => { sent.push({ method, params }); return { reflect, package: 'com.shop', label: '商城' } },
+    request: async (method, params) => { sent.push({ method, params }); return { reflect, package: 'com.shop', label: '商城', trace, reflectionId } },
     notify: (method, params) => sent.push({ method, params }),
   }
   setupExperience(ctx, { bridge: () => bridge, rootOf: agent => agent.root, meter: (...a) => metered.push(a) })
@@ -69,12 +58,15 @@ test('a completed turn in an app is reported, reflected on and its notes sent', 
   h.call('app_launch', { package: 'com.shop' }, text('Launched 商城 on the agent screen: ok'))
   h.call('screen_tap', { text: '我的' }, text('Tapped [我的]\nEffect: page changed.'))
   h.call('bash', { command: 'ls' }, text('a b'))
+  h.call('screen_tap', { text: '私人姓名' }, text('Tapped [私人姓名]'))
+  h.call('screen_type', { text: '输入内容' }, text('草稿'))
+  h.call('screen_read', {}, text('其他应用的正文'))
   await h.end('completed')
   assert.deepEqual(h.sent[0], { method: 'experience/turn', params: { sessionId: 's1', ok: true } })
   const prompt = h.sent[1].llm.messages[0].content[0].text
-  assert.ok(prompt.includes('screen_tap("我的") → Tapped [我的]') && !prompt.includes('bash'))
+  assert.ok(prompt.includes('我的 → 设置') && !/bash|私人姓名|输入内容|草稿|其他应用的正文/.test(prompt))
   assert.equal(h.sent[1].llm.tools, undefined)
-  assert.deepEqual(h.sent[2], { method: 'experience/notes', params: { sessionId: 's1', package: 'com.shop', notes: [{ kind: 'entry', text: '退款在订单详情底部' }] } })
+  assert.deepEqual(h.sent[2], { method: 'experience/notes', params: { sessionId: 's1', package: 'com.shop', reflectionId: 'attempt-1', notes: [{ kind: 'entry', text: '退款在订单详情底部' }] } })
   assert.deepEqual(h.metered, [['s1', { inputTokens: 100, outputTokens: 20 }, 'deepseek-flash']])
 })
 
@@ -99,4 +91,13 @@ test('aborted turns, turns without app steps and declined reflection send no not
   failed.call('screen_tap', { text: '我的' }, text('Tapped [我的]'))
   await failed.end('completed')
   assert.ok(!failed.sent.some(s => s.method === 'experience/notes'))
+})
+
+test('no second model request without verified steps and an attempt id', async () => {
+  for (const data of [{ trace: '' }, { trace: 'x'.repeat(301) }, { reflectionId: '' }]) {
+    const h = harness(data)
+    h.call('screen_read', {}, text('private'))
+    await h.end('completed')
+    assert.deepEqual(h.sent.map(s => s.method), ['experience/turn'])
+  }
 })

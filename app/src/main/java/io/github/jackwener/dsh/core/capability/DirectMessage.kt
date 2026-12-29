@@ -12,7 +12,13 @@ internal object DirectMessage {
         RECIPIENT("chat_recipient_mismatch", "标题与指定对象不匹配。保留现有草稿，返回会话列表，重新选择指定对象并核对标题。"),
         FIELD("chat_input_unavailable", "找不到唯一可读的正文输入框。关闭弹窗或搜索面板，重新定位聊天输入框。"),
         DRAFT("chat_draft_mismatch", "草稿与原文不一致。核对标题和完整输入框，只修正本轮自己输入的内容，已有草稿先询问。"),
-        BUTTON("chat_button_unavailable", "未定位到当前输入框旁可用的原生发送按钮。重新读屏并使用最新按钮编号。"),
+        BUTTON("chat_button_unavailable", "无法核对原生发送控件。请重新读屏，使用输入框旁的控件编号。"),
+        BUTTON_SOURCE("chat_button_unavailable", "目标是坐标或识别文字。请读取控件列表，使用原生发送按钮的 e 编号。"),
+        BUTTON_WINDOW("chat_button_unavailable", "发送控件与当前聊天窗口不一致。重新核对应用和聊天页。"),
+        BUTTON_INACTIVE("chat_button_unavailable", "发送控件仍不可见或未启用。请检查输入框状态，保留草稿。"),
+        BUTTON_ACTION("chat_button_unavailable", "目标及其父控件都未提供原生点击动作。请核对输入框旁可点击的发送控件。"),
+        BUTTON_LABEL("chat_button_unavailable", "控件文字、无障碍描述或点击动作与普通发送不符。请核对控件用途。"),
+        BUTTON_POSITION("chat_button_unavailable", "所选发送控件不在正文输入框右侧同一行。请检查是否选中了聊天记录里的文字。"),
         REQUEST("chat_request_unclear", "本轮未能明确识别应用、对象和发送原文。只向用户确认不明确的部分，不能自行推测。"),
         SENSITIVE("chat_sensitive", "正文含连续数字等潜在敏感内容或超出普通文本范围。保留原文，请用户核对后接手，不要改写或拆分。"),
         PROTECTED("chat_protected", "此窗口或输入框需要用户处理。保留现场，请用户接手。"),
@@ -26,7 +32,7 @@ internal object DirectMessage {
         val draft = elements.singleOrNull { it.editable && !it.system } ?: return Issue.FIELD
         val body = draft.text ?: return Issue.FIELD
         if ("disabled" in draft.flags) return Issue.FIELD
-        if (button.x <= draft.x || kotlin.math.abs(button.y - draft.y) > width / 8) return Issue.BUTTON
+        if (button.x <= draft.x || kotlin.math.abs(button.y - draft.y) > width / 8) return Issue.BUTTON_POSITION
         val header = elements.filter { !it.system && !it.editable && it.y in 1..(height / 5) }
         val controls = header.filter { it.label in titleControls && (it.x < width / 4 || it.x > width * 3 / 4) }
         val title = header.singleOrNull { el ->

@@ -85,6 +85,19 @@ export function launchPreviewAllowed(ctx, agent, tool, args) {
   catch { return false }
 }
 
+// Optional guidance follows the calling agent's scope, including tools it can load on demand.
+// Keep this separate from previewAllowed: a deferred reader cannot authorize a screen preview.
+export function diveGuidanceScope(ctx, agent, name, previewAllowed) {
+  if (!agent || !(name === 'app_guide' || name === 'screen_read' || name === 'screen_find' ||
+      (name === 'app_launch' && previewAllowed))) return undefined
+  function offered(tool) {
+    try {
+      return ctx.tools.get(tool, agent)?.name === tool || ctx.get?.('androidToolScope')?.deferred?.(tool, agent) === true
+    } catch { return false }
+  }
+  return { guide: offered('app_guide'), note: offered('app_note') }
+}
+
 /** The session id the app knows: the root of a subagent chain. */
 function appSessionId(ctx, agent) {
   if (agent === undefined) return undefined
@@ -152,6 +165,21 @@ const chatPreflight = new Set([
   'chat_app_mismatch', 'chat_button_unavailable', 'chat_input_unavailable',
 ])
 
+// Android measures visible changes, not the user's final outcome. Never infer status from UI text.
+const effects = new Map([
+  ['Effective', 'page_changed'], ['NoEffect', 'no_visible_change'],
+  ['ReadChanged', 'fresh_read'], ['ReadUnchanged', 'unchanged_read'],
+])
+export function screenFeedback(name, result, content) {
+  const effect = effects.get(result?.effect)
+  if (!name.startsWith('screen_') || result?.ok !== true || !effect) return content
+  const header = '[' + name + ' · ' + effect + ']'
+  const [first, ...rest] = content
+  return first?.type === 'text'
+    ? [{ ...first, text: header + '\n' + first.text }, ...rest]
+    : [{ type: 'text', text: header }, ...content]
+}
+
 export function deviceFailure(result) {
   const code = result.error?.code ?? 'failed'
   const message = String(result.error?.message ?? 'the device capability failed').trim()
@@ -167,6 +195,14 @@ export function deviceFailure(result) {
     lines.add('Stop and ask the user for the missing details. Do not infer them from the screen.')
   } else if (code === 'chat_sensitive' || code === 'chat_protected') {
     lines.add('Stop. Do not retry, rewrite the message or bypass the safety check.')
+  } else if (['stale_target', 'ambiguous_target', 'target_missing', 'no_focus'].includes(code)) {
+    lines.add('No action applied. Inspect the current screen and correct the target or field before continuing.')
+  } else if (code === 'route_stopped') {
+    lines.add('Only the shortcut ended. Check where it left you and use individual controls. Never replay the route.')
+  } else if (code === 'input_unconfirmed' || code === 'input_failed' || code === 'gesture_cancelled') {
+    lines.add('Inspect the current state before another change. Do not repeat blindly.')
+  } else if (code === 'result_unknown' || code === 'chat_send_inactive') {
+    lines.add('Verify by reading only. Never resend.')
   } else if (code === 'permission_missing') {
     lines.add('This tool needs an Android permission or system access. Follow the permission instructions in the app.')
   } else if (code === 'failed') {
@@ -230,12 +266,15 @@ export function apply(ctx, config = {}) {
       const callId = String(exec.callId)
       let result
       try {
+        const previewAllowed = launchPreviewAllowed(ctx, exec.agent, d.name, args)
+        const diveScope = diveGuidanceScope(ctx, exec.agent, d.name, previewAllowed)
         result = await peer.request('capability/invoke', {
           sessionId,
           callId,
           tool: d.name,
           args: args ?? {},
-          ...(launchPreviewAllowed(ctx, exec.agent, d.name, args) ? { previewAllowed: true } : {}),
+          ...(previewAllowed ? { previewAllowed } : {}),
+          ...(diveScope ? { diveScope } : {}),
           timeoutMs: d.timeoutMs,
         }, { signal: exec.signal, timeoutMs: d.timeoutMs + BRIDGE_GRACE_MS })
       } catch (error) {
@@ -247,7 +286,8 @@ export function apply(ctx, config = {}) {
       }
       if (result === null || typeof result !== 'object') throw new Error(`${d.name}: the app returned an invalid ToolResult`)
       if (result.ok !== true) throw deviceFailure(result)
-      return { content: await toDshContent(ctx, exec, result.content) }
+      const content = await toDshContent(ctx, exec, result.content)
+      return { content: screenFeedback(d.name, result, content) }
     },
   })
 

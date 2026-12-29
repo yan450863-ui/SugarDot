@@ -160,7 +160,7 @@ test('Linux installation requires user confirmation and a new request in both gu
 
 test('screen operation section only when screen tools are registered', () => {
   const withScreen = systemPromptSection('zh-CN', [screen, launch, openLink, handoff, guide, alarm])
-  for (const s of ['background screen', 'screen: "main"', 'hand_to_user(reason, kind)', 'loop-guard', 'going too fast or hit a limit, stop', 'app_launch / app_open_link', 'app_guide(app)'])
+  for (const s of ['background screen', 'screen: "main"', 'hand_to_user(reason, kind)', '[Navigation hint]', 'going too fast or hit a limit, stop', 'app_launch / app_open_link', 'app_guide(app)'])
     assert.ok(withScreen.includes(s), s)
   assert.ok(!withScreen.includes('vscreen_start') && !withScreen.includes('displayId'))
   assert.ok(!systemPromptSection('zh-CN', [alarm]).includes('Operating apps on screen'))
@@ -182,10 +182,18 @@ test('app tools are only mentioned when the Apps group is enabled', () => {
 
 test('app note guidance only when app_note is registered', () => {
   const withNote = screenSection([screen, launch, guide, note])
-  for (const s of ['app_note(action="add")', 'ONE concise factual note', 'no personal data', 'Only the user can approve', 'update, disable or delete only the requested ID', 'Verify each step on screen', 'grant no authorization'])
+  for (const s of ['app_note(action="add")', 'reusable steps', 'no personal data', 'Only the user can approve', 'update, disable or delete only the requested ID', 'Verify each step on screen', 'grant no authorization'])
     assert.ok(withNote.includes(s), s)
   assert.ok(!screenSection([screen, launch, guide]).includes('app_note'))
   assert.ok(withNote.endsWith('\n\n'))
+})
+
+test('method discovery also works without screen access, only for offered tools', () => {
+  const help = systemPromptSection('zh-CN', [guide, note])
+  for (const term of ['app="sugardot"', 'command templates', 'tool arguments', 'gestures', 'steps', '$variables', 'Never blindly replay']) assert.ok(help.includes(term), term)
+  assert.doesNotMatch(help, /≤60|60 characters|ONE concise factual note/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', [guide]), /app_note/)
+  assert.doesNotMatch(systemPromptSection('zh-CN', []), /app_guide|app_note/)
 })
 
 test('picker guidance only when screen_set_wheel is registered', () => {
@@ -314,4 +322,14 @@ test('unattended and recovery prompts protect foreground access and pending jobs
     assert.match(text, /read-only check/)
   }
   assert.match(systemPromptSection('zh-CN', []), /unless the user asks for only the final result/)
+})
+
+test('reviewed routes and verified corrections follow tool availability', () => {
+  const read = { name: 'screen_read', group: 'screen' }
+  const tap = { name: 'screen_tap', group: 'screen' }
+  assert.ok(!screenSection([read]).includes('routeId'))
+  assert.ok(!screenSection([read, tap]).includes('action="correct"'))
+  const guidance = screenSection([read, tap, note])
+  for (const text of ['screen_tap(routeId)', 'Never replay', 'action="correct"', 'until review'])
+    assert.ok(guidance.includes(text))
 })

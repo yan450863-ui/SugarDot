@@ -60,9 +60,13 @@ export const visualSkill = {
   name: 'sugardot-inline-visual', source: 'builtin',
   description: '通用卡片、静态 HTML、对话内图表、表格、计算器、分步表单、日期、选项、地图、路线、来源、音频转录、流程图、导图、架构、甘特和时间轴。',
   content: `${inlineGuide}
-通用卡片：在 sugardot-visual 中用 type card + variant + title + fallback。variant 为 metric（value）、progress（progress 数字 0–100）、status、info、parameters 或 list（items 为 1–8 个 {label,value}）、trend（history 为 2–24 个等间隔实测数字）、notice（仅示例）。可选 icon 单个符号、subtitle、description、badge、unit、color 蓝 blue/green/orange/purple/red。多卡片用 type cards，layout 为 compact/grid/stack/carousel，cards 为 1–8 个卡片对象，外层 fallback。只用已获数据并注明来源时间；示例加 preview:true。不得伪造系统授权、工具回执或可操作按钮。
+通用卡片：在 sugardot-visual 中用 type card + variant + title + fallback。variant 为 metric（value）、progress（progress 数字 0–100）、status、info、parameters 或 list（items 为 1–8 个 {label,value}）、trend（history 为 2–24 个等间隔实测数字）、notice（仅示例）。可选 icon 单个符号、subtitle、description、badge、unit、color 蓝 blue/green/orange/purple/red。多卡片用 type cards，layout 为 compact/grid/stack/carousel，cards 为 1–8 个卡片对象，外层 fallback。只用已获数据并注明来源时间；单张示例在自身写 preview:true，多卡示例在每张示例子卡上写 preview:true，组合外层只写 type、layout、cards、fallback 和可选 version。用布尔值，不能用字符串。真实卡片不标示例。不得伪造系统授权、工具回执或可操作按钮。
+组合示例（仅演示数据，不代表设备读数）：
+\`\`\`sugardot-visual
+{"type":"cards","layout":"grid","cards":[{"variant":"metric","title":"电量","value":"86%","color":"green","preview":true},{"variant":"metric","title":"内存","value":"62%","color":"blue","preview":true}],"fallback":"示例：电量 86%，内存 62%。"}
+\`\`\`
 已成功读取本轮 device_status 时，优先引用 {"type":"card","source":"device_status.battery","fallback":"设备电量快照"}；本轮已报告 Token 可用 source 为 turn.usage，回合结束后展示。引用只传 type/source/fallback，不重抄数值，不主动获取权限。
-普通组件无法表现的精细样式才用 sugardot-html 独立围栏，直接写自适应 HTML 片段、内联 CSS 和简单 SVG；最多 6000 字，适合 320dp 内，禁脚本、联网、链接、输入、外部资源和交互。展示源码用普通 html 围栏。复杂交互另做独立作品。
+普通组件无法表现的精细样式才用 sugardot-html 独立围栏，直接写自适应 HTML 片段、内联 CSS 和简单 SVG；最多 6000 字、200 个标签（含闭合），适配 320dp 窄屏，禁脚本、联网、链接、输入、外部资源和交互。展示源码用普通 html 围栏。普通交互用原生组件。渲染失败保留备用文字，不重复生成大型 HTML。仅在用户要求编辑或标注时用画布，先 canvas_read 再按原 ID 提交变化项；版本冲突时重新读取，保留用户修改。
 交互组件可用来核对偏好或调整参数。最多 6 步、每步 8 项、合计 16 项。数字最多 6 位小数。滑块范围须可被步长整除。时间为 24 小时 HH:mm，日期为 YYYY-MM-DD。可选字段用 required=false。不要用组件执行真实任务或代替权限申请。引用须可核对，位置示意不代表实际道路。没有坐标可只用地点名。不要编造转录内容。以下各行为独立示例，按需单独放在 sugardot-visual 围栏中。
 {"type":"calculator","title":"用餐预算","fields":[{"id":"n","label":"人数","type":"slider","min":1,"max":12,"step":1,"value":3},{"id":"price","label":"人均","type":"number","value":45,"unit":"元"}],"formula":"n * price","unit":"元","fallback":"3 人按人均 45 元估算共 135 元。"}
 {"type":"form","title":"活动安排","steps":[{"title":"日期和时间","fields":[{"type":"date","label":"日期"},{"type":"time","label":"开始时间"}]},{"title":"偏好","fields":[{"type":"single","label":"地点","options":["室内","户外"]},{"type":"multi","label":"准备","options":["茶水","纸笔","点心"]}]}],"fallback":"请填写活动日期、时间、地点和所需物品。"}

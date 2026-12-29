@@ -35,6 +35,7 @@ import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.skills.BROWSER
+import io.github.jackwener.dsh.core.skills.SUGARDIVE_SKILL
 import io.github.jackwener.dsh.core.skills.SoftwareSkillBook
 import io.github.jackwener.dsh.core.skills.TROUBLESHOOTING_SKILL
 import javax.inject.Inject
@@ -81,6 +82,8 @@ private data class SkillCopy(
 
 private val skillCopies = listOf(
     SkillCopy("multi-app-connectivity", R.string.multi_app_title, R.string.multi_app_skill_trigger, R.string.multi_app_skill_body),
+    SkillCopy(SUGARDIVE_SKILL, R.string.software_skill_sugardive_title, R.string.software_skill_sugardive_trigger,
+        R.string.software_skill_sugardive_body),
     SkillCopy(TROUBLESHOOTING_SKILL, R.string.software_skill_troubleshooting_title, R.string.software_skill_troubleshooting_trigger,
         R.string.software_skill_troubleshooting_body),
     SkillCopy(io.github.jackwener.dsh.core.skills.GIT_SKILL, R.string.git_skill_title, R.string.git_skill_trigger, R.string.git_skill_body),

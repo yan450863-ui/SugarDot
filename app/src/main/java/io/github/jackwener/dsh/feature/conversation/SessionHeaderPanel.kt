@@ -39,6 +39,7 @@ import io.github.jackwener.dsh.core.provider.BalanceSource
 import io.github.jackwener.dsh.core.provider.BalanceType
 import io.github.jackwener.dsh.core.session.Conversation
 import io.github.jackwener.dsh.core.session.SessionLive
+import io.github.jackwener.dsh.core.session.isReplacement
 import io.github.jackwener.dsh.core.session.s
 import io.github.jackwener.dsh.core.session.o
 import io.github.jackwener.dsh.feature.settings.MagpieSettingsViewModel
@@ -55,9 +56,11 @@ internal class ContextMeter(val tokens: Long, val window: Long, val estimated: B
     val percent = (fraction * 100).toInt().coerceAtLeast(if (tokens > 0) 1 else 0)
 }
 
-internal fun planDraft(text: String, enabled: Boolean): String = if (enabled) {
-    "/plan " + text.removePrefix("/goal ").removePrefix("/plan ")
-} else text.removePrefix("/plan ")
+internal fun planDraft(text: String, enabled: Boolean): String = when {
+    enabled -> io.github.jackwener.dsh.core.session.taskDraft(text, io.github.jackwener.dsh.core.session.IntentKind.Plan)
+    text.startsWith("/plan ") -> io.github.jackwener.dsh.core.session.taskDraft(text, null)
+    else -> text
+}
 
 @Composable
 internal fun SessionHeaderPanel(
@@ -191,7 +194,9 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
     val displayModel = if (model.retiredRoute) summary else active?.modelNames?.get(modelId)?.takeIf { it.isNotBlank() && it != modelId }
         ?: modelLabel(modelId).substringAfter('/').ifBlank { summary }
     val magpie = local && io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE
-    val reply = remember(live.sessionId, live.events.lastOrNull()?.seq) { live.events.lastOrNull { it.type == "assistant/message" } }
+    val reply = remember(live.sessionId, live.events.lastOrNull()?.seq) {
+        live.events.lastOrNull { it.type == "assistant/message" && !it.isReplacement() }
+    }
     val turnStart = conversation?.turns?.lastOrNull { it.startTime <= (reply?.time ?: 0L) }?.startTime
     var parts by remember(live.sessionId, modelId) { mutableStateOf(emptyMap<String, Int>()) }
     val routeName = source?.s("model")

@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -24,10 +25,13 @@ class AppExperienceTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private fun args(vararg kv: Pair<String, String>) = JsonObject(kv.associate { it.first to JsonPrimitive(it.second) })
-    private fun RouteTracker.launch(pkg: String = "com.shop") = observe("s1", "app_launch", args("package" to pkg), true, "Launched", null, null)
+    private fun RouteTracker.launch(pkg: String = "com.shop") = observe("s1", "app_launch", args("package" to pkg), true, null)
     private fun RouteTracker.tap(label: String?, effective: Boolean = true, vararg a: Pair<String, String> = arrayOf("node" to "e3")) =
-        observe("s1", "screen_tap", args(*a), true, if (label != null) "Tapped [$label]\nEffect: page changed." else "Tapped at 10,20",
-            if (effective) ActionOutcome.Effective else ActionOutcome.NoEffect, null)
+        observe("s1", "screen_tap", args(*a), true,
+            if (effective) ActionOutcome.Effective else ActionOutcome.NoEffect, NavigationSample("com.shop", 0, 1, label, effective))
+
+    private fun RouteTracker.scroll() = observe("s1", "screen_scroll", args("direction" to "down"), true,
+        ActionOutcome.Effective, NavigationSample("com.shop", 0, 1))
 
     @Test fun `labelled taps after a launch make a route`() {
         val r = RouteTracker()
@@ -46,7 +50,7 @@ class AppExperienceTest {
         val r = RouteTracker()
         r.newTurn("s1", "")
         r.launch(); r.tap("我的"); r.tap("收藏")
-        r.observe("s1", "screen_key", args("key" to "back"), true, "", ActionOutcome.Effective, null)
+        r.observe("s1", "screen_key", args("key" to "back"), true, ActionOutcome.Effective, NavigationSample("com.shop", 0, 1))
         r.tap("设置"); r.tap("返回"); r.tap("全部订单")
         assertEquals(listOf("我的", "全部订单"), r.route("s1")?.second)
     }
@@ -56,16 +60,16 @@ class AppExperienceTest {
             val r = RouteTracker(); r.newTurn("s1", "给张三发消息"); r.launch(); r.tap("我的"); r.block(); r.tap("设置")
             return r.route("s1") == null
         }
-        assertTrue(broken { observe("s1", "screen_type", args("text" to "hello"), true, "Typed", ActionOutcome.Effective, null) })
+        assertTrue(broken { observe("s1", "screen_type", args("text" to "hello"), true, ActionOutcome.Effective) })
         assertTrue(broken { tap(null, a = arrayOf("x" to "10", "y" to "20")) })
         assertTrue(broken { tap("收藏", a = arrayOf("node" to "e1", "kind" to "long")) })
-        assertTrue(broken { observe("s1", "screen_key", args("key" to "enter"), true, "", ActionOutcome.Effective, null) })
-        assertTrue(broken { observe("s1", "screen_read", args(), true, "Effect: switched to 微信 (com.tencent.mm).", null, null) })
+        assertTrue(broken { observe("s1", "screen_key", args("key" to "enter"), true, ActionOutcome.Effective, NavigationSample("com.shop", 0, 1)) })
+        assertTrue(broken { observe("s1", "screen_read", args(), true, ActionOutcome.ReadChanged, NavigationSample("com.tencent.mm", 0, 2)) })
         assertTrue("named in the request", broken { tap("张三") })
         assertTrue("digits", broken { tap("订单 3") })
         assertTrue("long label", broken { tap("这是一个很长很长的商品标题啊") })
         assertTrue("unlabelled", broken { tap(null) })
-        assertFalse(broken { observe("s1", "screen_scroll", args("direction" to "down"), true, "", ActionOutcome.Effective, null) })
+        assertTrue(broken { scroll() })
         val r = RouteTracker(); r.newTurn("s1", ""); r.launch()
         repeat(RouteTracker.MAX_STEPS + 1) { r.tap("设置") }
         assertNull("too many steps", r.route("s1"))
@@ -77,7 +81,7 @@ class AppExperienceTest {
         val aborted = r.finish("s1", ok = false)
         assertFalse(aborted.success); assertNull(aborted.route)
         r.newTurn("s1", ""); r.launch(); r.tap("我的"); r.tap("全部订单")
-        r.observe("s1", "screen_tap", args("node" to "e1"), false, "x\n\n[Loop guard] Stopped: 3 calls in a row failed. Do not…", null, null)
+        r.observe("s1", "screen_tap", args("node" to "e1"), false, null)
         val stopped = r.finish("s1", ok = true)
         assertFalse(stopped.success); assertNull(stopped.route)
         r.newTurn("s1", ""); r.launch(); r.tap("我的")
@@ -134,20 +138,28 @@ class AppExperienceTest {
         x.newTurn("s1", "看看订单")
         x.tracker.launch(); x.tracker.tap("我的"); x.tracker.tap("全部订单")
         val reply = x.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", true) })
-        assertEquals("true", reply["reflect"]?.jsonPrimitive?.content)
-        assertEquals("com.shop", reply["package"]?.jsonPrimitive?.content)
+        assertEquals("false", reply["reflect"]?.jsonPrimitive?.content)
+        x.newTurn("s1", "查找发票")
+        x.tracker.launch(); x.tracker.tap("我的"); x.tracker.scroll(); x.tracker.tap("我的发票")
+        val scrolled = x.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", true) })
+        assertEquals("true", scrolled["reflect"]?.jsonPrimitive?.content)
+        assertTrue(scrolled["trace"]!!.jsonPrimitive.content.contains("我的 → 我的发票"))
+        assertEquals("com.shop", scrolled["package"]?.jsonPrimitive?.content)
         assertEquals("到「全部订单」：我的 → 全部订单", notes.all.value.single().text)
         val reflection = buildJsonObject {
+            put("reflectionId", scrolled["reflectionId"]!!)
             put("sessionId", "s1"); put("package", "com.shop")
             putJsonArray("notes") {
                 addJsonObject { put("text", "退款入口在订单详情页底部"); put("kind", "entry") }
                 addJsonObject { put("text", "首页弹窗要点右上角关闭"); put("kind", "route") }
                 addJsonObject { put("text", "客服电话 400 123 4567") }
-                addJsonObject { put("text", "beyond the cap of three") }
+                addJsonObject { put("text", "another redundant note") }
             }
         }
-        assertEquals(2, x.reflected(reflection))
-        assertEquals(Kind.fact, notes.all.value.last().kind)
+        assertEquals(1, x.reflected(reflection))
+        assertEquals(Kind.entry, notes.all.value.last().kind)
+        assertEquals("down", notes.all.value.last().method!![1].jsonObject["scroll"]!!.jsonPrimitive.content)
+        assertEquals("退款入口在订单详情页底部", notes.all.value.last().text)
         assertTrue(notes.all.value.all(notes::isPending))
         assertNull(notes.notice(listOf("com.shop"), "商城", query = "退款入口"))
         assertEquals(0, x.reflected(reflection))
@@ -159,7 +171,7 @@ class AppExperienceTest {
         x.newTurn("s1", "查看设置")
         x.tracker.launch(); x.tracker.tap("我的"); x.tracker.tap("设置")
         assertEquals("false", x.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", false) })["reflect"]?.jsonPrimitive?.content)
-        assertEquals(3, notes.all.value.size)
+        assertEquals(2, notes.all.value.size)
     }
 
     @Test fun `app note preserves teaching on invalid edits and only adds candidates while learning`() = runBlocking {
@@ -254,18 +266,20 @@ class AppExperienceTest {
             put("package", "com.shop")
             putJsonArray("notes") { addJsonObject { put("text", "搜索框在首页顶部") } }
         }
-        suspend fun finish() {
+        suspend fun finish(): JsonObject {
             experience.newTurn("s1", "找到搜索框")
-            experience.tracker.launch()
-            experience.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", true) })
+            experience.tracker.launch(); experience.tracker.tap("我的"); experience.tracker.scroll(); experience.tracker.tap("设置")
+            val reply = experience.turnEnded(buildJsonObject { put("sessionId", "s1"); put("ok", true) })
+            return JsonObject(reflection + ("reflectionId" to reply["reflectionId"]!!))
         }
         val existing = (notes.add("com.shop", "搜索框在首页顶部", Kind.entry) as Outcome.Saved).note
-        finish()
+        val late = finish()
         notes.remove(existing.id)
-        assertEquals(0, experience.reflected(reflection))
-        finish()
+        assertEquals(0, experience.reflected(late))
+        val fresh = finish()
+        assertEquals(0, experience.reflected(late))
         learning = false
-        assertEquals(0, experience.reflected(reflection))
+        assertEquals(0, experience.reflected(fresh))
         assertTrue(notes.all.value.isEmpty())
     }
 }

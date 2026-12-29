@@ -69,8 +69,8 @@ class ShellGate @Inject constructor(val shell: DeviceShell, private val sessions
         /** Appended to model-facing descriptions. Never includes live state (see CapabilityHub.listed). */
         fun staticNote(use: ShellUse, fallback: String?): String = when (use) {
             ShellUse.None -> ""
-            ShellUse.Fallback -> " [Uses shell access (Shizuku or wireless-debugging ADB) when ready; otherwise it will ${fallback ?: "use a non-shell fallback"}. The result says which path ran.]"
-            ShellUse.Required -> " [Needs shell access (Shizuku or wireless-debugging ADB). If neither is ready, the call shows the user a setup card; if it returns shizuku_unavailable, don't call shell-only tools again this session.]"
+            ShellUse.Fallback -> " [Shizuku/ADB if ready, otherwise ${fallback ?: "use fallback"}.]"
+            ShellUse.Required -> " [Needs Shizuku/ADB. After shizuku_unavailable skip shell-only tools for this session.]"
         }
     }
 }

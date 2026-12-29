@@ -1,0 +1,3 @@
+<resources>
+    <string name="release_note_sugar_4_1_6">Run a confirmed plan once or start a goal with pause, resume and per-step verification. SugarDive can look up and correct app-specific experience. Text models can use the configured vision model. Added the Xiaohuangya preset and removed local model setup. Improved image previews, cards and usage reports.</string>
+</resources>

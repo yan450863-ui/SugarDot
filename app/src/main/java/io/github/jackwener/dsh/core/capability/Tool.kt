@@ -52,12 +52,15 @@ class ToolResult(
     val content: List<Content>,
     val errorCode: String? = null,
     val errorMessage: String? = null,
-    /** Measured effect of a screen/app action, for the loop guard (not sent to the engine). */
+    /** Observed screen effect, independent of whether the requested task succeeded. */
     val outcome: ActionOutcome? = null,
     /** Fingerprint of the screen the call left behind ([Frame.fingerprint]), for the loop guard. */
     val screen: Int? = null,
+    /** Local observation only. Excluded from the wire representation. */
+    val navigation: NavigationSample? = null,
 ) {
-    fun withOutcome(o: ActionOutcome?, screen: Int? = this.screen) = ToolResult(ok, content, errorCode, errorMessage, o, screen)
+    fun withNavigation(value: NavigationSample?) = ToolResult(ok, content, errorCode, errorMessage, outcome, screen, value)
+    fun withOutcome(o: ActionOutcome?, screen: Int? = this.screen) = ToolResult(ok, content, errorCode, errorMessage, o, screen, navigation)
 
     /** Adds a paragraph to the model-facing text (the error message too, for failed calls). */
     fun appendText(text: String, includeInError: Boolean = true): ToolResult {
@@ -65,7 +68,7 @@ class ToolResult(
         val next = if (i < 0) listOf(Content.Text(text)) + content
             else content.toMutableList().also { it[i] = Content.Text((it[i] as Content.Text).text + "\n\n" + text) }
         val message = if (includeInError) errorMessage?.let { "$it\n\n$text" } else errorMessage
-        return ToolResult(ok, next, errorCode, message, outcome, screen)
+        return ToolResult(ok, next, errorCode, message, outcome, screen, navigation)
     }
 
     /** Puts a line before the model-facing text (e.g. which screen the call used). */
@@ -73,7 +76,7 @@ class ToolResult(
         val i = content.indexOfFirst { it is Content.Text }
         val next = if (i < 0) listOf(Content.Text(text)) + content
             else content.toMutableList().also { it[i] = Content.Text(text + "\n" + (it[i] as Content.Text).text) }
-        return ToolResult(ok, next, errorCode, errorMessage?.let { "$text\n$it" }, outcome, screen)
+        return ToolResult(ok, next, errorCode, errorMessage?.let { "$text\n$it" }, outcome, screen, navigation)
     }
 
     companion object {
@@ -86,7 +89,16 @@ class ToolResult(
 
 /** Thrown by tools when an Android permission or service is missing. */
 open class PermissionMissingException(val what: String) : Exception(what)
-class InvalidArgsException(message: String) : Exception(message)
+class InvalidArgsException(message: String, val code: String = "invalid_args") : Exception(message)
+
+/** Optional annotations and usage counters must never replace an actual tool result. */
+internal inline fun <T> optionalDiveHint(block: () -> T): T? = try {
+    block()
+} catch (cancelled: kotlinx.coroutines.CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
+}
 
 /**
  * One capability call. [deadlineMs] (SystemClock.elapsedRealtime) bounds every wait for the user;
@@ -169,7 +181,7 @@ class SchemaBuilder {
     }
 
     companion object {
-        const val SCREEN_DESC = "\"agent\" (default) = your background screen, \"main\" = the user's screen"
+        const val SCREEN_DESC = "agent: background (default), main: user screen"
     }
 }
 

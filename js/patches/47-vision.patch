@@ -1,0 +1,13 @@
+--- a/@deepseek-ai/dsh-llm/lib/index.js
++++ b/@deepseek-ai/dsh-llm/lib/index.js
+@@ -1,2 +1,3 @@
++import { describeForDirect } from "@dsh-android/bundle-android/vision.mjs";
+ import { notebookMessages } from "@dsh-android/plugin-workspace/recent-history";
+ import { createRequire } from "node:module";
+@@ -2447,5 +2448,5 @@
+ 				let projectedMessages = notebookMessages(resolvedOptions.messages, resolvedOptions.purpose);
+ 				if (projectedMessages.some((message) => contentHasFile(message.content))) projectedMessages = projectFilesToText(projectedMessages, (ref) => this.fileReadPath(ref));
+-				if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) projectedMessages = projectImagesForTextModel(projectedMessages);
++				if (modelInfo.inputModalities !== void 0 && !modelInfo.inputModalities.includes("image") && projectedMessages.some((message) => contentHasImage(message.content))) projectedMessages = projectImagesForTextModel(await describeForDirect(projectedMessages, resolvedOptions, this.ctx.get("attachments")));
+ 				const projectedTools = projectToolUpdates(projectedMessages, resolvedOptions.tools, modelInfo.toolUpdate, resolvedOptions.toolHistory);
+ 				projectedMessages = projectedTools.messages;

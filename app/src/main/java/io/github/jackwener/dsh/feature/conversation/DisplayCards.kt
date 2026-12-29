@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import io.github.jackwener.dsh.core.designsystem.Dsh
@@ -39,19 +41,23 @@ internal fun CardSurface(accent: Color, modifier: Modifier = Modifier, compact: 
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp), content = content)
 }
 
+internal fun cardGridColumns(width: Float, fontScale: Float) =
+    if (width >= 302f * fontScale.coerceAtLeast(1f) && fontScale <= 1.25f) 2 else 1
+
 @Composable
 internal fun DisplayCards(data: ReplyPart.Cards) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val narrow = maxWidth < 302.dp || LocalDensity.current.fontScale > 1.25f
-        val tile = minOf(maxWidth * .87f, 320.dp)
+        val narrow = cardGridColumns(maxWidth.value, LocalDensity.current.fontScale) == 1
+        val tile = if (data.cards.size == 1) maxWidth else minOf(maxWidth * .87f, 320.dp)
         when {
             data.layout == "carousel" -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 data.cards.forEach { CardTile(it, Modifier.width(tile), false) }
             }
             data.layout == "grid" && !narrow -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 data.cards.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        pair.forEach { CardTile(it, Modifier.weight(1f), true) }
+                    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { CardTile(it, Modifier.weight(1f).fillMaxHeight(), true) }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -111,36 +117,63 @@ private fun CardTile(d: DisplayCard, modifier: Modifier, compact: Boolean) {
 internal fun InlineStylePreview(data: ReplyPart.Html) {
     val ink = Dsh.colors.labelPrimary.toArgb() and 0xffffff
     val dark = Dsh.colors.isDark
-    val density = LocalDensity.current.density
-    var height by remember(data, density) { mutableStateOf(84.dp) }
-    var visible by remember(data) { mutableStateOf(false) }
-    var failed by remember(data) { mutableStateOf(false) }
-    val doc = remember(data, ink, dark) {
+    val density = LocalDensity.current
+    val doc = remember(data, ink, dark, density.fontScale) {
         val scheme = if (dark) "dark" else "light"
-        """<style>:root{color-scheme:$scheme}body{margin:0;color:#${ink.toString(16).padStart(6,'0')};font:15px/1.5 sans-serif;overflow-wrap:anywhere}*{box-sizing:border-box;max-width:100%;pointer-events:none!important;user-select:none!important}html,body{overflow:hidden!important}*{animation:none!important;transition:none!important}</style>${data.fragment}"""
+        """<style>:root{color-scheme:$scheme}body{margin:0;color:#${ink.toString(16).padStart(6,'0')};font:${15f * density.fontScale}px/1.5 sans-serif;overflow-wrap:anywhere}*{box-sizing:border-box;max-width:100%;pointer-events:none!important;user-select:none!important}html,body{overflow:hidden!important}*{animation:none!important;transition:none!important}</style>${data.fragment}"""
     }
-    if (failed) { Text(data.fallback, style = DshType.s14); return }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        key(doc, density.density, constraints.maxWidth) {
+            InlineFragment(doc, data.fallback)
+        }
+    }
+}
+
+// Each WebView owns its callbacks. A late layout from an old width or off-screen
+// instance must never publish a height into the current instance.
+private class FragmentView {
+    var active = true
+    var listener: android.view.View.OnLayoutChangeListener? = null
+}
+
+internal fun fragmentHeight(height: Int): Dp? = if (height in 1..1024) height.coerceAtLeast(24).dp else null
+
+@Composable
+private fun InlineFragment(doc: String, fallback: String) {
+    var height by remember { mutableStateOf(84.dp) }
+    var visible by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    if (failed) { Text(fallback, style = DshType.s14); return }
     Box(Modifier.fillMaxWidth().height(height).onGloballyPositioned { visible = !it.boundsInWindow().isEmpty }
-        .clearAndSetSemantics { contentDescription = data.fallback }) {
-        if (visible) key(doc, density) {
+        .clearAndSetSemantics { contentDescription = fallback }) {
+        if (visible) {
+            val owner = remember { FragmentView() }
             AndroidView<android.view.View>(factory = { context ->
                 try {
-                    createStaticHtmlWebView(context, doc, onReady = { view ->
+                    createStaticHtmlWebView(context, doc, onReady = ready@{ view ->
+                        if (!owner.active) return@ready
                         fun resize() {
-                            if (!view.isAttachedToWindow || view.contentHeight <= 0) return
-                            if (view.contentHeight > 324) failed = true else height = view.contentHeight.coerceIn(24, 320).dp
+                            if (!owner.active || !view.isAttachedToWindow) return
+                            val measured = fragmentHeight(view.contentHeight)
+                            if (measured == null) failed = true else if (height != measured) height = measured
                         }
-                        resize()
-                        view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
-                    }, onRenderFailure = { failed = true }).apply {
+                        val listener = android.view.View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
+                        owner.listener = listener
+                        view.addOnLayoutChangeListener(listener)
+                        view.post { resize() }
+                    }, onRenderFailure = { if (owner.active) failed = true }).apply {
                         setBackgroundColor(AndroidColor.TRANSPARENT)
                         isVerticalScrollBarEnabled = false; isHorizontalScrollBarEnabled = false
                         isFocusable = false; isClickable = false; isLongClickable = false
-                        setOnTouchListener { _, _ -> true }
                         importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     }
                 } catch (_: RuntimeException) { failed = true; android.view.View(context) }
-            }, modifier = Modifier.matchParentSize(), onReset = null, onRelease = { (it as? WebView)?.destroy() })
+            }, modifier = Modifier.matchParentSize().clip(RoundedCornerShape(12.dp)), onReset = null, onRelease = { view ->
+                owner.active = false
+                owner.listener?.let(view::removeOnLayoutChangeListener)
+                owner.listener = null
+                (view as? WebView)?.destroy()
+            })
         }
     }
 }

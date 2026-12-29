@@ -10,6 +10,62 @@ import (
 	"testing"
 )
 
+func TestMobileProviderFacts(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"data":[
+			{"id":"relay-a","architecture":{"input_modalities":["text","image/jpeg"]},"context_length":"131072","top_provider":{"context_length":65536,"max_completion_tokens":"8192"}},
+			{"id":"relay-b","architecture":{"input_modalities":["text"],"output_modalities":["image"]},"supports_vision":true,"context_window":98304,"max_completion_tokens":4096},
+			{"id":"relay-c","context_length":-1,"max_model_len":12288,"supports_image_input":true,"top_provider":"bad"},
+			{"id":"relay-d","context_length":2048.5,"max_output_tokens":-4,"capabilities":{"vision":false}},
+			{"id":"relay-e","architecture":{"input_modalities":{}},"input_modalities":[null,42],"context_length":"lots","max_output_tokens":"Inf"},
+			{"id":"relay-f","modalities":{"output":["text"]},"input_modalities":["image/png","text"],"top_provider":{"context_length":32768,"max_completion_tokens":2048}},
+			{"id":" relay-g ","capabilities":["tools"],"supports_vision":"false","context_length":1e30,"max_completion_tokens":256.5},
+			{"id":"relay-h","capabilities":["tools"],"architecture":{"output_modalities":["text","image"]}},
+			{"id":"relay-i","context_window":4294967296,"max_output_tokens":"4294967296","limits":{"contextWindow":"65536","maxTokens":8192},"architecture":{"input_modalities":[null]}},
+			{"id":"relay-j","top_provider":"malformed","meta":{"n_ctx":8192},"metadata":{"max_tokens":"2048"},"modalities":{"input":[null]},"vision":true},
+			{"id":"relay-k","inputTokenLimit":1048576,"outputTokenLimit":"65536","metadata":{"context_size":1024}}
+		]}`)
+	}))
+	defer srv.Close()
+	models, _, err := FetchAt(context.Background(), srv.URL+"/v1", "", false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Model{}
+	for _, m := range models {
+		got[m.ID] = m
+	}
+	if !got["relay-b"].Draws || got["relay-h"].Draws {
+		t.Error("image-only and mixed text/image outputs must keep distinct routes")
+	}
+	for _, want := range []struct {
+		id             string
+		window, output int
+		images         string
+	}{
+		{"relay-a", 131072, 8192, "true"},
+		{"relay-b", 98304, 4096, "false"},
+		{"relay-c", 12288, 0, "true"},
+		{"relay-d", 0, 0, "false"},
+		{"relay-e", 0, 0, "unknown"},
+		{"relay-f", 32768, 2048, "true"},
+		{"relay-g", 0, 0, "false"},
+		{"relay-h", 0, 0, "unknown"},
+		{"relay-i", 65536, 8192, "unknown"},
+		{"relay-j", 8192, 2048, "true"},
+		{"relay-k", 1048576, 65536, "unknown"},
+	} {
+		m, ok := got[want.id]
+		images := "unknown"
+		if m.ImageInput != nil {
+			images = fmt.Sprint(*m.ImageInput)
+		}
+		if !ok || m.Context != want.window || m.Output != want.output || images != want.images {
+			t.Errorf("%s got window=%d output=%d images=%s, want %+v", want.id, m.Context, m.Output, images, want)
+		}
+	}
+}
+
 func TestEndpointAPIs(t *testing.T) {
 	for _, c := range []struct {
 		in   []string

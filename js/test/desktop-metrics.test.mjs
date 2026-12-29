@@ -63,6 +63,42 @@ test('projection only is distinct from a per-turn cache report', () => {
   assert.equal(desktopMetrics([...start, answer], values, []).usage.output, 20)
 })
 
+test('retry wait and model-only history rewrites do not affect transcript totals or latency', () => {
+  const last = reply(6)
+  const attempt = event(3, 'assistant/attempt', 2300, { usage: { inputTokens: 60, cacheReadTokens: 40, outputTokens: 20 }, firstTokenTime: 1450 })
+  const events = [...start, attempt, event(4, 'llm/retry-started', 9000),
+    event(6, 'assistant/message', 10000, { message, firstTokenTime: 9500, usage: { inputTokens: 100, cacheReadTokens: 0, outputTokens: 30 } }),
+    { ...answer, seq: 7, surfaceOp: { op: 'replace' } }]
+  const summary = desktopMetrics(events, {}, [last])
+  assert.deepEqual([summary.calls, summary.usage.output, summary.usage.read, summary.usage.reportedInput], [2, 50, 40, 200])
+  assert.deepEqual([last.stats.timed, last.stats.ms, last.stats.latency, last.stats.estimated], [50, 2000, 8400, true])
+})
+
+test('empty headers keep the last usable stream report and incomplete timing falls back to request duration', () => {
+  const last = reply(3)
+  const report = event(3, 'assistant/message', 2500, { message, usage: {}, stream: [
+    { type: 'text-chunks', time0: 1500, dt: [400] },
+    { type: 'tool-call-chunks', time0: 2000 },
+    { type: 'chunk', chunk: { type: 'usage', usage } },
+    { type: 'chunk', chunk: { type: 'usage', usage: null } }
+  ] })
+  const info = desktopMetrics([...start, report], {}, [last])
+  assert.equal(info.usage.output, 20)
+  assert.equal(info.usage.read, 800)
+  assert.deepEqual([last.stats.ms, last.stats.estimated], [1200, true])
+})
+
+test('invalid usage placeholders preserve real counters and a missing attempt does not charge retry wait', () => {
+  const last = reply(5)
+  const report = event(5, 'assistant/message', 11000, { message, usage: { totalTokens: 1020 }, stream: [
+    { type: 'chunk', chunk: { type: 'usage', usage } },
+    { type: 'chunk', chunk: { type: 'usage', usage: { outputTokens: -1, inputTokens: null } } }
+  ] })
+  const result = desktopMetrics([...start, event(4, 'llm/retry-started', 10000), report], {}, [last])
+  assert.equal(result.calls, 1)
+  assert.deepEqual([last.stats.usage.read, last.stats.timed, last.stats.ms], [800, 20, 1000])
+})
+
 test('Codex input already includes hits and last request is not used for whole-turn totals', () => {
   const thread = { turns: [{ items: [{ type: 'userMessage' }, { type: 'webSearch' }] }] }
   assert.equal(codexMetrics(thread).usage, undefined)
@@ -81,7 +117,9 @@ test('opt-in, old SDK fallback, pagination, real route metadata and revoked acce
     sessionQuery: { observeSession: (_, opts) => {
       modes.push(opts.projectionMode)
       if (fail && opts.projectionMode === 'all') throw Error('unsupported')
-      return { header: { id, cwd: root }, events: [...start, answer, event(4, 'turn/end', 2700)],
+      return { header: { id, cwd: root }, events: [...start, answer, event(4, 'turn/end', 2700),
+        { ...answer, seq: 5, surfaceOp: { op: 'replace' } },
+        { ...start[1], seq: 6, surfaceOp: { op: 'replace' } }],
         projections: { values }, [Symbol.dispose]() { dispose++ } }
     } } })[key] }
   const run = desktopChannel(ctx, root, () => ok, new AbortController().signal)
@@ -89,6 +127,8 @@ test('opt-in, old SDK fallback, pagination, real route metadata and revoked acce
   assert.equal(legacy.messages[1].stats, undefined)
   assert.equal(legacy.summary, undefined)
   const current = await run('read', { id, metrics: 1 })
+  assert.deepEqual(current.messages.map(m => m.seq), [1, 3])
+  assert.equal(current.summary.calls, 1)
   assert.equal(current.messages[1].stats.ms, 1000)
   assert.equal(current.summary.usage.read, 800)
   assert.doesNotMatch(JSON.stringify(current), /secret|hidden stream/)

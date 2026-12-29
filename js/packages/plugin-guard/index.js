@@ -36,7 +36,7 @@ export { lockFreeExamples, screenSection, systemPromptSection, unattendedContext
 import { setupExperience } from './experience.js'
 import { forwardAssistantReplies } from './assistant-reply.js'
 import { setupContinuation } from './continuation.js'
-import { activeTaskMode, taskModePrompt, taskModeRefusal } from './task-mode.js'
+import { activeTaskMode, taskModePrompt, taskModeRefusal, taskRegistry, contractPrompt, taskDispatchRefusal } from './task-mode.js'
 import { feedbackPublishRequest, PUBLISH_FEEDBACK } from './feedback-publish.js'
 import { delegationPrompt } from './delegation.js'
 import { setupSessionModel } from './session-model.js'
@@ -278,11 +278,13 @@ export function apply(ctx, config = {}) {
   const askBeforeCall = toolName => { try { return ctx.get('androidExtensions')?.askBeforeCall?.(toolName) === true } catch { return false } }
   const descriptors = () => { try { return bridge()?.tools?.() ?? [] } catch { return [] } }
   const isUnattended = root => typeof root === 'string' && root.startsWith(AUTO_PREFIX)
+  const contracts = taskRegistry()
+  const missionOf = agent => contracts.get(rootSessionId(ctx, agent))
   const modeOf = agent => {
     const root = rootSessionId(ctx, agent)
     const rootSession = agent?.session?.header?.parentSession === undefined ? agent?.session
       : ctx.get('agents')?.list?.().find(a => String(a.session.id) === root)?.session
-    return activeTaskMode(rootSession)
+    return contracts.get(root)?.mode ?? activeTaskMode(rootSession)
   }
   const sessionCwd = agent => {
     try { return agent === undefined ? undefined : ctx.get('workingDirectory')?.get(agent.session) } catch { return undefined }
@@ -305,6 +307,7 @@ export function apply(ctx, config = {}) {
   // ── 2a. permission preset from the app (SDK extension, patch 10) ───────────
   const memories = new Map()
   const methods = new Map([
+    ['android/session/task', contracts.set],
     ['android/session/memory', ({sessionId, notes, readable, writable, project, projectRoot}) => {
       if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('Invalid memory session')
       memories.delete(sessionId)
@@ -412,7 +415,8 @@ export function apply(ctx, config = {}) {
   const isAttendedSend = name => name === 'sms_send' || name === 'notification_reply'
   const extensionAskPrefix = '@sugardot/approval:extension-confirm/v1\n'
   ctx.on('tools/pre-execute', async (exec, next) => {
-    const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
+    const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name, exec.arguments, missionOf(exec.agent)) ??
+      taskDispatchRefusal(missionOf(exec.agent), exec.agent, exec.name, exec.arguments, exec.callId)
     if (modeDenial) return { kind: 'deny', reason: modeDenial }
     const v = hardlineVerdict(exec)
     if (v !== undefined) {
@@ -504,7 +508,8 @@ export function apply(ctx, config = {}) {
   // Backstop: guards run after every pre-execute decision and cannot be overridden.
   if (typeof ctx.tools.guard === 'function') {
     ctx.tools.guard(exec => {
-      const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name)
+      const modeDenial = taskModeRefusal(modeOf(exec.agent), exec.name, exec.arguments, missionOf(exec.agent)) ??
+        taskDispatchRefusal(missionOf(exec.agent), exec.agent, exec.name, exec.arguments, exec.callId)
       if (modeDenial) return modeDenial
       if (isAttendedSend(exec.name) && isUnattended(rootSessionId(ctx, exec.agent))) return unattendedSendRefusal
       if (exec.name === PUBLISH_FEEDBACK) {
@@ -563,7 +568,7 @@ export function apply(ctx, config = {}) {
   // ── 5b. Read-before-edit survives engine restarts (observations.js, #76) ──
   setupObservations(ctx, { log: (level, message) => log(ctx, level, message), ...config.appendRecord === undefined ? {} : { appendRecord: config.appendRecord } })
   // ── 6. Goal continuation and turn-end reasons ──
-  const continuation = setupContinuation(ctx, { log, ...config.appendRecord === undefined ? {} : { appendRecord: config.appendRecord } })
+  const continuation = setupContinuation(ctx, { log, missionOf, ...config.appendRecord === undefined ? {} : { appendRecord: config.appendRecord } })
   ctx.on('agent/pre-step', async (input, next) => {
     const sessionId = rootSessionId(ctx, input.agent)
     const over = sessionId === undefined ? undefined : overBudget(sessionId)
@@ -587,7 +592,10 @@ export function apply(ctx, config = {}) {
   // ── 4. System prompt ───────────────────────────────────────────────────────
   ctx.inject(['systemPrompt'], child => {
     const sp = child.get('systemPrompt')
-    ctx.tools.register(guideDefinition(agent => scopedCapabilities(ctx, agent, descriptors())))
+    ctx.tools.register(guideDefinition(agent => ({
+      ...scopedCapabilities(ctx, agent, descriptors()),
+      permissionPreset: presets.get(rootSessionId(ctx, agent)),
+    })))
     // The section text depends on descriptor metadata and the tools available to the calling agent.
     sp.variable('android_phone_context', context => {
       const capabilities = scopedCapabilities(ctx, context?.scope ?? context?.agent, descriptors())
@@ -634,7 +642,7 @@ export function apply(ctx, config = {}) {
       order: 131,
       interpolate: false,
       required: true,
-      text: context => taskModePrompt(modeOf(context.agent)),
+      text: context => [taskModePrompt(modeOf(context.agent)), contractPrompt(missionOf(context.agent))].filter(Boolean).join('\n'),
     })
     sp.context({
       name: 'android:unattended',

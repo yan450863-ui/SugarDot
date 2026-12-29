@@ -13,6 +13,9 @@
     <string name="software_skill_switch">Включить: %1$s</string>
     <string name="software_skill_recent_title">Недавняя загрузка навыков</string>
     <string name="software_skill_recent_empty">Навыки пока не загружались.</string>
+    <string name="software_skill_sugardive_title">SugarDive · Управление и опыт</string>
+    <string name="software_skill_sugardive_trigger">При чтении экрана или поиске способа действия</string>
+    <string name="software_skill_sugardive_body">Учитывать текущий экран при использовании проверенных способов. После проверки можно предложить команды, параметры инструментов или жесты на рассмотрение. Выключатель управляет только загрузкой этой подсказки.</string>
     <string name="software_skill_troubleshooting_title">Диагностика и повторные попытки</string>
     <string name="software_skill_troubleshooting_trigger">Ошибка, отсутствие изменений или неизвестный результат</string>
     <string name="software_skill_troubleshooting_body">Один раз проверьте текущее состояние. Повторите попытку только после конкретного исправления или подтверждения восстановления. Если проблема осталась, остановитесь. Проверьте получение или сохранение данных. Если операция уже выполнена или результат неизвестен, не повторяйте её.</string>

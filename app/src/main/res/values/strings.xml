@@ -290,6 +290,7 @@
     <string name="tool_web_search">网页搜索</string>
     <string name="tool_web_fetch">网页获取</string>
     <string name="tool_ask">提问</string>
+    <string name="tool_screen_find">查找控件</string>
     <string name="tool_screen_read">读取屏幕</string>
     <string name="tool_screen_capture">截屏</string>
     <string name="tool_screen_tap">点击</string>
@@ -753,8 +754,6 @@
 
     <string name="session_approval">操作规则</string>
     <string name="session_approval_desc">操作规则：%1$s</string>
-    <string name="prov_hint_ollama">Ollama 默认只接受电脑自己的连接。请在电脑上设置环境变量 OLLAMA_HOST=0.0.0.0 并重启 Ollama，再把地址里的 localhost 换成电脑的局域网 IP，手机和电脑要连同一个 Wi-Fi。</string>
-    <string name="prov_hint_lmstudio">在 LM Studio 的本地服务器设置里打开「在局域网中提供服务」(Serve on Local Network) 并启动服务，再把地址里的 localhost 换成电脑的局域网 IP，手机和电脑要连同一个 Wi-Fi。</string>
     <string name="prov_test">测试</string>
     <string name="prov_save">保存</string>
     <string name="prov_err_no_model">请至少勾选一个模型</string>

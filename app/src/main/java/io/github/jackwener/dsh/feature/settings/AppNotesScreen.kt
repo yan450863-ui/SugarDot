@@ -85,7 +85,7 @@ class AppNotesViewModel @Inject constructor(
         }
     }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    internal suspend fun approve(id: String) = withContext(Dispatchers.IO) { notes.approve(id) }
+    internal suspend fun approve(note: AppNotes.Note) = withContext(Dispatchers.IO) { notes.approve(note.id, note) }
     internal suspend fun setEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) { notes.setEnabled(id, enabled) }
     internal suspend fun remove(id: String) = withContext(Dispatchers.IO) { notes.remove(id) }
     internal suspend fun clear(pkg: String?) = withContext(Dispatchers.IO) { if (pkg == null) notes.clearAll() else notes.clear(pkg) }
@@ -182,9 +182,9 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
         }
     }
     if (help) DDialog({ help = false }, "如何学习经验", buttons = { DButton("知道了", { help = false }) }) {
-        Text("开启自动学习后，糖点会从任务中整理建议，可能调用模型总结。关闭后仍可手动示范，已保存的经验可以逐条停用。", style = DshType.s14)
-        Text("示范只记录所选应用里点击的通用入口，不存输入内容或截图。你可以随时停止，检查后再决定是否保存。", style = DshType.s14)
-        Text(stringResource(R.string.experience_ui_help), style = DshType.s14)
+        Text("模型按任务查找可复用的命令、工具用法和应用操作。", style = DshType.s14)
+        Text("自动学习可能调用模型。新做法和更正由你确认后生效。", style = DshType.s14)
+        Text("手动示范只记通用入口，不存输入内容和截图。", style = DshType.s14)
     }
     if (clear) DDialog({ clear = false }, stringResource(R.string.app_notes_clear_title), buttons = {
         DButton(stringResource(R.string.cancel), { clear = false }, variant = BtnVariant.Outline)

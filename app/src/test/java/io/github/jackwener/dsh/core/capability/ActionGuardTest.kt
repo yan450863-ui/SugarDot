@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,9 +20,10 @@ class ActionGuardTest {
     private val scroll = tool("screen_scroll")
     private val down = JsonObject(mapOf("direction" to JsonPrimitive("down")))
 
-    /** One guarded call through [ActionGuard] that leaves the screen with fingerprint [screen]; returns its refusal, if any. */
-    private fun ActionGuard.call(t: Tool, args: JsonObject, screen: Int, outcome: ActionOutcome = ActionOutcome.Effective): ToolResult? =
-        before("s1", t, args) ?: run { after("s1", t, args, ToolResult.text("done").withOutcome(outcome, screen)); null }
+    private fun ActionGuard.call(t: Tool, args: JsonObject, screen: Int, outcome: ActionOutcome = ActionOutcome.Effective) =
+        after("s1", t, args, ToolResult.text("done").withOutcome(outcome, screen))
+
+    private fun ToolResult.message() = (content.single() as Content.Text).text
 
     @Test fun signatureIncludesTheScreen() {
         assertNotEquals(ActionGuard.signature(scroll, down, 1), ActionGuard.signature(scroll, down, 2))
@@ -32,59 +33,72 @@ class ActionGuardTest {
 
     @Test fun scrollingAFeedIsNotARepeat() {
         val g = ActionGuard()
-        repeat(30) { i -> assertNull("scroll $i", g.call(scroll, down, screen = i)) }
+        repeat(30) { i -> assertEquals("done", g.call(scroll, down, screen = i).message()) }
     }
 
-    @Test fun theSameActionOnTheSameScreenIsStoppedAtTheTwelfth() {
+    @Test fun repeatOnlyAddsHintsAtThresholds() {
         val g = ActionGuard()
-        g.call(tool("screen_read", Risk.read), JsonObject(emptyMap()), screen = 7, outcome = ActionOutcome.ReadChanged)
-        repeat(11) { assertNull(g.call(scroll, down, screen = 7, outcome = ActionOutcome.Effective)) }
-        assertEquals("loop_guard", g.call(scroll, down, screen = 7)?.errorCode)
+        g.call(tool("screen_read", Risk.read), down, 7, ActionOutcome.ReadChanged)
+        val hits = (1..16).filter {
+            val r = g.call(scroll, down, 7)
+            assertTrue(r.ok && r.message().startsWith("done"))
+            assertEquals(ActionOutcome.Effective, r.outcome)
+            r.message().contains("[Navigation hint]")
+        }
+        assertEquals(listOf(3, 6, 12), hits)
+        assertEquals("done", g.call(tool("screen_tap"), down, 8).message())
     }
 
-    @Test fun afterAStopReadsAndHandToUserStillRun() {
-        val g = ActionGuard()
-        repeat(12) { g.call(tool("screen_tap"), JsonObject(mapOf("node" to JsonPrimitive("e$it"))), screen = it, outcome = ActionOutcome.NoEffect) }
-        assertNotNull(g.before("s1", tool("screen_tap"), JsonObject(emptyMap())))
-        assertNull(g.before("s1", tool("screen_read", Risk.read), JsonObject(emptyMap())))
-        assertNull(g.before("s1", tool("hand_to_user", Risk.read), JsonObject(emptyMap())))
-        g.reset("s1")
-        assertNull(g.before("s1", tool("screen_tap"), JsonObject(emptyMap())))
-    }
-
-    @Test fun afterARereadStopReadsAreRefusedToo() {
+    @Test fun noEffectAndRereadsNeverLockTheNextAction() {
         val g = ActionGuard()
         val read = tool("screen_read", Risk.read)
-        repeat(12) { g.call(read, JsonObject(emptyMap()), screen = 1, outcome = ActionOutcome.ReadUnchanged) }
-        assertNotNull(g.before("s1", read, JsonObject(emptyMap())))
-        assertNull(g.before("s1", tool("hand_to_user", Risk.read), JsonObject(emptyMap())))
+        repeat(14) { g.call(read, down, 1, ActionOutcome.ReadUnchanged) }
+        repeat(14) { assertTrue(g.call(scroll, down, 1, ActionOutcome.NoEffect).ok) }
+        assertTrue(g.call(read, down, 2, ActionOutcome.ReadChanged).ok)
+        assertEquals("done", g.call(tool("screen_tap"), down, 3).message())
+        g.reset("s1")
+        assertEquals("done", g.call(scroll, down, 1).message())
     }
 
-    @Test fun repeatRemindsAt3And6AndRefusesThe12th() {
-        val g = LoopGuard()
-        val hits = (1..11).map { assertNull(g.check("tap e1")); g.record("tap e1", true, ActionOutcome.Effective) }
-        assertEquals(listOf(3, 6), hits.mapNotNull { it?.second })
-        assertTrue(hits.filterNotNull().all { it.first == Signal.Repeat })
-        assertEquals(Signal.Repeat, g.check("tap e1"))
-        assertEquals("stopped stays until reset", Signal.Repeat, g.check("something else"))
-        g.reset()
-        assertNull(g.check("tap e1"))
+    @Test fun targetErrorSurvivesAndCorrectionCanRunWithoutUserMessage() {
+        val g = ActionGuard()
+        val tap = tool("screen_tap")
+        val hits = (1..10).filter { i ->
+            val r = g.after("s1", tap, JsonObject(mapOf("node" to JsonPrimitive("e$i"))),
+                ToolResult.error("stale_target", "No tap"))
+            assertTrue(!r.ok && r.errorCode == "stale_target")
+            assertEquals(r.message(), r.errorMessage)
+            r.message().contains("[Navigation hint]")
+        }
+        assertEquals(listOf(2, 4, 8), hits)
+        assertEquals("done", g.call(tap, down, 7).message())
     }
 
-    @Test fun repeatCountsOnlyTheLast16() {
-        val g = LoopGuard()
-        repeat(40) { i ->
-            val sig = if (i % 4 == 0) "tap e1" else "other $i"
-            assertNull(g.check(sig))
-            g.record(sig, true, ActionOutcome.Effective)
+    @Test fun refusalsUnknownSubmissionsAndHandoffsNeverGainRetryHints() {
+        val g = ActionGuard()
+        for (code in listOf("not_authorized", "permission_missing", "result_unknown", "user_took_over", "user_declined",
+                "input_unconfirmed", "chat_sensitive", "chat_send_inactive", "screen_not_visible")) {
+            val error = ToolResult.error(code, "already handled")
+            repeat(14) { assertSame(error, g.after("s1", scroll, down, error)) }
+        }
+        for (name in listOf("app_note", "app_guide", "hand_to_user", "screen_find")) {
+            val success = ToolResult.text("found")
+            repeat(14) { assertSame(success, g.after("s1", tool(name), down, success)) }
         }
     }
 
-    @Test fun noEffectLadderAndStop() {
+    @Test fun repeatCountsOnlyTheLast16AndTracksEachTarget() {
         val g = LoopGuard()
-        val hits = (1..12).mapNotNull { g.record("a$it", true, ActionOutcome.NoEffect)?.second }
+        val hits = (1..40).mapNotNull { i -> g.record(if (i % 4 == 0) "tap e1" else "other $i", true, null) }
+        assertEquals(listOf(Signal.Repeat to 3), hits)
+        repeat(2) { g.record("tap e2", true, null) }
+        assertEquals(Signal.Repeat to 3, g.record("tap e2", true, null))
+    }
+
+    @Test fun noEffectLadder() {
+        val g = LoopGuard()
+        val hits = (1..16).mapNotNull { g.record("a$it", true, ActionOutcome.NoEffect)?.second }
         assertEquals(listOf(3, 6, 9, 12), hits)
-        assertEquals(Signal.NoEffect, g.stopped)
     }
 
     @Test fun anEffectiveActionResetsNoEffect() {
@@ -101,7 +115,6 @@ class ActionGuardTest {
         assertEquals(listOf(5, 8, 12), (1..12).mapNotNull { g.record(null, true, ActionOutcome.ReadUnchanged)?.second })
         val f = LoopGuard()
         assertEquals(listOf(2, 4, 8), (1..8).mapNotNull { f.record("x$it", false, null)?.second })
-        assertEquals(Signal.Failure, f.stopped)
         val ok = LoopGuard()
         ok.record("a", false, null); ok.record("b", true, null)
         assertNull(ok.record("c", false, null))

@@ -8,6 +8,21 @@ import org.junit.Test
 class ImageZoomTest {
     private val viewport = IntSize(360, 600)
 
+    @Test fun onlyMarginsCloseTheViewer() {
+        val fit = ImageZoom()
+        assertEquals(true, fit.inMargin(Offset(180f, 50f), viewport, 2f))
+        assertEquals(true, fit.inMargin(Offset(180f, 590f), viewport, 2f))
+        assertEquals(false, fit.inMargin(Offset(100f, 210f), viewport, 2f))
+        assertEquals(true, fit.inMargin(Offset(12f, 300f), viewport, .4f))
+        assertEquals(false, fit.inMargin(Offset(180f, 300f), viewport, .4f))
+        assertEquals(false, fit.inMargin(Offset.Zero, viewport, 0f))
+        assertEquals(false, fit.inMargin(Offset.Zero, IntSize.Zero, 1f))
+        val zoom = fit.transform(Offset(40f, 50f), Offset.Zero, 2f, viewport, 2f)
+        assertEquals(false, zoom.inMargin(Offset(180f, 160f), viewport, 2f))
+        assertEquals(true, zoom.inMargin(Offset(180f, 60f), viewport, 2f))
+        assertEquals(false, ImageZoom(4f).inMargin(Offset.Zero, viewport, 2f))
+    }
+
     @Test fun pinchPreservesThePointUnderTheFingers() {
         val result = ImageZoom().transform(Offset(210f, 340f), Offset.Zero, 2f, viewport, .6f)
         assertEquals(2f, result.scale, .0001f)

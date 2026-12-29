@@ -66,7 +66,8 @@ private class PhotoState {
 }
 
 @Composable
-private fun MarkupView(image: Bitmap, state: PhotoState, tool: ImageTool, color: Int, busy: Boolean, move: (Int) -> Unit) {
+private fun MarkupView(image: Bitmap, state: PhotoState, tool: ImageTool, color: Int, busy: Boolean, close: () -> Unit, move: (Int) -> Unit) {
+    val dismiss by rememberUpdatedState(close)
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember(tool) { mutableStateOf(ImageZoom()) }
     var drag by remember(tool, color) { mutableStateOf<ImageMark?>(null) }
@@ -77,7 +78,9 @@ private fun MarkupView(image: Bitmap, state: PhotoState, tool: ImageTool, color:
     val input = when {
         busy -> Modifier
         tool == ImageTool.Browse -> Modifier.pointerInput(image) {
-            detectTapGestures(onDoubleTap = { pivot ->
+            detectTapGestures(onTap = { point ->
+                if (zoom.inMargin(point, viewport, ratio)) dismiss()
+            }, onDoubleTap = { pivot ->
                 zoom = if (zoom.scale > 1.01f) ImageZoom() else zoom.transform(pivot, Offset.Zero, 2.5f, viewport, ratio)
             })
         }.pointerInput(image) {
@@ -262,7 +265,7 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
                 else if (image != null) key(page) {
                     if (comparing) reference?.getOrNull()?.let { other ->
                         ComparisonView(if (page == 0) image else other, if (page == 0) other else image, min(page, compareIndex))
-                    } else MarkupView(image, state, tool, color, busy) { navigate(page + it) }
+                    } else MarkupView(image, state, tool, color, busy, ::close) { navigate(page + it) }
                 }
             }
             if (status.isNotBlank()) Text(status, Modifier.padding(10.dp), color = c.labelSecondary, style = DshType.xs13)

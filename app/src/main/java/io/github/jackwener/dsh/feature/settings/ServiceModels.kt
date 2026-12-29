@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.provider.ModelLimits
+import io.github.jackwener.dsh.core.provider.ModelVision
 import io.github.jackwener.dsh.core.provider.defaultContextWindow
 import org.json.JSONObject
 
@@ -37,7 +38,20 @@ internal fun listedAbilities(reply: JSONObject): Map<String, Set<String>> {
 internal fun serviceAbilities(initial: JSONObject, snapshot: JSONObject): Map<String, Set<String>> {
     val result = mutableMapOf<String, MutableSet<String>>()
     val id = initial.optString("id")
-    val features = snapshot.optJSONObject("features") ?: return emptyMap()
+    if (id.isBlank()) return emptyMap()
+    for (entry in snapshot.rows("entries")) {
+        if (entry.optString("owner") != id) continue
+        val model = entry.optString("model").ifBlank { entry.optString("id").removePrefix("$id/") }
+        val fact = entry.opt("imageInput") as? Boolean
+        val tag = when {
+            fact == true -> "inputImage"
+            fact == false -> "textOnly"
+            entry.optBoolean("images") -> "vision"
+            else -> continue
+        }
+        result.getOrPut(model) { mutableSetOf() }.add(tag)
+    }
+    val features = snapshot.optJSONObject("features") ?: return result
     for (kind in listOf("vision", "image", "video", "search")) {
         val vendor = features.optJSONObject(kind)?.rows("vendors")?.find { it.optString("id") == id } ?: continue
         for (m in vendor.rows("models")) result.getOrPut(m.getString("id").removePrefix("$id/")) { mutableSetOf() }.add(kind)
@@ -47,14 +61,20 @@ internal fun serviceAbilities(initial: JSONObject, snapshot: JSONObject): Map<St
 
 internal fun serviceKinds(id: String, abilities: Map<String, Set<String>>, images: Set<String>, limit: ModelLimits?): List<ServiceAbility> {
     val tags = abilities[id].orEmpty().toMutableSet()
+    val denied = tags.remove("textOnly")
+    val declared = tags.remove("inputImage")
     if (id in images) tags.add("image")
     if (tags.isEmpty() || tags.all { it == "vision" || it == "search" || it == "tools" }) tags.add("chat")
     if ("image" in tags || "video" in tags) tags.remove("chat")
-    when (limit?.images ?: limit?.detectedImages) {
-        true -> tags.add("vision")
-        false -> tags.remove("vision")
-        null -> Unit
+    val detected = when {
+        denied -> false
+        declared -> true
+        limit?.detectedImages != null -> limit.detectedImages
+        "vision" in tags -> true
+        else -> null
     }
+    val vision = ModelVision.resolve(id, limit, detected, allowGuess = "chat" in tags).first
+    if (vision) tags.add("vision") else tags.remove("vision")
     return ServiceAbility.entries.filter { it.wire in tags }
 }
 

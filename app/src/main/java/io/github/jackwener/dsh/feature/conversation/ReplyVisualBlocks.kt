@@ -100,7 +100,21 @@ private const val visualLanguage = "sugardot-visual"
 private const val maxVisualLength = 8_192
 private const val eagerVisuals = 3
 
-internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit: Int = eagerVisuals): List<ReplyPart> {
+// Keep at most the eager blocks of this message while the trailing prose streams.
+internal class ClosedVisualCache {
+    private data class Entry(val html: Boolean, val raw: String, val part: ReplyPart)
+    private val entries = arrayOfNulls<Entry>(6)
+
+    fun parse(index: Int, html: Boolean, raw: String): ReplyPart {
+        entries.getOrNull(index)?.let { if (it.html == html && it.raw == raw) return it.part }
+        val part = resolveVisual(if (html) htmlPayload(raw) else raw)
+        if (index in entries.indices && raw.length <= maxVisualLength) entries[index] = Entry(html, raw, part)
+        return part
+    }
+}
+
+internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit: Int = eagerVisuals,
+                        cache: ClosedVisualCache? = null): List<ReplyPart> {
     if (visualLanguage !in text && htmlLanguage !in text) return listOf(ReplyPart.Markdown(text))
     val parts = mutableListOf<ReplyPart>()
     var markdownStart = 0
@@ -130,8 +144,12 @@ internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit:
                 if (visualStart >= 0) {
                     if (markdownStart < visualStart) parts += ReplyPart.Markdown(text.substring(markdownStart, visualStart))
                     val raw = text.substring(payloadStart, lineStart).trimEnd('\n', '\r')
-                    val payload = if (html) htmlPayload(raw) else raw
-                    parts += if (++visualCount <= expandedLimit) resolveVisual(payload) else ReplyPart.Deferred(payload, visualCount)
+                    val number = ++visualCount
+                    parts += when {
+                        number > expandedLimit -> ReplyPart.Deferred(if (html) htmlPayload(raw) else raw, number)
+                        cache != null -> cache.parse(number - 1, html, raw)
+                        else -> resolveVisual(if (html) htmlPayload(raw) else raw)
+                    }
                     markdownStart = nextLine
                 }
                 openFence = null
@@ -146,7 +164,7 @@ internal fun replyParts(text: String, streaming: Boolean = false, expandedLimit:
         parts += if (streaming) ReplyPart.Loading else {
             val payload = text.substring(payloadStart)
             val description = if (html) "样式示例未完整生成" else payload.takeIf { it.length <= maxVisualLength }?.let { parseVisualObject(it).fallback() }
-            ReplyPart.Unrendered(payload, description, "缺少结束围栏")
+            ReplyPart.Unrendered(if (html) "" else payload, description, "缺少结束围栏")
         }
     }
     return parts
@@ -203,16 +221,18 @@ private fun parseTrends(data: JsonObject): ReplyPart.Trends? {
 
 private fun parseVisual(payload: String): ReplyPart {
     val data = parseVisualObject(payload) ?: return ReplyPart.Unrendered(payload, null, "需要一个完整的 JSON 对象")
-    protocolOptionsError(data)?.let { return ReplyPart.Unrendered(payload, data.fallback(), it) }
     val fallback = data.fallback()
-    fun invalid(reason: String) = ReplyPart.Unrendered(payload, fallback, reason)
+    val type = data.string("type").orEmpty()
+    fun invalid(reason: String) = when (type) {
+        "card", "cards", "html" -> ReplyPart.Unrendered("", fallback ?: "图示暂时无法显示", reason)
+        else -> ReplyPart.Unrendered(payload, fallback, reason)
+    }
+    protocolOptionsError(data)?.let { return invalid(it) }
     val version = data["version"]
     if (version != null && version != JsonPrimitive(1)) return invalid("version 须为数字 1 或省略")
-    val type = data.string("type").orEmpty()
     fun source(item:JsonObject):String? = item.string("source")?.takeIf { it in setOf("360","openverse","inat") }
     fun ref(item:JsonObject):String? = item.string("imageRef")?.takeIf { it.matches(Regex("img_[0-9a-f]{32}")) && "query" !in item && "source" !in item }
     if (type == "card" || type == "cards") return parseDisplayCards(data, fallback)
-        ?: invalid("请核对卡片类型、数据、排版和 fallback")
     if (type == "html") {
         val fragment = data.string("content").orEmpty()
         return if (fallback != null && validFragment(fragment)) ReplyPart.Html(fragment, fallback)

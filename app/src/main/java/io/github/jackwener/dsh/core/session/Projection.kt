@@ -21,27 +21,67 @@ internal fun JsonObject.b(k: String): Boolean? = (this[k] as? JsonPrimitive)?.bo
 
 // A short burst can reflect gateway buffering, not the model's generation time.
 private const val MIN_OUTPUT_SAMPLE_MS = 250L
+private val usageCounters = arrayOf("inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens",
+    "reasoningTokens", "input", "output", "cacheRead", "cacheWrite")
+private fun JsonObject.hasCounters() = usageCounters.any { key -> (l(key) ?: -1) >= 0 }
 
-/** Span of the token deltas for one request, excluding usage and finish frames. */
-internal fun assistantOutputDurationMs(stream: JsonArray, includesReasoning: Boolean = false): Long? {
+/** Read bulky streams once. Usage, finish and metadata frames are never token timestamps. */
+private class AssistantStream {
     var first: Long? = null
     var last: Long? = null
+    var usage: JsonObject? = null
     var timedReasoning = false
-    for (record in stream.filterIsInstance<JsonObject>()) {
-        val start = record.l("time0")?.takeIf { it > 0 } ?: continue
-        val gaps = record.a("dt") ?: continue
-        if (record.s("type") == "reasoning-chunks") timedReasoning = true
-        var end = start
-        for (gap in gaps) {
-            val delta = (gap as? JsonPrimitive)?.longOrNull ?: return null
-            if (delta < 0 || delta > Long.MAX_VALUE - end) return null
-            end += delta
+    var valid = true
+
+    fun read(record: JsonObject) {
+        val type = record.s("type")
+        when (type) {
+            "chunk" -> {
+                val chunk = record.o("chunk")
+                if (chunk?.s("type") == "usage") chunk.o("usage")?.takeIf { it.hasCounters() }?.let { usage = it }
+                return
+            }
+            "text-chunks", "reasoning-chunks", "tool-call-chunks" -> Unit
+            else -> return
+        }
+        val start = record.l("time0")?.takeIf { it > 0 }
+        val gaps = record.a("dt")
+        if (start == null || gaps == null) {
+            valid = false
+            return
         }
         first = minOf(first ?: start, start)
+        if (!valid) return
+        if (type == "reasoning-chunks") timedReasoning = true
+        var end = start
+        for (gap in gaps) {
+            val delta = (gap as? JsonPrimitive)?.longOrNull
+            if (delta == null || delta < 0 || delta > Long.MAX_VALUE - end) {
+                valid = false
+                return
+            }
+            end += delta
+        }
         last = maxOf(last ?: end, end)
     }
-    if (includesReasoning && !timedReasoning) return null
-    return first?.let { last?.minus(it) }?.takeIf { it > 0 }
+
+    fun duration(includesReasoning: Boolean): Long? {
+        if (!valid || (includesReasoning && !timedReasoning)) return null
+        return first?.let { last?.minus(it) }?.takeIf { it > 0 }
+    }
+}
+
+internal fun slimAssistantData(data: JsonObject): JsonObject {
+    val stream = data.a("stream") ?: return data
+    val sample = AssistantStream()
+    for (frame in stream) if (frame is JsonObject) sample.read(frame)
+    val reported = data.o("usage")?.takeIf { it.hasCounters() } ?: sample.usage
+    val out = data.toMutableMap()
+    out.remove("stream")
+    if (reported != null) out["usage"] = reported else out.remove("usage")
+    sample.first?.let { out["firstTokenTime"] = JsonPrimitive(it) }
+    sample.duration((reported?.l("reasoningTokens") ?: 0) > 0)?.let { out["outputDurationMs"] = JsonPrimitive(it) }
+    return JsonObject(out)
 }
 
 /** Concatenated `text` blocks of a dsh content array. */
@@ -106,7 +146,7 @@ data class Usage(
 
     companion object {
         fun of(u: JsonObject?): Usage? {
-            u ?: return null
+            if (u == null || !u.hasCounters()) return null
             fun n(vararg keys: String) = keys.firstNotNullOfOrNull { key -> u.l(key)?.takeIf { it >= 0 } }
             val read = n("cacheReadTokens", "cacheRead")
             val write = n("cacheWriteTokens", "cacheWrite")
@@ -316,20 +356,106 @@ object Projector {
         return conversation.copy(turns = PreviewTurns(base, turn.copy(blocks = turn.blocks + text)))
     }
 
+    private fun JsonObject.sameStep(other: JsonObject): Boolean {
+        val turn = i("turn") ?: return false
+        val step = i("step") ?: return false
+        return turn == other.i("turn") && step == other.i("step")
+    }
+
+    // Shared by the reply footer and the on-demand list in the side panel.
+    // A retry has a fresh clock even though its turn and step ids are unchanged.
+    private class RequestClock {
+        private var active: LoggedEvent? = null
+        private var previous: JsonObject? = null
+        var replaces = false
+            private set
+
+        fun accept(e: LoggedEvent) {
+            when (e.type) {
+                "turn/start" -> { active = null; previous = null }
+                "step/start" -> active = e
+                "step/end" -> active = null
+                "llm/retry-started" -> if (previous?.sameStep(e.data) == true || active?.data?.sameStep(e.data) == true) {
+                    previous = null
+                    active = e
+                }
+            }
+        }
+
+        fun settle(e: LoggedEvent): Long? {
+            replaces = previous?.sameStep(e.data) == true
+            previous = e.data
+            val step = active
+            active = null
+            return step?.takeIf { it.time >= 0 && it.time < e.time && it.data.sameStep(e.data) }?.time
+        }
+    }
+
+    internal data class RequestTiming(val failed: Boolean, val duration: Long?, val wait: Long?)
+
+    internal fun latestRequests(events: List<LoggedEvent>, since: Long): List<RequestTiming> {
+        val requests = mutableListOf<RequestTiming>()
+        val clock = RequestClock()
+        val from = events.indexOfLast { it.type == "turn/start" || it.time < since } + 1
+        var start: Long? = null
+        for (i in from until events.size) {
+            val event = events[i]
+            if (event.isReplacement()) continue
+            if (event.type != "assistant/message" && event.type != "assistant/attempt") {
+                clock.accept(event)
+                continue
+            }
+            val begin = clock.settle(event)
+            if (clock.replaces) requests.removeAt(requests.lastIndex)
+            start = begin ?: start.takeIf { clock.replaces }
+            val duration = start?.let { event.time - it }?.takeIf { it > 0 }
+            val wait = start?.let { at -> event.data.l("firstTokenTime")?.takeIf { it in at..event.time }?.minus(at) }
+            requests += RequestTiming(event.type == "assistant/attempt" || event.data.b("interrupted") == true, duration, wait)
+        }
+        return requests
+    }
+
+    private class OutputSample(val usage: Usage?, val measured: Long?, val request: Long?)
+
     private class TurnB(val key: String, var number: Int?, var start: Long) {
         var user: UserMsg? = null
         val blocks = mutableListOf<Block>()
         var end: Long? = null
         var status = TurnStatus.Running
         var error: TurnError? = null
-        var usage = Usage()
         var outcome: TurnOutcome? = null
         var lastReplyStep = -1
         val browserAttachments = mutableListOf<SavedBrowserAttachment>()
+        private var usage = Usage()
+        private var pending: OutputSample? = null
         private var timedOutput = 0L
         private var outputDurationMs = 0L
         private var sawAssistant = false
         private var firstTokenLatencyMs: Long? = null
+        private var estimated = false
+        private var incomplete = false
+
+        // Match the engine's token meter. A settlement may replace the last sample
+        // for its step until a real retry begins. Never charge the same attempt twice.
+        fun settle(data: JsonObject, requestMs: Long?, replaces: Boolean): Usage? {
+            val previous = pending?.takeIf { replaces }
+            if (previous == null) finishSample()
+            val reported = Usage.of(data.o("usage"))
+            if (reported == null && previous?.usage != null) return null
+            val sameOutput = previous?.takeIf { reported != null && it.usage?.output == reported.output }
+            pending = OutputSample(reported, data.l("outputDurationMs") ?: sameOutput?.measured,
+                requestMs ?: sameOutput?.request)
+            return reported
+        }
+
+        private fun finishSample() {
+            val sample = pending ?: return
+            pending = null
+            val u = sample.usage ?: Usage(missingCacheReports = 1)
+            usage += u
+            if (u.output > 0 || sample.usage == null || sample.measured != null)
+                recordOutput(u.output, sample.measured, sample.request)
+        }
 
         fun recordFirstToken(at: Long?, end: Long) {
             // Later steps cannot supply a missing timestamp for the first request.
@@ -337,10 +463,7 @@ object Projector {
             sawAssistant = true
             firstTokenLatencyMs = at?.takeIf { start >= 0 && it in start..end }?.minus(start)
         }
-        private var estimated = false
-        private var incomplete = false
-
-        fun recordOutput(tokens: Long, measuredMs: Long?, requestMs: Long?) {
+        private fun recordOutput(tokens: Long, measuredMs: Long?, requestMs: Long?) {
             val measured = measuredMs?.takeIf { it >= MIN_OUTPUT_SAMPLE_MS }
             val duration = measured ?: requestMs?.takeIf { it >= MIN_OUTPUT_SAMPLE_MS }
             if (tokens <= 0 || duration == null || duration > Long.MAX_VALUE - outputDurationMs ||
@@ -353,11 +476,14 @@ object Projector {
             if (measured == null) estimated = true
         }
 
-        fun build() = Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome,
-            browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 }
-                ?.let { timedOutput * 1000.0 / it },
-            outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0,
-            firstTokenLatencyMs = firstTokenLatencyMs)
+        fun build(): Turn {
+            finishSample()
+            return Turn(key, number, user, blocks.toList(), start, end, status, error, usage, outcome,
+                browserAttachments.toList(), outputTokensPerSecond = outputDurationMs.takeIf { it > 0 }
+                    ?.let { timedOutput * 1000.0 / it },
+                outputSpeedEstimated = estimated, outputSpeedPartial = incomplete && timedOutput > 0,
+                firstTokenLatencyMs = firstTokenLatencyMs)
+        }
     }
 
     fun conversation(events: List<LoggedEvent>, running: Boolean): Conversation {
@@ -368,7 +494,6 @@ object Projector {
         val hiddenCalls = mutableSetOf<String>()
         var context = 0L
         var estimated = false
-        var total = Usage()
         var cwd: String? = null
         fun open(): TurnB? = turns.lastOrNull()?.takeIf { it.end == null }
         fun close(t: TurnB, time: Long, status: TurnStatus) {
@@ -383,7 +508,7 @@ object Projector {
         // The continuation prompt was logged before its turn/start: that turn/start continues this one.
         var resumeInto: TurnB? = null
         // A step opens before its user message. Consume its timing once, before tools run.
-        var activeStep: LoggedEvent? = null
+        val clock = RequestClock()
         fun resume(prev: TurnB, number: Int?) {
             prev.number = number ?: prev.number; prev.end = null; prev.status = TurnStatus.Running; prev.error = null; prev.outcome = null
             prev.lastReplyStep = -1
@@ -395,7 +520,7 @@ object Projector {
             when (e.type) {
                 CANVAS_UPDATE_EVENT -> canvas.applyCanvasPatch(d)
                 "turn/start" -> {
-                    activeStep = null
+                    clock.accept(e)
                     val into = resumeInto
                     resumeInto = null
                     if (into != null && turns.lastOrNull() === into) {
@@ -441,31 +566,22 @@ object Projector {
                         turns += TurnB("t${e.seq}", t?.number, e.time).also { it.user = msg }
                     }
                 }
-                "step/start" -> activeStep = e
-                "step/end", "assistant/attempt" -> activeStep = null
-                "assistant/message" -> {
-                    val t = current(e.time, e.seq)
+                "step/start", "step/end", "llm/retry-started" -> clock.accept(e)
+                "assistant/attempt", "assistant/message" -> {
+                    if (e.isReplacement()) continue
+                    val attempt = e.type == "assistant/attempt"
+                    val t = if (attempt) (open() ?: continue) else current(e.time, e.seq)
+                    val requestMs = clock.settle(e)?.let { e.time - it }
+                    val usage = t.settle(d, requestMs, clock.replaces)
+                    if (usage != null && usage.input > 0) { context = usage.input; estimated = false }
+                    if (attempt) continue
                     t.recordFirstToken(d.l("firstTokenTime"), e.time)
-                    val step = activeStep
-                    activeStep = null
-                    val requestMs = step?.takeIf {
-                        it.time >= 0 && it.time < e.time && d.i("step") != null && d.i("turn") != null &&
-                            it.data.i("turn") == d.i("turn") && it.data.i("step") == d.i("step")
-                    }?.let { e.time - it.time }
                     val content = d.o("message")?.get("content")
                     reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it) }
                     textOf(content).takeIf { it.isNotBlank() }?.let {
                         t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true)
                         d.i("step")?.let { step -> t.lastReplyStep = step }
                     }
-                    val usage = Usage.of(d.o("usage")) ?: Usage(missingCacheReports = 1)
-                    // Hidden reasoning and buffered responses may have no usable delta span.
-                    // Never divide all tokens by the duration of only the measured requests.
-                    if (usage.output > 0 || d.o("usage") == null || d.l("outputDurationMs") != null)
-                        t.recordOutput(usage.output, d.l("outputDurationMs"), requestMs)
-                    t.usage += usage
-                    total += usage
-                    if (usage.input > 0) { context = usage.input; estimated = false }
                 }
                 "tool/call" -> {
                     val callId = d.s("callId") ?: "c${e.seq}"
@@ -593,7 +709,9 @@ object Projector {
             }
         }
         if (!running) open()?.let { t -> close(t, events.lastOrNull()?.time ?: t.start, TurnStatus.Stopped) }
-        return Conversation(turns.map { it.build() }, context, total, cwd, canvas, estimated)
+        val settled = turns.map { it.build() }
+        val total = settled.fold(Usage()) { sum, turn -> sum + turn.usage }
+        return Conversation(settled, context, total, cwd, canvas, estimated)
     }
 }
 

@@ -34,6 +34,7 @@ import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.model.ruleIdOfSession
 import io.github.jackwener.dsh.core.platform.Notifications
 import io.github.jackwener.dsh.core.session.SessionStore
+import io.github.jackwener.dsh.core.skills.SUGARDIVE_SKILL
 import io.github.jackwener.dsh.core.skills.softwareSkillFor
 import io.github.jackwener.dsh.core.skills.softwareSkillInterval
 import android.os.SystemClock
@@ -377,13 +378,14 @@ class CapabilityHub @Inject constructor(
         // Answer a little before the engine gives up, so the model gets a clear result instead of a bare timeout.
         val budgetMs = (budget - ANSWER_MARGIN_MS).coerceAtLeast(budget / 2)
         val call = CallContext(sessionId, callId, unattended, SystemClock.elapsedRealtime() + budgetMs, viaEngine)
+        val learningTurn = experience.tracker.token(sessionId)
         val liveKey = liveSeq.incrementAndGet()
         // Foreground access is explicit; a missing background display is not a fallback.
         val mainScreen = args.str("screen") == "main"
         _live.update { it + (liveKey to LiveCall(sessionId, name, mainScreen, acts = tool.descriptor.risk != Risk.read,
             engineManaged = viaEngine && !unattended, dangerous = tool.descriptor.risk == Risk.dangerous)) }
         val result = try {
-            withTimeoutOrNull(budgetMs) { run(tool, name, args, call) }?.also { experience.observe(sessionId, name, args, it) }
+            withTimeoutOrNull(budgetMs) { run(tool, name, args, call) }
         } finally {
             _live.update { it - liveKey }
         }
@@ -391,18 +393,44 @@ class CapabilityHub @Inject constructor(
             if (waiting != null) ToolResult.error("waiting_for_user",
                 "Still waiting for the user to $waiting after ${budgetMs / 1000}s, so the call was cancelled and nothing was done. " +
                     "Call the tool again when the user is ready, or tell them what is needed.")
+            else if (group == ToolGroup.Screen && tool.risk != Risk.read)
+                ToolResult.error("result_unknown", "Screen action timed out. Verify the result by reading only. Never resend.")
             else ToolResult.error(if (name in RECOVERABLE_WRITES) "result_unknown" else "timeout", "The step did not finish within ${budgetMs / 1000}s and was cancelled. " +
                 "Check the current state (e.g. screen_read / device_status) before retrying.")
         }
+        try {
+            experience.observe(sessionId, name, args, completed, learningTurn)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Learning is optional. Do not turn a completed action into an apparent failure.
+            if (learningTurn != null) experience.tracker.suppressLearning(sessionId, learningTurn)
+            Log.w(TAG, "Skipped optional navigation learning: " + e.javaClass.simpleName)
+        }
         return withSoftwareGuidance(sessionId, name, completed, viaEngine,
-            if (name == "linux_exec") args.str("command") else null)
+            command = if (name == "linux_exec") args.str("command") else null,
+            launchPreview = name == "app_launch" && args.bool("readScreen") == true,
+            diveScope = params["diveScope"] as? JsonObject)
     }
 
-    private suspend fun withSoftwareGuidance(sessionId: String, name: String, completed: ToolResult, viaEngine: Boolean, command: String? = null): ToolResult {
+    private suspend fun withSoftwareGuidance(
+        sessionId: String, name: String, completed: ToolResult, viaEngine: Boolean,
+        command: String? = null, launchPreview: Boolean = false, diveScope: JsonObject? = null,
+    ): ToolResult {
         if (!viaEngine || sessionId.isBlank() || ruleIdOfSession(sessionId) != null) return completed
-        val skill = softwareSkillFor(name, if (completed.ok) null else completed.errorCode ?: "failed", completed.outcome, command) ?: return completed
-        val interval = softwareSkillInterval(sessions.get().state(sessionId).value.events)
-        val guidance = softwareSkills.guidance(sessionId, interval, skill) ?: return completed
+        val skill = softwareSkillFor(name, if (completed.ok) null else completed.errorCode ?: "failed", completed.outcome, command, launchPreview) ?: return completed
+        val guidance = optionalDiveHint {
+            val interval = softwareSkillInterval(sessions.get().state(sessionId).value.events)
+            if (skill.id != SUGARDIVE_SKILL) return@optionalDiveHint softwareSkills.guidance(sessionId, interval, skill)
+            if (skill.id in softwareSkills.disabled.value) return@optionalDiveHint null
+            // Agent scope can only narrow the guidance. It never enables a capability.
+            val policy = settings.current()
+            val apps = ToolGroup.Apps in policy.enabledGroups
+            softwareSkills.guidance(sessionId, interval, skill,
+                offerGuide = apps && diveScope?.bool("guide") == true,
+                offerLearning = apps && policy.reflectExperience && diveScope?.bool("note") == true &&
+                    sessions.get().allowsDeviceMutation(sessionId))
+        } ?: return completed
         // The device bridge joins error.message and content in the model-facing error.
         return completed.appendText(guidance, includeInError = false)
     }
@@ -426,10 +454,9 @@ class CapabilityHub @Inject constructor(
         agentScreen.clearUserTakeover(sessionId)
     }
 
-    /** Screen and app calls pass the loop guard (docs/AGENT-SCREEN-V2.md §3.5): refused once stopped, reminders appended. */
     private suspend fun run(tool: Tool, name: String, args: JsonObject, call: CallContext): ToolResult {
-        guard.before(call.sessionId, tool, args)?.let { return it }
-        return guard.after(call.sessionId, tool, args, execute(tool, name, args, call))
+        val actual = execute(tool, name, args, call)
+        return optionalDiveHint { guard.after(call.sessionId, tool, args, actual) } ?: actual
     }
 
     private suspend fun execute(tool: Tool, name: String, args: JsonObject, call: CallContext): ToolResult {
@@ -507,7 +534,7 @@ class CapabilityHub @Inject constructor(
             currentCoroutineContext().ensureActive()
             ToolResult.error("failed", "The step timed out internally (${e.message}); check the current state before retrying.")
         } catch (e: InvalidArgsException) {
-            ToolResult.error("invalid_args", e.message ?: "invalid arguments")
+            ToolResult.error(e.code, e.message ?: "invalid arguments")
         } catch (e: Exception) {
             Log.w(TAG, "tool $name failed", e)
             ToolResult.error("failed", "${e.javaClass.simpleName}: ${e.message}")
@@ -516,6 +543,7 @@ class CapabilityHub @Inject constructor(
 
     private fun encode(r: ToolResult) = buildJsonObject {
         put("ok", r.ok)
+        r.outcome?.let { put("effect", it.name) }
         putJsonArray("content") {
             r.content.forEach { c -> addJsonObject {
                 when (c) {

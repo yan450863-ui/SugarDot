@@ -14,18 +14,12 @@ param(
     [switch]$SkipRuntime,
     [switch]$PrepareEngineOnly,
     [switch]$IsolatedTest,
-    [switch]$LocalModel,
     [switch]$Publish,
     [switch]$UnshrunkCandidate,
     [switch]$IncludeDependencies
 )
 
 $ErrorActionPreference = 'Stop'
-if ($LocalModel) {
-    if ($Architecture -ne 'arm64' -or $Publish) { throw 'The local-model preview supports ARM64 candidate builds.' }
-    & (Join-Path $PSScriptRoot 'build-local-model.ps1') -BuildType $BuildType -Toolchains $Toolchains -JavaHome $JavaHome -OutputDirectory $OutputDirectory
-    return
-}
 # Windows PowerShell 5.1 doesn't load the zip assembly on its own.
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $env:PYTHONUTF8 = '1'

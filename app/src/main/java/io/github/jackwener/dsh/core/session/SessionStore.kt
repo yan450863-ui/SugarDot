@@ -463,6 +463,97 @@ class SessionStore @Inject constructor(
 
     // ---- sending ---------------------------------------------------------------------------------
 
+    private val missions = MissionJournal(java.io.File(context.noBackupFilesDir, "plans"))
+    internal suspend fun missionState(id: String): StateFlow<Mission?> = missions.state(id)
+    private fun taskWorkspace(id: String) = workspaces.binding(id)?.let {
+        UUID.nameUUIDFromBytes((it.projectId.orEmpty() + "\n" + it.rootPath).toByteArray()).toString()
+    }.orEmpty()
+
+    private suspend fun haltMission(id: String, reason: String, cancel: Boolean = false) {
+        if (missions.peek(id)?.active == true) missions.change(id) { it?.takeIf(Mission::active)?.halt(cancel, reason) }
+    }
+
+    /** Entry from the two actual composers, never from event replay, a fork, automation or a plugin. */
+    internal suspend fun taskAction(id: String, expected: Mission?, action: MissionAction?,
+        raw: String = "", value: String = "", images: List<Pair<String,String>> = emptyList(),
+        space: JianSpace? = null): Boolean {
+        recoveryReady.await()
+        val live = flowOf(id).value
+        if (live.hostId != null || id in deletedIds || ruleIdOfSession(id) != null || dao.get(id)?.parentId != null) return false
+        if (action == MissionAction.Replan && expected?.active == true) {
+            if (expected.reviewing || !taskAction(id, expected, MissionAction.Pause)) return false
+            val paused = missions.peek(id) ?: return false
+            if (paused.ticket != expected.ticket || paused.phase != MissionPhase.Paused || flowOf(id).value.running) return false
+            return taskAction(id, paused, action, raw, value, images, space)
+        }
+        val intent = taskIntent(value)
+        val workspace = taskWorkspace(id)
+        val next = missions.change(id) { old ->
+            if (old != expected && !(old != null && expected != null && old.active && old.ticket == expected.ticket &&
+                action in setOf(MissionAction.Cancel, MissionAction.Pause, MissionAction.Promote))) return@change null
+            if (old != null && old.workspace.isNotEmpty() && old.workspace != workspace && action != MissionAction.Cancel && !old.terminal) return@change null
+            if (live.running && old?.active != true) return@change null
+            if (action == MissionAction.Replace && intent?.kind != IntentKind.Goal) return@change null
+            when {
+                action == MissionAction.Replace || (action == null && (old == null || old.terminal)) -> {
+                    if (intent == null || intent.body.isBlank() || old?.active == true || old?.uncertain == true || !old?.jobs.isNullOrEmpty()) null
+                    else Mission(id, taskSafe(intent.body), intent.kind == IntentKind.Goal, workspace)
+                }
+                action != null -> old?.transition(action, intent?.body ?: value)
+                else -> null
+            }
+        } ?: return false
+        if (action == MissionAction.Cancel || action == MissionAction.Pause) {
+            if (expected?.active == true) stopLocalTurn(id, pause = action == MissionAction.Pause)
+            return true
+        }
+        if (action == MissionAction.Promote) {
+            engine.sdkIfReady()?.let { sdk ->
+                val local = localDispatchFor(id)
+                local.lock.withLock {
+                    if (missions.peek(id)?.ticket == next.ticket && missions.peek(id)?.active == true)
+                        configureMission(sdk, id, next)
+                }
+            }
+            return true
+        }
+        if (!next.active) return true
+        val promptText = raw.ifBlank { context.getString(when {
+            next.reviewing -> R.string.pg_replan
+            next.verifying -> R.string.pg_verify
+            action == MissionAction.Resume -> R.string.pg_resume
+            next.goal -> R.string.pg_start
+            else -> R.string.pg_execute
+        }) }
+        var sent = false
+        try {
+            sent = admittedPrompt(id, promptText, null, images, emptyList(), space, next.ticket)
+            return sent
+        } finally {
+            if (!sent && missions.peek(id)?.ticket == next.ticket) withContext(NonCancellable) { haltMission(id, "interrupted") }
+        }
+    }
+
+    private suspend fun configureMission(sdk: JsonRpcPeer, id: String, task: Mission?) {
+        val answer = sdk.request("android/session/task", buildJsonObject {
+            put("sessionId", id)
+            put("task", task?.contract() ?: kotlinx.serialization.json.JsonNull)
+        }) as? JsonObject
+        check(answer != null && answer.s("ticket") == task?.ticket) { context.getString(R.string.pg_sync) }
+    }
+
+    private suspend fun logMission(id: String, e: LoggedEvent) {
+        val old = missions.peek(id) ?: return
+        if (e.type !in setOf("turn/start","tool/call","tool/result",TURN_OUTCOME,"turn/end")) return
+        val answer = if (e.type == "turn/end" && old.reviewing) {
+            val events = flowOf(id).value.events
+            events.asReversed().asSequence().takeWhile { it.type != "turn/start" }
+                .firstOrNull { it.type == "assistant/message" && !it.isReplacement() && it.data.b("interrupted") != true }
+                ?.let { textOf(it.data.o("message")?.get("content")) }.orEmpty()
+        } else ""
+        missions.change(id) { current -> current?.takeIf { it.ticket == old.ticket }?.record(e, answer) }
+    }
+
     /**
      * User send from the composer. While a run is active the message waits in the app-side queue
      * (dsh 排队发送) unless [now] is set (插话发送) or it carries images: then it is steered into the
@@ -558,18 +649,29 @@ class SessionStore @Inject constructor(
      * engine problems: a failure becomes an `app/error` record in the log (shown as a failed
      * turn with a retry affordance) and the session goes back to idle.
      */
-    suspend fun prompt(sessionId: String, text: String, ruleId: Long? = null, images: List<Pair<String, String>> = emptyList(), attachments: List<JsonObject> = emptyList(), space: JianSpace? = null): Boolean {
+    suspend fun prompt(sessionId: String, text: String, ruleId: Long? = null, images: List<Pair<String, String>> = emptyList(), attachments: List<JsonObject> = emptyList(), space: JianSpace? = null): Boolean =
+        admittedPrompt(sessionId, text, ruleId, images, attachments, space, null)
+
+    private suspend fun admittedPrompt(sessionId: String, text: String, ruleId: Long?, images: List<Pair<String, String>>,
+        attachments: List<JsonObject>, space: JianSpace?, ticket: String?): Boolean {
         recoveryReady.await()
         synchronized(dataAdmission) {
             check(!maintenance.get()) { "正在备份或恢复，请完成后再发送" }
             admittedPrompts++
         }
-        try { return promptInternal(sessionId, text, ruleId, images, attachments, space) }
+        try { return promptInternal(sessionId, text, ruleId, images, attachments, space, ticket) }
         finally { synchronized(dataAdmission) { admittedPrompts-- } }
     }
 
-    private suspend fun promptInternal(sessionId: String, text: String, ruleId: Long?, images: List<Pair<String, String>>, attachments: List<JsonObject>, space: JianSpace?): Boolean {
+    private suspend fun promptInternal(sessionId: String, text: String, ruleId: Long?, images: List<Pair<String, String>>, attachments: List<JsonObject>, space: JianSpace?, ticket: String?): Boolean {
         if (sessionId in deletedIds) return false
+        val mission = if (ruleId == null) missions.state(sessionId).value else null
+        if (ticket != null && (mission?.ticket != ticket || !mission.active || flowOf(sessionId).value.running)) return false
+        if (ticket == null && mission?.active == true) return false
+        if (ticket == null && mission != null && !mission.terminal && mission.reviewing && !text.startsWith(APP_PROMPT_PREFIX)) {
+            // A queued/secondary sender must not turn a pending proposal into an unrestricted request.
+            return taskAction(sessionId, mission, MissionAction.Revise, text, text, images, space)
+        }
         val sendAccepted = EngineMetrics.shared.beginSend()
         val now = System.currentTimeMillis()
         val existing = dao.get(sessionId)
@@ -629,6 +731,13 @@ class SessionStore @Inject constructor(
                     check(requestPermission(sessionId, "workspace", "All files access")) { "需要文件访问权限才能使用 agent 工作目录" }
                 }
                 val binding = workspaces.ensure(sessionId, legacy)
+                if (ticket != null) {
+                    val workspace = taskWorkspace(sessionId)
+                    check(missions.change(sessionId) { m ->
+                        m?.takeIf { it.active && it.ticket == ticket && (it.workspace.isEmpty() || it.workspace == workspace) }
+                            ?.copy(workspace = workspace)
+                    } != null) { context.getString(R.string.pg_stale) }
+                }
                 if (live.events.none { it.seq >= 0 }) {
                     _pendingWorkingDirectories.update { if (sessionId in it) it else it + (sessionId to binding.rootPath) }
                 }
@@ -697,9 +806,18 @@ class SessionStore @Inject constructor(
                 confirmPhoneModel(sessionId, remoteChoice, sdk::request)
                 if (target.sdkIfReady() !== sdk) throw DesktopFailure("offline")
             }
+            suspend fun submit() = dispatchPrompt(sessionId, local, epoch) {
+                if (local != null && ruleId == null && ruleIdOfSession(sessionId) == null) {
+                    val task = missions.peek(sessionId)?.takeIf { it.active }
+                    check(task?.ticket == ticket) { context.getString(R.string.pg_stale) }
+                    if (mission != null || task != null) configureMission(sdk, sessionId, task)
+                    check(missions.peek(sessionId)?.takeIf { it.active }?.ticket == ticket && !wasStopped()) { context.getString(R.string.pg_stale) }
+                }
+                sdk.request("session/prompt", request)
+            }
             selectRemote()
             try {
-                dispatchPrompt(sessionId, local, epoch) { sdk.request("session/prompt", request) } ?: return false
+                submit() ?: return false
             } catch (e: JsonRpcException) {
                 // #57: the engine has this session, but not open in this generation (it was opened in an earlier one
                 // before any of its events reached the app, so it was not resumed above): open it, then prompt again.
@@ -715,7 +833,7 @@ class SessionStore @Inject constructor(
                 if (live.hostId == null) bindWorkspace(sdk, sessionId)
                 sendPendingWorkingDirectory(sdk, sessionId)
                 selectRemote()
-                dispatchPrompt(sessionId, local, epoch) { sdk.request("session/prompt", request) } ?: return false
+                submit() ?: return false
             }
             if (local != null && !appPrompt && ruleId == null && ruleIdOfSession(sessionId) == null) sendAccepted(gen)
             resumedIn[sessionId] = gen
@@ -743,7 +861,8 @@ class SessionStore @Inject constructor(
             fail(sessionId, "engine", context.getString(R.string.err_bg_start), null, retryText)
             val label = rule?.let { rules.get(it) }?.let { runCatching { RpcJson.decodeFromString(RuleSpec.serializer(), it.specJson).name }.getOrNull() }
                 ?: dao.get(sessionId)?.title ?: text.take(40)
-            DeferredRuns.post(context, sessionId, text, rule, label)
+            // A notification containing only the prompt cannot restore a plan's dispatch ticket.
+            if (ticket == null) DeferredRuns.post(context, sessionId, text, rule, label)
         } catch (e: EngineStartException) {
             if (wasStopped()) return false
             fail(sessionId, "engine", e.message ?: "", e.log, retryText)
@@ -792,6 +911,7 @@ class SessionStore @Inject constructor(
      * starts a fresh one.
      */
     suspend fun retry(sessionId: String, error: TurnError) {
+        if (missions.state(sessionId).value?.terminal == false) { toast(context.getString(R.string.pg_use)); return }
         if (flowOf(sessionId).value.running) return
         // The user asked for a new attempt: it may be continued automatically once again.
         autoContinued.remove(sessionId)
@@ -813,6 +933,7 @@ class SessionStore @Inject constructor(
      * to repeat what already took effect.
      */
     suspend fun continueTask(sessionId: String) {
+        if (missions.state(sessionId).value?.terminal == false) { toast(context.getString(R.string.pg_use)); return }
         if (flowOf(sessionId).value.running) return
         autoContinued.remove(sessionId)
         appendLocal(sessionId, "app/notice", buildJsonObject { put("kind", USER_CONTINUE); put("text", context.getString(R.string.user_continue_notice)) })
@@ -854,11 +975,13 @@ class SessionStore @Inject constructor(
 
     /** Stop the local turn; keep the existing compatibility behavior on stock remote hosts. */
     suspend fun stop(sessionId: String) {
+        haltMission(sessionId, "paused", cancel = true)
         val hostId = flowOf(sessionId).value.hostId
         if (hostId == null) stopLocalTurn(sessionId) else stopRuntime(remotes.engine(hostId))
     }
 
     suspend fun pauseTask(id: String) {
+        haltMission(id, "paused")
         if (flowOf(id).value.hostId == null) stopLocalTurn(id, pause = true)
     }
 
@@ -1339,6 +1462,7 @@ class SessionStore @Inject constructor(
             io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, it.id)
         }
         dao.get(sessionId)?.hostId?.let { phoneModels.forget(it, sessionId) }
+        missions.forget(sessionId)
         dao.delete(sessionId); dao.deleteEvents(sessionId); states.remove(sessionId)
         checkpoints.remove(sessionId)
         io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, sessionId)
@@ -1578,6 +1702,7 @@ class SessionStore @Inject constructor(
                         },
                     ).withLogged(logged)
                 }
+                if (appended && source === engine && gen > source.retiredGeneration) logMission(sessionId, logged)
                 logged.recordEngineUsage(EngineMetrics.shared, gen, local = source === engine && gen > source.retiredGeneration, appended = appended)
                 if (type == "session/title") data.s("title")?.let { onEngineTitle(sessionId, it) }
                 if (source.hostId == null && type == "turn/end") {
@@ -1617,18 +1742,7 @@ class SessionStore @Inject constructor(
      * failed `assistant/attempt`, whose usage exists only in the stream) its last usage report.
      */
     private fun slim(type: String, data: JsonObject): JsonObject {
-        if (type != "assistant/message" && type != "assistant/attempt") return data
-        val stream = data["stream"] as? JsonArray ?: return data
-        val first = stream.mapNotNull { (it as? JsonObject)?.l("time0") }.minOrNull()
-        val usage = if (data["usage"] != null) null else stream.mapNotNull { r ->
-            (r as? JsonObject)?.o("chunk")?.takeIf { it.s("type") == "usage" }?.o("usage")
-        }.lastOrNull()
-        val reported = data.o("usage") ?: usage
-        val outputDuration = assistantOutputDurationMs(stream, (reported?.l("reasoningTokens") ?: 0) > 0)
-        return JsonObject(data.filterKeys { it != "stream" } +
-            (if (first != null) mapOf("firstTokenTime" to JsonPrimitive(first)) else emptyMap()) +
-            (if (outputDuration != null) mapOf("outputDurationMs" to JsonPrimitive(outputDuration)) else emptyMap()) +
-            (if (usage != null) mapOf("usage" to usage) else emptyMap()))
+        return if (type in ASSISTANT_SETTLEMENTS) slimAssistantData(data) else data
     }
 
     suspend fun onServerRequest(method: String, params: JsonObject, gen: Int, source: SdkEngine): JsonElement {
@@ -2116,7 +2230,8 @@ class SessionStore @Inject constructor(
     }
 
     private suspend fun onTurnFinished(sessionId: String) {
-        if (waitForNetwork(sessionId)) return
+        if (missions.peek(sessionId)?.let { it.active && it.turn != null } == true) haltMission(sessionId, "interrupted")
+        if (missions.peek(sessionId)?.terminal != false && waitForNetwork(sessionId)) return
         val flow = flowOf(sessionId)
         val local = localDispatch[sessionId]
         val epoch = local?.stopEpoch?.get()
@@ -2204,7 +2319,8 @@ class SessionStore @Inject constructor(
         val recoveryCandidates = mutableListOf<String>()
         roots.forEach { id ->
             preservePartialReply(id)
-            if (!nativeCrash && retryInMs != null && safeForAutomaticRecovery(flowOf(id).value.events) && autoContinued.add(id)) {
+            haltMission(id, "interrupted")
+            if (missions.peek(id)?.terminal != false && !nativeCrash && retryInMs != null && safeForAutomaticRecovery(flowOf(id).value.events) && autoContinued.add(id)) {
                 recoveryCandidates += id
                 // Continues the same task: its queue stays and is sent after the continuation, as usual;
                 // steers the lost engine never ran join it (the resumed engine drops them).

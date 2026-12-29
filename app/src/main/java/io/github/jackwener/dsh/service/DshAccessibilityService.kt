@@ -18,6 +18,8 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.CapabilityHub
 import io.github.jackwener.dsh.core.capability.Frame
+import io.github.jackwener.dsh.core.capability.NativeSendButton
+import io.github.jackwener.dsh.core.capability.ScreenDecision
 import io.github.jackwener.dsh.core.capability.UiElement
 import io.github.jackwener.dsh.core.capability.WheelItem
 import io.github.jackwener.dsh.core.capability.WheelPlan
@@ -307,15 +309,25 @@ class DshAccessibilityService : AccessibilityService() {
         return DshInputMethodService.instance?.editorAction(search) == true
     }
 
-    /** Deletes the character before the cursor in the focused field (API 33+ input connection, else set text). */
-    fun deleteBackward(): Boolean {
-        if (Build.VERSION.SDK_INT >= 33) inputMethod?.currentInputConnection?.let { it.deleteSurroundingText(1, 0); return true }
-        val n = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
-        val t = n.text?.toString() ?: return false
-        if (t.isEmpty() || n.isPassword) return false
-        return n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t.dropLast(1))
+    /** Edit only the checked field. A failed or uncertain result never dispatches a second delete. */
+    fun deleteBackward(n: AccessibilityNodeInfo, displayId: Int): String? {
+        if (!n.refresh() || !n.isFocused || !n.isEditable || n.isPassword || !n.isEnabled || !n.isVisibleToUser) return null
+        val snapshot = snapshot(displayId)
+        if (snapshot.windowId != n.windowId || snapshot.packageName != n.packageName?.toString() ||
+            snapshot.nodes.singleOrNull { it.isEditable && it.isFocused } != n) return null
+        val text = io.github.jackwener.dsh.core.capability.TextInput.shownText(n) ?: return null
+        val (next, cursor) = io.github.jackwener.dsh.core.capability.TextInput.deleteRange(
+            text, n.textSelectionStart, n.textSelectionEnd) ?: return null
+        val accepted = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, android.os.Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, next)
         })
+        if (!accepted) return null
+        if (n.refresh() && n.isFocused && n.text?.toString() == next)
+            n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, android.os.Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, cursor)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, cursor)
+            })
+        return next
     }
 
     private fun walk(n: AccessibilityNodeInfo, depth: Int, system: Boolean, out: MutableList<AccessibilityNodeInfo>, els: MutableList<UiElement>) {
@@ -328,9 +340,12 @@ class DshAccessibilityService : AccessibilityService() {
             out += n
             val r = Rect().also(n::getBoundsInScreen)
             val flags = buildList {
-                if (n.isClickable) add("click"); if (n.isLongClickable) add("long"); if (n.isEditable) add("edit")
+                if (n.isClickable || (ScreenDecision.plainSend(text?.takeIf { it.isNotBlank() } ?: desc) && NativeSendButton.actionable(n))) add("click")
+                if (n.isLongClickable) add("long"); if (n.isEditable) add("edit")
                 if (n.isScrollable) add("scroll"); if (n.isCheckable) add(if (n.isChecked) "checked" else "unchecked")
                 if (!n.isEnabled) add("disabled"); if (n.isFocused) add("focused")
+                if (n.isSelected) add("selected")
+                if (android.os.Build.VERSION.SDK_INT >= 28 && n.isHeading) add("heading")
                 if (isWheel(n)) add("wheel")
             }
             els += UiElement(n.className?.toString()?.substringAfterLast('.') ?: "View", text, desc, n.viewIdResourceName?.substringAfter(":id/"),

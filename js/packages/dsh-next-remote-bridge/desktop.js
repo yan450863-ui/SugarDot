@@ -39,6 +39,8 @@ function history(events, before, tools, running) {
   let remaining = 100_000
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]
+    // Context pruning rewrites model history without adding a new message for the user.
+    if (event.surfaceOp != null && event.surfaceOp !== 'append') continue
     if (tools && ['turn/end','turn/start','app/stopped','app/error'].includes(event.type)) {
       running = false
       results.clear()

@@ -105,14 +105,21 @@ class ProvidersTest {
         assertEquals(listOf("m"), parseModelIds("""[{"id":"m"}]"""))
     }
 
+    @Test fun invalidIdsCannotBecomeSelectableModelsOrHideValidNames() {
+        assertEquals(listOf("alpha", "beta", "delta", "gamma"), parseModelIds("""{"data":[
+            null, true, 42, {"id":null}, {"id":{}}, {"id":"  "},
+            {"id":null,"name":"models/alpha"}, {"id":" beta "}, "delta", {"id":"","model":"gamma"}
+        ]}"""))
+        assertEquals(listOf("relay/x"), parseModelIds("""{"models":{"relay/x":{"name":"Display title"}}}"""))
+    }
+
     @Test fun presetsAreHttpsOpenAiCompatible() {
-        // Cloud presets are https; the local ones (Ollama, LM Studio) are http on the computer, key optional, address editable.
-        PRESETS.filter { it.id != CUSTOM && it.localHint == null }.forEach { assertTrue(it.id, it.baseUrl.startsWith("https://")) }
-        PRESETS.filter { it.localHint != null }.forEach {
-            assertTrue(it.id, it.baseUrl.startsWith("http://") && it.keyOptional && it.editableUrl && NetDiagnose.isOnDeviceAddress(it.baseUrl))
+        PRESETS.filter { it.id != CUSTOM }.forEach { assertTrue(it.id, it.baseUrl.startsWith("https://")) }
+        for (old in listOf("ollama", "lmstudio")) {
+            assertNull(presetOf(old))
+            assertTrue(custom.copy(preset = old).isRetiredLocalPreset())
         }
-        assertEquals("http://localhost:11434/v1", presetOf("ollama")!!.baseUrl)
-        assertEquals("http://localhost:1234/v1", presetOf("lmstudio")!!.baseUrl)
+        assertFalse(custom.isRetiredLocalPreset())
         listOf("siliconflow", "ark", "kimi", "zhipu", "minimax").forEach { assertTrue(it, presetOf(it) != null) }
         assertEquals(PRESETS.size, PRESETS.map { it.id }.toSet().size)
     }
@@ -135,6 +142,8 @@ class ProvidersTest {
         // Plain OpenAI / SiliconFlow / DashScope / Ollama: nothing reported; junk values ignored
         assertEquals(RemoteModel("gpt"), parseModels("""{"data":[{"id":"gpt","object":"model","owned_by":"openai","created":1}]}""").single())
         assertEquals(RemoteModel("bad"), parseModels("""{"data":[{"id":"bad","context_length":-1,"max_tokens":"lots"}]}""").single())
+        assertEquals(RemoteModel("fallback", 65536, 8192), parseModels("""{"data":[{"id":"fallback","context_window":4294967296,
+            "max_output_tokens":"4294967296","limits":{"contextWindow":"65536","maxTokens":8192}}]}""").single())
         // Keyed object listing
         assertEquals(listOf("k1"), parseModelIds("""{"models":{"k1":{"context_length":4096}}}"""))
     }

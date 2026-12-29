@@ -52,8 +52,8 @@ class AppTools @Inject constructor(
 
     override val tools = listOf(
         object : Tool("multi_app_check", ToolGroup.Apps, Risk.read, false,
-            "Read SugarDot, Jian App and Jian Browser connectivity. Checks installation, signing, switches, bridge readiness and download authorization. Does not open peer apps or change permissions.", {
-                bool("showDialog", "Show results in the current SugarDot chat when explicitly requested")
+            "Check Jian App/Browser installation, signatures, switches, bridge and download authorization without launching them or changing permissions.", {
+                bool("showDialog", "Only on explicit request")
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val results = diagnostics.check()
@@ -66,8 +66,8 @@ class AppTools @Inject constructor(
                 }).toString())
             }
         },
-        object : Tool("app_list", ToolGroup.Apps, Risk.read, false, "List installed user-launchable apps (label + package). Filter with query.", {
-            string("query", "Substring of app name or package")
+        object : Tool("app_list", ToolGroup.Apps, Risk.read, false, "List launchable apps and packages.", {
+            string("query", "Name or package substring")
             bool("includeSystem", "Include system apps")
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -82,8 +82,8 @@ class AppTools @Inject constructor(
             }
         },
         object : Tool("app_info", ToolGroup.Apps, Risk.read, false,
-            "Details of an installed app: version, install/update time, size, and its exported activities (full names usable as app_launch activity).", {
-            string("package", "Package name", required = true)
+            "Get version, dates, size and exported activities.", {
+            string("package", "", required = true)
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val p = args.reqStr("package")
@@ -99,11 +99,10 @@ class AppTools @Inject constructor(
             }
         },
         object : Tool("app_launch", ToolGroup.Apps, Risk.write, true,
-            "Open an app by package name (optionally a specific exported activity). With Shizuku it opens on your own background screen, " +
-                "so the user keeps using their phone; the screen_* tools then act there. The result says which screen was used.", {
-            string("package", "Package name", required = true)
-            string("activity", "Fully-qualified exported activity (optional)")
-            bool("readScreen", "SugarDive: set true only to continue a requested on-screen task. Returns available first-screen controls when screen reading is enabled. Omit for launch only.")
+            "Open by package. Returns which screen to use next.", {
+            string("package", "", required = true)
+            string("activity", "Full exported activity name")
+            bool("readScreen", "Preview controls only for requested screen tasks. Omit for launch only.")
             string(SCREEN, SCREEN_DESC, enum = listOf("agent", "main"))
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -114,10 +113,9 @@ class AppTools @Inject constructor(
             }
         },
         object : Tool("app_open_link", ToolGroup.Apps, Risk.write, true,
-            "Open a URI/deep link (https:, tel:, geo:, mailto:, app schemes like weixin://, alipays://, etc.). " +
-                "Like app_launch it opens on your background screen when there is one.", {
+            "Open URI or app deep link.", {
                 string("uri", "The URI", required = true)
-                string("package", "Restrict to this app (optional)")
+                string("package", "")
                 string(SCREEN, SCREEN_DESC, enum = listOf("agent", "main"))
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -127,11 +125,11 @@ class AppTools @Inject constructor(
             }
         },
         object : Tool("app_send_intent", ToolGroup.Apps, Risk.write, true,
-            "Start an activity with an explicit Android intent (action/data/type/package; extras values may be strings, numbers or booleans).", {
+            "Start Android activity. Extras accept string, number or boolean.", {
                 string("action", "e.g. android.settings.BLUETOOTH_SETTINGS", required = true)
                 string("data", "Data URI")
                 string("type", "MIME type")
-                string("package", "Target package")
+                string("package", "")
                 obj("extras", "String extras {key: value}")
                 string(SCREEN, SCREEN_DESC, enum = listOf("agent", "main"))
             }) {
@@ -158,7 +156,7 @@ class AppTools @Inject constructor(
         object : Tool("share_to_app", ToolGroup.Apps, Risk.write, true, "Share files and/or text to another app (opens the share target).", {
             strings("paths", "Files to share")
             string("text", "Text to share")
-            string("package", "Target app package (optional: otherwise the system chooser opens)")
+            string("package", "Omit for chooser")
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val root = Environment.getExternalStorageDirectory()

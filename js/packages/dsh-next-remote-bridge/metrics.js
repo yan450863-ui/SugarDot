@@ -5,21 +5,26 @@ const positive = n => count(n) || undefined
 const fields = ['uncached', 'output', 'read', 'write', 'reasoning', 'reportedInput', 'missing', 'writtenReports']
 const empty = () => Object.fromEntries(fields.map(key => [key, 0]))
 const input = u => u.uncached + u.read + u.write
+const counters = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens',
+  'input', 'output', 'cacheRead', 'cacheWrite']
+const hasUsage = u => u != null && typeof u === 'object' && counters.some(key => count(u[key]) != null)
 function add(total, u) {
   for (const key of fields) total[key] += u[key]
 }
 function sample(data, at, start) {
   const stream = Array.isArray(data.stream) ? data.stream : []
-  const raw = data.usage ?? stream.findLast(r => r?.type === 'chunk' && r.chunk?.type === 'usage')?.chunk?.usage
-  const read = count(raw?.cacheReadTokens ?? raw?.cacheRead)
-  const write = count(raw?.cacheWriteTokens ?? raw?.cacheWrite)
-  const u = { uncached: count(raw?.inputTokens ?? raw?.input) ?? 0, output: count(raw?.outputTokens ?? raw?.output) ?? 0,
+  const raw = hasUsage(data.usage) ? data.usage :
+    stream.findLast(r => r?.type === 'chunk' && r.chunk?.type === 'usage' && hasUsage(r.chunk.usage))?.chunk.usage
+  const read = count(raw?.cacheReadTokens) ?? count(raw?.cacheRead)
+  const write = count(raw?.cacheWriteTokens) ?? count(raw?.cacheWrite)
+  const u = { uncached: count(raw?.inputTokens) ?? count(raw?.input) ?? 0, output: count(raw?.outputTokens) ?? count(raw?.output) ?? 0,
     reasoning: count(raw?.reasoningTokens) ?? 0, read: read ?? 0, write: write ?? 0,
     missing: read == null ? 1 : 0, writtenReports: write == null ? 0 : 1 }
   u.reportedInput = read == null ? 0 : input(u)
   let first, last, reasoning = false, invalid = false
   for (const frame of stream) {
-    if (!['text-chunks', 'reasoning-chunks', 'tool-call-chunks'].includes(frame?.type) || !positive(frame.time0) || !Array.isArray(frame.dt)) continue
+    if (!['text-chunks', 'reasoning-chunks', 'tool-call-chunks'].includes(frame?.type)) continue
+    if (!positive(frame.time0) || !Array.isArray(frame.dt)) { invalid = true; continue }
     if (frame.type === 'reasoning-chunks') reasoning = true
     let end = frame.time0
     for (const d of frame.dt) {
@@ -80,7 +85,7 @@ export function desktopMetrics(events, values, messages, zone) {
     if (record && (input(total) || total.output)) {
       const at = turn.start
       record.stats = { usage: total, start: at, end: end >= at ? end : undefined,
-        latency: count(turn.samples[0]?.first - at), timed, ms, estimated, partial,
+        latency: count(turn.firstToken - at), timed, ms, estimated, partial,
         calls: turn.samples.length, tools: turn.tools }
     }
     turn = undefined
@@ -89,9 +94,9 @@ export function desktopMetrics(events, values, messages, zone) {
   function begin(time, n) { turn = { start: count(time), n, samples: [], tools: 0 } }
   for (const event of events) {
     const { type, data: d, time, seq } = event
-    if (!d) continue
+    if (!d || (event.surfaceOp != null && event.surfaceOp !== 'append')) continue
     if (type === 'turn/start') { finish(); begin(time, d.turn); delete out.result }
-    if (type === 'user/message' && d.source?.kind === 'user' && (!event.surfaceOp || event.surfaceOp === 'append')) {
+    if (type === 'user/message' && d.source?.kind === 'user') {
       if (turn?.samples.length) finish(time)
       if (!turn) begin(time, d.turn)
       turn.start = count(time) ?? turn.start
@@ -100,8 +105,9 @@ export function desktopMetrics(events, values, messages, zone) {
     if (type === 'request/context') window = positive(d.contextWindow)
     if (type === 'step/start') step = { time: count(time), turn: d.turn, step: d.step }
     if (type === 'step/end') step = undefined
-    if (type === 'llm/retry-started' && turn && turn.previous === d.turn + ':' + d.step) {
-      turn.previous = undefined
+    if (type === 'llm/retry-started' && count(d.turn) != null && count(d.step) != null &&
+        (turn?.previous === d.turn + ':' + d.step || (step?.turn === d.turn && step.step === d.step))) {
+      if (turn) turn.previous = undefined
       step = { time: count(time), turn: d.turn, step: d.step }
     }
     if (type === 'tool/call') { out.tools++; if (turn) turn.tools++ }
@@ -115,6 +121,9 @@ export function desktopMetrics(events, values, messages, zone) {
       const key = count(d.turn) != null && count(d.step) != null ? d.turn + ':' + d.step : undefined
       const start = key && step?.turn === d.turn && step?.step === d.step ? step.time : undefined
       const s = sample(d, time, start)
+      // Failed attempts can have a partial stream that never reached the transcript.
+      // Only the first settled assistant message can report turn latency.
+      if (type === 'assistant/message' && !Object.hasOwn(turn, 'firstToken')) turn.firstToken = s.first
       const source = d.message?.source
       if (typeof source?.provider === 'string' && typeof source.model === 'string' &&
         [source.provider, source.model].every(value => value && value.length <= 128 && !value.includes('://')))
@@ -126,7 +135,6 @@ export function desktopMetrics(events, values, messages, zone) {
             s.duration = previous.duration
             s.estimate = previous.estimate
           }
-          s.first ??= previous.first
           turn.samples[turn.samples.length - 1] = s
         }
       } else turn.samples.push(s)

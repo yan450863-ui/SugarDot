@@ -983,9 +983,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 	var out []Model
 	vercel, together, jina := VercelGateway(url), TogetherAPI(url), JinaAPI(url)
 	for i, r := range rows {
-		id := r.ID
+		id := strings.TrimSpace(r.ID)
 		if id == "" {
-			id = r.Name
+			id = strings.TrimSpace(r.Name)
 		}
 		// Jina AI's list names each model "jina-ai/<model>", the shape
 		// OpenRouter asks of the providers it lists, but its API takes
@@ -1001,7 +1001,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		if i < len(raws) && CodexEntry(raws[i]) {
 			codex = raws[i]
 			if id == "" {
-				id = r.Slug // Codex's catalog names a model by its slug alone
+				id = strings.TrimSpace(r.Slug) // Codex's catalog names a model by its slug alone
 			}
 		}
 		if id == "" {
@@ -1015,22 +1015,15 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		// its retrieval models too; a vendor's general list still leaves
 		// out models agents can't chat with.
 		decision := r.Kind == "decision" || strings.EqualFold(r.Type, "decision")
-		ins, outs := Kinds(r.Modalities.Input), Kinds(r.Modalities.Output)
-		if ins == nil && outs == nil {
-			// Volcengine Ark's names: {"input_modalities": […],
-			// "output_modalities": ["video"]}
-			ins, outs = Kinds(r.Modalities.InputModalities), Kinds(r.Modalities.OutputModalities)
+		// Vendors can put inputs and outputs at different nesting levels.
+		// A model that generates images need not accept them.
+		ins := listedKinds(r.Modalities.Input, r.Modalities.InputModalities, r.Inputs)
+		if ins == nil {
+			ins = listedKinds(r.Architecture.InputModalities, r.Modalities.Flat, nil)
 		}
-		if ins == nil && outs == nil && (r.Inputs != nil || r.Outputs != nil) {
-			// the same names at the row's top level, the shape OpenRouter
-			// asks of a provider's list (Jina AI's): "output_modalities":
-			// ["embeddings"] for an embedding model
-			ins, outs = Kinds(strs(r.Inputs)), Kinds(strs(r.Outputs))
-		}
-		if ins == nil && r.Modalities.Flat != nil {
-			// a flat "modalities": ["text", "image"] array, where no input
-			// list was named separately
-			ins = Kinds(r.Modalities.Flat)
+		outs := listedKinds(r.Modalities.Output, r.Modalities.OutputModalities, r.Outputs)
+		if outs == nil {
+			outs = Kinds(r.Architecture.OutputModalities)
 		}
 		// a model the list says makes videos: another magpie's kind, or,
 		// where the list marks no kind, Ark's domain "VideoGeneration" or
@@ -1134,6 +1127,9 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 			name = id
 		}
 		input := imageInput(ins)
+		if input == nil {
+			input = r.listedVision()
+		}
 		apis := EndpointAPIs(r.Endpoints)
 		if native := EndpointAPIs(r.Native); len(native) > 0 {
 			apis = native
@@ -1143,14 +1139,7 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		}
 		m := Model{ID: id, Name: name, Plain: plain, By: strings.TrimSpace(r.By), ImageInput: input, APIs: apis, Draws: drawer, Films: films, Decides: decision, Serves: serves,
 			InputModalities: ins, OutputModalities: outs}
-		if n, ok := r.ContextLength.(float64); ok && n > 0 {
-			m.Context = int(n)
-		} else if n, ok := r.Window.(float64); vercel && ok && n > 0 {
-			m.Context = int(n) // Vercel's context_window
-		}
-		if n, ok := r.Output.(float64); ok && n > 0 {
-			m.Output = int(n)
-		}
+		r.applyLimits(&m)
 		m.Efforts = levelsOf(r.Levels)
 		if SyntheticAPI(url) {
 			syntheticFacts(&m, r)
@@ -1166,12 +1155,11 @@ func fetchPage(ctx context.Context, url, key string, anthropic bool, headers map
 		if len(r.Price) > 0 && json.Unmarshal(r.Price, &pr) == nil && pr != nil && pr.sane() {
 			m.Price = pr
 		}
-		if codex != nil {
-			codexFacts(&m, r, codex)
-		} else if n, ok := r.MaxWindow.(float64); ok && headers["X-Magpie-Drawers"] != "" && m.Context > 0 && int(n) > m.Context {
-			// another magpie's word on the most its model may be raised
-			// to above context_length (Copilot's tiered windows, #7296)
-			m.MaxContext = int(n)
+		m.Codex = codex
+		if codex != nil || (headers["X-Magpie-Drawers"] != "" && m.Context > 0) {
+			if n := listedTokens(r.MaxWindow); n > m.Context {
+				m.MaxContext = n
+			}
 		}
 		kimiFacts(&m, r)
 		m.Free = m.Free || goFree(r.Go)
@@ -1225,24 +1213,78 @@ type liveModalities struct {
 func (m *liveModalities) UnmarshalJSON(data []byte) error {
 	*m = liveModalities{}
 	var obj struct {
-		Input            []string `json:"input"`
-		Output           []string `json:"output"`
-		InputModalities  []string `json:"input_modalities"`
-		OutputModalities []string `json:"output_modalities"`
+		Input            []any `json:"input"`
+		Output           []any `json:"output"`
+		InputModalities  []any `json:"input_modalities"`
+		OutputModalities []any `json:"output_modalities"`
 	}
 	if json.Unmarshal(data, &obj) == nil {
-		m.Input = obj.Input
-		m.Output = obj.Output
-		m.InputModalities = obj.InputModalities
-		m.OutputModalities = obj.OutputModalities
+		m.Input = modalityNames(obj.Input)
+		m.Output = modalityNames(obj.Output)
+		m.InputModalities = modalityNames(obj.InputModalities)
+		m.OutputModalities = modalityNames(obj.OutputModalities)
 		return nil
 	}
-	var flat []string
+	var flat []any
 	if json.Unmarshal(data, &flat) == nil {
-		m.Flat = flat
-		return nil
+		m.Flat = modalityNames(flat)
 	}
 	return nil
+}
+
+// Decode through []any because decoding [null] into []string yields [""],
+// which would incorrectly override an explicit vision flag with text-only.
+func modalityNames(items []any) []string {
+	if items == nil {
+		return nil
+	}
+	names := strs(items)
+	if len(names) != len(items) {
+		return nil
+	}
+	return names
+}
+
+// Keep the same precedence as the Android catalog reader. An invalid value
+// must not hide a lower-priority declaration of the same limit.
+type liveLimits struct {
+	ContextLength    any `json:"context_length"`
+	Window           any `json:"context_window"`
+	ModelLength      any `json:"max_model_len"`
+	MaxContextLength any `json:"max_context_length"`
+	MaxInput         any `json:"max_input_tokens"`
+	Ctx              any `json:"n_ctx"`
+	InputLimit       any `json:"inputTokenLimit"`
+	ContextWindow    any `json:"contextWindow"`
+	ContextSize      any `json:"context_size"`
+	Output           any `json:"max_output_tokens"`
+	Completion       any `json:"max_completion_tokens"`
+	OutputLimit      any `json:"outputTokenLimit"`
+	Tokens           any `json:"max_tokens"`
+	MaxOutputTokens  any `json:"maxOutputTokens"`
+	MaxTokens        any `json:"maxTokens"`
+}
+
+func (l *liveLimits) fill(m *Model) {
+	if m.Context == 0 {
+		m.Context = listedTokens(l.ContextLength, l.Window, l.ModelLength, l.MaxContextLength, l.MaxInput, l.Ctx, l.InputLimit, l.ContextWindow, l.ContextSize)
+	}
+	if m.Output == 0 {
+		m.Output = listedTokens(l.Output, l.Completion, l.OutputLimit, l.Tokens, l.MaxOutputTokens, l.MaxTokens)
+	}
+}
+
+func (r *liveModel) applyLimits(m *Model) {
+	r.liveLimits.fill(m)
+	for _, raw := range []json.RawMessage{r.TopProvider, r.Meta, r.Metadata, r.Limits} {
+		if m.Context > 0 && m.Output > 0 {
+			break
+		}
+		var nested liveLimits
+		if len(raw) > 0 && json.Unmarshal(raw, &nested) == nil {
+			nested.fill(m)
+		}
+	}
 }
 
 type liveModel struct {
@@ -1252,7 +1294,12 @@ type liveModel struct {
 	// object ({"input":[…],"output":[…]} or Volcengine Ark's
 	// {"input_modalities":[…],"output_modalities":[…]}), or a flat string
 	// array (["text","image"]); any odd value mustn't lose the whole list
-	Modalities liveModalities `json:"modalities"`
+	Modalities     liveModalities `json:"modalities"`
+	Architecture   liveModalities `json:"architecture"`
+	Capabilities   any            `json:"capabilities"`
+	SupportsVision any            `json:"supports_vision"`
+	SupportsImage  any            `json:"supports_image_input"`
+	Vision         any            `json:"vision"`
 	// what Volcengine Ark's list says a model is for: "LLM",
 	// "VideoGeneration", "ImageGeneration"…
 	Domain string `json:"domain"`
@@ -1260,16 +1307,17 @@ type liveModel struct {
 	// Code's Claude models on /messages alone, its open ones on
 	// /chat/completions and /responses
 	Endpoints []string `json:"supported_endpoints"`
-	// the context window, where the list tells it (OpenRouter, Command
-	// Code); any, as a vendor's odd value mustn't lose the whole list
-	ContextLength any `json:"context_length"`
+	liveLimits
+	TopProvider json.RawMessage `json:"top_provider"`
+	Meta        json.RawMessage `json:"meta"`
+	Metadata    json.RawMessage `json:"metadata"`
+	Limits      json.RawMessage `json:"limits"`
 	// what another magpie's list tells of each model: the APIs its own
 	// provider serves it on, where a request goes on as it is rather
 	// than translated (native_endpoints), its longest reply and its
 	// reasoning levels. any, as a vendor's odd value mustn't lose the
 	// whole list
 	Native []string `json:"native_endpoints"`
-	Output any      `json:"max_output_tokens"`
 	Levels any      `json:"supported_reasoning_levels"`
 	// another magpie's name for the model with its provider there after
 	// it, and "image", "video" or "decision" for its other models
@@ -1310,7 +1358,6 @@ type liveModel struct {
 	// most it may be raised to, and what it takes. any, as an odd value
 	// mustn't lose the whole list
 	Slug      string `json:"slug"`
-	Window    any    `json:"context_window"`
 	MaxWindow any    `json:"max_context_window"`
 	Inputs    any    `json:"input_modalities"`
 	// what a model gives, at the row's top level: OpenRouter's shape for
@@ -1385,29 +1432,54 @@ func kimiFacts(m *Model, r liveModel) {
 	}
 }
 
-// codexFacts reads what a Codex catalog entry says of its model into m:
-// the window, the most it may be raised to and whether it takes images,
-// where the row says nothing else of them. The entry itself is kept
-// whole in m.Codex.
-func codexFacts(m *Model, r liveModel, raw json.RawMessage) {
-	m.Codex = raw
-	if n, ok := r.Window.(float64); ok && n > 0 && m.Context == 0 {
-		m.Context = int(n)
+// Preserve a declared empty list. Reject malformed lists instead of turning
+// them into a claim that the model has no image input.
+func listedKinds(primary, alternate []string, flat any) []string {
+	if primary != nil {
+		return Kinds(primary)
 	}
-	if n, ok := r.MaxWindow.(float64); ok && int(n) > m.Context {
-		m.MaxContext = int(n)
+	if alternate != nil {
+		return Kinds(alternate)
 	}
-	if xs, ok := r.Inputs.([]any); ok && m.InputModalities == nil {
-		in := []string{}
-		for _, x := range xs {
-			if s, ok := x.(string); ok {
-				in = append(in, s)
-			}
+	items, _ := flat.([]any)
+	return Kinds(modalityNames(items))
+}
+
+func (r *liveModel) listedVision() *bool {
+	caps, _ := r.Capabilities.(map[string]any)
+	for _, field := range []any{caps["vision"], r.SupportsVision, r.SupportsImage, r.Vision} {
+		if b, ok := field.(bool); ok {
+			return &b
 		}
-		in = Kinds(in)
-		m.InputModalities, m.ImageInput = in, imageInput(in)
-		m.Images = *m.ImageInput
+		if s, ok := field.(string); ok && (s == "true" || s == "false") {
+			b := s == "true"
+			return &b
+		}
 	}
+	for _, name := range listedKinds(nil, nil, r.Capabilities) {
+		if name == "vision" || name == "image" {
+			yes := true
+			return &yes
+		}
+	}
+	return nil
+}
+
+// Use the first positive whole token count. Android also accepts numeric
+// strings from compatible endpoints. Invalid values leave later hints usable.
+func listedTokens(fields ...any) int {
+	for _, field := range fields {
+		n, ok := field.(float64)
+		if s, isString := field.(string); isString {
+			var err error
+			n, err = strconv.ParseFloat(strings.TrimSpace(s), 64)
+			ok = err == nil
+		}
+		if ok && n > 0 && n <= math.MaxInt32 && math.Trunc(n) == n {
+			return int(n)
+		}
+	}
+	return 0
 }
 
 // tiersOf are the ids of a list's service_tiers, as Codex's catalog

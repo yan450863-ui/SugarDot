@@ -124,8 +124,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
 
     override val tools = listOf(
         object : Tool("file_search", ToolGroup.Files, Risk.read, false,
-            "Find files on shared storage by name pattern and/or text content. Fast (ripgrep). Use before reading or modifying files. " +
-                "Android/data and Android/obb are only searched when 'dir' points inside them (through Shizuku on Android 11+).", {
+            "Find files by name or content before editing. Search Android/data or Android/obb only by dir inside them (Shizuku on Android 11+).", {
                 string("name", "Glob on file name, e.g. '*.pdf' or '*invoice*'")
                 string("content", "Text the file must contain (literal, case-insensitive; text files only)")
                 bool("regex", "Treat content as a regular expression")
@@ -244,9 +243,8 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             }
         },
         object : Tool("file_read", ToolGroup.Files, Risk.read, false,
-            "Read a shared-storage file. Text files and SVG return source text (use offset/limit lines; GBK/GB18030 is detected); raster images return the image " +
-                "(any size, HEIC included); PDF, Word (docx), Excel (xlsx) and PowerPoint (pptx) return their text.$PRIVATE_NOTE", {
-                string("path", "File path", required = true)
+            "Read text/SVG (GBK detected), image incl. HEIC, or text from PDF/docx/xlsx/pptx.$PRIVATE_NOTE", {
+                string("path", "", required = true)
                 int("offset", "First line (0-based)")
                 int("limit", "Number of lines, default 400")
                 string("pages", "PDF only: page range like \"1-5\" (default the first 10 pages)")
@@ -367,7 +365,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
             }
         },
         object : Tool("file_write", ToolGroup.Files, Risk.write, false, "Create or overwrite a text file (or append).$PRIVATE_NOTE", {
-            string("path", "File path", required = true)
+            string("path", "", required = true)
             string("content", "Text content", required = true)
             bool("append", "Append instead of overwrite")
         }) {

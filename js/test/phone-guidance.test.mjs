@@ -11,6 +11,8 @@ import { compactionInstruction, checkpointPreamble, nudgeText } from '../package
 import { launchPreviewAllowed, toolDescription } from '../packages/plugin-device/index.js'
 
 const device = [
+  { name: 'app_guide', group: 'apps', risk: 'read' },
+  { name: 'app_note', group: 'apps', risk: 'dangerous' },
   { name: 'file_export_to_agent', group: 'files' },
   { name: 'file_move_to_agent', group: 'files' },
   { name: 'screen_read', group: 'screen', needsUnlock: true },
@@ -20,6 +22,22 @@ const device = [
   { name: 'jian_module_install', group: 'apps' },
   { name: 'jian_module_inspect', group: 'apps' },
 ]
+
+test('read-only conversations keep method lookup but do not suggest editing through the screen guide', async t => {
+  const h = harness(t), a = h.agent('lookup'), b = h.agent('other')
+  const child = h.agent('child', { parentSession: 'lookup' })
+  const mode = h.handlers.get('sdk-extensions/resolve')[0]('android/session/permission')
+  const guide = async agent => (await h.registered.get('sugardot_guide').execute({ topic: 'screen' }, { agent })).content[0].text
+  mode({ sessionId: 'lookup', preset: 'read-only' })
+  for (const text of [h.prompt(a), await guide(a), await guide(child),
+    systemPromptSection('zh-CN', device, { guide: false, permissionPreset: 'read-only' })]) {
+    assert.match(text, /app_guide/)
+    assert.doesNotMatch(text, /app_note/)
+  }
+  assert.match(await guide(b), /app_note/)
+  mode({ sessionId: 'lookup', preset: 'workspace-write' })
+  assert.match(await guide(child), /app_note/)
+})
 
 test('dangerous tool footer does not contradict Full permission', () => {
   const text = toolDescription({ name: 'file_delete', description: 'Delete the named file.', risk: 'dangerous', needsUnlock: false })
@@ -93,7 +111,7 @@ test('production prompt wiring keeps detailed guides out of the prefix; loading 
   assert.doesNotMatch(before, /default external folder|Before building or converting|Operating apps on screen|Gecko/)
   assert.equal(h.ctx.tools.get('screen_read', a), undefined)
   const screen = await h.registered.get('sugardot_guide').execute({ topic: 'screen' }, { agent: a })
-  assert.match(screen.content[0].text, /hand_to_user|loop-guard/)
+  assert.match(screen.content[0].text, /hand_to_user|Navigation hint/)
   assert.equal(h.ctx.tools.get('screen_read', a), undefined, 'documentation must not activate tools')
   const canRead = agent => launchPreviewAllowed(h.ctx, agent, 'app_launch', { readScreen: true })
   assert.equal(canRead(a), false)

@@ -81,21 +81,41 @@ class StableIds(private val maxShift: Int = 48, private val maxRelocate: Int = 5
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, UiElement>) = size > 600
     }
 
+    // Same app, same button, different item. Keep row labels only in the transient frame.
+    // A changed neighbourhood invalidates the old number instead of silently moving it to another row.
+    private fun row(elements: List<UiElement>, index: Int): List<String> {
+        val target = elements[index]
+        return elements.asSequence().filter { e ->
+            !e.editable && !e.system && e.readable && e.identity != target.identity &&
+                abs(e.y - target.y) <= 40 && e.x != target.x
+        }.sortedBy { it.x }.take(4).map { it.identity }.toList()
+    }
+
     /** An empty read during a transition (no app, no elements) does not become the base of the next one. */
     @Synchronized
     fun assign(packageName: String?, elements: List<UiElement>, windowId: Int? = null): Frame {
         if (packageName == null && elements.isEmpty()) return Frame(++seq, null, elements, emptyList())
         val prev = latest?.takeIf { it.packageName == packageName && it.windowId == windowId }
         val free = prev?.elements?.indices?.groupBy { prev.elements[it].identity }?.mapValues { it.value.toMutableList() }.orEmpty()
-        val ids = elements.map { e ->
+        val repeated = if (prev == null) emptySet() else buildSet {
+            free.forEach { (key, group) -> if (group.size > 1) add(key) }
+            elements.groupingBy { it.identity }.eachCount().forEach { (key, count) -> if (count > 1) add(key) }
+        }
+        val ids = elements.mapIndexed { i, e ->
             val candidates = free[e.identity]
-            val best = candidates?.minByOrNull { j -> dist(prev!!.elements[j], e) }?.takeIf { j -> dist(prev!!.elements[j], e) <= maxShift }
+            val best = candidates?.minByOrNull { j -> dist(prev!!.elements[j], e) }?.takeIf { j ->
+                val old = requireNotNull(prev)
+                dist(old.elements[j], e) <= maxShift && (e.identity !in repeated || row(old.elements, j) == row(elements, i))
+            }
             if (best != null) { candidates.remove(best); prev!!.ids[best] } else "$prefix${next++}"
         }
         if (prev == null) retired.clear()
         prev?.let { old ->
             val kept = ids.toSet()
-            old.ids.forEachIndexed { i, id -> if (id !in kept) retired[id] = old.elements[i] }
+            old.ids.forEachIndexed { i, id ->
+                if (id !in kept && old.elements[i].identity !in repeated) retired[id] = old.elements[i]
+            }
+            if (repeated.isNotEmpty()) retired.entries.removeAll { it.value.identity in repeated }
         }
         ids.forEach { retired.remove(it) }
         return Frame(++seq, packageName, elements, ids, windowId).also { latest = it }

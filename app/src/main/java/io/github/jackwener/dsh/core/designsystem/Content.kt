@@ -371,9 +371,9 @@ fun Screenshot(file: File, modifier: Modifier = Modifier, maxHeight: Dp = 240.dp
 @Composable
 fun Lightbox(file: File, onDismiss: () -> Unit) {
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
-        var ratio by remember(file) { mutableFloatStateOf(1f) }
+        var ratio by remember(file) { mutableFloatStateOf(0f) }
         Box(Modifier.fillMaxSize().background(Color(0xE0000000)), contentAlignment = Alignment.Center) {
-            AsyncImage(file, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize().imageZoom(file, ratio),
+            AsyncImage(file, stringResource(R.string.file_preview_zoom), Modifier.fillMaxSize().imageZoom(file, ratio, onDismiss),
                 contentScale = ContentScale.Fit, onSuccess = {
                     val size = it.painter.intrinsicSize
                     if (size.width > 0f && size.height > 0f) ratio = size.width / size.height

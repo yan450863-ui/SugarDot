@@ -51,6 +51,7 @@ private val Note.title: String get() = goal.ifBlank {
 }
 
 internal val ExperienceEntry.status: String get() = when {
+    pending && note.replaces != null -> "建议更正 · 确认后替换原经验"
     pending && !note.enabled -> "待确认 · 保存后仍停用"
     pending && note.teaching -> "你的示范 · 确认后才会使用"
     pending -> "待确认 · 确认后才会使用"
@@ -70,7 +71,7 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
         scope.launch { try { action() } finally { busy = null } }
     }
     fun approve(entry: ExperienceEntry) = submit(entry) {
-        val saved = vm.approve(entry.note.id)
+        val saved = vm.approve(entry.note)
         dialog = null
         if (saved == null) {
             context.experienceNotice(context.getString(R.string.experience_ui_save_error))
@@ -119,6 +120,13 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
             DButton("改正", { dialog = id to ExperienceDialog.Correct })
         }) {
             ExperienceHeader(entry)
+            note.replaces?.let { original ->
+                rows.firstOrNull { it.note.id == original }?.let {
+                    Text("原经验", style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                    ExperienceBody(it.note)
+                    Text("建议更正", style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                }
+            }
             ExperienceBody(note)
             Text(entry.status, style = DshType.s14, color = Dsh.colors.labelSecondary)
             Text(listOfNotNull(
@@ -151,7 +159,7 @@ private fun ExperienceCard(
             Column(Modifier.fillMaxWidth().pressable(detail, onClickLabel = "查看经验详情"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ExperienceHeader(entry, chevron = true)
-                ExperienceBody(entry.note)
+                ExperienceBody(entry.note, preview = !entry.pending)
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     val icon = when {
                         entry.pending -> R.drawable.dsw_info_outline
@@ -173,7 +181,7 @@ private fun ExperienceCard(
                         }
                         TextButton(onClick = correct, enabled = !busy) { Text("改正", style = DshType.s14m, color = colors.selectionAccent) }
                     }
-                    DButton("保存经验", save, enabled = !busy)
+                    DButton(if (entry.note.replaces != null) "确认更正" else "保存经验", save, enabled = !busy)
                 }
             } else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("允许下次参考", Modifier.weight(1f), style = DshType.s14)
@@ -200,9 +208,17 @@ private fun ExperienceHeader(entry: ExperienceEntry, chevron: Boolean = false) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExperienceBody(note: Note) {
+private fun ExperienceBody(note: Note, preview: Boolean = false) {
     val steps = note.experienceSteps()
-    if (steps.isEmpty()) Text(note.text, style = DshType.s14, color = Dsh.colors.labelPrimary)
+    if (note.method != null) {
+        if (note.text != note.goal) Text(note.text, style = DshType.s14)
+        if (preview) Text("操作步骤 · " + note.method.size, style = DshType.s14)
+        else note.method.forEachIndexed { i, step -> Text((i + 1).toString() + ". " + step, style = DshType.s14) }
+    } else if (steps.isEmpty() || preview && steps.size > 3) Text(
+        if (steps.isEmpty()) note.text else steps.joinToString(" → "),
+        style = DshType.s14, color = Dsh.colors.labelPrimary,
+        maxLines = if (preview) 2 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
+    )
     else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         steps.forEachIndexed { index, label ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -247,9 +263,10 @@ private fun ExperienceCorrection(
         DInput(goal, { goal = it; error = null }, Modifier.semantics { contentDescription = "经验名称" },
             placeholder = if (note.teaching) "经验名称" else "经验名称（选填）", enabled = !saving)
         DInput(text, { text = it; error = null }, Modifier.semantics { contentDescription = "经验内容" },
-            placeholder = "经验内容", singleLine = false, minLines = 2, enabled = !saving)
+            placeholder = if (steps.isEmpty()) "例如，查物流直接在订单页搜商品名" else "我的 → 全部订单", singleLine = false, minLines = 2, enabled = !saving)
         error?.let { Text(it, style = DshType.s14, color = Dsh.colors.error) }
         if (steps.isNotEmpty()) Text("用箭头、斜杠或换行分隔入口名称。", style = DshType.xs13)
-        Text(stringResource(R.string.experience_ui_correct), style = DshType.xs13)
+        Text(if (steps.isEmpty()) "保留必要步骤，不填个人信息。" else stringResource(R.string.experience_ui_correct),
+            style = DshType.xs13)
     }
 }

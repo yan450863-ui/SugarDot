@@ -315,17 +315,16 @@ private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit, signIn
                     onClick = { dismiss(); open(ProviderRoute(id = NATIVE_DEEPSEEK)) })
             }
         }
-        val (local, cloud) = PRESETS.filter { it.id != CUSTOM && matches(it.name + " " + it.id) }.partition { it.localHint != null }
-        for ((label, items) in listOf(R.string.ms_common to cloud, R.string.ms_local to local)) {
-            if (items.isEmpty()) continue
-            ServiceHeading(label)
-            SettingsCard { items.forEachIndexed { i, preset ->
+        val common = PRESETS.filter { it.id != CUSTOM && matches("${it.name} ${it.id}") }
+        if (common.isNotEmpty()) {
+            ServiceHeading(R.string.ms_common)
+            SettingsCard { common.forEachIndexed { i, preset ->
                 SettingsRow(if (preset.id == "deepseek") "DeepSeek API" else preset.name, divider = i > 0,
-                    leading = { ProviderMark("builtin:${preset.id}", preset.name, 27.dp) },
+                    leading = { ProviderMark(preset.builtinMark(), preset.name, 30.dp) },
                     onClick = { dismiss(); provider(preset.id) })
             } }
         }
-        if (local.isEmpty() && cloud.isEmpty() && !matches(custom) && !matches("ChatGPT") && !matches("DeepSeek")) {
+        if (common.isEmpty() && !matches(custom) && !matches("ChatGPT") && !matches("DeepSeek")) {
             Text(stringResource(R.string.ms_empty), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
         }
     }

@@ -145,3 +145,25 @@ test('only deferred built-in tool guidance is dropped from prompt assembly', () 
   const sections = ['tool:bash', 'tool:jobs', 'tool:subagent', 'tool:subagent:depth', 'tool:goal'].map(name => ({ name, text: name }))
   assert.deepEqual(withoutDeferredToolSections(sections).map(s => s.name), ['tool:bash', 'tool:goal'])
 })
+
+test('SugarDive resolves only offered screen and navigation commands; loading never executes a command', async () => {
+  const device = {
+    screen_read: { group: 'screen' }, screen_find: { group: 'screen' }, screen_tap: { group: 'screen' },
+    app_list: { group: 'apps' }, app_launch: { group: 'apps' }, app_guide: { group: 'apps' },
+    app_note: { group: 'apps' }, app_send_intent: { group: 'apps' }, sms_send: { group: 'comms' },
+  }
+  const h = harness({ device })
+  const agent = h.makeAgent('phone')
+  assert.match(agent.sections[0].text, /sugardive/)
+  const load = () => h.registered.get(LOADER).execute({ names: ['sugardive'] }, { agent })
+  await load()
+  assert.deepEqual(h.records[0].data.names, ['app_guide', 'app_launch', 'app_list', 'screen_find', 'screen_read', 'screen_tap'])
+  for (const name of ['app_note', 'app_send_intent', 'sms_send']) assert.equal(h.ctx.tools.get(name, agent), undefined)
+  assert.match((await load()).content[0].text, /Already available/)
+  assert.equal(h.records.length, 1)
+  const off = harness({ device: { app_launch: { group: 'apps' } } })
+  const other = off.makeAgent('other')
+  assert.doesNotMatch(other.sections[0].text, /sugardive/)
+  assert.match((await off.registered.get(LOADER).execute({ names: ['sugardive'] }, { agent: other })).content[0].text, /Not available/)
+  assert.equal(off.records.length, 0)
+})

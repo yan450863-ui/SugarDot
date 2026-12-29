@@ -67,26 +67,37 @@ private inline fun JSONObject.removeRows(key: String, removeRow: (Any) -> Boolea
     for (index in rows.length() - 1 downTo 0) if (removeRow(rows.get(index))) rows.remove(index)
 }
 
+// A legacy images=false can mean an unknown model. Only a declaration or
+// explicit saved limit can turn off a supported family by default.
+internal fun JSONObject.catalogImageInput(stored: ModelLimits): Boolean? =
+    (opt("imageInput") as? Boolean) ?: stored.detectedImages ?: (opt("images") as? Boolean)?.takeIf { it }
+
 // Management calls return this same snapshot to the UI. Clean it before publishing any catalog.
 private fun JSONObject.removeRetiredRoutes() {
     remove("groups")
-    removeRows("providers") { it is JSONObject && (it.optString("id") == "group" || retiredMagpieRoute(it.optString("id"))) }
-    removeRows("entries") { it is JSONObject && (it.optString("owner") == "group" ||
-        retiredMagpieRoute(it.optString("owner")) || retiredMagpieRoute(null, it.optString("id"))) }
-    for (key in listOf("models", "drawers")) removeRows(key) { it is String && retiredMagpieRoute(null, it) }
-    if (retiredMagpieRoute(null, optString("imageGen"))) put("imageGen", "off")
-    for (key in listOf("drawer", "videomaker")) if (retiredMagpieRoute(null, optString(key))) put(key, "")
+    // Legacy presets used a generated provider id and saved the preset as the icon.
+    // Preserve custom hosts, including private network gateways, and all on-disk data.
+    val retired = objects("providers").filter {
+        it.optString("icon") in setOf("ollama", "lmstudio") && !it.optBoolean("plugin") && !it.optBoolean("account")
+    }.mapNotNull { it.optString("id").takeIf(String::isNotBlank) }.toSet()
+    fun removedOwner(id: String) = id == "group" || retiredMagpieRoute(id) || id in retired
+    fun removedModel(id: String?) = retiredMagpieRoute(null, id) || id?.substringBefore('/') in retired
+    removeRows("providers") { it is JSONObject && removedOwner(it.optString("id")) }
+    removeRows("entries") { it is JSONObject && (removedOwner(it.optString("owner")) || removedModel(it.optString("id"))) }
+    for (key in listOf("models", "drawers")) removeRows(key) { it is String && removedModel(it) }
+    if (removedModel(optString("imageGen"))) put("imageGen", "off")
+    for (key in listOf("drawer", "videomaker")) if (removedModel(optString(key))) put(key, "")
     val features = optJSONObject("features") ?: return
     for (kind in features.keys()) {
         val plan = features.optJSONObject(kind) ?: continue
         val first = plan.objects("vendors").firstOrNull { it.optBoolean("on") && it.objects("models").any { m -> m.optBoolean("on") } }
         val selected = first?.objects("models")?.firstOrNull { it.optBoolean("on") }?.optString("id")
-        if (first?.optString("id") == "group" || retiredMagpieRoute(null, selected)) plan.put("disabled", true)
-        plan.removeRows("vendors") { it is JSONObject && (it.optString("id") == "group" || retiredMagpieRoute(it.optString("id"))) }
+        if (removedOwner(first?.optString("id").orEmpty()) || removedModel(selected)) plan.put("disabled", true)
+        plan.removeRows("vendors") { it is JSONObject && removedOwner(it.optString("id")) }
         for (vendor in plan.objects("vendors")) {
-            vendor.removeRows("models") { it is JSONObject && retiredMagpieRoute(null, it.optString("id")) }
+            vendor.removeRows("models") { it is JSONObject && removedModel(it.optString("id")) }
         }
-        for (key in listOf("order", "priority")) plan.removeRows(key) { it is String && retiredMagpieRoute(null, it) }
+        for (key in listOf("order", "priority")) plan.removeRows(key) { it is String && removedModel(it) }
     }
 }
 
@@ -135,6 +146,7 @@ class MagpieGateway @Inject constructor(
         val compact = imageCatalog?.objects("entries").orEmpty().filter { it.optBoolean("nativeCompaction") }.map { it.getString("id") }
         val encoded = org.json.JSONArray(compact).toString()
         mapOf("DSH_MAGPIE_SOCKET" to active.socket, "DSH_MAGPIE_LOCAL_TOKEN" to active.modelToken,
+            "DSH_MAGPIE_VISION" to if (liveCatalog.value.any { it.visionReady }) "1" else "0",
             "DSH_MAGPIE_COMPACT" to if (encoded.toByteArray().size < 32768) encoded else "[]")
     }
 
@@ -281,10 +293,14 @@ class MagpieGateway @Inject constructor(
         hasProviders = providers.any { !it.optBoolean("off") }
         val vendors = providers.associate { it.optString("id") to it.optString("name") }
         val entries = snapshot.objects("entries").filter { it.optString("owner") in vendors }
+        // Gateway resolution includes disabled targets, free-only filters and automatic selection.
+        val visionReady = snapshot.optBoolean("visionReady") &&
+            snapshot.optJSONObject("features")?.optJSONObject("vision")?.optBoolean("disabled") != true
         liveCatalog.value = entries
             .groupBy { it.getString("owner") }.map { (owner, entries) ->
                 ProviderConfig("magpie-core-$owner", MAGPIE_PRESET, vendors.getValue(owner), MAGPIE_API,
                     entries.map { it.getString("id") }, sessionHeader = "X-Magpie-Session",
+                    visionReady = visionReady,
                     displayIcon = providers.firstOrNull { it.optString("id") == owner }?.let {
                         it.optString("iconData").ifBlank { "builtin:${it.optString("icon")}" }
                     }.orEmpty(),
@@ -298,7 +314,7 @@ class MagpieGateway @Inject constructor(
                         entry.getString("id") to stored.copy(
                             detectedContextWindow = context ?: stored.detectedContextWindow,
                             detectedMaxTokens = output ?: stored.detectedMaxTokens,
-                            detectedImages = (entry.opt("images") as? Boolean) ?: stored.detectedImages,
+                            detectedImages = entry.catalogImageInput(stored),
                             reasoning = efforts.takeIf { it.isNotEmpty() }?.let { ReasoningDecl(ReasoningControl.Effort, it) },
                         )
                     }, modelNames = entries.associate { entry ->

@@ -25,7 +25,7 @@ class ClipboardTools @Inject constructor(@ApplicationContext private val context
 
     override val tools = listOf(
         object : Tool("clipboard_get", ToolGroup.Clipboard, Risk.sensitive, false,
-            "Read the clipboard text. Android only allows this while SugarDot is in the foreground (or via Shizuku).", {},
+            "Read clipboard text.", {},
             ShellUse.Fallback, "only work while SugarDot is in the foreground") {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val (readable, text) = withContext(Dispatchers.Main) {

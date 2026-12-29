@@ -21,6 +21,7 @@ import io.github.jackwener.dsh.core.provider.ModelChoice
 import io.github.jackwener.dsh.core.provider.ModelReasoning
 import io.github.jackwener.dsh.core.provider.ReasoningLevels
 import io.github.jackwener.dsh.core.provider.ProviderConfig
+import io.github.jackwener.dsh.core.provider.isRetiredLocalPreset
 import io.github.jackwener.dsh.core.provider.normalizeBaseUrl
 import io.github.jackwener.dsh.core.provider.resolveChoice
 import kotlinx.serialization.builtins.ListSerializer
@@ -159,7 +160,9 @@ data class Settings(
     val choice: ModelChoice get() = if (provider == UNAVAILABLE_PROVIDER || retiredMagpieRoute(provider, model)) {
         ModelChoice(null, UNAVAILABLE_MODEL)
     } else if (io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
-        ModelChoice(providers.firstOrNull { it.id == provider && it.enabled && model in it.models }, model)
+        if (provider.isEmpty() || providers.any { it.id == provider && it.enabled && model in it.models })
+            resolveChoice(provider, model, providers)
+        else ModelChoice(null, model)
     } else resolveChoice(provider, model, providers)
 
     /** The selected third-party model's reasoning selector (null for DeepSeek, or while unknown). */
@@ -315,7 +318,7 @@ class SettingsRepository @Inject constructor(
     val settings: Flow<Settings> = if (!io.github.jackwener.dsh.BuildConfig.HAS_MAGPIE) {
         combine(context.store.data, beta.inactive) { prefs, inactive ->
             val saved = prefs.toSettings()
-            saved.copy(providers = saved.providers + listOfNotNull(beta.provider(inactive))).applyFunctionPlans()
+            saved.copy(providers = saved.providers.filterNot(ProviderConfig::isRetiredLocalPreset) + listOfNotNull(beta.provider(inactive))).applyFunctionPlans()
         }
     } else {
         combine(context.store.data, magpie.catalog.onStart { magpieStartup?.join() }, beta.inactive) { prefs, native, inactive ->

@@ -397,6 +397,20 @@ internal fun MagpieStatus(state: MagpieUiState, refresh: () -> Unit) {
     }
 }
 
+internal fun servicePresetDraft(id: String?): JSONObject = JSONObject().apply {
+    val preset = presetOf(id) ?: return@apply
+    val endpoint = when (preset.id) {
+        "anthropic" -> "anthropic"
+        "xhyapi" -> "responses"
+        else -> "chat"
+    }
+    put("name", preset.name)
+    put("icon", preset.builtinMark().removePrefix("builtin:"))
+    put(endpoint, if (endpoint == "anthropic") preset.baseUrl.removeSuffix("/v1") else preset.baseUrl)
+    put("models", JSONArray(preset.models))
+    put("enabledModels", if (preset.id == "xhyapi") JSONArray(preset.models) else JSONArray())
+}
+
 @Composable
 internal fun MagpiePage(
     route: MagpieRoute, back: () -> Unit, open: (Route) -> Unit,
@@ -418,16 +432,7 @@ internal fun MagpiePage(
         val vendor = snapshot?.rows("providers")?.firstOrNull { it.optString("id") == route.providerId }
         if (snapshot != null && (route.providerId == null || vendor != null)) {
             val initial = vendor ?: remember(route.preset) {
-                JSONObject().apply {
-                    presetOf(route.preset)?.let { preset ->
-                        put("name", preset.name)
-                        put("icon", preset.id)
-                        val endpoint = if (preset.id == "anthropic") "anthropic" else "chat"
-                        put(endpoint, if (endpoint == "anthropic") preset.baseUrl.removeSuffix("/v1") else preset.baseUrl)
-                        put("models", JSONArray(preset.models))
-                        put("enabledModels", JSONArray())
-                    }
-                }
+                servicePresetDraft(route.preset)
             }
             var draftVersion by remember { mutableStateOf(0) }
             var deleting by remember(route.providerId) { mutableStateOf(false) }
@@ -807,7 +812,8 @@ internal fun MagpieProviderForm(
     }, footer = {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             DButton(stringResource(R.string.cancel), { leave(back) }, variant = BtnVariant.Ghost, enabled = !working)
-            DButton(stringResource(R.string.save), { save(formBody) }, Modifier.weight(1f), enabled = dirty && canQuery)
+            DButton(stringResource(R.string.save), { save(formBody) }, Modifier.weight(1f), enabled = dirty && canQuery &&
+                (savedId.isNotBlank() || initial.optString("icon") != "xhyapi" || apiKey.isNotBlank()))
         }
     }) {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -931,7 +937,7 @@ internal fun MagpieProviderForm(
     editingModel?.let { id ->
         val tags = serviceKinds(id, abilities, imageModels.lines().map(String::trim).toSet(), modelLimits[id])
         val limit = modelLimits[id] ?: ModelLimits()
-        val vision = limit.detectedImages ?: (ServiceAbility.Vision in tags || io.github.jackwener.dsh.core.provider.ModelVision.resolve(id, limit).first)
+        val vision = ServiceAbility.Vision in tags
         MagpieModelDialog(id, limit, vision, onClose = { editingModel = null }) {
             modelLimits = modelLimits + (id to it)
             editingModel = null

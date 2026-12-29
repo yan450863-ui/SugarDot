@@ -10,15 +10,19 @@ internal object ScreenDecision {
         return when {
             password || credentials.containsMatchIn(text) -> "login"
             payment.containsMatchIn(text) -> "payment"
-            irreversible.containsMatchIn(text) || OutwardAction.matches(text) -> "other"
+            plainSend(text) || irreversible.containsMatchIn(text) || OutwardAction.matches(text) -> "other"
             else -> null
         }
     }
 
-    fun plainSend(label: String?) = when (label?.trim()?.lowercase()) {
-        "发送", "发送消息", "send", "send message" -> true
-        else -> false
-    }
+    // A native label and its accessibility description can differ by a role suffix.
+    // Match the entire value. A recipient, count, payment or other extra words are not a role.
+    private val sendLabel = Regex(
+        """(?:发[ 　]?送(?:消息)?(?:[，,、 ]? ?按钮)?|send(?: message)?(?:,? button)?)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun plainSend(label: String?) = label != null && sendLabel.matches(label.trim())
 
     // Never infer a field's purpose from its value (including the text just typed).
     private val searchIds = setOf("search", "searchbox", "searchbar", "searchfield", "searchinput", "searchedit",

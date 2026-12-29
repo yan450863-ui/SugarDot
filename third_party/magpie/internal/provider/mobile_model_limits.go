@@ -1,5 +1,20 @@
 package provider
 
+import "strings"
+
+// New GPT chat releases can precede the bundled catalog. Only match the
+// model segment, never a relay name. Explicit capabilities still win.
+func gptImageDefault(id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id[strings.LastIndexByte(id, '/')+1:]))
+	id = strings.TrimPrefix(id, "~")
+	for _, prefix := range []string{"gpt-6", "gpt-5", "gpt-4o", "gpt-4.1", "gpt-4-turbo", "chatgpt-4o"} {
+		if tail, ok := strings.CutPrefix(id, prefix); ok {
+			return tail == "" || strings.ContainsRune(".-_:", rune(tail[0]))
+		}
+	}
+	return false
+}
+
 // MobileModelLimit stores the model listing's facts separately from the
 // overrides in the SugarDot provider editor.
 type MobileModelLimit struct {

@@ -219,7 +219,7 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
     var testing by remember { mutableStateOf<String?>(null) }
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     // Wire protocol (#59): Chat Completions or OpenAI Responses.
-    var api by rememberSaveable { mutableStateOf(existing?.api ?: API_CHAT) }
+    var api by rememberSaveable { mutableStateOf(existing?.api ?: if (preset.id == "xhyapi") API_RESPONSES else API_CHAT) }
     // Models that passed the connection test (as saved, then per 测试) and the endpoint that holds for (endpointKey).
     val verified = remember { mutableStateListOf<String>().apply { addAll(existing?.verified.orEmpty()) } }
     var verifiedFor by remember { mutableStateOf(existing?.let { endpointKey(it.api, it.baseUrl, "") }) }
@@ -398,7 +398,6 @@ private fun ProviderEditor(vm: SettingsViewModel, existing: ProviderConfig?, pre
             if (baseUrl.startsWith("http://", ignoreCase = true)) Text(stringResource(R.string.prov_http_warning), style = DshType.xxs12, color = c.error)
             // Warn, but allow saving: something may really listen on the phone (e.g. Termux).
             if (NetDiagnose.isOnDeviceAddress(baseUrl)) Text(stringResource(R.string.prov_local_warning), style = DshType.xxs12, color = c.amber)
-            preset.localHint?.let { Text(stringResource(it), style = DshType.xxs12, color = c.labelTertiary) }
             if (current == null) {
                 Text(stringResource(if (preset.keyOptional) R.string.prov_key_optional else R.string.api_key_label), style = DshType.xs13m, color = c.labelSecondary)
                 DInput(key, { key = it }, placeholder = "sk-…", secret = true, keyboardType = KeyboardType.Password)

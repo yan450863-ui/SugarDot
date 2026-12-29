@@ -5,7 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.util.Base64
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.SVG
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.Radius
+import io.github.jackwener.dsh.core.provider.ProviderPreset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,13 +31,24 @@ internal fun serviceBrand(host: String): String? = when (host.lowercase()) {
     "api.anthropic.com" -> "claude-color"
     "generativelanguage.googleapis.com" -> "gemini-color"
     "openrouter.ai" -> "openrouter"
+    "xhyapi.com" -> "xhyapi"
+    "api.x.ai" -> "grok"
+    "api.moonshot.cn", "api.moonshot.ai" -> "kimi"
+    "open.bigmodel.cn" -> "zhipu-color"
+    "ark.cn-beijing.volces.com" -> "doubao-color"
+    "api.minimax.cn", "api.minimaxi.com", "api.minimax.io" -> "minimax-color"
+    "api.siliconflow.cn", "api.siliconflow.com" -> "siliconcloud-color"
+    "api.stepfun.com" -> "stepfun-color"
+    "opencode.ai" -> "opencode"
     "dashscope.aliyuncs.com", "dashscope-intl.aliyuncs.com" -> "qwen-color"
     else -> null
 }
 
+internal fun ProviderPreset.builtinMark() = "builtin:" + (serviceBrand(java.net.URI(baseUrl).host.orEmpty()) ?: id)
+
 internal fun serviceNameFromHost(host: String): String {
     val clean = host.trim().lowercase().removePrefix("www.")
-    val known = mapOf("api.openai.com" to "OpenAI", "openai.com" to "OpenAI", "api.deepseek.com" to "DeepSeek",
+    val known = mapOf("xhyapi.com" to "小黄鸭", "api.openai.com" to "OpenAI", "openai.com" to "OpenAI", "api.deepseek.com" to "DeepSeek",
         "api.anthropic.com" to "Anthropic", "openrouter.ai" to "OpenRouter", "generativelanguage.googleapis.com" to "Google",
         "dashscope.aliyuncs.com" to "Qwen", "dashscope-intl.aliyuncs.com" to "Qwen")
     known[clean]?.let { return it }
@@ -50,19 +61,26 @@ internal fun serviceNameFromHost(host: String): String {
 @Composable
 internal fun ProviderMark(icon: String, name: String, size: Dp = 40.dp) {
     val context = LocalContext.current
+    val monochrome = icon in setOf("builtin:openai", "builtin:openrouter", "builtin:grok", "builtin:kimi", "builtin:opencode")
     val bitmap by produceState<Bitmap?>(null, icon) {
         value = null
         value = withContext(Dispatchers.IO) { decodeProviderIcon(context, icon) }
     }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        bitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(size * .9f)) }
+        bitmap?.let { Image(it.asImageBitmap(), null, Modifier.size(size * .9f),
+            colorFilter = if (monochrome) ColorFilter.tint(Dsh.colors.labelPrimary) else null) }
             ?: Text(name.take(1).uppercase(), style = DshType.base16m, color = Dsh.colors.business)
     }
 }
 
 internal fun decodeProviderIcon(context: android.content.Context, icon: String): Bitmap? = runCatching {
     val bytes = when {
-        icon.startsWith("builtin:") -> context.assets.open("provider-icons/${icon.substringAfter(':')}.svg").use { it.readBytes() }
+        icon == "builtin:xhyapi" -> context.assets.open("provider-icons/xhyapi.jpg").use { it.readBytes() }
+        icon.startsWith("builtin:") -> {
+            val id = icon.substringAfter(':')
+            if (!id.matches(Regex("[a-zA-Z0-9_-]{1,64}"))) return@runCatching null
+            context.assets.open("provider-icons/$id.svg").use { it.readBytes() }
+        }
         icon.startsWith("data:") && icon.length < 3_000_000 && icon.substringBefore(',').endsWith(";base64") ->
             Base64.decode(icon.substringAfter(','), Base64.DEFAULT)
         else -> return@runCatching null

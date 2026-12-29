@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, normalize, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import semver from 'semver'
 import { DEFAULT_INDEXES, bundlesOf, installedOf, isThirdParty, settleSafeMode, registryPlanFromEnv, paths as pathsOf, preparePnpmProject, readJson, readManifest, readState, removeTree, writeState } from './boot.js'
@@ -1088,10 +1088,14 @@ export function apply(ctx) {
       try {
         const items = (await listedSkills()).map(s => {
           const path = s.path ?? ''
-          const imported = path.startsWith(p.skills + '/')
+          const local = normalize(path)
+          const imported = local.startsWith(p.skills + sep)
+          const plugin = local.includes(sep + 'node_modules' + sep)
+          const agents = local.includes(sep + '.agents' + sep + 'skills' + sep)
           let scripts = []
           try { if (imported) scripts = skillScripts(join(p.skills, s.name)) } catch {}
-          return { name: s.name, description: localizedString(s.description), scripts, source: imported ? 'imported' : path.includes('/node_modules/') ? 'plugin' : path.includes('/.agents/skills/') ? 'agents' : s.source ?? s.provider ?? 'builtin', enabled: true, removable: imported || agentsSkillDir(path) !== undefined, ...path ? { path } : {} }
+          const source = imported ? 'imported' : plugin ? 'plugin' : agents ? 'agents' : s.source ?? s.provider ?? 'builtin'
+          return { name: s.name, description: localizedString(s.description), scripts, source, enabled: true, removable: imported || agentsSkillDir(path) !== undefined, ...path ? { path } : {} }
         })
         return { skills: [...items, ...(await skills()).disabled()] }
       } catch (error) { return { error: skillError(error) } }

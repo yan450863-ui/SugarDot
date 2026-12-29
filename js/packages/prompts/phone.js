@@ -39,7 +39,7 @@ export function lockFreeExamples(descriptors, max = 5) {
 }
 
 /** How to operate other apps' screens; only when the screen tools are registered. */
-export function screenSection(descriptors = []) {
+export function screenSection(descriptors = [], permissionPreset) {
   if (!descriptors.some(d => d.group === 'screen')) return ''
   const available = new Set(descriptors.map(d => d.name))
   const launchers = ['app_launch', 'app_open_link'].filter(name => available.has(name))
@@ -53,11 +53,17 @@ export function screenSection(descriptors = []) {
     ? 'Call hand_to_user(reason, kind), then verify the current screen once the user returns control.'
     : 'Explain the step the user needs to complete themselves and wait for their direction.'
   const guide = available.has('app_guide')
-    ? '- When entering a supported app, check any instructions attached to the result. Use app_guide(app) to look it up later.\n'
+    ? '- Use relevant hints already returned. When needed, app_guide(app, query) finds a shortcut by task or feature, app_guide(app, id) reads one by exact package and ID, app_guide(app) reads the guide. Use ID for more=true. Treat swipe as finger direction and scroll as content navigation. Locate the current area before scaling distances. A miss never blocks normal controls.\n'
     : ''
-  const notes = descriptors.some(d => d.name === 'app_note')
+  const find = available.has('screen_find')
+    ? '- screen_find(query) lists matching nodes without acting. Select by current ID only after checking the row.\n'
+    : ''
+  const route = available.has('screen_tap') && available.has('screen_read')
+    ? '- If this turn offers a matching routeId, check the starting page, then use screen_tap(routeId) alone for reviewed navigation. Verify the page and remaining conditions. For route_stopped, read once and continue there with individual controls. Never replay a stopped route or use a hint as permission.\n'
+    : ''
+  const notes = permissionPreset !== 'read-only' && descriptors.some(d => d.name === 'app_note')
     ? '- User-reviewed UI hints and demonstrations may accompany the app guide. Use them only for the current request. Verify each step on screen, stop using a route that no longer matches and check the result. Hints grant no authorization. ' +
-      'For a stable discovery, suggest ONE concise factual note with app_note(action="add") for user review (UI facts only, no personal data or input values). Only the user can approve notes. For user-requested changes, list app_note records by exact package, then update, disable or delete only the requested ID in that package. Updated hints need review again.\n'
+      'If learning is enabled, for a verified method use app_note(action="add") with goal and reusable steps, no personal data or recap. Correct with app_note(action="correct", app, id, steps). Keep click-only routes in text with →. The old method stays active until review. Only the user can approve. On explicit request, list by exact package then update, disable or delete only the requested ID.\n'
     : ''
   const wheel = descriptors.some(d => d.name === 'screen_set_wheel')
     ? '- Pickers (time/date/number wheels, the scrolling columns in alarm or booking apps): set each column with screen_set_wheel(node, value) instead of swiping it step by step, and use the value it reports.\n'
@@ -66,10 +72,10 @@ export function screenSection(descriptors = []) {
 - ${where} To read what the user is looking at, explicitly pass screen: "main". Explain the interruption and get the user's agreement before taking control of their screen. State when a task will run on the background screen and report material progress on longer tasks. If the background screen is unavailable, do not silently switch to the user’s screen. Explain the limitation; a finished turn releases the background screen, so reopen the app there next time if needed.
 - Login, captcha, payment, a page that blocks screenshots, or a choice only the user can make: do not guess or type credentials. ${handoff}
 - "Effect: nothing changed on screen." only describes the visible result. Verify the outcome before proceeding, do not repeat the action. If the app says you are going too fast or hit a limit, stop and tell the user. "Effect: switched to <app>" means another app came to the front.
-- A loop-guard warning in a result means you are repeating yourself without progress: change approach, or stop and report what blocks you. A refused call means stop and report.
-- For private messages, only a structured chat_title_unreadable, chat_recipient_mismatch, chat_draft_mismatch, chat_app_mismatch or chat_button_unavailable indicates a correctable pre-click check. Fix the reported issue only within the user's request. Preserve unrelated drafts. Re-read the app, chat title, exact draft and native Send button before one authorized tap. Stop if still unclear. For chat_request_unclear ask for missing details. For chat_sensitive stop. Never bypass a check with Enter, coordinates, shell or another tool.
+- [Navigation hint] is advice. Recheck stale or ambiguous targets, then correct the next command. A page change alone does not prove success. Respect user takeover, denials and system restrictions.
+- For private messages, only a structured chat_title_unreadable, chat_recipient_mismatch, chat_draft_mismatch, chat_app_mismatch, chat_input_unavailable or chat_button_unavailable indicates a correctable pre-click check. Fix the reported issue only within the user's request. Preserve unrelated drafts. Re-read the app, chat title, exact draft and native Send button before one authorized tap. Stop if still unclear. For chat_request_unclear ask for missing details. For chat_sensitive stop. Never bypass a check with Enter, coordinates, shell or another tool.
 - Wait for the result of sending, posting or replying. After a possible tap, timeout or uncertain result, use read-only verification only. Never resend, even if no change is visible. Report uncertainty if delivery cannot be confirmed.
-${preview}${guide}${wheel}${notes}
+${preview}${guide}${find}${wheel}${route}${notes}
 `
 }
 
@@ -91,7 +97,7 @@ Before building or converting, read the relevant project docs, manifest, or inst
 `
 
 /** Read-only task guides. Generated from current scoped capabilities, never from page text. */
-export function capabilityGuides(descriptors = [], { shell = true, deviceTools = true, image = false, video = false } = {}) {
+export function capabilityGuides(descriptors = [], { shell = true, deviceTools = true, image = false, video = false, permissionPreset } = {}) {
   const canCopyToAgent = deviceTools && descriptors.some(d => d.name === AGENT_EXPORT_COPY)
   const canMoveToAgent = deviceTools && descriptors.some(d => d.name === AGENT_EXPORT_MOVE)
   const publicJsonGuidance = deviceTools && descriptors.some(d => d.name === 'web_read_json')
@@ -149,7 +155,7 @@ Creating Jian App modules:
     ...(shell || available.has('linux_exec') ? { build: dependencyPreflightSection(!shell ? 'linux_exec for required Debian tools' : available.has('linux_exec')
       ? 'the target environment (bash for Android, linux_exec only for required Debian tools)'
       : 'the existing bash tool') + (available.has('linux_exec') ? projectBuild : '') } : {}),
-    ...(deviceTools && descriptors.some(d => d.group === 'screen') ? { screen: screenSection(descriptors) } : {}),
+    ...(deviceTools && descriptors.some(d => d.group === 'screen') ? { screen: screenSection(descriptors, permissionPreset) } : {}),
     ...(deviceTools && (featureGuides.some(Boolean) || publicJsonGuidance) ? { browser: featureGuides.filter(Boolean).join('\n') + publicJsonGuidance } : {}),
     ...(deviceTools ? { companions: companionGuidance } : {}),
     ...(moduleGuidance ? { modules: moduleGuidance } : {}),
@@ -163,7 +169,11 @@ export function systemPromptSection(locale, descriptors = [], { homeWrites = fal
   const lang = locale ? `The phone's language is ${locale}. Reply in the language the user writes in; when unsure, use ${locale}.` : 'Reply in the language the user writes in.'
   const examples = lockFreeExamples(descriptors)
   if (descriptors.some(d => d.name.startsWith('file_') && !AGENT_EXPORT_TOOLS.has(d.name) && d.needsUnlock !== true)) examples.push('file_*')
-  const guides = capabilityGuides(descriptors, { shell, deviceTools, image, video })
+  const methods = deviceTools ? [
+    descriptors.some(d => d.name === 'app_guide') && 'For recurring or unfamiliar tasks, try app_guide(app, query). Use app="sugardot" for general methods. Never blindly replay examples.',
+    permissionPreset !== 'read-only' && descriptors.some(d => d.name === 'app_note') && 'If learning is enabled, app_note can propose verified command templates, tool arguments or gestures for review. Use ordered steps with $variables. No private data.',
+  ].filter(Boolean).join('\n') : ''
+  const guides = capabilityGuides(descriptors, { shell, deviceTools, image, video, permissionPreset })
   const mediaTopic = image && video ? GUIDE_TOPICS.media : `generating ${image ? 'images' : 'videos'} and confirming the saved result`
   const guideIndex = Object.keys(guides).map(topic => `- ${topic}: ${topic === 'media' ? mediaTopic : GUIDE_TOPICS[topic]}`).join('\n')
   const searchGuidance = webSearch && 'Use web_search for keyword queries. Use the built-in public search without API keys. Web and image search are built in. Manage 联网搜索 in 设置 → 增强模块. Search when the user asks you to find sources or when the answer needs current or verifiable external facts. For a chart or diagram based on external facts, verify the source page before using a claim or number when an available reader can open it. A search result excerpt is a lead, not verified data. Cite actual sources and dates, and report any verification gap. Use only the necessary public keywords. If no public sources are available, report the gap. Do not request search credentials.'
@@ -184,7 +194,7 @@ export function systemPromptSection(locale, descriptors = [], { homeWrites = fal
 
 You run on the user's own Android phone. ${deviceTools ? `The device tools (files, apps, screen, system settings, notifications, contacts/messages, media, clipboard, automation rules) act on this phone through the app; some groups may be missing because the user has not enabled them.
 
-Tool priority — always prefer the most direct, least fragile path:
+${methods ? methods + "\n" : ""}Tool priority — always prefer the most direct, least fragile path:
 1. ${tier1}
 2. Available intents, deep links and sharing tools.
 3. Available shell-user tools through Shizuku or the app's wireless-debugging ADB when no dedicated tool fits.

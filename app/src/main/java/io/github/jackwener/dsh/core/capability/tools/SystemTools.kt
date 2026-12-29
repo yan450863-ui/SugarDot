@@ -136,7 +136,7 @@ class SystemTools @Inject constructor(
             }.getOrNull()
         },
         object : Tool("sound_mode", ToolGroup.System, Risk.write, false, "Set ringer mode.", {
-            string("mode", "Mode", required = true, enum = listOf("normal", "vibrate", "silent"))
+            string("mode", "", required = true, enum = listOf("normal", "vibrate", "silent"))
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val nm = context.getSystemService(NotificationManager::class.java)
@@ -151,7 +151,7 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("volume_set", ToolGroup.System, Risk.write, false, "Set a volume stream to a percentage (0-100).", {
-            string("stream", "Stream", required = true, enum = listOf("music", "ring", "alarm", "notification", "call"))
+            string("stream", "", required = true, enum = listOf("music", "ring", "alarm", "notification", "call"))
             int("percent", "0-100", required = true)
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -164,7 +164,7 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("dnd_set", ToolGroup.System, Risk.write, false, "Turn Do Not Disturb on or off.", {
-            bool("on", "true = enable DND", required = true)
+            bool("on", "", required = true)
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val nm = context.getSystemService(NotificationManager::class.java)
@@ -209,15 +209,13 @@ class SystemTools @Inject constructor(
         // needsUnlock = true: the clock app handles the request in an activity, which Android only starts
         // reliably on an unlocked screen (and some clocks show a confirmation page).
         object : Tool("alarm_set", ToolGroup.System, Risk.write, true,
-            "Create an alarm in the clock app (optionally repeating), or start a countdown timer. " +
-                "For an alarm the result says whether the system now reports it as the next alarm (verified / earlier_alarm_first / not_seen / unknown); " +
-                "unless verified, check the alarm list (alarm_show) before telling the user it is set. not_supported: set it in the clock app on screen.", {
-            int("hour", "0-23"); int("minute", "0-59"); string("label", "Label")
+            "Set alarm or timer. Unless verified check alarm_show before claiming success. On not_supported use clock UI.", {
+            int("hour", "0-23"); int("minute", "0-59"); string("label", "")
             raw("days", buildJsonObject {
-                put("type", "array"); put("description", "Repeat on these weekdays (1=Mon … 7=Sun); omit for a one-time alarm")
+                put("type", "array"); put("description", "1 Mon–7 Sun. Omit for once")
                 put("items", buildJsonObject { put("type", "integer") })
             })
-            int("timerSeconds", "If set, start a countdown timer instead (1-86400)")
+            int("timerSeconds", "Timer instead (1–86400)")
             string("screen", SCREEN_DESC, enum = listOf("agent", "main"))
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -272,8 +270,7 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("alarm_show", ToolGroup.System, Risk.write, true,
-            "Open the clock app's alarm list (to check or change alarms on screen with the screen_* tools), and report the system's next alarm. " +
-                "Like app_launch it opens on your background screen when there is one.", {
+            "Open alarm list and report next system alarm.", {
             string("screen", SCREEN_DESC, enum = listOf("agent", "main"))
         }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
@@ -286,7 +283,7 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("wifi_toggle", ToolGroup.System, Risk.write, false,
-            "Turn Wi-Fi on/off. Directly through the shell (Shizuku or ADB) when available; otherwise opens the system Wi-Fi panel for the user to tap.",
+            "Toggle Wi-Fi.",
             { bool("on", "", required = true) }, ShellUse.Fallback, "open the system Wi-Fi panel and the user taps the switch") {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val on = args.bool("on") == true
@@ -297,7 +294,7 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("bluetooth_toggle", ToolGroup.System, Risk.write, false,
-            "Turn Bluetooth on/off. Directly through the shell (Shizuku or ADB) when available; otherwise shows the system Bluetooth prompt/page for the user to confirm.",
+            "Toggle Bluetooth.",
             { bool("on", "", required = true) }, ShellUse.Fallback, "show the system Bluetooth prompt or page and the user confirms") {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val on = args.bool("on") == true
@@ -311,7 +308,7 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("mobile_data_toggle", ToolGroup.System, Risk.write, false,
-            "Turn mobile data on/off. Directly through the shell (Shizuku or ADB) when available; otherwise opens the system Internet panel for the user to tap.",
+            "Toggle mobile data.",
             { bool("on", "", required = true) }, ShellUse.Fallback, "open the system Internet panel and the user taps the switch") {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val on = args.bool("on") == true
@@ -320,12 +317,10 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("setting_get", ToolGroup.System, Risk.read, false,
-            "Read Android settings: one key, or (key omitted, needs shell access) every key in a namespace matching filter. Common keys: " +
-                "global airplane_mode_on, mobile_data, wifi_on, bluetooth_on, auto_time; system screen_off_timeout (ms), screen_brightness (0-255), " +
-                "screen_brightness_mode, accelerometer_rotation (auto-rotate), font_scale; secure location_mode, default_input_method, ui_night_mode.",
+            "Read an Android setting. Omit key to list matches.",
             {
                 string("namespace", "", required = true, enum = listOf("system", "secure", "global"))
-                string("key", "Setting key (omit to list)"); string("filter", "When listing: only keys containing this")
+                string("key", ""); string("filter", "Key substring for listing")
             }, ShellUse.Fallback, "read public keys directly (listing and hidden keys need shell access)") {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val ns = args.reqStr("namespace")
@@ -352,9 +347,8 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("location_get", ToolGroup.System, Risk.sensitive, false,
-            "The phone's current location: latitude/longitude, accuracy, age, and the street address when the system geocoder has one. " +
-                "Use it for geofence rules (\"remind me when I get home\") and \"where am I\".", {
-                bool("precise", "Ask for a fresh GPS-quality fix (slower, default true)")
+            "Get coordinates, accuracy, age and available address.", {
+                bool("precise", "Fresh GPS fix (default true)")
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 val fine = context.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -376,7 +370,7 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool("setting_put", ToolGroup.System, Risk.dangerous, false,
-            "Write an Android setting via `settings put <namespace> <key> <value>` (needs shell access). For things no dedicated tool covers.", {
+            "Write an Android setting only if no dedicated tool fits.", {
                 string("namespace", "", required = true, enum = listOf("system", "secure", "global"))
                 string("key", "", required = true); string("value", "", required = true)
             }, ShellUse.Required) {
@@ -387,8 +381,8 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool(AdbShell.NAME, ToolGroup.System, Risk.write, false, AdbShell.DESCRIPTION, {
-                string("command", "The command line, e.g. \"dumpsys battery\", \"pm list packages -3\", \"ls /sdcard/Android/data\"", required = true)
-                int("timeout_s", "Seconds before the command is stopped (default ${AdbShell.DEFAULT_TIMEOUT_S}, max ${AdbShell.MAX_TIMEOUT_S})")
+                string("command", "", required = true)
+                int("timeout_s", "Default ${AdbShell.DEFAULT_TIMEOUT_S}, max ${AdbShell.MAX_TIMEOUT_S}")
             }, ShellUse.Required) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 // The hardline floor lives in the engine (plugin-guard); a direct rule step would skip it.
@@ -401,9 +395,9 @@ class SystemTools @Inject constructor(
             }
         },
         object : Tool(TermuxRun.NAME, ToolGroup.System, Risk.write, false, TermuxRun.DESCRIPTION, {
-                string("command", "The bash command line, e.g. \"pkg list-installed\", \"python3 script.py\", \"git -C ~/proj pull\"", required = true)
-                string("cwd", "Working directory (default: Termux home ${Termux.HOME}; ~/storage/shared is /sdcard once termux-setup-storage ran)")
-                int("timeout_s", "Seconds before the command is stopped (default ${AdbShell.DEFAULT_TIMEOUT_S}, max ${AdbShell.MAX_TIMEOUT_S})")
+                string("command", "", required = true)
+                string("cwd", "Default Termux home")
+                int("timeout_s", "Default ${AdbShell.DEFAULT_TIMEOUT_S}, max ${AdbShell.MAX_TIMEOUT_S}")
             }) {
             override suspend fun invoke(args: JsonObject, call: CallContext): ToolResult {
                 // Like adb_shell: the hardline floor lives in the engine (plugin-guard).
@@ -422,11 +416,7 @@ class SystemTools @Inject constructor(
 /** `termux_run`: a command in the user's own Termux (#68), next to (never instead of) the built-in bash. */
 internal object TermuxRun {
     const val NAME = "termux_run"
-    const val DESCRIPTION = "Run a bash command inside the user's own Termux app (its environment: pkg/apt packages, gcc, git, python, ~/storage), " +
-        "not in SugarDot's built-in shell. Use it only when the user wants Termux or needs a package only Termux has; the bash tool stays the default. " +
-        "Background task without a terminal: no prompts or interactive programs; stopped at the timeout (exit 124). Returns the exit code, stdout and stderr. " +
-        "Errors name what is missing: termux_unavailable (not installed / not reachable), termux_not_allowed (allow-external-apps is off; the message has the fix), " +
-        "permission_missing (the user declined SugarDot's Termux permission). The same hard blocks as bash apply."
+    const val DESCRIPTION = "Noninteractive bash in Termux only if requested or needed for its packages. Prefer built-in bash. Same hard blocks. Returns exit code (124 on timeout), stdout and stderr."
     const val NOT_FROM_ENGINE = "termux_run runs only from a conversation or an automation's agent run (where SugarDot's command safety checks see it), " +
         "not as a direct automation step. Make the automation an agent action instead."
 }
@@ -440,12 +430,7 @@ internal object AdbShell {
     const val OUTPUT_CAP = 64_000
     const val TIMED_OUT = 124
 
-    const val DESCRIPTION = "Run a command as the Android shell user (uid 2000, through Shizuku or SugarDot's wireless-debugging ADB): the same as `adb shell <command>` from a computer, on this phone. " +
-        "Only for what the bash tool cannot do as an app: pm (list, enable/disable, grant), am (start, force-stop), cmd, dumpsys, settings, wm, input, " +
-        "appops, logcat -d, and files under Android/data or Android/obb. Prefer a dedicated tool when one fits (file_*, setting_put, wifi_toggle, app_*). " +
-        "Runs /system/bin/sh from \"/\" without root and without a terminal: no prompts, and a command that never ends (logcat without -d, top without -n) " +
-        "is stopped at the timeout. Returns the exit code and stdout+stderr (at most 64 000 characters). The same hard blocks as bash apply."
-
+    const val DESCRIPTION = "Android shell (uid 2000, no root). Prefer dedicated tools or bash. Noninteractive /system/bin/sh from /. Same hard blocks as bash. Returns exit code and up to 64k output."
     const val NOT_FROM_ENGINE = "adb_shell runs only from a conversation or an automation's agent run (where SugarDot's command safety checks see it), " +
         "not as a direct automation step. Make the automation an agent action instead."
 

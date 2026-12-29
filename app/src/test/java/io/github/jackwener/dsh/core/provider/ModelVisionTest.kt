@@ -13,7 +13,7 @@ import java.io.File
 class ModelVisionTest {
     @Test fun engineTableMirrorMatchesTheVendoredAdapter() {
         // llm-service-lite MODEL_DEFAULT_RULES: family order, match patterns, and whether `modalities` names image.
-        val js = File("../js/packages/llm-service-lite/lib/index.js").readText()
+        val js = File("../js/packages/llm-service-lite/lib/index.js").readText().replace("\r\n", "\n")
         val table = js.substringAfter("const MODEL_DEFAULT_RULES = [").substringBefore("\n];")
         val rules = table.split(Regex("""\n\t\{\n""")).drop(1).map { rule ->
             // Up to the array's own `],` (a character class's `]` is followed by `/`, never by `,` + newline).
@@ -53,6 +53,24 @@ class ModelVisionTest {
         assertEquals(false, ModelVision.listed(obj("""{"id":"x","supports_image_input":false}""")))
         assertNull(ModelVision.listed(obj("""{"id":"x","object":"model","owned_by":"me"}""")))
         assertEquals(true, parseModels("""{"data":[{"id":"m","architecture":{"input_modalities":["image","text"]}}]}""").single().images)
+    }
+
+    @Test fun mixedListingKeepsExplicitImageInputsSeparateFromGeneratedImages() {
+        val result = parseModels("""{"data":[
+            {"id":"relay-a","architecture":{"input_modalities":["text"," IMAGE/JPEG "]},"context_length":"131072","top_provider":{"max_completion_tokens":"8192"}},
+            {"id":"relay-b","architecture":{"input_modalities":["text"],"output_modalities":["image"]},"supports_vision":true},
+            {"id":"relay-c","architecture":{"input_modalities":[]},"input_modalities":["text","image"]},
+            {"id":"relay-d","capabilities":["tools"],"supports_image_input":true},
+            {"id":"relay-e","input_modalities":[null,42],"output_modalities":["image"]},
+            {"id":"relay-f","modalities":{"input_modalities":["text","image/png"]}},
+            {"id":"relay-g","modalities":["text","image"]}
+        ]}""")
+        assertEquals(listOf(true, false, true, true, null, true, true), result.map { it.images })
+        assertEquals(131072L, result.first().contextWindow)
+        assertEquals(8192, result.first().maxTokens)
+        assertNull(ModelVision.listed(obj("""{"capabilities":["tools"]}""")))
+        assertEquals(false, ModelVision.listed(obj("""{"input_modalities":[],"modalities":["image"]}""")))
+        assertEquals(false, ModelVision.listed(obj("""{"input_modalities":["text"],"capabilities":["vision"]}""")))
     }
 
     @Test fun userSettingBeatsTheListingWhichBeatsTheName() {

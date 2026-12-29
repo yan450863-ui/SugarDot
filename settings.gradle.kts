@@ -14,4 +14,3 @@ dependencyResolutionManagement {
 }
 rootProject.name = "DSH-Android"
 include(":app")
-include(":local-model")

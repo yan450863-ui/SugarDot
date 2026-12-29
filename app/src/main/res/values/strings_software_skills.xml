@@ -15,6 +15,9 @@
     <string name="software_skill_switch">启用%1$s</string>
     <string name="software_skill_recent_title">最近加载记录</string>
     <string name="software_skill_recent_empty">还没有加载记录。</string>
+    <string name="software_skill_sugardive_title">SugarDive 操控与经验</string>
+    <string name="software_skill_sugardive_trigger">查看屏幕或查询操作方法时加载</string>
+    <string name="software_skill_sugardive_body">优先复用已确认的方法，根据当前界面调整操作。验证成功后，可把命令、工具参数或手势整理成待确认的经验。关闭此项只停止加载技能说明。</string>
     <string name="software_skill_troubleshooting_title">故障判断与重试</string>
     <string name="software_skill_troubleshooting_trigger">工具失败、操作无效或结果不明</string>
     <string name="software_skill_troubleshooting_body">先用一次针对性检查确认当前状态。只有找到明确修正项或确认临时故障已解除，才试一次。同样的问题还在就停止这条路径。发送、提交或写入结果不明时先查回执，已成功或仍无法确认时不重复执行。</string>

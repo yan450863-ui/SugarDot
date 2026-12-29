@@ -279,6 +279,7 @@
     <string name="tool_web_search">Поиск в интернете</string>
     <string name="tool_web_fetch">Загрузка страницы</string>
     <string name="tool_ask">Вопрос</string>
+    <string name="tool_screen_find">Поиск элементов</string>
     <string name="tool_screen_read">Чтение экрана</string>
     <string name="tool_screen_capture">Снимок экрана</string>
     <string name="tool_screen_tap">Нажатие</string>
@@ -731,8 +732,6 @@
     <string name="rule_missing">Эта автоматизация больше не существует</string>
     <string name="session_approval">Правила действий</string>
     <string name="session_approval_desc">Правила действий: %1$s</string>
-    <string name="prov_hint_ollama">Ollama по умолчанию принимает только подключения с самого компьютера. Задай на компьютере переменную окружения OLLAMA_HOST=0.0.0.0 и перезапусти Ollama, затем замени localhost в адресе на локальный IP компьютера; телефон и компьютер должны быть в одной сети Wi-Fi.</string>
-    <string name="prov_hint_lmstudio">В настройках локального сервера LM Studio включи «Serve on Local Network» и запусти сервер, затем замени localhost в адресе на локальный IP компьютера; телефон и компьютер должны быть в одной сети Wi-Fi.</string>
     <string name="prov_test">Проверить</string>
     <string name="prov_save">Сохранить</string>
     <string name="prov_err_no_model">Отметь хотя бы одну модель</string>

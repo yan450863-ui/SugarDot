@@ -9,13 +9,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.add
-import io.github.jackwener.dsh.R
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -45,8 +43,6 @@ data class ProviderPreset(
      * on an aggregator they are absent and the listing's own hints decide.
      */
     val family: List<String> = emptyList(),
-    /** A server on the user's computer (Ollama, LM Studio): the editor explains how to reach it from the phone. */
-    val localHint: Int? = null,
     /** Header the provider wants a per-conversation id in (prefilled in the editor; see [ProviderConfig.sessionHeader]). */
     val sessionHeader: String? = null,
     /** The editor offers the OpenAI Responses protocol ([API_RESPONSES]) besides Chat Completions (#59). */
@@ -58,12 +54,12 @@ data class ProviderPreset(
  * docs.siliconflow.cn, Volcano Ark docs.volcengine.com/docs/82379 (models must be 开通 in the
  * console first; whether Ark serves GET /models is undocumented, the editor then asks for a model
  * id), Kimi platform.kimi.com/docs, Zhipu docs.bigmodel.cn (no documented /models either),
- * MiniMax platform.minimax.cn/docs (api.minimax.cn; api.minimaxi.com still answers), Ollama
- * docs.ollama.com/api/openai-compatibility, LM Studio lmstudio.ai/docs/developer/openai-compat.
+ * MiniMax platform.minimax.cn/docs (api.minimax.cn; api.minimaxi.com still answers).
  */
 val PRESETS = listOf(
     ProviderPreset(CUSTOM, "自定义（OpenAI 兼容）", "", keyOptional = true, editableUrl = true, responses = true),
     ProviderPreset("deepseek", "DeepSeek", "https://api.deepseek.com/v1", keysUrl = "https://platform.deepseek.com/api_keys"),
+    ProviderPreset("xhyapi", "小黄鸭", "https://xhyapi.com/v1", listOf("gpt-6.3-astra"), responses = true),
     ProviderPreset("openai", "OpenAI", "https://api.openai.com/v1", listOf("gpt-5"), keysUrl = "https://platform.openai.com/api-keys", family = listOf("gpt-", "o1", "o3", "o4", "chatgpt"), responses = true),
     ProviderPreset("anthropic", "Anthropic Claude", "https://api.anthropic.com/v1", listOf("claude-sonnet-5", "claude-opus-5"), keysUrl = "https://console.anthropic.com/settings/keys", family = listOf("claude")),
     ProviderPreset("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", listOf("gemini-3.5-flash"), keysUrl = "https://aistudio.google.com/apikey", family = listOf("gemini")),
@@ -80,10 +76,10 @@ val PRESETS = listOf(
     // and their own User-Agent; chats without the header are refused (INVALID_REQUEST), /models answers anyway.
     // Base URL as reported working in #32; the docs also list https://opencode.ai/inference/go/openai/v1.
     ProviderPreset("opencode-go", "OpenCode Go", "https://opencode.ai/zen/go/v1", keysUrl = "https://opencode.ai/docs/go/", sessionHeader = OPENCODE_SESSION_HEADER),
-    // On the user's computer: the phone reaches it at the computer's LAN IP (the editor's localhost warning says so).
-    ProviderPreset("ollama", "Ollama", "http://localhost:11434/v1", keyOptional = true, editableUrl = true, localHint = R.string.prov_hint_ollama, responses = true),
-    ProviderPreset("lmstudio", "LM Studio", "http://localhost:1234/v1", keyOptional = true, editableUrl = true, localHint = R.string.prov_hint_lmstudio, responses = true),
 )
+
+// Old profiles are left in storage, but no longer participate in model selection.
+internal fun ProviderConfig.isRetiredLocalPreset() = preset == "ollama" || preset == "lmstudio"
 
 const val CUSTOM = "custom"
 const val OPENCODE_SESSION_HEADER = "x-opencode-session"
@@ -139,6 +135,8 @@ data class ProviderConfig(
     val compactionPercent: Int? = null,
     val modelNames: Map<String, String> = emptyMap(),
     @kotlinx.serialization.Transient val displayIcon: String = "",
+    /** The gateway can delegate image input. Never persist this as a model capability. */
+    @kotlinx.serialization.Transient val visionReady: Boolean = false,
 ) {
     /** The engine's `interfaceType` for this route. */
     val interfaceType: String get() = if (api == API_RESPONSES) API_RESPONSES else API_CHAT
@@ -373,18 +371,23 @@ fun parseCompactionPercent(text: String): Result<Int?> = runCatching {
 }
 
 /** Whether [model] gets images (the engine declaration in [renderProfilePatch]; the composer's notice). */
-fun ProviderConfig.acceptsImages(model: String): Boolean = ModelVision.resolve(model, limits[model]).first
+fun ProviderConfig.acceptsImages(model: String): Boolean {
+    // Keep pixels through the composer and engine. Magpie decides whether to describe them.
+    if (visionReady && preset == "magpie-core" && model in models) return true
+    val original = modelNames[model]?.takeIf { preset == "magpie-core" && it.isNotBlank() }
+    return ModelVision.resolve(original ?: model, limits[model]).first
+}
 
 /** What the composer / engine route resolves to. `provider == null` is DeepSeek. */
-data class ModelChoice(val provider: ProviderConfig?, val model: String) {
+data class ModelChoice(val provider: ProviderConfig?, val model: String, private val directVision: Boolean = false) {
     val isDeepSeek get() = provider == null
     /** Third-party limits; null for DeepSeek. */
     val limits: EffectiveLimits? get() = provider?.limitsOf(model)
     val contextWindow get() = limits?.contextWindow ?: DEEPSEEK_CONTEXT
     /** Where [contextWindow] came from; null for DeepSeek (a fixed fact). */
     val contextSource get() = limits?.contextSource
-    /** Images reach the model (else the engine sends a text placeholder): DeepSeek per model (V4.1-Flash sees, V4-Pro does not). */
-    val acceptsImages: Boolean get() = provider?.acceptsImages(model) ?: ModelVision.engineDefault(model)
+    /** Whether the conversation receives images, including descriptions via the configured vision route. */
+    val acceptsImages: Boolean get() = directVision || (provider?.acceptsImages(model) ?: ModelVision.engineDefault(model))
     companion object { const val DEEPSEEK_CONTEXT = 1_000_000L }
 }
 
@@ -398,9 +401,11 @@ const val DEFAULT_DEEPSEEK_MODEL = "deepseek-flash"
 fun resolveChoice(provider: String, model: String, providers: List<ProviderConfig>): ModelChoice {
     if (provider.isNotEmpty()) {
         val p = providers.firstOrNull { it.id == provider && it.enabled }
-        if (p != null && model in p.models) return ModelChoice(p, model)
+        if (p != null && model in p.models) return ModelChoice(p, model,
+            p.id == "sugardot-beta" && providers.any { it.visionReady })
     }
-    return ModelChoice(null, model.takeIf { m -> DEEPSEEK_MODELS.any { it.first == m } } ?: DEFAULT_DEEPSEEK_MODEL)
+    return ModelChoice(null, model.takeIf { m -> DEEPSEEK_MODELS.any { it.first == m } } ?: DEFAULT_DEEPSEEK_MODEL,
+        provider.isEmpty() && providers.any { it.visionReady })
 }
 
 /**
@@ -599,7 +604,7 @@ private val NESTED_KEYS = listOf("top_provider", "meta", "metadata", "limits")
 private fun positiveCount(e: JsonElement?): Long? {
     val p = e as? JsonPrimitive ?: return null
     val d = p.content.trim().toDoubleOrNull() ?: return null
-    if (!d.isFinite() || d < 1 || d != Math.floor(d) || d > Long.MAX_VALUE / 2) return null
+    if (!d.isFinite() || d < 1 || d != Math.floor(d) || d > Int.MAX_VALUE) return null
     return d.toLong()
 }
 
@@ -619,14 +624,16 @@ fun parseModels(body: String): List<RemoteModel> {
         root is JsonObject && root["models"] is JsonObject -> root["models"]!!.jsonObject.entries.map { (k, v) -> k to v }
         else -> error("unexpected /models response")
     }
+    fun modelId(value: JsonElement?) = (value as? JsonPrimitive)?.takeIf { it.isString }
+        ?.content?.trim()?.takeIf { it.isNotEmpty() }
     return entries.mapNotNull { (key, e) ->
-        runCatching {
-            val o = e as? JsonObject
-            val id = o?.let { (it["id"] ?: it["name"] ?: it["model"])?.jsonPrimitive?.content } ?: key ?: e.jsonPrimitive.content
-            val ctx = o?.let { firstCount(it, CONTEXT_KEYS) }
-            val out = o?.let { firstCount(it, OUTPUT_KEYS) }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt()
-            RemoteModel(id.removePrefix("models/"), ctx, out, o?.let(::listedAsChat), o?.let(::listedWithTools), o?.let(ModelVision::listed))
-        }.getOrNull()
+        val o = e as? JsonObject
+        // In a keyed catalog the name is often a display label, not a request ID.
+        val id = modelId(o?.get("id")) ?: key?.trim()?.takeIf { it.isNotEmpty() }
+            ?: modelId(o?.get("name")) ?: modelId(o?.get("model")) ?: modelId(e) ?: return@mapNotNull null
+        val ctx = o?.let { firstCount(it, CONTEXT_KEYS) }
+        val out = o?.let { firstCount(it, OUTPUT_KEYS) }?.toInt()
+        RemoteModel(id.removePrefix("models/").trim(), ctx, out, o?.let(::listedAsChat), o?.let(::listedWithTools), o?.let(ModelVision::listed))
     }.filter { it.id.isNotBlank() }.distinctBy { it.id }.sortedBy { it.id }
 }
 

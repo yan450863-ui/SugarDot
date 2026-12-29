@@ -20,6 +20,7 @@ private const val DOWNLOAD = "browser-download"
 private const val NETWORK = "browser-network"
 private const val EXPORT = "file-export"
 private const val HANDOFF = "user-handoff"
+internal const val SUGARDIVE_SKILL = "sugardive"
 internal const val TROUBLESHOOTING_SKILL = "operation-troubleshooting"
 private const val MULTI_APP = "multi-app-connectivity"
 internal const val BROWSER = "browser-automation"
@@ -28,7 +29,7 @@ internal const val GITHUB_SKILL = "github-releases"
 private val githubCommand = Regex("""^\s*(?:gh(?:\s|$)|command\s+-v\s+gh(?:\s|$)|git(?:\s+-C\s+\S+)?\s+(?:clone|fetch|ls-remote|push|pull)\s+(?:[^\s]+\s+)*(?:https://github\.com/|git@github\.com:))""")
 private val gitCommand = Regex("""^\s*(?:git(?:\s|$)|sugarapp\s+(?:git|snapshot)(?:\s|$)|sugarapp\s+init\s+[^;&|]+\s+--git(?:\s|$))""")
 private val projectCommand = Regex("""^\s*sugarapp\s+(?:doctor|inspect|init|check|venv|pack|apk|verify)(?:\s|$)""")
-private val skills = setOf(GIT_SKILL, GITHUB_SKILL, DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
+private val skills = setOf(SUGARDIVE_SKILL, GIT_SKILL, GITHUB_SKILL, DOWNLOAD, NETWORK, EXPORT, HANDOFF, "development", TROUBLESHOOTING_SKILL, MULTI_APP, BROWSER)
 private val browserActions = setOf("browser_open", "browser_act", "browser_wait", "browser_read", "browser_images", "browser_choose", "browser_screenshot")
 private val downloadActions = setOf("browser_download", "jian_download_status")
 private val downloadErrors = setOf("download_not_available", "download_unsupported", "jian_download_unavailable", "result_unknown", "timeout")
@@ -43,7 +44,7 @@ private val linuxErrors = setOf("linux_not_installed", "linux_busy", "linux_fail
 private const val NO_EFFECT = "no_effect"
 
 internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutcome? = null,
-                              command: String? = null): SoftwareSkill? = when {
+                              command: String? = null, launchPreview: Boolean = false): SoftwareSkill? = when {
     tool in setOf("github_release", "github_account", "service_cli", "github_release_upload") &&
         error !in handoffErrors && error != "cancelled" -> SoftwareSkill(GITHUB_SKILL, error ?: "first:$tool")
     tool == "linux_exec" && (error == null || error == "linux_exit") && githubCommand.containsMatchIn(command.orEmpty()) ->
@@ -71,6 +72,10 @@ internal fun softwareSkillFor(tool: String, error: String?, outcome: ActionOutco
         SoftwareSkill(HANDOFF, error ?: "user_handoff")
     error in troubleshootingErrors || (error == null && outcome == ActionOutcome.NoEffect) ->
         SoftwareSkill(TROUBLESHOOTING_SKILL, error ?: NO_EFFECT)
+    // Teach on observation, never on a plain launch, a mutation or a handoff.
+    error == null && (tool == "app_guide" || tool == "screen_find" ||
+        (tool == "screen_read" && outcome == ActionOutcome.ReadChanged) ||
+        (tool == "app_launch" && launchPreview)) -> SoftwareSkill(SUGARDIVE_SKILL, "first:$tool")
     tool in browserActions && error == null -> SoftwareSkill(BROWSER, "first:$tool")
     else -> null
 }
@@ -88,6 +93,8 @@ internal fun softwareSkillStamp(id: String, label: String, text: String): String
 @Singleton
 class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context) {
     private val guidanceText by lazy { io.github.jackwener.dsh.core.readPromptDefaults(context, "software-skills.json") }
+    // Assets do not change during this process. Keep the hot screen-read path free of hashing.
+    private val stamps = mutableMapOf<String, String>()
     private val prefs = context.getSharedPreferences("software_skill_book", Context.MODE_PRIVATE)
     private val _disabled = MutableStateFlow(prefs.getStringSet("disabled", emptySet()).orEmpty().intersect(skills))
     private val _recent = MutableStateFlow(prefs.all.mapNotNull { (key, value) ->
@@ -111,18 +118,31 @@ class SoftwareSkillBook @Inject constructor(@ApplicationContext context: Context
     internal fun forget(sessionId: String) { prefs.edit().remove("loaded:$sessionId").apply() }
 
     @Synchronized
-    internal fun guidance(sessionId: String, interval: String, skill: SoftwareSkill): String? {
+    internal fun guidance(sessionId: String, interval: String, skill: SoftwareSkill,
+                          offerGuide: Boolean = false, offerLearning: Boolean = false): String? {
         if (sessionId.isBlank() || skill.id in _disabled.value) return null
         val key = "loaded:$sessionId"
         val marker = "interval:$interval"
         val previous = prefs.getStringSet(key, emptySet()).orEmpty()
         val loaded = if (marker in previous) previous else setOf(marker)
         val label = guidanceText.getString("label")
-        val topic = if (skill.id == "development" && skill.reason == "first:sugarapp") "project-workflow" else skill.id
-        val text = guidanceText.getString(topic)
-        val stamp = softwareSkillStamp(topic, label, text)
-        if (stamp in loaded) return null
-        val next = loaded.filterNot { it == topic || it.startsWith("skill:$topic:") }.toSet() + stamp
+        // A command lookup can precede the first screen read. Send only the newly relevant parts.
+        val topics = when {
+            skill.id == SUGARDIVE_SKILL -> buildList {
+                if (skill.reason != "first:app_guide") add(SUGARDIVE_SKILL)
+                if (offerGuide || skill.reason == "first:app_guide") add("sugardive-lookup")
+                if (offerLearning) add("sugardive-learn")
+            }
+            skill.id == "development" && skill.reason == "first:sugarapp" -> listOf("project-workflow")
+            else -> listOf(skill.id)
+        }
+        val fresh = topics.filter { topic ->
+            stamps.getOrPut(topic) { softwareSkillStamp(topic, label, guidanceText.getString(topic)) } !in loaded
+        }
+        if (fresh.isEmpty()) return null
+        val text = fresh.joinToString("\n") { guidanceText.getString(it) }
+        val next = loaded.filterNot { key -> fresh.any { key == it || key.startsWith("skill:$it:") } }
+            .toSet() + fresh.map { stamps.getValue(it) }
         val load = SoftwareSkillLoad(skill.id, skill.reason, System.currentTimeMillis())
         if (!prefs.edit().putStringSet(key, next)
                 .putString("reason:$sessionId:${skill.id}", "${load.epochMillis}:${load.reason}").commit()) return null

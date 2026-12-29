@@ -1,6 +1,11 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.mainchat.ChatRecords
+import io.github.jackwener.dsh.core.session.IntentKind
+import io.github.jackwener.dsh.core.session.MissionAction
+import io.github.jackwener.dsh.core.session.taskIntent
+import io.github.jackwener.dsh.core.session.taskStatusQuery
+import io.github.jackwener.dsh.core.session.taskDraft
 import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -336,7 +341,7 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
                 SessionPanel(vm, panelPage, recordId, temporary == null,
                     command = { prefix ->
                         if (vm.view.value != SessionView.Chat) vm.closeDetails()
-                        panelComposer.text = prefix + panelComposer.text.replaceFirst(Regex("^/(?:plan|goal)(?:\\s+|$)"), "")
+                        panelComposer.text = taskDraft(panelComposer.text, if (prefix.trim() == "/goal") IntentKind.Goal else IntentKind.Plan)
                         scope.launch {
                             menus.show(HomeMenu.Closed)
                             if (vm.currentId.value == panelComposer.sessionId) panelComposer.focusRequest++
@@ -753,7 +758,94 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         else vm.setWorkingDirectory(dir.path) { ok -> if (!ok) android.widget.Toast.makeText(context, R.string.workdir_failed, android.widget.Toast.LENGTH_LONG).show() }
     }
     val needsModel = live.hostId == null && model.retiredRoute
+    val missionState by vm.mission.collectAsStateWithLifecycle()
+    val task = missionState?.takeIf { it.session == live.sessionId && live.hostId == null }
+    val intent = remember(composer.text) { taskIntent(composer.text) }
+    var expanded by rememberSaveable(live.sessionId, task?.id, task?.phase, task?.revision) {
+        mutableStateOf(task != null && !task.active && !task.terminal)
+    }
+    var conflict by remember(live.sessionId, task?.ticket) { mutableStateOf(false) }
+    var sending by remember(live.sessionId) { mutableStateOf(false) }
+    fun notice(id: Int) = android.widget.Toast.makeText(context, id, android.widget.Toast.LENGTH_LONG).show()
+    fun operate(op: MissionAction, value: String = "") {
+        val key = live.sessionId
+        if (sending || vm.id != key || task == null) return
+        sending = true
+        vm.taskAction(key, task, op, value = value) { ok ->
+            sending = false
+            if (!ok) notice(R.string.pg_stale)
+        }
+    }
+    fun choose(kind: IntentKind) {
+        if (kind == IntentKind.Goal && task?.goal == true && composer.text.isBlank()) expanded = true
+        else { composer.text = taskDraft(composer.text, kind); composer.focusRequest++ }
+    }
+    fun dispatch(op: MissionAction?) {
+        if (sending || vm.id != live.sessionId) return
+        if (needsModel) { notice(R.string.sugar_select_model); return }
+        val draft = composer.text
+        val source = composer.outgoingText(context)
+        val outgoing = prepare(source)
+        val images = composer.images.map { it.mime to it.base64 }
+        val space = io.github.jackwener.dsh.core.ecosystem.explicitJianSpace(intent?.body ?: draft)
+        val stamp = composer.draftRevision
+        sending = true
+        vm.taskAction(live.sessionId, task, op, outgoing, draft, images, space) { ok ->
+            sending = false
+            if (ok && stamp == composer.draftRevision && composer.outgoingText(context) == source &&
+                images == composer.images.map { it.mime to it.base64 }) composer.clear()
+            if (!ok) notice(R.string.pg_stale)
+        }
+    }
     val send: () -> Unit = send@{
+        if (sending || vm.id != live.sessionId) return@send
+        if (composer.editing == null && intent != null && live.hostId != null) { notice(R.string.pg_remote); return@send }
+        if (composer.editing == null && intent?.body?.isBlank() == true) {
+            if (intent.kind == IntentKind.Goal && task?.goal == true) { expanded = true; composer.text = "" }
+            else composer.focusRequest++
+            return@send
+        }
+        if (composer.editing == null) {
+            val plain = composer.text.trim().lowercase().trimEnd('。','！','!', '.')
+            if (task != null && !task.terminal) {
+                val control = when (plain) {
+                    "暂停","先停一下","先暂停","先别动","先讨论","先别执行","暂停一下","先不做了","pause","пауза" -> MissionAction.Pause
+                    "重新规划","replan","перепланировать" -> MissionAction.Replan
+                    "转为目标","switch to goal" -> MissionAction.Promote
+                    "停止","取消","停止任务","stop","cancel","остановить" -> MissionAction.Cancel
+                    "继续","恢复","continue","resume","продолжить" -> MissionAction.Resume
+                    "启动目标","start goal","запустить цель" -> MissionAction.Goal
+                    "执行计划","run plan","выполнить план" -> MissionAction.Execute
+                    else -> null
+                }
+                val bare = composer.files.isEmpty() && composer.images.isEmpty() && composer.quote == null
+                if (bare && (control != null || taskStatusQuery(plain) || plain in setOf("可以","好","ok"))) {
+                    expanded = true
+                    if (control == null) composer.text = ""
+                    else if (task.transition(control) != null ||
+                        control == MissionAction.Replan && task.active && !task.reviewing) {
+                        val revision = composer.draftRevision
+                        sending = true
+                        vm.taskAction(live.sessionId, task, control) { ok ->
+                            sending = false
+                            if (ok && revision == composer.draftRevision) composer.clear()
+                            if (!ok) notice(R.string.pg_stale)
+                        }
+                    }
+                    return@send
+                }
+                if (live.running || task.active) { notice(R.string.pg_busy); return@send }
+                if (intent?.kind == IntentKind.Goal) { conflict = true; return@send }
+                if (task.reviewing || intent?.kind == IntentKind.Plan || task.issue == "input") {
+                    dispatch(MissionAction.Revise)
+                    return@send
+                }
+            }
+            if (intent != null) {
+                if (live.running) notice(R.string.pg_busy) else dispatch(null)
+                return@send
+            }
+        }
         if (needsModel) {
             android.widget.Toast.makeText(context, R.string.sugar_select_model, android.widget.Toast.LENGTH_SHORT).show()
             return@send
@@ -787,8 +879,8 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
     val actions = ComposerActions(
         onNewSession = if (conv.isEmpty) null else ({ vm.newSession() }),
         onAutomation = onAutomation,
-        onPlan = { composer.text = planDraft(composer.text, true); composer.focusRequest++ },
-        onGoal = { composer.text = "/goal " + composer.text.removePrefix("/plan ").removePrefix("/goal ") ; composer.focusRequest++ },
+        onPlan = { choose(IntentKind.Plan) },
+        onGoal = { choose(IntentKind.Goal) },
         onWorkingDirectory = if (remote != null) null else ({
             val ws = io.github.jackwener.dsh.core.platform.Workspace
             val selectedPath = workingDirectory ?: vm.workspaceRepository.rootDirectory().path
@@ -805,38 +897,57 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         val card = live.takeover ?: live.permission ?: live.approval ?: live.question
         card != null && vm.messageFromCard(live.sessionId, card, text)
     }
-    when {
-        live.takeover != null -> TakeoverCard(live.takeover, reply) { vm.answerTakeover(live.takeover.requestKey, it) }
-        live.permission != null -> PermissionCard(live.permission, reply) { vm.answerPermission(live.permission.requestKey, it) }
-        live.approval != null -> ApprovalCard(live.approval, reply) { vm.approve(live.approval, it) }
-        live.question != null -> QuestionCard(live.question, onMessage = reply, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
-        sugarSettings != null && onTakePicture != null -> SugarComposer(
-            composer, model.choice,
-            onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,
-            onTakePicture = onTakePicture, actions = actions,
-            modelNotice = modelNotice, remoteLabel = remote?.label, phonePicker = phonePicker,
-            nativeDeepSeekAvailable = nativeDeepSeekAvailable,
-        )
-        else -> Composer(
-            composer, live.running, live.preset, { vm.setPreset(live.sessionId, it) }, model.choice, settings.providers, vm::setModel, conv.contextTokens,
-            onSend = send,
-            onStop = { vm.stop(live.sessionId) },
-            // #53: this conversation's own model is gone; the next message runs on the default.
-            modelNotice = modelNotice,
-            hero = hero,
-            actions = actions,
-            showChips = showChips,
-            canSendEmpty = canSendEmpty,
-            modelChangePending = modelChangePending,
-            remoteLabel = remote?.label, phonePicker = phonePicker,
-            nativeDeepSeekAvailable = nativeDeepSeekAvailable,
-            honorDraftFocusRequests = honorDraftFocusRequests,
-            permissionDefault = settings.defaultPreset.takeIf {
-                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
-            },
-            followsDefault = live.presetOverride == null &&
-                io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId),
-            onFollow = { vm.setPreset(live.sessionId, null) },
-        )
+    if (conflict) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { conflict = false },
+        title = { Text(stringResource(R.string.pg_conflict)) },
+        confirmButton = { TextButton({ conflict = false; dispatch(MissionAction.Revise) }) { Text(stringResource(R.string.pg_adjust)) } },
+        dismissButton = { TextButton({ conflict = false; dispatch(MissionAction.Replace) }) { Text(stringResource(R.string.pg_replace)) } },
+    )
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!live.hasActionCard && task != null && composer.editing == null) {
+            PlanGoalPanel(task, expanded, { expanded = it }, {
+                expanded = false
+                if (!task.reviewing) composer.text = taskDraft(composer.text, IntentKind.Plan)
+                composer.focusRequest++
+                notice(R.string.pg_adjust_hint)
+            }, ::operate)
+        }
+        if (!live.hasActionCard && composer.editing == null && intent != null && composer.text.trimStart().startsWith("/")) {
+            ModeLabel(intent.kind) { composer.text = taskDraft(composer.text.trimStart(), null) }
+        }
+        when {
+            live.takeover != null -> TakeoverCard(live.takeover, reply) { vm.answerTakeover(live.takeover.requestKey, it) }
+            live.permission != null -> PermissionCard(live.permission, reply) { vm.answerPermission(live.permission.requestKey, it) }
+            live.approval != null -> ApprovalCard(live.approval, reply) { vm.approve(live.approval, it) }
+            live.question != null -> QuestionCard(live.question, onMessage = reply, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
+            sugarSettings != null && onTakePicture != null -> SugarComposer(
+                composer, model.choice,
+                onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,
+                onTakePicture = onTakePicture, actions = actions,
+                modelNotice = modelNotice, remoteLabel = remote?.label, phonePicker = phonePicker,
+                nativeDeepSeekAvailable = nativeDeepSeekAvailable,
+            )
+            else -> Composer(
+                composer, live.running, live.preset, { vm.setPreset(live.sessionId, it) }, model.choice, settings.providers, vm::setModel, conv.contextTokens,
+                onSend = send,
+                onStop = { vm.stop(live.sessionId) },
+                // #53: this conversation's own model is gone; the next message runs on the default.
+                modelNotice = modelNotice,
+                hero = hero,
+                actions = actions,
+                showChips = showChips,
+                canSendEmpty = canSendEmpty,
+                modelChangePending = modelChangePending,
+                remoteLabel = remote?.label, phonePicker = phonePicker,
+                nativeDeepSeekAvailable = nativeDeepSeekAvailable,
+                honorDraftFocusRequests = honorDraftFocusRequests,
+                permissionDefault = settings.defaultPreset.takeIf {
+                    io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId)
+                },
+                followsDefault = live.presetOverride == null &&
+                    io.github.jackwener.dsh.core.session.usesLocalPermissionDefault(live.sessionId, live.hostId),
+                onFollow = { vm.setPreset(live.sessionId, null) },
+            )
+        }
     }
 }

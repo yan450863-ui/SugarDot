@@ -1,65 +1,15 @@
 import { reflectionPrompt, MAX_NOTES } from '../prompts/tasks.js'
 export { reflectionPrompt, MAX_NOTES } from '../prompts/tasks.js'
 
-// App 经验库, engine side: after a turn that operated an app, tell the app the turn ended
-// (`experience/turn`, it records tap routes and decides whether to reflect), then — only for a
-// turn that ended normally — run ONE short tool-free model call over a compact trace of the turn
-// and send the 0–3 UI facts it finds back as `experience/notes`. Fire-and-forget: never blocks
-// the user, failures are silent.
-
-/** Trace budget (characters) for the reflection prompt; the oldest lines go first. */
-export const TRACE_LIMIT = 3000
-
+// Android verifies the active app and navigation steps. Keep only which conversations used the
+// phone, never raw tool arguments, page text, errors or labels in a second reflection transcript.
 const KINDS = new Set(['entry', 'trap', 'fact'])
 const REFLECT_TIMEOUT_MS = 60_000
 const MAX_OUTPUT_TOKENS = 1500
 
-const short = (s, n = 120) => {
-  const t = String(s ?? '').replace(/\s+/g, ' ').trim()
-  return t.length > n ? t.slice(0, n) + '…' : t
-}
-
 /** Whether a tool call belongs in the trace: the app and screen tools that operate other apps. */
 // Record management must not teach a previously disabled/deleted hint back to this or another app.
-export const traced = name => typeof name === 'string' && name !== 'app_note' && (name.startsWith('screen_') || name.startsWith('app_') || name === 'hand_to_user')
-
-/** Only the arguments that describe the step; typed text and links stay out (they may be personal). */
-function argsOf(name, a = {}) {
-  switch (name) {
-    case 'screen_tap': return [a.text !== undefined ? `"${short(a.text, 30)}"` : a.node, a.kind === 'long' ? 'long' : undefined, a.x !== undefined ? 'at x,y' : undefined]
-    case 'screen_key': return [a.key]
-    case 'screen_scroll': case 'screen_swipe': return [a.direction]
-    case 'screen_type': return ['(typed text)']
-    case 'app_launch': case 'app_info': return [a.package]
-    case 'app_open_link': return [typeof a.uri === 'string' ? `${a.uri.split(':')[0]}:…` : undefined]
-    case 'hand_to_user': return [a.kind]
-    default: return []
-  }
-}
-
-const RESULT_LINE = /^(Tapped|Launched|Opened|Effect:|\[Loop guard]|Noted|Already noted|Confirmed|Updated|Removed)/
-
-/** One trace line: `screen_tap("我的") → Tapped [我的] | Effect: …` or `→ error code: message`. */
-export function traceLine(name, args, result) {
-  if (name === 'app_note') return ''
-  const a = argsOf(name, args ?? {}).filter(v => v !== undefined && v !== '').join(', ')
-  const text = (result?.content ?? []).filter(c => c?.type === 'text').map(c => c.text).join('\n')
-  let out
-  if (result?.isError) out = `error ${result.error?.info?.code ?? ''}: ${short(result.error?.message ?? text, 100)}`.replace('error :', 'error:')
-  else out = text.split('\n').map(l => l.trim()).filter(l => RESULT_LINE.test(l)).slice(0, 3).map(l => short(l)).join(' | ') || 'ok'
-  return `${name}(${a}) → ${out}`
-}
-
-/** Per-root trace of the current turn, capped at [TRACE_LIMIT] characters (oldest dropped). */
-export class Trace {
-  constructor() { this.lines = [] ; this.size = 0 }
-  push(line) {
-    this.lines.push(line)
-    this.size += line.length + 1
-    while (this.size > TRACE_LIMIT && this.lines.length > 1) this.size -= this.lines.shift().length + 1
-  }
-  text() { return this.lines.join('\n') }
-}
+export const traced = name => typeof name === 'string' && !['app_note', 'app_guide', 'screen_find'].includes(name) && (name.startsWith('screen_') || name.startsWith('app_') || name === 'hand_to_user')
 
 /** The notes in a reflection answer (JSON, possibly fenced or with text around it); invalid entries are dropped. */
 export function parseNotes(answer) {
@@ -73,7 +23,7 @@ export function parseNotes(answer) {
   const out = []
   for (const n of list) {
     const text = typeof n?.text === 'string' ? n.text.replace(/\s+/g, ' ').trim() : ''
-    if (text.length < 4 || text.length > 200) continue
+    if (!text) continue
     out.push({ kind: KINDS.has(n.kind) ? n.kind : 'fact', text })
     if (out.length >= MAX_NOTES) break
   }
@@ -99,40 +49,35 @@ async function complete(llm, config, sessionId, { system, text }, onUsage) {
  * [withinBudget](root) must allow.
  */
 export function setupExperience(ctx, { bridge, rootOf, meter = () => {}, withinBudget = () => true, log = () => {} }) {
-  /** root session id → Trace of the running turn. */
-  const traces = new Map()
-
-  ctx.on('tools/result', (exec, result) => {
+  const active = new Set()
+  ctx.on('tools/result', exec => {
     if (!traced(exec?.name)) return
     const root = rootOf(exec.agent)
-    if (root === undefined) return
-    let t = traces.get(root)
-    if (t === undefined) { t = new Trace(); traces.set(root, t) }
-    t.push(traceLine(exec.name, exec.arguments, result))
+    if (root !== undefined) active.add(String(root))
   })
 
-  const onTurnEnd = async (session, sessionId, ok, trace) => {
+  const onTurnEnd = async (session, sessionId, ok) => {
     const b = bridge()
     if (typeof b?.request !== 'function') return
     const reply = await b.request('experience/turn', { sessionId, ok }, { timeoutMs: 10_000 })
     if (!ok || reply?.reflect !== true || typeof reply.package !== 'string' || !withinBudget(sessionId)) return
+    if (typeof reply.trace !== 'string' || !reply.trace.trim() || reply.trace.length > 300 ||
+        typeof reply.reflectionId !== 'string' || !reply.reflectionId) return
     const llm = ctx.get('llm')
     const config = session.requestHeader?.()?.config
     if (typeof llm?.prepareCall !== 'function' || !config?.provider || !config?.model) return
-    const prompt = reflectionPrompt({ label: reply.label ?? reply.package, pkg: reply.package, trace: trace.text() })
+    const prompt = reflectionPrompt({ label: reply.label ?? reply.package, pkg: reply.package, trace: reply.trace })
     const answer = await complete(llm, config, session.id, prompt, usage => meter(sessionId, usage, config.model))
     const notes = parseNotes(answer)
     log(ctx, 'info', `experience: ${notes.length} note(s) for ${reply.package}`)
-    if (notes.length > 0) b.notify?.('experience/notes', { sessionId, package: reply.package, notes })
+    if (notes.length > 0) b.notify?.('experience/notes', { sessionId, package: reply.package, reflectionId: reply.reflectionId, notes })
   }
 
   ctx.on('session/event', (session, event) => {
     if (event?.type !== 'turn/end' || session?.header?.parentSession !== undefined) return
     const sessionId = String(session.id)
-    const trace = traces.get(sessionId)
-    traces.delete(sessionId)
-    if (trace === undefined || trace.lines.length === 0) return
-    onTurnEnd(session, sessionId, event.data?.reason?.kind === 'completed', trace)
+    if (!active.delete(sessionId)) return
+    onTurnEnd(session, sessionId, event.data?.reason?.kind === 'completed')
       .catch(error => log(ctx, 'info', `experience: skipped (${error?.message ?? error})`))
   })
 }

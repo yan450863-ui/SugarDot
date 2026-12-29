@@ -75,21 +75,21 @@ private fun matchesHeading(previous: ReplyPart?, title: String, kind: String, un
 }
 
 @Composable
-private fun VisualDisclosure(title: String, expanded: Boolean, details: Boolean = false, toggle: () -> Unit) {
+private fun VisualDisclosure(title: String, expanded: Boolean, toggle: () -> Unit) {
     val colors = Dsh.colors
     val action = stringResource(if (expanded) R.string.user_msg_collapse else R.string.user_msg_expand)
     Row(
         Modifier.fillMaxWidth().clip(Radius.md)
-            .background(colors.bgModule.copy(alpha = if (details) .35f else .7f))
+            .background(colors.bgModule.copy(alpha = .7f))
             .pressable(toggle, Radius.md, onClickLabel = action)
             .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        DIcon(if (details) R.drawable.dsw_code_outline else R.drawable.sugar_gallery,
+        DIcon(R.drawable.sugar_gallery,
             size = 17.dp, tint = colors.labelSecondary)
-        Text(title, Modifier.weight(1f), maxLines = if (details) 3 else 1, overflow = TextOverflow.Ellipsis,
-            style = if (details) DshType.xs13 else DshType.s14m,
-            color = if (details) colors.labelSecondary else colors.labelPrimary)
+        Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = DshType.s14m,
+            color = colors.labelPrimary)
         Chevron(open = expanded)
     }
 }
@@ -149,8 +149,9 @@ internal fun ReplyMarkdown(
 ) {
     val prefs = currentVisuals()
     val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
-    val raw = remember(text, streaming, prefs.mode) {
-        replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3)
+    val blocks = remember(blockKey) { ClosedVisualCache() }
+    val raw = remember(text, streaming, prefs.mode, blocks) {
+        replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3, blocks)
     }
     val photos = remember(raw) {
         raw.any { it is ReplyPart.Photo || it is ReplyPart.PhotoGallery ||
@@ -195,12 +196,12 @@ internal fun ReplyMarkdown(
                 is ReplyPart.Widget -> ReplyWidgetCard(part.widget, source !is ReplyPart.Deferred || source.heading() != part.widget.title)
                 is ReplyPart.Trends -> TrendComparison(part)
                 is ReplyPart.Unrendered -> {
-                    var show by rememberSaveable(part.raw) { mutableStateOf(false) }
-                    part.description?.let { Text(it, style = DshType.s14, color = Dsh.colors.labelSecondary) }
-                    if (part.raw.isNotBlank()) {
-                        VisualDisclosure(part.error, show, details = true) { show = !show }
-                        if (show) io.github.jackwener.dsh.core.designsystem.CodeCard(part.raw, label = "原文")
-                    } else Text(part.error, style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                    var show by rememberSaveable(part.error, part.description) { mutableStateOf(false) }
+                    Text(part.description ?: "图示暂时无法显示", style = DshType.s14, color = Dsh.colors.labelSecondary,
+                        modifier = Modifier.pressable({ show = !show }, Radius.md,
+                            onClickLabel = stringResource(if (show) R.string.user_msg_collapse else R.string.user_msg_expand))
+                            .fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 10.dp))
+                    if (show) Text(part.error, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
                 is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text, offlinePreview)
                 is ReplyPart.Data -> VisualizationBlock(if (source is ReplyPart.Deferred) null else part.afterHeading(parts.getOrNull(index - 1)).title) { ChartBody(part) }
@@ -211,7 +212,7 @@ internal fun ReplyMarkdown(
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
                 is ReplyPart.Cards -> DisplayCards(part)
-                is ReplyPart.Html -> if (streaming || offlinePreview) Text(part.fallback, style = DshType.s14)
+                is ReplyPart.Html -> if (offlinePreview) Text(part.fallback, style = DshType.s14)
                     else InlineStylePreview(part)
                 is ReplyPart.Drawing -> SvgPreview(part.svg, Modifier.heightIn(max = 180.dp), drawingFallback = part.fallback)
                 is ReplyPart.Canvas -> {

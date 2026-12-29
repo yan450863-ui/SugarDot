@@ -1,6 +1,11 @@
 package io.github.jackwener.dsh.core.magpie
 
 import io.github.jackwener.dsh.core.provider.VerifyFailure
+import io.github.jackwener.dsh.core.provider.acceptsImages
+import io.github.jackwener.dsh.core.provider.renderProfilePatch
+import io.github.jackwener.dsh.feature.settings.ServiceAbility
+import io.github.jackwener.dsh.feature.settings.serviceKinds
+import io.github.jackwener.dsh.feature.settings.serviceAbilities
 import androidx.test.core.app.ApplicationProvider
 import io.github.jackwener.dsh.core.data.SecretStore
 import org.json.JSONObject
@@ -13,6 +18,91 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], application = android.app.Application::class)
 class MagpieModelCheckTest {
+    @Test fun visionRouteAllowsTextModelsWithoutChangingTheirNativeCapability() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val gateway = MagpieGateway(context, SecretStore(context))
+        val snapshot = JSONObject("""{
+            "providers":[{"id":"relay","name":"Relay"}],
+            "entries":[{"owner":"relay","model":"text","id":"relay/text","images":false,"imageInput":false,"limits":{"images":false}}],
+            "features":{"vision":{"disabled":false}}
+        }""")
+        fun verify(expected: Boolean) {
+            gateway.updateCatalog(snapshot)
+            val p = gateway.catalog.value.single()
+            val id = p.models.single()
+            assertEquals(expected, io.github.jackwener.dsh.core.provider.resolveChoice("", "deepseek-v4-pro", listOf(p)).acceptsImages)
+            assertEquals(false, p.limits.getValue(id).images)
+            assertEquals(expected, io.github.jackwener.dsh.core.provider.ModelChoice(p, id).acceptsImages)
+            assertEquals(expected, renderProfilePatch(listOf(p), true).contains("""["text","image"]"""))
+            assertFalse(p.copy(preset = "custom").acceptsImages(id))
+        }
+        verify(false)
+        snapshot.put("visionReady", true)
+        verify(true)
+        snapshot.getJSONObject("features").getJSONObject("vision").put("disabled", true)
+        verify(false)
+        snapshot.getJSONObject("features").getJSONObject("vision").put("disabled", false)
+        verify(true)
+        snapshot.put("visionReady", false)
+        verify(false)
+    }
+
+    @Test fun imageDefaultsReachComposerAndEngineWithoutToggling() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val id = "relay/openai/gpt-6.3-astra"
+        val snapshot = JSONObject("""{
+            "providers":[{"id":"relay","name":"Relay"}],
+            "entries":[{"owner":"relay","model":"openai/gpt-6.3-astra","id":"$id","images":false,"limits":{}}]
+        }""")
+        val entry = snapshot.getJSONArray("entries").getJSONObject(0)
+        val limit = entry.getJSONObject("limits")
+        fun checkImages(expected: Boolean) {
+            val gateway = MagpieGateway(context, SecretStore(context))
+            val reloaded = JSONObject(snapshot.toString())
+            gateway.updateCatalog(reloaded)
+            val p = gateway.catalog.value.single()
+            val features = serviceAbilities(reloaded.getJSONArray("providers").getJSONObject(0), reloaded)
+            assertEquals(expected, ServiceAbility.Vision in serviceKinds(entry.getString("model"), features, emptySet(), limit.magpieModelLimit()))
+            assertEquals(expected, p.acceptsImages(id))
+            assertEquals(expected, renderProfilePatch(listOf(p), true).contains("""["text","image"]"""))
+        }
+        checkImages(true)
+        checkImages(true)
+        limit.put("images", false)
+        checkImages(false)
+        limit.put("images", true)
+        checkImages(true)
+        limit.remove("images")
+        entry.put("imageInput", false)
+        checkImages(false)
+        entry.remove("imageInput")
+        limit.put("detectedImages", false)
+        checkImages(false)
+        entry.put("imageInput", true)
+        checkImages(true)
+        limit.put("images", false)
+        checkImages(false)
+        limit.remove("images")
+        limit.put("detectedImages", true)
+        entry.put("imageInput", false)
+        checkImages(false)
+        entry.remove("imageInput")
+        checkImages(true)
+    }
+
+    @Test fun retiredPresetsLeaveCustomProvidersUntouched() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val gateway = MagpieGateway(context, SecretStore(context))
+        val snapshot = JSONObject("""{"providers":[{"id":"old","icon":"ollama"},{"id":"other","icon":"lmstudio"},{"id":"custom","name":"custom","chat":"http://localhost:1234/v1"}],
+            "entries":[{"owner":"old","id":"old/x"},{"owner":"custom","id":"custom/x","model":"x"}],
+            "models":["old/x","other/x","custom/x"],"features":{"vision":{"vendors":[{"id":"old","on":true,"models":[{"id":"old/x","on":true}]}]}}}""")
+        gateway.updateCatalog(snapshot)
+        assertEquals(1, snapshot.getJSONArray("providers").length())
+        assertEquals(1, snapshot.getJSONArray("models").length())
+        assertTrue(snapshot.getJSONObject("features").getJSONObject("vision").getBoolean("disabled"))
+        assertEquals("magpie-core-custom", gateway.catalog.value.single().id)
+    }
+
     @Test fun legacyGroupRowsNeverReachTheModelCatalogOrManagementSnapshot() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val gateway = MagpieGateway(context, SecretStore(context))

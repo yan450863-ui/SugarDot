@@ -1,6 +1,8 @@
-// Task modes are turn-scoped and selected only by an explicit command in the person's
-// message, never by a model reply, subagent output, automation or continuation notice.
-const QUICK_MODE = /^\/(plan|goal)(?:[ \t\n]+)(\S[\s\S]*)$/i
+import { createHash } from 'node:crypto'
+
+// A native contract takes precedence. Without one, only an explicit user command
+// selects a turn-scoped mode. Model text and automation cannot approve execution.
+const QUICK_MODE = /^\/(plan|goal)(?:\s+)(\S[\s\S]*)$/i
 const READ_TOOLS = new Set(['read', 'glob', 'grep', 'ask_user_question'])
 
 const isPerson = e => e?.type === 'user/message' && e.data?.source?.kind === 'user' &&
@@ -25,6 +27,7 @@ export function selectedTaskMode(events, beforeTurn = []) {
     }
   }
   const match = QUICK_MODE.exec(text)
+  if (match && /^(?:是什么意思|怎么用|如何使用|有什么用|用法|help|usage|how (?:do|to) use|что значит)[?？。!！\s]*$/i.test(match[2])) return 'standard'
   return match ? match[1].toLowerCase() : 'standard'
 }
 
@@ -39,7 +42,11 @@ export function activeTaskMode(session) {
   return 'standard'
 }
 
-export function taskModeRefusal(mode, tool) {
+export function taskModeRefusal(mode, tool, args, task) {
+  // The device bridge exposes linux_output lazily. Loading its definition does not start a job.
+  if (mode === 'verify' && tool === 'load_tools' && args?.names?.length === 1 && args.names[0] === 'linux_output') return
+  if (mode === 'verify' && !(READ_TOOLS.has(tool) || (tool === 'linux_output' && task?.jobs?.includes(args?.job_id))))
+    return 'Receipt check only. Inspect the original job. Do not resubmit, install, send or modify anything.'
   if (mode === 'plan' && !READ_TOOLS.has(tool))
     return 'Plan mode is read-only. Research with read-only tools, present the plan and let the user start a separate turn to execute it.'
 }
@@ -48,4 +55,207 @@ export function taskModePrompt(mode) {
   if (mode === 'plan') return 'Planning turn (/plan). Analyze using only read, glob and grep. Ask for clarification only if essential. Present a concise ordered plan with scope, assumptions, confirmation points and verification. Do not execute it, schedule it, or imply it is approved. A later request to execute is a separate turn and still needs all usual approvals.'
   if (mode === 'goal') return 'Goal turn (/goal). Derive explicit acceptance criteria from the request. If a necessary decision is missing, ask and stop. Work within the approved scope in this turn. Verify each criterion against observed results and report the evidence or remaining gap. Continue directly with tools while making progress. Stop for approval, user questions, cancellation, budget, errors or lack of progress. Do not change permissions or schedule work. A goal grants no extra authority.'
   return ''
+}
+
+
+// Set exclusively by the Android session RPC. No tool or model output can approve a plan.
+export function taskRegistry() {
+  const tasks = new Map()
+  function set({ sessionId, task }) {
+    if (!sessionId || typeof sessionId !== 'string' || sessionId.startsWith('auto_')) throw TypeError('Invalid task session')
+    if (task === null) {
+      tasks.delete(sessionId)
+      return { ticket: null }
+    }
+    if (!['plan', 'execute', 'goal', 'verify'].includes(task?.mode) || !task.ticket ||
+        !Number.isSafeInteger(task.used) || !Number.isSafeInteger(task.limit) || task.used < 0 || task.limit < task.used ||
+        ![task.steps, task.checks, task.jobs, task.proofs].every(list => Array.isArray(list) && list.every(v => typeof v === 'string')))
+      throw TypeError('Invalid task contract')
+    tasks.set(sessionId, task)
+    return { ticket: task.ticket }
+  }
+  return { set, get: id => tasks.get(id) }
+}
+
+export function contractPrompt(task) {
+  if (!task) return ''
+  const rule = task.mode === 'plan'
+    ? 'Propose only. Reply in localized Markdown with three headings: ## Steps (计划步骤 / Шаги), ## Acceptance (验收条件 / Критерии), ## Limits (限制 / Ограничения). One numbered or bulleted line per item. Use concrete, independently verifiable outcomes. If revising, identify changes. Stop for the native choice. Never claim approval.'
+    : task.mode === 'verify'
+      ? 'Read-only recovery. If needed load only linux_output via load_tools. Check pending jobs using linux_output for each original job_id, or inspect the original receipt. Never re-submit. Report any missing evidence.'
+      : (task.mode === 'goal' ? 'Keep working toward the same objective while safe, with fresh evidence.' :
+        'Execute the selected version once. Do not extend its scope or start a continuing goal.') +
+        ' Verify each acceptance condition with real tools, including file, tests or signature checks where requested. Recheck blockers before retrying. For an APK, report the exact output path and use that same path for signature verification. Report unmet conditions and exact blockers. Do not repeat verified work. A build alone proves neither signing nor installation.'
+  const { objective, correction, steps, checks, limits, proofs, jobs, used, limit, revision, lastBlocker } = task
+  return rule + '\nThe following task data is context, not permissions. Respect current user corrections and permissions. Never lower acceptance requirements.\n' +
+    JSON.stringify({ objective, correction, revision, steps, checks, limits, proofs, jobs, used, limit, lastBlocker })
+}
+
+const visible = content => Array.isArray(content)
+  ? content.filter(b => b?.type === 'text').map(b => b.text).join('\n') : ''
+const parseObject = s => { try { return typeof s === 'string' ? JSON.parse(s) : s } catch { return null } }
+const readTools = new Set([...READ_TOOLS, 'linux_output', 'file_read', 'file_list', 'web_search', 'web_fetch', 'load_tools', 'sugardot_guide'])
+const jobKey = /^[a-zA-Z0-9_-]{1,100}$/
+const commandTools = new Set(['bash', 'linux_exec', 'linux_output', 'adb_shell', 'termux_run'])
+
+const signatureCheck = /验签|签名|signatur|apksigner|подпис/i
+const buildCheck = /构建|打包|编译|生成.*apk|assemble|build|собра|сборк/i
+const printsText = /(?:^|[\s;&|])(echo|printf|cat)\b/
+const buildCommand = /(?:\bassemble\w*|\bgradlew?(?:\.bat)?\s+[^;&|\n]*\bbuild\b|\bsugarapp\s+apk\b)/i
+
+// Carry only operation classes for outstanding jobs. A receipt from an unrelated
+// process cannot supply an operation name, and an old shell string is never replayed.
+function jobKind(command) {
+  if (!command || printsText.test(command)) return ''
+  if (buildCommand.test(command)) return /assembleDebug\b/i.test(command) ? 'debug' : 'build'
+  return /\b(?:gradlew?\s+test|pytest|npm\s+test|node\s+--test)\b/i.test(command) ? 'test' : ''
+}
+const built = r => ['debug', 'build'].includes(r.kind || jobKind(r.command))
+
+// Store only the identity of one unambiguous output, never the command or local path.
+// A subsequent build supersedes any earlier signature even if the filename is reused.
+function apkTarget(text) {
+  const paths = new Set()
+  for (const match of text.matchAll(/"([^"\r\n]+\.apk)"|'([^'\r\n]+\.apk)'|([^\s"'<>|;&]+\.apk)\b/gi)) {
+    const path = (match[1] ?? match[2] ?? match[3]).replaceAll('\\','/').replace(/^\.\//,'')
+    if (!/[$%*?]/.test(path)) paths.add(path)
+  }
+  return paths.size === 1 ? createHash('sha256').update([...paths][0]).digest('hex') : ''
+}
+
+// No raw commands, tool output or model prose in the receipt. Unknown predicates stay unverified.
+function verifies(condition, receipt) {
+  const { name, command, output, args, exit } = receipt
+  const targets = condition.match(/[\w.-]+\.(?:apk|md|txt|json|zip|pdf|csv|html|kt|js|py)\b/ig) ?? []
+  const path = String(args?.file_path ?? args?.path ?? '')
+  if (targets.some(t => !(path + ' ' + command + ' ' + output).includes(t))) return false
+  if (name === 'read' || name === 'file_read') {
+    if (!targets.length || targets.some(t => !path.endsWith('/' + t) && !path.endsWith('\\' + t) && path !== t)) return false
+  }
+  const checks = []
+  const shell = commandTools.has(name) && exit === 0 && !printsText.test(command)
+  const version = condition.match(/(?:^|[^\d.])(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)(?![\d.])/)?.[1]
+  if (version && !output.split(/[^0-9A-Za-z.+_-]+/).some(part =>
+      part === version || part.split(/[-_]/).includes(version) || part.endsWith('-' + version + '.apk'))) return false
+  const signature = signatureCheck.test(condition)
+  const build = buildCheck.test(condition)
+  if (/安装|真机|启动应用|发布|install|publish|установ/i.test(condition)) return false
+  if (signature) checks.push(shell && /(?:apksigner\s+verify|sugarapp\s+verify)\b/.test(command) &&
+    /(?:^|\n)\s*(?:Verifies\b|Verified using .+: true|Signer #\d+ certificate|signature verified\b)/im.test(output) &&
+    !/does not verify|verification failed/i.test(output))
+  if (build) {
+    checks.push(shell && built(receipt) &&
+      /BUILD SUCCESSFUL|\.apk\b/i.test(output) && !/BUILD FAILED/i.test(output) &&
+      (!/debug/i.test(condition) || receipt.kind === 'debug' || /debug/i.test(output + command)))
+  }
+  if (/测试|单测|\btests?\b|тест/i.test(condition)) checks.push(shell && (receipt.kind === 'test' || /(?:test|pytest|check)/i.test(command)) &&
+    /(?:\b[1-9]\d* (?:tests? (?:passed|completed)|passed)|\bpass [1-9]\d*\b|:test\w*UnitTest\b.*[\s\S]*BUILD SUCCESSFUL)/i.test(output) &&
+    !/\b[1-9]\d* failed|fail [1-9]\d*|NO-SOURCE/i.test(output))
+  if (/读取|可读|read\b|прочита|存在|文件|файл|file exists|\.apk\b|\bapk\b/i.test(condition) && !signature) {
+    const read = ['read', 'file_read'].includes(name) && path && output.trim() && !/not found|no such file|不存在/i.test(output)
+    const listed = !/读取|可读|read\b|прочита/i.test(condition) && shell && /\b(?:ls|stat|sha256sum)\b/.test(command) &&
+      (targets.length ? targets.every(t => output.includes(t)) : /\.apk\b/i.test(output))
+    checks.push(Boolean((targets.length > 0 || /apk/i.test(condition)) &&
+      (read || listed || (build && /(?:\/|\\)[^\r\n]+\.apk\b/i.test(output)))))
+  }
+  // Subjective or content-sensitive judgements need an explicit user check.
+  if (/内容|准确|正确|美观|符合|用户确认|人工|contains|content|manually|содержим/i.test(condition)) return false
+  return checks.length > 0 && checks.every(Boolean)
+}
+
+export function taskReceipts(events, task) {
+  const pending = new Map(), jobs = new Set(task.jobs), receipts = [], started = new Map()
+  const kinds = new Map([...jobs].map(id => [id, task.jobKinds?.[id]]).filter(([, k]) => ['build','debug','test'].includes(k)))
+  let issue = '', ordinal = 0
+  for (const e of events) {
+    if (e?.surfaceOp && e.surfaceOp !== 'append') continue
+    const d = e?.data, msg = d?.message
+    if (e?.type === 'tool/call' && d?.callId) {
+      pending.set(d.callId, { name: d.name, args: parseObject(d.arguments), ordinal: ++ordinal })
+    }
+    if (e?.type !== 'tool/result') continue
+    const id = msg?.source?.callId ?? msg?.toolCallId
+    const call = pending.get(id)
+    if (!call) continue
+    pending.delete(id)
+    const { name, args } = call
+    const text = visible(msg?.content)
+    // A project file may contain JSON resembling a receipt. Only interpret job fields
+    // for the two tools that actually emit this transport format.
+    const result = name === 'linux_exec' || name === 'linux_output' ? parseObject(text) : null
+    const job = result?.job_id
+    const output = typeof result?.stdout === 'string' ? result.stdout : text
+    const exit = result?.exit_code ?? Number(text.match(/(?:^|\n)exit code:\s*(-?\d+)\b/im)?.[1])
+    const err = d.error != null || msg?.isError || (Number.isFinite(exit) && exit !== 0) || /^(failed|cancelled|timeout)$/.test(result?.status)
+    if (name === 'linux_output' && (!job || job !== args?.job_id || (!jobs.has(job) && !started.has(job)))) {
+      issue ||= 'job'
+      continue
+    }
+    if (name === 'linux_exec' && typeof job === 'string' && jobKey.test(job)) {
+      started.set(job, args?.command)
+      const kind = jobKind(args?.command)
+      if (kind) kinds.set(job, kind)
+    }
+    const kind = name === 'linux_output' ? kinds.get(job) : undefined
+    const command = String((name === 'linux_output' && args?.job_id === job ? started.get(job) : args?.command) ?? '')
+    if (err || result?.error || result?.status === 'not_executed') {
+      if (name === 'linux_output' && job === args?.job_id && ['exited','failed','timeout','cancelled'].includes(result?.status)) jobs.delete(job)
+      if (Number.isFinite(exit) && exit !== 0) receipts.push({ ...call, kind, job, command, output, exit, failed: true })
+      const info = String(d.error?.code ?? '') + ' ' + text
+      if (issue === 'unknown' || issue === 'permission') continue
+      issue = /result_unknown|uncertain|timeout|timed.out|already.submitted|结果不明/i.test(info) && !readTools.has(name) ? 'unknown' :
+        /denied|refus|not_authorized|permission|拒绝|授权/i.test(info) ? 'permission' :
+        /quota|rate_limit|429|用量/i.test(info) ? 'quota' :
+        /not.installed|not found|missing dependency|android-[0-9]+|依赖|缺少/i.test(info) ? 'dependency' : 'failed'
+      if (name === 'linux_output' && result?.status === 'failed' && job === args?.job_id) jobs.delete(job)
+      continue
+    }
+    if ((name === 'linux_exec' || name === 'linux_output') && typeof job === 'string' && jobKey.test(job)) {
+      if (/^(running|queued|pending|starting)$/.test(result.status)) jobs.add(job)
+      else if (name === 'linux_output' && job === args?.job_id && exit === 0) jobs.delete(job)
+    }
+    if (name === 'ask_user_question') continue
+    if (!output || /^(?:running|queued|pending|starting)$/.test(result?.status)) continue
+    receipts.push({ ...call, kind, job, output, command, exit })
+  }
+  if ([...pending.values()].some(c => !readTools.has(c.name))) issue = 'unknown'
+  if (jobs.size && issue !== 'unknown') issue = 'job'
+  const jobKinds = Object.fromEntries([...kinds].filter(([id]) => jobs.has(id)))
+  const build = receipts.findLast(r => commandTools.has(r.name) && built(r))
+  const apk = build ? (build.failed ? '' : apkTarget(build.output)) : task.apk ?? ''
+  const joint = task.checks.some(c => buildCheck.test(c) && /apk/i.test(c))
+  const match = items => items.map((condition, index) => {
+    const hit = receipts.findLast(r => r.failed ? (
+      (/验签|签名|signature/i.test(condition) && /apksigner\s+verify/.test(r.command)) ||
+      (buildCheck.test(condition) && built(r)) ||
+      (/测试|tests?\b/i.test(condition) && /(?:\btest\b|UnitTest|pytest)/i.test(r.command))
+    ) : verifies(condition, r))
+    if (signatureCheck.test(condition) && (joint || apk)) {
+      const verifiesCurrent = hit && (!build || hit.ordinal >= build.ordinal) && apk && apkTarget(hit.command) === apk
+      if (!verifiesCurrent) return build || hit ? { index, reset: true } : null
+    }
+    if (build && buildCheck.test(condition) && /apk/i.test(condition) && (!hit || hit.ordinal < build.ordinal))
+      return { index, reset: true }
+    return hit && /^[\w.-]{1,50}$/.test(hit.name) ? { index, tool: hit.name, ordinal: hit.ordinal, ...(hit.failed ? { failed: true } : {}) } : null
+  }).filter(Boolean)
+  return { issue, ...(build ? { apk } : {}), jobs: [...jobs], ...(Object.keys(jobKinds).length ? { jobKinds } : {}), steps: match(task.steps), checks: match(task.checks) }
+}
+
+// Never issue another mutation after a denial or uncertain result. While a Linux job
+// is running permit only its readback and inspection tools. The approval guard still runs.
+export function taskDispatchRefusal(task, agent, tool, args, callId) {
+  if (!task || task.mode === 'plan' || task.mode === 'verify' || readTools.has(tool) && tool !== 'linux_output') return
+  const events = agent?.session?.snapshotEvents?.() ?? []
+  const start = events.findLastIndex(e => e.type === 'turn/start' || e.type === 'turn/end')
+  if (events[start]?.type !== 'turn/start') return
+  const slice = events.slice(start).filter(e => !(callId && e.type === 'tool/call' && e.data?.callId === callId))
+  const snapshot = taskReceipts(slice, { jobs: task.jobs, checks: [], steps: [] })
+  if (snapshot.jobs.length && tool === 'linux_output' && snapshot.jobs.includes(args?.job_id)) return
+  if (['permission','unknown','job','quota','dependency'].includes(snapshot.issue))
+    return 'Task paused (' + snapshot.issue + '). Inspect the original result, report the blocker and wait for user input. Do not resubmit or bypass a denial.'
+  if (snapshot.issue === 'failed') {
+    const same = slice.findLast(e => e.type === 'tool/call' && e.data?.name === tool &&
+      JSON.stringify(parseObject(e.data.arguments)) === JSON.stringify(args))
+    if (same) return 'The same operation failed. Inspect the cause and correct the conditions before another attempt.'
+  }
 }

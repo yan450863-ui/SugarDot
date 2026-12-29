@@ -149,7 +149,7 @@ The composer offers exactly the levels the engine reports (`android/models/reaso
 Route ids are the preset id (`kimi`, then `kimi-2`, …), never `deepseek-*`.
 
 Protocol (#59): `interfaceType` is the provider's `api`, `openai-chat-completions` (default) or `openai-responses`
-(OpenAI Responses API, `POST {baseURL}/responses`; offered for the OpenAI, Ollama, LM Studio and custom presets).
+(OpenAI Responses API, `POST {baseURL}/responses`; offered for the OpenAI, 小黄鸭 and custom presets).
 `includeUsage: true` is written for Chat Completions only (Responses reports usage itself and the adapter refuses the
 flag there). On Responses the adapter sends a level as `reasoning: {effort, summary: "auto"}`; it has no thinking switch,
 so the editor offers 自动 / 无 / 推理档位 only.

@@ -4138,7 +4138,7 @@ func InputsOf(m catalog.Model) []string {
 // behind it (nil when unknown): the source's word, else the catalog's,
 // with the user's own setting over both.
 func imagesIn(p *Provider, m catalog.Model, s settings.Settings) (bool, *bool) {
-	images := m.Images || catalog.SeesImages(m.ID)
+	images := m.Images || catalog.SeesImages(m.ID) || gptImageDefault(m.ID)
 	if m.ImageInput != nil {
 		images = *m.ImageInput
 	}

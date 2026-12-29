@@ -187,10 +187,10 @@ private fun ApiForm(vm: SetupViewModel) {
     var menu by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
     val custom = stringResource(R.string.ms_custom)
-    fun label(id: String) = when (id) { "deepseek" -> "DeepSeek API"; "openai" -> "OpenAI"; else -> custom }
+    fun label(id: String) = when (id) { "deepseek" -> "DeepSeek API"; "openai" -> "OpenAI"; "xhyapi" -> "小黄鸭"; else -> custom }
     @Composable fun brand(id: String) {
         if (id == CUSTOM) DIcon(R.drawable.dsw_browse_outline, size = 26.dp, tint = Dsh.colors.selectionAccent)
-        else ProviderMark(if (id == "deepseek") "builtin:deepseek-color" else "builtin:openai", label(id))
+        else ProviderMark(checkNotNull(io.github.jackwener.dsh.core.provider.presetOf(id)).builtinMark(), label(id))
     }
     Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
         SetupRow(label(vm.preset), { brand(vm.preset) }, enabled = !vm.busy) { focus.clearFocus(); menu = true }
@@ -199,7 +199,7 @@ private fun ApiForm(vm: SetupViewModel) {
         SettingsField(vm.key, vm::editKey, "API Key", secret = true, enabled = !vm.busy, keyboardType = KeyboardType.Password)
     }
     if (menu) ServiceSheet(stringResource(R.string.setup_endpoint), { menu = false }) {
-        listOf("deepseek", "openai", CUSTOM).forEach { id ->
+        listOf("deepseek", "openai", "xhyapi", CUSTOM).forEach { id ->
             SetupRow(label(id), { brand(id) }) { vm.choosePreset(id); menu = false }
         }
     }

@@ -19,18 +19,19 @@ import (
 type modelEntry struct {
 	NativeCompaction bool `json:"nativeCompaction"`
 
-	Free    bool                       `json:"free,omitempty"`
-	Cost    *float64                   `json:"cost,omitempty"`
-	Latency float64                    `json:"latency,omitempty"`
-	ID      string                     `json:"id"`
-	Model   string                     `json:"model"`
-	Name    string                     `json:"name"`
-	Owner   string                     `json:"owner"`
-	Context int                        `json:"context"`
-	Output  int                        `json:"output"`
-	Efforts []string                   `json:"efforts,omitempty"`
-	Images  bool                       `json:"images"`
-	Limits  *provider.MobileModelLimit `json:"limits,omitempty"`
+	Free       bool                       `json:"free,omitempty"`
+	Cost       *float64                   `json:"cost,omitempty"`
+	Latency    float64                    `json:"latency,omitempty"`
+	ID         string                     `json:"id"`
+	Model      string                     `json:"model"`
+	Name       string                     `json:"name"`
+	Owner      string                     `json:"owner"`
+	Context    int                        `json:"context"`
+	Output     int                        `json:"output"`
+	Efforts    []string                   `json:"efforts,omitempty"`
+	Images     bool                       `json:"images"`
+	ImageInput *bool                      `json:"imageInput,omitempty"`
+	Limits     *provider.MobileModelLimit `json:"limits,omitempty"`
 }
 
 type vendorEdit struct {

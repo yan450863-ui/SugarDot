@@ -1,7 +1,6 @@
 <resources>
     <string name="ms_custom">自定义接口</string>
     <string name="ms_common">常用供应商</string>
-    <string name="ms_local">本地服务</string>
     <string name="ms_signed_out">未登录</string>
     <string name="ms_routes">高级路由</string>
     <string name="ms_detail">供应商详情</string>
