@@ -121,9 +121,13 @@ function replyVisual(block, destination) {
       if (type === 'trend') {
         if (rows.length < 2) return false;
         const low = Math.min(...rows.map(r => r.value));
+        const summary=node('div',null,'datum',card);
+        node('span',rows[0].label+' → '+rows.at(-1).label,'',summary);
+        node('strong',String(rows.at(-1).value)+rows.at(-1).unit,'',summary);
         const svg = document.createElementNS(svgNS, 'svg');
         svg.setAttribute('viewBox', '0 0 300 100');
-        svg.setAttribute('aria-hidden','true');
+        svg.setAttribute('role','img');
+        svg.setAttribute('aria-label',rows.map(r=>r.label+' '+r.value+r.unit).join('，'));
         const line = document.createElementNS(svgNS, 'polyline');
         line.setAttribute('points', rows.map(({ value }, i) =>
           (4 + 292*i/(rows.length-1)) + ',' + (top === low ? 50 : 94-88*(value-low)/(top-low))).join(' '));

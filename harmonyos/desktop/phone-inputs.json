@@ -1,12 +1,12 @@
 {
-  "AppScope/app.json5": "681286bd8cc4fd5def7ddd0b1d775dcb87a34172e0eb598fd2e83ecf4a97d14a",
+  "AppScope/app.json5": "a6b5559428d0cb415e4beda75e14bd2204a63afe44d4e6ea32131f0bf55a8901",
   "AppScope/resources/base/element/string.json": "890f81263f173d6d5c86a702d39a74edfb8af9d94282770aa2b5ca5da4948a54",
   "AppScope/resources/base/media/app_icon.png": "c598c15a5263181aa2bf291d1ad1b51b7d527648c59fd95f3120552d26b7a23f",
   "ball-profile.mjs": "3f5552a747b48c9b95ad4516bd104ddcf9364d219fdb536c435abd8eeedb8538",
   "build-profile.json5": "bcdbc195b7634e4355ea3bce8c814e348a8934816ae0fc12b85651b26265bc76",
   "entry/build-profile.json5": "46d1b87a9913197745942b7aad13d81bf029e71fd07436ed5cf5bfbbb15d01eb",
   "entry/hvigorfile.ts": "f547983dcab9c8fff87cc3ddedb22bb98063663c5b8afe18bb32e131311ec289",
-  "entry/oh-package.json5": "54eb0b49952767611bf6b4f7808cc10e72e6c0784c0e2f9f0bcb4671271a8ef1",
+  "entry/oh-package.json5": "fae4fb17d47d93c9641a03a0737e025824dd6d532c139148f01f48b7074e7359",
   "entry/src/main/ets/BrowserPane.ets": "76bbeacc94d2a3e951ccdaa065bf2cb89ecf472b8a10c23d5c01a478f0f4e972",
   "entry/src/main/ets/CompanionWindow.ets": "7e32470221f77ff6acd6bc22a1f95479338cb9b6967d33e7ed8c2dbdbc77df45",
   "entry/src/main/ets/NovaHost.ets": "b6f43c3365b28aa29beea54a320365dac19daeeb52985e4a0a1a9e00de932c71",
@@ -36,8 +36,8 @@
   "entry/src/main/resources/rawfile/guest/kernel.bin": "c77cd9c37609b8b1b1cdfbb91b644a44d606d3d75da8656a0c79635be0b89c21",
   "entry/src/main/resources/rawfile/guest/reader.wasm": "220e2e87551edccb85519796a170469f8ab2a8055216789e3b8b1ada18b7bc2b",
   "entry/src/main/resources/rawfile/guest/vga.bin": "a4bc0d80cc3ca028c73dafa8fee396b8d054ce87ebd8abfbd31b06b437607880",
-  "entry/src/main/resources/rawfile/index.html": "98a79168adc06f2d8e5bea458fb6c385b7ab91b5dc8795ecb41813990ba20cd2",
+  "entry/src/main/resources/rawfile/index.html": "dbbfad43d4f5383a553c16a990446734fdcb35984fc06c3e40d6eaf4f554e795",
   "hvigor/hvigor-config.json5": "136523b5d2afe5ea2610cdd408d811ad68c1d7f446b1f04d72ed726198b5da95",
   "hvigorfile.ts": "2378c5e0c5246005ada73a67e8c9834fa08adb9ffd6fb6c219051456753bed5a",
-  "oh-package.json5": "60af16cc81058a2262b1aeb479788824caf500f6c04f51b81c9f4fa168c02358"
+  "oh-package.json5": "ff78f29ff1399193652355bef5c3dee400920916c4eee875b1a85ad2912ddc4c"
 }

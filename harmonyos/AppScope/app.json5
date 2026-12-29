@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "org.sugardot.community.nova",
     "vendor": "Community",
-    "versionCode": 157,
-    "versionName": "4.1.2",
+    "versionCode": 161,
+    "versionName": "4.1.6",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

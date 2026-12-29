@@ -107,6 +107,11 @@ const original =
   agent +
   '\n' +
   read('mobile/ui.js')
+    .replace('PROVIDER_IMAGES',()=>JSON.stringify(Object.fromEntries(
+      [['xhyapi','xhyapi.jpg'],['openai','openai.svg'],['deepseek','deepseek-color.svg']].map(([id,file])=>[
+        id,'data:image/'+(file.endsWith('.jpg')?'jpeg':'svg+xml')+';base64,'+
+          readFileSync(join(upstream,'app/src/main/assets/provider-icons',file)).toString('base64')
+      ]))))
     .replace('/* turns-ui */', () => read('mobile/turns-ui.js'))
     .replace('/* reply-ui */', () => read('mobile/reply-ui.js'))
     .replace('/* progress-ui */', () => read('mobile/progress-ui.js'))

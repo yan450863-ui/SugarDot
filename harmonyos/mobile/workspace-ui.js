@@ -246,8 +246,8 @@ function openWorkspace() {
   const current = grouped(), go = action => openChild(action, openWorkspace);
   if (s.mode !== 'pc') {
     const plan = s.plan || [];
-    panelLink('任务进度', 'steps', taskPage, current,
-      plan.length ? plan.filter(t => t.state === 'done').length + ' / ' + plan.length + ' 步已完成' : '规划下一步');
+    panelLink('计划与目标', 'steps', taskPage, current,
+      plan.length ? (s.goalPaused?'已暂停 · ':'')+plan.filter(t => t.state === 'done').length + ' / ' + plan.length + ' 步已完成' : '输入 /plan 生成计划');
   }
   panelLink('工作区文件', 'paper', () => readOnlyFiles(), current, '只读 · ' + s.files.length + ' 个文件');
   if (s.mode !== 'pc') {

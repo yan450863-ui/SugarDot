@@ -325,7 +325,18 @@
     $('attachment').hidden = !attached;
     if (attached) {
       $('attachment').replaceChildren();
-      node('span', attached.name, 'ellipsis', $('attachment'));
+      if (attached.image) {
+        const file=attached;
+        btn(file.name,()=>{
+          const dialog=node('dialog',null,'photoPreview',document.body);
+          const img=node('img',null,'',dialog);
+          img.src=file.image; img.alt=file.name;
+          dialog.onclick=e=>{if(e.target===dialog) dialog.close();};
+          dialog.onclose=()=>dialog.remove();
+          btn('关闭',()=>dialog.close(),'link',dialog);
+          dialog.showModal();
+        },'link ellipsis',$('attachment'));
+      } else node('span', attached.name, 'ellipsis', $('attachment'));
       btn(
         '移除',
         () => {
@@ -510,6 +521,7 @@
       preview = note('');
       showEndpoint();
     }
+    const presets=pc?null:node('div',null,'providerPresets',panel);
     const model = field('模型名称', pc ? db.pcModel : db.model),
       secret = field(
         pc ? 'DeepSeek API 密钥' : 'API 密钥',
@@ -621,6 +633,39 @@
         if (secure) secret.placeholder = '更换服务需重新输入密钥';
         secret.value = '';
       };
+    let direct,reader;
+    if (!pc) {
+      direct=tick('主模型支持图片输入',A.directImage(model.value,db.vision,address()));
+      reader=field('同一服务的识图模型（可选）',db.vision?.url===address()?db.vision.reader:'');
+      reader.maxLength=240;
+      const syncVision=()=>{
+        let target;
+        try { target=lan?A.magpieEndpoint(base.value):A.endpoint(relayBase()); } catch {}
+        direct.checked=A.directImage(model.value,db.vision,target);
+        if (reader.dataset.url!==target) reader.value=target && db.vision?.url===target?db.vision.reader:'';
+        reader.dataset.url=target||'';
+        presets.hidden=lan;
+      };
+      syncVision();
+      model.addEventListener('input',syncVision);
+      base.addEventListener('input',syncVision);
+      provider?.addEventListener('click',syncVision);
+      catalog?.addEventListener('click',syncVision);
+      const icons=PROVIDER_IMAGES;
+      for(const [label,host,id,iconName] of [
+        ['小黄鸭','xhyapi.com','gpt-6.3-astra','xhyapi'],
+        ['DeepSeek','api.deepseek.com','deepseek-v4-flash','deepseek'],
+        ['OpenAI','api.openai.com','gpt-4.1','openai']
+      ]) {
+        const choice=btn(label,()=>{
+          if(lan) return;
+          base.value='https://'+host+'/v1';model.value=id;
+          base.dispatchEvent(new Event('input'));
+          secret.focus();
+        },'presetChoice',presets);
+        const mark=node('img'); mark.alt='';mark.src=icons[iconName];choice.prepend(mark);
+      }
+    }
     const privacy = tick('发送前识别并替换文本中的常见密钥', db.privacy);
     note(
       pc
@@ -667,6 +712,7 @@
           db.magpie = lan;
           db.base = relayBase();
           db.model = model.value.trim();
+          db.vision={url,model:db.model,direct:direct.checked,reader:reader.value.trim()};
         }
         if (fetched?.target === url) rememberCatalogue(url, fetched.rows);
         else if (keyFor !== url || typed) catalogue = null;
@@ -1294,7 +1340,7 @@
   function pcModeTooLong(text) {
     return s.mode === 'pc' && text.length + (attached?.text?.length || 0) > 149000;
   }
-  async function send() {
+  async function send(command) {
     if (busy) {
       controller.abort();
       activeAsk?.();
@@ -1305,7 +1351,10 @@
       settings();
       return;
     }
-    let text = $('draft').value.trim();
+    const goal=typeof command==='string';
+    let text = goal?command:$('draft').value.trim();
+    const planning=!goal && s.mode!=='pc' && /^\/plan(?:\s|$)/i.test(text);
+    if (planning && !text.slice(5).trim()) return taskPage();
     if (!text && !attached) {
       $('draft').focus();
       return;
@@ -1333,9 +1382,15 @@
       ))
     )
       return;
+    let reader='';
+    if (attachNow?.image && pc) return toast('电脑通道暂不支持图片，请选择手机模型');
+    if (attachNow?.image && !A.directImage(db.model,db.vision,address())) {
+      reader=db.vision?.url===address()?db.vision.reader:'';
+      if (!reader || reader===db.model) return toast('请在模型设置中填写同一服务的识图模型');
+    }
     if (
       attachNow?.image &&
-      !(await ask('发送图片？', '原图将直接发送给所选模型，图片内容不脱敏。', null, '发送', '取消'))
+      !(await ask('发送图片？', (reader?'原图交给 '+reader+' 代读，描述交给 '+db.model+'。':'原图发送给 '+db.model+'。')+'图片内容不脱敏。', null, '发送', '取消'))
     )
       return;
     const previousCharts = s.charts?.length || 0,
@@ -1395,7 +1450,8 @@
             readonly: s.mode === 'readonly',
             chatOnly: s.mode === 'chat' || !!attachNow?.guided,
             image: attachNow?.image,
-            call: (req) => trackedCall(trace, req, signal),
+            planning,goal,reader,
+            call: (req,reading) => trackedCall(trace, req, signal,reading),
             toolStart: name => {
               startEvent(trace, 'tool', name);
               trace.checkpoint=Date.now();
@@ -1456,6 +1512,14 @@
       else $('toBottom').hidden = nearBottom();
       offerShare();
     }
+    if (planning && trace.state==='done' && !sheet.open) {
+      try {
+        const steps=A.proposal(s.messages.at(-1).content);
+        if (steps) taskPage(steps);
+        else toast('未识别到编号步骤，已保留原回复');
+      } catch { toast('计划步骤过长，已保留原回复'); }
+    }
+    return trace;
   }
   $('send').onclick = send;
   $('draft').onkeydown = (e) => {
