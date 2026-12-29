@@ -137,7 +137,7 @@ internal fun LocalAudioCard(audio: ReplyWidget.Audio) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             DButton("复制", { copyText(context,transcript) }, size = BtnSize.Sm,variant = BtnVariant.Ghost)
             DButton(if (show) "收起" else "展开",{ show = !show },size = BtnSize.Sm,variant = BtnVariant.Ghost)
-            Spacer(Modifier.weight(1f)); WidgetDraftButton(transcript)
+            Spacer(Modifier.weight(1f)); WidgetDraftButton(transcript, label = audio.title.ifBlank { "音频转写" })
         }
     }
     if (prompt) DDialog({ prompt = false },"中文离线转录",buttons = {

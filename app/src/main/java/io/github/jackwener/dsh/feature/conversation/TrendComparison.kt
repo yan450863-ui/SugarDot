@@ -31,10 +31,14 @@ import io.github.jackwener.dsh.core.designsystem.*
 import kotlin.math.roundToInt
 
 @Composable
-internal fun ChartDetail(title: String, text: () -> String, content: @Composable () -> Unit) {
-    var open by rememberSaveable { mutableStateOf(false) }
-    IconBtn(R.drawable.dsw_fullscreen_outline, { open = true }, contentDescription = "全屏查看图表")
-    if (!open) return
+internal fun TapChart(title: String, text: () -> String, content: @Composable () -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().clickable { open = true }) { content() }
+    if (open) ChartDetail(title, text, { open = false }, content)
+}
+
+@Composable
+internal fun ChartDetail(title: String, text: () -> String, dismiss: () -> Unit, content: @Composable () -> Unit) {
     val context = LocalContext.current
     var raw by rememberSaveable(title) { mutableStateOf(false) }
     var exportError by remember { mutableStateOf(false) }
@@ -45,7 +49,7 @@ internal fun ChartDetail(title: String, text: () -> String, content: @Composable
             requireNotNull(context.contentResolver.openOutputStream(uri)).bufferedWriter().use { it.write(text()) }
         }.isFailure
     }
-    Dialog({ open = false }, DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Dsh.colors.bgBase).safeDrawingPadding().padding(horizontal = 16.dp)) {
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title.ifBlank { "图表详情" }, Modifier.weight(1f), color = Dsh.colors.labelPrimary, style = DshType.base16m,
@@ -53,7 +57,7 @@ internal fun ChartDetail(title: String, text: () -> String, content: @Composable
                 TextButton({ raw = !raw }) { Text(if (raw) "图表" else "数据") }
                 TextButton({ save.launch("SugarDot.txt") }) { Text("导出") }
                 IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text()) }, contentDescription = "复制图表数据")
-                IconBtn(R.drawable.dsw_close_outline, { open = false }, contentDescription = "关闭图表")
+                IconBtn(R.drawable.dsw_close_outline, dismiss, contentDescription = "关闭图表")
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
                 if (exportError) Text("导出失败，请重新选择保存位置", color = Dsh.colors.labelSecondary)
@@ -72,7 +76,7 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
         if (c.isDark) Color(0xffffb26b) else Color(0xffc25710), Color(0xffaa69d4), Color(0xffda5074))
     var mask by rememberSaveable(data) { mutableIntStateOf((1 shl data.series.size) - 1) }
     var index by rememberSaveable(data) { mutableIntStateOf(data.labels.lastIndex) }
-    var details by rememberSaveable(data) { mutableStateOf(false) }
+    var enlarged by rememberSaveable(data) { mutableStateOf(false) }
     val visible = data.series.indices.filter { mask and (1 shl it) != 0 }
     val values = remember(data) { data.series.map { line -> line.values.map(String::toDouble) } }
     val low = visible.minOf { values[it].min() }
@@ -82,7 +86,6 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(data.labels[index], Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
-                if (!full) TextButton({ details = !details }) { Text(if (details) "收起数据" else "查看数据") }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 data.series.forEachIndexed { i, line ->
@@ -108,7 +111,10 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
                         contentDescription = data.labels[index] + visible.joinToString { " ${data.series[it].label} ${data.series[it].values[index]}${data.unit}" }
                         progressBarRangeInfo = ProgressBarRangeInfo(index.toFloat(), 0f..data.labels.lastIndex.toFloat(), data.labels.size - 2)
                         setProgress { index = it.roundToInt().coerceIn(data.labels.indices); true }
-                    }.pointerInput(data) { detectTapGestures { index = (it.x / size.width.coerceAtLeast(1) * data.labels.lastIndex).roundToInt().coerceIn(data.labels.indices) } }) {
+                    }.pointerInput(data, full) { detectTapGestures {
+                        index = (it.x / size.width.coerceAtLeast(1) * data.labels.lastIndex).roundToInt().coerceIn(data.labels.indices)
+                        if (!full) enlarged = true
+                    } }) {
                     fun x(i: Int) = size.width * i / data.labels.lastIndex
                     fun point(i: Int, value: Double) = Offset(x(i), if (low == high) size.height / 2 else size.height * ((high - value) / (high - low)).toFloat())
                     for (j in ticks.indices) {
@@ -128,7 +134,7 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
                 for (label in listOf(data.labels.first(), data.labels.last())) Text(label, Modifier.weight(1f, false),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, style = DshType.xxs12, color = c.labelSecondary)
             }
-            if (details || full) {
+            if (full) {
                 val records = remember(data, mask) { TableData(listOf("时间") + visible.map { data.series[it].label },
                     data.labels.mapIndexed { i, label -> listOf(label) + visible.map { data.series[it].values[i] } }) }
                 InteractiveTable(records) { row, col, _ ->
@@ -140,7 +146,7 @@ internal fun TrendComparison(data: ReplyPart.Trends) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(data.title.ifBlank { "趋势对比" }, Modifier.weight(1f), style = DshType.base16m, color = c.labelPrimary)
-            ChartDetail(data.title, data::readableText) { plot(true) }
+            if (enlarged) ChartDetail(data.title, data::readableText, { enlarged = false }) { plot(true) }
         }
         plot(false)
     }

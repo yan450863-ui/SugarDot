@@ -58,16 +58,13 @@ internal fun ReplyWidgetCard(widget: ReplyWidget, showTitle: Boolean = true) {
 }
 
 @Composable
-internal fun WidgetDraftButton(text: String, enabled: Boolean = true) {
+internal fun WidgetDraftButton(text: String, enabled: Boolean = true, label: String = "组件") {
     val composer = LocalImageDraft.current ?: return
     val context = LocalContext.current
     DButton("放入输入栏", {
-        if (composer.text.lines().takeLast(text.lines().size).joinToString("\n") != text) {
-            composer.text = listOf(composer.text,text).filter(String::isNotBlank).joinToString("\n\n")
-        }
-        composer.focusRequest++
+        composer.attachComponent(label, text)
         Toast.makeText(context, "已放入输入栏", Toast.LENGTH_SHORT).show()
-    }, enabled = enabled && composer.editing == null, size = BtnSize.Sm)
+    }, enabled = enabled && text.isNotBlank() && composer.editing == null, size = BtnSize.Sm)
 }
 
 @Composable
@@ -115,7 +112,7 @@ private fun InteractiveForm(form: ReplyWidget.Form) {
         else {
             IconBtn(R.drawable.dsw_copy_outline,{ copyText(context,form.summary(values)) },
                 contentDescription = "复制当前结果", enabled = complete)
-            WidgetDraftButton(form.summary(values), complete)
+            WidgetDraftButton(form.summary(values), complete, form.title)
         }
     }
 }

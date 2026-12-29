@@ -27,9 +27,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.Effort
 import io.github.jackwener.dsh.core.data.subagentPlan
-import io.github.jackwener.dsh.core.data.FunctionChoice
-import io.github.jackwener.dsh.core.data.FunctionVendor
-import io.github.jackwener.dsh.feature.settings.SubagentPicker
+import io.github.jackwener.dsh.feature.settings.DelegationModelSheet
+import io.github.jackwener.dsh.feature.settings.delegationSummary
+import io.github.jackwener.dsh.core.data.delegationTarget
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.magpie.MAGPIE_PRESET
 import io.github.jackwener.dsh.core.provider.ProviderConfig
@@ -321,6 +321,11 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                         WorkRoute(live, conversation, false, providers) { onPage(HeaderPage.Route) }
                         WorkCard {
                             CommandCard(command)
+                            if (local) {
+                                val mission by vm.mission.collectAsStateWithLifecycle()
+                                mission?.takeIf { it.session == id && live.sessionId == id && it.showControls }
+                                    ?.let { MissionDrawerSection(it) }
+                            }
                         }
                         val folder = if (local) hiltViewModel<AgentExportModel>().export.destinationLabel() else null
                         WorkEnvironment(if (local) stringResource(R.string.w_local) else remote?.label ?: live.hostId.orEmpty(),
@@ -373,34 +378,29 @@ internal fun SessionPanel(vm: HomeViewModel, current: HeaderPage, recordId: Stri
                             val follow = stringResource(R.string.title_model_follow)
                             val plan = remember(settings, follow) { settings.subagentPlan(follow).withoutRetiredRoutes() }
                             val saved = settings.sessionSubagents[id]
-                            val target = if (saved == null) plan.first?.first else plan.vendors.flatMap { it.models }.find { it.id == saved }
-                            var picking by remember { mutableStateOf(false) }
+                            val target = saved ?: plan.delegationTarget()
+                            var picking by remember(id) { mutableStateOf(false) }
                             if (picking && local) {
-                                val fallback = FunctionVendor("@default", models = listOf(FunctionChoice("@default",
-                                    name = stringResource(R.string.session_subagent_default))))
-                                val options = listOf(fallback) + plan.vendors
-                                var choice by remember { mutableStateOf(saved ?: fallback.id) }
-                                val owner = options.firstOrNull { vendor -> vendor.models.any { it.id == choice } }
                                 val scope = rememberCoroutineScope()
                                 var saving by remember { mutableStateOf(false) }
                                 var failed by remember { mutableStateOf(false) }
-                                SubagentPicker(plan.copy(vendors = options), owner?.let { it.id to choice }, saving, failed,
-                                    { picking = false }, R.string.session_subagent_hint) { _, model ->
-                                        choice = model.id
+                                DelegationModelSheet(plan, saved, settings.lastForcedSubagents[id],
+                                    true, saving, failed, { picking = false }) { next, _ ->
+                                    if (!saving) {
                                         saving = true
+                                        failed = false
                                         scope.launch {
-                                            try {
-                                                vm.setSessionSubagent(id, model.id.takeUnless { it == fallback.id })
-                                                picking = false
-                                            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                                            try { vm.setSessionSubagent(id, next) }
+                                            catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
                                             catch (_: Exception) { failed = true } finally { saving = false }
                                         }
                                     }
+                                }
                             }
                             PanelSection(R.string.w_agent_settings) {
                                 if (local) {
                                     PanelItem(R.drawable.dsw_data_outline, stringResource(R.string.subagent_model),
-                                        target?.name ?: stringResource(R.string.function_model_unavailable)) { picking = true }
+                                        delegationSummary(plan, target)) { picking = true }
                                     HDivider(Modifier.padding(horizontal = 14.dp))
                                 }
                                 BuddyLibrary()

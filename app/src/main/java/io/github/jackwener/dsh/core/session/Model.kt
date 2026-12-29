@@ -80,7 +80,8 @@ data class QueuedMessage(val id: String, val text: String, val space: JianSpace?
 data class SteerMessage(val id: String, val text: String, val images: Int = 0, val messageId: String? = null, val space: JianSpace? = null)
 
 /** In-memory preview of one model attempt, before the logged assistant message arrives. */
-data class AssistantReplyPreview(val attemptId: String, val turn: Int, val step: Int, val text: String = "")
+data class AssistantReplyPreview(val attemptId: String, val turn: Int, val step: Int, val text: String = "",
+    val thinking: Boolean = false, val phaseStartedAt: Long = 0L)
 
 internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
     val id = params.s("attemptId")?.takeIf { it.isNotBlank() } ?: return this
@@ -88,12 +89,17 @@ internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
         "start" -> {
             val turn = params.i("turn") ?: return this
             val step = params.i("step") ?: return this
-            copy(assistantPreview = AssistantReplyPreview(id, turn, step))
+            copy(assistantPreview = AssistantReplyPreview(id, turn, step, phaseStartedAt = System.currentTimeMillis()))
+        }
+        "thinking" -> {
+            val preview = assistantPreview?.takeIf { it.attemptId == id && !it.thinking && it.text.isEmpty() } ?: return this
+            copy(assistantPreview = preview.copy(thinking = true, phaseStartedAt = System.currentTimeMillis()))
         }
         "append" -> {
             val preview = assistantPreview?.takeIf { it.attemptId == id } ?: return this
             val text = params.s("text")?.takeIf { it.isNotEmpty() } ?: return this
-            copy(assistantPreview = preview.copy(text = preview.text + text))
+            copy(assistantPreview = preview.copy(text = preview.text + text, thinking = false,
+                phaseStartedAt = if (preview.text.isEmpty()) System.currentTimeMillis() else preview.phaseStartedAt))
         }
         // Settlement events clear this preview. Keeping it here also covers a lost terminal event.
         "end" -> this

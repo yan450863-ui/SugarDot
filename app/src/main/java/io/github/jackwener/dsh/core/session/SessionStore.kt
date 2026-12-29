@@ -492,7 +492,8 @@ class SessionStore @Inject constructor(
             if (old != expected && !(old != null && expected != null && old.active && old.ticket == expected.ticket &&
                 action in setOf(MissionAction.Cancel, MissionAction.Pause, MissionAction.Promote))) return@change null
             if (old != null && old.workspace.isNotEmpty() && old.workspace != workspace && action != MissionAction.Cancel && !old.terminal) return@change null
-            if (live.running && old?.active != true) return@change null
+            // A finished plan can still have a settling stream. Dismissing it must not stop another turn.
+            if (live.running && old?.active != true && action != MissionAction.Cancel) return@change null
             if (action == MissionAction.Replace && intent?.kind != IntentKind.Goal) return@change null
             when {
                 action == MissionAction.Replace || (action == null && (old == null || old.terminal)) -> {

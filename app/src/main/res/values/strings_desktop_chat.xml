@@ -78,7 +78,9 @@
     <string name="desktop_tool_done">完成</string>
     <string name="desktop_pick_upload">选择图片或文件</string>
     <string name="desktop_upload_target">发送到电脑项目的 SugarDot-Inbox</string>
-    <string name="desktop_inbox_denied">请重新扫码连接电脑后再发送</string>
+    <string name="desktop_inbox_denied">电脑未开放文件接收，请检查项目共享与配对。</string>
+    <string name="desktop_upload_outside">此会话的目录不在共享项目内，请先在电脑上共享对应文件夹。</string>
+    <string name="desktop_upload_unsupported">电脑端未提供文件接收，请更新连接助手或 DSH 插件。</string>
     <string name="desktop_upload_failed">传输失败，请检查连接或重新选择文件</string>
     <string name="desktop_upload_size">文件不能超过 512 MB</string>
     <string name="desktop_request_access">点此在电脑上申请授权</string>

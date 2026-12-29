@@ -27,6 +27,7 @@ class AppExperience internal constructor(
         { pkg -> runCatching { context.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg) })
 
     val tracker = RouteTracker()
+    internal suspend fun canCalibrate(sessionId: String) = reflectOn() && tracker.revision(sessionId) != null
     private val reflections = LinkedHashMap<String, RouteTracker.End>()
 
     fun newTurn(sessionId: String, prompt: String) {

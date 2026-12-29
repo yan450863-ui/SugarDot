@@ -1,0 +1,25 @@
+<resources>
+    <string name="stream_wait">Запрос отправлен</string>
+    <string name="stream_wait_next">Получен результат</string>
+    <string name="stream_silent">Пока нет ответа</string>
+    <string name="stream_connect">Переподключение</string>
+    <string name="stream_issue">Действие прервано</string>
+    <string name="stream_reply">Ответ</string>
+    <string name="stream_ask">Нужен ответ</string>
+    <string name="stream_think">Обдумывание</string>
+    <string name="stream_cmd">Команда</string>
+    <string name="stream_tool">Инструмент</string>
+    <string name="stream_locate">К текущему шагу</string>
+    <string name="stream_retry">Повторная попытка</string>
+    <string name="stream_question">Вопрос</string>
+    <string name="stream_preparing">Подготовка</string>
+    <string name="stream_done">Готово</string>
+    <string name="stream_problem_count">Проблемы (%1$d)</string>
+    <string name="stream_timed_out">Время истекло</string>
+    <string name="stream_net">Нет сети</string>
+    <string name="stream_pending">Ожидание</string>
+    <string name="stream_step">Ход работы</string>
+    <string name="stream_background">В фоне</string>
+    <string name="stream_reason">Обработка запроса</string>
+    <string name="stream_tool_hint">Ожидание следующего шага</string>
+</resources>

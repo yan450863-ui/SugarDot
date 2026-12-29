@@ -19,7 +19,8 @@ import io.github.jackwener.dsh.core.remote.DesktopMessage
 import io.github.jackwener.dsh.core.remote.DesktopModel
 
 @Composable
-internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: Boolean, open: Boolean, toggle: () -> Unit) {
+internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: Boolean, open: Boolean,
+    active: List<io.github.jackwener.dsh.core.remote.DesktopTool>, toggle: () -> Unit) {
     val item = row.message
     if (item.role == "user" || item.role == "command") {
         val prompt = remember(item.role, item.text) { item.desktopPrompt() }
@@ -32,21 +33,8 @@ internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: 
         }
     } else {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = if (streaming) 2.dp else 16.dp)) {
-            if (row.process.isNotEmpty()) {
-                val colors = Dsh.colors
-                Row(Modifier.fillMaxWidth().background(if (colors.isDark) colors.bgModule else ChatPalette.detail, Radius.lg)
-                    .pressable(toggle, Radius.lg).heightIn(min = 44.dp).padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    ProcessMark(if (streaming) SugarCandy.Think else SugarCandy.Done,
-                        if (streaming) SugarActivity.Thinking.glyph else R.drawable.dsw_check_outline, streaming)
-                    val tools = row.process.count { it.tool != null }
-                    Text(if (tools > 0) stringResource(R.string.desktop_tool_count, tools) else stringResource(R.string.reply_process_label),
-                        Modifier.weight(1f), style = DshType.xs13m, color = colors.labelSecondary)
-                    Text(stringResource(if (open) R.string.magpie_collapse else R.string.magpie_expand),
-                        style = DshType.xxs12, color = ChatPalette.mutedInk)
-                    Chevron(open = open)
-                }
-                if (open) DesktopProcess(row.process)
+            if (row.process.isNotEmpty() || active.isNotEmpty()) {
+                DesktopProcessSummary(row, active, streaming, open, toggle)
             }
             if (row.processOnly) return@Column
             Box(Modifier.fillMaxWidth().padding(top = if (row.process.isEmpty()) 4.dp else 10.dp, bottom = 4.dp)) {
@@ -94,13 +82,22 @@ private fun DesktopAttachmentCard(name: String, modifier: Modifier) {
 internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: DesktopModel?, enabled: Boolean,
                              busy: Boolean, codex: Boolean, onModel: () -> Unit, onCommands: () -> Unit,
                              commands: List<String>, dismiss: () -> Unit, focusRequest: Int, onEdit: () -> Unit,
-                             pickFile: (() -> Unit)?, hasFile: Boolean,
+                             pickFile: (String) -> Unit, fileName: String?, attachment: @Composable () -> Unit,
                              send: () -> Unit) {
     // Keep IME selection/composition in memory. Desktop drafts never enter the phone draft journal.
     var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
     val value = if (field.text == draft) field else TextFieldValue(draft, TextRange(draft.length))
     SideEffect { if (field.text != draft) field = value }
     val dock = LocalModelPickerDock.current
+    var adding by remember { mutableStateOf(false) }
+    val hasFile = fileName != null
+    androidx.activity.compose.BackHandler(adding) { adding = false }
+    val actions = buildList {
+        add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.sugar_gallery) { pickFile("image/*") })
+        add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline) { pickFile("*/*") })
+        if (!codex && enabled && !hasFile) add(ComposerCommand("commands", stringResource(R.string.desktop_command),
+            R.drawable.sugar_command_symbol, run = onCommands))
+    }
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = 6.dp, bottom = 8.dp)) {
         SugarComposerFrame(
             value = value, onChange = { next ->
@@ -108,18 +105,15 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
                     field = next
                     if (next.text != draft) edit(next.text)
                 }
-            }, focusRequest = focusRequest, readOnly = busy, menuOpen = commands.isNotEmpty(),
+            }, focusRequest = focusRequest, readOnly = busy, menuOpen = adding || commands.isNotEmpty(),
+            attachmentPreview = fileName, attachments = attachment,
+            popup = { top -> if (adding) ComposerActionMenu(top, actions) { adding = false } },
             placeholder = stringResource(if (codex) R.string.desktop_codex_hint else R.string.desktop_placeholder),
             canSend = enabled && (draft.isNotBlank() || hasFile) && !((codex || hasFile) && draft.trimStart().startsWith('/')),
             onSend = send,
             leading = {
-                if (pickFile != null) IconBtn(R.drawable.dsw_paperclip_outline, pickFile, enabled = !busy,
-                    size = 44.dp, iconSize = 21.dp, tint = Dsh.colors.labelSecondary,
-                    contentDescription = stringResource(R.string.desktop_pick_upload))
-                if (!codex) Box {
-                    IconBtn(R.drawable.sugar_command_symbol, onCommands, enabled = enabled,
-                        size = 48.dp, iconSize = 21.dp, tint = Dsh.colors.labelSecondary,
-                        contentDescription = stringResource(R.string.desktop_command))
+                Box {
+                    ComposerPlusButton(!busy) { adding = true }
                     DMenu(commands.isNotEmpty(), dismiss) {
                         commands.forEach { command ->
                             MenuItem("/$command", {

@@ -1,0 +1,17 @@
+<resources>
+    <string name="host_info_title">Устройство</string>
+    <string name="host_info_unknown">Основной экран недоступен</string>
+    <string name="host_info_logical">Размер в dp</string>
+    <string name="host_info_density">Плотность</string>
+    <string name="host_info_rotation">Ориентация</string>
+    <string name="host_info_portrait">Книжная</string>
+    <string name="host_info_landscape">Альбомная</string>
+    <string name="host_info_square">Квадратная</string>
+    <string name="host_info_origin">Начало координат</string>
+    <string name="host_info_axes">Слева вверху (0, 0)</string>
+    <string name="host_info_offset">Смещение</string>
+    <string name="host_info_default">По умолчанию</string>
+    <string name="host_info_scope">Только для оценки по снимку в этой конфигурации. Нажатия на элементы не смещаются.</string>
+    <string name="host_info_reset">Сбросить</string>
+    <string name="host_info_changed">Экран или калибровка изменились. Проверьте ещё раз.</string>
+</resources>

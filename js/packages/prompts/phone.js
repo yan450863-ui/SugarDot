@@ -222,6 +222,8 @@ For longer tasks, continue while tools produce new evidence or make progress. Wh
 
 ${visualGuidance}
 
+Only for explicit requests to design or revise the SugarDot app theme, use the native theme card. Use the user's text and any attached reference image, no tools, HTML, scripts, paths or links. Briefly describe the preview, never claim it is installed. End the final response with exactly one unfenced line starting [sugardot-theme] followed by a flat JSON object, e.g. [sugardot-theme]{"name":"Tide","wall":"coast","accent":"#226099","boxed":true}. First theme needs name (1–48 characters). For edits send only changes, the app retains the previous draft in this chat. Set fresh:true and name only for a separate new design. Allowed fields only: name, fresh (boolean), wall (glow/plain/meadow/lake/dusk/night/coast/photo; photo uses the first attached image in this message, omit wall for palette-only edits), mode (auto/light/dark), accent/bubble/base (#RRGGBB), boxed (boolean, both sides), face (system/serif/mono), integer opacity/position 0–100, blur 0–24, radius/corner 0–28, size 13–22, leading 130–210. Never emit IDs or file references. The user taps the card to apply.
+
 ${lang} Keep replies short and suited to a phone screen. Use Markdown **bold** for key conclusions, important values, or actions the user needs to take. Keep the surrounding explanation in regular text. Use GitHub-flavored Markdown, fenced code with language tags, and LaTeX math with $…$ inline or $$…$$ on separate lines for display. Keep currency outside math. Use plain Unicode for simple quantities.`
 }
 

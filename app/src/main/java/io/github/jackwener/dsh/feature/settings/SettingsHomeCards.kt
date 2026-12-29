@@ -52,13 +52,15 @@ internal fun SettingsSearch(query: String, modifier: Modifier = Modifier, close:
 }
 
 @Composable
-internal fun PreferenceRow(title: String, summary: String?, icon: Int?, inlineSummary: Boolean = false, onClick: () -> Unit) {
+internal fun PreferenceRow(title: String, summary: String?, icon: Int?, inlineSummary: Boolean = false,
+    beforeArrow: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val c = Dsh.colors
     val source = androidx.compose.runtime.remember { MutableInteractionSource() }
     if (LocalOverview.current && icon != null) {
         OverviewRow(title, icon, onClick) {
             if (!summary.isNullOrBlank()) Text(summary, Modifier.widthIn(max = 115.dp), style = DshType.xxs12,
                 color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            beforeArrow?.invoke()
         }
         return
     }
@@ -75,6 +77,7 @@ internal fun PreferenceRow(title: String, summary: String?, icon: Int?, inlineSu
         }
         if (!stacked && !summary.isNullOrBlank()) Text(summary, Modifier.widthIn(max = 132.dp),
             style = DshType.s14, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        beforeArrow?.invoke()
         DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = c.labelSecondary.copy(alpha = .65f))
     }
 }

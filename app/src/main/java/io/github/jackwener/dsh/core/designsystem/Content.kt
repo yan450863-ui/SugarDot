@@ -130,7 +130,7 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
     val reading = if (chat) LocalReading.current else 1
     val body = when {
         compact -> DshType.xs13
-        chat -> readingStyle(reading)
+        chat -> LocalSkin.current.chatStyle(readingStyle(reading))
         else -> DshType.body
     }.copy(color = color)
     fun h(size: Int, line: Int, w: Int) = body.copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(w))

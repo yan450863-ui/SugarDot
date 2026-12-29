@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -14,7 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -69,7 +70,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 @Composable
-internal fun ReplyCanvas(region: CanvasRegion, expanded: Boolean, onToggle: () -> Unit) {
+internal fun ReplyCanvas(region: CanvasRegion) {
+    var full by rememberSaveable(region.fallback) { mutableStateOf(false) }
+    CanvasPicture(region, false) { full = true }
+    if (full) io.github.jackwener.dsh.core.designsystem.CapsulePreview(region.fallback, { full = false }) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CanvasPicture(region, true) { full = false }
+        }
+    }
+}
+
+@Composable
+private fun CanvasPicture(region: CanvasRegion, full: Boolean, onTap: () -> Unit) {
     val colors = Dsh.colors
     val palette = remember(colors) {
         mapOf("default" to colors.labelSecondary, "muted" to colors.labelSecondary, "accent" to colors.info,
@@ -78,18 +90,16 @@ internal fun ReplyCanvas(region: CanvasRegion, expanded: Boolean, onToggle: () -
     val drawing = remember(region.elements) { CanvasDrawing(region.elements) }
     val measurer = rememberTextMeasurer(cacheSize = 32)
     val density = LocalDensity.current
-    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
-    val toggleLabel = stringResource(if (expanded) R.string.canvas_collapse else R.string.canvas_expand)
     Column(Modifier.fillMaxWidth().clip(Radius.lg).background(colors.bgModule)
         .border(Hairline, colors.borderL2, Radius.lg)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val height = if (expanded) (maxWidth * drawing.bounds.height / drawing.bounds.width)
+            val height = if (full) (maxWidth * drawing.bounds.height / drawing.bounds.width)
                 .coerceIn(200.dp, 440.dp) else (maxWidth * drawing.bounds.height / drawing.bounds.width).coerceIn(88.dp, 220.dp)
-            Canvas(Modifier.fillMaxWidth().height(height).pressable(onToggle, Radius.md, onClickLabel = toggleLabel)
+            Canvas(Modifier.fillMaxWidth().height(height).pressable(onTap, Radius.md)
                 .semantics { contentDescription = region.fallback }) {
                 val margin = 10.dp.toPx()
                 val fit = min((size.width - margin * 2) / drawing.bounds.width, (size.height - margin * 2) / drawing.bounds.height)
-                    .coerceAtLeast(0.01f) * if (expanded) zoom else 1f
+                    .coerceAtLeast(0.01f)
                 clipRect {
                     withTransform({
                         translate(size.width / 2 - drawing.bounds.center.x * fit, size.height / 2 - drawing.bounds.center.y * fit)
@@ -101,19 +111,6 @@ internal fun ReplyCanvas(region: CanvasRegion, expanded: Boolean, onToggle: () -
                 }
             }
         }
-        if (expanded) Row(Modifier.align(Alignment.End).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            ZoomButton("−", stringResource(R.string.canvas_zoom_out), zoom > 1f) { zoom = (zoom / 1.25f).coerceAtLeast(1f) }
-            ZoomButton("1:1", stringResource(R.string.canvas_zoom_reset), zoom > 1f) { zoom = 1f }
-            ZoomButton("+", stringResource(R.string.canvas_zoom_in), zoom < 2.5f) { zoom = (zoom * 1.25f).coerceAtMost(2.5f) }
-            IconBtn(R.drawable.dsw_chevron_up_outline, onToggle, contentDescription = toggleLabel)
-        }
-    }
-}
-
-@Composable
-private fun ZoomButton(label: String, description: String, enabled: Boolean, click: () -> Unit) {
-    TextButton(onClick = click, enabled = enabled, modifier = Modifier.semantics { contentDescription = description }) {
-        Text(label, style = DshType.s14m)
     }
 }
 

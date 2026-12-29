@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.designsystem.*
+
 import android.graphics.BitmapFactory
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.Animatable
@@ -50,6 +52,11 @@ internal fun rememberHomeMotion(): Boolean {
 
 @Composable
 internal fun HomeBackdrop(welcome: Boolean) {
+    val skin = LocalSkin.current
+    if (skin.id != "glow") {
+        SkinBackdrop(skin, Dsh.colors.isDark)
+        return
+    }
     val dark = Dsh.colors.isDark
     val base = if (dark) Dsh.colors.bgBase else ChatPalette.background
     val resources = LocalContext.current.resources

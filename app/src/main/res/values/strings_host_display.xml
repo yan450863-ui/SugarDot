@@ -1,0 +1,17 @@
+<resources>
+    <string name="host_info_title">宿主信息</string>
+    <string name="host_info_unknown">暂时无法读取主屏幕</string>
+    <string name="host_info_logical">逻辑尺寸</string>
+    <string name="host_info_density">显示密度</string>
+    <string name="host_info_rotation">屏幕方向</string>
+    <string name="host_info_portrait">竖屏</string>
+    <string name="host_info_landscape">横屏</string>
+    <string name="host_info_square">方屏</string>
+    <string name="host_info_origin">坐标原点</string>
+    <string name="host_info_axes">左上角 (0, 0)</string>
+    <string name="host_info_offset">看图定位偏移</string>
+    <string name="host_info_default">系统默认</string>
+    <string name="host_info_scope">仅供当前屏幕布局下看图定位时参考，不移动控件点击位置。</string>
+    <string name="host_info_reset">恢复系统值</string>
+    <string name="host_info_changed">屏幕或校准已变化，请重新核对</string>
+</resources>

@@ -36,7 +36,7 @@ import kotlinx.serialization.json.JsonObject
 import java.nio.ByteBuffer
 import java.io.File
 
-private fun sentImage(filesDir: File, block: JsonObject, local: Boolean, edge: Int): android.graphics.Bitmap? {
+internal fun sentImage(filesDir: File, block: JsonObject, local: Boolean, edge: Int): android.graphics.Bitmap? {
     val stored = if (local) resolveStoredSentImage(filesDir, block) else null
     val source = when (stored) {
         is StoredSentImage.RegularFile -> ImageDecoder.createSource(stored.file)

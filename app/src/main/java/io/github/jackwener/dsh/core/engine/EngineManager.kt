@@ -230,14 +230,33 @@ class EngineManager @Inject constructor(
         }.distinctBy { it.provider to it.model }
     }
 
+    internal suspend fun syncSubagentDefault() {
+        val peer = sdkIfReady() ?: return
+        val plan = settings.current().subagentPlan()
+        val payload = buildJsonObject {
+            if (plan.strategy != io.github.jackwener.dsh.core.data.MODEL_DECIDES) {
+                val target = requireNotNull(plan.first)
+                if (target.id == FunctionPlan.FOLLOW) put("follow", true)
+                else {
+                    put("provider", target.id)
+                    put("model", requireNotNull(target.first).id)
+                }
+            }
+        }
+        peer.request("android/subagent/default", payload)
+    }
+
     private fun functionEnvironment(st: io.github.jackwener.dsh.core.data.Settings): Map<String, String> {
         if (st.functionPlans.isEmpty()) return emptyMap()
         val wire = buildJsonObject {
-            if (st.decodedPlans["subagent"] != null) {
+            st.decodedPlans["subagent"]?.takeUnless { it.strategy == io.github.jackwener.dsh.core.data.MODEL_DECIDES }?.let {
                 val target = st.subagentPlan().first
-                if (target?.id != FunctionPlan.FOLLOW) put("subagent", buildJsonObject {
-                    put("provider", target?.id ?: unavailable.provider)
-                    put("model", target?.first?.id ?: unavailable.model)
+                put("subagent", buildJsonObject {
+                    if (target?.id == FunctionPlan.FOLLOW) put("follow", true)
+                    else {
+                        put("provider", target?.id ?: unavailable.provider)
+                        put("model", target?.first?.id ?: unavailable.model)
+                    }
                 })
             }
             for (kind in listOf("title", "compress")) {

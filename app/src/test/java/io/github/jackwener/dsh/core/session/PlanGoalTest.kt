@@ -26,6 +26,23 @@ class PlanGoalTest {
     private val choice get() = plan.started().finished(answer)
     private val goal get() = choice.transition(MissionAction.Goal)!!
 
+    @Test fun abandonRevisionRetainsProofAndNeverAutoResumes() {
+        val ready = plan.started().finished(answer)
+        assertEquals(7, ready.proposalTurn)
+        val original = ready.transition(MissionAction.Goal)!!.halt()
+        val change = original.transition(MissionAction.Replan)!!.started().finished(answer)
+        val kept = change.transition(MissionAction.DiscardRevision)!!
+        assertEquals(MissionPhase.Paused, kept.phase)
+        assertEquals(original.plan, kept.plan)
+        assertEquals(original.confirmed, kept.confirmed)
+        assertEquals(original.used, kept.used)
+        assertFalse(kept.reviewing)
+        assertFalse(kept.active)
+        assertNotEquals(change.ticket, kept.ticket)
+        assertNull(kept.transition(MissionAction.DiscardRevision))
+        assertNull(ready.transition(MissionAction.DiscardRevision))
+    }
+
     @Test fun exactCommands() {
         for (separator in listOf("\n", "\u3000", "  ", "\t")) {
             assertEquals("打包", taskIntent("/plan" + separator + "打包")!!.body)

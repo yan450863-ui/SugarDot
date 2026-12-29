@@ -39,7 +39,6 @@ import io.github.jackwener.dsh.core.designsystem.LocalReadingNight
 import io.github.jackwener.dsh.core.designsystem.LocalDshColors
 import io.github.jackwener.dsh.core.designsystem.DarkDsh
 import io.github.jackwener.dsh.R
-import io.github.jackwener.dsh.core.designsystem.Chevron
 import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
@@ -75,26 +74,6 @@ private fun matchesHeading(previous: ReplyPart?, title: String, kind: String, un
 }
 
 @Composable
-private fun VisualDisclosure(title: String, expanded: Boolean, toggle: () -> Unit) {
-    val colors = Dsh.colors
-    val action = stringResource(if (expanded) R.string.user_msg_collapse else R.string.user_msg_expand)
-    Row(
-        Modifier.fillMaxWidth().clip(Radius.md)
-            .background(colors.bgModule.copy(alpha = .7f))
-            .pressable(toggle, Radius.md, onClickLabel = action)
-            .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DIcon(R.drawable.sugar_gallery,
-            size = 17.dp, tint = colors.labelSecondary)
-        Text(title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-            style = DshType.s14m,
-            color = colors.labelPrimary)
-        Chevron(open = expanded)
-    }
-}
-
-@Composable
 private fun ChartBody(data: ReplyPart.Data) {
     var query by rememberSaveable(data) { mutableStateOf("") }
     val filtered = if (query.isBlank()) data else data.copy(rows = data.rows.filter { it.label.contains(query.trim(), true) })
@@ -106,52 +85,34 @@ private fun ChartBody(data: ReplyPart.Data) {
             Text("匹配数据不足", style = DshType.s14, color = Dsh.colors.labelSecondary)
         } else {
             val chart = filtered.copy(title = "")
-            if (data.options.fullscreen && data.kind !in setOf("bars", "progress", "trend")) {
-                ChartDetail(data.title, filtered::readableText) { InlineFigures(chart) }
+            androidx.compose.runtime.key(query) {
+                if (data.options.fullscreen && data.kind !in setOf("bars", "progress", "trend", "estimate")) {
+                    TapChart(data.title, filtered::readableText) { InlineFigures(chart) }
+                } else InlineFigures(chart)
             }
-            androidx.compose.runtime.key(query) { InlineFigures(chart) }
         }
     }
 }
 
 @Composable
 private fun VisualizationBlock(title: String?, content: @Composable () -> Unit) {
-    if (title.isNullOrBlank()) { content(); return }
-    val colors = Dsh.colors
-    var expanded by rememberSaveable(title) { mutableStateOf(true) }
-    Column(
-        Modifier.fillMaxWidth().clip(Radius.lg)
-            .background(colors.bgModule.copy(alpha = .52f))
-            .border(Hairline, colors.borderL2, Radius.lg)
-            .padding(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        title?.takeIf { it.isNotBlank() }?.let {
-            Row(
-                Modifier.fillMaxWidth().pressable({ expanded = !expanded }, Radius.md)
-                    .heightIn(min = 48.dp).padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(it, Modifier.weight(1f), style = DshType.s14m, color = colors.labelPrimary)
-                Chevron(open = expanded)
-            }
-        }
-        ExpandBody(expanded) { content() }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (!title.isNullOrBlank()) Text(title, style = DshType.s14m, color = Dsh.colors.labelPrimary)
+        content()
     }
 }
 
 @Composable
 internal fun ReplyMarkdown(
     text: String, streaming: Boolean = false, canvas: Map<String, CanvasRegion> = emptyMap(),
-    expandedRegion: String? = null, onCanvasToggle: (String) -> Unit = {}, offlinePreview: Boolean = false,
+    offlinePreview: Boolean = false,
     turn: io.github.jackwener.dsh.core.session.Turn? = null, blockKey: String? = null,
 ) {
     val prefs = currentVisuals()
     val simple = prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Simple
     val blocks = remember(blockKey) { ClosedVisualCache() }
     val raw = remember(text, streaming, prefs.mode, blocks) {
-        replyParts(text, streaming, if (prefs.mode == io.github.jackwener.dsh.core.data.VisualMode.Rich) 6 else 3, blocks)
+        replyParts(text, streaming, Int.MAX_VALUE, blocks)
     }
     val photos = remember(raw) {
         raw.any { it is ReplyPart.Photo || it is ReplyPart.PhotoGallery ||
@@ -171,10 +132,6 @@ internal fun ReplyMarkdown(
     Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         parts.forEachIndexed { index, source ->
             val parsed = if (source is ReplyPart.Deferred) {
-                var show by rememberSaveable(source.number, source.payload) { mutableStateOf(false) }
-                val heading = remember(source) { source.heading() } ?: "图示 ${source.number}"
-                VisualDisclosure(heading, show) { show = !show }
-                if (!show) return@forEachIndexed
                 remember(source) { resolveVisual(source.payload) }
             } else source
             val part = if (parsed is ReplyPart.Cards && parsed.source != null) {
@@ -193,7 +150,7 @@ internal fun ReplyMarkdown(
                     else Text(cleanPhotoCaption(part.fallback), style = DshType.s14, color = Dsh.colors.labelPrimary)
                 is ReplyPart.Deferred -> Unit
                 is ReplyPart.Graph -> KnowledgeCard(part.graph)
-                is ReplyPart.Widget -> ReplyWidgetCard(part.widget, source !is ReplyPart.Deferred || source.heading() != part.widget.title)
+                is ReplyPart.Widget -> ReplyWidgetCard(part.widget)
                 is ReplyPart.Trends -> TrendComparison(part)
                 is ReplyPart.Unrendered -> {
                     var show by rememberSaveable(part.error, part.description) { mutableStateOf(false) }
@@ -204,10 +161,9 @@ internal fun ReplyMarkdown(
                     if (show) Text(part.error, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                 }
                 is ReplyPart.Markdown -> if (part.text.isNotBlank()) ReplyProse(part.text, offlinePreview)
-                is ReplyPart.Data -> VisualizationBlock(if (source is ReplyPart.Deferred) null else part.afterHeading(parts.getOrNull(index - 1)).title) { ChartBody(part) }
-                is ReplyPart.Matrix -> VisualizationBlock(part.title.takeUnless { source is ReplyPart.Deferred || matchesHeading(parts.getOrNull(index - 1), it, "matrix") }) { Column {
-                    ChartDetail(part.title, part::readableText) { InlineMatrix(part, false) }
-                    InlineMatrix(part, false)
+                is ReplyPart.Data -> VisualizationBlock(part.afterHeading(parts.getOrNull(index - 1)).title) { ChartBody(part) }
+                is ReplyPart.Matrix -> VisualizationBlock(part.title.takeUnless { matchesHeading(parts.getOrNull(index - 1), it, "matrix") }) { Column {
+                    TapChart(part.title, part::readableText) { InlineMatrix(part, false) }
                 } }
                 is ReplyPart.Visual -> ReplyVisualCard(part)
                 is ReplyPart.Relationship -> ReplyRelationship(part)
@@ -219,7 +175,7 @@ internal fun ReplyMarkdown(
                     val region = canvas[part.region]
                     if (region == null) Text(part.fallback, style = DshType.xs13, color = Dsh.colors.labelSecondary)
                     else Column {
-                        ReplyCanvas(region, expandedRegion == part.region, onToggle = { onCanvasToggle(part.region) })
+                        ReplyCanvas(region)
                         LocalBoard.current?.let { open ->
                             androidx.compose.material3.TextButton({ open(part.region) }, Modifier.align(Alignment.End)) { Text("编辑画布 ↗") }
                         }

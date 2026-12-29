@@ -117,6 +117,23 @@ internal data class DesktopReply(
 
 internal class DesktopFailure(val reason: String) : Exception(reason)
 
+// Workspace and inbox support are negotiated separately from optional usage data.
+internal fun JsonObjectBuilder.desktopReadFeatures(metrics: Boolean) {
+    put("tools", 1)
+    put("workspace", 1)
+    if (metrics) {
+        put("metrics", 1)
+        put("zone", java.time.ZoneId.systemDefault().id)
+    }
+}
+
+internal fun DesktopReply.uploadIssue(): String? = when {
+    preview == "outside" -> "outside"
+    uploadAllowed == null -> "upload_unsupported"
+    !uploadAllowed -> "inbox_denied"
+    else -> null
+}
+
 internal class DesktopChat(private val engine: RemoteEngine, private val connection: RemoteState.Connected) {
     val assistants get() = connection.assistants
     suspend fun listen(id: String, receive: (DesktopLive) -> Unit) {
@@ -137,12 +154,7 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
             val response = withTimeout(if (action in listOf("execute", "send", "attach")) 180_000L else 45_000L) {
                 peer.request("desktop/$action", buildJsonObject {
                     if (id != null) put("id", id)
-                    if (action == "read") put("tools", 1)
-                    if (action == "read" && connection.metrics) {
-                        put("metrics", 1)
-                        put("workspace", 1)
-                        put("zone", java.time.ZoneId.systemDefault().id)
-                    }
+                    if (action == "read") desktopReadFeatures(connection.metrics)
                     params()
                 })
             }

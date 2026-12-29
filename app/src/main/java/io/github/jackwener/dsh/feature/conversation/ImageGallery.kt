@@ -230,8 +230,7 @@ internal fun ImageGallery(count: Int, initial: Int, load: (Int) -> Bitmap?, onCl
     }
     fun insert(text: String) {
         if (draft == null) return
-        draft.text = listOf(draft.text, text).filter { it.isNotBlank() }.joinToString("\n")
-        draft.focusRequest++
+        draft.attachComponent("图片文字", text)
         onClose()
     }
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri ->

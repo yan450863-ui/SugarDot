@@ -67,6 +67,8 @@ import io.github.jackwener.dsh.core.platform.DeviceShell
 import io.github.jackwener.dsh.core.session.SessionStore
 import io.github.jackwener.dsh.core.session.TakeoverAnswer
 import io.github.jackwener.dsh.service.DshAccessibilityService
+import io.github.jackwener.dsh.core.capability.HostProfiles
+import io.github.jackwener.dsh.core.capability.screenRegions
 import io.github.jackwener.dsh.service.ScreenSnapshot
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -169,8 +171,16 @@ class ScreenTools @Inject constructor(
 
     private fun where(t: ScreenTarget) = if (t.agent) "agent screen" else "user's screen"
 
+    private val hostProfiles by lazy { HostProfiles(context) }
+
     private fun header(f: Frame, t: ScreenTarget, g: Int) = metrics(t.displayId).let {
-        "App: ${f.packageName} · read #$g · ${where(t)} ${it.widthPixels}x${it.heightPixels} px"
+        val w = it.widthPixels
+        val h = it.heightPixels
+        val main = if (t.agent || t.displayId != 0) null else hostProfiles.profile()
+        val layout = main?.takeIf { p -> p.screen.width == w && p.screen.height == h }
+        "App: ${f.packageName} · read #$g · ${where(t)} ${w}x${h} px" +
+            (layout?.let { p -> " · ${p.screen.dpi} dpi · ${p.screen.angle}°${p.calibration}" }.orEmpty()) +
+            screenRegions(t.displayId, f.windowId, w, h)
     }
 
     private fun body(f: Frame, max: Int): String {
@@ -636,7 +646,9 @@ class ScreenTools @Inject constructor(
                 val img = try { Images.encode(part) } finally { if (part !== protected) part.recycle() }
                 val caption = "image ${img.width}x${img.height} (${where(t)}). Screen pixels: " +
                     "X=${area.x}+imageX*${area.width.toDouble()/img.width}, Y=${area.y}+imageY*${area.height.toDouble()/img.height}."
-                return ToolResult.image(Images.MIME, Base64.encodeToString(img.bytes, Base64.NO_WRAP), caption)
+                val hint = if (t.agent || d != 0) "" else
+                    hostProfiles.profile()?.captureHint(protected.width, protected.height).orEmpty()
+                return ToolResult.image(Images.MIME, Base64.encodeToString(img.bytes, Base64.NO_WRAP), caption + hint)
             }
         },
         object : ScreenTool("screen_tap", Risk.write, true,

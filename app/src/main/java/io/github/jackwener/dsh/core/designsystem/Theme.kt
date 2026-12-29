@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jackwener.dsh.core.data.ThemeMode
+import io.github.jackwener.dsh.core.data.skinBooks
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 
 private fun style(size: Int, line: Int, weight: Int = 400, family: FontFamily = FontFamily.Default) =
     TextStyle(fontSize = size.sp, lineHeight = line.sp, fontWeight = FontWeight(weight), fontFamily = family)
@@ -88,9 +91,11 @@ internal fun ThemeMode.useDarkPalette(systemDark: Boolean): Boolean = when (this
 
 @Composable
 fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit) {
-    val dark = mode.useDarkPalette(androidx.compose.foundation.isSystemInDarkTheme())
-    val colors = if (dark) NightSugar else SugarDsh
     val context = LocalContext.current
+    val library = remember(context) { context.skinBooks() }.collectAsState(initial = null).value
+    val skin = library?.current ?: io.github.jackwener.dsh.core.data.Skin(mode = mode)
+    val dark = skin.mode.useDarkPalette(androidx.compose.foundation.isSystemInDarkTheme())
+    val colors = remember(skin, dark) { skin.palette(if (dark) NightSugar else SugarDsh) }
     // System-bar icons follow the in-app theme, not the system night mode (enableEdgeToEdge's default).
     val prefs = context.getSharedPreferences("visual-web", 0)
     val night = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(prefs.getBoolean("readingNight", false)) }
@@ -110,6 +115,8 @@ fun DshTheme(mode: ThemeMode = ThemeMode.System, content: @Composable () -> Unit
         }
     }
     CompositionLocalProvider(
+        LocalThemeLibrary provides library,
+        LocalSkin provides skin,
         LocalDshColors provides colors,
         LocalReading provides preset.intValue,
         LocalReadingNight provides night.value,
@@ -143,7 +150,7 @@ object Dsh {
 
 @Composable
 internal fun SettingsTheme(content: @Composable () -> Unit) {
-    val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
+    val colors = if (Dsh.colors.isDark) Dsh.colors else LocalSkin.current.palette(SettingsDsh)
     CompositionLocalProvider(LocalDshColors provides colors, LocalSugarSettings provides true) {
         MaterialTheme(colorScheme = schemeOf(colors), content = content)
     }

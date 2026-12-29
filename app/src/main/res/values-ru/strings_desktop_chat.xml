@@ -78,7 +78,9 @@
     <string name="desktop_tool_done">Готово</string>
     <string name="desktop_pick_upload">Выбрать изображение или файл</string>
     <string name="desktop_upload_target">В SugarDot-Inbox проекта на компьютере</string>
-    <string name="desktop_inbox_denied">Повторно отсканируйте код подключения для отправки файлов</string>
+    <string name="desktop_inbox_denied">Приём файлов отключён. Проверьте доступ к папке и подключение на компьютере.</string>
+    <string name="desktop_upload_outside">Папка чата вне общего проекта. Откройте доступ к ней на компьютере.</string>
+    <string name="desktop_upload_unsupported">Приём файлов недоступен. Обновите помощник или плагин DSH на компьютере.</string>
     <string name="desktop_upload_failed">Проверьте подключение или выберите файл снова.</string>
     <string name="desktop_upload_size">Максимальный размер файла — 512 МБ</string>
     <string name="desktop_request_access">Нажмите для запроса доступа</string>

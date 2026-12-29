@@ -18,6 +18,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontFamily
+import io.github.jackwener.dsh.core.remote.uploadIssue
 import io.github.jackwener.dsh.core.remote.DesktopApproval
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -91,6 +92,8 @@ internal fun DesktopWarning(reason: String) {
             "busy" -> R.string.desktop_busy
             "writer" -> R.string.desktop_writer
             "inbox_denied" -> R.string.desktop_inbox_denied
+            "files-locked", "outside" -> R.string.desktop_upload_outside
+            "upload_unsupported" -> R.string.desktop_upload_unsupported
             "upload_failed" -> R.string.desktop_upload_failed
             "upload_size" -> R.string.desktop_upload_size
             "turn_failed" -> R.string.desktop_turn_failed
@@ -222,7 +225,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         val index = rows.indexOfFirst { it.contains(target) }
         if (index >= 0) {
             if (rows[index].process.any { it.seq == target }) expanded[rows[index].key] = true
-            scroll.requestScrollToItem(rows.lastIndex - index + if (latest.running) 1 else 0)
+            scroll.requestScrollToItem(rows.lastIndex - index + if (latest.needsToolRow()) 1 else 0)
         }
     }
     // New transports have no trusted history. Never queue a write in the resume path.
@@ -404,6 +407,9 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             animateHome = !drawerOpen && !pickerOpen)
                     }
                 } else DesktopMessages(page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
+                if (page.running && !pickerOpen && page.approval == null) DesktopStatusLine(page) {
+                    scope.launch { scroll.scrollToItem(0) }
+                }
                 if (codex && !pickerOpen && (permissions != null || page.interruptible)) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -446,20 +452,27 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                         }
                     }
                 } else {
-                if (draft.file != null) DesktopUploadChip(draft.file, transferred, busy) {
-                    browser.drafts[id] = draft.copy(file = null, requestId = null)
-                    if (error in listOf("upload_failed", "upload_size", "inbox_denied")) error = null
-                }
                 DesktopComposer(draft.text, ::edit, route, enabled, sendingDraft, codex, { choose("models") }, { choose("commands") },
                     commands.takeIf { menu == "commands" }.orEmpty(), { menu = "" }, focusRequest, { focusRequest++ },
-                    pickFile = if (page.uploadAllowed != null && page.preview != "outside") ({
-                        if (page.uploadAllowed == true) picker.launch(arrayOf("*/*")) else error = "inbox_denied"
-                    }) else null, hasFile = draft.file != null) {
+                    pickFile = { mime ->
+                        val issue = page.uploadIssue()
+                        if (issue == null) picker.launch(arrayOf(mime))
+                        else android.widget.Toast.makeText(resolverContext, when (issue) {
+                            "outside" -> R.string.desktop_upload_outside
+                            "inbox_denied" -> R.string.desktop_inbox_denied
+                            else -> R.string.desktop_upload_unsupported
+                        }, android.widget.Toast.LENGTH_LONG).show()
+                    }, fileName = draft.file?.name, attachment = {
+                        if (draft.file != null) DesktopUploadChip(draft.file, transferred, busy) {
+                            browser.drafts[id] = draft.copy(file = null, requestId = null)
+                            if (error in listOf("upload_failed", "upload_size", "inbox_denied", "outside", "files-locked", "upload_unsupported")) error = null
+                        }
+                    }) {
                     val sending = draft.submitting()
                     val text = sending.text.trim()
                     if (!enabled || text.isEmpty() && sending.file == null || busy || browser.id != id) return@DesktopComposer
-                    if (sending.file != null && page.uploadAllowed != true) {
-                        error = "inbox_denied"
+                    if (sending.file != null && page.uploadIssue() != null) {
+                        error = page.uploadIssue()
                         return@DesktopComposer
                     }
                     browser.drafts[id] = sending
@@ -561,7 +574,8 @@ internal fun DesktopMessages(page: DesktopReply, scroll: LazyListState, speaker:
     val picker = remember(scroll) { TurnPickerState() }
     // The wheel numbers turns in chronological order. The list keeps its newest item at index zero.
     val rows = remember(page.messages, codex) { desktopReplyRows(page.messages, codex) }
-    val newest = rows.lastIndex + if (page.running) 1 else 0
+    val separateTool = page.needsToolRow()
+    val newest = rows.lastIndex + if (separateTool) 1 else 0
     val starts = remember(rows, page.more) { lazy {
         if (page.more) emptyList() else rows.indices.filter { rows[it].message.role == "user" }
     } }
@@ -580,15 +594,13 @@ internal fun DesktopMessages(page: DesktopReply, scroll: LazyListState, speaker:
     Box(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize().nestedScroll(track), state = scroll, reverseLayout = true, verticalArrangement = Arrangement.Top,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            if (page.running) item {
-                val tool = page.activeTools.lastOrNull()
-                if (tool != null) DesktopToolLine(tool)
-                else Text(stringResource(R.string.desktop_running), Modifier.padding(vertical = 10.dp),
-                    style = DshType.xs13, color = ChatPalette.mutedInk)
+            if (separateTool) item(key = "active-tool") {
+                page.activeTools.forEach { DesktopToolLine(it) }
             }
             items(rows.asReversed(), key = { it.key }) { row ->
                 val open = expanded[row.key] == true
-                DesktopBubble(row, speaker, page.running && row === rows.lastOrNull(), open) {
+                val current = page.running && row === rows.lastOrNull() && row.message.role != "user"
+                DesktopBubble(row, speaker, current, open, if (current) page.activeTools else emptyList()) {
                     expanded[row.key] = !open
                 }
             }

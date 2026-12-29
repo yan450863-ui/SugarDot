@@ -127,6 +127,7 @@ data class Settings(
     /** 自动生成对话标题 (#89): a model names a conversation after its first reply; off = it keeps dsh's title from its first words. */
     val functionPlans: Map<String, String> = emptyMap(),
     val sessionSubagents: Map<String, String> = emptyMap(),
+    val lastForcedSubagents: Map<String, String> = emptyMap(),
     val subagentMode: SubagentMode = SubagentMode.Off,
     val subagentLimit: Int = 3,
     val autoTitle: Boolean = true,
@@ -237,6 +238,7 @@ class SettingsRepository @Inject constructor(
         val patchUpdateReminder = booleanPreferencesKey("patch_update_reminder")
         val functionPlans = stringPreferencesKey("function_plans")
         val sessionSubagents = stringPreferencesKey("session_subagents")
+        val lastForcedSubagents = stringPreferencesKey("last_forced_subagents")
         val subagentMode = stringPreferencesKey("subagent_mode")
         val subagentLimit = intPreferencesKey("subagent_limit")
         val compatibilityVersion = intPreferencesKey("engine_compatibility_version")
@@ -377,6 +379,7 @@ class SettingsRepository @Inject constructor(
         patchUpdateReminder = this[K.patchUpdateReminder] ?: this[K.autoUpdateCheck] ?: true,
         functionPlans = decodeChoices(this[K.functionPlans]),
         sessionSubagents = decodeChoices(this[K.sessionSubagents]),
+        lastForcedSubagents = decodeChoices(this[K.lastForcedSubagents]),
         subagentMode = SubagentMode.entries.firstOrNull { it.name == this[K.subagentMode] } ?: SubagentMode.Off,
         subagentLimit = (this[K.subagentLimit] ?: 3).coerceIn(1, 8),
         autoTitle = this[K.autoTitle] ?: true,
@@ -401,6 +404,14 @@ class SettingsRepository @Inject constructor(
         require(!retiredMagpieRoute(null, model))
         val saved = decodeChoices(prefs[K.sessionSubagents])
         val next = if (model == null) saved - sessionId else saved + (sessionId to model)
+        val history = decodeChoices(prefs[K.lastForcedSubagents])
+        val forced = when (model) {
+            null -> history - sessionId
+            MODEL_DECIDES -> saved[sessionId]?.takeUnless { it == MODEL_DECIDES }
+                ?.let { history + (sessionId to it) } ?: history
+            else -> history + (sessionId to model)
+        }
+        if (history != forced) prefs[K.lastForcedSubagents] = json.encodeToString(choiceMap, forced)
         if (next != saved) prefs[K.sessionSubagents] = json.encodeToString(choiceMap, next)
     }
 
@@ -533,7 +544,7 @@ class SettingsRepository @Inject constructor(
     suspend fun setLimits(daily: Long, session: Long) = context.store.edit {
         it[K.dailyTokens] = daily; it[K.sessionTokens] = session
     }
-    suspend fun setTheme(mode: ThemeMode) = context.store.edit { it[K.theme] = mode.name }
+    suspend fun setTheme(mode: ThemeMode) = context.changeSkin(skipDamaged = true) { it.current.copy(mode = mode) }
     suspend fun setBusySend(v: BusySend) = context.store.edit { it[K.busySend] = v.name }
     suspend fun setDefaultPreset(p: PermissionPreset) = context.store.edit { it[K.preset] = p.id }
     suspend fun setAllowExternalApps(on: Boolean) = context.store.edit { it[K.externalApps] = on }
@@ -612,3 +623,20 @@ internal fun withChoice(choices: Map<String, String>, provider: String, model: S
 
 internal fun decodeMcp(raw: String?): List<McpServer> =
     raw?.let { runCatching { json.decodeFromString(mcpList, it) }.getOrNull() } ?: emptyList()
+
+private val skinKey = stringPreferencesKey("themeLibraryV3")
+private val legacyModeKey = stringPreferencesKey("theme")
+private fun String?.asMode() = ThemeMode.entries.firstOrNull { it.name == this } ?: ThemeMode.System
+
+internal fun Context.skinBooks() = store.data.map { it[skinKey] to it[legacyModeKey] }.distinctUntilChanged()
+    .map { (raw, mode) -> ThemeLibrary.load(raw, mode.asMode()).takeUnless { it.recovered } }
+
+internal suspend fun Context.changeSkin(skipDamaged: Boolean = false, select: (ThemeLibrary) -> Skin) {
+    store.edit { prefs ->
+        val before = ThemeLibrary.load(prefs[skinKey], prefs[legacyModeKey].asMode())
+        if (before.recovered && skipDamaged) return@edit
+        val after = before.applied(select(before))
+        prefs[skinKey] = kotlinx.serialization.json.Json.encodeToString(ThemeLibrary.serializer(), after)
+        prefs[legacyModeKey] = after.current.mode.name
+    }
+}

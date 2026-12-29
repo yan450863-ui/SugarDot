@@ -86,10 +86,22 @@ const isRoot = agent => agent?.session?.header?.parentSession === undefined
  */
 export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => String(agent.session.header.parentSession) } = {}) {
   const subagents = new Map()
+  let defaultRule
+  function updateDefault({ provider, model, follow } = {}) {
+    if (follow === true) defaultRule = { follow: true }
+    else if (provider === undefined && model === undefined) defaultRule = null
+    else {
+      if (!provider?.startsWith('magpie-core-') || !model) throw new TypeError('Magpie model required')
+      requireDirectModel(provider, model)
+      defaultRule = { provider, model }
+    }
+    return { ok: true }
+  }
   const setSubagent = ({ sessionId, subagentModel }) => {
     if (!sessionId || typeof sessionId !== 'string') throw new TypeError('Session ID required')
     if (subagentModel === undefined) subagents.delete(sessionId)
-    else if (subagentModel === '@follow') remember(subagents, sessionId, null)
+    else if (subagentModel === '@decide') remember(subagents, sessionId, null)
+    else if (subagentModel === '@follow') remember(subagents, sessionId, { follow: true })
     else {
       if (typeof subagentModel !== 'string' || !/^[^/]+\/.+/.test(subagentModel)) throw new TypeError('Magpie model required')
       const provider = 'magpie-core-' + subagentModel.split('/')[0]
@@ -131,6 +143,7 @@ export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => 
   const methods = new Map([
     ['android/subagent/policy', setDelegation],
     ['android/session/subagent', setSubagent],
+    ['android/subagent/default', updateDefault],
     [METHOD, async params => {
       const { sessionId, selection } = normalizeSelection(params)
       if (typeof params.subagentModel === 'string') requireDirectModel('magpie-core-', params.subagentModel)
@@ -166,8 +179,18 @@ export function setupSessionModel(ctx, { install, rootSessionId = (_, agent) => 
     if (!isRoot(agent)) {
       if (agent.session.header.origin !== 'subagent') return
       const root = rootSessionId(ctx, agent)
-      const route = subagents.has(root) ? subagents.get(root) : JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}').subagent
+      const route = subagents.has(root) ? subagents.get(root)
+        : defaultRule !== undefined ? defaultRule : JSON.parse(process.env.DSH_FUNCTION_ROUTES || '{}').subagent
       if (!route) return
+      // Resolve the root at creation, never the child's (possibly explicitly requested) model.
+      if (route.follow === true) {
+        const current = selections.get(root) ?? creationRoute(rootAgent(root) ?? {})
+        if (!current?.provider || !current.model) throw new Error('Conversation model unavailable for forced follow')
+        requireDirectModel(current.provider, current.model)
+        await ctx.get('llm').resolveCallConfig({ provider: current.provider, model: current.model })
+        await applyTo(agent, current)
+        return
+      }
       const { provider, model } = route
       if (!provider?.startsWith('magpie-core-') || !model) throw new Error('Selected Magpie subagent model unavailable')
       requireDirectModel(provider, model)

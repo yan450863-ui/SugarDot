@@ -8,6 +8,7 @@ import io.github.jackwener.dsh.core.capability.AppKnowledge
 import io.github.jackwener.dsh.core.capability.AppNotes
 import io.github.jackwener.dsh.core.capability.CallContext
 import io.github.jackwener.dsh.core.capability.ExperienceMethod
+import io.github.jackwener.dsh.core.capability.HostProfiles
 import io.github.jackwener.dsh.core.capability.Tool
 import io.github.jackwener.dsh.core.capability.ToolResult
 import io.github.jackwener.dsh.core.capability.ToolSet
@@ -45,19 +46,21 @@ class KnowledgeTools @Inject constructor(
         return apps.singleOrNull { it.first.equals(q, true) }?.second
     }
 
+    private val host = HostProfiles(context)
     override val tools = listOf(
-        AppGuideTool(knowledge, context.packageName, ::resolve),
-        AppNoteTool(experience, context.packageName) { pkg -> pkg.takeIf(::installed) },
+        AppGuideTool(knowledge, context.packageName, host, ::resolve),
+        AppNoteTool(experience, context.packageName, host) { pkg -> pkg.takeIf(::installed) },
     )
 }
 
 internal class AppGuideTool(
     private val knowledge: AppKnowledge,
     private val ownPackage: String? = null,
+    private val host: HostProfiles? = null,
     private val resolve: (String) -> String?,
 ) : Tool("app_guide", ToolGroup.Apps, Risk.read, false,
     "Find reviewed methods by task, tool, command or ID. Omit both for the guide. Resolve variables from current evidence. No execution or permission.", {
-        string("app", "Package or name. Use sugardot for general commands/tools. ID requires package or sugardot.", required = true)
+        string("app", "Package/name, sugardot for general methods, or sugardot:host alone for measured main screen and calibration id.", required = true)
         string("query", "Task or operation, 2–80 characters. No personal data.")
         string("id", "Hint ID, e.g. n7")
     }) {
@@ -70,6 +73,10 @@ internal class AppGuideTool(
             (query != null && (id != null || query.length !in 2..80)) ||
             (id != null && !Regex("n[1-9][0-9]{0,9}").matches(id)))
             return@withContext ToolResult.error("invalid_args", "Specify app and at most one of query or id.")
+        if (app == HostProfiles.HOST) {
+            if (args.size != 1) return@withContext ToolResult.error("invalid_args", "Use just app=sugardot:host.")
+            return@withContext host?.profile()?.let { ToolResult.text(it.describe()) } ?: HostProfiles.unavailable()
+        }
         val e = if (app.contains('.')) knowledge.forPackage(app) else knowledge.find(app)
         val pkg = if (e == null) resolve(app) else e.packages.singleOrNull { it == app }
         if (id != null && (pkg != app || !app.contains('.')))
@@ -82,12 +89,15 @@ internal class AppGuideTool(
 internal class AppNoteTool(
     private val experience: AppExperience,
     private val ownPackage: String? = null,
+    private val host: HostProfiles? = null,
     private val resolve: (String) -> String?,
 ) : Tool("app_note", ToolGroup.Apps, Risk.dangerous, false,
     "Save a verified method for review. Prefer concise steps, keep necessary detail. No personal data, live IDs, approvals or secrets. List before edits. Update, disable or delete only the requested ID.", {
         string("action", "", required = true, enum = listOf("list", "add", "correct", "update", "disable", "delete"))
-        string("app", "Exact installed package, or sugardot for general commands/tools", required = true)
-        string("id", "Note ID for edits")
+        string("app", "Exact package, sugardot, or sugardot:host for verified visual calibration only (update/delete with id from app_guide).", required = true)
+        string("id", "Note ID or current display calibration id")
+        int("dx", "Host only, visual correction in px, positive right")
+        int("dy", "Host only, visual correction in px, positive down")
         string("text", "Usage conditions or method. Optional with steps and goal.")
         string("goal", "Task to match on add, e.g. 查物流")
         raw("steps", ExperienceMethod.schema())
@@ -98,6 +108,11 @@ internal class AppNoteTool(
             return@withContext ToolResult.error("not_authorized", "Requires an interactive conversation.")
         }
         fun invalid() = ToolResult.error("invalid_args", "Specify one exact package and only the fields for this action.")
+        if (args.str("app") == HostProfiles.HOST) {
+            if (!experience.canCalibrate(call.sessionId))
+                return@withContext ToolResult.error("not_authorized", "Calibration requires an active conversation with learning enabled.")
+            return@withContext host?.update(args) ?: HostProfiles.unavailable()
+        }
         if (args.any { (key, value) -> if (key == "steps") value !is JsonArray
             else (value as? JsonPrimitive)?.isString != true }) return@withContext invalid()
         val action = args.str("action") ?: return@withContext invalid()

@@ -126,15 +126,18 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
     val progress by animateFloatAsState(if (open) 1f else 0f, tween(if (!motion) 0 else if (open) 400 else 240), label = "workspace")
     if (!open && progress == 0f) return
     var manage by remember { mutableStateOf(false) }
-    var tall by remember { mutableStateOf(hosts.size > 2) }
-    LaunchedEffect(open) { if (open) { manage = false; tall = hosts.size > 2 } }
+    var tall by remember { mutableStateOf(false) }
+    LaunchedEffect(open) { if (open) { manage = false; tall = false } }
+    androidx.activity.compose.BackHandler(open && manage) { manage = false }
+    val workspaceScroll = rememberScrollState()
+    val managementScroll = rememberScrollState()
     val c = Dsh.colors
     fun finish(action: () -> Unit) { if (layer.workspace) { layer.dismiss(); action() } }
-    val fraction by animateFloatAsState(if (tall || manage) .667f else .35f, tween(if (motion) 340 else 0), label = "sheet height")
+    val fraction by animateFloatAsState(if (tall) .82f else .60f, tween(if (motion) 340 else 0), label = "sheet height")
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .12f * progress))
             .clickable(interactionSource = null, indication = null, onClickLabel = stringResource(R.string.close)) { layer.dismiss() })
-        val height = (maxHeight * fraction).coerceAtLeast(minOf(238.dp, maxHeight * .667f))
+        val height = maxHeight * fraction
         Column(Modifier.fillMaxWidth().height(height).graphicsLayer {
             translationY = size.height * (1f - progress)
             transformOrigin = TransformOrigin(.5f, 1f)
@@ -142,17 +145,17 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
             cameraDistance = density * 28f
         }.clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(c.bgLayer2)
             .pointerInput(Unit) { detectTapGestures { } }.navigationBarsPadding().padding(horizontal = 10.dp)) {
-            val expanded = tall || manage
+            val expanded = tall
             Box(Modifier.fillMaxWidth().height(28.dp).pointerInput(expanded) {
                 var distance = 0f
                 detectVerticalDragGestures(onDragStart = { distance = 0f }, onDragEnd = {
                     if (distance < -18.dp.toPx()) tall = true
                     if (distance > 18.dp.toPx()) {
-                        if (expanded) { tall = false; manage = false } else layer.dismiss()
+                        if (expanded) tall = false else layer.dismiss()
                     }
                 }) { change, delta -> change.consume(); distance += delta }
             }.clickable(onClickLabel = stringResource(if (expanded) R.string.magpie_collapse else R.string.magpie_expand)) {
-                tall = !expanded; manage = false
+                tall = !expanded
             }, contentAlignment = Alignment.Center) {
                 Box(Modifier.width(38.dp).height(4.dp).background(c.labelTertiary.copy(alpha = .5f), CircleShape))
             }
@@ -165,7 +168,7 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
                     contentDescription = stringResource(R.string.close))
             }
             key(manage) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                Column(Modifier.weight(1f).verticalScroll(if (manage) managementScroll else workspaceScroll).padding(bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (!manage) Box(Modifier.fillMaxWidth().background(if (selected == null) c.selectedFill else c.sidebar, Radius.md)) {
                         MenuItem(stringResource(R.string.remote_this_phone), { finish { switch(null) } },
@@ -185,11 +188,12 @@ internal fun DrawerWorkspace(layer: DrawerLayer, motion: Boolean, selected: Stri
                     if (manage) {
                         PairDesktopRow(hiltViewModel(), false) { id -> finish { switch(id) } }
                         MenuItem(stringResource(R.string.remote_add), { finish { edit(null) } }, R.drawable.dsw_plus_outline)
-                    } else {
-                        MenuDivider()
-                        MenuItem(stringResource(R.string.sidebar_manage), { manage = true }, R.drawable.dsw_settings_outline)
                     }
                 }
+            }
+            if (!manage) {
+                MenuDivider()
+                MenuItem(stringResource(R.string.sidebar_manage), { manage = true }, R.drawable.dsw_settings_outline)
             }
         }
     }

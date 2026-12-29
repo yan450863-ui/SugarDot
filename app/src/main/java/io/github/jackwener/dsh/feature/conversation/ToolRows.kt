@@ -194,7 +194,7 @@ fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}) {
 private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
 
 @Composable
-private fun ToolBody(t: Block.Tool, kind: BodyKind) {
+internal fun ToolBody(t: Block.Tool, kind: BodyKind) {
     val c = Dsh.colors
     val out = t.result.orEmpty()
     if (t.state == ToolState.Rejected) {
@@ -202,7 +202,7 @@ private fun ToolBody(t: Block.Tool, kind: BodyKind) {
         return
     }
     when (kind) {
-        BodyKind.Terminal -> CodeCard(out.ifBlank { "…" }, label = t.args?.str("cwd") ?: when (t.name) { "adb_shell" -> "adb shell"; "termux_run" -> "termux"; else -> "sh" }, header = "$ " + (t.args?.str("command") ?: ""), maxHeight = 224.dp)
+        BodyKind.Terminal -> CodeCard(out.ifBlank { "…" }, label = t.args?.str("cwd") ?: when (t.name) { "adb_shell" -> "adb shell"; "termux_run" -> "termux"; else -> "sh" }, header = "$ " + TurnCommandResult.from(t).command, maxHeight = 224.dp)
         BodyKind.Read -> CodeCard(remember(out) { numbered(out, 8) }, label = t.args?.str("path") ?: t.args?.str("file_path"))
         BodyKind.Search, BodyKind.Web, BodyKind.Text -> if (out.isNotBlank()) CodeCard(out, label = stringResource(ToolPresentation.info(t.name).title))
         BodyKind.Screen -> if (out.isNotBlank()) Text(out.take(400), style = DshType.xs13, color = c.labelTertiary)
@@ -223,45 +223,6 @@ private fun numbered(text: String, window: Int): String {
     val shown = lines.take(window)
     val pad = shown.size.toString().length
     return shown.mapIndexed { i, l -> "${(i + 1).toString().padStart(pad)}  $l" }.joinToString("\n") + if (lines.size > window) "\n… +${lines.size - window}" else ""
-}
-
-@Composable
-internal fun processCounts(calls: Int, thoughts: Int): String = listOfNotNull(
-    if (calls > 0) stringResource(R.string.process_calls, calls) else null,
-    if (thoughts > 0) stringResource(R.string.process_thoughts, thoughts) else null,
-).joinToString(" · ")
-
-@Composable
-internal fun StepGroupHeader(tools: List<Block.Tool>, thoughts: Int, expanded: Boolean, onToggle: () -> Unit) {
-    val c = Dsh.colors
-    val context = LocalContext.current
-    val last = tools.last()
-    val label = ToolPresentation.groupTitle(context, listOf(last))
-    val detail = remember(context, last) { ToolPresentation.summary(context, last)?.take(160) }
-    val state = stringResource(if (expanded) R.string.reply_process_expanded else R.string.reply_process_collapsed)
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)
-        .background(c.labelPrimary.copy(alpha = if (c.isDark) .07f else .035f), Radius.md)
-        .border(1.dp, c.borderL2, Radius.md).pressable(onToggle, Radius.md)
-        .semantics { role = Role.Button; stateDescription = state }
-        .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        ProcessMark(SugarCandy.Done, R.drawable.dsw_check_outline, false)
-        Column(Modifier.weight(1f)) {
-            Text(processCounts(tools.size, thoughts), style = DshType.s14m, color = c.labelPrimary)
-            Text(listOfNotNull(label, detail?.takeIf { it.isNotBlank() }).joinToString(" · "),
-                style = DshType.xs13, color = c.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Chevron(open = expanded, tint = c.labelSecondary)
-    }
-}
-
-@Composable
-internal fun StepBlock(b: Block, live: Boolean, sessionId: String, onDisclosure: () -> Unit) {
-    when (b) {
-        is Block.Reasoning -> ReasoningRow(b, live, onDisclosure)
-        is Block.Tool -> ToolRow(b, sessionId, onDisclosure)
-        else -> {}
-    }
 }
 
 /** Compaction row (dsh CompactionItem). */

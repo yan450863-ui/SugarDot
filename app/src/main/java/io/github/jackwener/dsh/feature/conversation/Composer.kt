@@ -126,6 +126,21 @@ class ComposerState(val sessionId: String = "") {
         set(value) { if (editorValue.text != value) editorValue = TextFieldValue(value, TextRange(value.length)) }
     val images = mutableStateListOf<ImageAttachment>()
     val files = mutableStateListOf<FileAttachment>()
+    internal val components = mutableStateListOf<DraftComponent>()
+
+    internal fun attachComponent(label: String, body: String) {
+        if (body.isBlank()) return
+        val part = DraftComponent(label.trim().ifBlank { "组件" }.take(100), body.trim())
+        if (part !in components) {
+            components.add(part)
+            draftRevision++
+        }
+        focusRequest++
+    }
+
+    internal fun removeComponent(part: DraftComponent) {
+        if (components.remove(part)) draftRevision++
+    }
     /** Picked attachments still decoding / copying; Send waits for them. */
     var pending by mutableStateOf(0)
     /** Editing a sent message: resending replaces its turn and the replies after it. */
@@ -137,8 +152,8 @@ class ComposerState(val sessionId: String = "") {
         quote = selection
         focusRequest++
     }
-    val isEmpty get() = text.isBlank() && images.isEmpty() && files.isEmpty() && editing?.attachments.isNullOrEmpty()
-    fun clear() { quote = null; text = ""; images.clear(); files.clear(); editing = null; draftRevision++ }
+    val isEmpty get() = text.isBlank() && images.isEmpty() && files.isEmpty() && components.isEmpty() && editing?.attachments.isNullOrEmpty()
+    fun clear() { quote = null; text = ""; images.clear(); files.clear(); components.clear(); editing = null; draftRevision++ }
 
     /** 编辑 on a sent message: its text in the editor, its attachments kept. */
     fun edit(target: EditTarget, text: String) {
@@ -151,6 +166,10 @@ class ComposerState(val sessionId: String = "") {
     /** The text to send: the draft plus a reference line per attached file. */
     fun outgoingText(context: Context): String = buildString {
         append(text.trim())
+        for (part in components) {
+            if (isNotEmpty()) append("\n\n")
+            append(part.body)
+        }
         quote?.let { selected ->
             append("\n\n引用内容\n")
             append(selected.lineSequence().joinToString("\n") { "> $it" })
@@ -172,16 +191,19 @@ fun rememberComposerState(key: String): ComposerState {
     val context = LocalContext.current.applicationContext
     var saved by androidx.compose.runtime.saveable.rememberSaveable(key) { mutableStateOf(state.text) }
     androidx.compose.runtime.LaunchedEffect(state) {
-        if (state.text.isEmpty() && saved.isNotEmpty()) state.text = saved
+        if (state.isEmpty && saved.isNotEmpty()) state.text = saved
         val revision = state.draftRevision
         val restored = ComposerDraftJournal.read(context, key)
-        if (state.draftRevision == revision && state.isEmpty && state.editing == null && restored != null) {
+        if (state.draftRevision == revision && state.editing == null && restored != null &&
+            (state.isEmpty || (state.text == restored.text && state.images.isEmpty() &&
+                state.files.isEmpty() && state.components.isEmpty()))) {
             state.text = restored.text
             state.images.addAll(restored.images)
             state.files.addAll(restored.files)
+            state.components.addAll(restored.components)
         }
-        androidx.compose.runtime.snapshotFlow { Triple(state.text, state.images.toList(), state.files.toList()) }.collect {
-            saved = it.first
+        androidx.compose.runtime.snapshotFlow { ComposerDraftJournal.snapshot(state) }.collect {
+            saved = it.text
             ComposerDraftJournal.capture(context, state)
         }
     }
@@ -339,7 +361,7 @@ fun Composer(
     ) {
         QuoteChip(state)
         state.editing?.let { e -> EditStrip(e, onCancel = { state.editing = null; state.text = "" }, onDropAttachments = { state.editing = e.copy(attachments = emptyList()) }) }
-        if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
+        if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty() || state.pending > 0) Row(Modifier.padding(horizontal = 10.dp, vertical = 2.dp).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             val removeLabel = stringResource(R.string.remove_attachment)
             state.images.forEach { img ->
@@ -351,6 +373,9 @@ fun Composer(
             }
             repeat(state.pending) {
                 Box(Modifier.size(64.dp).clip(Radius.xl).background(c.selector), contentAlignment = Alignment.Center) { io.github.jackwener.dsh.core.designsystem.Spinner(16.dp) }
+            }
+            state.components.forEach { part ->
+                DraftComponentTile(part) { state.removeComponent(part) }
             }
             // dsh file chip: name + size, removable.
             state.files.forEach { f ->

@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -113,6 +114,17 @@ class ConversationRowsTest {
         listOf(Block.Reasoning("reason", "thinking"), tool(1), tool(2), Block.Text("text", "reply", false)),
         0, if (running) null else 1, if (running) TurnStatus.Running else TurnStatus.Completed, null, Usage())))
 
+    @Test fun planWaitsForReplyAndStaysWithItsTurn() {
+        val task = io.github.jackwener.dsh.core.session.Mission("s","plan", false, "w",
+            phase = io.github.jackwener.dsh.core.session.MissionPhase.Choice, proposalTurn = 1)
+        val log = conversation(false)
+        val withAnotherReply = log.copy(turns = log.turns + log.turns.single().copy(key = "next", number = 2))
+        assertNull(task.replyAnchor(conversation(true)))
+        assertEquals("turn", task.replyAnchor(withAnotherReply))
+        assertEquals("next", task.copy(proposalTurn = null).replyAnchor(withAnotherReply))
+        assertNull(task.copy(phase = io.github.jackwener.dsh.core.session.MissionPhase.Cancelled).replyAnchor(log))
+    }
+
     private fun reply(rows: List<ConversationRow>) = rows.filterIsInstance<ConversationRow.Text>().single { it.isReply }
 
     @Test fun commandGroupsExposeIssuesAndKeepIndividualStates() {
@@ -142,7 +154,8 @@ class ConversationRowsTest {
         val open = mapOf(processExpansionKey(turn) to true)
         val rows = conversationRows(conv, open)
         val groups = rows.filterIsInstance<ConversationRow.Group>()
-        assertEquals(listOf(1, 0), groups.map { it.thoughts })
+        assertEquals(listOf(listOf(tool(3), tool(4))), groups.map { it.tools })
+        assertTrue(rows.any { it is ConversationRow.Step && it.block.key == "r" })
         assertEquals("p", rows.filterIsInstance<ConversationRow.Text>().single().block.key)
         assertEquals("live", rows.filterIsInstance<ConversationRow.Step>().single { it.live }.block.key)
         val all = conversationRows(conv, open + groups.associate { it.key to true })
@@ -202,7 +215,8 @@ class ConversationRowsTest {
         val open = mapOf(processExpansionKey(conv.turns.single()) to true)
         val folded = conversationRows(conv, open)
         val group = folded.filterIsInstance<ConversationRow.Group>().single()
-        assertEquals(1, group.thoughts)
+        assertEquals(listOf(tool(1), tool(2)), group.tools)
+        assertTrue(folded.any { it is ConversationRow.Step && it.block is Block.Reasoning })
         val opened = conversationRows(conv, open + (group.expansionKey to true))
         assertEquals(3, opened.filterIsInstance<ConversationRow.Step>().size)
         assertEquals(folded.last().key, opened.last().key)
@@ -312,7 +326,8 @@ class ConversationRowsTest {
         val open = conversationRows(conv, mapOf(processExpansionKey(conv.turns.single()) to true))
         val headerAt = open.indexOfFirst { it is ConversationRow.Header }
         val replyAt = open.indexOfFirst { it is ConversationRow.Text }
-        assertTrue(open.withIndex().filter { it.value is ConversationRow.Step }.all { it.index in (headerAt + 1) until replyAt })
+        assertTrue(headerAt in 1 until replyAt)
+        assertTrue(open.withIndex().filter { it.value is ConversationRow.Step }.all { it.index < headerAt })
         assertTrue(open.last() is ConversationRow.Footer)
     }
 
@@ -353,7 +368,7 @@ class ConversationRowsTest {
         assertEquals("reply", text.block.text)
         val headerAt = rows.indexOfFirst { it is ConversationRow.Header }
         val compactAt = rows.indexOfFirst { it is ConversationRow.Step && it.block.key == "compact" }
-        assertTrue(compactAt in (headerAt + 1) until rows.indexOf(text))
+        assertTrue(compactAt in 0 until headerAt && headerAt < rows.indexOf(text))
         assertEquals(rows.size, rows.map { it.key }.distinct().size)
     }
 

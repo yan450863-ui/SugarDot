@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -58,12 +57,14 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
     val rows = data.rows
     val scale = remember(data) { seriesScale(rows, data.kind) }
     var focus by rememberSaveable(data) { mutableIntStateOf(initialFocus ?: if (trend) rows.lastIndex else -1) }
-    var expanded by rememberSaveable(data) { mutableStateOf(full) }
+    var enlarged by rememberSaveable(data) { mutableStateOf(false) }
+    if (!full && enlarged) ChartDetail(data.title, data::readableText, { enlarged = false }) {
+        InlineSeries(data, full = true, initialFocus = focus)
+    }
     val unit = if (data.unit.isBlank() || data.unit == "%" || data.unit.startsWith("°")) data.unit else " ${data.unit}"
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(if (trend) 6.dp else 2.dp)) {
-        if (!full && (!trend || data.title.isNotBlank())) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (!full && data.title.isNotBlank()) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(data.title, Modifier.weight(1f), style = DshType.body.copy(fontWeight = FontWeight.SemiBold), color = c.labelPrimary)
-            if (!trend && data.options.fullscreen) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
         }
         if (trend) {
             val point = rows[focus.coerceIn(rows.indices)]
@@ -72,8 +73,6 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
                     Text(point.label, style = DshType.xs13m, color = c.labelSecondary)
                     Text(point.display + unit, style = DshType.xl24.copy(fontSize = 20.sp, lineHeight = 27.sp), color = c.labelPrimary)
                 }
-                TextButton({ expanded = !expanded }) { Text(if (expanded) "收起数据" else "查看数据") }
-                if (!full && data.options.fullscreen) ChartDetail(data.title, data::readableText) { InlineSeries(data, full = true, initialFocus = focus) }
             }
             val ticks = remember(rows) { trendTicks(rows) }
             val inset = with(LocalDensity.current) { 7.sp.toDp() }
@@ -86,7 +85,10 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
                     contentDescription = "趋势，${point.label} ${point.display}$unit"
                     progressBarRangeInfo = ProgressBarRangeInfo(focus.toFloat(), 0f..rows.lastIndex.toFloat(), rows.size - 2)
                     setProgress { focus = it.roundToInt().coerceIn(rows.indices); true }
-                }.pointerInput(data) { detectTapGestures { focus = (it.x / size.width * rows.lastIndex).roundToInt().coerceIn(rows.indices) } }) {
+                }.pointerInput(data, full) { detectTapGestures {
+                    focus = (it.x / size.width.coerceAtLeast(1) * rows.lastIndex).roundToInt().coerceIn(rows.indices)
+                    if (!full && data.options.fullscreen) enlarged = true
+                } }) {
                     fun pos(i: Int) = Offset(size.width * i / rows.lastIndex, size.height * (1f - scale[i]))
                     for (j in ticks.indices) {
                         val y = size.height * (if (ticks.size == 1) .5f else j.toFloat() / ticks.lastIndex)
@@ -112,10 +114,13 @@ internal fun InlineSeries(data: ReplyPart.Data, full: Boolean = false, initialFo
                 Text(rows.last().label, Modifier.weight(1f, false), style = DshType.xxs12, color = c.labelSecondary)
             }
         }
-        if (!trend || expanded) rows.forEachIndexed { i, row ->
+        if (!trend || full) rows.forEachIndexed { i, row ->
             val active = i == focus
             Column(Modifier.fillMaxWidth().clip(Radius.md).background(if (active) c.selectedFill else androidx.compose.ui.graphics.Color.Transparent)
-                .semantics { selected = active }.clickable { focus = if (active && !trend) -1 else i }
+                .semantics { selected = active }.clickable {
+                    focus = if (active && !trend && full) -1 else i
+                    if (!full && data.options.fullscreen) enlarged = true
+                }
                 .heightIn(min = 40.dp).padding(vertical = 3.dp, horizontal = 5.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

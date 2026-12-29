@@ -58,7 +58,7 @@ object ToolPresentation {
         "write", "file_write" -> ToolInfo(R.drawable.dsw_edit_outline, R.string.tool_write, Activity.Write, BodyKind.InOut)
         "file_mkdir", "file_move", "file_delete", "archive_create", "archive_extract" ->
             ToolInfo(if (name == "file_delete") R.drawable.dsw_trash_outline else R.drawable.dsw_folder_close, titleOf(name), Activity.Files, BodyKind.Text)
-        "bash", "pwsh", "shell" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_bash, Activity.Command, BodyKind.Terminal)
+        "bash", "pwsh", "shell", "shell_exec", "linux_shell", "linux_exec" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_bash, Activity.Command, BodyKind.Terminal)
         "adb_shell" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_adb_shell, Activity.Command, BodyKind.Terminal)
         "termux_run" -> ToolInfo(R.drawable.dsw_api_outline, R.string.tool_termux_run, Activity.Command, BodyKind.Terminal)
         "web_search" -> ToolInfo(R.drawable.dsw_globe_outline, R.string.tool_web_search, Activity.WebSearch, BodyKind.Web)
@@ -158,7 +158,7 @@ object ToolPresentation {
 
     /** Keep long commands intact in the scrolling status line, leaving the history summary compact. */
     fun runningSummary(context: Context, t: Block.Tool): String? {
-        val command = if (t.name in setOf("bash", "pwsh", "shell", "adb_shell", "termux_run")) t.args?.str("command") else null
+        val command = if (t.name in setOf("bash", "pwsh", "shell", "shell_exec", "linux_shell", "linux_exec", "adb_shell", "termux_run")) t.args?.str("command") else null
         if (command == null) return summary(context, t)?.lineSequence()?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
         val singleLine = command.trim().replace(Regex("\\R"), " ↵ ")
         return if (singleLine.length > 4096) singleLine.take(4096) + "…" else singleLine
@@ -168,7 +168,7 @@ object ToolPresentation {
     fun summary(context: Context, t: Block.Tool): String? {
         val a = t.args ?: return t.arguments.take(80).ifBlank { null }
         return when (t.name) {
-            "bash", "pwsh", "shell", "adb_shell", "termux_run" -> a.str("command")?.lineSequence()?.firstOrNull()
+            "bash", "pwsh", "shell", "shell_exec", "linux_shell", "linux_exec", "adb_shell", "termux_run" -> a.str("command")?.lineSequence()?.firstOrNull()
             "read", "write", "edit", "str_replace_editor", "read_image" -> a.str("path") ?: a.str("file_path")
             "grep", "glob" -> a.str("pattern") ?: a.str("query")
             "web_search" -> a.str("query")

@@ -28,6 +28,12 @@ export function forwardAssistantReplies(ctx) {
       return
     }
     const chunk = frame.chunk
+    // Announce only the phase. Reasoning payloads never enter preview frames.
+    if (chunk?.type === 'reasoning-delta' && !attempt.thinking && !attempt.sent) {
+      attempt.thinking = true
+      send(sessionId, attempt, 'thinking')
+      return
+    }
     if (chunk?.type !== 'text-delta' || !chunk.text) return
     const text = attempt.sent && attempt.block !== chunk.index ? '\n' + chunk.text : chunk.text
     attempt.block = chunk.index

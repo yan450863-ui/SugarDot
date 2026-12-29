@@ -38,6 +38,7 @@ internal class SearchSettingsViewModel @Inject constructor(private val repositor
         }
     }
 
+    fun setMaxResults(count: Int, failure: () -> Unit) = save({ repository.setMaxResults(count) }, failure)
     fun setEnabled(enabled: Boolean, failure: () -> Unit) = save({ repository.setEnabled(enabled) }, failure)
 }
 

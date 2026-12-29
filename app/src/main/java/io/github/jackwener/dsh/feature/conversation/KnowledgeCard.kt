@@ -30,16 +30,14 @@ internal fun KnowledgeCard(graph: KnowledgeGraph) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(graph.title, Modifier.weight(1f), style = DshType.base16m.copy(fontSize = 17.sp, lineHeight = 25.sp), color = c.labelPrimary)
             IconBtn(R.drawable.dsw_copy_outline, { copyText(context, graph.plainText()) }, contentDescription = "复制图形文字")
-            IconBtn(R.drawable.dsw_fullscreen_outline, { full = true }, contentDescription = "放大图形")
         }
-        Diagram(graph, false, selected) { selected = it }
+        Box(Modifier.fillMaxWidth().clickable { full = true }) {
+            Diagram(graph, false, null) { full = true }
+        }
     }
     if (full) CapsulePreview(graph.title, { full = false }) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Diagram(graph, true, selected) { selected = it }
-            var showText by rememberSaveable(graph.draftId) { mutableStateOf(false) }
-            DButton(if (showText) "收起图形文字" else "查看图形文字", { showText = !showText }, variant = BtnVariant.Ghost)
-            if (showText) Text(graph.plainText(), Modifier.padding(vertical = 12.dp), style = DshType.s14, color = c.labelPrimary)
             if (editor != null) DButton("编辑画布", { full = false; editor(graph) }, variant = BtnVariant.Outline)
         }
     }

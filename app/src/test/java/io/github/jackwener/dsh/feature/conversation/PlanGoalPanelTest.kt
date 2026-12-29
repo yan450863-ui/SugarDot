@@ -49,6 +49,38 @@ class PlanGoalPanelTest {
         assertNull(MissionJournal(dir).state("test").value)
     }
 
+    @Test fun cancellationIsDurableAndDoesNotReviveAnOldProposal() = runBlocking {
+        val dir = kotlin.io.path.createTempDirectory().toFile()
+        val legacy = choice.copy(phase = MissionPhase.Blocked, issue = "proposal")
+        val book = MissionJournal(dir)
+        book.change("test") { legacy }
+        val ended = book.change("test") { it?.transition(MissionAction.Cancel) }!!
+        assertTrue(ended.terminal)
+        assertTrue(!ended.showControls)
+        val saved = MissionJournal(dir).state("test").value!!
+        assertEquals(MissionPhase.Cancelled, saved.phase)
+        assertTrue(!saved.awaitingPlan)
+        assertNull(saved.transition(MissionAction.Goal))
+    }
+
+    @Test fun goalMenuGrowsAboveItsAnchor() {
+        val bounds = androidx.compose.ui.unit.IntRect(282, 492, 326, 536)
+        val size = androidx.compose.ui.unit.IntSize(332, 610)
+        val menu = androidx.compose.ui.unit.IntSize(166, 102)
+        val position = AboveGoalBar.calculatePosition(bounds, size, androidx.compose.ui.unit.LayoutDirection.Ltr, menu)
+        assertTrue(position.y + menu.height < bounds.top)
+        assertEquals(bounds.right, position.x + menu.width)
+    }
+
+    @Test fun receiptProgressDoesNotTreatAFailedStepAsDone() {
+        val task = choice.transition(MissionAction.Goal)!!.copy(plan = choice.plan.copy(steps = listOf(
+            Milestone("a", proof = "read · 1#1"), Milestone("b", failed = true), Milestone("c"))))
+        assertEquals("1/3", task.progressText)
+        assertEquals("b", task.nextItem?.text)
+        assertTrue(!task.awaitingPlan)
+        assertTrue(task.showControls)
+    }
+
     @Test fun renderAndMeasureBothPaths() {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val activity = controller.get()
@@ -80,7 +112,8 @@ class PlanGoalPanelTest {
                     CompositionLocalProvider(LocalDensity provides Density(2f, if (tag == "narrow") 1.4f else 1f)) {
                         DshTheme(theme) {
                             Column(Modifier.fillMaxWidth().padding(8.dp)) {
-                                PlanGoalPanel(task, tag !in setOf("execute", "progress"), {}, {}, { _,_ -> })
+                                if (task.awaitingPlan) PlanReplyCard(task, false, false, {}) {}
+                                else PlanGoalPanel(task, tag !in setOf("execute", "progress"), {}, {}, { _,_ -> })
                             }
                         }
                     }
@@ -89,7 +122,9 @@ class PlanGoalPanelTest {
                 view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1700, View.MeasureSpec.AT_MOST))
                 view.layout(0,0,width,view.measuredHeight)
-                assertTrue(view.height in 100..720)
+                if (tag in setOf("progress", "execute")) assertTrue(view.height in 100..165)
+                else if (task.awaitingPlan) assertTrue("$tag: ${view.height}", view.height in 240..990)
+                else assertTrue(view.height in 100..720)
                 val image = Bitmap.createBitmap(width,view.height,Bitmap.Config.ARGB_8888)
                 view.draw(Canvas(image))
                 val folder = File("build/plan-goal").apply { mkdirs() }

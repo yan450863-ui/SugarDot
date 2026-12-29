@@ -49,7 +49,7 @@ internal fun taskSafe(value: String): String = value
     .replace(Regex("""https?://[^\s/]+@[^\s]+|(?<=\?)[^\s]*=[^\s]*"""), "•••").trim()
 
 internal enum class MissionPhase { Planning, Choice, Running, Paused, Blocked, Limited, Exhausted, Done, Cancelled }
-internal enum class MissionAction { Execute, Goal, Revise, Resume, Replan, Original, Pause, Cancel, Raise, Promote, Confirm, Checked, Replace }
+internal enum class MissionAction { Execute, Goal, Revise, Resume, Replan, Original, Pause, Cancel, Raise, Promote, Confirm, Checked, Replace, DiscardRevision }
 @Serializable internal data class Milestone(
     val text: String, val proof: String = "", val failed: Boolean = false, val failureRef: String = "",
 )
@@ -107,6 +107,8 @@ internal data class Mission(
     val turn: Int? = null, val seq: Long = -1, val current: String = "",
     val linuxCalls: List<String> = emptyList(), val apk: String = "",
     val updated: Long = System.currentTimeMillis(),
+    // turn is cleared at settlement. Keep the proposal attached to its own reply.
+    val proposalTurn: Int? = null,
 ) {
     val active get() = phase == MissionPhase.Running || phase == MissionPhase.Planning
     val terminal get() = phase == MissionPhase.Done || phase == MissionPhase.Cancelled
@@ -149,6 +151,14 @@ internal data class Mission(
         if (action == MissionAction.Pause && active) return halt()
         if (action == MissionAction.Promote && phase == MissionPhase.Running && !goal) return copy(goal = true)
         if (active) return null
+        if (action == MissionAction.DiscardRevision) {
+            if (!reviewing || confirmed <= 0 || previous == null) return null
+            // Reverting a proposal must never dispatch work, even when a job was already submitted.
+            return copy(plan = previous, previous = null, correction = priorCorrection, priorCorrection = "",
+                revision = confirmed, phase = MissionPhase.Paused, turn = null, current = "",
+                ticket = UUID.randomUUID().toString(), proposalTurn = null, verifying = false,
+                issue = if (uncertain) "unknown" else if (jobs.isNotEmpty()) "job" else "paused")
+        }
         if (action == MissionAction.Raise && used >= limit)
             return if (phase == MissionPhase.Exhausted) copy(limit = limit + 3, phase = MissionPhase.Paused)
             else copy(limit = limit + 3)
@@ -239,7 +249,8 @@ internal fun Mission.record(e: LoggedEvent, answer: String = ""): Mission {
     val error = result?.o("error")
     val limited = issue == "quota" || Regex("quota|429|rate.limit|budget",RegexOption.IGNORE_CASE)
         .containsMatchIn(listOf(error?.s("code"), error?.s("kind"), error?.s("message")).joinToString(" "))
-    val ended = copy(seq = e.seq, current = "", turn = null)
+    val ended = copy(seq = e.seq, current = "", turn = null,
+        proposalTurn = if (reviewing) turn else proposalTurn)
     if (limited) return ended.halt().copy(phase = MissionPhase.Limited, issue = "quota")
     if (result?.s("kind") != "completed") return ended.halt(reason = issue.ifBlank { "interrupted" })
     if (reviewing) {

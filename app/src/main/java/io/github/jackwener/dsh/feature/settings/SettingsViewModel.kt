@@ -328,7 +328,10 @@ class SettingsViewModel @Inject constructor(
             val (provider, model) = plan.targets().single()
             if (provider == io.github.jackwener.dsh.core.data.FunctionPlan.FOLLOW) repo.followLastModel()
             else repo.setModel(provider, model)
-        } else repo.saveFunction(kind, plan, effort)
+        } else {
+            repo.saveFunction(kind, plan, effort)
+            if (kind == "subagent") engine.syncSubagentDefault()
+        }
     }
     fun setAutoTitle(on: Boolean) = viewModelScope.launch { repo.setAutoTitle(on) }
     fun setTitleModel(provider: String?, model: String?) = viewModelScope.launch { repo.setTitleModel(provider, model) }

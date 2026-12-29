@@ -1,0 +1,17 @@
+<resources>
+    <string name="host_info_title">Host device</string>
+    <string name="host_info_unknown">Main display unavailable</string>
+    <string name="host_info_logical">Logical size</string>
+    <string name="host_info_density">Display density</string>
+    <string name="host_info_rotation">Orientation</string>
+    <string name="host_info_portrait">Portrait</string>
+    <string name="host_info_landscape">Landscape</string>
+    <string name="host_info_square">Square</string>
+    <string name="host_info_origin">Origin</string>
+    <string name="host_info_axes">Top left (0, 0)</string>
+    <string name="host_info_offset">Visual offset</string>
+    <string name="host_info_default">System default</string>
+    <string name="host_info_scope">For visual estimates on this layout only. Control taps stay unchanged.</string>
+    <string name="host_info_reset">Restore defaults</string>
+    <string name="host_info_changed">Display or calibration changed. Check again.</string>
+</resources>

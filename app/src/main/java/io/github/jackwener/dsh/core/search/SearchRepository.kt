@@ -18,9 +18,22 @@ class SearchRepository @Inject constructor(@ApplicationContext context: Context)
     private val mutableSettings = MutableStateFlow(SearchSettings.fromStored(
         sourceId = preferences.getString("source", null),
         enabled = if (preferences.contains("enabled")) preferences.getBoolean("enabled", true) else null,
-    ))
+    ).copy(maxResults = preferences.getInt("maxResults", 6).coerceIn(1, 20)))
     private val mutex = Mutex()
     val settings = mutableSettings.asStateFlow()
+
+    suspend fun setMaxResults(count: Int) = withContext(Dispatchers.IO) {
+        require(count in 1..20)
+        mutex.withLock {
+            val previous = mutableSettings.value
+            if (previous.maxResults == count) return@withLock
+            if (!preferences.edit().putInt("maxResults", count).commit()) {
+                preferences.edit().putInt("maxResults", previous.maxResults).commit()
+                throw IOException("搜索条数保存失败，请重试")
+            }
+            mutableSettings.value = previous.copy(maxResults = count)
+        }
+    }
 
     suspend fun setEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
         mutex.withLock {

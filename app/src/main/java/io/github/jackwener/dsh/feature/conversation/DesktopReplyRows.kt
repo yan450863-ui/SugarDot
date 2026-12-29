@@ -30,3 +30,6 @@ internal fun desktopReplyRows(messages: List<DesktopMessage>, codex: Boolean): L
         first = last + 1
     }
 }
+
+internal fun io.github.jackwener.dsh.core.remote.DesktopReply.needsToolRow() =
+    running && activeTools.isNotEmpty() && (messages.isEmpty() || messages.last().role == "user")

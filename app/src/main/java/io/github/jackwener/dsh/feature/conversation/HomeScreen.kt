@@ -468,7 +468,8 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     val prefill by vm.prefill.collectAsStateWithLifecycle()
     val lineage by vm.lineage.collectAsStateWithLifecycle()
     val artifacts by vm.workspaceArtifacts.collectAsStateWithLifecycle()
-    val engineState by vm.engineState.collectAsStateWithLifecycle()
+    val streamNavigation = remember(currentId) { StreamNavigation() }
+    val streamHosts by vm.remoteStates.collectAsStateWithLifecycle()
     val requestedFile by vm.requestedWorkspaceFile.collectAsStateWithLifecycle()
     composer.resolveWorkspace = { java.io.File(vm.ensureWorkspace(composer.sessionId).rootPath) }
     val takePicture = rememberSugarPhotoCapture(draftFor(currentId), view == SessionView.Chat) {
@@ -550,14 +551,16 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         if (live.sessionId == currentId && conv != null) androidx.compose.runtime.key(currentId, id) {
             BoardEditor(currentId, id, conv.canvas[id], { boardId = null }) { patch, photo ->
                 if (photo != null && !addBitmap(boardContext, composer, photo) { vm.id == currentId }) return@BoardEditor false
-                composer.text = composer.text.takeIf { it.isNotBlank() }?.let { "$it\n$patch" } ?: patch
+                composer.attachComponent("画布修改", patch)
                 boardId = null
-                composer.focusRequest++
                 true
             }
         }
     }
     CompositionLocalProvider(
+        LocalStreamNavigation provides streamNavigation,
+        LocalStreamPhase provides rememberStreamPhase(live, conv?.turns?.lastOrNull(),
+            live.hostId?.let { streamHosts[it] } == io.github.jackwener.dsh.core.remote.RemoteState.Connecting),
         LocalBoard provides if (live.hostId == null) ({ id: String -> boardId = id }) else null,
         LocalGraphBoard provides if (live.hostId == null) ({ graph: KnowledgeGraph ->
             val id = graph.draftId
@@ -598,7 +601,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         if (conv != null) {
             if (!empty) Spacer(Modifier.height(6.dp))
             BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, onSetup, takePicture,
-                engineState, screenRoute, downloads, locateDownload)
+                screenRoute, downloads, locateDownload)
         }
     }
     if (pickerOpen) {
@@ -672,6 +675,9 @@ private fun ConversationBody(
                 composer.focusRequest++
             })
             else -> streams.SaveableStateProvider("chat/$currentId") {
+                val mission by vm.mission.collectAsStateWithLifecycle()
+                val plan = mission?.takeIf { it.session == currentId && live.sessionId == currentId && live.hostId == null }
+                val planTurn = plan?.replyAnchor(conv)
                 BuddyOverlay(vm, currentId, conv.turns.lastOrNull()?.startTime ?: Long.MAX_VALUE) {
                     ChatStream(conv, live, rememberLazyListState(), onRetry = vm::retry,
                         onContinue = { vm.continueTask() }, onOpenSettings = { onSettings(it) },
@@ -686,7 +692,9 @@ private fun ConversationBody(
                         actions = actions.takeIf { live.hostId == null },
                         lineage = lineage, onOpenSession = vm::open,
                         artifacts = artifacts?.takeIf { it.sessionId == currentId && live.hostId == null },
-                        showRunStatusInStream = false, fadeTopEdge = true)
+                        showRunStatusInStream = false, fadeTopEdge = true,
+                        planCardTurn = planTurn,
+                        planCard = { if (plan != null && planTurn != null) PlanCardHost(vm, plan, live.running || live.hasActionCard) })
                 }
             }
         }
@@ -711,7 +719,7 @@ private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, onQuickStart: (St
 @Composable
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onSetup: () -> Unit, onTakePicture: () -> Unit,
-                       engineState: io.github.jackwener.dsh.core.engine.EngineState, screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute,
+                       screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute,
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueueDock(live.queue, onEdit = { q ->
@@ -720,17 +728,15 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
                 composer.focusRequest++
             }
         }, onDelete = { vm.removeQueued(it.id) }, onSendNow = { vm.sendQueuedNow(it.id) })
-        if (live.running && !live.hasActionCard) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute, docked = true)
-        }
         DownloadChips(downloads, locateDownload)
         if (settings.setupSkipped) {
             DButton(stringResource(R.string.setup_resume), onSetup, Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline)
         }
+        if (live.running) StreamQuickBar(live, conv.turns.lastOrNull(), screenRoute)
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
-                sugarSettings = onSettings, onTakePicture = onTakePicture)
+                sugarSettings = onSettings, onTakePicture = onTakePicture, inlinePlan = !empty)
         }
     }
 }
@@ -742,6 +748,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
                  sugarSettings: ((String?) -> Unit)? = null,
                  onTakePicture: (() -> Unit)? = null,
                  honorDraftFocusRequests: Boolean = true,
+                 inlinePlan: Boolean = false,
                  prepare: (String) -> String = { it }) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val modelChangePending by vm.modelChangePending.collectAsStateWithLifecycle()
@@ -762,7 +769,7 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
     val task = missionState?.takeIf { it.session == live.sessionId && live.hostId == null }
     val intent = remember(composer.text) { taskIntent(composer.text) }
     var expanded by rememberSaveable(live.sessionId, task?.id, task?.phase, task?.revision) {
-        mutableStateOf(task != null && !task.active && !task.terminal)
+        mutableStateOf(false)
     }
     var conflict by remember(live.sessionId, task?.ticket) { mutableStateOf(false) }
     var sending by remember(live.sessionId) { mutableStateOf(false) }
@@ -812,13 +819,13 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
                     "暂停","先停一下","先暂停","先别动","先讨论","先别执行","暂停一下","先不做了","pause","пауза" -> MissionAction.Pause
                     "重新规划","replan","перепланировать" -> MissionAction.Replan
                     "转为目标","switch to goal" -> MissionAction.Promote
-                    "停止","取消","停止任务","stop","cancel","остановить" -> MissionAction.Cancel
+                    "停止","取消","停止任务","取消目标","取消任务","取消计划","stop","cancel","остановить" -> MissionAction.Cancel
                     "继续","恢复","continue","resume","продолжить" -> MissionAction.Resume
                     "启动目标","start goal","запустить цель" -> MissionAction.Goal
                     "执行计划","run plan","выполнить план" -> MissionAction.Execute
                     else -> null
                 }
-                val bare = composer.files.isEmpty() && composer.images.isEmpty() && composer.quote == null
+                val bare = composer.files.isEmpty() && composer.images.isEmpty() && composer.components.isEmpty() && composer.quote == null
                 if (bare && (control != null || taskStatusQuery(plain) || plain in setOf("可以","好","ok"))) {
                     expanded = true
                     if (control == null) composer.text = ""
@@ -904,7 +911,8 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         dismissButton = { TextButton({ conflict = false; dispatch(MissionAction.Replace) }) { Text(stringResource(R.string.pg_replace)) } },
     )
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (!live.hasActionCard && task != null && composer.editing == null) {
+        if (!live.hasActionCard && task != null && composer.editing == null &&
+            task.showControls && !(inlinePlan && task.awaitingPlan && task.replyAnchor(conv) != null)) {
             PlanGoalPanel(task, expanded, { expanded = it }, {
                 expanded = false
                 if (!task.reviewing) composer.text = taskDraft(composer.text, IntentKind.Plan)

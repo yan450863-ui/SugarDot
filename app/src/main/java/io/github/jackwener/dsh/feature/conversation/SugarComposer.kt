@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.designsystem.*
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -184,8 +186,6 @@ internal fun SugarComposer(
     nativeDeepSeekAvailable: Boolean,
 ) {
     val colors = Dsh.colors
-    val motion = rememberHomeMotion()
-    val plusScale = remember(state, motion) { Animatable(1f) }
     var attachmentsOpen by remember(state) { mutableStateOf(false) }
     var stickersOpen by remember(state) { mutableStateOf(false) }
     var largeTextRequestPending by remember(state) { mutableStateOf(false) }
@@ -225,6 +225,7 @@ internal fun SugarComposer(
     }
     val attachmentPreview = when {
         state.pending > 0 -> "正在准备附件…"
+        state.components.isNotEmpty() -> state.components.first().label
         state.files.isNotEmpty() -> state.files.first().name
         state.images.isNotEmpty() -> "${state.images.size} 张图片"
         else -> null
@@ -276,7 +277,7 @@ internal fun SugarComposer(
                 EditStrip(target, onCancel = { state.editing = null; state.text = "" },
                     onDropAttachments = { state.editing = target.copy(attachments = emptyList()) })
             }
-            if (state.images.isNotEmpty() || state.files.isNotEmpty()) Row(
+            if (state.images.isNotEmpty() || state.files.isNotEmpty() || state.components.isNotEmpty()) Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -291,6 +292,9 @@ internal fun SugarComposer(
                         }
                     }
                 }
+                state.components.forEach { part ->
+                    DraftComponentTile(part) { state.removeComponent(part) }
+                }
                 state.files.forEach { attachment ->
                     SugarAttachment(attachment.name, R.drawable.sugar_doc_outline) { state.files.remove(attachment) }
                 }
@@ -302,20 +306,7 @@ internal fun SugarComposer(
             modelNotice?.let { Text(it, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = DshType.xxs12, color = colors.warn) }
         },
         imagesReady = { compact -> draftImagesReady(state, showProgress = !compact) },
-        leading = {
-            Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) {
-                attachmentsOpen = true
-                if (motion) scope.launch { plusScale.buttonPulse(.82f) }
-            },
-                contentAlignment = Alignment.Center) {
-                DIcon(R.drawable.dsw_plus_outline, modifier = Modifier.graphicsLayer {
-                    scaleX = plusScale.value
-                    scaleY = scaleX
-                    rotationZ = (1f - scaleX) * 80f
-                }, size = 22.dp, tint = colors.labelPrimary,
-                    contentDescription = stringResource(R.string.plus_hint))
-            }
-        },
+        leading = { ComposerPlusButton { attachmentsOpen = true } },
         controls = {
             if (remoteLabel == null && modelPicker != null) {
                 SugarModelChip(compactModelName, modelSummary, modelPicker.open, true, openModelPicker)
@@ -328,18 +319,40 @@ internal fun SugarComposer(
             if (remoteLabel == null && BuildConfig.HAS_MAGPIE) PrivacyImageControl(compact = true)
         },
         popup = { actionsTop ->
-            val popupHeight = with(density) {
-                (actionsTop - WindowInsets.statusBars.getTop(density)).toDp().minus(18.dp).coerceIn(64.dp, 340.dp)
-            }
-            if (attachmentsOpen) {
-                SugarPopup(168.dp, popupHeight + 42.dp, false, closeOverlay, coverActions = true) {
-                    commands.forEach { command ->
-                        SugarMenuLine(command.icon, command.label) { closeOverlay(); command.run() }
-                    }
-                }
-            }
+            if (attachmentsOpen) ComposerActionMenu(actionsTop, commands, closeOverlay)
         },
     )
+}
+
+@Composable
+internal fun ComposerPlusButton(enabled: Boolean = true, onClick: () -> Unit) {
+    val motion = rememberHomeMotion()
+    val scope = rememberCoroutineScope()
+    val scale = remember(motion) { Animatable(1f) }
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button) {
+        onClick()
+        if (motion) scope.launch { scale.buttonPulse(.82f) }
+    }, contentAlignment = Alignment.Center) {
+        DIcon(R.drawable.dsw_plus_outline, modifier = Modifier.graphicsLayer {
+            scaleX = scale.value
+            scaleY = scaleX
+            rotationZ = (1f - scaleX) * 80f
+        }, size = 22.dp, tint = if (enabled) Dsh.colors.labelPrimary else Dsh.colors.labelTertiary,
+            contentDescription = stringResource(R.string.plus_hint))
+    }
+}
+
+@Composable
+internal fun ComposerActionMenu(actionsTop: Int, commands: List<ComposerCommand>, dismiss: () -> Unit) {
+    val density = LocalDensity.current
+    val height = with(density) {
+        (actionsTop - WindowInsets.statusBars.getTop(density)).toDp().minus(18.dp).coerceIn(64.dp, 340.dp)
+    }
+    SugarPopup(168.dp, height + 42.dp, false, dismiss, coverActions = true) {
+        commands.forEach { command ->
+            SugarMenuLine(command.icon, command.label) { dismiss(); command.run() }
+        }
+    }
 }
 
 /** The same dock for local conversations and original desktop threads. Only supported actions are supplied. */
@@ -424,7 +437,7 @@ internal fun SugarComposerFrame(
     Surface(
         modifier = Modifier.onGloballyPositioned { outsideTap?.bounds = it.boundsInRoot() }
             .editorFlash(editing || focused, motion),
-        shape = Radius.panel,
+        shape = LocalSkin.current.cardShape,
         color = ChatPalette.composer,
         contentColor = colors.labelPrimary,
         shadowElevation = 2.dp,
@@ -443,7 +456,7 @@ internal fun SugarComposerFrame(
                     attachments()
                     BasicTextField(
                         value = value, onValueChange = onChange, readOnly = readOnly,
-                        textStyle = DshType.chatInput.copy(color = colors.labelPrimary),
+                        textStyle = LocalSkin.current.chatStyle(DshType.chatInput).copy(color = colors.labelPrimary),
                         cursorBrush = SolidColor(colors.info),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp, max = 160.dp).padding(horizontal = 10.dp, vertical = 6.dp)
                             .focusRequester(focus).onFocusChanged { next ->
@@ -452,7 +465,7 @@ internal fun SugarComposerFrame(
                             },
                         decorationBox = { inner ->
                             Box(contentAlignment = Alignment.CenterStart) {
-                                if (value.text.isEmpty()) Text(placeholder, style = DshType.chatInput, color = colors.labelSecondary)
+                                if (value.text.isEmpty()) Text(placeholder, style = LocalSkin.current.chatStyle(DshType.chatInput), color = colors.labelSecondary)
                                 inner()
                             }
                         },
@@ -480,7 +493,7 @@ internal fun SugarComposerFrame(
                         else Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.md)
                             .pressable({ editing = true }, Radius.md, onClickLabel = placeholder).padding(horizontal = 10.dp),
                             contentAlignment = Alignment.CenterStart) {
-                            Text(preview ?: placeholder, style = DshType.chatInput,
+                            Text(preview ?: placeholder, style = LocalSkin.current.chatStyle(DshType.chatInput),
                                 color = if (preview == null) colors.labelSecondary else colors.labelPrimary,
                                 maxLines = 1, overflow = if (attachmentPreview != null && value.text.isBlank())
                                     TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)

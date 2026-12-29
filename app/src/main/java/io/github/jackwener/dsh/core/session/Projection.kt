@@ -30,6 +30,8 @@ private class AssistantStream {
     var first: Long? = null
     var last: Long? = null
     var usage: JsonObject? = null
+    var thoughtStart: Long? = null
+    var thoughtEnd: Long? = null
     var timedReasoning = false
     var valid = true
 
@@ -62,6 +64,10 @@ private class AssistantStream {
             }
             end += delta
         }
+        if (type == "reasoning-chunks") {
+            thoughtStart = minOf(thoughtStart ?: start, start)
+            thoughtEnd = maxOf(thoughtEnd ?: end, end)
+        }
         last = maxOf(last ?: end, end)
     }
 
@@ -79,6 +85,9 @@ internal fun slimAssistantData(data: JsonObject): JsonObject {
     val out = data.toMutableMap()
     out.remove("stream")
     if (reported != null) out["usage"] = reported else out.remove("usage")
+    if (sample.valid) sample.thoughtStart?.let { first ->
+        sample.thoughtEnd?.minus(first)?.takeIf { it > 0 }?.let { out["thoughtDurationMs"] = JsonPrimitive(it) }
+    }
     sample.first?.let { out["firstTokenTime"] = JsonPrimitive(it) }
     sample.duration((reported?.l("reasoningTokens") ?: 0) > 0)?.let { out["outputDurationMs"] = JsonPrimitive(it) }
     return JsonObject(out)
@@ -231,7 +240,7 @@ enum class ToolState { Running, Done, Error, Rejected, Stopped }
 
 sealed interface Block {
     val key: String
-    data class Reasoning(override val key: String, val text: String) : Block
+    data class Reasoning(override val key: String, val text: String, val durationMs: Long? = null) : Block
     data class Text(override val key: String, val text: String, val interrupted: Boolean, val streaming: Boolean = false) : Block
     data class Tool(
         override val key: String,
@@ -577,7 +586,7 @@ object Projector {
                     if (attempt) continue
                     t.recordFirstToken(d.l("firstTokenTime"), e.time)
                     val content = d.o("message")?.get("content")
-                    reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it) }
+                    reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it, d.l("thoughtDurationMs")) }
                     textOf(content).takeIf { it.isNotBlank() }?.let {
                         t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true)
                         d.i("step")?.let { step -> t.lastReplyStep = step }

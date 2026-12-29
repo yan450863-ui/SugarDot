@@ -38,12 +38,7 @@ internal data class FunctionPlan(val auto: Boolean, val vendors: List<FunctionVe
     }
     fun arranged(rows: List<FunctionRow>, selected: Set<String>, stats: Map<String, RouteStat>): FunctionPlan {
         val chosen = rows.filter { it.key in selected && (!freeOnly || stats[it.model.id]?.free == true) }
-        val ranked = when (policy) {
-            "free" -> chosen.sortedBy { stats[it.model.id]?.free != true }
-            "cheap" -> chosen.sortedBy { stats[it.model.id]?.cost ?: Double.MAX_VALUE }
-            "fast" -> chosen.sortedBy { stats[it.model.id]?.latency ?: Double.MAX_VALUE }
-            else -> chosen
-        }.let { if (auto) it else it.take(1) }
+        val ranked = sortedRows(chosen, stats).let { if (auto) it else it.take(1) }
         val sequence = ranked.map { it.key }.toSet()
         val grouped = (ranked + rows.filterNot { it.key in sequence }).groupBy { it.vendor.id }
         val next = grouped.values.map { group ->
@@ -129,7 +124,51 @@ internal data class FunctionRow(val vendor: FunctionVendor, val model: FunctionC
     val key = rowKey(vendor.id, model.id)
     val checked = vendor.on && model.on
 }
+// Only exchange visible slots. Filtered models retain their absolute positions.
+internal fun List<FunctionRow>.moveVisible(visible: List<FunctionRow>, from: Int, to: Int): List<FunctionRow> {
+    if (from !in visible.indices || to !in visible.indices || from == to) return this
+    val keys = visible.mapTo(mutableSetOf()) { it.key }
+    val moved = visible.toMutableList().apply { add(to, removeAt(from)) }.iterator()
+    return map { if (it.key in keys) moved.next() else it }
+}
+
+// A follow reference and its current concrete target must not both be selected.
+internal fun FunctionPlan.toggleTarget(
+    rows: List<FunctionRow>, chosen: Set<String>, item: FunctionRow, currentChat: Pair<String, String>?
+): Set<String> {
+    if (!auto) return setOf(item.key)
+    if (item.key in chosen) return chosen - item.key
+    fun resolve(row: FunctionRow) = if (row.vendor.id == FunctionPlan.FOLLOW) currentChat
+        else row.vendor.id to row.model.id
+    val target = resolve(item) ?: return chosen + item.key
+    val aliases = rows.filter { resolve(it) == target }.map { it.key }.toSet()
+    return (chosen - aliases) + item.key
+}
+
+internal fun FunctionPlan.sortedRows(rows: List<FunctionRow>, stats: Map<String, RouteStat>) = when (policy) {
+    "free" -> rows.sortedBy { stats[it.model.id]?.free != true }
+    "cheap" -> rows.sortedBy { stats[it.model.id]?.cost ?: Double.MAX_VALUE }
+    "fast" -> rows.sortedBy { stats[it.model.id]?.latency ?: Double.MAX_VALUE }
+    else -> rows
+}
+
 internal data class RouteStat(val free: Boolean, val cost: Double?, val latency: Double?)
+
+internal const val MODEL_DECIDES = "@decide"
+
+// Keep the last forced choice in the plan while the conversation model is deciding.
+internal fun FunctionPlan.delegationTarget(): String? =
+    if (strategy == MODEL_DECIDES) MODEL_DECIDES else first?.first?.id
+
+internal fun FunctionPlan.withDelegation(target: String, owner: String? = null): FunctionPlan {
+    if (target == MODEL_DECIDES) return copy(strategy = MODEL_DECIDES)
+    val vendor = vendors.first { v -> (owner == null || v.id == owner) && v.models.any { it.id == target } }
+    val selected = rows().first { it.vendor.id == vendor.id && it.model.id == target }.key
+    return copy(enabled = true, auto = false, freeOnly = false, preferChat = false, strategy = "fixed",
+        priority = listOf(selected), vendors = vendors.map { v ->
+            v.copy(on = v.id == vendor.id, models = v.models.map { it.copy(on = it.id == target && v.id == vendor.id) })
+        })
+}
 
 internal fun Settings.subagentPlan(follow: String = ""): FunctionPlan {
     val rows = buildList {
@@ -142,7 +181,7 @@ internal fun Settings.subagentPlan(follow: String = ""): FunctionPlan {
             if (choices.isNotEmpty()) add(FunctionVendor(provider.id, models = choices, name = provider.name, icon = provider.displayIcon))
         }
     }
-    return decodedPlans["subagent"]?.merge(rows) ?: FunctionPlan(false, rows)
+    return decodedPlans["subagent"]?.merge(rows) ?: FunctionPlan(false, rows, strategy = MODEL_DECIDES)
 }
 
 internal fun Settings.textPlan(kind: String, native: Boolean, follow: String = "", label: String = ""): FunctionPlan {

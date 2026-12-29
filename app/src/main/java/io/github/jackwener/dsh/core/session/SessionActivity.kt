@@ -29,6 +29,8 @@ internal fun sessionActivity(live: SessionLive, turn: Turn? = null): SessionActi
     return when {
         !live.assistantPreview?.text.isNullOrEmpty() || (last as? Block.Text)?.streaming == true ->
             SessionActivity(SessionActivityKind.Replying)
+        live.assistantPreview?.thinking == true -> SessionActivity(SessionActivityKind.Thinking)
+        live.assistantPreview != null -> SessionActivity(SessionActivityKind.WaitingModel)
         last is Block.Reasoning -> SessionActivity(SessionActivityKind.Thinking)
         tools.isNotEmpty() -> SessionActivity(SessionActivityKind.NextStep, completedTools = tools.count { it.state == ToolState.Done })
         else -> SessionActivity(SessionActivityKind.WaitingModel)

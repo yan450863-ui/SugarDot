@@ -21,7 +21,10 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** Private draft storage, independent of the activity's saved-state lifetime. */
 internal object ComposerDraftJournal {
-    data class Draft(val text: String, val images: List<ImageAttachment>, val files: List<FileAttachment>)
+    data class Draft(val text: String, val images: List<ImageAttachment>, val files: List<FileAttachment>,
+        val components: List<DraftComponent> = emptyList())
+    fun snapshot(state: ComposerState) =
+        Draft(state.text, state.images.toList(), state.files.toList(), state.components.toList())
     private data class Save(val context: Context, val id: String, val draft: Draft)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pending = ConcurrentHashMap<String, Save>()
@@ -59,7 +62,7 @@ internal object ComposerDraftJournal {
 
     fun capture(context: Context, state: ComposerState) {
         if (state.sessionId.isBlank() || state.sessionId in forgotten) return
-        pending[state.sessionId] = Save(context.applicationContext, state.sessionId, Draft(state.text, state.images.toList(), state.files.toList()))
+        pending[state.sessionId] = Save(context.applicationContext, state.sessionId, snapshot(state))
         changes.trySend(Unit)
     }
 
@@ -81,7 +84,7 @@ internal object ComposerDraftJournal {
         val target = file(save.context, save.id)
         if (save.id in forgotten) { target.delete(); return }
         val draft = save.draft
-        if (draft.text.isEmpty() && draft.images.isEmpty() && draft.files.isEmpty()) { target.delete(); return }
+        if (draft.text.isEmpty() && draft.images.isEmpty() && draft.files.isEmpty() && draft.components.isEmpty()) { target.delete(); return }
         val output = target.startWrite()
         try {
             // AtomicFile owns the stream and must sync it after the JSON buffer is flushed.
@@ -99,6 +102,10 @@ internal object ComposerDraftJournal {
         for (file in draft.files) {
             beginObject().name("name").value(file.name).name("path").value(file.path).name("size").value(file.size).endObject()
         }
+        endArray().name("components").beginArray()
+        for (part in draft.components) {
+            beginObject().name("label").value(part.label).name("body").value(part.body).endObject()
+        }
         endArray().endObject()
         flush()
     }
@@ -107,6 +114,7 @@ internal object ComposerDraftJournal {
         var text = ""
         val images = mutableListOf<ImageAttachment>()
         val files = mutableListOf<FileAttachment>()
+        val components = mutableListOf<DraftComponent>()
         beginObject()
         while (hasNext()) when (nextName()) {
             "text" -> text = nextString()
@@ -127,6 +135,22 @@ internal object ComposerDraftJournal {
                     val thumb = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = 8 })
                     // Restored images must pass the current privacy policy again.
                     if (thumb != null) images.add(ImageAttachment(requireNotNull(mime), encoded, thumb))
+                }
+                endArray()
+            }
+            "components" -> {
+                beginArray()
+                while (hasNext()) {
+                    var label = ""
+                    var body = ""
+                    beginObject()
+                    while (hasNext()) when (nextName()) {
+                        "label" -> label = nextString()
+                        "body" -> body = nextString()
+                        else -> skipValue()
+                    }
+                    endObject()
+                    if (label.isNotBlank() && body.isNotBlank()) components.add(DraftComponent(label, body))
                 }
                 endArray()
             }
@@ -152,6 +176,6 @@ internal object ComposerDraftJournal {
             else -> skipValue()
         }
         endObject()
-        Draft(text, images, files)
+        Draft(text, images, files, components)
     }
 }

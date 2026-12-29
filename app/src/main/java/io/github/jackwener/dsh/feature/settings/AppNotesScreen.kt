@@ -149,6 +149,7 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
                     ExperienceSwitch("学习新经验", reflect, vm::setReflect)
                 }
             }
+            if (open == null && tab == ExperienceTab.Experience) HostInfoRow()
             ExperienceTabs(tab) { next -> if (next != tab) leave { selected = next } }
             val data = library
             when {

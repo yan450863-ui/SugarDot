@@ -14,6 +14,12 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import kotlin.math.roundToInt
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +53,7 @@ import org.json.JSONObject
 
 internal enum class FunctionModelGroup(val title: Int, val icon: Int) {
     Chat(R.string.fr_chat, R.drawable.dsw_data_outline),
+    Search(R.string.search_settings_title, R.drawable.dsw_search_outline),
     Vision(R.string.fr_vision, R.drawable.dsw_browse_outline),
     Image(R.string.fr_image, R.drawable.dsw_apps_add_outline),
     Video(R.string.fr_video, R.drawable.dsw_play_outline),
@@ -85,6 +92,7 @@ private fun routeStatus(kind: FunctionModelGroup, plan: FunctionPlan?, state: Ma
     if (kind.media && state.snapshot?.optJSONObject("features")?.optJSONObject(kind.id)?.optBoolean("disabled") == true)
         return RouteStatus.Disabled
     if (plan.vendors.isEmpty()) return if (state.loading) RouteStatus.Loading else RouteStatus.Missing
+    if (kind == FunctionModelGroup.Subagent && plan.strategy == MODEL_DECIDES) return RouteStatus.Configured
     if (!plan.enabled) return RouteStatus.Disabled
     if (plan.first == null) return RouteStatus.Missing
     if (!kind.generated) return RouteStatus.Configured
@@ -119,6 +127,8 @@ private fun FunctionRouteStatusPill(status: RouteStatus) {
 @Composable
 internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> Unit, open: (Route) -> Unit, initialGroup: FunctionModelGroup? = null) {
     val st by vm.settings.collectAsStateWithLifecycle()
+    val searchVm: SearchSettingsViewModel = hiltViewModel()
+    val search by searchVm.settings.collectAsStateWithLifecycle()
     val native by vm.nativeDeepSeekAvailable.collectAsStateWithLifecycle(initialValue = false)
     val engineState by vm.engineState.collectAsStateWithLifecycle()
     val imageTool by vm.imageTool.collectAsStateWithLifecycle()
@@ -145,7 +155,7 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val groups = listOf(
             0 to listOf(FunctionModelGroup.Chat), R.string.fr_assist to listOf(FunctionModelGroup.Title, FunctionModelGroup.Compress, FunctionModelGroup.Subagent),
-                R.string.fr_extend to listOf(FunctionModelGroup.Vision), R.string.fr_generate to listOf(FunctionModelGroup.Image, FunctionModelGroup.Video)
+                R.string.fr_extend to listOf(FunctionModelGroup.Vision, FunctionModelGroup.Search), R.string.fr_generate to listOf(FunctionModelGroup.Image, FunctionModelGroup.Video)
         )
         groups.forEach { (label, section) ->
             if (label != 0) Text(stringResource(label), Modifier.padding(start = 14.dp, top = 8.dp),
@@ -154,13 +164,17 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 Column(Modifier.fillMaxWidth().clip(Radius.md).background(Dsh.colors.bgLayer1)) {
                     val plan = plans[kind]
                     val top = plan?.first
-                    val status = routeStatus(kind, plan, state, engineState,
+                    val status = if (kind == FunctionModelGroup.Search) {
+                        if (search.enabled) RouteStatus.Configured else RouteStatus.Disabled
+                    } else routeStatus(kind, plan, state, engineState,
                         if (kind == FunctionModelGroup.Image) imageTool else videoTool)
                     val summary = when {
+                        kind == FunctionModelGroup.Search -> if (search.enabled) "内置整合搜索器 · " + search.maxResults + " 条"
+                            else stringResource(R.string.filter_off)
                         status == RouteStatus.Disabled -> plan?.preferred?.first?.name
                         status == RouteStatus.Loading -> null
                         plan == null -> stringResource(if (state.loading) R.string.fr_loading else R.string.function_model_unavailable)
-                        kind == FunctionModelGroup.Subagent && top == null -> stringResource(R.string.function_model_unavailable)
+                        kind == FunctionModelGroup.Subagent -> delegationSummary(plan, plan.delegationTarget())
                         !plan.enabled && plan.vendors.isNotEmpty() -> stringResource(R.string.filter_off)
                         kind == FunctionModelGroup.Chat && top == null -> stringResource(R.string.sugar_select_model)
                         top == null -> stringResource(if (plan.vendors.isEmpty()) R.string.fr_missing else R.string.fr_none)
@@ -194,7 +208,36 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
         }
     }
     val kind = active
-    if (kind != null && plans[kind] != null) key(kind) {
+    if (kind == FunctionModelGroup.Search) {
+        var failed by remember { mutableStateOf(false) }
+        CapabilitySheet(onDismissRequest = { active = null }) { body ->
+            Column(body.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(kind.title), Modifier.weight(1f), style = DshType.base16m)
+                    DSwitch(search.enabled, {
+                        failed = false
+                        searchVm.setEnabled(it) { failed = true }
+                    }, !searchVm.busy)
+                }
+                Text("内置整合搜索器", style = DshType.s14m, modifier = Modifier.padding(top = 12.dp))
+                Text("使用公开来源。未指定条数时，按这里设置的数量返回搜索结果。",
+                    style = DshType.xs13, color = Dsh.colors.labelSecondary)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("默认条数", Modifier.weight(1f), style = DshType.xs13m)
+                    fun adjust(delta: Int) {
+                        failed = false
+                        searchVm.setMaxResults((search.maxResults + delta).coerceIn(1, 20)) { failed = true }
+                    }
+                    TextButton(enabled = search.enabled && !searchVm.busy && search.maxResults > 1,
+                        onClick = { adjust(-1) }, modifier = Modifier.semantics { contentDescription = "减少条数" }) { Text("−") }
+                    Text(search.maxResults.toString(), style = DshType.base16m)
+                    TextButton(enabled = search.enabled && !searchVm.busy && search.maxResults < 20,
+                        onClick = { adjust(1) }, modifier = Modifier.semantics { contentDescription = "增加条数" }) { Text("+") }
+                }
+                if (failed) Text(stringResource(R.string.fr_failed), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    } else if (kind != null && plans[kind] != null) key(kind) {
         val original = plans.getValue(kind)!!
         val live = when {
             kind.generated -> original.copy(auto = false, strategy = "fixed")
@@ -237,7 +280,21 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                 }
             }
         }
-        if (kind == FunctionModelGroup.Chat) {
+        if (kind == FunctionModelGroup.Subagent) {
+            DelegationModelSheet(live, live.delegationTarget(), live.preferred?.first?.id,
+                false, saving, failed, { active = null }) { target, owner ->
+                if (!busy && target != null) {
+                    busy = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            vm.saveFunction(kind.id, live.withDelegation(target, owner), null)
+                        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+                        catch (_: Exception) { failed = true } finally { busy = false }
+                    }
+                }
+            }
+        } else if (kind == FunctionModelGroup.Chat) {
             SubagentPicker(live.copy(vendors = live.vendors.sortedByDescending { it.id == FunctionPlan.FOLLOW }),
                 selected, saving, failed, { active = null }, R.string.fr_default_hint, kind.title) { vendor, model ->
                 val choice = FunctionPlan(false, listOf(vendor.copy(on = true, models = listOf(model.copy(on = true)))))
@@ -251,7 +308,12 @@ internal fun FunctionModelsSection(vm: SettingsViewModel, onAddProvider: () -> U
                     catch (e: Exception) { failed = true } finally { busy = false }
                 }
             }
-        } else FunctionSheet(kind, draft, stats, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
+        } else FunctionSheet(kind, draft, stats,
+            when {
+                kind.media -> null
+                st.followLastConversationModel -> st.lastConversationModel?.let { st.lastConversationProvider.orEmpty() to it }
+                else -> st.provider to st.model
+            }, { if (!busy && !state.working) edits = it }, saving, if (failed) R.string.fr_failed else state.error,
             { if (draft.enabled && draft.first == null) active = null else save { active = null } }) {
             if (draft.vendors.isEmpty()) TextButton(enabled = !saving, onClick = { active = null; onAddProvider() }) { Text(stringResource(R.string.prov_add)) }
             if (kind == FunctionModelGroup.Image && draft.first != null) TextButton(enabled = !saving, onClick = {
@@ -290,7 +352,8 @@ private fun TitleEffort(settings: Settings, enabled: Boolean, select: (String?) 
 @Composable
 internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?, busy: Boolean, failed: Boolean,
                            dismiss: () -> Unit, hint: Int = R.string.subagent_hint, title: Int = R.string.subagent_model,
-                           choose: (FunctionVendor, FunctionChoice) -> Unit) {
+                           showModels: Boolean = true, controls: (@Composable () -> Unit)? = null,
+    choose: (FunctionVendor, FunctionChoice) -> Unit) {
     var query by remember { mutableStateOf("") }
     val options = remember(plan, query) {
         plan.vendors.flatMap { vendor -> vendor.models.map { vendor to it } }.filter { (vendor, model) ->
@@ -302,7 +365,13 @@ internal fun SubagentPicker(plan: FunctionPlan, selected: Pair<String, String>?,
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(title), Modifier.weight(1f).padding(vertical = 12.dp), style = DshType.base16m)
             }
-            Text(stringResource(hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            if (controls == null) Text(stringResource(hint), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            else controls()
+            if (!showModels) {
+                if (failed) Text(stringResource(R.string.fr_failed), color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(16.dp))
+                return@Column
+            }
             SettingsSearch(query) { query = it.take(120) }
             if (failed || selected == null) Text(stringResource(if (failed) R.string.fr_failed else if (title == R.string.fr_chat) R.string.sugar_select_model else R.string.function_model_unavailable),
                 color = MaterialTheme.colorScheme.error, style = DshType.xs13)
@@ -342,10 +411,12 @@ private fun policyLabel(policy: String) = when (policy) {
 
 @Composable
 private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: Map<String, RouteStat>,
+    currentChat: Pair<String, String>?,
                           change: (FunctionPlan) -> Unit, busy: Boolean, error: Int?, dismiss: () -> Unit,
                           extra: @Composable () -> Unit) {
     val c = Dsh.colors
-    val rows = remember(plan) { plan.rows() }
+    val rows = remember(plan, stats) { plan.sortedRows(plan.rows(), stats) }
+    var restorePolicy by remember(kind) { mutableStateOf<String?>(null) }
     val chosen = remember(plan) {
         val top = plan.preferred
         rows.filter { if (plan.auto) it.checked else it.vendor.id == top?.id && it.model.id == top?.first?.id }
@@ -355,7 +426,9 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
     val editable = !busy && plan.enabled
     val vision = kind == FunctionModelGroup.Vision
     var query by remember { mutableStateOf("") }
-    val visible = remember(rows, query) { if (query.isBlank()) rows else rows.filter {
+    val visible = remember(rows, query, plan.freeOnly, stats) {
+        val candidates = if (plan.freeOnly) rows.filter { stats[it.model.id]?.free == true } else rows
+        if (query.isBlank()) candidates else candidates.filter {
         "${it.vendor.name} ${it.model.name} ${it.model.id}".contains(query.trim(), true)
     } }
     fun apply(next: FunctionPlan = plan, list: List<FunctionRow> = rows, selection: Set<String> = chosen) {
@@ -386,8 +459,12 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
     val up = stringResource(R.string.fr_up)
     val down = stringResource(R.string.fr_down)
     fun move(from: Int, to: Int) {
-        if (from !in rows.indices || to !in rows.indices || from == to) return
-        apply(list = rows.toMutableList().apply { add(to, removeAt(from)) })
+        if (from !in visible.indices || to !in visible.indices || from == to) return
+        val manual = if (plan.policy in setOf("free", "cheap", "fast")) {
+            restorePolicy = plan.policy
+            plan.copy(strategy = "order")
+        } else plan
+        apply(manual, rows.moveVisible(visible, from, to))
     }
     CapabilitySheet(onDismissRequest = { if (!busy && source < 0) dismiss() }) { body ->
         Column(body.padding(horizontal = 14.dp)) {
@@ -410,7 +487,9 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                                 val selection = if (policy == "fixed") rows.filter {
                                     it.vendor.id == current?.id && it.model.id == current?.first?.id
                                 }.map { it.key }.toSet() else chosen
-                                apply(plan.copy(strategy = policy, auto = policy != "fixed"), selection = selection)
+                                restorePolicy = null
+                            val next = plan.copy(strategy = policy, auto = policy != "fixed")
+                            apply(next, next.sortedRows(rows, stats), selection)
                             }, label = { Text(stringResource(policyLabel(policy))) })
                         }
                     }
@@ -431,7 +510,14 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                         }
                     }
                 }
-                val note = when {
+                restorePolicy?.let { policy ->
+                        TextButton(enabled = editable, onClick = {
+                            val next = plan.copy(strategy = policy, auto = true)
+                            apply(next, next.sortedRows(rows, stats))
+                            restorePolicy = null
+                        }) { Text("恢复自动排序") }
+                    }
+                    val note = when {
                     kind == FunctionModelGroup.Video -> R.string.video_billing_note
                     kind.generated -> R.string.fr_fixed
                     plan.freeOnly -> R.string.fr_free_only
@@ -441,12 +527,15 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                     kind == FunctionModelGroup.Subagent -> R.string.fr_delegate
                     else -> R.string.fr_hint
                 }
-                Text(stringResource(note), color = c.labelSecondary, style = DshType.xs13)
+                Text(if (vision && plan.preferNative) "对话模型能识图时直接看图，否则按下方顺序代读。"
+                        else stringResource(note), color = c.labelSecondary, style = DshType.xs13)
                 if (rows.size > 8) SettingsSearch(query) { query = it.take(120) }
-                if (visible.isEmpty()) Text(stringResource(R.string.fr_missing), style = DshType.xs13)
+                if (visible.isEmpty()) Text(if (plan.freeOnly) "暂无免费模型" else stringResource(R.string.fr_missing), style = DshType.xs13)
+                    else if (chosen.isEmpty()) Text("请选择模型。未选择时关闭面板会保留原有设置。", style = DshType.xs13,
+                        color = c.labelSecondary)
             }
             val count = if (plan.enabled) visible.size else 0
-            val sortable = editable && query.isBlank() && count > 1
+            val sortable = editable && count > 1
             val latestMove by rememberUpdatedState<(Int, Int) -> Unit> { from, to -> move(from, to) }
             LazyColumn(Modifier.weight(1f, fill = false).pointerInput(sortable, visible, step) {
                 if (sortable) detectDragGesturesAfterLongPress(
@@ -505,7 +594,16 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                         }.background(if (lifted) c.bgLayer2 else if (checked) c.selectionAccent.copy(alpha = .07f)
                             else c.bgLayer3, Radius.md),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Canvas(Modifier.width(44.dp).fillMaxHeight().alpha(if (sortable) 1f else .3f).semantics {
+                        Canvas(Modifier.width(44.dp).fillMaxHeight().alpha(if (sortable) 1f else .3f)
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown || !sortable) false
+                            else when {
+                                event.key == Key.Escape && source >= 0 -> { source = -1; true }
+                                event.key == Key.DirectionUp && i > 0 -> { currentMove(i - 1); true }
+                                event.key == Key.DirectionDown && i + 1 < count -> { currentMove(i + 1); true }
+                                else -> false
+                            }
+                        }.focusable(enabled = sortable).semantics {
                             contentDescription = m.name
                             if (sortable) customActions = buildList {
                                 if (i > 0) add(CustomAccessibilityAction(up) { currentMove(i - 1); true })
@@ -518,11 +616,11 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
                         Row(Modifier.weight(1f).fillMaxHeight().alpha(if (available) 1f else .46f)
                             .choiceTile(checked, Radius.md, enabled = available,
                                 role = if (plan.auto) Role.Checkbox else Role.RadioButton, selectedAlpha = .1f) {
-                                apply(selection = if (!plan.auto) setOf(item.key) else if (checked) chosen - item.key else chosen + item.key)
+                                apply(selection = plan.toggleTarget(rows, chosen, item, currentChat))
                             }, verticalAlignment = Alignment.CenterVertically) {
                             if (v.id.startsWith("@")) DIcon(kind.icon, size = 20.dp) else ProviderMark(v.icon, v.name, 30.dp)
                             Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                                Text(m.name, style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text("${i + 1}. ${m.name}", style = DshType.s14m, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(v.name + if (stat?.free == true) " · " + stringResource(R.string.fr_zero) else "",
                                     color = c.labelSecondary, style = DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
@@ -536,4 +634,43 @@ private fun FunctionSheet(kind: FunctionModelGroup, plan: FunctionPlan, stats: M
             }
         }
     }
+}
+
+
+@Composable
+internal fun delegationSummary(plan: FunctionPlan, target: String?): String = when (target) {
+    MODEL_DECIDES -> "模型决定"
+    FunctionPlan.FOLLOW -> "强制 · " + stringResource(R.string.title_model_follow)
+    else -> plan.vendors.asSequence().flatMap { it.models.asSequence() }.find { it.id == target }
+        ?.let { "强制 · " + it.name } ?: stringResource(R.string.function_model_unavailable)
+}
+
+@Composable
+internal fun DelegationModelSheet(
+    plan: FunctionPlan, target: String?, previous: String?, session: Boolean,
+    busy: Boolean, failed: Boolean, dismiss: () -> Unit, save: (String?, String?) -> Unit
+) {
+    val inherit = session && target == null
+    val forced = !inherit && target != MODEL_DECIDES
+    val selected = plan.vendors.firstOrNull { v -> v.models.any { it.id == target } }
+    val last = previous?.takeIf { id -> plan.vendors.any { v -> v.models.any { it.id == id } } }
+        ?: FunctionPlan.FOLLOW
+    SubagentPicker(plan, selected?.let { it.id to requireNotNull(target) }, busy, failed, dismiss,
+        showModels = forced, controls = {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (session) FilterChip(selected = inherit, enabled = !busy,
+                    onClick = { if (!inherit) save(null, null) },
+                    label = { Text(stringResource(R.string.session_subagent_default)) })
+                FilterChip(selected = target == MODEL_DECIDES, enabled = !busy,
+                    onClick = { if (target != MODEL_DECIDES) save(MODEL_DECIDES, null) },
+                    label = { Text("模型决定") })
+                FilterChip(selected = forced, enabled = !busy,
+                    onClick = { if (!forced) save(last, null) }, label = { Text("强制") })
+            }
+            Text(when {
+                inherit -> delegationSummary(plan, plan.delegationTarget())
+                forced -> "新建子代理统一使用所选模型。跟随时会在每次委派时读取对话模型。"
+                else -> "由对话模型为每个子代理选择模型，未指定时跟随对话。"
+            }, Modifier.padding(vertical = 8.dp), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+        }) { vendor, model -> save(model.id, vendor.id) }
 }

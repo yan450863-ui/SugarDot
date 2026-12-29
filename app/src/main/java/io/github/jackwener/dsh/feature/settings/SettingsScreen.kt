@@ -355,6 +355,8 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
     folderTab?.let { AgentFolderSheet(vm.workspaces, initiallyExternal = it) { folderTab = null } }
     val onOpen: (SettingsSection) -> Unit = { open(SectionRoute(it)) }
     val installed = installationSummary()
+    var themeOpen by rememberSaveable { mutableStateOf(false) }
+    if (themeOpen) io.github.jackwener.dsh.core.designsystem.ThemeEditor { themeOpen = false }
     val themes = ThemeMode.entries.map { mode ->
         stringResource(when (mode) {
             ThemeMode.System -> R.string.theme_system
@@ -391,11 +393,10 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                 },
         ),
         R.string.settings_group_preferences to listOf(
-                SettingsIndexEntry(stringResource(R.string.overview_night), themes[settings.theme.ordinal],
+                SettingsIndexEntry(stringResource(R.string.skin_title), themes[settings.theme.ordinal],
                     keywords = "主题 外观 夜间 暗色 深色 浅色 跟随系统 dark night appearance system light theme") {
-                    OverviewChoice(R.string.overview_night, R.drawable.sugar_night, themes, settings.theme.ordinal) {
-                        vm.setTheme(ThemeMode.entries[it])
-                    }
+                    PreferenceRow(stringResource(R.string.skin_title), null, R.drawable.sugar_night,
+                        beforeArrow = { io.github.jackwener.dsh.core.designsystem.ThemeModeShortcut() }) { themeOpen = true }
                 },
                 SettingsIndexEntry(stringResource(R.string.set_language)) { LanguageChoice() },
                 settingsIndexEntry(SettingsSection.Memory, onOpen, keywords = "全局记忆 项目记忆 自动记忆 用户档案 固定"),
