@@ -10,9 +10,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.remote.*
@@ -22,16 +25,18 @@ import kotlinx.serialization.json.put
 
 private const val maxUpload = 512L * 1024 * 1024
 
-internal suspend fun selectedUpload(resolver: ContentResolver, uri: Uri): DesktopUpload = withContext(Dispatchers.IO) {
+internal suspend fun selectedUpload(resolver: ContentResolver, uri: Uri, photo: Boolean = false): DesktopUpload = withContext(Dispatchers.IO) {
     require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+    val image = photo || runCatching { resolver.getType(uri)?.startsWith("image/") == true }.getOrDefault(false)
     resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
         require(cursor.moveToFirst())
         val name = cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+            ?.takeIf { it.isNotBlank() } ?: if (image) "image" else "file"
         val col = cursor.getColumnIndex(OpenableColumns.SIZE)
         val bytes = if (col < 0 || cursor.isNull(col)) -1L else cursor.getLong(col)
         if (bytes > maxUpload) throw DesktopFailure("upload_size")
-        DesktopUpload(uri.toString(), name, bytes)
-    } ?: throw DesktopFailure("upload_failed")
+        DesktopUpload(uri.toString(), name, bytes, image = image)
+    } ?: throw DesktopFailure("pick_failed")
 }
 
 internal suspend fun DesktopChat.transferFile(id: String, resolver: ContentResolver, file: DesktopUpload,
@@ -77,7 +82,10 @@ internal suspend fun DesktopChat.transferFile(id: String, resolver: ContentResol
 @Composable internal fun DesktopUploadChip(file: DesktopUpload, sent: Long?, busy: Boolean, remove: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).background(Dsh.colors.bgModule, Radius.lg).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DIcon(R.drawable.sugar_doc_outline, size = 21.dp, tint = Dsh.colors.link)
+        if (file.image) {
+            AsyncImage(model = Uri.parse(file.uri), contentDescription = null, contentScale = ContentScale.Crop,
+                modifier = Modifier.size(36.dp).clip(Radius.md))
+        } else DIcon(R.drawable.sugar_doc_outline, size = 21.dp, tint = Dsh.colors.link)
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(file.name, style = DshType.s14m, color = Dsh.colors.labelPrimary, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             val context = androidx.compose.ui.platform.LocalContext.current

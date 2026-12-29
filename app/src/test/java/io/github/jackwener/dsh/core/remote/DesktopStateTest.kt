@@ -4,6 +4,30 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DesktopStateTest {
+    @Test fun phoneSelectionIsLocalEvenWhenTheDesktopCannotReceive() {
+        val draft = DesktopDraft("keep this", "prior")
+        val file = DesktopUpload("content://media/42", "photo.png", 500, image = true)
+        val selected = draft.attach(file)
+        assertEquals("keep this", selected.text)
+        assertNull(selected.requestId)
+        assertEquals(file, selected.file)
+        assertNull(selected.file?.receipt)
+        assertEquals("outside", DesktopReply(preview = "outside", uploadAllowed = true).uploadIssue())
+        assertEquals("inbox_denied", DesktopReply(uploadAllowed = false).uploadIssue())
+        assertEquals("upload_unsupported", DesktopReply().uploadIssue())
+        assertNull(DesktopReply(uploadAllowed = true).uploadIssue())
+        assertEquals(DesktopDraft("keep this"), selected.attach(null))
+    }
+
+    @Test fun replacingPhoneAttachmentDropsThePreviousRequestAndReceipt() {
+        val first = DesktopUpload("content://documents/1", "first.txt", 1, receipt = "old")
+        val next = DesktopUpload("content://documents/2", "next.txt", 2)
+        val pending = DesktopDraft("same text", "old-id", first).attach(next).submitting()
+        assertNotEquals("old-id", pending.requestId)
+        assertEquals(next, pending.file)
+        assertEquals(pending, pending.submitting())
+    }
+
     @Test fun liveFramesStayInOneTurnAndNeverDuplicatePersistedText() {
         val user = DesktopMessage(1L, "user", "test")
         val page = DesktopReply(messages = listOf(user), liveTurn = "t", running = true)

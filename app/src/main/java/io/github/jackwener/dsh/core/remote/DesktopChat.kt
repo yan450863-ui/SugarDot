@@ -166,9 +166,11 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
 }
 
 /** The request identity survives a transport change, but never silently resends a prompt. */
-internal data class DesktopUpload(val uri: String, val name: String, val size: Long, val receipt: String? = null, val path: String? = null)
+internal data class DesktopUpload(val uri: String, val name: String, val size: Long, val receipt: String? = null,
+                                  val path: String? = null, val image: Boolean = false)
 
 internal data class DesktopDraft(val text: String = "", val requestId: String? = null, val file: DesktopUpload? = null) {
+    fun attach(selection: DesktopUpload?) = copy(file = selection, requestId = null)
     fun edit(value: String) = if (value.trim() == text.trim()) copy(text = value) else copy(text = value, requestId = null)
     fun submitting() = if (requestId != null) this else copy(requestId = java.util.UUID.randomUUID().toString())
 }

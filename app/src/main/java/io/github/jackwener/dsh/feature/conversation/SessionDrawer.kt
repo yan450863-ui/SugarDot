@@ -167,6 +167,7 @@ internal fun SessionDrawer(
     }
     BackHandler(drawerOpen && (searching || layer.workspace)) { layer.dismiss() }
     var filterOpen by remember { mutableStateOf(false) }
+    var chooseAssistant by remember(workspaceId, desktop?.connection, drawerOpen) { mutableStateOf(false) }
     val now = visibleClock(drawerOpen, 30_000L)
     val context = LocalContext.current
     val preferences = remember(context) { context.getSharedPreferences("session-drawer-folders", android.content.Context.MODE_PRIVATE) }
@@ -212,11 +213,30 @@ internal fun SessionDrawer(
             }
             Row(Modifier.padding(vertical = 6.dp).fillMaxWidth().heightIn(min = 52.dp).clip(Radius.lg).background(c.floating),
                 verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).heightIn(min = 52.dp).pressable(onNew, Radius.lg).padding(horizontal = 16.dp, vertical = 6.dp),
+                // Bridge conversations must use the same phone attachment flow from both new-chat buttons.
+                val bridge = desktop?.takeIf { (it.connection as? RemoteState.Connected)?.desktop == true }
+                Row(Modifier.weight(1f).heightIn(min = 52.dp).pressable({
+                    when {
+                        bridge == null -> onNew()
+                        bridge.error != null || bridge.assistants.isEmpty() -> bridge.refresh()
+                        bridge.assistants.size == 1 -> bridge.create(bridge.assistants.single())
+                        else -> chooseAssistant = true
+                    }
+                }, Radius.lg, enabled = bridge?.loading != true).padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DIcon(R.drawable.dsw_new_chat_outline, size = 20.dp, tint = c.labelPrimary)
                     Text(stringResource(R.string.sugar_new_conversation), style = DshType.s14m, color = c.labelPrimary,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (bridge != null && bridge.error == null && bridge.assistants.size > 1) {
+                        DMenu(chooseAssistant, { chooseAssistant = false }) {
+                            bridge.assistants.forEach { name ->
+                                MenuItem(if (name == "codex") "Codex" else "DSH NEXT", {
+                                    chooseAssistant = false
+                                    bridge.create(name)
+                                })
+                            }
+                        }
+                    }
                 }
                 onTemporary?.let { open ->
                     Box(Modifier.width(1.dp).height(24.dp).background(c.borderL2))

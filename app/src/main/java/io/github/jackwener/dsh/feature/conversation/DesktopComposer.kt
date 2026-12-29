@@ -82,7 +82,7 @@ private fun DesktopAttachmentCard(name: String, modifier: Modifier) {
 internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: DesktopModel?, enabled: Boolean,
                              busy: Boolean, codex: Boolean, onModel: () -> Unit, onCommands: () -> Unit,
                              commands: List<String>, dismiss: () -> Unit, focusRequest: Int, onEdit: () -> Unit,
-                             pickFile: (String) -> Unit, fileName: String?, attachment: @Composable () -> Unit,
+                             pickPhoto: () -> Unit, pickFile: () -> Unit, fileName: String?, attachment: @Composable () -> Unit,
                              send: () -> Unit) {
     // Keep IME selection/composition in memory. Desktop drafts never enter the phone draft journal.
     var field by remember { mutableStateOf(TextFieldValue(draft, TextRange(draft.length))) }
@@ -93,8 +93,8 @@ internal fun DesktopComposer(draft: String, edit: (String) -> Unit, model: Deskt
     val hasFile = fileName != null
     androidx.activity.compose.BackHandler(adding) { adding = false }
     val actions = buildList {
-        add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.sugar_gallery) { pickFile("image/*") })
-        add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline) { pickFile("*/*") })
+        add(ComposerCommand("image", stringResource(R.string.menu_image), R.drawable.sugar_gallery, run = pickPhoto))
+        add(ComposerCommand("file", stringResource(R.string.menu_file), R.drawable.dsw_paperclip_outline, run = pickFile))
         if (!codex && enabled && !hasFile) add(ComposerCommand("commands", stringResource(R.string.desktop_command),
             R.drawable.sugar_command_symbol, run = onCommands))
     }

@@ -1,6 +1,9 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
@@ -94,6 +97,7 @@ internal fun DesktopWarning(reason: String) {
             "inbox_denied" -> R.string.desktop_inbox_denied
             "files-locked", "outside" -> R.string.desktop_upload_outside
             "upload_unsupported" -> R.string.desktop_upload_unsupported
+            "pick_failed" -> R.string.desktop_pick_failed
             "upload_failed" -> R.string.desktop_upload_failed
             "upload_size" -> R.string.desktop_upload_size
             "turn_failed" -> R.string.desktop_turn_failed
@@ -106,6 +110,9 @@ internal fun DesktopWarning(reason: String) {
         }), style = DshType.xs13, color = c.labelPrimary)
     }
 }
+
+private val attachmentErrors = setOf("pick_failed", "upload_failed", "upload_size", "inbox_denied",
+    "outside", "files-locked", "upload_unsupported")
 
 @Composable
 internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, browser: DesktopBrowse, connection: RemoteState.Connected,
@@ -134,20 +141,43 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     val resolverContext = androidx.compose.ui.platform.LocalContext.current
     val resolver = resolverContext.contentResolver
     var transferred by remember(id) { mutableStateOf<Long?>(null) }
-    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null && !busy && browser.id == id) scope.launch {
+    // A local selection belongs only to the conversation that launched the picker.
+    var picking by remember(id, connection.generation) { mutableStateOf(false) }
+    var selecting by remember(id, connection.generation) { mutableStateOf(false) }
+    fun acceptSelection(uri: android.net.Uri?, photo: Boolean) {
+        if (!picking) return
+        picking = false
+        if (uri == null || sendingDraft || browser.id != id || browser.verifiedGeneration != connection.generation) return
+        selecting = true
+        scope.launch {
             try {
-                val file = selectedUpload(resolver, uri)
-                if (browser.id == id && !busy && browser.verifiedGeneration == connection.generation) {
-                    browser.drafts[id] = (browser.drafts[id] ?: DesktopDraft()).copy(file = file, requestId = null)
-                    error = null
+                val file = selectedUpload(resolver, uri, photo)
+                if (browser.id == id && !sendingDraft && browser.verifiedGeneration == connection.generation) {
+                    browser.drafts[id] = (browser.drafts[id] ?: DesktopDraft()).attach(file)
+                    if (error in attachmentErrors) error = null
                 }
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
-                error = (e as? DesktopFailure)?.reason ?: "upload_failed"
-            }
+                if (browser.id == id && browser.verifiedGeneration == connection.generation)
+                    error = (e as? DesktopFailure)?.reason ?: "pick_failed"
+            } finally { selecting = false }
+        }
+    }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) {
+        acceptSelection(it, photo = true)
+    }
+    val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) {
+        acceptSelection(it, photo = false)
+    }
+    fun pickOnPhone(photo: Boolean) {
+        if (picking || selecting || sendingDraft || browser.id != id) return
+        picking = true
+        try {
+            if (photo) photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            else documents.launch(arrayOf("*/*"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            picking = false
+            error = "pick_failed"
         }
     }
     fun edit(value: String) {
@@ -293,7 +323,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         if (route != null && browser.verifiedGeneration == connection.generation && browser.id == id && browser.session?.selected != route)
             browser.session = browser.session?.copy(selected = route)
     }
-    val enabled = page != null && !page.running && !busy && error != "uncertain"
+    val enabled = page != null && !page.running && !busy && !selecting && error != "uncertain"
     val permissions = page?.permissions
     DisposableEffect(browser, id, connection.generation, enabled, permissions) {
         val setter: ((PermissionPreset) -> Unit)? =
@@ -452,32 +482,35 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                         }
                     }
                 } else {
-                DesktopComposer(draft.text, ::edit, route, enabled, sendingDraft, codex, { choose("models") }, { choose("commands") },
+                DesktopComposer(draft.text, ::edit, route, enabled, sendingDraft || selecting, codex, { choose("models") }, { choose("commands") },
                     commands.takeIf { menu == "commands" }.orEmpty(), { menu = "" }, focusRequest, { focusRequest++ },
-                    pickFile = { mime ->
-                        val issue = page.uploadIssue()
-                        if (issue == null) picker.launch(arrayOf(mime))
-                        else android.widget.Toast.makeText(resolverContext, when (issue) {
-                            "outside" -> R.string.desktop_upload_outside
-                            "inbox_denied" -> R.string.desktop_inbox_denied
-                            else -> R.string.desktop_upload_unsupported
-                        }, android.widget.Toast.LENGTH_LONG).show()
-                    }, fileName = draft.file?.name, attachment = {
-                        if (draft.file != null) DesktopUploadChip(draft.file, transferred, busy) {
-                            browser.drafts[id] = draft.copy(file = null, requestId = null)
-                            if (error in listOf("upload_failed", "upload_size", "inbox_denied", "outside", "files-locked", "upload_unsupported")) error = null
+                    pickPhoto = { pickOnPhone(true) }, pickFile = { pickOnPhone(false) },
+                    fileName = draft.file?.name, attachment = {
+                        if (draft.file != null) DesktopUploadChip(draft.file, transferred, busy || selecting) {
+                            browser.drafts[id] = draft.attach(null)
+                            if (error in attachmentErrors) error = null
                         }
                     }) {
                     val sending = draft.submitting()
                     val text = sending.text.trim()
                     if (!enabled || text.isEmpty() && sending.file == null || busy || browser.id != id) return@DesktopComposer
-                    if (sending.file != null && page.uploadIssue() != null) {
-                        error = page.uploadIssue()
-                        return@DesktopComposer
-                    }
                     browser.drafts[id] = sending
                     action(write = true, sending = true) {
                         var file = sending.file
+                        // Recheck a stale denial only on explicit send. Picking never contacts the desktop.
+                        if (file != null) {
+                            if (history?.uploadIssue() != null) {
+                                try { read() } catch (e: Exception) {
+                                    currentCoroutineContext().ensureActive()
+                                    fail(e, write = false)
+                                    return@action
+                                }
+                            }
+                            if (browser.id != id || browser.verifiedGeneration != connection.generation) return@action
+                            val target = history ?: return@action
+                            target.uploadIssue()?.let { error = it; return@action }
+                            if (target.running) { error = "busy"; return@action }
+                        }
                         if (file != null && file.receipt == null) {
                             transferred = 0L
                             try {
