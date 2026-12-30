@@ -1,3 +1,4 @@
+import { projectDirectory, projectFolders } from './previews.js'
 import { randomUUID } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
@@ -607,8 +608,9 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     return entries
   }
 
-  async function create() {
-    const result = await call('thread/start', { ...options }, 60_000)
+  async function create(cwd) {
+    check()
+    const result = await call('thread/start', { ...options, cwd }, 60_000)
     const thread = result?.thread
     if (!thread?.id || !await visibleThread(thread)) throw new CodexError('hidden')
     const state = remember(thread)
@@ -645,7 +647,13 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     if (!inside(base, await realpath(rootPath))) throw new CodexError('hidden')
     if (action === 'models') return { models: await catalog() }
     if (action === 'list') return list(params.offset ?? 0)
-    if (action === 'create') return create()
+    if (action === 'projectFolders' || action === 'createInFolder') {
+      const projects = [rootPath, ...extraRoots]
+      const allowed = () => authorized() && preview()
+      if (action === 'projectFolders') return projectFolders(projects, params, allowed)
+      return create(await projectDirectory(projects, params, allowed))
+    }
+    if (action === 'create') return create(rootPath)
     const id = params.id
     if (typeof id !== 'string' || !id) throw new CodexError('hidden')
     let state = known.get(id)

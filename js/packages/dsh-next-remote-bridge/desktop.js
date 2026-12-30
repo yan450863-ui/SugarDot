@@ -1,3 +1,4 @@
+import { projectDirectory, projectFolders } from './previews.js'
 import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { mobileInbox } from './mobile-inbox.js'
@@ -299,10 +300,14 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     const query = ctx.get('sessionQuery')
     requireDesktop(controller && query && ctx.get('workspaceRegistry'), 'unsupported')
     if (action === 'list') return list(controller, query, params.offset ?? 0)
-    if (action === 'create') {
-      await checkPath(root)
+    const browse = () => !signal.aborted && authorized() && options.files?.()
+    if (action === 'projectFolders') return projectFolders([root], params, browse)
+    if (action === 'create' || action === 'createInFolder') {
+      const cwd = action === 'create' ? root : await projectDirectory([root], params, browse)
+      await checkPath(cwd)
       check()
-      const { sessionId } = await controller.create({ cwd: root })
+      if (action === 'createInFolder') requireDesktop(browse(), 'files-locked')
+      const { sessionId } = await controller.create({ cwd })
       known.add(sessionId)
       return { id: sessionId }
     }

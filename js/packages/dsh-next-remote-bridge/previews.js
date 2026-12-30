@@ -60,7 +60,7 @@ export async function desktopPreview(root, action, params, allowed) {
       for await (const item of directory) {
         if (++scanned > 5000) break
         if (!permitted(item.name) || item.isSymbolicLink()) continue
-        const kind = item.isDirectory() ? 'folder' : item.isFile() && (format(item.name) || (params.downloads === 1 && 'file'))
+        const kind = item.isDirectory() ? 'folder' : !params.foldersOnly && item.isFile() && (format(item.name) || (params.downloads === 1 && 'file'))
         if (kind) entries.push({ name: item.name, kind })
       }
       entries.sort((a, b) => Number(b.kind === 'folder') - Number(a.kind === 'folder') || a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))
@@ -161,4 +161,27 @@ async function inlineAssets(root, target, html, allowed) {
     cursor=match.index+tag.length
   }
   return result+html.slice(cursor)
+}
+
+// The phone sends a root index and a relative directory, never a host path.
+export async function projectDirectory(roots, { project, path: relative = '' }, allowed) {
+  if (!allowed() || !Number.isSafeInteger(project) || !roots[project] || typeof relative !== 'string' || relative.length > 2048) bad()
+  const parts = relative ? relative.split('/') : []
+  if (parts.length > 48 || !parts.every(permitted)) bad()
+  const base = roots[project]
+  let dir = base
+  await checkNode(base, dir, true)
+  for (const name of parts) {
+    dir = path.join(dir, name)
+    await checkNode(base, dir, true)
+  }
+  if (!allowed()) bad()
+  return dir
+}
+
+export async function projectFolders(roots, params, allowed) {
+  if (!allowed()) return {error:'files-locked'}
+  if (params.project == null) return {files:roots.map((dir,i)=>({kind:'folder',name:path.basename(dir)||dir,path:String(i)}))}
+  const dir = await projectDirectory(roots, params, allowed)
+  return desktopPreview(dir,'files',{ foldersOnly:true, offset:params.offset },allowed)
 }

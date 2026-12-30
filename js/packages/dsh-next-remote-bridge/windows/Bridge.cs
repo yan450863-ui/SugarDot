@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.10")]
+[assembly: AssemblyVersion("1.13.0.11")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -153,6 +153,7 @@ partial class Bridge : ApplicationContext {
         // A saved folder is not a request to start an Agent connection.
         timer.Tick+=(s,e)=>{if(wake.WaitOne(0)) Show(); Update();};timer.Start();Update();
         if(!quiet) Show();
+        if(File.Exists(Reconnect) && !File.Exists(Paused) && Directory.Exists(root) && !Listening(2223))Launch(false);
     }
     Process fileService;
     Label fileHint;
@@ -347,7 +348,7 @@ partial class Bridge : ApplicationContext {
         bool external=child==null && Listening(2223);
         bool pending=opening!=null || joining;
         bool running=child!=null;
-        bool connected=running && (linked || terminalPort>0) && status=="ready";
+        bool connected=running && status=="ready";
         codex.Text=afterExit?"等待退出":pending?"连接中…":external?"端口被占用":connected?"已连接 · "+online+" 台在线":running?"服务已开启":"未连接";
         codex.ForeColor=connected?Color.SeaGreen:gray;
         desktop.Enabled=afterExit || (!pending && !external);
@@ -359,9 +360,9 @@ partial class Bridge : ApplicationContext {
         codexDevices.Text=codexDevices.Enabled?"Codex":"Codex · 请先连接";
         if(connected && pendingShow)pendingShow=false;
         desktopHint.Text=afterExit?"完全退出 Codex 后会自动重新打开":pending?"正在接入 Codex 桌面":external?"请先关闭占用 2223 端口的旧服务":
-            failure!=""?failure:!running?"首次连接时扫码，已配对的手机可直接使用":writerConflict?"对话正在使用，草稿已保留":
+            failure!=""?failure:!running?"无需插件，扫码即可启动并配对":writerConflict?"对话正在使用，草稿已保留":
             status=="busy"?"端口被占用，正在重试":status=="offline"?"等待局域网连接":
-            connected?(terminalPort>0?"已连接独立终端":"已配对的手机可直接使用"):status=="ready"?"桌面未接入，请断开后重连":"正在启动服务…";
+            connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"独立连接 · 在连接选项中可切换到桌面同步"):status=="ready"?"桌面未接入，请断开后重连":"正在启动服务…";
         project.Text=root.Length>0?(extra.Length==0?"默认项目  ·  ":"多项目 · 默认 ")+root:"原目录不可用，请在设置中选择项目";
     }
     void DshHelp(){Show();MessageBox.Show(panel,"打开 DSH NEXT → 插件 → SugarDot 局域网连接，启用后点「连接手机」。\n如已启用，请在空闲时重新加载插件，再从设备管理打开。",title);}
@@ -397,16 +398,15 @@ partial class Bridge : ApplicationContext {
                 Tile(g,new Rectangle(24,66,472,44),Color.White,14);Tile(g,new Rectangle(24,124,642,398),Color.White,16);
                 using(var pen=new Pen(gray,2)){g.DrawEllipse(pen,43,78,14,14);g.DrawLine(pen,55,90,61,96);}
             };
-            // Shared sets stay untouched until the user explicitly replaces one with a single project.
+            // Changing the default does not revoke separately granted projects.
             var priorRoots=Roots();
             if(priorRoots.Length==0 && File.Exists(Settings))priorRoots=File.ReadAllLines(Settings);
-            bool legacy=priorRoots.Length>1;
-            string selected=legacy?null:root;
+            string selected=root;
             var paths=new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             foreach(var dir in priorRoots)if(Directory.Exists(dir))paths[dir]=Path.GetFileName(dir);
             var shown=new System.Collections.Generic.List<string>();
             bool loading=true,rebuilding=false;
-            ok.Text=legacy?"替换为单个项目":"设为默认目录";
+            ok.Text="设为默认目录";
             Action render=()=>{
                 rebuilding=true;list.BeginUpdate();list.Items.Clear();shown.Clear();
                 foreach(var dir in paths.Keys){
@@ -458,18 +458,19 @@ partial class Bridge : ApplicationContext {
             };
             form.Shown+=(sender,e)=>search.Focus();render();
             if(form.ShowDialog(panel)!=DialogResult.OK || list.SelectedIndex<0 || String.IsNullOrEmpty(selected))return;
-            if(!legacy && String.Equals(selected,root,StringComparison.OrdinalIgnoreCase))return;
-            if(!Directory.Exists(selected) || !Path.IsPathRooted(selected) || selected.StartsWith(@"\\") ||
+            if(String.Equals(selected,root,StringComparison.OrdinalIgnoreCase))return;
+            if(!AllowedFolder(selected) || !Directory.Exists(selected) || !Path.IsPathRooted(selected) || selected.StartsWith(@"\\") ||
                String.Equals(selected,Path.GetPathRoot(selected),StringComparison.OrdinalIgnoreCase) ||
                String.Equals(selected.TrimEnd('\\','/'),Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase)){
                 MessageBox.Show(panel,"请选择有效的本地项目子目录。");return;
             }
             if(priorRoots.Length>0){
-                var change=(legacy?"将替换当前多目录设置，只保留以下项目。":"将更换默认工作目录。")+"\n"+selected+
+                var change=(extra.Length>0?"将更换默认目录，保留其他已授权项目。":"将更换默认工作目录。")+"\n"+selected+
                     (child!=null?"\n当前 Codex 连接会断开。":"")+"\n只有配对根目录或授权范围变化时，才可能需要重新配对。继续吗？";
                 if(MessageBox.Show(panel,change,title,MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
             }
-            SaveProjects(selected,new string[0]);
+            var keep=extra.Contains(selected,StringComparer.OrdinalIgnoreCase)?priorRoots:extra;
+            SaveProjects(selected,keep.Where(dir=>!String.Equals(dir,selected,StringComparison.OrdinalIgnoreCase)).ToArray());
         }
     }
     bool SaveProjects(string primary,string[] others){
@@ -479,7 +480,7 @@ partial class Bridge : ApplicationContext {
             if(File.Exists(Settings))File.Replace(temp,Settings,null);else File.Move(temp,Settings);
         }catch{MessageBox.Show(panel,"无法保存项目，原设置未更改。",title);return false;}
         finally{try{if(File.Exists(temp))File.Delete(temp);}catch(IOException){}}
-        if(child!=null)Stop();root=primary;extra=others;Update();return true;
+        if(child!=null)Stop();File.Delete(Reconnect);root=primary;extra=others;Update();return true;
     }
     string[] extra=new string[0];
     string[] Roots(){return new[]{root}.Concat(extra).Where(x=>x.Length>0).ToArray();}

@@ -55,7 +55,7 @@ partial class Bridge {
     void PhoneFolders(){
         if(opening!=null || joining || afterExit){MessageBox.Show(panel,"请等待 Codex 连接完成。",title);return;}
         using(var f=Sheet("手机项目目录 · Codex",410)){
-            Hint(f,"在手机上打开这些项目中已有的 Codex 对话。新对话仍使用默认项目。",18,56);
+            Hint(f,"手机侧栏点文件夹，可选项目或子目录新建 Codex 对话。直接点新建使用默认项目。",18,56);
             var list=new ListBox{HorizontalScrollbar=true,IntegralHeight=false,AccessibleName="允许手机访问的项目"};
             list.SetBounds(22,80,418,152);f.Controls.Add(list);
             list.Items.Add("默认  ·  "+root);list.Items.AddRange(extra);
@@ -79,6 +79,17 @@ partial class Bridge {
                 f.Close();
             },true);
             f.ShowDialog(panel);
+        }
+    }
+    void PowerShellInfo(){
+        using(var f=Sheet("手机 PowerShell · Windows OpenSSH",344)){
+            var running=Process.GetProcessesByName("sshd").Length>0;
+            Hint(f,running?"检测到 OpenSSH 服务进程，请确认实际端口。":"未检测到 sshd。请先在 Windows 可选功能安装 OpenSSH 服务器并启动服务。",22,56);
+            Hint(f,"在糖点的远程主机中添加 SSH，输入电脑地址、端口和 Windows 用户，在登录信息下选择 PowerShell。仅在可信网络使用。",89,78);
+            Hint(f,"首次连接需核对主机指纹。用电脑 PowerShell 查看：",173,32);
+            var command=new TextBox{ReadOnly=true,Multiline=true,Text=@"Get-ChildItem $env:ProgramData\ssh\ssh_host_*.pub | ForEach-Object { ssh-keygen -lf $_.FullName }",Left=22,Top=204,Width=416,Height=62};
+            f.Controls.Add(command);
+            Item(f,"完成",238,280,200,()=>f.Close(),true);f.ShowDialog(panel);
         }
     }
     void ChooseShare(){
@@ -165,9 +176,9 @@ partial class Bridge {
         Glyph(hosts,20,16,0);Glyph(hosts,20,91,1);
         Caption(hosts,"Codex",78,8,106,30,12,ink,true);codex=Caption(hosts,"",190,9,290,28,9,gray);
         desktopHint=Caption(hosts,"",79,37,430,26,9,gray);
-        ActionButton(hosts,"连接选项",514,19,98,CodexOptions);desktop=Switch(hosts,"Codex",629,18,OpenDesktop);
+        ActionButton(hosts,"连接选项",514,19,98,CodexOptions);desktop=Switch(hosts,"Codex",629,18,QuickCodex);
         Caption(hosts,"DSH NEXT",78,83,110,30,12,ink,true);dsh=Caption(hosts,"",190,84,290,28,9,gray);
-        Caption(hosts,"在 DSH NEXT 中启用随助手提供的插件",79,112,430,26,9,gray);
+        Caption(hosts,"需在 DSH NEXT 中启用内置插件，启用后可加入一键启动",79,112,430,26,9,gray);
         ActionButton(hosts,"插件管理",514,94,98,DshOptions);dshDevices=Switch(hosts,"DSH NEXT",629,93,()=>ControlDsh(!DshActive()));
         Caption(panel,"局域网共享",27,375,145,34,12,ink,true);fileHint=Caption(panel,"",176,375,545,34,9,gray);
         string[] names={"文件互传","电脑工具","模型共享"};string[] desc={"手机和电脑双向收发文件","打包、处理视频和本机问答","选择供手机使用的电脑模型"};
@@ -183,7 +194,7 @@ partial class Bridge {
         ActionButton(more,"DSH Web",350,16,150,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
         ActionButton(more,"手机项目目录",518,16,166,PhoneFolders);
         ActionButton(more,"独立终端",16,64,148,OpenTerminal);
-        ActionButton(more,"官方云端",182,64,150,CodexOptions);
+        ActionButton(more,"手机 PowerShell",182,64,150,PowerShellInfo);
         ActionButton(more,"电脑工具设置",350,64,150,ToolsOptions);
         ActionButton(more,"打开数据目录",518,64,166,()=>OpenDir(dataFolder));
         bool expanded=false;Button fold=null;
@@ -225,7 +236,7 @@ partial class Bridge {
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
             Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.8 (163)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.9",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.10",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";

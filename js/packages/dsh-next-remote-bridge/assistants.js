@@ -137,7 +137,7 @@ export function assistants(ctx, cwd, manager, username, signal) {
     const result = await codex(action, { ...params, id })
     if (result.error) return result
     if (action === 'read') selected = 'codex'
-    if (action === 'create') return { id: prefix + result.id }
+    if (action === 'create' || action === 'createInFolder') return { id: prefix + result.id }
     if (action === 'list') return { ...result, sessions: result.sessions.map(row => ({ ...row, assistant: 'codex', id: prefix + row.id })) }
     return result
   }

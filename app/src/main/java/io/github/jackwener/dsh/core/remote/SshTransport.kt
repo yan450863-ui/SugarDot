@@ -110,6 +110,14 @@ class SshConnection private constructor(
 ) : Closeable {
     val isOpen: Boolean get() = session.isOpen && channel.isOpen
 
+    // Windows PowerShell fixes its redirected input code page before processing the first line.
+    // Keep the wire line ASCII and dot-source in the current scope to retain variables and cwd.
+    internal fun sendPowerShell(command: String) {
+        val data = java.util.Base64.getEncoder().encodeToString(command.toByteArray())
+        val line = ". ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$data')))) 2>&1 | Out-String -Stream\r\n"
+        stdin.write(line.toByteArray())
+        stdin.flush()
+    }
     /** The remote process's last stderr output (dsh boot errors), at most [StderrTail.MAX] chars. */
     fun stderrTail(): String = stderr.text()
 
@@ -146,7 +154,12 @@ class SshConnection private constructor(
          * Connects, checks the host key against [SshTarget.trustedHostKey] (unknown or different: a
          * [RemoteException] carrying the presented key, nothing is sent), authenticates and starts [command].
          */
-        fun open(target: SshTarget, command: String): SshConnection {
+        fun open(target: SshTarget, command: String): SshConnection = connect(target, command, false)
+
+        fun powerShell(target: SshTarget): SshConnection =
+            connect(target, "powershell.exe -NoLogo -NoProfile -NonInteractive -Command -", true)
+
+        private fun connect(target: SshTarget, command: String, terminal: Boolean): SshConnection {
             var presented: PublicKey? = null
             val client = SshClient.setUpDefaultClient().apply {
                 keyExchangeFactories = NamedFactory.setUpTransformedFactories(false, SshAlgorithms.kex, ClientBuilder.DH2KEX)
@@ -180,8 +193,13 @@ class SshConnection private constructor(
                     throw RemoteException(RemoteException.Kind.Auth, e.message ?: "authentication failed", cause = e)
                 }
                 val channel = session.createExecChannel(command)
+                if (terminal) channel.setRedirectErrorStream(true)
                 channel.open().verify(CONNECT_TIMEOUT)
-                return SshConnection(client, session, channel, channel.invertedIn, channel.invertedOut, StderrTail(channel.invertedErr))
+                if (terminal) {
+                    channel.invertedIn.write("[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new(0)\r\n".toByteArray())
+                    channel.invertedIn.flush()
+                }
+                return SshConnection(client, session, channel, channel.invertedIn, channel.invertedOut, StderrTail(channel.invertedErr ?: ByteArrayInputStream(byteArrayOf())))
             } catch (e: Exception) {
                 runCatching { session?.close(true) }
                 runCatching { client.stop() }

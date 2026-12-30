@@ -115,3 +115,31 @@ for (const source of ['codex','dsh']) test(source+' opens shared project files, 
   assert.equal((await call('fileNext',{transfer:'c',offset:first.offset})).error,'files-locked')
   assert.equal((await call('preview',{path:'photo.png'})).error,'files-locked')
 })
+
+test('phone creates Codex and DSH chats only in approved folders',async t=>{
+  const {root,signal}=await setup(t)
+  const extra=path.join(root,'额外'), sub=path.join(extra,'设计')
+  await mkdir(sub,{recursive:true})
+  await writeFile(path.join(extra,'plain.txt'),'x')
+  let grant=true
+  const seen=[]
+  const channel=codexChannel(root,()=>true,signal,async()=>async(method,{cwd})=>{
+    assert.equal(method,'thread/start');seen.push(cwd);return {thread:{id:'one',cwd,turns:[]}}
+  },()=>false,()=>false,()=>false,[extra],()=>grant)
+  assert.equal((await channel('projectFolders')).files.length,2)
+  assert.deepEqual((await channel('projectFolders',{project:1})).files.map(x=>x.name),['设计'])
+  const params={project:1,path:'设计'}
+  assert.equal((await channel('createInFolder',params)).id,'one')
+  await channel('create')
+  for(const path of ['..','../设计',sub,'plain.txt']) assert.ok((await channel('createInFolder',{project:1,path})).error)
+  assert.ok((await channel('createInFolder',{project:2})).error)
+  const ctx={get:key=>key==='sessionController'?{create:({cwd})=>{seen.push(cwd);return {sessionId:'two'}}}:{}}
+  const dsh=desktopChannel(ctx,root,()=>true,signal,{files:()=>grant})
+  assert.equal((await dsh('createInFolder',{project:0,path:'额外/设计'})).id,'two')
+  grant=false
+  for(const call of [channel,dsh]){
+    assert.ok((await call('projectFolders')).error)
+    assert.ok((await call('createInFolder',{project:0})).error)
+  }
+  assert.deepEqual(seen,[sub,root,sub])
+})
