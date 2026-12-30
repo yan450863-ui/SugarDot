@@ -43,12 +43,14 @@ export function assistants(ctx, cwd, manager, username, signal) {
   const dshAllowed = () => !signal.aborted && manager.root === root &&
     (manager.canUseDesktop(username) || manager.canUseDesktopAll(username))
   const codexAllowed = () => !signal.aborted && manager.root === root && manager.canUseCodex(username)
+  const allFolders = () => manager.allFolders?.(username) === true
   const dsh = desktopChannel(ctx, cwd, dshAllowed, signal, {
+    allFolders,
     allSessions: dshAllAllowed, uploads: () => dshAllowed() && manager.canUpload?.(username), files: () => dshAllowed() && manager.canPreview?.(username),
     controls: () => dshAllowed() && manager.canControl?.(username),
   })
   const phone = desktopChannel(ctx, cwd, () => manager.root === root, signal)
-  const codex = codexChannel(cwd, codexAllowed, signal, manager.codexStart, () => manager.canControl?.(username), () => manager.canFull?.(username), () => manager.canUpload?.(username), manager.extraRoots, () => codexAllowed() && manager.canPreview?.(username))
+  const codex = codexChannel(cwd, codexAllowed, signal, manager.codexStart, () => manager.canControl?.(username), () => manager.canFull?.(username), () => manager.canUpload?.(username), manager.extraRoots, () => codexAllowed() && manager.canPreview?.(username), allFolders)
   let selected
   let generation = 0
   const pages = new Map()
@@ -137,7 +139,7 @@ export function assistants(ctx, cwd, manager, username, signal) {
     const result = await codex(action, { ...params, id })
     if (result.error) return result
     if (action === 'read') selected = 'codex'
-    if (action === 'create') return { id: prefix + result.id }
+    if (action === 'create' || action === 'createInFolder') return { id: prefix + result.id }
     if (action === 'list') return { ...result, sessions: result.sessions.map(row => ({ ...row, assistant: 'codex', id: prefix + row.id })) }
     return result
   }

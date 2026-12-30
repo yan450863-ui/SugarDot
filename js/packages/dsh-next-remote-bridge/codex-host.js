@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { connectClient, createAccessRecord, privateAddresses, isPrivateIpv4 } from './transport.js'
 import { lanFiles } from './lan-files.js'
 import { lanJobs } from './lan-jobs.js'
-import { pairingManager } from './pairing.js'
+import { pairingManager, moveGrants } from './pairing.js'
 import { assistants } from './assistants.js'
 import { executable, sharedAppServer } from './codex.js'
 import { channelRegistry, lanListener } from './connections.js'
@@ -200,6 +200,29 @@ export async function pairingCommand(manager, command) {
   if (command === 'show') return manager.show()
 }
 
+// The tray owns one identity. Only import its exact pre-upgrade folder set.
+export async function loadPairing(dir, folders, tray = false, origin = '') {
+  const prior = origin.split(/\r?\n/).filter(Boolean)
+  const legacy = await pairingScope(dir, tray && prior.length ? prior : folders)
+  const file = tray ? path.join(dir, 'assistant.bin') : legacy.file
+  const load = async source => JSON.parse(protect('read', await readFile(source)))
+  let record
+  try { record = await load(file) }
+  catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    if (tray) {
+      try { record = await load(legacy.file) }
+      catch (error) { if (error.code !== 'ENOENT') throw error }
+    }
+    record ??= createAccessRecord().payload
+    record.primary ??= legacy.primary
+    await writeFile(file, protect('write', JSON.stringify(record)), { flag: 'wx' })
+  }
+  const from = record.primary ?? legacy.primary
+  if (from !== folders[0]) record.devices = moveGrants(record.devices ?? [], from, folders[0])
+  return { file, record }
+}
+
 export async function run(root, background = false, token, desktop, extraRoots = [], coopOnly = false, filesOnly = false, workspaceTools = false) {
   if (workspaceTools && !filesOnly) throw new Error('Invalid transport')
   if (filesOnly) {
@@ -220,22 +243,9 @@ export async function run(root, background = false, token, desktop, extraRoots =
   root = await realpath(root)
   const dir = path.join(process.env.LOCALAPPDATA,'SugarDot',workspaceTools?'LanWork':filesOnly?'LanFiles':coopOnly?'Collaboration':'Codex')
   await mkdir(dir, { recursive: true })
-  // Pairing for a set must never extend the grant for an existing single project.
-  const {file, primary} = await pairingScope(dir,[root,...extraRoots])
-  let record
-  try { record = JSON.parse(protect('read',await readFile(file))) }
-  catch (error) {
-    if (error.code !== 'ENOENT') throw error
-    record = createAccessRecord().payload
-    await writeFile(file,protect('write',JSON.stringify(record)),{ flag: 'wx' })
-  }
-  // Keep per-device restrictions across changes to the default folder within the same set.
-  const previousPrimary = record.primary ?? primary
-  if (extraRoots.length && previousPrimary !== root && [root,...extraRoots].includes(previousPrimary)) {
-    record.devices = record.devices.map(d => ({ ...d,
-      controlRoot: d.controlRoot === previousPrimary ? root : d.controlRoot,
-      coopRoot: d.coopRoot === previousPrimary ? root : d.coopRoot }))
-  }
+  const tray = background && !filesOnly && !coopOnly
+  const { file, record } = await loadPairing(dir, [root,...extraRoots], tray, process.env.SUGARDOT_PAIRING_ORIGIN)
+  delete process.env.SUGARDOT_PAIRING_ORIGIN
   const save = async devices => {
     const tmp = file + '.' + process.pid
     await writeFile(tmp,protect('write',JSON.stringify({ ...record, devices, primary: root })))
@@ -249,6 +259,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
   }
   const registry = channelRegistry((user, active) => { manager.connected(user, active); report() })
   function disconnect(user) {
+    manager.stopTerminal(user)
     if (user) manager.jobs?.revoke(user)
     if (user) manager.pool.drop(user)
     void registry.disconnect(user)
@@ -281,7 +292,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
             return
           }
           clients.set(client,undefined)
-          connectClient(client, installCodex, manager, clients, registry)
+          connectClient(client, installCodex, manager, clients, registry, isPrivateIpv4(info.ip))
           client.once('close',() => clients.delete(client))
         })
         server.once('error',reject)

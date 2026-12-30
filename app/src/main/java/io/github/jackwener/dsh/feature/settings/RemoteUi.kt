@@ -130,6 +130,7 @@ class RemoteViewModel @Inject constructor(
     }
     fun reconnectWeb(id: String) { remotes.engine(id).connect() }
     fun disconnect(id: String) { remotes.disconnect(id) }
+    fun pairedTarget(host: RemoteHost) = store.target(host)
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
 
@@ -151,16 +152,21 @@ class RemoteViewModel @Inject constructor(
         shareApiKey = d.shareApiKey, hostKey = d.hostKey, hostKeyFingerprint = d.hostKeyFingerprint,
     )
 
-    /** Connect, start dsh and `initialize` with the draft (stored secrets fill empty fields); nothing is saved. */
-    suspend fun test(id: String, d: RemoteDraft, existing: RemoteHost?): RemoteTest {
+    fun sshTarget(id: String, d: RemoteDraft, existing: RemoteHost?): SshTarget {
         val h = host(id, d)
-        val stored = existing ?: h
-        fun pick(v: String, kind: RemoteHost.Secret) = v.ifEmpty { store.secret(stored, kind) }
-        val target = SshTarget(h.host, h.port, h.user,
+        val stored = existing?.takeIf { it.host == h.host && it.port == h.port && it.user == h.user }
+        fun pick(v: String, kind: RemoteHost.Secret) = v.ifEmpty { stored?.let { store.secret(it, kind) } }
+        return SshTarget(h.host, h.port, h.user,
             password = if (h.auth == RemoteAuth.Password) pick(d.password, RemoteHost.Secret.Password) else null,
             privateKey = if (h.auth == RemoteAuth.Key) pick(d.privateKey, RemoteHost.Secret.Key) else null,
             passphrase = if (h.auth == RemoteAuth.Key) pick(d.passphrase, RemoteHost.Secret.Passphrase) else null,
             trustedHostKey = h.hostKey)
+    }
+
+    /** Connect, start dsh and `initialize` with the draft (stored secrets fill empty fields); nothing is saved. */
+    suspend fun test(id: String, d: RemoteDraft, existing: RemoteHost?): RemoteTest {
+        val h = host(id, d)
+        val target = sshTarget(id, d, existing)
         val launch = store.launch(h, draftEnv = d.env)
         return try {
             RemoteTest.Ok(remotes.test(target, launch))
@@ -526,6 +532,15 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
         }) { Text("断开本机对话中的连接，保留两端已传输的文件。") }
         return
     }
+    if (existing?.desktopBridge == true && !existing.coopOnly) {
+        var terminal by remember(existing) { mutableStateOf(false) }
+        SettingsGroupTitle(existing.displayName)
+        SettingsCard {
+            SettingsRow("PowerShell", stringResource(R.string.pc_ps_saved), divider = false,
+                onClick = { terminal = true }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
+        }
+        if (terminal) PcTerminal(remember(existing) { vm.pairedTarget(existing) }, { terminal = false })
+    }
     val id = rememberSaveable { hostId ?: vm.newId() }
     var name by rememberSaveable { mutableStateOf(existing?.displayName.orEmpty()) }
     var host by rememberSaveable { mutableStateOf(existing?.host.orEmpty()) }
@@ -590,6 +605,23 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
             SettingsRow(stringResource(R.string.remote_passphrase), stringResource(R.string.remote_passphrase_desc), stacked = true) {
                 DInput(passphrase, { passphrase = it; test = null }, secret = true,
                     placeholder = if (existing != null && vm.hasSecret(existing, RemoteHost.Secret.Passphrase)) storedNote else "")
+            }
+        }
+    }
+    if (existing?.desktopBridge != true) {
+        var terminal by remember { mutableStateOf<SshTarget?>(null) }
+        val sameLogin = existing != null && existing.host == host.trim() && existing.port == port.toIntOrNull() && existing.user == user.trim()
+        SettingsCard {
+            SettingsRow("PowerShell", stringResource(R.string.pc_ps_hint), divider = false,
+                onClick = if (vm.invalid(draft(), existing.takeIf { sameLogin }) == null) ({
+                    terminal = vm.sshTarget(id, draft(), existing)
+                }) else null)
+        }
+        terminal?.let { target ->
+            PcTerminal(target, { terminal = null }) { keyLine, print ->
+                hostKey = keyLine
+                fingerprint = print
+                terminal = target.copy(trustedHostKey = keyLine)
             }
         }
     }

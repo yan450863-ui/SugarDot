@@ -64,11 +64,11 @@ test('Codex lists only selected projects and uploads to Bridge without sharing a
   assert.equal(uploadPath,path.join(root,'SugarDot','Bridge','文件','empty.txt'))
 })
 
-test('legacy DSH device may receive attachments without gaining project preview or control',async()=>{
+test('legacy DSH device may receive attachments without gaining all folders or control',async()=>{
   const manager=pairingManager({root:'demo',record:{devices:[{username:'a',desktopRoot:'demo'}]},save:async()=>{},disconnect(){}})
   const change=enable=>manager.handle('attachment:'+JSON.stringify({username:'a',directory:'demo',enable}))
   assert.equal(manager.canUpload('a'),false);await change(true);assert.equal(manager.canUpload('a'),true)
-  assert.equal(manager.canPreview('a'),false);assert.equal(manager.canControl('a'),false)
+  assert.equal(manager.canPreview('a'),true);assert.equal(manager.allFolders('a'),false);assert.equal(manager.canControl('a'),false)
   await change(false);assert.equal(manager.canUpload('a'),false)
 })
 
@@ -123,4 +123,70 @@ for (const source of ['codex','dsh']) test(source+' opens shared project files, 
   assert.equal((await call('fileNext',{transfer:'c',offset:first.offset})).error,'files-locked')
   assert.equal((await call('preview',{path:'photo.png'})).error,'files-locked')
   assert.equal((await call('files',{link:file})).error,'files-locked')
+})
+
+test('phone creates Codex and DSH chats only in approved folders',async t=>{
+  const {root,signal}=await setup(t)
+  const extra=path.join(root,'额外'), sub=path.join(extra,'设计')
+  await mkdir(sub,{recursive:true})
+  await writeFile(path.join(extra,'plain.txt'),'x')
+  let grant=true
+  const seen=[]
+  const channel=codexChannel(root,()=>true,signal,async()=>async(method,{cwd})=>{
+    assert.equal(method,'thread/start');seen.push(cwd);return {thread:{id:'one',cwd,turns:[]}}
+  },()=>false,()=>false,()=>false,[extra],()=>grant)
+  assert.equal((await channel('projectFolders')).files.length,2)
+  assert.deepEqual((await channel('projectFolders',{project:1})).files.map(x=>x.name),['设计'])
+  const params={project:1,path:'设计'}
+  assert.equal((await channel('createInFolder',params)).id,'one')
+  await channel('create')
+  for(const path of ['..','../设计',sub,'plain.txt']) assert.ok((await channel('createInFolder',{project:1,path})).error)
+  assert.ok((await channel('createInFolder',{project:2})).error)
+  const ctx={get:key=>key==='sessionController'?{create:({cwd})=>{seen.push(cwd);return {sessionId:'two'}}}:{}}
+  const dsh=desktopChannel(ctx,root,()=>true,signal,{files:()=>grant})
+  assert.equal((await dsh('createInFolder',{project:0,path:'额外/设计'})).id,'two')
+  grant=false
+  for(const call of [channel,dsh]){
+    assert.ok((await call('projectFolders')).error)
+    assert.ok((await call('createInFolder',{project:0})).error)
+  }
+  assert.deepEqual(seen,[sub,root,sub])
+})
+
+for (const source of ['codex','dsh']) test(source+' default directory, chat links and live file scope', {skip:process.platform!=='win32'}, async t=>{
+  const {root,signal}=await setup(t)
+  const base=path.join(root,'默认'),cwd=path.join(base,'子目录'),id='nested'
+  await mkdir(cwd,{recursive:true})
+  await writeFile(path.join(cwd,'内部.txt'),'inside')
+  await writeFile(path.join(base,'默认.txt'),'home')
+  const outside=path.join(root,'外部.txt')
+  await writeFile(outside,'x'.repeat(500000))
+  let wide=true
+  const thread={id,cwd,turns:[],updatedAt:1}
+  const services={workspaceRegistry:{archivedSessionIds:[]},sessionController:{list:()=>({items:[{sessionId:id,cwd}]})},sessionQuery:{observeSession:()=>({header:{id,cwd},events:[],[Symbol.dispose](){}})}}
+  const channel=source==='dsh'?desktopChannel({get:k=>services[k],agents:new Map()},base,()=>true,signal,{files:()=>true,allFolders:()=>wide}):
+    codexChannel(base,()=>true,signal,async()=>async()=>({thread}),()=>false,()=>false,()=>false,[],()=>true,()=>wide)
+  const call=(act,p={})=>channel(act,{id,...p})
+  assert.equal((await call('read',{workspace:1})).preview,'available')
+  const listing=await call('files')
+  assert.ok(listing.drives && listing.files.some(f=>f.name==='默认.txt'),JSON.stringify(listing))
+  const disks=await call('files',{path:'@drives'})
+  assert.ok(disks.files.some(d=>d.name===root.slice(0,2)), JSON.stringify(disks))
+  const link=await call('files',{link:outside})
+  assert.ok(link.files?.length,JSON.stringify(link))
+  const external=link.files[0].path
+  assert.ok((await call('preview',{path:external})).document.truncated)
+  const first=await call('fileFetch',{path:external,transfer:'outside',offset:0})
+  assert.ok(first.offset)
+  wide=false
+  assert.equal((await call('fileNext',{transfer:'outside',offset:first.offset})).error,'files-locked')
+  assert.equal((await call('preview',{path:external})).error,'files-locked')
+  assert.equal((await call('files',{link:outside})).error,'files-locked')
+  assert.equal((await call('files',{path:'@drives'})).error,'files-locked')
+  assert.ok(!(await call('files')).drives)
+  assert.equal((await call('preview',{path:'默认.txt'})).document.content,'home')
+  const nested=await call('files',{link:'内部.txt'})
+  assert.equal(nested.files[0].path,'子目录/内部.txt')
+  assert.equal((await call('preview',{path:nested.files[0].path})).document.content,'inside')
+  assert.ok((await call('fileFetch',{path:nested.files[0].path,transfer:'inside',offset:0})).sha256)
 })

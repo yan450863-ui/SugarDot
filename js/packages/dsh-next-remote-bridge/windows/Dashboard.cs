@@ -15,10 +15,15 @@ partial class Bridge {
     string invitationId;
     TaskCompletionSource<string> invitation;
     static readonly string ScopeFile=Path.Combine(Home,"services.txt");
+    static readonly string Reconnect=Path.Combine(Home,"resume-codex.flag");
+    void QuickCodex(){
+        if(child!=null || afterExit){OpenDesktop();return;}
+        if(opening==null && !joining)Launch(true);
+    }
     void ReadScope(){
-        string scope=File.Exists(ScopeFile)?File.ReadAllText(ScopeFile).Trim():"both";
+        string scope=File.Exists(ScopeFile)?File.ReadAllText(ScopeFile).Trim():(DshActive()?"both":"codex");
         useCodex=scope!="dsh";useDsh=scope!="codex";
-        scopeText.Text="总控范围    "+(useCodex && useDsh?"Codex   +   DSH NEXT":useCodex?"Codex":"DSH NEXT");
+        scopeText.Text="一键连接  ·  "+(useCodex && useDsh?"Codex   +   DSH NEXT":useCodex?"Codex":"DSH NEXT");
     }
     Form Sheet(string caption,int h){
         return new Form{Text=caption,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(462,h),Font=panel.Font,Icon=panel.Icon,BackColor=paper,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi};
@@ -31,7 +36,7 @@ partial class Bridge {
         var label=new Label{Text=value,ForeColor=gray,UseMnemonic=false};label.SetBounds(22,y,420,h);f.Controls.Add(label);return label;
     }
     void General(){
-        using(var f=Sheet("设置",432)){
+        using(var f=Sheet("设置",518)){
             Hint(f,"一键启动与关闭的范围",18,27);
             var c=new CheckBox{Text="Codex",Checked=useCodex,Left=24,Top=50,Width=166};
             var d=new CheckBox{Text="DSH NEXT",Checked=useDsh,Left=226,Top=50,Width=194};
@@ -42,34 +47,47 @@ partial class Bridge {
                 catch(IOException){MessageBox.Show(f,"无法保存总控设置。");}
             };
             c.Click+=persist;d.Click+=persist;
-            Item(f,"设备管理",22,96,200,()=>devices.Show(f,22,136));
-            Item(f,"默认项目文件夹",234,96,206,()=>{f.Close();Pick();});
-            Hint(f,"手机附件直接存入助手目录，无需开启文件互传。",158,32);
-            Item(f,"打开图片目录",22,198,200,()=>OpenInbox("图片"));
-            Item(f,"打开文件目录",234,198,206,()=>OpenInbox("文件"));
-            auto.Location=new Point(23,265);f.Controls.Add(auto);
-            Item(f,"Agent 协作",22,318,200,()=>{f.Close();Collaboration();});
-            Item(f,"完成",234,318,206,()=>f.Close(),true);
-            Hint(f,"连接助手 1.13.0.9  ·  关闭主窗口后驻留托盘",384,32);
+            Item(f,"手机项目目录",22,92,200,()=>{f.Close();PhoneFolders();});
+            Item(f,"默认项目文件夹",234,92,206,()=>{f.Close();Pick();});
+            Hint(f,"对话附件  ·  "+inbox,145,48).AutoEllipsis=true;
+            Item(f,"打开图片",22,198,200,()=>OpenDir(Path.Combine(inbox,"图片")));
+            Item(f,"打开文件",234,198,206,()=>OpenDir(Path.Combine(inbox,"文件")));
+            Item(f,"互传目录",22,250,200,()=>{f.Close();ChooseShare();});
+            Item(f,"打开数据目录",234,250,206,()=>OpenDir(dataFolder));
+            var resume=new CheckBox{Text="打开助手时自动恢复 Codex 独立连接",Checked=File.Exists(Reconnect),Left=23,Top=314,Width=410};
+            resume.Click+=(o,e)=>{
+                try{if(resume.Checked){File.WriteAllText(Reconnect,"1");File.Delete(Paused);}else File.Delete(Reconnect);}
+                catch(Exception){resume.Checked=File.Exists(Reconnect);MessageBox.Show(f,"无法保存自动连接设置。");}
+            };
+            f.Controls.Add(resume);
+            auto.Location=new Point(23,353);f.Controls.Add(auto);
+            if(!String.Equals(inbox,Home,StringComparison.OrdinalIgnoreCase)){
+                foreach(string category in new[]{"图片","文件"}){
+                    string old=Path.Combine(Home,category);
+                    if(Directory.Exists(old))Item(f,"旧"+category,category=="图片"?22:128,402,98,()=>OpenDir(old));
+                }
+            }
+            Item(f,"完成",234,402,206,()=>f.Close(),true);
+            Hint(f,"手动断开后不会自动恢复。互传、工具和模型按需开启。",462,30);
             try{f.ShowDialog(panel);}finally{f.Controls.Remove(auto);}
         }
     }
-    void OpenInbox(string category){
-        try{var dir=Directory.CreateDirectory(Path.Combine(Home,category));Process.Start("explorer.exe","\""+dir.FullName+"\"");}
-        catch{MessageBox.Show("无法打开附件目录。");}
-    }
     void CodexOptions(){
-        using(var f=Sheet("Codex · 面板设置",220)){
-            Hint(f,"默认连接桌面窗口。独立终端可用于未在桌面打开的对话。",20,56);
+        using(var f=Sheet("Codex · 连接选项",272)){
+            Hint(f,"直接连接无需插件。同步桌面窗口需要先关闭电脑上的 Codex，再由助手重新打开。",20,56);
             Item(f,"打开独立终端",22,88,200,()=>{f.Close();OpenTerminal();});
             cloudButton=Item(f,"检查官方云端",234,88,206,OfficialCloud);
-            cloudStatus=Hint(f,"云端会话在官方界面查看。",155,42);
+            cloudStatus=Hint(f,"云端会话在官方界面查看。",145,38);
+            var sync=Item(f,"同步 Codex 桌面窗口",22,195,418,()=>{
+                f.Close();if(child!=null){Toggle();if(child!=null)return;}OpenDesktop();
+            },true);
+            sync.Enabled=!joining && opening==null && !afterExit && !linked;
             f.ShowDialog(panel);
         }
     }
     void DshOptions(){
-        using(var f=Sheet("DSH NEXT · 面板设置",204)){
-            Hint(f,"启停和组合扫码需要新版糖点插件。在 DSH NEXT 的插件管理中添加本地插件，更新后重新加载。",22,70);
+        using(var f=Sheet("DSH NEXT · 插件管理",204)){
+            Hint(f,"在 DSH NEXT 中添加下方目录并启用插件。升级时请选新版目录并重载。配对和设备管理都在助手首页。",22,70);
             Item(f,"打开插件目录",22,116,200,()=>Process.Start("explorer.exe",Path.Combine(Runtime,"plugin")));
             Item(f,"检查插件",234,116,206,async ()=>{var result=await DshRequest("status");if(!f.IsDisposed)MessageBox.Show(f,result=="active"?"插件已连接":result=="inactive"?"插件已加载，当前未监听":"未收到回应，请更新或重载插件。","DSH NEXT");},true);
             f.ShowDialog(panel);
@@ -105,7 +123,7 @@ partial class Bridge {
         if(start && useCodex && !Directory.Exists(root)){Pick();if(!Directory.Exists(root))return;}
         if(useDsh && DshActive()!=start)ControlDsh(start);
         if(useCodex){
-            if(start && !afterExit && child==null && opening==null && !joining)OpenDesktop();
+            if(start && !afterExit && child==null && opening==null && !joining)QuickCodex();
             if(!start){afterExit=false;opening=null;if(child!=null)Toggle();Update();}
         }
     }
@@ -121,15 +139,25 @@ partial class Bridge {
         var requestTask=invitation.Task;Send("invite:"+invitationId);
         return await Task.WhenAny(requestTask,Task.Delay(3000))==requestTask?await requestTask:"";
     }
-    void ScanHosts(){
-        bool cReady=child!=null && status=="ready" && (linked || terminalPort>0),dReady=DshActive();
-        if(!cReady && !dReady){MessageBox.Show(panel,"请先启动 Codex 或 DSH NEXT 连接。已配对的手机可以直接重连。","扫码连接");return;}
+    bool scanning;
+    async void ScanHosts(){
+        if(scanning)return;
+        scanning=true;
+        try{
+            if(child==null && !DshActive() && opening==null && !joining && !afterExit)AllHosts(true);
+            for(int i=0;i<60 && !exiting && (controlling || (child!=null && status!="ready" && status!="offline" && status!="busy"));i++)await Task.Delay(100);
+            if(!exiting)ShowScan();
+        }finally{scanning=false;}
+    }
+    void ShowScan(){
+        bool cReady=child!=null && status=="ready",dReady=DshActive();
+        if(!cReady && !dReady){MessageBox.Show(panel,failure!=""?failure:"连接尚未就绪，请检查局域网和首页的连接状态。","扫码连接");return;}
         using(var f=Sheet("扫码连接这台电脑",592))using(var clock=new System.Windows.Forms.Timer{Interval=1000}){
             var c=new CheckBox{Left=30,Top=16,Width=185,Text="Codex",Checked=cReady,Enabled=cReady};
             var d=new CheckBox{Left=234,Top=16,Width=198,Text="DSH NEXT",Checked=dReady,Enabled=dReady};
             var picture=new PictureBox{Left=56,Top=99,Width=350,Height=350,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.White};
             f.Controls.AddRange(new Control[]{c,d,picture});
-            Hint(f,"仅供本人手机扫描。两项同时选中时需新版手机端，旧版请单选。配对会授予所选项目的对话和操作权限。",47,52);
+            Hint(f,"仅供本人手机扫描。新设备可续聊、审批和浏览本机磁盘。重扫保留原权限，SSH 默认关闭。",47,52);
             var note=Hint(f,"",460,62);DateTime until=DateTime.MinValue;
             Action clear=()=>{var old=picture.Image;picture.Image=null;if(old!=null)old.Dispose();clock.Stop();};
             Button refresh=null;

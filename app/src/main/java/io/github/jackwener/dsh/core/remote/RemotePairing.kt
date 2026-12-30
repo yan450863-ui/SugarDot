@@ -26,6 +26,12 @@ internal class RemotePairing(
     }
 
     companion object {
+        fun phoneName(brand: String? = android.os.Build.BRAND, model: String? = android.os.Build.MODEL): String {
+            val make = brand.orEmpty().trim()
+            val device = model.orEmpty().trim()
+            return (if (device.startsWith(make, ignoreCase = true)) device else "$make $device").trim().take(48).ifEmpty { "Android" }
+        }
+
         private const val PREFIX = "SugarDot/1 "
 
         fun parseScan(text: String): List<RemotePairing> {
@@ -60,14 +66,15 @@ internal class RemotePairing(
     @Serializable
     private class Reply(val key: String, val password: String, val username: String)
 
-    internal fun matches(saved: RemoteHost) = saved.hostKeyFingerprint == fingerprint && saved.displayKind == kind &&
+    internal fun matches(saved: RemoteHost) = (saved.hostKeyFingerprint == fingerprint ||
+        (saved.hostKeyFingerprint == null && saved.hostKey?.let(HostKeys::parse)?.let(HostKeys::fingerprint) == fingerprint)) && saved.displayKind == kind &&
         saved.filesOnly == filesOnly && saved.workspaceTools == workspaceTools && saved.coopOnly == coopOnly
 
     suspend fun exchange(id: String, previous: RemoteHost? = null, savedPassword: String? = null): Pair<RemoteHost, RemoteSecrets> = runInterruptible(Dispatchers.IO) {
         if (previous != null && previous.id == id && matches(previous) && previous.hostKey != null &&
             previous.user.matches(Regex("sd-[a-f0-9]{16}")) && !savedPassword.isNullOrBlank()) {
             require(HostKeys.parse(previous.hostKey)?.let(HostKeys::fingerprint) == fingerprint)
-            val saved = SshTarget(host, port, previous.user, password = savedPassword, trustedHostKey = previous.hostKey)
+            val saved = SshTarget(host, port, previous.user, password = savedPassword, trustedHostKey = previous.hostKey, phoneName = phoneName())
             val receipt = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray()).joinToString("") { "%02x".format(it) }
             // Never issue a replacement device on a transport failure or use an expired invitation.
             SshConnection.open(saved, "sugardot-resume-v1 $receipt").use { connection ->
@@ -81,7 +88,7 @@ internal class RemotePairing(
             val name = if (previous.name == "$label · ${previous.host}") "$label · $host" else previous.name
             return@runInterruptible previous.copy(host = host, port = port, name = name) to RemoteSecrets()
         }
-        val target = SshTarget(host, port, user, password = token, pairingFingerprint = fingerprint)
+        val target = SshTarget(host, port, user, password = token, pairingFingerprint = fingerprint, phoneName = phoneName())
         SshConnection.open(target, "sugardot-pair-v1").use { connection ->
             val timer = Timer("pairing-timeout", true)
             timer.schedule(15_000L) { connection.close() }

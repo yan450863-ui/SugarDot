@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { open, opendir } from 'node:fs/promises'
 import path from 'node:path'
-import { checkNode, permitted, desktopPreview } from './previews.js'
+import { checkNode, permitted, desktopPreview, linkedFile, localDrives } from './previews.js'
 import { mobileInbox } from './mobile-inbox.js'
 
 const chunk = 384 * 1024
@@ -140,18 +140,49 @@ export function lanFiles(root, signal, allowed, project = false) {
 }
 
 // Reuse the chunk reader without exposing LAN uploads, search or jobs to a chat.
-export function projectFiles(signal) {
+export function projectFiles(signal, base, allFolders = () => false) {
   const transfers = new Map()
   return async (folder, action, params, allowed) => {
     if (signal.aborted || !allowed()) return {error:'files-locked'}
-    if (action === 'files' || action === 'preview') return desktopPreview(folder, action, params, allowed)
+    const wide = !!allFolders()
+    const link = action === 'files' && params.link != null
+    const ref = link && linkedFile(folder, params.link, base, wide)
+    if (link && !ref) return {error:'files-locked'}
+    let relative = link ? ref.path : params.path ?? ''
+    if (typeof relative !== 'string') return {error:'files-unavailable'}
+    let directory = base
+    let permit = allowed
+    if (relative === '@drives' || relative.startsWith('@drives/')) {
+      if (!wide) return {error:'files-locked'}
+      permit = () => allowed() && allFolders()
+      const letters = localDrives()
+      if (relative === '@drives' && action === 'files') {
+        return {files:letters.map(name => ({kind:'folder',name:name+':',path:'@drives/'+name}))}
+      }
+      const [,letter,...parts] = relative.split('/')
+      if (!letters.includes(letter)) return {error:'files-locked'}
+      directory = letter + ':\\'
+      relative = parts.join('/')
+    }
+    if (link) {
+      try {
+        const {info} = await resolveFile(directory, relative, true)
+        if (permit()) return {files:[{...ref,size:info.size}]}
+      } catch { return {error:'files-unavailable'} }
+      return {error:'files-locked'}
+    }
+    if (action === 'files' || action === 'preview') {
+      const result = await desktopPreview(directory, action, {...params,path:relative}, permit)
+      if (action === 'files' && !relative && directory === base && wide && result.files) result.drives = true
+      return result
+    }
     if (typeof params.transfer !== 'string' || !params.transfer) return {error:'files-unavailable'}
     const lane = params.previewOnly === 1 ? 'preview' : 'save'
     if (action === 'fileFetch') {
       transfers.get(lane)?.controller.abort()
       const controller = new AbortController()
       const scope = AbortSignal.any([signal, controller.signal])
-      transfers.set(lane,{id:params.id, key:params.transfer, folder, controller, read:lanFiles(folder,scope,allowed,true)})
+      transfers.set(lane,{id:params.id, key:params.transfer, folder, controller, permit, read:lanFiles(directory,scope,permit,true)})
     }
     const task = transfers.get(lane)
     if (!task || task.id !== params.id || task.folder !== folder || task.key !== params.transfer)
@@ -161,8 +192,9 @@ export function projectFiles(signal) {
       transfers.delete(lane)
       return {accepted:true}
     }
-    const block = await task.read(action === 'fileFetch' ? 'fetch' : 'next',params)
-    if (!allowed() || transfers.get(lane) !== task) return {error:'files-locked'}
+    if (!task.permit()) { task.controller.abort(); transfers.delete(lane); return {error:'files-locked'} }
+    const block = await task.read(action === 'fileFetch' ? 'fetch' : 'next',{...params,path:relative})
+    if (!task.permit() || transfers.get(lane) !== task) return {error:'files-locked'}
     if (block.sha256 || block.error) { task.controller.abort(); transfers.delete(lane) }
     return block
   }

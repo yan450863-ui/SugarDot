@@ -100,7 +100,7 @@
     <string name="remote_err_other">Ошибка удалённого подключения: %1$s</string>
     <string name="remote_refresh_connection">Обновить соединение</string>
     <string name="remote_refresh_connection_desc">Проверить адрес и восстановить рабочую среду</string>
-    <string name="remote_dsh_pair_again">Повторите сопряжение с помощью QR-кода на компьютере</string>
+    <string name="remote_dsh_pair_again">Не удалось выполнить сопряжение. Откройте SugarDot Bridge на компьютере и заново отсканируйте QR-код для подключения.</string>
     <string name="remote_dsh_check_address">Проверьте службу и сеть. Если адрес изменился, снова отсканируйте код.</string>
     <string name="remote_scan">Сканировать код</string>
     <string name="remote_scan_prompt">Отсканируйте код сопряжения SugarDot или код входа DSH Web</string>

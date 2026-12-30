@@ -1,3 +1,4 @@
+import { projectDirectory, projectFolders } from './previews.js'
 import { realpath } from 'node:fs/promises'
 import path from 'node:path'
 import { mobileInbox } from './mobile-inbox.js'
@@ -33,7 +34,7 @@ function message(event) {
   if (text) return { seq, role: user ? 'user' : 'assistant', text }
 }
 
-function history(events, before, tools, running, folder) {
+function history(events, before, tools, running, folder, base, wide) {
   // DSH exposes tool names and lifecycle only. Keep raw arguments and output on the desktop.
   const results = new Map()
   const messages = []
@@ -54,7 +55,7 @@ function history(events, before, tools, running, folder) {
     }
     let item = message(event)
     if (folder && item && (item.role === 'user' || item.role === 'assistant')) {
-      const refs = messageFiles(folder,item.text,event.data?.content ?? event.data?.message?.content)
+      const refs = messageFiles(folder,item.text,event.data?.content ?? event.data?.message?.content,base,wide)
       if (refs.length) item.attachments = refs
     }
     if (tools && event.type === 'tool/call') {
@@ -103,7 +104,7 @@ function sessionPermissions(service, agent, projection, canControl) {
 const safeName = name => typeof name === 'string' && !name.includes('://') && name.trim() ? name.trim().slice(0, 100) : undefined
 
 export function desktopChannel(ctx, root, authorized, signal, options = {}) {
-  const files = projectFiles(signal)
+  const files = projectFiles(signal, root, options.allFolders)
   const known = new Set()
   const canUpload = () => authorized() && Boolean(options.uploads?.())
   const inbox = mobileInbox(signal, canUpload, true)
@@ -219,7 +220,7 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
         inside(root, await realpath(header.cwd)) && inside(root, await realpath(folder))
       if (before === scopeOnly) return { folder, withinProject, origin: header.origin }
       const page = history(events, before, client.tools === 1, agent?.status === 'running',
-        withinProject && options.files?.() ? folder : null)
+        options.files?.() ? folder : null, root, options.allFolders?.())
       if (before === Infinity && options.uploads && client.workspace === 1) page.uploadAllowed = canUpload()
       if (metrics) {
         const summary = desktopMetrics(events, observation.projections?.values, page.messages, before === Infinity ? client.zone : undefined)
@@ -230,8 +231,8 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
       if (client.workspace === 1 && before === Infinity) {
         const grants = options.controls?.() && withinProject
         page.permissions = sessionPermissions(ctx.get('permissionPresets'), agent, observation.projections?.values?.permissions, grants)
-        page.downloads = Boolean(withinProject && options.files?.())
-        page.preview = withinProject ? (options.files?.() ? 'available' : 'grant') : 'outside'
+        page.downloads = Boolean(options.files?.())
+        page.preview = options.files?.() ? 'available' : withinProject ? 'grant' : 'outside'
         page.folder = path.basename(folder) || undefined
       }
       requireDesktop(visible(id, header.origin), 'hidden')
@@ -299,10 +300,14 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     const query = ctx.get('sessionQuery')
     requireDesktop(controller && query && ctx.get('workspaceRegistry'), 'unsupported')
     if (action === 'list') return list(controller, query, params.offset ?? 0)
-    if (action === 'create') {
-      await checkPath(root)
+    const browse = () => !signal.aborted && authorized() && options.files?.()
+    if (action === 'projectFolders') return projectFolders([root], params, browse)
+    if (action === 'create' || action === 'createInFolder') {
+      const cwd = action === 'create' ? root : await projectDirectory([root], params, browse)
+      await checkPath(cwd)
       check()
-      const { sessionId } = await controller.create({ cwd: root })
+      if (action === 'createInFolder') requireDesktop(browse(), 'files-locked')
+      const { sessionId } = await controller.create({ cwd })
       known.add(sessionId)
       return { id: sessionId }
     }
@@ -345,7 +350,6 @@ export function desktopChannel(ctx, root, authorized, signal, options = {}) {
     if (['files','preview','fileFetch','fileNext','fileCancel'].includes(action)) {
       requireDesktop(options.files?.(), 'files-locked')
       const scope = await read(query, id, scopeOnly)
-      requireDesktop(scope.withinProject, 'files-locked')
       const allowed = () => !signal.aborted && authorized() && options.files?.() && visible(id, scope.origin) &&
         (!ctx.agents.get(id) || ctx.workingDirectory.get(ctx.agents.get(id).session) === scope.folder)
       return files(scope.folder, action, params, allowed)

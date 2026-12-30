@@ -1,0 +1,13 @@
+<resources>
+    <string name="pc_choose">New chat in folder</string>
+    <string name="pc_folder_error">Check the desktop update and folder permissions, then reopen this folder.</string>
+    <string name="pc_no_children">No subfolders</string>
+    <string name="pc_more">Load more</string>
+    <string name="pc_ps_saved">Connect with this phone’s saved pairing</string>
+    <string name="pc_drives">Local drives</string>
+    <string name="pc_ps_paired">Enable SSH for this phone in Device Management on the PC. The saved pairing is used automatically. Update the assistant or DSH plugin if the switch is missing.</string>
+    <string name="pc_ps_hint">Enter SSH credentials to open the terminal without DSH</string>
+    <string name="pc_reconnect">Reconnect</string>
+    <string name="pc_stop">Disconnect</string>
+    <string name="pc_run">Run</string>
+</resources>

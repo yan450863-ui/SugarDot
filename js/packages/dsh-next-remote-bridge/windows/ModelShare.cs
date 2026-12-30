@@ -16,7 +16,7 @@ partial class Bridge {
     void StopModels(){
         StopService(ref models);
         shareUrl=shareKey=null; sharedIds=null;
-        if(modelButton!=null)modelButton.Text="开始共享";
+        if(modelButton!=null){modelButton.Text="开始共享";SetToggle(modelButton,false);}
     }
     static bool PrivateNic(System.Net.IPAddress ip){
         var b=ip.GetAddressBytes();return b.Length==4 && (b[0]==10 || b[0]==192 && b[1]==168 || b[0]==172 && b[1]>=16 && b[1]<=31);
@@ -249,7 +249,7 @@ partial class Bridge {
                     var line=await p.StandardOutput.ReadLineAsync();if(f.IsDisposed || exiting)return;if(line==null)throw new IOException();
                     if(share){
                         var result=json.Deserialize<Dictionary<string,string>>(line);shareUrl=result["url"];shareKey=result["key"];
-                        sharedIds=ids;models=p;p=null;modelButton.Text="停止共享";reveal.Checked=false;
+                        sharedIds=ids;models=p;p=null;modelButton.Text="停止共享";SetToggle(modelButton,true);reveal.Checked=false;
                     }else{
                         if(list.Items.Count>0)editor.selected=list.CheckedItems.Cast<string>().ToArray();
                         list.Items.Clear();foreach(var id in json.Deserialize<Dictionary<string,string[]>>(line)["models"])list.Items.Add(id,editor.selected.Contains(id));

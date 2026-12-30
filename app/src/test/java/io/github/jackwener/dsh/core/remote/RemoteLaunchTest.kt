@@ -8,6 +8,17 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 
 class RemoteLaunchTest {
+    @Test fun phoneLabelIsNotThePairingIdentity() {
+        assertEquals("Redmi K70", RemotePairing.phoneName("Redmi", "K70"))
+        assertEquals("Redmi K70", RemotePairing.phoneName("REDMI", "Redmi K70"))
+        assertEquals("Android", RemotePairing.phoneName(null, null))
+        val code = RemotePairing("192.168.1.8", 2223, "sugardot-codex", "key1", "new")
+        val saved = code.pairedHost("a", "sd-1234567890abcdef", "dummy", null).copy(host = "192.168.1.7")
+        assertTrue(code.matches(saved))
+        assertFalse(code.matches(saved.copy(hostKeyFingerprint = "key2")))
+        assertFalse(code.matches(saved.copy(kind = RemoteKind.DshNext)))
+    }
+
     @Test fun pairedScanRequiresTwoDistinctServicesOnOnePrivateHost() {
         val codex = """SugarDot/1 {"host":"192.168.2.9","port":2223,"user":"sugardot-codex","fingerprint":"SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","token":"TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"}"""
         val dsh = codex.replace("2223", "2222").replace("-codex", "").replace("AAA", "BBB").replace("TTT", "UUU")

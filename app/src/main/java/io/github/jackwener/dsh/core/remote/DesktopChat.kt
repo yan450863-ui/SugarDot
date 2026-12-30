@@ -113,7 +113,7 @@ internal data class DesktopReply(
     val summary: DesktopMetrics? = null,
     val permissions: DesktopPermissions? = null, val preview: String? = null, val folder: String? = null,
     val filesAllowed: Boolean? = null, val controlsAllowed: Boolean? = null,
-    val downloads: Boolean = false,
+    val downloads: Boolean = false, val drives: Boolean = false,
     val files: List<DesktopFile> = emptyList(), val document: DesktopDocument? = null, val limited: Boolean = false,
 )
 

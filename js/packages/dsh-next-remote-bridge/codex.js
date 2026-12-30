@@ -1,3 +1,4 @@
+import { projectDirectory, projectFolders } from './previews.js'
 import { randomUUID } from 'node:crypto'
 import { execFile, spawn } from 'node:child_process'
 import { realpath } from 'node:fs/promises'
@@ -173,7 +174,7 @@ function inside(root, directory) {
     relative !== '..' && !relative.startsWith('..' + path.sep)
 }
 
-function history(thread, before, rich = false, files = false, base = 0) {
+function history(thread, before, rich = false, files = false, base, wide) {
   const messages = []
   let seq = base
   let size = 0
@@ -185,7 +186,7 @@ function history(thread, before, rich = false, files = false, base = 0) {
       const text = user
         ? (item.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('')
         : item.type === 'agentMessage' ? item.text : tool?.title || tool?.kind || ''
-      const refs = files ? messageFiles(thread.cwd,text || '',user ? item.content : [item]) : []
+      const refs = files ? messageFiles(thread.cwd,text || '',user ? item.content : [item],base,wide) : []
       if (!text && !refs.length) {
         if (base) seq++ // Paged positions count raw items, including hidden ones.
         continue
@@ -204,9 +205,9 @@ function history(thread, before, rich = false, files = false, base = 0) {
   return { messages, more }
 }
 
-export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = [], preview = () => false) {
-  const files = projectFiles(signal)
+export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = [], preview = () => false, allFolders = () => false) {
   const rootPath = path.resolve(root)
+  const files = projectFiles(signal, rootPath, allFolders)
   const roots = [rootPath, ...extraRoots].map(p => path.resolve(p)).sort((a,b) => b.length-a.length)
   const projectRoot = dir => roots.find(base => inside(base,dir))
   let rootReal
@@ -663,8 +664,9 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     return entries
   }
 
-  async function create() {
-    const result = await call('thread/start', { ...options }, 60_000)
+  async function create(cwd) {
+    check()
+    const result = await call('thread/start', { ...options, cwd }, 60_000)
     const thread = result?.thread
     if (!thread?.id || !await visibleThread(thread)) throw new CodexError('hidden')
     const state = remember(thread)
@@ -701,7 +703,13 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     if (!inside(base, await realpath(rootPath))) throw new CodexError('hidden')
     if (action === 'models') return { models: await catalog() }
     if (action === 'list') return list(params.offset ?? 0)
-    if (action === 'create') return create()
+    if (action === 'projectFolders' || action === 'createInFolder') {
+      const projects = [rootPath, ...extraRoots]
+      const allowed = () => authorized() && preview()
+      if (action === 'projectFolders') return projectFolders(projects, params, allowed)
+      return create(await projectDirectory(projects, params, allowed))
+    }
+    if (action === 'create') return create(rootPath)
     const id = params.id
     if (typeof id !== 'string' || !id) throw new CodexError('hidden')
     let state = known.get(id)
@@ -735,7 +743,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
         }
       }
       const selected = await selectedModel(state, thread)
-      const page = recent || history(thread, params.before ?? Infinity, params.tools === 1, !!preview())
+      const page = recent || history(thread, params.before ?? Infinity, params.tools === 1, !!preview(), rootPath, allFolders())
       const latest = thread.turns?.at(-1)
       if (params.before == null && params.stream === 1 && typeof params.notify === 'function') {
         watch = { id, notify: params.notify }

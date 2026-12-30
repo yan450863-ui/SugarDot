@@ -1,0 +1,13 @@
+<resources>
+    <string name="pc_choose">Новый чат в папке</string>
+    <string name="pc_folder_error">Проверьте версию приложения на ПК и доступ к папке. Откройте её снова.</string>
+    <string name="pc_no_children">Нет вложенных папок</string>
+    <string name="pc_more">Загрузить ещё</string>
+    <string name="pc_ps_saved">Использовать сохранённое сопряжение</string>
+    <string name="pc_drives">Локальные диски</string>
+    <string name="pc_ps_paired">Включите SSH для этого телефона в управлении устройствами на ПК. Данные сопряжения будут использованы автоматически. Если переключатель отсутствует, обновите помощник или плагин DSH.</string>
+    <string name="pc_ps_hint">Введите данные SSH для подключения без DSH</string>
+    <string name="pc_reconnect">Подключиться</string>
+    <string name="pc_stop">Отключить</string>
+    <string name="pc_run">Выполнить</string>
+</resources>

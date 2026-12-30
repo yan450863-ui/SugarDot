@@ -88,7 +88,12 @@ internal fun ColumnScope.DesktopFiles(chat: DesktopChat, id: String, access: Str
         Row(Modifier.fillMaxWidth().padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(if (downloads) R.string.desktop_shared_files else R.string.desktop_preview_label), style = DshType.xxs12, color = workMuted)
-                Text("/$folder", style = DshType.s14m, color = workInk, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                val location = when {
+                    folder == "@drives" -> stringResource(R.string.pc_drives)
+                    folder.startsWith("@drives/") -> folder.removePrefix("@drives/").let { it.take(1) + ":/" + it.drop(2) }
+                    else -> "/$folder"
+                }
+                Text(location, style = DshType.s14m, color = workInk, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
             }
             IconBtn(R.drawable.dsw_refresh_outline, { response = null; offset = 0; revision++ }, enabled = !loading,
                 contentDescription = stringResource(R.string.desktop_refresh))
@@ -105,9 +110,12 @@ internal fun ColumnScope.DesktopFiles(chat: DesktopChat, id: String, access: Str
             data == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Spinner(22.dp, workBlue) }
             else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (data.drives && folder.isEmpty()) item {
+                    DButton(stringResource(R.string.pc_drives), { enter("@drives") }, Modifier.fillMaxWidth(), BtnVariant.Outline)
+                }
                 items(data.files, key = { it.name }) { item ->
                     val directory = item.kind == "folder"
-                    WorkCard(Modifier.pressable({ if (directory) enter(path(item.name)) else select(item) }, Radius.lg)) {
+                    WorkCard(Modifier.pressable({ if (directory) enter(item.path ?: path(item.name)) else select(item) }, Radius.lg)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             DIcon(if (directory) R.drawable.dsw_folder_open_outline else R.drawable.dsw_flat_list_outline,
                                 size = 19.dp, tint = if (directory) workBlue else workMuted)

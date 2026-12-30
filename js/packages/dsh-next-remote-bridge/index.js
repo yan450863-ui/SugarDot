@@ -11,7 +11,6 @@ import Schema from '@deepseek-ai/schemastery'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import { HarnessSdkJsonRpcServer } from '@deepseek-ai/dsh-sdk-jsonrpc-server'
 import { JsonRpcLineTransport } from '@deepseek-ai/dsh-sdk-protocol'
-import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import ssh2 from 'ssh2'
 
 export const name = 'sugardot-remote-bridge'
@@ -25,25 +24,6 @@ export const Config = Schema.object({
 })
 
 const secretKey = credentialKey(name, 'ssh-access')
-
-class PairingPanel extends TypertRemoteService {
-  constructor(ctx, manager) {
-    super(ctx, 'sugarDotPairing')
-    this.manager = manager
-  }
-
-  async open() {
-    if (this.ctx.invocation?.peer.principal.kind !== 'owner') throw new Error('仅限电脑端打开配对窗口')
-    await this.manager.show()
-    return true
-  }
-}
-
-Remote(PairingPanel.prototype.open, {
-  name: 'open',
-  kind: 'method',
-  addInitializer(initialize) { initialize.call(Object.create(PairingPanel.prototype)) },
-})
 
 async function accessRecord(ctx) {
   const existing = await ctx.credentials.readRecord(secretKey)
@@ -147,7 +127,7 @@ export async function apply(ctx, config) {
 
   const preferred = config.listenAddress.trim()
   if (preferred && !isPrivateIpv4(preferred)) throw new Error('Use a private IPv4 address for the bridge')
-  if (process.platform !== 'win32') throw new Error('此版本的扫码配对窗口需要 Windows')
+  if (process.platform !== 'win32') throw new Error('请在 Windows 上使用糖点连接助手和 DSH NEXT 插件')
   const clients = new Map()
 
   await ctx.effect(async () => {
@@ -156,6 +136,7 @@ export async function apply(ctx, config) {
     let manager
     const registry = channelRegistry((username, active) => manager.connected(username, active))
     const disconnect = username => {
+      manager?.stopTerminal(username)
       void registry.disconnect(username)
       for (const [client, owner] of clients) if (!username || owner === username) {
         clients.delete(client)
@@ -193,9 +174,9 @@ export async function apply(ctx, config) {
         async listen(address) {
           const server = new ssh2.Server({
             hostKeys: [record.privateKey], keepaliveInterval: 15000, keepaliveCountMax: 3,
-          }, client => {
+          }, (client, info) => {
             clients.set(client, undefined)
-            connectClient(client, installSdkChannel.bind(null, ctx), manager, clients, registry)
+            connectClient(client, installSdkChannel.bind(null, ctx), manager, clients, registry, isPrivateIpv4(info.ip))
             client.once('close', () => clients.delete(client))
           })
           await new Promise((resolve, reject) => {
@@ -213,7 +194,6 @@ export async function apply(ctx, config) {
       const home = process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA,'SugarDot','Bridge')
       const paused = home && path.join(home,'dsh-paused.flag')
       await listener.start(Boolean(paused && await fs.stat(paused).catch(()=>false)))
-      new PairingPanel(ctx, manager)
       // A local first-run request may suggest one project. It never carries a grant.
       if (process.env.LOCALAPPDATA && !process.env.NODE_TEST_CONTEXT) {
         try {

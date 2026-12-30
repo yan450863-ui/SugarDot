@@ -15,7 +15,7 @@
     <string name="remote_state_offline">离线</string>
     <string name="remote_tap_connect">点击连接</string>
     <string name="remote_tap_retry">点击重试</string>
-    <string name="remote_dsh_pair_again">配对验证失败，请在电脑上点「连接手机」重新扫码</string>
+    <string name="remote_dsh_pair_again">配对验证失败，请在电脑的糖点连接助手中点「扫码连接」后重新扫码</string>
     <string name="remote_dsh_check_address">请先检查电脑服务和网络，地址变更时再扫码</string>
     <string name="remote_reconnect">重新连接</string>
     <string name="remote_cancel_connect">取消连接</string>

@@ -23,7 +23,7 @@ import kotlinx.serialization.json.put
 internal data class DesktopDrawer(
     val rows: List<DesktopRow>, val selected: String?, val loading: Boolean,
     val connection: RemoteState, val error: String?, val assistants: List<String>,
-    val web: Boolean = false, val refresh: () -> Unit, val create: (String) -> Unit, val open: (DesktopRow) -> Unit,
+    val chooseFolder: (() -> Unit)? = null, val web: Boolean = false, val refresh: () -> Unit, val create: (String) -> Unit, val open: (DesktopRow) -> Unit,
 )
 
 /** List, never create or send, when the user opens or refreshes the sidebar. */
@@ -84,7 +84,14 @@ internal fun rememberDesktopDrawer(vm: HomeViewModel, host: RemoteHost, state: R
         }
     }
     val busy = loading || creating || state is RemoteState.Connecting
-    DesktopDrawer(rows, browser.id, busy, state, error, assistants, web = host.webHost, refresh = {
+    var choosing by remember { mutableStateOf(false) }
+    if (choosing && chat != null && assistants.isNotEmpty()) ProjectPicker(chat, assistants, { choosing = false }) { id, label, assistant ->
+        choosing = false
+        open(DesktopRow(id, "", label, false, System.currentTimeMillis(), assistant))
+    }
+    DesktopDrawer(rows, browser.id, busy, state, error, assistants,
+        chooseFolder = if (!host.webHost && chat != null) ({ choosing = true }) else null,
+        web = host.webHost, refresh = {
         if (!busy) {
             if (chat == null) vm.connectRemote(host.id) else revision++
             browser.refresh++
@@ -118,6 +125,10 @@ internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, n
             Text(if (feed.web) "DSH Web" else stringResource(R.string.desktop_chats), Modifier.weight(1f), style = DshType.s14m, color = c.labelPrimary)
             if (feed.connection !is RemoteState.Connected) Text(remoteStateText(feed.connection), style = DshType.xxs12, color = c.labelSecondary)
             else if (!feed.web && feed.error == null && feed.assistants.isNotEmpty()) {
+                feed.chooseFolder?.let { choose ->
+                    IconBtn(R.drawable.dsw_folder_open_outline, choose, size = 40.dp, iconSize = 18.dp,
+                        enabled = !feed.loading, contentDescription = stringResource(R.string.pc_choose))
+                }
                 var menu by remember { mutableStateOf(false) }
                 Box {
                     IconBtn(R.drawable.dsw_new_chat_outline, {
@@ -159,6 +170,74 @@ internal fun LazyListScope.desktopSessions(feed: DesktopDrawer, query: String, n
                 SessionLine(row.title, row.updated, if (row.running) RowStatus.Running else RowStatus.Idle,
                     row.id == feed.selected, now, { feed.open(row) },
                     marker = if (row.running) Dsh.colors.info to R.string.desktop_active else null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectPicker(chat: DesktopChat, sources: List<String>, close: () -> Unit,
+                          open: (String, String, String) -> Unit) {
+    val scope = rememberCoroutineScope()
+    var source by remember { mutableStateOf(sources.first()) }
+    var root by remember(source) { mutableStateOf<DesktopFile?>(null) }
+    var path by remember(source) { mutableStateOf("") }
+    var creating by remember { mutableStateOf(false) }
+    val label = listOfNotNull(root?.name, path.takeIf { it.isNotBlank() }).joinToString("/")
+    fun back() {
+        when {
+            creating -> Unit
+            path.isNotEmpty() -> path = path.substringBeforeLast('/', "")
+            root != null -> root = null
+            else -> close()
+        }
+    }
+    key(source, root, path) {
+        var items by remember { mutableStateOf(emptyList<DesktopFile>()) }
+        var offset by remember { mutableIntStateOf(0) }
+        var next by remember { mutableStateOf<Int?>(null) }
+        var loading by remember { mutableStateOf(true) }
+        var error by remember { mutableStateOf<String?>(null) }
+        suspend fun request(action: String) = chat.request(action) {
+            put("assistant", source)
+            root?.let { put("project", checkNotNull(it.path).toInt()) }
+            put("path", path)
+            put("offset", offset)
+        }
+        LaunchedEffect(offset) {
+            loading = true
+            try {
+                val result = request("projectFolders")
+                items = items + result.files
+                next = result.next
+            } catch (e: Exception) { error = desktopError(e) }
+            finally { loading = false }
+        }
+        DDialog(::back, stringResource(R.string.pc_choose), buttons = {
+            DButton(stringResource(R.string.cancel), close, variant = BtnVariant.Outline, enabled = !creating)
+            DButton(stringResource(R.string.desktop_create), {
+                creating = true
+                scope.launch {
+                    try { open(checkNotNull(request("createInFolder").id), label, source) }
+                    catch (e: Exception) { error = desktopError(e, writing = true) }
+                    finally { creating = false }
+                }
+            }, enabled = root != null && !loading && !creating && error == null)
+        }) {
+            if (sources.size > 1) Row {
+                sources.forEach { name -> DButton(if (name == "codex") "Codex" else "DSH NEXT", { source = name },
+                    variant = if (source == name) BtnVariant.Primary else BtnVariant.Ghost, enabled = !creating) }
+            }
+            if (root != null) SettingsRow(label, onClick = { if (!creating) back() },
+                leading = { SettingsRowIcon(R.drawable.dsw_chevron_left_outline) })
+            if (creating || loading) Spinner(18.dp)
+            if (error != null) Text(stringResource(R.string.pc_folder_error), color = Dsh.colors.error)
+            else if (!creating) {
+                if (items.isEmpty() && !loading) Text(stringResource(R.string.pc_no_children))
+                for (item in items) SettingsRow(item.name, onClick = {
+                    if (root == null) root = item else path = if (path.isEmpty()) item.name else "$path/${item.name}"
+                }, leading = { SettingsRowIcon(R.drawable.dsw_folder_open_outline) })
+                next?.let { more -> DButton(stringResource(R.string.pc_more), { offset = more }, enabled = !loading, variant = BtnVariant.Ghost) }
             }
         }
     }

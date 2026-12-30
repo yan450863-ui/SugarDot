@@ -21,7 +21,7 @@ test('paired phone reopens, replaces a half-open channel, and can reconnect afte
     },
   })
   const listen = ssh2.Server.prototype.listen
-  let port, stop, record, panel, starts = 0, released = 0
+  let port, stop, record, starts = 0, released = 0
   const clients = new Set()
   t.after(async () => {
     for (const client of clients) client.destroy()
@@ -38,7 +38,6 @@ test('paired phone reopens, replaces a half-open channel, and can reconnect afte
   })
   const { apply } = await import('../index.js')
   const ctx = {
-    reflect: { provide: (name, service) => { if (name === 'sugarDotPairing') panel = service } },
     credentials: { readRecord: async () => record, modifyRecord: async (_, fn) => record = await fn(record) },
     effect: async fn => { stop = await fn() },
     inject: () => { starts++; return { dispose: async () => { released++ } } },
@@ -53,7 +52,9 @@ test('paired phone reopens, replaces a half-open channel, and can reconnect afte
   }
   const boot = () => apply(ctx, { listenAddress: '', port: 2223, username: 'fixture', allowedRoot: process.cwd() })
   await boot()
-  const paired = panel.manager
+  const { pairingManager } = await import('../pairing.js')
+  const paired = pairingManager({ record: record.payload, host: '192.168.77.9', port: 2222,
+    user: 'fixture', root: process.cwd(), save: async devices => { record.payload.devices = devices } })
   const invitation = JSON.parse(paired.refresh().slice('SugarDot/1 '.length))
   assert.equal(invitation.port, 2222)
   const identity = paired.authenticate('fixture', invitation.token)
