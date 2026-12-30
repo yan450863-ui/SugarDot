@@ -570,7 +570,7 @@ internal fun SessionControlCard(
     }
     when (page) {
         HeaderPage.Permission -> {
-            SugarPermissionHeader(showPrivacy = local, onHelp = { onPage(HeaderPage.PermissionHelp) })
+            SugarPermissionHeader(showPrivacy = local, codex = codex, onHelp = { onPage(HeaderPage.PermissionHelp) })
             if (local && BuildConfig.HAS_MAGPIE) {
                 Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) { PrivacyImageControl(refresh = false) }
             }
@@ -709,11 +709,11 @@ internal fun compactModelLabel(displayName: String, modelId: String): String {
 }
 
 @Composable
-private fun SugarPermissionHeader(showPrivacy: Boolean, onHelp: () -> Unit) {
+private fun SugarPermissionHeader(showPrivacy: Boolean, codex: Boolean, onHelp: () -> Unit) {
     val colors = Dsh.colors
     Row(Modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(stringResource(R.string.sugar_permission_menu_title), Modifier.weight(1f), style = DshType.s14m,
+        Text(stringResource(if (codex) R.string.desktop_phone_access_title else R.string.sugar_permission_menu_title), Modifier.weight(1f), style = DshType.s14m,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (showPrivacy) {
             val vm: PrivacySettingsViewModel = hiltViewModel()

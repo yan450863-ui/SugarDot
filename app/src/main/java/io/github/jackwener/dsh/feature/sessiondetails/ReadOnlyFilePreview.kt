@@ -45,6 +45,7 @@ internal data class ReadOnlyDocument(val name: String, val mime: String, val tex
 
 @Composable
 internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Unit, browserUri: (suspend () -> Uri)? = null,
+                                 menuActions: @Composable (closeMenu: () -> Unit) -> Unit = {},
                                  load: suspend () -> ReadOnlyDocument) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -67,6 +68,7 @@ internal fun ReadOnlyFilePreview(name: String, identity: Any, onClose: () -> Uni
     val colors = Dsh.colors
     FilePreviewWindow(document?.name ?: name, text != null, format != null, render, wrap,
         { renderChoice = it }, { wrapChoice = it }, onClose, menuActions = { closeMenu ->
+                menuActions(closeMenu)
                 if (browserUri != null && document != null && browserMime != null) {
                         MenuItem(stringResource(R.string.file_preview_open_browser), {
                             closeMenu()

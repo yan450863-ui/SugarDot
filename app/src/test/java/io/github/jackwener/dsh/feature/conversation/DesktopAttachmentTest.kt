@@ -5,6 +5,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DesktopAttachmentTest {
+    @Test fun questionRepliesShowOnlyTheQuestionsAndAnswers() {
+        val reply = DesktopMessage(1, "user", """
+            <send_user_message_question_reply>
+            [{"questionItemId":"abc","question":"保存到哪里？","answer":"手机"},
+             {"questionItemId":"def","question":"替换吗？","answer":"保留两份"}]
+            </send_user_message_question_reply>
+        """.trimIndent())
+        assertEquals("保存到哪里？\n手机\n\n替换吗？\n保留两份", reply.mobileText())
+        assertNull(reply.copy(role = "assistant").desktopPrompt())
+        assertNull(reply.copy(text = reply.text.replace("\"answer\"", "\"other\"")).desktopPrompt())
+    }
+
     @Test fun progressAndFinalAnswerShareOneRowAndKeepSearchAnchors() {
         val items = listOf("user", "assistant", "assistant", "assistant", "user", "assistant")
             .mapIndexed { i, role -> DesktopMessage(i.toLong(), role, "message $i") }

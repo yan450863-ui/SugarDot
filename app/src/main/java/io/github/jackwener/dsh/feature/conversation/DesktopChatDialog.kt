@@ -462,7 +462,8 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             var menuPage by remember(open) { mutableStateOf(HeaderPage.Permission) }
                             val current = PermissionPreset.of(permissions.current)
                             Box {
-                                DButton(stringResource(R.string.desktop_access_label, stringResource(if (current == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(current))),
+                                DButton(stringResource(if (permissions.codex) R.string.desktop_phone_access_label else R.string.desktop_access_label,
+                                    stringResource(if (current == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(current))),
                                     { open = true }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
                                 DMenu(open, { open = false }, Modifier.width(296.dp)) {
                                     val choices = permissions.presets()

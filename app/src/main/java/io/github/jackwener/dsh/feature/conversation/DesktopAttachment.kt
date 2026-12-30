@@ -1,6 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.remote.DesktopMessage
+import kotlinx.serialization.json.*
 
 internal data class DesktopPrompt(val files: List<String>, val body: String) {
     val summary get() = (files + listOfNotNull(body.takeIf { it.isNotBlank() })).joinToString(" · ")
@@ -8,7 +9,22 @@ internal data class DesktopPrompt(val files: List<String>, val body: String) {
 
 // Parse only complete desktop envelopes. A desktop path is never a local phone URI.
 internal fun DesktopMessage.desktopPrompt(): DesktopPrompt? {
-    if (role != "user" || !text.trimStart().startsWith("# Files mentioned by the user:")) return null
+    if (role != "user") return null
+    val tag = "<send_user_message_question_reply>"
+    val endTag = "</send_user_message_question_reply>"
+    val raw = text.trim()
+    if (raw.startsWith(tag) && raw.endsWith(endTag)) {
+        val replies = runCatching {
+            Json.parseToJsonElement(raw.removePrefix(tag).removeSuffix(endTag)).jsonArray.map {
+                val pair = it.jsonObject
+                val question = pair.getValue("question").jsonPrimitive.content
+                val answer = pair.getValue("answer").jsonPrimitive.content
+                "$question\n$answer"
+            }
+        }.getOrNull() ?: return null
+        return if (replies.isEmpty()) null else DesktopPrompt(emptyList(), replies.joinToString("\n\n"))
+    }
+    if (!raw.startsWith("# Files mentioned by the user:")) return null
     val source = text.trimStart().replace("\r\n", "\n")
     val header = "# Files mentioned by the user:\n"
     val marker = "\n## My request:\n"

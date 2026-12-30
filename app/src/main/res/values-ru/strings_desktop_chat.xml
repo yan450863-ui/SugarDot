@@ -60,7 +60,9 @@
     <string name="desktop_full_locked">Полный доступ ограничен на компьютере.</string>
     <string name="desktop_full_once">Полный доступ действует один ход, затем снова только чтение.</string>
     <string name="desktop_codex_write">Запись в проект. Прочие действия могут требовать разрешения.</string>
-    <string name="desktop_phone_policy">Показаны права телефона. Права компьютера ещё не получены.</string>
+    <string name="desktop_phone_access_label">Доступ с телефона · %1$s</string>
+    <string name="desktop_phone_access_title">Запросы с телефона</string>
+    <string name="desktop_phone_policy">Права компьютера неизвестны. Отмечены права для запросов с этого телефона.</string>
     <string name="desktop_next_policy">Последняя политика компьютера — %1$s. Изменения применяются при отправке.</string>
     <string name="desktop_referenced_file">На компьютере</string>
     <string name="desktop_tool_count">Вызовов инструментов — %1$d</string>

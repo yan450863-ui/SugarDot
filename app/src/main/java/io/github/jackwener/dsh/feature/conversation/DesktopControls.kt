@@ -38,7 +38,8 @@ internal fun DesktopControls(session: DesktopSummary, change: ((PermissionPreset
             var page by remember { mutableStateOf<HeaderPage?>(null) }
             val canChange = (policy.writable || policy.requestAccess) && !session.running && change != null
             Box {
-                HeaderStatus(stringResource(R.string.sugar_current_permission, stringResource(if (policy.codex && preset == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(preset))),
+                HeaderStatus(stringResource(if (policy.codex) R.string.desktop_phone_access_label else R.string.sugar_current_permission,
+                    stringResource(if (policy.codex && preset == PermissionPreset.Ask) R.string.desktop_project_write else sugarPermissionLabel(preset))),
                     { page = HeaderPage.Permission }) { SugarShield(preset) }
                 DMenu(page != null, { page = null }, Modifier.width(296.dp)) {
                     SessionControlCard(page ?: HeaderPage.Permission, preset, { if (canChange) change(it) },

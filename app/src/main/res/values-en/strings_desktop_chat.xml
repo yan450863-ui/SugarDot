@@ -60,7 +60,9 @@
     <string name="desktop_full_locked">Full access is restricted for this device.</string>
     <string name="desktop_full_once">Full access lasts one turn, then returns to read-only.</string>
     <string name="desktop_codex_write">Write in this project. Other actions may require approval.</string>
-    <string name="desktop_phone_policy">Desktop policy unavailable. Showing the mobile policy.</string>
+    <string name="desktop_phone_access_label">Mobile access · %1$s</string>
+    <string name="desktop_phone_access_title">Requests from this phone</string>
+    <string name="desktop_phone_policy">Desktop permissions are unavailable. The selection shows the permissions for requests from this phone.</string>
     <string name="desktop_next_policy">Last known computer policy: %1$s. Selection applies on send.</string>
     <string name="desktop_referenced_file">On computer</string>
     <string name="desktop_tool_count">%1$d tool calls</string>

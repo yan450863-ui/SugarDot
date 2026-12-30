@@ -60,7 +60,9 @@
     <string name="desktop_full_locked">电脑已限制此设备的完全访问权限。</string>
     <string name="desktop_full_once">完全访问只用于下一轮，结束后恢复只读。</string>
     <string name="desktop_codex_write">可修改当前电脑项目，项目外操作按请求审批。</string>
-    <string name="desktop_phone_policy">显示手机本轮权限，桌面策略尚未同步。</string>
+    <string name="desktop_phone_access_label">手机权限 · %1$s</string>
+    <string name="desktop_phone_access_title">手机发起的请求</string>
+    <string name="desktop_phone_policy">尚未获取电脑端权限。勾选项仅表示手机发起请求时使用的权限。</string>
     <string name="desktop_next_policy">电脑接入时或上一轮为「%1$s」。所选权限在下次发送时生效。</string>
     <string name="desktop_referenced_file">电脑文件</string>
     <string name="desktop_tool_count">%1$d 次工具调用</string>
