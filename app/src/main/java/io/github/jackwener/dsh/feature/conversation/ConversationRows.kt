@@ -176,8 +176,9 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
 ): Int {
     val running = turn.status == TurnStatus.Running
     val open = running || expanded[processExpansionKey(turn)] == true
+    val steps = if (running) process else process.filterNot { it is Block.Text }
     if (!running && (process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null)) {
-        add(ConversationRow.Header(turn, open, process))
+        add(ConversationRow.Header(turn, open, steps))
     }
     var ordinal = 0
     fun addProcess() {
@@ -191,7 +192,8 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             }
             val run = process.subList(start, position)
             val tools = run.filterIsInstance<Block.Tool>()
-            val grouped = tools.size > 1
+            // The finished turn header already folds a single run. Opening it should show each call.
+            val grouped = tools.size > 1 && (running || tools.size != steps.size)
             if (grouped) {
                 val key = "${turn.key}/group/${run.first().key}"
                 val show = expanded[key] == true

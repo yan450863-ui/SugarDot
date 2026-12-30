@@ -369,6 +369,61 @@ class ConversationRowsTest {
         assertTrue(open.last() is ConversationRow.Footer)
     }
 
+    @Test fun openingCompletedProcessShowsAll24CallsWithoutASecondDisclosure() {
+        val events = mutableListOf<LoggedEvent>()
+        fun event(type: String, json: String) {
+            val seq = events.size + 1L
+            events += LoggedEvent(seq, type, seq * 1000, RpcJson.parseToJsonElement(json) as JsonObject)
+        }
+        event("turn/start", """{"turn":1}""")
+        event("assistant/message", """{"message":{"content":[{"type":"text","text":"Checking files"}]}}""")
+        repeat(24) { i ->
+            event("tool/call", """{"name":"read","callId":"call_0","arguments":"{}"}""")
+            event("tool/result", """{"message":{"toolCallId":"call_0","content":[{"type":"text","text":"file $i"}]}}""")
+        }
+        event("assistant/message", """{"message":{"content":[{"type":"text","text":"Done"}]}}""")
+        event("turn/end", """{"turn":1,"reason":{"kind":"completed"}}""")
+        val conv = Projector.conversation(events, running = false)
+        val cache = ConversationRowCache()
+        val folded = cache.project(conv, emptyMap())
+        assertEquals(24, header(folded).process.size)
+        assertFalse(folded.any { it is ConversationRow.Step || it is ConversationRow.Group })
+        val rows = cache.project(conv, mapOf(processExpansionKey(conv.turns.single()) to true))
+        val calls = rows.filterIsInstance<ConversationRow.Step>().map { it.block as Block.Tool }
+        assertEquals(List(24) { "file $it" }, calls.map { it.result })
+        assertEquals(rows.size, rows.map { it.key }.distinct().size)
+        assertEquals(listOf("Checking files", "Done"), rows.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+        assertEquals(folded, cache.project(conv, emptyMap()))
+    }
+
+    @Test fun progressStaysBetweenRunsAndFoldingNeverShowsReasoning() {
+        val blocks = listOf(Block.Reasoning("r", "private"), Block.Text("a", "Starting", false),
+            tool(1), tool(2), Block.Text("b", "Checking", false), tool(3), tool(4), Block.Text("c", "Done", false))
+        val live = conversation(true).turns.single().copy(blocks = blocks)
+        val done = live.copy(status = TurnStatus.Completed, endTime = 1)
+        fun rows(turn: Turn, expansion: Map<String, Boolean>) = conversationRows(Conversation(listOf(turn)), expansion)
+        val running = rows(live, emptyMap())
+        val groups = running.filterIsInstance<ConversationRow.Group>()
+        assertEquals(listOf(listOf(tool(1), tool(2)), listOf(tool(3), tool(4))), groups.map { it.tools })
+        val opened = groups.associate { it.expansionKey to true }
+        for (turn in listOf(live, done)) {
+            val all = rows(turn, opened + (processExpansionKey(turn) to true))
+            assertEquals(blocks, all.mapNotNull {
+                when (it) {
+                    is ConversationRow.Text -> it.block
+                    is ConversationRow.Step -> it.block
+                    else -> null
+                }
+            })
+        }
+        val folded = rows(done, opened)
+        assertFalse(folded.any { it is ConversationRow.Step || it is ConversationRow.Group })
+        val text = folded.filterIsInstance<ConversationRow.Text>()
+        assertEquals(listOf("Starting", "Checking", "Done"), text.map { it.block.text })
+        assertEquals("Done", reply(folded).block.text)
+        assertEquals(running.filterIsInstance<ConversationRow.Text>().map { it.key }, text.map { it.key })
+    }
+
     @Test fun completedWebProcessCanExpandWhenTheProviderReusesACallId() {
         fun event(seq: Long, type: String, json: String) = LoggedEvent(
             seq, type, seq * 1000, RpcJson.parseToJsonElement(json) as JsonObject,
