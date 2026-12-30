@@ -39,6 +39,10 @@ class DesktopStateTest {
         assertEquals(partial, partial.withLive(frame.copy(text = "ab")))
         assertEquals(page, page.withLive(frame.copy(turn = "old")))
         assertEquals(2, partial.withLive(frame.copy(text = "abcd")).messages.size)
+        val tool = DesktopMessage(3, "tool", "search", itemId = "search", turnId = "t")
+        val next = partial.copy(messages = partial.messages + tool).withLive(frame.copy(text = "abcd"))
+        assertEquals("abcd", next.messages[1].text)
+        assertEquals(tool, next.messages.last())
         assertEquals(page.copy(running = false), page.copy(running = false).withLive(frame))
     }
     private fun page(vararg ids: Long, more: Boolean = true) = DesktopReply(

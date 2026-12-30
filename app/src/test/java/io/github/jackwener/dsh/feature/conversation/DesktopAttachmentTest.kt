@@ -1,6 +1,8 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.remote.DesktopMessage
+import io.github.jackwener.dsh.core.remote.DesktopTool
+import io.github.jackwener.dsh.core.session.Block
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -42,7 +44,7 @@ class DesktopAttachmentTest {
     @Test fun commandGroupsAndFinalAnswerStaySeparate() {
         val intro = DesktopMessage(1, "assistant", "检查", turnId = "a", phase = "commentary")
         val command = DesktopMessage(2, "tool", "cmd", turnId = "a",
-            tool = io.github.jackwener.dsh.core.remote.DesktopTool("command", "failed", exit = 1))
+            tool = DesktopTool("command", "failed", exit = 1))
         val steps = listOf(intro, command, command.copy(seq = 3), intro.copy(seq = 4), command.copy(seq = 5))
         val final = intro.copy(seq = 6, phase = "final_answer", text = "完成")
         val pending = desktopReplyRows(steps, true).single()
@@ -51,7 +53,7 @@ class DesktopAttachmentTest {
         val shown = buildList<ConversationRow> {
             appendProcessRows(projected, projected.blocks, false, mapOf(processExpansionKey(projected) to true))
         }
-        assertTrue(shown.first() is ConversationRow.Header)
+        assertTrue(shown.single { it is ConversationRow.Header }.let { (it as ConversationRow.Header).expanded })
         assertEquals(3, shown.filterIsInstance<ConversationRow.Step>().size)
         assertEquals(2, shown.filterIsInstance<ConversationRow.Text>().size)
         val rows = desktopReplyRows(steps + final + intro.copy(seq = 7, turnId = "b"), true)
@@ -59,6 +61,40 @@ class DesktopAttachmentTest {
         assertEquals(steps, rows.first().process)
         assertEquals(final, rows.first().message)
         assertFalse(rows.first().processOnly)
+    }
+
+    @Test fun desktopImageViewsFoldSeparatelyAndKeepTheActiveCallVisible() {
+        val image = DesktopTool("image", "done", title = "photo.png")
+        val items = listOf(image.copy(kind = "read"), image, image).mapIndexed { i, tool ->
+            DesktopMessage(i + 1L, "tool", tool.title, turnId = "a", tool = tool)
+        }
+        val turn = desktopReplyRows(items, true).single().displayTurn(true, listOf(image.copy(status = "running")))
+        val rows = buildList<ConversationRow> { appendProcessRows(turn, turn.blocks, false, emptyMap()) }
+        assertTrue(rows.single { it is ConversationRow.Header }.let { (it as ConversationRow.Header).expanded })
+        assertTrue(rows.none { it is ConversationRow.Group })
+        val steps = rows.filterIsInstance<ConversationRow.Step>()
+        assertEquals(listOf("read", "view_image", "view_image", "view_image"), steps.map { (it.block as Block.Tool).name })
+        assertTrue(steps.last().live)
+        assertEquals(4, steps.size)
+        assertEquals(mapOf(ProcessKind.File to 1, ProcessKind.Image to 3), processCounts(turn.blocks))
+    }
+
+    @Test fun sameTurnKeepsAll24ToolsAcrossFilteredSequenceGaps() {
+        val steps = (1L..24L).map { n -> DesktopMessage(n * 2, "tool", "search", turnId = "a",
+            tool = DesktopTool("search", "done", detail = "q$n")) }
+        val summary = DesktopMessage(1, "assistant", "summary", turnId = "a", phase = "reasoning_summary")
+        val answer = summary.copy(seq = 50, text = "answer", phase = "final_answer")
+        val turn = desktopReplyRows(listOf(summary) + steps + answer, true).single().displayTurn(false, emptyList())
+        assertEquals(24, processCounts(turn.blocks)[ProcessKind.Search])
+        assertTrue(turn.blocks.first() is Block.Reasoning)
+        fun rows(open: Map<String, Boolean>) = buildList<ConversationRow> {
+            appendProcessRows(turn, turn.blocks, true, open)
+        }
+        assertEquals(1, rows(emptyMap()).size)
+        val expanded = mapOf(processExpansionKey(turn) to true)
+        val group = rows(expanded).filterIsInstance<ConversationRow.Group>().single()
+        assertEquals(24, group.tools.size)
+        assertEquals(24, rows(expanded + (group.expansionKey to true)).filterIsInstance<ConversationRow.Step>().count { it.grouped })
     }
 
     private fun message(files: String, body: String) = DesktopMessage(1, "user",

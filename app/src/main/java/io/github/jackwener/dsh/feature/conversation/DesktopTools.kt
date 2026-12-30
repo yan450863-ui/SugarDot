@@ -21,6 +21,7 @@ private fun DesktopTool.displayBlock(key: String): Block.Tool {
         "delete" -> "file_delete" to "path"
         "list" -> "file_list" to "path"
         "read" -> "read" to "path"
+        "image" -> "view_image" to "path"
         "web" -> "web_search" to "query"
         "search" -> "grep" to "pattern"
         else -> "desktop_tool" to "title"
@@ -43,8 +44,12 @@ internal fun DesktopReplyRow.displayTurn(streaming: Boolean, active: List<Deskto
     val blocks = buildList<Block> {
         process.forEach { event ->
             val slot = "$id/${event.seq}"
-            add(event.tool?.displayBlock(slot) ?: Block.Text(slot, event.text, interrupted = false,
-                streaming = streaming && event === message && active.isEmpty()))
+            add(when {
+                event.tool != null -> event.tool.displayBlock(slot)
+                event.phase == "reasoning_summary" -> Block.Reasoning(slot, event.text)
+                else -> Block.Text(slot, event.text, interrupted = false,
+                    streaming = streaming && event === message && active.isEmpty())
+            })
         }
         // Some hosts include a running step both in the transcript and the live snapshot.
         val logged = process.mapNotNull { it.tool }.filter { it.status == "running" }.toMutableList()
@@ -61,7 +66,6 @@ internal fun DesktopReplyRow.displayTurn(streaming: Boolean, active: List<Deskto
 internal fun DesktopProcessSummary(row: DesktopReplyRow, active: List<DesktopTool>, streaming: Boolean,
     open: Boolean, toggle: () -> Unit) {
     val turn = remember(row, streaming, active) { row.displayTurn(streaming, active) }
-    val live = remember(streaming) { SessionLive("", running = streaming, hostId = "desktop") }
     val groups = remember(turn.key) { mutableStateMapOf<String, Boolean>() }
     val expanded = groups.toMap()
     val projected = remember(turn, expanded, open) {
@@ -69,25 +73,11 @@ internal fun DesktopProcessSummary(row: DesktopReplyRow, active: List<DesktopToo
     }
     projected.forEach { item -> key(item.key) {
         if (item is ConversationRow.Text) {
-            Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).replyBubble()) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).replyBubble()) {
                 ReplyLinkPreview { AssistantMarkdown(item.block.text, item.block.streaming, offline = true) }
             }
-        } else TurnProcessRow(item, live, streaming, null, true, {}) { key ->
-            if (key == processExpansionKey(turn)) toggle() else groups[key] = groups[key] != true
+        } else TurnProcessRow(item, "", null, {}) { key, show ->
+            if (key == processExpansionKey(turn)) toggle() else groups[key] = show
         }
     } }
-}
-
-@Composable
-internal fun DesktopStatusLine(page: DesktopReply) {
-    val live = remember { SessionLive("", running = true, hostId = "desktop") }
-    val turn = remember(page.messages.lastOrNull(), page.activeTools) {
-        page.messages.lastOrNull()?.takeIf { it.role != "user" }?.let { last ->
-            val row = DesktopReplyRow(last, listOf(last))
-            row.displayTurn(true, page.activeTools)
-        }
-    }
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        RunningIndicator(live, turn, docked = true)
-    }
 }

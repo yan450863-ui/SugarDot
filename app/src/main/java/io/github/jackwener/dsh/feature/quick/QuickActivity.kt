@@ -205,7 +205,7 @@ class QuickActivity : ComponentActivity() {
                         } else if (!live.running && live.sessionId == currentId) {
                             ScreenDraftActions { prompt -> captureDraft(null, prompt) }
                         }
-                        if (review == null && (!conv.isEmpty || live.running)) {
+                        if (review == null && (!conv.isEmpty || live.running || composer.outgoing != null)) {
                             // weight(fill = false): the stream gives way first, so the composer / approval buttons stay on screen.
                             CompositionLocalProvider(LocalImageDraft provides composer.takeIf { it.sessionId == currentId }) {
                                 ChatStream(conv, live, list, onRetry = vm::retry, onContinue = { vm.continueTask() }, onOpenSettings = { openSettings(it) },

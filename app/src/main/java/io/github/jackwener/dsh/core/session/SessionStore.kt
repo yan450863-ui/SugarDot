@@ -592,23 +592,24 @@ class SessionStore @Inject constructor(
      * (dsh 排队发送) unless [now] is set (插话发送) or it carries images: then it is steered into the
      * running turn ([steer]).
      */
-    suspend fun send(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false, space: JianSpace? = null) {
+    suspend fun send(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false, space: JianSpace? = null): Boolean {
         // The session's preset is the store's (row value, or the settings default for a new id;
         // setPreset changes it): a caller's copy can belong to the previously shown session.
         val flow = flowOf(sessionId)
         val live = flow.value
         if (live.running && space != null) {
             val card = live.question?.takeIf { it.jianSpaceCard }
-            if (card != null && images.isEmpty() && spaceCards[card.requestKey]?.complete(space) == true) return
+            if (card != null && images.isEmpty() && spaceCards[card.requestKey]?.complete(space) == true) return true
             val task = browserTasks[sessionId]
-            if (images.isEmpty() && spaceAnswerOnly(text) && task?.specify(space) == true) return
+            if (images.isEmpty() && spaceAnswerOnly(text) && task?.specify(space) == true) return true
             if (now || images.isNotEmpty()) task?.specify(space)
         }
         if (!now && images.isEmpty() && flow.enqueueWhileRunning(QueuedMessage(UUID.randomUUID().toString(), text, space))) {
             checkpoints.capture(flow.value); reportQueue(flow.value)
-            return
+            return true
         }
-        if (flow.value.steerable) steer(sessionId, text, images, space) else prompt(sessionId, text, images = images, space = space)
+        if (!flow.value.steerable) return prompt(sessionId, text, images = images, space = space)
+        return steer(sessionId, text, images, space)
     }
 
     // A displayed queue always belongs to a loaded session. Never reload a deleted session on a stale tap.
@@ -644,10 +645,10 @@ class SessionStore @Inject constructor(
      * replaces ([SessionLive.withLogged]). A refused steer is not lost: while the run lasts it goes to
      * the queue (sent after the turn); with images, or once the run is over, through [prompt].
      */
-    private suspend fun steer(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), space: JianSpace? = null) {
+    private suspend fun steer(sessionId: String, text: String, images: List<Pair<String, String>> = emptyList(), space: JianSpace? = null): Boolean {
         val local = localDispatchFor(sessionId)
         val epoch = local.stopEpoch.get()
-        if (local.cancelling) return
+        if (local.cancelling) return false
         val id = UUID.randomUUID().toString()
         mutate(sessionId) { it.withSteer(SteerMessage(id, text, images.size, space = space)) }
         // The user spoke: the capability guards start again, as for a prompt (steering stays the same task).
@@ -662,7 +663,7 @@ class SessionStore @Inject constructor(
                 }
                 put("mode", "steer")
             }
-            val result = dispatchPrompt(sessionId, local, epoch) { sdk.request("session/prompt", request) } ?: return
+            val result = dispatchPrompt(sessionId, local, epoch) { sdk.request("session/prompt", request) } ?: return true
             mutate(sessionId) { it.steerAccepted(id, (result as? JsonObject)?.s("messageId")) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
@@ -671,10 +672,10 @@ class SessionStore @Inject constructor(
             val flow = flowOf(sessionId)
             val retry = flow.retryRefusedSteer(id)
             checkpoints.capture(flow.value); reportQueue(flow.value)
-            if (retry && !local.cancelling && local.stopEpoch.get() == epoch) {
+            if (retry) return !local.cancelling && local.stopEpoch.get() == epoch &&
                 prompt(sessionId, text, images = images, space = space)
-            }
         }
+        return true
     }
 
     /**

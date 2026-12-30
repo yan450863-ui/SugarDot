@@ -4,7 +4,7 @@ import {realpathSync} from 'node:fs'
 import {codexChannel} from '../codex.js'
 
 const row = (n, text = 'message') => ({turnId:'turn',item:{type:'agentMessage',id:String(n),text}})
-function fixture(t, rows, fail) {
+function fixture(t, rows, fail, preview = false) {
   const cwd = realpathSync('.')
   const ctrl = new AbortController()
   t.after(()=>ctrl.abort())
@@ -21,7 +21,7 @@ function fixture(t, rows, fail) {
     if (method==='thread/turns/list') return {data:[{id:'turn',status:'completed'}]}
     if (method==='config/read') return {config:{model:'local'}}
     throw Error(method)
-  })
+  }, undefined, undefined, undefined, [], () => preview)
   return {calls, read:before=>channel('read',{id:'thread',before,metrics:1,tools:1})}
 }
 
@@ -42,6 +42,19 @@ test('Codex opens a bounded page, keeps positions on refresh and pages across a 
   assert.equal(older.messages.at(-1).itemId,'12')
   assert.ok(calls.every(c=>!c.p.includeTurns && c.p.itemsView!=='full'))
   assert.ok(calls.filter(c=>c.method==='thread/items/list').every(c=>c.p.sortDirection==='desc' && c.timeout<45000))
+})
+
+test('paged records retain 24 tools, public summary and project file links', async t=>{
+  const tools = Array.from({length:24}, (_,i)=>({turnId:'turn',
+    item:{type:'commandExecution',id:'c'+i,command:'echo '+i,status:'completed'}}))
+  const {read}=fixture(t,[row(50, '[sample](./example.md)'), ...tools,
+    {turnId:'turn',item:{type:'reasoning', id:'r', summary:['public'],content:['not for display']}}], null, true)
+  const page=await read()
+  assert.equal(page.messages.filter(m=>m.tool).length,24)
+  assert.equal(page.messages[0].phase,'reasoning_summary')
+  assert.equal(page.messages[0].text,'public')
+  assert.equal(page.messages.at(-1).attachments[0].path,'example.md')
+  assert.ok(page.messages.every(m=>Number.isSafeInteger(m.seq)))
 })
 
 test('large replies split within a page without missing the preceding message',async t=>{

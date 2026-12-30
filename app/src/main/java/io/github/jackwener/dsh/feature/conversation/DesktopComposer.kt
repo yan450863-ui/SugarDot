@@ -15,7 +15,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
-import io.github.jackwener.dsh.core.remote.DesktopMessage
 import io.github.jackwener.dsh.core.remote.DesktopModel
 
 @Composable
@@ -24,18 +23,12 @@ internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: 
     val item = row.message
     if (item.role == "user" || item.role == "command") {
         val prompt = remember(item.role, item.text) { item.desktopPrompt() }
-        val body = prompt?.body ?: item.text
-        val width = (LocalConfiguration.current.screenWidthDp * .82f).dp
-        Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            prompt?.files?.forEach { name -> DesktopAttachmentCard(name, Modifier.widthIn(max = width)) }
-            if (body.isNotBlank()) UserBubble(body, Modifier.widthIn(max = width), offline = true, onDisclosure = {})
-        }
+        DesktopUserBubble(prompt ?: DesktopPrompt(emptyList(), item.text))
     } else {
         Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = if (streaming) 2.dp else 16.dp)) {
             DesktopProcessSummary(row, active, streaming, open, toggle)
             if (row.processOnly) return@Column
-            Column(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 2.dp).replyBubble()) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).replyBubble()) {
                 ReplyLinkPreview { AssistantMarkdown(item.text, streaming, offline = true) }
             }
             if (streaming) return@Column
@@ -48,6 +41,21 @@ internal fun DesktopBubble(row: DesktopReplyRow, speaker: ReadAloud, streaming: 
                         style = DshType.xxs12, color = ChatPalette.mutedInk, maxLines = 1, softWrap = false)
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun DesktopUserBubble(prompt: DesktopPrompt, failed: Boolean? = null) {
+    val width = (LocalConfiguration.current.screenWidthDp * .82f).dp
+    Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (failed != null && prompt.body.isBlank()) {
+            OutgoingBubble(prompt.summary, failed)
+        } else {
+            prompt.files.forEach { name -> DesktopAttachmentCard(name, Modifier.widthIn(max = width)) }
+            if (failed != null) OutgoingBubble(prompt.body, failed)
+            else if (prompt.body.isNotBlank()) UserBubble(prompt.body, Modifier.widthIn(max = width), offline = true, onDisclosure = {})
         }
     }
 }

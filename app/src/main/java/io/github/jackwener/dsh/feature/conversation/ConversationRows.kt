@@ -49,9 +49,10 @@ internal sealed interface ConversationRow {
     val turn: Turn
 
     data class User(override val turn: Turn) : ConversationRow { override val key = "${turn.key}/user" }
-    data class Header(override val turn: Turn, val expanded: Boolean, val process: List<Block>) : ConversationRow {
-        override val key = "${turn.key}/header"
-        val hasProcess get() = process.isNotEmpty() || turn.status == TurnStatus.Running
+    data class Header(override val turn: Turn, val expanded: Boolean, val process: List<Block>,
+                      val expansionKey: String = processExpansionKey(turn)) : ConversationRow {
+        override val key = "$expansionKey/header"
+        val hasProcess get() = process.isNotEmpty()
     }
     data class Group(override val turn: Turn, val tools: List<Block.Tool>, val expanded: Boolean, val expansionKey: String) : ConversationRow {
         override val key = expansionKey
@@ -175,48 +176,44 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
     turn: Turn, process: List<Block>, hasReply: Boolean, expanded: Map<String, Boolean>,
 ): Int {
     val running = turn.status == TurnStatus.Running
-    val open = running || expanded[processExpansionKey(turn)] == true
+    val processKey = processExpansionKey(turn)
+    val open = expanded[processKey] ?: running
     val steps = if (running) process else process.filterNot { it is Block.Text }
-    if (!running && (process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null)) {
+    if (process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null) {
         add(ConversationRow.Header(turn, open, steps))
     }
     var ordinal = 0
-    fun addProcess() {
-        var position = 0
-        while (position < process.size) {
-            val start = position
-            position++
-            val activity = process[start].foldKey()
-            if (activity != null) {
-                while (position < process.size && process[position].foldKey() == activity) position++
-            }
-            val run = process.subList(start, position)
-            val tools = run.filterIsInstance<Block.Tool>()
-            // The finished turn header already folds a single run. Opening it should show each call.
-            val grouped = tools.size > 1 && (running || tools.size != steps.size)
-            if (grouped) {
-                val key = "${turn.key}/group/${run.first().key}"
+    var position = 0
+    while (position < process.size) {
+        val start = position++
+        val block = process[start]
+        if (block is Block.Text) {
+            add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
+            continue
+        }
+        if (!open) continue
+        val activity = block.takeUnless { running }?.foldKey()
+        if (activity != null) {
+            while (position < process.size && process[position].foldKey() == activity) position++
+        }
+        if (position - start > 1) {
+            val tools = process.subList(start, position).filterIsInstance<Block.Tool>()
+            // A single finished run already has a disclosure on the turn header.
+            if (running || tools.size != steps.size) {
+                val key = "${turn.key}/group/${block.key}"
                 val show = expanded[key] == true
                 add(ConversationRow.Group(turn, tools, show, key))
                 if (!show) continue
             }
-            for (block in run) {
-                if (block is Block.Text) add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
-                else {
-                    val live = running && when (block) {
-                        is Block.Tool -> block.state == ToolState.Running
-                        is Block.Reasoning -> !hasReply && block === process.last()
-                        is Block.Compaction -> block.live
-                        else -> false
-                    }
-                    add(ConversationRow.Step(turn, block, live, grouped))
-                }
+            tools.forEach { add(ConversationRow.Step(turn, it, live = false, grouped = true)) }
+        } else {
+            val live = running && when (block) {
+                is Block.Tool -> block.state == ToolState.Running
+                is Block.Reasoning -> !hasReply && block === process.last()
+                is Block.Compaction -> block.live
+                else -> false
             }
-        }
-    }
-    if (open) addProcess() else {
-        for (block in process) if (block is Block.Text) {
-            add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
+            add(ConversationRow.Step(turn, block, live, grouped = false))
         }
     }
     return ordinal

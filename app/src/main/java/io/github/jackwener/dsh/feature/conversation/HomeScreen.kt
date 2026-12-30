@@ -485,7 +485,6 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     val prefill by vm.prefill.collectAsStateWithLifecycle()
     val lineage by vm.lineage.collectAsStateWithLifecycle()
     val artifacts by vm.workspaceArtifacts.collectAsStateWithLifecycle()
-    val engineState by vm.engineState.collectAsStateWithLifecycle()
     val requestedFile by vm.requestedWorkspaceFile.collectAsStateWithLifecycle()
     composer.resolveWorkspace = { java.io.File(vm.ensureWorkspace(composer.sessionId).rootPath) }
     val takePicture = rememberSugarPhotoCapture(draftFor(currentId), view == SessionView.Chat) {
@@ -511,7 +510,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
     // The projection is built asynchronously. Feeding another session's rows to a restored list
     // can clamp its saved scroll position before its own rows arrive.
     val conv = projection?.second?.takeIf { projection?.first == currentId && live.sessionId == currentId }
-    val empty = conv?.isEmpty == true && !live.running
+    val empty = conv?.isEmpty == true && !live.running && composer.outgoing == null
     // …and 轨迹, a view of the same session (not a page): Back returns to 对话.
     val waitingOnUser = live.approval != null || live.question != null || live.permission != null || live.takeover != null
     val composerOutsideTap = remember(composer) { ComposerOutsideTap() }
@@ -604,7 +603,6 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
             SessionHeaderPanel(vm, title, live, conv, onMenu, onSettings, openBrowser.takeIf { browserAvailable }, onDesktop)
         }
         val agentDisplay by vm.agentDisplay.collectAsStateWithLifecycle()
-        val screenRoute by vm.screenRoute.collectAsStateWithLifecycle()
         agentDisplay?.takeIf { conv != null && live.running }?.let { AgentPreview(vm, it) }
         CompositionLocalProvider(LocalImageDraft provides composer.takeIf { live.sessionId == currentId && it.sessionId == currentId }) {
             ConversationBody(vm, currentId, live, conv, empty, composer, actions,
@@ -614,7 +612,7 @@ private fun ConversationPane(vm: HomeViewModel, composer: ComposerState, drawerO
         if (conv != null) {
             if (!empty) Spacer(Modifier.height(6.dp))
             BottomDock(vm, composer, settings, live, conv, onAutomation, empty, onSettings, onSetup, takePicture,
-                engineState, screenRoute, downloads, locateDownload)
+                downloads, locateDownload)
         }
     }
     if (pickerOpen) {
@@ -732,7 +730,6 @@ private fun EmptyHero(vm: HomeViewModel, animateHome: Boolean, onQuickStart: (St
 @Composable
 private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Settings, live: SessionLive, conv: Conversation,
                        onAutomation: () -> Unit, empty: Boolean, onSettings: (String?) -> Unit, onSetup: () -> Unit, onTakePicture: () -> Unit,
-                       engineState: io.github.jackwener.dsh.core.engine.EngineState, screenRoute: io.github.jackwener.dsh.core.capability.ScreenRoute,
                        downloads: List<BackgroundDownload>, locateDownload: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         QueueDock(live.queue, onEdit = { q ->
@@ -745,9 +742,6 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
         if (settings.setupSkipped) {
             DButton(stringResource(R.string.setup_resume), onSetup, Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline)
-        }
-        if (live.running && !live.hasActionCard) {
-            ComposerActivityHint(live, conv.turns.lastOrNull(), engineState, screenRoute)
         }
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,
@@ -878,15 +872,20 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         val text = prepare(outgoing)
         val images = composer.images.map { it.mime to it.base64 }
         val editing = composer.editing
+        if (editing == null && !live.running) {
+            if (composer.outgoing?.failed == false) return@send
+            composer.outgoing = OutgoingMessage(text, images.size, conv.turns.lastOrNull { it.user != null }?.user?.seq)
+        }
+        val picked = composer.images.toList()
         composer.clear()
         // 编辑 (#2): the edited message goes to a new version of the conversation.
         if (editing != null) vm.resend(editing.messageId, io.github.jackwener.dsh.core.session.ForkKind.Edit, text, images, editing.attachments, space)
-        else vm.send(text, images, space = space, now = settings.busySend == io.github.jackwener.dsh.core.data.BusySend.Steer)
+        else vm.send(text, images, space = space, now = settings.busySend == io.github.jackwener.dsh.core.data.BusySend.Steer, picked = picked)
     }
     // Queued messages the run never sent (stopped / failed) come back into the composer.
     LaunchedEffect(live.sessionId, live.restoredDraft) {
         val draft = live.restoredDraft ?: return@LaunchedEffect
-        composer.text = listOf(draft, composer.text).filter { it.isNotBlank() }.joinToString("\n\n")
+        composer.text = listOf(draft, composer.text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
         vm.consumeRestoredDraft()
     }
     val modelNotice = if (needsModel) stringResource(R.string.sugar_select_model)

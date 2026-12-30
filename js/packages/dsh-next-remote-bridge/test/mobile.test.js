@@ -83,6 +83,7 @@ test('history and live tools keep phase, exit and bounded output, preserve legac
   assert.equal((await call('read')).messages.length,2)
   const page=await call('read',{tools:1})
   assert.deepEqual(page.messages.map(x=>x.phase||x.tool.kind),['commentary','command','create','search','final_answer'])
+  assert.ok(page.messages.every(m=>Number.isSafeInteger(m.seq)))
   assert.equal(page.messages[1].tool.exit,1)
   assert.equal(page.messages[1].tool.output.length,1800)
   assert.ok(!page.messages[1].tool.output.includes('private'))
@@ -93,6 +94,20 @@ test('history and live tools keep phase, exit and bounded output, preserve legac
   notify('item/completed',p)
   assert.deepEqual((await call('read',{tools:1})).activeTools,[])
   assert.equal(mobileTool({type:'mcpToolCall',tool:'lookup'}).kind,'tool')
+})
+
+test('image views stay distinct from file reads in history and live events',async t=>{
+  const image={type:'imageView',id:'photo',path:'D:\\pics\\截图.png'}
+  const read={type:'commandExecution',id:'read',commandActions:[{type:'read',name:'notes.txt'}]}
+  const {call,notify}=await fixture(t,[read,image])
+  const page=await call('read',{tools:1})
+  assert.deepEqual(page.messages.map(m=>m.tool.kind),['read','image'])
+  assert.equal(page.messages[1].tool.title,'截图.png')
+  notify('turn/started',{threadId:'thread',turn:{id:'live'}})
+  notify('item/started',{threadId:'thread',turnId:'live',item:image})
+  const [active]=(await call('read',{tools:1})).activeTools
+  assert.equal(active.kind,'image')
+  assert.equal(active.status,'running')
 })
 
 test('one flat folder per category, duplicate names preserve both files and send the resolved name',async t=>{

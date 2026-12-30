@@ -113,8 +113,11 @@ internal const val COMPOSER_IMAGE_MAX_EDGE = 1600
  */
 data class EditTarget(val messageId: String, val attachments: List<kotlinx.serialization.json.JsonObject>)
 
+internal data class OutgoingMessage(val text: String, val images: Int, val previousUser: Long?, val failed: Boolean = false)
+
 @Stable
 class ComposerState(val sessionId: String = "") {
+    internal var outgoing by mutableStateOf<OutgoingMessage?>(null)
     var resolveWorkspace: (suspend () -> File)? = null
     private var mutableEditorValue by mutableStateOf(TextFieldValue())
     internal var draftRevision = 0L

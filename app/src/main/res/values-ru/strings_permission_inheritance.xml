@@ -13,6 +13,16 @@
     <string name="card_skipped">Пропущено</string>
     <string name="card_allowed_once">Разрешено один раз</string>
     <string name="card_answer_count">Ответов %1$d · Пропущено %2$d</string>
+    <string name="outgoing_sending">Отправка</string>
+    <string name="outgoing_failed">Не удалось отправить</string>
+    <string name="command_finished_in">Команда выполнена за %1$s</string>
+    <string name="command_finished">Команда выполнена</string>
+    <string name="images_viewed">Просмотрено изображений: %1$d</string>
+    <string name="tool_view_image">Просмотр изображения</string>
+    <string name="process_image_count">Изображения</string>
+    <string name="searches_run">Поисковых запросов: %1$d</string>
+    <string name="commands_ran">Выполнено команд: %1$d</string>
+    <string name="commands_running">Выполняется команд: %1$d</string>
     <string name="process_command_count">Команды</string>
     <string name="process_tool_count">Инструменты</string>
     <string name="process_thought_count">Мысли</string>

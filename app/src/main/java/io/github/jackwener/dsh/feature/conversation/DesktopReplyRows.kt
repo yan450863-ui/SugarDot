@@ -2,9 +2,11 @@ package io.github.jackwener.dsh.feature.conversation
 
 import io.github.jackwener.dsh.core.remote.DesktopMessage
 
+private val DesktopMessage.isProcess get() = tool != null || phase == "commentary" || phase == "reasoning_summary"
+
 internal data class DesktopReplyRow(val message: DesktopMessage, val process: List<DesktopMessage> = emptyList()) {
     val key get() = process.firstOrNull()?.seq ?: message.seq
-    val processOnly get() = message.tool != null || message.phase == "commentary"
+    val processOnly get() = message.isProcess
     fun contains(seq: Long) = message.seq == seq || process.any { it.seq == seq }
 }
 
@@ -14,18 +16,19 @@ internal fun desktopReplyRows(messages: List<DesktopMessage>, codex: Boolean): L
     var first = 0
     while (first < messages.size) {
         var last = first
-        if ((codex || messages[first].tool != null || messages[first].phase == "commentary") && messages[first].role in setOf("assistant", "tool")) {
+        if ((codex || messages[first].isProcess) && messages[first].role in setOf("assistant", "tool")) {
             while (last < messages.lastIndex) {
                 val current = messages[last]
                 val next = messages[last + 1]
                 if (next.role != "assistant" && next.role != "tool" || current.stats != null ||
-                    current.phase == "final_answer" || codex && next.seq != current.seq + 1 ||
+                    current.phase == "final_answer" || // Paged Codex sequences include private or unsupported items that were skipped.
+                    codex && next.seq != current.seq + 1 && (current.turnId == null || next.turnId == null) ||
                     current.turnId != null && next.turnId != null && current.turnId != next.turnId) break
                 last++
             }
         }
         val tail = messages[last]
-        val end = if (tail.tool != null || tail.phase == "commentary") last + 1 else last
+        val end = if (tail.isProcess) last + 1 else last
         add(DesktopReplyRow(tail, messages.subList(first, end)))
         first = last + 1
     }

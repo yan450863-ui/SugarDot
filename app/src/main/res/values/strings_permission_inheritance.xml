@@ -13,6 +13,16 @@
     <string name="card_skipped">已跳过</string>
     <string name="card_allowed_once">已允许一次</string>
     <string name="card_answer_count">已回答 %1$d 题 · 跳过 %2$d 题</string>
+    <string name="outgoing_sending">正在发送</string>
+    <string name="outgoing_failed">发送失败</string>
+    <string name="command_finished_in">命令已在 %1$s 内运行完成</string>
+    <string name="command_finished">命令已完成</string>
+    <string name="images_viewed">已查看 %1$d 张图像</string>
+    <string name="tool_view_image">查看图像</string>
+    <string name="process_image_count">图像</string>
+    <string name="searches_run">已搜索 %1$d 次</string>
+    <string name="commands_ran">已运行 %1$d 条命令</string>
+    <string name="commands_running">正在执行 %1$d 条命令</string>
     <string name="process_command_count">命令</string>
     <string name="process_tool_count">工具</string>
     <string name="process_thought_count">思考</string>

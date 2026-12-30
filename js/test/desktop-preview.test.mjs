@@ -49,7 +49,8 @@ test('one paired device grant exposes the current route, file preview and allowe
   assert.equal(page.permissions.current, 'workspace-write')
   assert.equal(page.permissions.writable, true)
   assert.equal(page.preview, 'available')
-  assert.equal((await call('files')).files.length, 0)
+  assert.deepEqual((await call('files')).files.map(f => f.name), ['demo'])
+  assert.equal((await call('files', { path: 'demo' })).files.length, 0)
   const intent = { preset: 'read-only', expected: 'workspace-write' }
   agent.status = 'running'
   assert.equal((await call('permission', intent)).error, 'busy')
@@ -62,7 +63,7 @@ test('one paired device grant exposes the current route, file preview and allowe
   assert.equal(changes(), 1)
 })
 
-test('read only files under the active project, bound previews and reject traversal, sensitive files and revocation', async t => {
+test('read only files under the shared root, bound previews and reject traversal, sensitive files and revocation', async t => {
   const { call, folder, outside, grants, header, services } = await example(t)
   await mkdir(path.join(folder, '小图'))
   await writeFile(path.join(folder, '小图', '报告.md'), '# 项目说明')
@@ -81,21 +82,23 @@ test('read only files under the active project, bound previews and reject traver
   const shareStatus = await call('status', { id: header.id })
   assert.equal(shareStatus.filesAllowed, true)
   assert.equal(shareStatus.controlsAllowed, true)
-  const rows = (await call('files')).files
+  const rows = (await call('files', { path: 'demo' })).files
   assert.equal(rows[0].kind, 'folder')
   assert.deepEqual(rows.map(f => f.name).sort(), ['big.pdf', 'long.txt', '图.png', '小图'].sort())
-  assert.equal((await call('preview', { path: '小图/报告.md' })).document.content, '# 项目说明')
-  assert.equal((await call('preview', { path: 'long.txt' })).document.truncated, true)
-  assert.equal((await call('preview', { path: '图.png' })).document.content, 'iVBORw==')
-  assert.equal((await call('preview', { path: 'big.pdf' })).error, 'files-size')
+  assert.equal((await call('preview', { path: 'demo/小图/报告.md' })).document.content, '# 项目说明')
+  assert.equal((await call('preview', { path: 'demo/long.txt' })).document.truncated, true)
+  assert.equal((await call('preview', { path: 'demo/图.png' })).document.content, 'iVBORw==')
+  assert.equal((await call('preview', { path: 'demo/big.pdf' })).error, 'files-size')
   for (const pathname of ['jump/other.txt', 'linked.txt', 'credentials.json', '.env', '../other.txt', 'a:stream.txt', 'x.exe', '/file.txt'])
-    assert.deepEqual(await call('preview', { path: pathname }), { error: 'files-unavailable' })
+    assert.deepEqual(await call('preview', { path: pathname.startsWith('/') || pathname.startsWith('..') ? pathname : 'demo/' + pathname }), { error: 'files-unavailable' })
   header.cwd = outside
-  assert.equal((await call('read')).preview, 'outside')
-  assert.equal((await call('files')).error, 'files-locked')
+  // Changing the active project cannot move the user's shared root.
+  assert.equal((await call('read')).preview, 'available')
+  assert.deepEqual((await call('files')).files.map(f => f.name), ['demo'])
+  assert.equal((await call('files', { link: path.join(outside, 'other.txt') })).error, 'files-locked')
   header.cwd = folder
   grants.files = false
-  assert.equal((await call('preview', { path: '图.png' })).error, 'files-locked')
+  assert.equal((await call('preview', { path: 'demo/图.png' })).error, 'files-locked')
   grants.files = true
   services.workspaceRegistry.archivedSessionIds.push(header.id)
   assert.equal((await call('files')).error, 'hidden')

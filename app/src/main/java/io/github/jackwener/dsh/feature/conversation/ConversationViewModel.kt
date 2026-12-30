@@ -284,14 +284,23 @@ open class ConversationController(
     }
 
     fun send(text: String, images: List<Pair<String, String>> = emptyList(), now: Boolean = false,
-             space: io.github.jackwener.dsh.core.ecosystem.JianSpace? = null) = viewModelScope.launch {
+             space: io.github.jackwener.dsh.core.ecosystem.JianSpace? = null,
+             picked: List<ImageAttachment> = emptyList()) = viewModelScope.launch {
         val requested = sessionId.value
-        runCatching {
+        val draft = draftFor(requested)
+        val outgoing = draft.outgoing
+        val accepted = try {
             awaitWorkspace(requested)
-            store.send(requested, text, images, now = now, space = space)
-        }.onFailure {
-            workspaceError.value = it.message
-            val draft = draftFor(requested)
+            withContext(Dispatchers.IO) { store.send(requested, text, images, now = now, space = space) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            workspaceError.value = e.message
+            false
+        }
+        if (!accepted) {
+            if (draft.outgoing === outgoing) draft.outgoing = outgoing?.copy(failed = true)
+            draft.images.addAll(0, picked)
             draft.text = listOf(text, draft.text).filter { it.isNotBlank() }.distinct().joinToString("\n\n")
         }
     }

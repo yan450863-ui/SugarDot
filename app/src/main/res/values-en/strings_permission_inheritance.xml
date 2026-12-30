@@ -13,6 +13,16 @@
     <string name="card_skipped">Skipped</string>
     <string name="card_allowed_once">Allowed once</string>
     <string name="card_answer_count">Answered %1$d · Skipped %2$d</string>
+    <string name="outgoing_sending">Sending</string>
+    <string name="outgoing_failed">Send failed</string>
+    <string name="command_finished_in">Command completed in %1$s</string>
+    <string name="command_finished">Command completed</string>
+    <string name="images_viewed">Images viewed: %1$d</string>
+    <string name="tool_view_image">View image</string>
+    <string name="process_image_count">Images</string>
+    <string name="searches_run">Searches: %1$d</string>
+    <string name="commands_ran">Commands run: %1$d</string>
+    <string name="commands_running">Running %1$d commands</string>
     <string name="process_command_count">Commands</string>
     <string name="process_tool_count">Tools</string>
     <string name="process_thought_count">Thoughts</string>

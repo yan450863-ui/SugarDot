@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_reconnect_progress">Reconnecting %1$d/%2$d</string>
+    <string name="llm_reconnect_attempt">Reconnecting · Attempt %1$d</string>
+    <string name="llm_reconnect_network">The connection to the model service was interrupted.</string>
+    <string name="llm_reconnect_timeout">The model request timed out.</string>
+    <string name="llm_reconnect_rate_limit">The service is limiting requests.</string>
+    <string name="llm_reconnect_server">The model service is temporarily unavailable.</string>
+    <string name="llm_reconnect_quota">The model service quota has been exhausted.</string>
+    <string name="llm_reconnect_response">The model service returned an empty or invalid response.</string>
+    <string name="llm_reconnect_unknown">The model request failed for an unknown reason.</string>
+</resources>

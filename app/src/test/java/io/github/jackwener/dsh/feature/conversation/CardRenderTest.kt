@@ -50,6 +50,8 @@ class CardRenderTest {
                 val call = Block.Tool("c", "call", "bash", args.toString(), args, ToolState.Running,null,null,null,0,null)
                 val blocks = listOf(Block.Reasoning("r", "对照下载进度与通知栏", 1200), call.copy(key="c0",name="read",state=ToolState.Done,endTime=700), call)
                 val turn = Turn("turn", 1, null, blocks, 0, null, TurnStatus.Running, null, Usage())
+                var transcript by mutableStateOf("transcript")
+                val expanded = mutableStateMapOf<String, Boolean>()
                 var approval by mutableStateOf(false)
                 var showShell by mutableStateOf(false)
                 var sent = 0
@@ -61,14 +63,53 @@ class CardRenderTest {
                         CompositionLocalProvider(LocalDensity provides Density(2f, if(width == 640) 1.3f else 1f),
                             LocalDshColors provides if (width == 640) NightSugar else SugarDsh) {
                             Column(Modifier.fillMaxSize().background(Dsh.colors.bgModule).padding(12.dp)) {
+                                if (transcript.isNotEmpty()) {
+                                    val commands = List(6) { call.copy(key = "cmd$it", state = ToolState.Done, endTime = null) }
+                                    if (transcript == "delivery") {
+                                        OutgoingBubble("帮我看看这两张图。", false)
+                                        OutgoingBubble("这条消息发送失败了。", true)
+                                        ReconnectNotice(Block.Notice("retry", "", LLM_RETRY,
+                                            retry = LlmRetry(2, 2, 5, RetryReason.Network))) {}
+                                        return@Column
+                                    }
+                                    if (transcript == "running") {
+                                        val live = turn.copy(blocks = listOf(
+                                            call.copy(key = "finished", state = ToolState.Done, endTime = 23000),
+                                            call.copy(key = "edit", name = "edit", args = buildJsonObject { put("path", "协作.md") }),
+                                            call.copy(key = "failed", state = ToolState.Error, error = "exit code: 1"),
+                                            call.copy(key = "active", state = ToolState.Running, endTime = null)), status = TurnStatus.Running)
+                                        conversationRows(Conversation(listOf(live)), emptyMap()).forEach { row ->
+                                            if (row is ConversationRow.Text) DshMarkdown(row.block.text)
+                                            else TurnProcessRow(row, "", null, {}) { key, open -> expanded[key] = open }
+                                        }
+                                        return@Column
+                                    }
+                                    val history = commands + commands.take(2).map { it.copy(key = "img" + it.key, name = "view_image") } +
+                                        Block.Text("a", "我核对了命令记录，接下来检查文件搜索。", false) +
+                                        blocks.first() + call.copy(key = "timed", state = ToolState.Done, endTime = 23000) +
+                                        Block.Text("b", "文件可以正常打开，返回对话后仍停在刚才的位置。", false)
+                                    val example = if (transcript == "live") turn.copy(blocks = listOf(
+                                        history[8], commands.first().copy(name = "grep"), commands[1].copy(name = "glob"),
+                                        call.copy(arguments = "{}", args = buildJsonObject { put("command", "tail -n 100 logs/" + "service-".repeat(8) + ".log") }),
+                                        commands[2].copy(name = "custom_tool"), blocks.first()))
+                                    else turn.copy(blocks = history, status = TurnStatus.Completed)
+                                    val rows = conversationRows(Conversation(listOf(example)), expanded)
+                                    rows.forEach { row ->
+                                        if (row is ConversationRow.Text) Column(Modifier.padding(vertical = 8.dp)) {
+                                            DshMarkdown(row.block.text)
+                                        } else TurnProcessRow(row, "", null, {}) { key, open -> expanded[key] = open }
+                                    }
+                                    return@Column
+                                }
                                 if (showShell) {
                                     CodeCard("echo " + "long-output ".repeat(15) + "\nline".repeat(20),
                                         label = "Shell", scrollHorizontally = true, maxHeight = 100.dp,
                                         copyValue = "echo test")
                                     return@Column
                                 }
-                                TurnProcessRow(ConversationRow.Header(turn, false, blocks),
-                                    SessionLive("s", running = true, question = qs), true, null, false, {}, {})
+                                blocks.forEach { block ->
+                                    TurnProcessRow(ConversationRow.Step(turn, block, live = false, grouped = false), "s", null, {}, { _, _ -> })
+                                }
                                 Spacer(Modifier.height(24.dp))
                                 if (!approval) QuestionCard(qs, { sent++; answer=it }, { error("whole form skipped") })
                                 else ApprovalCard(PendingApproval("a", "s", "bash", null, null, args.toString(), Risk.sensitive, false),
@@ -85,7 +126,7 @@ class CardRenderTest {
                     view.layout(0, 0, width, height)
                 }
                 fun picture(name:String) {
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val bitmap = Bitmap.createBitmap(width, when (name) { "folded", "live" -> 800; "delivery" -> 540; "transcript" -> 1060; else -> height }, Bitmap.Config.ARGB_8888)
                     view.draw(Canvas(bitmap))
                     val folder = File("build/card-render").apply { mkdirs() }
                     File(folder, "$name-$width.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -104,6 +145,45 @@ class CardRenderTest {
                     println("$width $label $l $r")
                     check(l.right<=r.left && l.left>=0 && r.right<=width && l.center.y==r.center.y)
                 }
+                fun waitForBody(label: String) {
+                    repeat(30) {
+                        layout()
+                        if (all().any { n -> n.config.getOrNull(SemanticsProperties.Text)?.any { label in it.text } == true }) return
+                        Thread.sleep(5)
+                    }
+                    error("Missing text: $label")
+                }
+                waitForBody("文件可以正常打开")
+                picture("folded")
+                expanded[processExpansionKey(turn)] = true
+                layout(510)
+                waitForBody("文件可以正常打开")
+                picture("transcript")
+                click("已运行 6 条命令")
+                picture("group")
+                node("命令已在 23s 内运行完成")
+                node("已查看 2 张图像")
+                waitForBody("文件可以正常打开")
+                transcript = "running"
+                layout(510)
+                for (label in listOf("正在执行 3 条命令", "1 步失败", "编辑", "正在运行命令", "失败")) check(all().any {
+                    it.config.getOrNull(SemanticsProperties.Text)?.any { text -> label in text.text } == true
+                })
+                picture("running")
+                transcript = "delivery"
+                layout(510)
+                click("正在重新连接 2/5")
+                node("与模型服务的连接中断了。")
+                for (label in listOf("正在发送", "发送失败")) check(all().any {
+                    it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true
+                })
+                picture("delivery")
+                transcript = "live"
+                layout(510)
+                waitForBody("对照下载进度与通知栏")
+                picture("live")
+                transcript = ""
+                layout(510)
                 picture("first")
                 verify("下一题")
                 click("跳过")

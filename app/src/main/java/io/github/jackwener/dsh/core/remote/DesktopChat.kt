@@ -29,17 +29,22 @@ internal data class DesktopTool(val kind: String, val status: String, val title:
     val detail: String = "", val output: String = "", val exit: Int? = null, val ms: Long? = null)
 
 @Serializable
-internal data class DesktopLive(val id: String, val turn: String, val item: String, val text: String)
+internal data class DesktopLive(val id: String, val turn: String, val item: String, val text: String, val phase: String? = null)
 
 internal fun DesktopReply.withLive(frame: DesktopLive?): DesktopReply {
     if (!running || frame == null || frame.turn != liveTurn || frame.text.isBlank()) return this
-    val last = messages.lastOrNull() ?: return this
-    if (last.itemId == frame.item) {
-        if (last.text.length >= frame.text.length) return this
-        return copy(messages = messages.dropLast(1) + last.copy(text = frame.text))
+    val index = messages.indexOfLast { it.itemId == frame.item }
+    if (index >= 0) {
+        val old = messages[index]
+        if (old.role != "assistant" || old.turnId != null && old.turnId != frame.turn ||
+            old.text.length >= frame.text.length) return this
+        return copy(messages = messages.toMutableList().apply {
+            this[index] = old.copy(text = frame.text, phase = old.phase ?: frame.phase)
+        })
     }
-    if (messages.any { it.itemId == frame.item }) return this
-    return copy(messages = messages + DesktopMessage(last.seq + 1, "assistant", frame.text, itemId = frame.item, turnId = frame.turn))
+    val last = messages.lastOrNull() ?: return this
+    return copy(messages = messages + DesktopMessage(last.seq + 1, "assistant", frame.text,
+        itemId = frame.item, turnId = frame.turn, phase = frame.phase))
 }
 
 @Serializable

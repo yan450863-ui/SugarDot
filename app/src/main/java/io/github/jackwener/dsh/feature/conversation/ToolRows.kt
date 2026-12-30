@@ -1,10 +1,5 @@
 package io.github.jackwener.dsh.feature.conversation
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -25,12 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -39,6 +27,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.capability.ShotStore
 import io.github.jackwener.dsh.core.platform.Workspace
@@ -54,16 +43,14 @@ import io.github.jackwener.dsh.core.designsystem.InOutCard
 import io.github.jackwener.dsh.core.designsystem.KeyValue
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Screenshot
-import io.github.jackwener.dsh.core.designsystem.ShimmerText
 import io.github.jackwener.dsh.core.designsystem.pressable
-import io.github.jackwener.dsh.core.designsystem.Chevron
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import io.github.jackwener.dsh.core.designsystem.SugarCandy
-import io.github.jackwener.dsh.core.designsystem.SugarCandyMark
 import io.github.jackwener.dsh.core.session.Block
 import io.github.jackwener.dsh.core.session.AUTO_CONTINUE
 import io.github.jackwener.dsh.core.session.NETWORK_WAIT
 import io.github.jackwener.dsh.core.session.USER_CONTINUE
-import io.github.jackwener.dsh.core.session.MODEL_SWITCH
 import io.github.jackwener.dsh.core.session.WORKDIR_CHANGE
 import io.github.jackwener.dsh.core.session.ToolState
 import io.github.jackwener.dsh.core.session.TurnCommandResult
@@ -87,7 +74,7 @@ internal enum class SugarActivity(val candy: SugarCandy, val glyph: Int) {
 
 internal fun ToolInfo.sugarActivity(): SugarActivity = when (activity) {
     Activity.Search, Activity.WebSearch, Activity.WebFetch -> SugarActivity.Search
-    Activity.Read, Activity.Edit, Activity.Write, Activity.Files -> SugarActivity.File
+    Activity.Image, Activity.Read, Activity.Edit, Activity.Write, Activity.Files -> SugarActivity.File
     Activity.Command -> SugarActivity.Command
     Activity.Question -> SugarActivity.Attention
     else -> SugarActivity.Tool
@@ -114,7 +101,12 @@ internal fun SugarActivity.label(): Int = when (this) {
 
 @Composable
 internal fun ProcessItem(grouped: Boolean = false, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(start = if (grouped) 8.dp else 0.dp, top = 2.dp, bottom = 2.dp)) {
+    val line = ChatPalette.processInk.copy(alpha = .3f)
+    val indent = if (!grouped) Modifier else Modifier.drawBehind {
+        val x = 8.dp.toPx()
+        drawLine(line, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+    }.padding(start = 22.dp)
+    Box(Modifier.fillMaxWidth().then(indent).padding(vertical = 2.dp)) {
         content()
     }
 }
@@ -123,15 +115,13 @@ fun prettyJson(raw: String?): String = raw?.let {
     runCatching { Pretty.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), Json.parseToJsonElement(it)) }.getOrDefault(it)
 } ?: ""
 
-/** Thinking row (dsh ReasoningRow): collapsed to 思考 · first-line preview; expanded body is compact markdown indented 22, then 翻译 (#15). */
 @Composable
 fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {}, initiallyOpen: Boolean = false) {
-    var open by rememberSaveable(b.key) { mutableStateOf(initiallyOpen) }
-    val preview = remember(b.text) { b.text.lineSequence().map { it.trim().trimStart('#', '*', '-', ' ') }.firstOrNull { it.isNotBlank() } ?: "" }
+    var open by rememberSaveable(b.key, live) { mutableStateOf(live || initiallyOpen) }
     Column {
-        SugarActivityRow(SugarActivity.Thinking, stringResource(R.string.think), preview, open,
-            { onDisclosure(); open = !open }, live = live, summaryColor = Dsh.colors.labelSecondary) {
-            b.durationMs?.let { Text(Fmt.shortDuration(it), style = DshType.xxs12, color = Dsh.colors.labelSecondary) }
+        SugarActivityRow(SugarActivity.Thinking, stringResource(R.string.think), expanded = open,
+            onToggle = { onDisclosure(); open = !open }) {
+            b.durationMs?.let { Text(Fmt.shortDuration(it), style = DshType.xxs12, color = ChatPalette.processInk) }
         }
         ExpandBody(open, animate = false) {
             Column(Modifier.padding(start = 22.dp, top = 4.dp, bottom = 4.dp)) {
@@ -144,48 +134,49 @@ fun ReasoningRow(b: Block.Reasoning, live: Boolean, onDisclosure: () -> Unit = {
 
 /** One execution event. Keep its timing and raw arguments attached to this block, even when call IDs repeat. */
 @Composable
-fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}) {
+fun ToolRow(t: Block.Tool, sessionId: String, onDisclosure: () -> Unit = {}, grouped: Boolean = false) {
     val context = LocalContext.current
-    val c = Dsh.colors
     val info = remember(t.name) { ToolPresentation.info(t.name) }
     var open by rememberSaveable(t.key) { mutableStateOf(false) }
-    val live = t.state == ToolState.Running
     val toolSummary = remember(t.name, t.arguments, t.state, t.error, context) { ToolPresentation.summary(context, t) }
     val duration = t.endTime?.takeIf { it >= t.startTime }?.let { Fmt.shortDuration(it - t.startTime) }
+    val command = if (info.body == BodyKind.Terminal) remember(t) { TurnCommandResult.from(t).state } else null
+    val compactTitle = when {
+        grouped || t.state != ToolState.Done -> null
+        t.isImageView -> stringResource(R.string.images_viewed, 1)
+        command == TurnCommandState.PASSED || command == TurnCommandState.UNKNOWN ->
+            if (duration == null) stringResource(R.string.command_finished)
+            else stringResource(R.string.command_finished_in, duration.replace(".0s", "s"))
+        else -> null
+    }
     val summary = when (t.state) {
         ToolState.Error -> t.error ?: toolSummary
         ToolState.Rejected -> listOfNotNull(stringResource(R.string.tool_rejected), toolSummary).joinToString(" · ")
         ToolState.Stopped -> stringResource(R.string.tool_stopped)
         else -> toolSummary
     }
-    val color = when (t.state) {
-        ToolState.Error -> c.error
-        ToolState.Rejected, ToolState.Stopped -> c.amber
-        else -> c.labelSecondary
-    }
     // Directory listing off the main thread (one per tool row).
     val shots by androidx.compose.runtime.produceState(emptyList<java.io.File>(), sessionId, t.callId, t.state) {
         value = if (sessionId.isNotEmpty() && t.state == ToolState.Done) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShotStore.files(context, sessionId, t.callId) } else emptyList()
     }
     Column {
-        val failed = t.state == ToolState.Error
-        val status = if (failed) stringResource(R.string.sugar_status_failed) + (summary?.let { " · $it" } ?: "") else summary
-        SugarActivityRow(info.sugarActivity(), stringResource(info.title), status, open, { onDisclosure(); open = !open }, live, color) {
-            if (info.body == BodyKind.Terminal) {
-                remember(t) { TurnCommandResult.from(t).exitCode }?.let { code ->
-                    Text("exit $code", Modifier.background((if (code == 0) c.success else c.error).copy(alpha = .1f), Radius.sm)
-                        .padding(horizontal = 5.dp, vertical = 2.dp), style = DshType.xxs12m,
-                        color = if (code == 0) c.success else c.error, maxLines = 1)
-                }
-            }
-            if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = c.labelCaption)
-            if (duration != null) Text(duration, style = DshType.xxs12, color = c.labelSecondary, maxLines = 1)
+        val status = when (t.state) {
+            ToolState.Running -> stringResource(if (info.body == BodyKind.Terminal) R.string.act_cmd_live else R.string.desktop_tool_running)
+            ToolState.Error -> stringResource(R.string.sugar_status_failed) + (summary?.let { " · $it" } ?: "")
+            else -> summary
+        }
+        SugarActivityRow(info.sugarActivity(), compactTitle ?: stringResource(info.title),
+            if (compactTitle == null) status else null, open, { onDisclosure(); open = !open },
+            icon = if (t.isImageView) R.drawable.sugar_gallery else info.sugarActivity().processKind.icon) {
+            if (shots.isNotEmpty() && !open) DIcon(R.drawable.dsw_fullscreen_outline, size = 12.dp, tint = ChatPalette.processInk)
+            if (duration != null && compactTitle == null) Text(duration, style = DshType.xxs12, color = ChatPalette.processInk, maxLines = 1)
         }
         ExpandBody(open, animate = false) {
             Column(Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val timestamp = remember(t.startTime) { Fmt.dateTime(t.startTime).substringAfter(' ') }
-                Text(if (sessionId.isEmpty()) t.name else "$timestamp · ${t.name}", style = DshType.xxs12, color = c.labelSecondary)
-                ToolBody(t, info.body)
+                if (t.isImageView) toolSummary?.let { Text(it, style = DshType.xxs12, color = ChatPalette.processInk) }
+                else if (command == null) Text(if (sessionId.isEmpty()) t.name else "$timestamp · ${t.name}", style = DshType.xxs12, color = ChatPalette.processInk)
+                if (!t.isImageView || !t.result.isNullOrBlank() || t.state != ToolState.Done) ToolBody(t, info.body)
                 shots.forEach { Screenshot(it) }
             }
         }
@@ -201,7 +192,7 @@ private fun ToolBody(t: Block.Tool, kind: BodyKind) {
     val c = Dsh.colors
     val out = t.result.orEmpty()
     if (t.state == ToolState.Rejected) {
-        Text(stringResource(R.string.tool_rejected_body), style = DshType.xs13, color = c.amber)
+        Text(stringResource(R.string.tool_rejected_body), style = DshType.xs13, color = ChatPalette.processInk)
         return
     }
     when (kind) {
@@ -209,23 +200,23 @@ private fun ToolBody(t: Block.Tool, kind: BodyKind) {
             val command = remember(t) { TurnCommandResult.from(t) }
             val text = listOfNotNull("$ " + command.command, out.takeIf { it.isNotBlank() }).joinToString("\n")
             CodeCard(text, label = "Shell", maxHeight = 100.dp, scrollHorizontally = true, copyValue = command.command) {
-                val (label, color) = when (command.state) {
-                    TurnCommandState.PASSED -> R.string.sd_command_passed to c.success
-                    TurnCommandState.FAILED -> R.string.sd_failed to c.error
-                    TurnCommandState.BLOCKED -> R.string.sd_command_blocked to c.amber
-                    TurnCommandState.TIMED_OUT -> R.string.sd_command_timeout to c.error
-                    TurnCommandState.STOPPED -> R.string.tool_stopped to c.amber
-                    TurnCommandState.RUNNING -> R.string.desktop_tool_running to c.labelSecondary
-                    TurnCommandState.BACKGROUND -> R.string.sd_command_background to c.labelSecondary
-                    TurnCommandState.UNKNOWN -> R.string.sd_command_exit_missing to c.labelSecondary
+                val label = when (command.state) {
+                    TurnCommandState.PASSED -> R.string.sd_command_passed
+                    TurnCommandState.FAILED -> R.string.sd_failed
+                    TurnCommandState.BLOCKED -> R.string.sd_command_blocked
+                    TurnCommandState.TIMED_OUT -> R.string.sd_command_timeout
+                    TurnCommandState.STOPPED -> R.string.tool_stopped
+                    TurnCommandState.RUNNING -> R.string.desktop_tool_running
+                    TurnCommandState.BACKGROUND -> R.string.sd_command_background
+                    TurnCommandState.UNKNOWN -> R.string.sd_command_exit_missing
                 }
                 val code = command.exitCode?.let { stringResource(R.string.sd_command_exit, it) }
-                Text(listOfNotNull(stringResource(label), code).joinToString(" · "), style = DshType.xxs12m, color = color)
+                Text(listOfNotNull(stringResource(label), code).joinToString(" · "), style = DshType.xxs12m, color = ChatPalette.processInk)
             }
         }
         BodyKind.Read -> CodeCard(remember(out) { numbered(out, 8) }, label = t.args?.str("path") ?: t.args?.str("file_path"))
         BodyKind.Search, BodyKind.Web, BodyKind.Text -> if (out.isNotBlank()) CodeCard(out, label = stringResource(ToolPresentation.info(t.name).title))
-        BodyKind.Screen -> if (out.isNotBlank()) Text(out.take(400), style = DshType.xs13, color = c.labelTertiary)
+        BodyKind.Screen -> if (out.isNotBlank()) Text(out.take(400), style = DshType.xs13, color = ChatPalette.processInk)
         BodyKind.Gesture -> {
             Column(Modifier.fillMaxWidth().clip(Radius.lg).background(c.codeBlock).border(Hairline, c.borderL1, Radius.lg).padding(horizontal = 14.dp, vertical = 8.dp)) {
                 t.args?.forEach { (k, v) -> KeyValue(k, (v as? JsonPrimitive)?.contentOrNull ?: v.toString(), mono = true) }
@@ -235,7 +226,7 @@ private fun ToolBody(t: Block.Tool, kind: BodyKind) {
         BodyKind.Question -> InOutCard(listOf(stringResource(R.string.col_in_short) to remember(t.arguments) { prettyJson(t.arguments) }, stringResource(R.string.col_out_short) to out))
         BodyKind.InOut -> InOutCard(listOf(stringResource(R.string.col_in_short) to remember(t.arguments) { prettyJson(t.arguments) }, stringResource(R.string.col_out_short) to out))
     }
-    if (t.state == ToolState.Error && !t.error.isNullOrBlank() && t.error !in out) Text(t.error, style = DshType.xs13, color = c.error)
+    if (t.state == ToolState.Error && !t.error.isNullOrBlank() && t.error !in out) Text(t.error, style = DshType.xs13, color = ChatPalette.processInk)
 }
 
 private fun numbered(text: String, window: Int): String {
@@ -247,39 +238,23 @@ private fun numbered(text: String, window: Int): String {
 
 @Composable
 internal fun StepGroupHeader(tools: List<Block.Tool>, expanded: Boolean, onToggle: () -> Unit) {
-    val context = LocalContext.current
-    val label = remember(context, tools) { ToolPresentation.groupTitle(context, tools) }
-    SugarActivityRow(tools.first().sugarActivity() ?: SugarActivity.Tool, label, expanded = expanded,
-        onToggle = onToggle, summaryColor = Dsh.colors.labelSecondary)
-}
-
-@Composable
-internal fun StepBlock(b: Block, live: Boolean, sessionId: String, onDisclosure: () -> Unit) {
-    when (b) {
-        is Block.Reasoning -> ReasoningRow(b, live, onDisclosure)
-        is Block.Tool -> ToolRow(b, sessionId, onDisclosure)
-        else -> {}
+    val info = ToolPresentation.info(tools.first().name)
+    val image = tools.first().isImageView
+    val label = when {
+        image -> stringResource(R.string.images_viewed, tools.size)
+        info.activity == Activity.Command -> stringResource(R.string.commands_ran, tools.size)
+        info.activity == Activity.Search || info.activity == Activity.WebSearch -> stringResource(R.string.searches_run, tools.size)
+        else -> stringResource(info.title) + " × " + tools.size
     }
+    SugarActivityRow(info.sugarActivity(), label, expanded = expanded, onToggle = onToggle,
+        icon = if (image) R.drawable.sugar_gallery else info.sugarActivity().processKind.icon)
 }
 
 /** Compaction row (dsh CompactionItem). */
 @Composable
 fun CompactionRow(b: Block.Compaction, onDisclosure: () -> Unit = {}) {
     if (b.live) {
-        val sweep = rememberInfiniteTransition(label = "compaction").animateFloat(
-            -0.25f, 1.25f, infiniteRepeatable(tween(1450), RepeatMode.Reverse), label = "highlight")
-        val ink = Dsh.colors.labelSecondary
-        Row(Modifier.padding(vertical = 6.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val center = size.width * sweep.value
-                val radius = size.width * .28f
-                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = .64f), Color.Transparent),
-                    center - radius, center + radius), blendMode = BlendMode.SrcAtop)
-            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            DIcon(R.drawable.sugar_compacting, size = 17.dp, tint = ink)
-            Text(stringResource(R.string.compacting), style = DshType.s14, color = ink)
-        }
+        SugarActivityRow(SugarActivity.Context, stringResource(R.string.compacting))
         return
     }
     var open by rememberSaveable(b.key) { mutableStateOf(false) }
@@ -294,19 +269,17 @@ fun CompactionRow(b: Block.Compaction, onDisclosure: () -> Unit = {}) {
     Column {
         SugarActivityRow(SugarActivity.Context, if (after != null) summary else stringResource(R.string.sugar_activity_context),
             if (after != null) "" else summary, open,
-            if (b.summary.isNotBlank()) ({ onDisclosure(); open = !open }) else null, live = b.live)
+            if (b.summary.isNotBlank()) ({ onDisclosure(); open = !open }) else null)
         ExpandBody(open, animate = false) { Box(Modifier.padding(start = 22.dp)) { DshMarkdown(b.summary, compact = true) } }
     }
 }
 
 @Composable
 fun NoticeRow(b: Block.Notice) {
-    val c = Dsh.colors
     // A continuation notice whose continuation has started is history, not a warning.
     val text = when {
         b.kind == AUTO_CONTINUE -> stringResource(R.string.auto_continue_notice)
         b.kind == USER_CONTINUE -> stringResource(R.string.user_continue_notice)
-        b.kind == MODEL_SWITCH -> stringResource(R.string.model_switched_notice, b.text)
         b.kind == WORKDIR_CHANGE -> {
             val context = LocalContext.current
             val agent = Workspace.agent(context).path
@@ -317,10 +290,10 @@ fun NoticeRow(b: Block.Notice) {
         !b.resumed -> b.text
         else -> stringResource(if (b.kind == NETWORK_WAIT) R.string.network_resumed else R.string.engine_resumed)
     }
-    // History, not a warning: a continuation that started, a model or working-directory switch.
-    val quiet = b.resumed || b.kind == MODEL_SWITCH || b.kind == WORKDIR_CHANGE
+    // History, not a warning: a continuation that started, a working-directory switch.
+    val quiet = b.resumed || b.kind == WORKDIR_CHANGE
     SugarActivityRow(if (quiet) SugarActivity.Context else SugarActivity.Attention, text,
-        summaryColor = if (quiet) c.labelTertiary else c.warnLabel, path = b.kind == WORKDIR_CHANGE)
+        path = b.kind == WORKDIR_CHANGE)
 }
 
 @Composable
@@ -330,12 +303,11 @@ internal fun SugarActivityRow(
     summary: String? = null,
     expanded: Boolean = false,
     onToggle: (() -> Unit)? = null,
-    live: Boolean = false,
-    summaryColor: Color = Dsh.colors.labelTertiary,
+    icon: Int = candy.processKind.icon,
     path: Boolean = false,
+    maxLines: Int = if (onToggle != null || path || summary != null) 1 else Int.MAX_VALUE,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val colors = Dsh.colors
     val disclosure = if (onToggle == null) Modifier else {
         val state = stringResource(if (expanded) R.string.reply_process_expanded else R.string.reply_process_collapsed)
         Modifier.pressable(onToggle, Radius.sm).semantics {
@@ -343,18 +315,18 @@ internal fun SugarActivityRow(
             stateDescription = state
         }
     }
-    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(disclosure).padding(horizontal = 4.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ProcessGlyph(candy.processKind.icon, candy.processKind.tone(), live)
-        if (summary.isNullOrEmpty()) {
-            Text(title, Modifier.weight(1f), style = DshType.xxs12, color = summaryColor,
-                maxLines = if (path) 1 else Int.MAX_VALUE, overflow = if (path) TextOverflow.MiddleEllipsis else TextOverflow.Clip)
-        } else {
-            Text(title, Modifier.weight(.45f, fill = false), style = DshType.xs13m,
-                color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(summary, Modifier.weight(1f), style = DshType.xxs12, color = summaryColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val ink = ChatPalette.processInk
+    val text = if (summary.isNullOrBlank()) title else "$title  $summary"
+    Row(Modifier.fillMaxWidth().heightIn(min = 40.dp).then(disclosure).padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        ProcessGlyph(icon, ink)
+        Text(text, Modifier.weight(1f, fill = false).padding(start = 8.dp), style = DshType.s14, color = ink,
+            maxLines = maxLines,
+            overflow = if (path) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis)
+        if (trailing != null) Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)) { trailing() }
+        if (onToggle != null) {
+            Box(Modifier.padding(start = with(LocalDensity.current) { DshType.s14.fontSize.toDp() })) { ProcessArrow(expanded, ink) }
         }
-        trailing?.invoke()
-        if (onToggle != null) Chevron(open = expanded, tint = colors.labelTertiary)
     }
 }

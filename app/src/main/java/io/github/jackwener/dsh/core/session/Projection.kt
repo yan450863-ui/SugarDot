@@ -200,6 +200,28 @@ const val APP_PROMPT_PREFIX = "[DSH] "
 /** `kind` of the `app/notice` that turns a turn's offline failure into a wait for the network (SessionStore.waitForNetwork). */
 const val NETWORK_WAIT = "network_wait"
 
+const val LLM_RETRY = "llm/retry"
+
+enum class RetryReason { Network, Timeout, RateLimit, Server, Quota, Response, Unknown }
+
+data class LlmRetry(val step: Int, val attempt: Int, val maxRetries: Int?, val reason: RetryReason)
+
+// Adapter messages, identifiers and custom error codes can contain private request data.
+private fun JsonObject.retryReason(): RetryReason = when (s("code")) {
+    "TRANSPORT", "STREAM_CLOSED" -> RetryReason.Network
+    "TIMEOUT" -> RetryReason.Timeout
+    "RATE_LIMIT" -> RetryReason.RateLimit
+    "SERVER" -> RetryReason.Server
+    "QUOTA", "ACCOUNT_QUOTA" -> RetryReason.Quota
+    "EMPTY_RESPONSE", "MALFORMED_RESPONSE", "INVALID_RESPONSE" -> RetryReason.Response
+    else -> when (i("status") ?: 0) {
+        408, 504 -> RetryReason.Timeout
+        429 -> RetryReason.RateLimit
+        in 500..599 -> RetryReason.Server
+        else -> RetryReason.Unknown
+    }
+}
+
 /** `kind` of the `app/notice` that an engine crash interrupted the turn and it will be continued (SessionStore.onEngineLost). */
 const val ENGINE_RECOVERING = "engine_recovering"
 
@@ -266,8 +288,9 @@ sealed interface Block {
     ) : Block
     data class Compaction(override val key: String, val live: Boolean, val count: Int, val tokens: Long, val summary: String, val failed: Boolean,
         val beforeTokens: Long? = null, val afterTokens: Long? = null) : Block
-    /** [kind]: a [CONTINUATION_NOTICES] kind or null; [resumed]: its continuation has started (shown in the past tense). */
-    data class Notice(override val key: String, val text: String, val kind: String? = null, val resumed: Boolean = false) : Block
+    /** [resumed] applies to continuations. [retry] is present only during a live model retry. */
+    data class Notice(override val key: String, val text: String, val kind: String? = null, val resumed: Boolean = false,
+        val retry: LlmRetry? = null) : Block
 }
 
 /**
@@ -366,11 +389,15 @@ object Projector {
     }
 
     internal fun withAssistantPreview(conversation: Conversation, preview: AssistantReplyPreview?): Conversation {
-        if (preview == null || (preview.text.isBlank() && preview.publicSummary.isBlank())) return conversation
+        if (preview == null) return conversation
         val base = (conversation.turns as? PreviewTurns)?.base ?: conversation.turns
         val turn = base.lastOrNull() ?: return conversation
         if (turn.status != TurnStatus.Running || turn.number != preview.turn) return conversation
+        val retry = (turn.blocks.lastOrNull() as? Block.Notice)?.retry
+        val recovered = retry?.step == preview.step && (preview.thinking || preview.text.isNotEmpty() || preview.publicSummary.isNotEmpty())
+        if (!recovered && preview.text.isBlank() && preview.publicSummary.isBlank()) return conversation
         val blocks = turn.blocks.toMutableList()
+        if (recovered) blocks.removeAt(blocks.lastIndex)
         if (preview.publicSummary.isNotBlank()) blocks += Block.Reasoning("summary/${preview.attemptId}", preview.publicSummary)
         if (preview.text.isNotBlank()) blocks += Block.Text("live/${preview.attemptId}", preview.text, interrupted = false, streaming = true)
         return conversation.copy(turns = PreviewTurns(base, turn.copy(blocks = blocks)))
@@ -444,6 +471,7 @@ object Projector {
         var status = TurnStatus.Running
         var error: TurnError? = null
         var outcome: TurnOutcome? = null
+        var retry: LlmRetry? = null
         var lastReplyStep = -1
         val browserAttachments = mutableListOf<SavedBrowserAttachment>()
         private var usage = Usage()
@@ -517,6 +545,7 @@ object Projector {
         var cwd: String? = null
         fun open(): TurnB? = turns.lastOrNull()?.takeIf { it.end == null }
         fun close(t: TurnB, time: Long, status: TurnStatus) {
+            t.retry = null
             t.end = time; t.status = status
             if (status != TurnStatus.Steered) t.blocks.replaceAll { b ->
                 if (b is Block.Tool && b.state == ToolState.Running) b.copy(state = ToolState.Stopped, endTime = time) else b
@@ -586,11 +615,26 @@ object Projector {
                         turns += TurnB("t${e.seq}", t?.number, e.time).also { it.user = msg }
                     }
                 }
-                "step/start", "step/end", "llm/retry-started" -> clock.accept(e)
+                "step/start", "step/end" -> {
+                    clock.accept(e)
+                    val t = open() ?: continue
+                    if (t.number == d.i("turn") && (e.type == "step/start" || t.retry?.step == d.i("step"))) t.retry = null
+                }
+                LLM_RETRY -> {
+                    val t = open() ?: continue
+                    if (e.isReplacement() || t.number == null || t.number != d.i("turn")) continue
+                    val step = d.i("step") ?: continue
+                    val attempt = d.i("retry")?.takeIf { it > 0 } ?: continue
+                    val limit = d.i("maxRetries")?.takeIf { d.s("mode") != "always" && it >= attempt }
+                    t.retry = LlmRetry(step, attempt, limit, d.o("failure")?.retryReason() ?: RetryReason.Unknown)
+                }
+                // The delay ended. The new request has not received a response yet.
+                "llm/retry-started" -> clock.accept(e)
                 "assistant/attempt", "assistant/message" -> {
                     if (e.isReplacement()) continue
                     val attempt = e.type == "assistant/attempt"
                     val t = if (attempt) (open() ?: continue) else current(e.time, e.seq)
+                    if (!attempt && t.retry != null && t.number == d.i("turn") && t.retry?.step == d.i("step")) t.retry = null
                     val requestMs = clock.settle(e)?.let { e.time - it }
                     val usage = t.settle(d, requestMs, clock.replaces)
                     if (usage != null && usage.input > 0) { context = usage.input; estimated = false }
@@ -719,6 +763,7 @@ object Projector {
                 "app/notice" -> {
                     // The failure it follows is not final: the turn stays open until the continuation (or a stop).
                     val kind = d.s("kind")
+                    if (kind in CONTINUATION_NOTICES) open()?.retry = null
                     if (kind == NETWORK_WAIT) turns.lastOrNull()?.takeIf { it.status == TurnStatus.Failed }?.let { it.end = null; it.status = TurnStatus.Running; it.error = null }
                     // 继续 on an end card: the continuation is the rest of the same task.
                     if (kind == USER_CONTINUE) turns.lastOrNull()?.takeIf { it.end != null }?.let { it.end = null; it.status = TurnStatus.Running; it.error = null; it.outcome = null }
@@ -729,6 +774,10 @@ object Projector {
             }
         }
         if (!running) open()?.let { t -> close(t, events.lastOrNull()?.time ?: t.start, TurnStatus.Stopped) }
+        val active = open()
+        active?.retry?.let { retry ->
+            active.blocks += Block.Notice("retry/${active.key}/${retry.step}", "", LLM_RETRY, retry = retry)
+        }
         val settled = turns.map { it.build() }
         val total = settled.fold(Usage()) { sum, turn -> sum + turn.usage }
         return Conversation(settled, context, total, cwd, canvas, estimated)

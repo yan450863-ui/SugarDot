@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_reconnect_progress">Повторное подключение %1$d/%2$d</string>
+    <string name="llm_reconnect_attempt">Повторное подключение · Попытка %1$d</string>
+    <string name="llm_reconnect_network">Соединение с сервисом модели прервано.</string>
+    <string name="llm_reconnect_timeout">Истекло время ожидания ответа модели.</string>
+    <string name="llm_reconnect_rate_limit">Сервис ограничил частоту запросов.</string>
+    <string name="llm_reconnect_server">Сервис модели временно недоступен.</string>
+    <string name="llm_reconnect_quota">Квота на использование модели исчерпана.</string>
+    <string name="llm_reconnect_response">Сервис модели вернул пустой или некорректный ответ.</string>
+    <string name="llm_reconnect_unknown">Запрос к модели завершился ошибкой по неизвестной причине.</string>
+</resources>

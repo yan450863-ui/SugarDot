@@ -174,27 +174,30 @@ function inside(root, directory) {
     relative !== '..' && !relative.startsWith('..' + path.sep)
 }
 
-function history(thread, before, rich = false, files = false, base, wide) {
+function history(thread, before, rich = false, files = false, root, wide, offset) {
   const messages = []
-  let seq = base
+  let seq = offset ?? 0
   let size = 0
   let more = false
   for (const turn of thread.turns ?? []) {
     for (const item of turn.items ?? []) {
       const user = item.type === 'userMessage'
       const tool = rich ? mobileTool(item) : null
+      // Only the public summary belongs on the phone. Never emit reasoning content.
+      const summary = rich && item.type === 'reasoning' && Array.isArray(item.summary)
+        ? item.summary.filter(s => typeof s === 'string').join('\n\n') : ''
       const text = user
         ? (item.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('')
-        : item.type === 'agentMessage' ? item.text : tool?.title || tool?.kind || ''
-      const refs = files ? messageFiles(thread.cwd,text || '',user ? item.content : [item],base,wide) : []
+        : item.type === 'agentMessage' ? item.text : summary || tool?.title || tool?.kind || ''
+      const refs = files && !summary ? messageFiles(thread.cwd,text || '',user ? item.content : [item],root,wide) : []
       if (!text && !refs.length) {
-        if (base) seq++ // Paged positions count raw items, including hidden ones.
+        if (offset != null) seq++ // Paged positions count raw items, including hidden ones.
         continue
       }
       if (++seq >= before) continue
       const body = !text ? refs[0].name : text.length > 96_000 ? text.slice(0, 96_000) + '…' : text
       messages.push({ seq, role: user ? 'user' : tool ? 'tool' : 'assistant', text: body, itemId: item.id, ...(refs.length ? {attachments:refs} : {}),
-        ...(rich ? {turnId:turn.id, phase:item.phase, tool:tool ?? undefined} : {}) })
+        ...(rich ? {turnId:turn.id, phase:summary ? 'reasoning_summary' : item.phase, tool:tool ?? undefined} : {}) })
       size += body.length
       while (messages.length > 40 || size > 100_000) {
         size -= messages.shift().text.length
@@ -227,7 +230,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
   function push(state, threadId) {
     const frame = state.frame
     if (!frame || watch?.id !== threadId || !authorized() || !state.turn) return
-    watch.notify({ turn: state.turn, item: frame.item, text: frame.text })
+    watch.notify({ turn: state.turn, item: frame.item, text: frame.text, ...(frame.phase && {phase:frame.phase}) })
   }
   function clearFrame(state) {
     clearTimeout(state.frame?.timer)
@@ -435,14 +438,19 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
       state.turn = params.turn?.id ?? state.echo?.turn
       state.files = new Map()
     }
-    if (method === 'item/agentMessage/delta' && state.turn && params.turnId === state.turn &&
+    const summaryDelta = method === 'item/reasoning/summaryTextDelta'
+    if ((method === 'item/agentMessage/delta' || summaryDelta) && state.turn && params.turnId === state.turn &&
         params.itemId && typeof params.delta === 'string' && authorized()) {
       if (state.frame?.item !== params.itemId) {
         clearFrame(state)
-        state.frame = { item: params.itemId, text: '' }
+        state.frame = { item: params.itemId, text: '', phase: summaryDelta ? 'reasoning_summary' : undefined }
       }
       const frame = state.frame
       if (frame.text.length >= 96000) return
+      if (summaryDelta && frame.summaryIndex !== params.summaryIndex) {
+        if (frame.text) frame.text += '\n\n'
+        frame.summaryIndex = params.summaryIndex
+      }
       frame.text += params.delta.slice(0, 96000 - frame.text.length)
       frame.timer ??= setTimeout(() => {
         frame.timer = undefined
@@ -549,7 +557,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     }
     thread.turns = turns
     const base = end - rows.length
-    const page = history(thread, before ?? Infinity, params.tools === 1, !!preview(), base)
+    const page = history(thread, before ?? Infinity, params.tools === 1, !!preview(), rootPath, allFolders(), base)
     if (page.more || slice.nextCursor) {
       // A large message can fill the phone byte budget partway through a slice.
       const key = page.messages[0]?.seq ?? base + 1

@@ -33,7 +33,7 @@ export function mobileTool(item, running = false) {
       output = item.error?.message || (Array.isArray(content) ? content.filter(x=>x?.type==='text'||x?.type==='inputText').map(x=>x.text).join('\n') : '')
       break
     }
-    case 'imageView': kind='read'; title=item.path?.split(/[\\/]/).pop(); break
+    case 'imageView': kind='image'; title=item.path?.split(/[\\/]/).pop(); break
     case 'collabAgentToolCall': kind='tool'; title=item.tool; break
     default: return null
   }

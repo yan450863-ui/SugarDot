@@ -108,6 +108,7 @@ internal fun DesktopWarning(reason: String) {
             "permission" -> R.string.desktop_permission_failed
             "expired" -> R.string.desktop_request_expired
             "uncertain" -> R.string.desktop_uncertain
+            "refresh_failed" -> R.string.sd_rule_failed
             else -> R.string.desktop_failed
         }), style = DshType.xs13, color = c.labelPrimary)
     }
@@ -115,6 +116,9 @@ internal fun DesktopWarning(reason: String) {
 
 private val attachmentErrors = setOf("pick_failed", "upload_failed", "upload_size", "inbox_denied",
     "outside", "files-locked", "upload_unsupported")
+
+// Only the list sees this preview. Acknowledged sends use the normal bubble until history catches up.
+internal data class DesktopOutgoing(val prompt: DesktopPrompt, val after: Long?, val accepted: Boolean = false)
 
 @Composable
 internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, browser: DesktopBrowse, connection: RemoteState.Connected,
@@ -124,11 +128,11 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     val speaker = rememberReadAloud(id)
     val mutex = remember { Mutex() }
     var history by remember { mutableStateOf<DesktopReply?>(null) }
-    var replyGrew by remember(id) { mutableStateOf(false) }
     var models by remember { mutableStateOf(emptyList<DesktopModel>()) }
     var commands by remember { mutableStateOf(emptyList<String>()) }
     var busy by remember { mutableStateOf(false) }
     var sendingDraft by remember { mutableStateOf(false) }
+    var outgoing by remember(id, connection.generation) { mutableStateOf<DesktopOutgoing?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf("") }
     val lifecycle = LocalLifecycleOwner.current
@@ -148,6 +152,10 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     // A local selection belongs only to the conversation that launched the picker.
     var picking by remember(id, connection.generation) { mutableStateOf(false) }
     var selecting by remember(id, connection.generation) { mutableStateOf(false) }
+    fun updateDraft(value: DesktopDraft) {
+        if (outgoing?.accepted == false) outgoing = null
+        browser.drafts[id] = value
+    }
     fun acceptSelection(uri: android.net.Uri?, photo: Boolean) {
         if (!picking) return
         picking = false
@@ -157,7 +165,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
             try {
                 val file = selectedUpload(resolver, uri, photo)
                 if (browser.id == id && !sendingDraft && browser.verifiedGeneration == connection.generation) {
-                    browser.drafts[id] = (browser.drafts[id] ?: DesktopDraft()).attach(file)
+                    updateDraft((browser.drafts[id] ?: DesktopDraft()).attach(file))
                     if (error in attachmentErrors) error = null
                 }
             } catch (e: Exception) {
@@ -185,7 +193,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         }
     }
     fun edit(value: String) {
-        if (!sendingDraft && value.length <= 32_000) browser.drafts[id] = (browser.drafts[id] ?: DesktopDraft()).edit(value)
+        if (!sendingDraft && value.length <= 32_000) updateDraft((browser.drafts[id] ?: DesktopDraft()).edit(value))
     }
 
     suspend fun read(older: Boolean = false) {
@@ -201,7 +209,11 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
             scroll.requestScrollToItem(0)
         }
         val visible = checkNotNull(history)
-        if (!older) replyGrew = visible.hasReplyDelta(current)
+        val sent = outgoing
+        if (!older && sent?.accepted == true) {
+            if (visible.messages.any { it.role == "user" && (sent.after == null || it.seq > sent.after) }) outgoing = null
+            if (error == "refresh_failed") error = null
+        }
         browser.session = DesktopSummary(visible.selected, visible.running, visible.messages.size, visible.summary,
             visible.messages.lastOrNull { it.role == "user" || it.role == "assistant" }?.stats, visible.messages, visible.more,
             visible.permissions, visible.preview, visible.folder, visible.downloads)
@@ -217,6 +229,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
             browser.jumpTo = null
             browser.olderRequested = false
             browser.drafts.remove(id)
+            outgoing = null
             menu = ""
             speaker.close()
             forget()
@@ -260,7 +273,8 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         val index = rows.indexOfFirst { it.contains(target) }
         if (index >= 0) {
             if (rows[index].process.any { it.seq == target }) expanded[rows[index].key] = true
-            scroll.requestScrollToItem(rows.lastIndex - index + if (latest.needsToolRow()) 1 else 0)
+            val extra = (if (latest.needsToolRow()) 1 else 0) + (if (outgoing != null) 1 else 0)
+            scroll.requestScrollToItem(rows.lastIndex - index + extra)
         }
     }
     // New transports have no trusted history. Never queue a write in the resume path.
@@ -437,17 +451,15 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         CompositionLocalProvider(LocalComposerOutsideTap provides outside, LocalModelPickerDock provides dock,
             LocalReplyFileOpener provides openFile) {
             Column(with(outside) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
-                if (page.messages.isEmpty() && !page.running && !page.more) {
+                if (outgoing == null && page.messages.isEmpty() && !page.running && !page.more) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         HomeBackdrop(welcome = true)
                         HomeStarlight(null, io.github.jackwener.dsh.core.session.RowStatus.Idle, onOpen = {},
                             onQuickStart = { edit(if (draft.text.isBlank()) it else draft.text + "\n" + it) },
                             animateHome = !drawerOpen && !pickerOpen)
                     }
-                } else DesktopMessages(chat, id, page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
-                if (page.running && !pickerOpen && page.approval == null) {
-                    DesktopActivityHint(page, replyGrew || page.hasReplyDelta(history))
-                }
+                } else DesktopMessages(chat, id, page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f),
+                    outgoing, sendingDraft) { action { read(true) } }
                 if (connection.web && page.running) {
                     DButton(stringResource(R.string.remote_web_stop), {
                         if (!busy && browser.id == id && history?.running == true) action(write = true) {
@@ -509,20 +521,28 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                         }
                     }
                 } else {
-                DesktopComposer(draft.text, ::edit, route, enabled, sendingDraft || selecting, codex, { choose("models") }, { choose("commands") },
+                val sendingMessage = sendingDraft && outgoing?.accepted == false
+                DesktopComposer(if (sendingMessage) "" else draft.text, ::edit, route, enabled,
+                    sendingDraft || selecting, codex, { choose("models") }, { choose("commands") },
                     commands.takeIf { menu == "commands" }.orEmpty(), { menu = "" }, focusRequest, { focusRequest++ },
                     web = connection.web, cleartext = cleartext,
                     pickPhoto = { pickOnPhone(true) }, pickFile = { pickOnPhone(false) },
                     fileName = draft.file?.name, attachment = {
                         if (draft.file != null) DesktopUploadChip(draft.file, transferred, busy || selecting) {
-                            browser.drafts[id] = draft.attach(null)
+                            updateDraft(draft.attach(null))
                             if (error in attachmentErrors) error = null
                         }
                     }) {
                     val sending = draft.submitting()
                     val text = sending.text.trim()
-                    if (!enabled || text.isEmpty() && sending.file == null || busy || browser.id != id) return@DesktopComposer
-                    browser.drafts[id] = sending
+                    if (!enabled || text.isEmpty() && sending.file == null || busy || browser.id != id ||
+                        browser.verifiedGeneration != connection.generation) return@DesktopComposer
+                    val command = !connection.web && text.startsWith('/')
+                    updateDraft(sending)
+                    if (!command) {
+                        outgoing = DesktopOutgoing(DesktopPrompt(listOfNotNull(sending.file?.name), text), page.messages.lastOrNull()?.seq)
+                        scroll.requestScrollToItem(0)
+                    }
                     action(write = true, sending = true) {
                         var file = sending.file
                         // Recheck a stale denial only on explicit send. Picking never contacts the desktop.
@@ -550,7 +570,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             } finally { transferred = null }
                         }
                         if (browser.id != id || browser.verifiedGeneration != connection.generation) return@action
-                        val result = chat.request(if (!connection.web && text.startsWith('/')) "execute" else "send", id) {
+                        val result = chat.request(if (command) "execute" else "send", id) {
                             file?.let { put("uploadId", checkNotNull(it.receipt)) }
                             put("text", text)
                             put("requestId", checkNotNull(sending.requestId))
@@ -559,8 +579,14 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                         }
                         check(result.accepted)
                         browser.drafts.remove(id)
-                        read()
-                        scroll.scrollToItem(0)
+                        if (browser.id != id || browser.verifiedGeneration != connection.generation) return@action
+                        if (!command) outgoing = outgoing?.copy(accepted = true)
+                        try { read() } catch (e: Exception) {
+                            fail(e, write = false)
+                            if (!command && history != null) error = "refresh_failed"
+                            return@action
+                        }
+                        if (command) scroll.scrollToItem(0)
                     }
                 }
                 }
@@ -633,13 +659,13 @@ private fun ApprovalCard(request: DesktopApproval, applied: PermissionPreset?, e
 @Composable
 internal fun DesktopMessages(chat: DesktopChat, id: String, page: DesktopReply, scroll: LazyListState, speaker: ReadAloud,
                              codex: Boolean, expanded: MutableMap<Long, Boolean>,
-                             busy: Boolean, modifier: Modifier, older: () -> Unit) {
+                             busy: Boolean, modifier: Modifier, outgoing: DesktopOutgoing?, sending: Boolean, older: () -> Unit) {
     val scope = rememberCoroutineScope()
     val picker = remember(scroll) { TurnPickerState() }
     // The wheel numbers turns in chronological order. The list keeps its newest item at index zero.
     val rows = remember(page.messages, codex) { desktopReplyRows(page.messages, codex) }
     val separateTool = page.needsToolRow()
-    val newest = rows.lastIndex + if (separateTool) 1 else 0
+    val newest = rows.lastIndex + (if (separateTool) 1 else 0) + (if (outgoing != null) 1 else 0)
     val starts = remember(rows, page.more) { lazy {
         if (page.more) emptyList() else rows.indices.filter { rows[it].message.role == "user" }
     } }
@@ -658,6 +684,9 @@ internal fun DesktopMessages(chat: DesktopChat, id: String, page: DesktopReply, 
     Box(modifier.fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize().nestedScroll(track), state = scroll, reverseLayout = true, verticalArrangement = Arrangement.Top,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+            if (outgoing != null) item(key = "outgoing") {
+                DesktopUserBubble(outgoing.prompt, failed = if (outgoing.accepted) null else !sending)
+            }
             if (separateTool) item(key = "active-tool") {
                 val pending = io.github.jackwener.dsh.core.remote.DesktopMessage(Long.MIN_VALUE, "assistant", "", phase = "commentary")
                 DesktopProcessSummary(DesktopReplyRow(pending), page.activeTools, true,
@@ -669,16 +698,16 @@ internal fun DesktopMessages(chat: DesktopChat, id: String, page: DesktopReply, 
                 DesktopBubble(row, speaker, current, open, if (current) page.activeTools else emptyList()) {
                     expanded[row.key] = !open
                 }
-                if (page.downloads && page.preview == "available") {
+                if (page.preview == "available") {
                     val attachments = (row.process + row.message).flatMap { it.attachments }.distinctBy { it.path }
-                    for (file in attachments) key(file.path) { DesktopAttachmentCard(chat, id, file) }
+                    for (file in attachments) key(file.path) { DesktopAttachmentCard(chat, id, file, page.downloads) }
                 }
             }
             if (page.more) item {
                 DButton(stringResource(R.string.desktop_older), older, Modifier.fillMaxWidth(), BtnVariant.Ghost, enabled = !busy)
             }
         }
-        TurnPicker(picker, scroll, starts, Modifier.align(Alignment.CenterEnd).offset(y = (-28).dp),
+        TurnPicker(picker, scroll, starts, Modifier.align(Alignment.CenterEnd).offset(y = (-60).dp),
             chronologicalIndex = { newest - it }) { target ->
             scope.launch { scroll.scrollToItem((newest - target).coerceAtLeast(0)) }
         }

@@ -139,6 +139,47 @@ class ProjectorTest {
         assertEquals(40L, broken.o("usage")?.l("outputTokens"))
     }
 
+    @Test fun retryKeepsOneSafeNoticeUntilTheModelResponds() {
+        val start = listOf(
+            ev(0, "turn/start", """{"turn":1}"""),
+            ev(1, "step/start", """{"turn":1,"step":2}"""),
+            ev(2, "assistant/attempt", """{"turn":1,"step":2}"""),
+            ev(3, "llm/retry", """{"turn":1,"step":2,"retryId":"r","mode":"normal","retry":1,"maxRetries":5,"failure":{"code":"TRANSPORT"}}"""),
+        )
+        val first = Projector.conversation(start, true).turns.single().blocks.single() as Block.Notice
+        assertEquals(RetryReason.Network, first.retry?.reason)
+        val waiting = start + listOf(
+            ev(4, "llm/retry-started", """{"turn":1,"step":2,"retryId":"r","retry":1}"""),
+            ev(5, "assistant/attempt", """{"turn":1,"step":2}"""),
+            ev(6, "llm/retry", """{"turn":1,"step":2,"retryId":"r","mode":"normal","retry":2,"maxRetries":5,
+                "provider":"private","policyKey":"private","delayMs":900,"failure":{"code":"TIMEOUT","message":"private","requestId":"private"}}"""),
+        )
+        val expected = Block.Notice(first.key, "", LLM_RETRY, retry = LlmRetry(2, 2, 5, RetryReason.Timeout))
+        assertEquals(expected, Projector.conversation(waiting, true).turns.single().blocks.single())
+        val events = waiting + ev(7, "llm/retry-started", """{"turn":1,"step":2,"retryId":"r","retry":2}""")
+        val live = Projector.conversation(events, true)
+        fun preview(frame: AssistantReplyPreview) = Projector.withAssistantPreview(live, frame).turns.single().blocks
+        val frame = AssistantReplyPreview("a", 1, 2)
+        assertEquals(expected, preview(frame).single())
+        assertTrue(preview(frame.copy(thinking = true)).isEmpty())
+        assertTrue(preview(frame.copy(text = "ok")).single() is Block.Text)
+        val answer = ev(8, "assistant/message", """{"turn":1,"step":2,"message":{"content":"ok"}}""")
+        assertTrue(Projector.conversation(events + answer, true).turns.single().blocks.single() is Block.Text)
+    }
+
+    @Test fun unlimitedRetryHasNoInventedLimitOrRawErrorAndClearsOnStop() {
+        val events = listOf(
+            ev(0, "turn/start", """{"turn":1}"""),
+            ev(1, "llm/retry", """{"turn":1,"step":0,"mode":"always","retry":8,"failure":{"code":"private","message":"private"}}"""),
+        )
+        val notice = Projector.conversation(events, true).turns.single().blocks.single() as Block.Notice
+        assertEquals(LlmRetry(0, 8, null, RetryReason.Unknown), notice.retry)
+        assertTrue("private" !in notice.toString())
+        assertTrue(Projector.conversation(events, false).turns.single().blocks.isEmpty())
+        val stopped = events + ev(2, "turn/end", """{"turn":1,"reason":{"kind":"aborted"}}""")
+        assertTrue(Projector.conversation(stopped, true).turns.single().blocks.isEmpty())
+    }
+
     @Test fun onlyAStartedRetryCountsTheEarlierSampleSeparately() {
         val start = listOf(
             ev(0, "turn/start", """{"turn":1}"""),

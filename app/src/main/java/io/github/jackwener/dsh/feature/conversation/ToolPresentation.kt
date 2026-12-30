@@ -16,6 +16,7 @@ import kotlinx.serialization.json.contentOrNull
  */
 enum class Activity(@StringRes val live: Int, @StringRes val done: Int, val counted: Boolean = false) {
     Read(R.string.act_read_live, R.string.act_read_done),
+    Image(R.string.tool_view_image, R.string.tool_view_image),
     Search(R.string.act_search_live, R.string.act_search_done),
     Edit(R.string.act_edit_live, R.string.act_edit_done),
     Write(R.string.act_write_live, R.string.act_write_done),
@@ -47,9 +48,12 @@ data class ToolInfo(@DrawableRes val icon: Int, @StringRes val title: Int, val a
 /** Which expanded-body renderer a tool uses. */
 enum class BodyKind { InOut, Terminal, Read, Search, Web, Screen, Gesture, Text, Question }
 
+internal val Block.Tool.isImageView get() = name == "read_image" || name == "view_image"
+
 object ToolPresentation {
     fun info(name: String): ToolInfo = when (name) {
-        "read", "file_read", "read_image" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_read, Activity.Read, BodyKind.Read)
+        "read_image", "view_image" -> ToolInfo(R.drawable.sugar_gallery, R.string.tool_view_image, Activity.Image, BodyKind.Read)
+        "read", "file_read" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_read, Activity.Read, BodyKind.Read)
         "file_stat" -> ToolInfo(R.drawable.dsw_browse_outline, R.string.tool_file_stat, Activity.Read, BodyKind.Text)
         "file_list" -> ToolInfo(R.drawable.dsw_folder_open_outline, R.string.tool_file_list, Activity.Read, BodyKind.Text)
         "grep" -> ToolInfo(R.drawable.dsw_search_outline, R.string.tool_grep, Activity.Search, BodyKind.Search)
@@ -169,7 +173,7 @@ object ToolPresentation {
         val a = t.args ?: return t.arguments.take(80).ifBlank { null }
         return when (t.name) {
             "bash", "pwsh", "shell", "shell_exec", "linux_shell", "linux_exec", "adb_shell", "termux_run" -> a.str("command")?.lineSequence()?.firstOrNull()
-            "read", "write", "edit", "str_replace_editor", "read_image" -> a.str("path") ?: a.str("file_path")
+            "read", "write", "edit", "str_replace_editor", "read_image", "view_image" -> a.str("path") ?: a.str("file_path") ?: a.str("image_path")
             "grep", "glob" -> a.str("pattern") ?: a.str("query")
             "web_search" -> a.str("query")
             "web_fetch" -> a.str("url")

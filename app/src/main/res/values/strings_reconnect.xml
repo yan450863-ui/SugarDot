@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="llm_reconnect_progress">正在重新连接 %1$d/%2$d</string>
+    <string name="llm_reconnect_attempt">正在重新连接 第 %1$d 次</string>
+    <string name="llm_reconnect_network">与模型服务的连接中断了。</string>
+    <string name="llm_reconnect_timeout">模型请求超时。</string>
+    <string name="llm_reconnect_rate_limit">请求过于频繁，服务暂时限流。</string>
+    <string name="llm_reconnect_server">模型服务暂时不可用。</string>
+    <string name="llm_reconnect_quota">模型服务的可用额度不足。</string>
+    <string name="llm_reconnect_response">模型服务返回了空白或无效的回复。</string>
+    <string name="llm_reconnect_unknown">模型请求失败，未能确定具体原因。</string>
+</resources>

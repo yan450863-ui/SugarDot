@@ -80,7 +80,7 @@ internal fun DesktopDownloadButton(chat: DesktopChat, id: String, path: String, 
 }
 
 @Composable
-internal fun DesktopAttachmentCard(chat: DesktopChat, id: String, file: DesktopFile) {
+internal fun DesktopAttachmentCard(chat: DesktopChat, id: String, file: DesktopFile, downloads: Boolean) {
     val path = file.path ?: return
     var open by remember(chat, id, path) { mutableStateOf(false) }
     val thumbnail by produceState<ByteArray?>(null, chat, id, path) {
@@ -98,8 +98,8 @@ internal fun DesktopAttachmentCard(chat: DesktopChat, id: String, file: DesktopF
             else DIcon(R.drawable.dsw_flat_list_outline, size = 18.dp, tint = workBlue)
             Text(file.name, Modifier.weight(1f).padding(horizontal = 10.dp), style = DshType.s14m,
                 color = workInk, maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
-            DesktopDownloadButton(chat, id, path)
+            if (downloads) DesktopDownloadButton(chat, id, path)
         }
     }
-    if (open) DesktopFilePreview(chat, id, path, file, downloads = true, onClose = { open = false })
+    if (open) DesktopFilePreview(chat, id, path, file, downloads, onClose = { open = false })
 }
