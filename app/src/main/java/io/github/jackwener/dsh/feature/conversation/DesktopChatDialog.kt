@@ -124,6 +124,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     val speaker = rememberReadAloud(id)
     val mutex = remember { Mutex() }
     var history by remember { mutableStateOf<DesktopReply?>(null) }
+    var replyGrew by remember(id) { mutableStateOf(false) }
     var models by remember { mutableStateOf(emptyList<DesktopModel>()) }
     var commands by remember { mutableStateOf(emptyList<String>()) }
     var busy by remember { mutableStateOf(false) }
@@ -200,6 +201,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
             scroll.requestScrollToItem(0)
         }
         val visible = checkNotNull(history)
+        if (!older) replyGrew = visible.hasReplyDelta(current)
         browser.session = DesktopSummary(visible.selected, visible.running, visible.messages.size, visible.summary,
             visible.messages.lastOrNull { it.role == "user" || it.role == "assistant" }?.stats, visible.messages, visible.more,
             visible.permissions, visible.preview, visible.folder, visible.downloads)
@@ -443,7 +445,9 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             animateHome = !drawerOpen && !pickerOpen)
                     }
                 } else DesktopMessages(chat, id, page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
-                if (page.running && !pickerOpen && page.approval == null) DesktopStatusLine(page)
+                if (page.running && !pickerOpen && page.approval == null) {
+                    DesktopActivityHint(page, replyGrew || page.hasReplyDelta(history))
+                }
                 if (connection.web && page.running) {
                     DButton(stringResource(R.string.remote_web_stop), {
                         if (!busy && browser.id == id && history?.running == true) action(write = true) {
