@@ -231,7 +231,9 @@ class WorkspaceRepository @Inject constructor(@ApplicationContext private val co
         next to Unit
     }
 
-    suspend fun removeSession(sessionId: String) = update { current -> current.copy(bindings = current.bindings - sessionId) to Unit }
+    internal suspend fun removeSession(sessionId: String) = update { current ->
+        current.copy(bindings = current.bindings - sessionId) to current.bindings[sessionId]
+    }
 
     suspend fun listFiles(sessionId: String, relativePath: String = "", showHidden: Boolean = false): List<WorkspaceFileEntry> =
         withRoot(sessionId) { WorkspaceFiles.list(it, relativePath, showHidden) }

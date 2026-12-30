@@ -577,10 +577,7 @@ private fun SessionRow(
                     enabled = !s.running && st == RowStatus.Idle)
             }
             MenuItem(stringResource(R.string.rename), { menu = false; renaming = true }, R.drawable.dsw_edit_outline)
-            MenuItem(stringResource(if (s.archived) R.string.unarchive_session else R.string.archive_session), { menu = false; onArchive(s.id, !s.archived) },
-                if (s.archived) R.drawable.dsw_unarchive_outline else R.drawable.dsw_archive_outline)
-            MenuDivider()
-            MenuItem(stringResource(R.string.delete_session), { menu = false; deleting = true }, R.drawable.dsw_trash_outline, danger = true)
+            SessionHistoryActions(s, st, { menu = false; onArchive(s.id, !s.archived) }, { menu = false; deleting = true })
         }
     }
     if (renaming) {
@@ -590,8 +587,35 @@ private fun SessionRow(
             DButton(stringResource(R.string.save), { renaming = false; onRename(s.id, title.trim()) }, enabled = title.isNotBlank())
         }) { DInput(title, { title = it }) }
     }
-    if (deleting) DDialog({ deleting = false }, stringResource(R.string.delete_session_title), buttons = {
-        DButton(stringResource(R.string.cancel), { deleting = false }, variant = BtnVariant.Outline)
-        DButton(stringResource(R.string.delete), { deleting = false; onDelete(s.id) }, variant = BtnVariant.Danger)
-    }) { Text(stringResource(R.string.delete_session_body), style = DshType.s14, color = c.labelSecondary) }
+    if (deleting) DeleteSessionDialog(s, st, { deleting = false }, { onDelete(s.id) })
+}
+
+internal fun SessionEntity.canManageHistory(status: RowStatus) = !running && status == RowStatus.Idle
+
+@Composable
+internal fun SessionHistoryActions(s: SessionEntity, status: RowStatus, archive: () -> Unit, delete: () -> Unit) {
+    val idle = s.canManageHistory(status)
+    MenuItem(stringResource(if (s.archived) R.string.unarchive_session else R.string.archive_session), archive,
+        if (s.archived) R.drawable.dsw_unarchive_outline else R.drawable.dsw_archive_outline, enabled = idle)
+    MenuDivider()
+    MenuItem(stringResource(R.string.delete_session), delete, R.drawable.dsw_trash_outline,
+        description = if (idle) null else stringResource(R.string.storage_busy), danger = true, enabled = idle)
+}
+
+@Composable
+internal fun DeleteSessionDialog(s: SessionEntity, status: RowStatus, dismiss: () -> Unit, confirm: () -> Unit) {
+    DeleteHistoryDialog(s.title, 1, s.canManageHistory(status), dismiss, confirm)
+}
+
+@Composable
+internal fun DeleteHistoryDialog(title: String, count: Int, idle: Boolean, dismiss: () -> Unit, confirm: () -> Unit) {
+    val question = if (count == 1) stringResource(R.string.delete_session_title) else stringResource(R.string.history_delete, count)
+    DDialog(dismiss, question, buttons = {
+        DButton(stringResource(R.string.cancel), dismiss, variant = BtnVariant.Outline)
+        DButton(stringResource(R.string.delete), { dismiss(); confirm() }, variant = BtnVariant.Danger, enabled = idle)
+    }) {
+        Text(title, style = DshType.base16, color = Dsh.colors.labelPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(stringResource(R.string.delete_session_body) + " " + stringResource(R.string.storage_keep), style = DshType.s14)
+        if (!idle) Text(stringResource(R.string.storage_busy), style = DshType.s14, color = Dsh.colors.error)
+    }
 }

@@ -19,6 +19,22 @@ class PhotoStoreTest {
         PhotoStore.put(app, id, PhotoStore.Preview("credit", "https://example.org/", ByteArray(100) { 7 }), 12, 12, expires)
     }
 
+    @Test fun manualCleanupCountsOnlyRemovedPreviewsAndLeavesDraftsAlone() {
+        val draft = File(app.cacheDir, "quick-drafts").apply { mkdirs() }.resolve("draft").apply { writeText("keep") }
+        put("reading")
+        put("unused")
+        val size = File(root,"unused").length()
+        PhotoStore.pin("reading", 1)
+        try {
+            assertEquals(size, PhotoStore.reclaimable(app))
+            assertEquals(size, PhotoStore.clearUnused(app))
+            assertEquals(0L, PhotoStore.clearUnused(app))
+            assertNotNull(PhotoStore.get(app, "reading"))
+            assertFalse(File(root,"unused").exists())
+            assertEquals("keep", draft.readText())
+        } finally { PhotoStore.pin("reading", -1) }
+    }
+
     @Test fun expiredReferencesRemainBoundToTheirOwnConversation() {
         for (i in 1..3) {
             val photo = ReplyPart.Photo("trees", "树林", imageRef = "img_$i")

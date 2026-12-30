@@ -96,6 +96,39 @@ class AgentExportTest {
         assertThrows(IllegalArgumentException::class.java) { exportSource(root, agentExportSegments("directory-link/result.json")) }
     }
 
+    @Test fun exportOnlyReportsDirectoriesItCreated() {
+        val root = temporary.newFolder("exports").canonicalFile
+        val group = File(root, "默认对话").apply { mkdir() }
+        val created = mutableListOf<File>()
+        val file = reserveExportFile(root, listOf(group.name, "chat"), "first.txt") { created.add(it) }
+        reserveExportFile(root, listOf(group.name, "chat"), "second.txt") { created.add(it) }
+        assertEquals(listOf(file.parentFile), created)
+    }
+
+    @Test fun onlyReleaseTheSameEmptyDirectoryAfterTheLastBinding() {
+        val workspace = temporary.newFolder("internal").canonicalFile
+        val folder = temporary.newFolder("external").canonicalFile
+        // Android supplies device and inode via lstat. JVM test files may have no fileKey.
+        fun eligible(index: WorkspaceIndex = WorkspaceIndex(), current: String? = "1:42") =
+            canReleaseExport(folder, "1:42", current, workspace, index)
+        assertFalse(eligible(current = null))
+        assertFalse(eligible(WorkspaceIndex(error = "unreadable")))
+        val fork = WorkspaceBinding("fork", null, workspace.path)
+        assertFalse(eligible(WorkspaceIndex(bindings = mapOf("fork" to fork))))
+        val moved = fork.copy(rootPath = "other", defaultRoot = workspace.path)
+        assertFalse(eligible(WorkspaceIndex(bindings = mapOf("fork" to moved))))
+        assertFalse(eligible(WorkspaceIndex(projects = listOf(ProjectEntry("id", "project", folder.path)))))
+        val hidden = File(folder, ".keep").apply { createNewFile() }
+        assertFalse(eligible())
+        assertTrue(hidden.delete())
+        val child = File(folder, "empty").apply { mkdir() }
+        assertFalse(eligible())
+        assertTrue(child.delete())
+        assertTrue(eligible())
+        assertFalse(eligible(current = "1:43"))
+        assertFalse(eligible(current = "2:42"))
+    }
+
     @Test fun choosesFreeNamesWithoutOverwritingOrChangingExtensions() {
         assertEquals("report.json", nextAgentExportName("report.json", setOf("else.json")))
         assertEquals("report (3).json", nextAgentExportName("report.json", setOf("REPORT.json", "report (2).json")))
