@@ -28,10 +28,11 @@ export function forwardAssistantReplies(ctx) {
       return
     }
     const chunk = frame.chunk
-    // Announce only the phase. Reasoning payloads never enter preview frames.
-    if (chunk?.type === 'reasoning-delta' && !attempt.thinking && !attempt.sent) {
+    // Only explicitly marked public summary deltas may enter the preview.
+    if (chunk?.type === 'reasoning-delta') {
+      const summary = chunk.publicSummary === true && typeof chunk.text === 'string' && chunk.text
+      if (summary || (!attempt.thinking && !attempt.sent)) send(sessionId, attempt, 'thinking', summary || undefined)
       attempt.thinking = true
-      send(sessionId, attempt, 'thinking')
       return
     }
     if (chunk?.type !== 'text-delta' || !chunk.text) return
