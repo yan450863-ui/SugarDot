@@ -16,7 +16,7 @@
     <string name="history_selected">Selected · %1$d</string>
     <string name="history_delete">Delete %1$d chats?</string>
     <string name="storage_keep">Workspace files and engine logs are kept. Only empty, unshared default export folders created by the app are removed.</string>
-    <string name="storage_details">Selected data (estimated)</string>
+    <string name="storage_details">Data storage</string>
     <string name="storage_counting">Calculating file sizes…</string>
     <string name="storage_linux">Linux environment</string>
     <string name="storage_kit">Developer tools</string>

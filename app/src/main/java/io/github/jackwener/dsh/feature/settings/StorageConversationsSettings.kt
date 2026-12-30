@@ -64,12 +64,16 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
     var space by remember { mutableStateOf<AppSpace?>(null) }
     var available by remember { mutableLongStateOf(0) }
     var reading by remember { mutableStateOf(true) }
-    var expanded by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<LinuxExtension.Storage?>(null) }
     var failed by remember { mutableStateOf(false) }
-    LaunchedEffect(expanded, reading) {
-        if (!expanded || reading) return@LaunchedEffect
+    var refreshId by remember { mutableIntStateOf(0) }
+    LaunchedEffect(context, refreshId) {
+        reading = true
         failed = false
+        details = null
+        space = withContext(Dispatchers.IO) { readSpace(context) }
+        available = withContext(Dispatchers.IO) { PhotoStore.reclaimable(context) }
+        reading = false
         details = try {
             withContext(Dispatchers.IO) { LinuxExtension.storage(context.filesDir) }
         } catch (_: IOException) {
@@ -77,14 +81,6 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
             null
         }
     }
-    suspend fun refresh() {
-        reading = true
-        details = null
-        space = withContext(Dispatchers.IO) { readSpace(context) }
-        available = withContext(Dispatchers.IO) { PhotoStore.reclaimable(context) }
-        reading = false
-    }
-    LaunchedEffect(context) { refresh() }
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 28.dp),
@@ -95,7 +91,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(space?.let { size(it.total) } ?: if (reading) "…" else "—",
                             style = DshType.l20, color = Dsh.colors.brandPrimary)
-                        IconBtn(R.drawable.dsw_refresh_outline, { scope.launch { refresh() } }, size = 48.dp,
+                        IconBtn(R.drawable.dsw_refresh_outline, { refreshId++ }, size = 48.dp,
                             contentDescription = stringResource(R.string.sd_refresh), enabled = !reading && !clearing)
                     }
                 }
@@ -104,18 +100,10 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                     SizeLine(R.string.storage_app, size(current.app))
                     SizeLine(R.string.storage_data, size(current.userData))
                     SizeLine(R.string.storage_cache, size(current.cache))
-                    SettingsRow(stringResource(R.string.storage_details), onClick = { expanded = !expanded }) {
-                        Chevron(open = expanded, tint = Dsh.colors.labelSecondary)
-                    }
-                    if (expanded) {
-                        val data = details
-                        if (data != null) StorageBreakdown(data)
-                        else Text(if (failed) stringResource(R.string.storage_unknown) else stringResource(R.string.storage_counting),
-                            Modifier.padding(16.dp), style = DshType.s14, color = Dsh.colors.labelSecondary)
-                    }
                 } else if (!reading) {
                     Text(stringResource(R.string.storage_unknown), Modifier.padding(16.dp), color = Dsh.colors.labelSecondary)
                 }
+                StorageBreakdown(details, failed)
             }
         }
         item {
@@ -132,7 +120,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                         scope.launch {
                             val freed = withContext(Dispatchers.IO) { PhotoStore.clearUnused(context) }
                             feedback?.show(context.getString(R.string.storage_released, size(freed)))
-                            refresh()
+                            refreshId++
                             clearing = false
                         }
                     }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = !clearing && !reading && available > 0L)
@@ -144,7 +132,13 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
 }
 
 @Composable
-internal fun StorageBreakdown(data: LinuxExtension.Storage) {
+internal fun StorageBreakdown(data: LinuxExtension.Storage?, failed: Boolean) {
+    SettingsRow(stringResource(R.string.storage_details))
+    if (data == null) {
+        Text(stringResource(if (failed) R.string.storage_unknown else R.string.storage_counting),
+            Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = DshType.s14, color = Dsh.colors.labelSecondary)
+        return
+    }
     val context = LocalContext.current
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
     SizeLine(R.string.storage_linux, size(data.linux))

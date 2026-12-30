@@ -16,7 +16,7 @@
     <string name="history_selected">已选 %1$d 项</string>
     <string name="history_delete">删除这 %1$d 条对话？</string>
     <string name="storage_keep">保留工作区文件和引擎日志。只清理应用创建、已空且不再共用的默认导出目录。</string>
-    <string name="storage_details">部分数据明细（估算）</string>
+    <string name="storage_details">数据占用</string>
     <string name="storage_counting">正在统计文件大小…</string>
     <string name="storage_linux">Linux 环境</string>
     <string name="storage_kit">编程工具</string>

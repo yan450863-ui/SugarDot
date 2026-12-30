@@ -16,7 +16,7 @@
     <string name="history_selected">Выбрано · %1$d</string>
     <string name="history_delete">Удалить чаты (%1$d)?</string>
     <string name="storage_keep">Файлы рабочей области и журналы движка сохраняются. Удаляются только пустые папки экспорта по умолчанию, созданные приложением и не используемые другими чатами.</string>
-    <string name="storage_details">Часть данных (оценка)</string>
+    <string name="storage_details">Занято данными</string>
     <string name="storage_counting">Подсчёт размера файлов…</string>
     <string name="storage_linux">Среда Linux</string>
     <string name="storage_kit">Средства разработки</string>
