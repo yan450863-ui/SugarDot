@@ -15,7 +15,7 @@
     <string name="remote_state_offline">Offline</string>
     <string name="remote_tap_connect">Tap to connect</string>
     <string name="remote_tap_retry">Tap to retry</string>
-    <string name="remote_dsh_pair_again">Pairing failed. Open Connect phone on your computer and scan again.</string>
+    <string name="remote_dsh_pair_again">Pairing failed. Open SugarDot Bridge on your PC, select Scan to connect and scan again.</string>
     <string name="remote_dsh_check_address">Check the desktop service and network. Scan again if the address changed.</string>
     <string name="remote_reconnect">Reconnect</string>
     <string name="remote_cancel_connect">Cancel connection</string>

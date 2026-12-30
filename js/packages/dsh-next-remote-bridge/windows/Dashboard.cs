@@ -86,8 +86,8 @@ partial class Bridge {
         }
     }
     void DshOptions(){
-        using(var f=Sheet("DSH NEXT · 面板设置",204)){
-            Hint(f,"启停和组合扫码需要新版糖点插件。在 DSH NEXT 的插件管理中添加本地插件，更新后重新加载。",22,70);
+        using(var f=Sheet("DSH NEXT · 插件管理",204)){
+            Hint(f,"在 DSH NEXT 中添加下方目录并启用插件。升级时请选新版目录并重载。配对和设备管理都在助手首页。",22,70);
             Item(f,"打开插件目录",22,116,200,()=>Process.Start("explorer.exe",Path.Combine(Runtime,"plugin")));
             Item(f,"检查插件",234,116,206,async ()=>{var result=await DshRequest("status");if(!f.IsDisposed)MessageBox.Show(f,result=="active"?"插件已连接":result=="inactive"?"插件已加载，当前未监听":"未收到回应，请更新或重载插件。","DSH NEXT");},true);
             f.ShowDialog(panel);

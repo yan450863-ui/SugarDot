@@ -176,7 +176,7 @@ partial class Bridge {
         desktopHint=Caption(hosts,"",79,37,430,26,9,gray);
         ActionButton(hosts,"连接选项",514,19,98,CodexOptions);desktop=Switch(hosts,"Codex",629,18,QuickCodex);
         Caption(hosts,"DSH NEXT",78,83,110,30,12,ink,true);dsh=Caption(hosts,"",190,84,290,28,9,gray);
-        Caption(hosts,"需在 DSH NEXT 中启用内置插件，启用后可加入一键启动",79,112,430,26,9,gray);
+        Caption(hosts,"在 DSH NEXT 中启用插件后，回到这里点「扫码连接」",79,112,430,26,9,gray);
         ActionButton(hosts,"插件管理",514,94,98,DshOptions);dshDevices=Switch(hosts,"DSH NEXT",629,93,()=>ControlDsh(!DshActive()));
         Caption(panel,"局域网共享",27,375,145,34,12,ink,true);fileHint=Caption(panel,"",176,375,545,34,9,gray);
         string[] names={"文件互传","电脑工具","模型共享"};string[] desc={"手机和电脑双向收发文件","打包、处理视频和本机问答","选择供手机使用的电脑模型"};
@@ -234,7 +234,7 @@ partial class Bridge {
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
             Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.8 (163)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.11",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.12",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";

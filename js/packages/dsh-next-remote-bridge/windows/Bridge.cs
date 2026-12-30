@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.12")]
+[assembly: AssemblyVersion("1.13.0.13")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -366,7 +366,7 @@ partial class Bridge : ApplicationContext {
             connected?(terminalPort>0?"已连接独立终端":linked?"已同步桌面窗口":"独立连接 · 在连接选项中可切换到桌面同步"):status=="ready"?"桌面未接入，请断开后重连":"正在启动服务…";
         project.Text=root.Length>0?(extra.Length==0?"默认项目  ·  ":"多项目 · 默认 ")+root:"原目录不可用，请在设置中选择项目";
     }
-    void DshHelp(){Show();MessageBox.Show(panel,"打开 DSH NEXT → 插件 → SugarDot 局域网连接，启用后点「连接手机」。\n如已启用，请在空闲时重新加载插件，再从设备管理打开。",title);}
+    void DshHelp(){Show();MessageBox.Show(panel,"请在 DSH NEXT 中启用「SugarDot 局域网连接」，更新后重新加载插件。\n回到糖点连接助手，打开 DSH NEXT 开关，点击「扫码连接」或「设备管理」。",title);}
     void ShowDsh(){
         if(!DshActive()){DshHelp();return;}
         RequestDsh(false);
