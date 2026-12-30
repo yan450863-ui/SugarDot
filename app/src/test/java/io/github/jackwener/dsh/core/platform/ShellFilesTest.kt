@@ -11,9 +11,16 @@ import java.nio.file.Files
 
 class ShellFilesTest {
     private val root: File = Files.createTempDirectory("shellfiles").toFile().canonicalFile
-    private val fs = ShellFiles(allowed = { it == root.path || it.startsWith(root.path + "/") })
+    private val fs = ShellFiles(allowed = { it == root.path || it.startsWith(root.path + File.separator) })
     private fun f(rel: String) = File(root, rel)
     private fun write(rel: String, text: String) = f(rel).apply { parentFile.mkdirs(); writeText(text) }
+
+    @Test fun directoryStatsCountsNestedFilesOnce() {
+        write("stats/empty", "")
+        write("stats/sub/one", "hello")
+        write("stats/sub/two", "abc")
+        assertEquals(8L to 3, ShellFiles.directoryStats(f("stats")))
+    }
 
     @Test fun statAndList() {
         write("pkg/files/a.txt", "hello")

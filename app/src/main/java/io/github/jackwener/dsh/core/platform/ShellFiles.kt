@@ -33,8 +33,7 @@ internal class ShellFiles(
         when {
             !f.exists() -> null
             f.isDirectory -> {
-                var size = 0L; var count = 0
-                f.walkTopDown().filter { it.isFile }.forEach { size += it.length(); count++ }
+                val (size, count) = directoryStats(f)
                 "d\t$size\t${f.lastModified()}\t${f.path}\t$count"
             }
             else -> row(f)
@@ -144,6 +143,18 @@ internal class ShellFiles(
     }
 
     companion object {
+        fun directoryStats(root: File): Pair<Long, Int> {
+            var size = 0L
+            var count = 0
+            for (file in root.walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }) {
+                if (file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath())) {
+                    size += file.length()
+                    count++
+                }
+            }
+            return size to count
+        }
+
         const val MAX_ROWS = 2000
         const val MAX_HITS = 20_000
         const val MAX_SEARCH_BYTES = 32L shl 20

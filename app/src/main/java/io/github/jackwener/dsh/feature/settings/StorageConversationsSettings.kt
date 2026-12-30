@@ -92,7 +92,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -
                         Text(space?.let { size(it.total) } ?: if (reading) "…" else "—",
                             style = DshType.l20, color = Dsh.colors.brandPrimary)
                         IconBtn(R.drawable.dsw_refresh_outline, { refreshId++ }, size = 48.dp,
-                            contentDescription = stringResource(R.string.sd_refresh), enabled = !reading && !clearing)
+                            contentDescription = stringResource(R.string.sd_refresh), enabled = !reading && !clearing && (details != null || failed))
                     }
                 }
                 val current = space

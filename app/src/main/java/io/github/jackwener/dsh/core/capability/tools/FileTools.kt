@@ -357,8 +357,10 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     }
                     when {
                         !f.exists() -> "$p: not found"
-                        f.isDirectory -> { val files = f.walkTopDown().filter { it.isFile }.toList()
-                            "${f.path}/: folder, ${files.size} files, ${human(files.sumOf { it.length() })}" }
+                        f.isDirectory -> {
+                            val (size, count) = ShellFiles.directoryStats(f)
+                            "${f.path}/: folder, $count files, ${human(size)}"
+                        }
                         else -> f.describe()
                     }
                 }.joinToString("\n"))

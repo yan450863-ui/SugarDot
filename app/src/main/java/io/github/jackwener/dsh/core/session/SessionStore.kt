@@ -61,6 +61,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -224,7 +226,9 @@ class SessionStore @Inject constructor(
     val status: StateFlow<Map<String, RowStatus>> = _status.asStateFlow()
 
     /** The session list (drawer, quick panel): [SessionVisibility.listed], the rule notifications share. */
-    val conversations: Flow<List<SessionEntity>> = dao.observeTopLevel().map { rows -> Forks.listed(rows.filter(SessionVisibility::listed)) }
+    val conversations: Flow<List<SessionEntity>> = dao.observeTopLevel()
+        .map { rows -> Forks.listed(rows.filter(SessionVisibility::listed)) }
+        .shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
     private val taskStates = MutableStateFlow<Map<String, TaskPhase?>>(emptyMap())
     private val recoveryReady = CompletableDeferred<Unit>()
     private val queueSizes = MutableStateFlow<Map<String, Int>>(emptyMap())

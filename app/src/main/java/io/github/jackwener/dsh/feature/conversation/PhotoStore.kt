@@ -12,6 +12,8 @@ internal object PhotoStore {
     private const val capacity = 1_000_000_000L
     private val active = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private var nextSweep = 0L
+    // Android may evict cache files. Reconcile this upper bound on each sweep.
+    private var estimatedBytes = 0L
     data class Preview(val title: String, val page: String?, val bytes: ByteArray)
 
     fun key(owner: String, photo: ReplyPart.Photo): String? {
@@ -54,7 +56,10 @@ internal object PhotoStore {
                 it.writeInt(width); it.writeInt(height)
                 it.writeUTF(entry.title); it.writeUTF(entry.page.orEmpty()); it.write(entry.bytes)
             }
-            Files.move(temp.toPath(), File(dir,key).toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            val target = File(dir, key)
+            val delta = temp.length() - target.length()
+            Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            estimatedBytes += delta
         } finally { temp.delete() }
         clean(ctx, true)
     }
@@ -63,7 +68,7 @@ internal object PhotoStore {
         val now = System.currentTimeMillis()
         if (!onWrite && now < nextSweep) return
         val dir = root(ctx)
-        if (now >= nextSweep || dir.listFiles().orEmpty().sumOf { it.length() } > capacity) {
+        if (now >= nextSweep || estimatedBytes > capacity) {
             sweep(dir, now, idle(ctx), capacity)
             nextSweep = now + day
         }
@@ -75,21 +80,39 @@ internal object PhotoStore {
     @Synchronized fun clearUnused(ctx: Context): Long = sweep(root(ctx), System.currentTimeMillis(), idle = 0, limit = 0)
 
     @Synchronized internal fun sweep(dir: File, now: Long, idle: Long, limit: Long): Long {
-        val files = dir.listFiles().orEmpty().filter { it.isFile }
-        val before = files.sumOf { it.length() }
-        var total = before
-        fun discard(file: File) { val size = file.length(); if (file.delete()) total -= size }
-        val keep = files.filter { !active.containsKey(it.name) }.filter { file ->
-            val expired = idle == 0L || now - file.lastModified() >= idle || runCatching {
+        data class Entry(val file: File, val size: Long, val modified: Long)
+        var total = 0L
+        var freed = 0L
+        val keep = mutableListOf<Entry>()
+        fun discard(file: File, size: Long) {
+            if (!active.containsKey(file.name) && file.delete()) {
+                total -= size
+                freed += size
+            }
+        }
+        for (file in dir.listFiles().orEmpty()) {
+            if (!file.isFile) continue
+            val size = file.length()
+            total += size
+            if (active.containsKey(file.name)) continue
+            if (idle == 0L) {
+                discard(file, size)
+                continue
+            }
+            val modified = file.lastModified()
+            val expired = now - modified >= idle || runCatching {
                 DataInputStream(file.inputStream()).use { it.readLong() <= now }
             }.getOrDefault(true)
-            if (expired) discard(file)
-            !expired
+            if (expired) discard(file, size) else keep += Entry(file, size, modified)
         }
-        if (total > limit) for (file in keep.sortedBy { it.lastModified() }) {
-            if (total <= limit * 8 / 10) break
-            discard(file)
+        if (total > limit) {
+            keep.sortBy { it.modified }
+            for (entry in keep) {
+                if (total <= limit * 8 / 10) break
+                discard(entry.file, entry.size)
+            }
         }
-        return before - total
+        estimatedBytes = total
+        return freed
     }
 }

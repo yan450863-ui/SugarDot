@@ -19,6 +19,17 @@ class PhotoStoreTest {
         PhotoStore.put(app, id, PhotoStore.Preview("credit", "https://example.org/", ByteArray(100) { 7 }), 12, 12, expires)
     }
 
+    @Test fun replacementsAndEvictionsDoNotInflateCleanup() {
+        put("replaced")
+        put("replaced")
+        put("evicted")
+        assertTrue(File(root, "evicted").delete())
+        val size = File(root, "replaced").length()
+        assertEquals(size, PhotoStore.reclaimable(app))
+        assertEquals(size, PhotoStore.clearUnused(app))
+        assertEquals(0L, PhotoStore.reclaimable(app))
+    }
+
     @Test fun manualCleanupCountsOnlyRemovedPreviewsAndLeavesDraftsAlone() {
         val draft = File(app.cacheDir, "quick-drafts").apply { mkdirs() }.resolve("draft").apply { writeText("keep") }
         put("reading")
