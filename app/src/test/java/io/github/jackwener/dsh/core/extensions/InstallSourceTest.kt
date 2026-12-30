@@ -35,6 +35,8 @@ class InstallSourceTest {
         assertEquals("https://github.com/o/r/tree/main/packages/x", c("https://github.com/o/r/tree/main/packages/x").spec)
         assertEquals("https://github.com/o/r", c("https://github.com/o/r/issues/3").spec)
         assertEquals("https://github.com/o/r", c("github:o/r").spec)
+        assertEquals("https://github.com/o/r/tree/v2", c("github:o/r#v2").spec)
+        assertEquals("https://github.com/o/r/tree/dev/packages/p", c("https://github.com/o/r/blob/dev/packages/p/package.json#L5").spec)
         assertEquals("https://github.com/o/r", c("github.com/o/r").spec)
         assertEquals(SourceKind.Unknown, c("https://github.com/onlyowner").kind)
     }

@@ -269,7 +269,7 @@ test('sources: resolution against fake GitHub / jsDelivr / registry endpoints', 
   }
   // codeload archives hold `<repo>-<ref>/…`
   const codeload = (tgz, top) => writeTgz(readTar(tgz).map(e => ({ ...e, path: `${top}/${e.path.replace(/^package\//, '')}` })), '')
-  const binary = { '/codeload/o/src/tar.gz/main': codeload(srcRepo, 'src-main'), '/codeload/o/built/tar.gz/main': codeload(builtRepo, 'built-main'), '/codeload/o/mono/tar.gz/dev': codeload(monoRepo, 'mono-dev') }
+  const binary = { '/codeload/o/rel/tar.gz/v0.2': codeload(builtRepo, 'rel-0.2'), '/codeload/o/src/tar.gz/main': codeload(srcRepo, 'src-main'), '/codeload/o/built/tar.gz/main': codeload(builtRepo, 'built-main'), '/codeload/o/mono/tar.gz/dev': codeload(monoRepo, 'mono-dev') }
   const server = createServer((req, res) => {
     const u = req.url
     if (binary[u]) { res.writeHead(200); res.end(binary[u]); return }
@@ -287,6 +287,9 @@ test('sources: resolution against fake GitHub / jsDelivr / registry endpoints', 
     const rel = await resolveSource('https://github.com/o/rel', opts)
     assert.equal(rel.kind, 'tarball'); assert.equal(rel.spec, 'https://example.invalid/rel-1.0.0.tgz')
     await assert.rejects(resolveSource('https://github.com/o/src', opts), e => e.code === 'needs-build')
+    const selected = await resolveSource('https://github.com/o/rel/tree/v0.2', opts)
+    assert.equal(selected.kind, 'github')
+    assert.match(selected.spec, /built-plugin-0[.]2[.]0/)
     const built = await resolveSource('https://github.com/o/built', opts)
     assert.equal(built.kind, 'github'); assert.match(built.spec, /^file:.*built-plugin-0\.2\.0-.*\.tgz$/)
     const inner = await resolveSource('https://github.com/o/mono/tree/dev/packages/inner', opts)

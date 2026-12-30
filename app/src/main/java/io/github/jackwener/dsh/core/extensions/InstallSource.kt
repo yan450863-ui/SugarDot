@@ -135,7 +135,7 @@ object InstallSource {
         return InstallInput(SourceKind.Npm, if (ver != null) "$name@$ver" else name, name, ver)
     }
 
-    /** github.com/o/r[.git][/tree/<ref>[/path]] → canonical https URL; other repo pages (issues, blob) → the repo. */
+    /** github.com/o/r[.git][/tree/<ref>[/path]] → canonical https URL; package.json links retain their directory, other pages (issues) → the repo. */
     private fun github(s: String): InstallInput {
         val uri = runCatching { URI(s) }.getOrNull() ?: return InstallInput(SourceKind.Unknown, s)
         val segs = uri.rawPath.orEmpty().split('/').filter { it.isNotEmpty() }
@@ -143,7 +143,13 @@ object InstallSource {
         val owner = segs[0]
         val repo = segs[1].removeSuffix(".git")
         val base = "https://github.com/$owner/$repo"
-        val spec = if (segs.size >= 4 && segs[2] == "tree") base + "/tree/" + segs.drop(3).joinToString("/") else base
+        val spec = when {
+            segs.size >= 4 && segs[2] == "tree" -> base + "/tree/" + segs.drop(3).joinToString("/")
+            segs.size >= 5 && segs[2] == "blob" && segs.last() == "package.json" ->
+                base + "/tree/" + segs.drop(3).dropLast(1).joinToString("/")
+            segs.size == 2 && !uri.rawFragment.isNullOrBlank() -> base + "/tree/" + uri.rawFragment.replace("/", "%2F")
+            else -> base
+        }
         return InstallInput(SourceKind.Github, spec)
     }
 
