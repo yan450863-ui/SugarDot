@@ -66,7 +66,10 @@ internal class LanTransfer(private val request: suspend (String, JsonObject) -> 
         return page
     }
 
-    suspend fun download(path: String, output: OutputStream, progress: (Long,Long) -> Unit = {_,_->}): Long {
+    suspend fun download(path: String, output: OutputStream, progress: (Long,Long) -> Unit = {_,_->}): Long =
+        readFile(path, output, LAN_LIMIT, progress)
+
+    suspend fun readFile(path: String, output: OutputStream, limit: Long, progress: (Long,Long) -> Unit): Long {
         lanName(path)
         val hash = MessageDigest.getInstance("SHA-256")
         var offset = 0L
@@ -78,7 +81,7 @@ internal class LanTransfer(private val request: suspend (String, JsonObject) -> 
             })
             val total = block.getValue("size").jsonPrimitive.long
             if (size == -1L) size = total
-            checkLan(size == total && size in 0..LAN_LIMIT)
+            checkLan(size == total && size in 0..limit)
             val encoded = block.getValue("data").jsonPrimitive.content
             checkLan(encoded.length <= CHUNK * 4 / 3)
             val bytes = Base64.getDecoder().decode(encoded)

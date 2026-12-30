@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -21,7 +22,7 @@ internal fun DesktopRow.withoutBridgePrefix(): DesktopRow = if (assistant == "ds
 @Serializable
 internal data class DesktopMessage(val seq: Long, val role: String, val text: String, val stats: DesktopStats? = null,
                                   val itemId: String? = null, val turnId: String? = null,
-                                  val phase: String? = null, val tool: DesktopTool? = null)
+                                  val phase: String? = null, val tool: DesktopTool? = null, val attachments: List<DesktopFile> = emptyList())
 
 @Serializable
 internal data class DesktopTool(val kind: String, val status: String, val title: String = "",
@@ -74,7 +75,7 @@ internal data class DesktopPermissions(val current: String, val options: List<St
                                       val codex: Boolean = false, val applied: String? = null, val requestAccess: Boolean = false, val persistent: Boolean = false)
 
 @Serializable
-internal data class DesktopFile(val name: String, val kind: String, val size: Long = 0)
+internal data class DesktopFile(val name: String, val kind: String, val size: Long = 0, val path: String? = null)
 
 @Serializable
 internal data class DesktopDocument(val kind: String, val content: String, val truncated: Boolean = false)
@@ -112,6 +113,7 @@ internal data class DesktopReply(
     val summary: DesktopMetrics? = null,
     val permissions: DesktopPermissions? = null, val preview: String? = null, val folder: String? = null,
     val filesAllowed: Boolean? = null, val controlsAllowed: Boolean? = null,
+    val downloads: Boolean = false,
     val files: List<DesktopFile> = emptyList(), val document: DesktopDocument? = null, val limited: Boolean = false,
 )
 
@@ -159,21 +161,47 @@ internal class DesktopChat(private val engine: RemoteEngine, private val connect
                 if (engine.webClient !== web || engine.state.value != connection) throw DesktopFailure("offline")
                 return@withContext result
             }
-            val peer = engine.sdkIfReady() ?: throw DesktopFailure("offline")
-            if (!connection.desktop || engine.state.value != connection) throw DesktopFailure("offline")
-            engine.scheduleIdleShutdown()
-            val response = withTimeout(if (action in listOf("execute", "send", "attach")) 180_000L else 45_000L) {
-                peer.request("desktop/$action", buildJsonObject {
-                    if (id != null) put("id", id)
-                    if (action == "read") desktopReadFeatures(connection.metrics)
-                    params()
-                })
-            }
-            if (engine.sdkIfReady() !== peer) throw DesktopFailure("offline")
+            val response = desktopRequest(action, id, params)
             val reply = json.decodeFromJsonElement<DesktopReply>(response)
             reply.error?.let { throw DesktopFailure(it) }
             reply
         }
+
+    private suspend fun desktopRequest(action: String, id: String?, params: JsonObjectBuilder.() -> Unit): kotlinx.serialization.json.JsonObject {
+        val peer = engine.sdkIfReady() ?: throw DesktopFailure("offline")
+        if (!connection.desktop || engine.state.value != connection) throw DesktopFailure("offline")
+        engine.scheduleIdleShutdown()
+        val response = withTimeout(if (action in listOf("execute", "send", "attach")) 180_000L else 45_000L) {
+            peer.request("desktop/$action", buildJsonObject {
+                if (id != null) put("id", id)
+                if (action == "read") desktopReadFeatures(connection.metrics)
+                params()
+            })
+        }
+        if (engine.sdkIfReady() !== peer) throw DesktopFailure("offline")
+        return response.jsonObject
+    }
+
+    suspend fun download(id: String, path: String, output: java.io.OutputStream, previewOnly: Boolean = false, progress: (Long,Long) -> Unit) {
+        val transfer = java.util.UUID.randomUUID().toString()
+        val reader = LanTransfer { op, args ->
+            desktopRequest(if (op == "lan/fetch") "fileFetch" else "fileNext", id) {
+                put("transfer", transfer)
+                if (previewOnly) put("previewOnly", 1)
+                args.forEach { (name, value) -> put(name, value) }
+            }
+        }
+        try {
+            reader.readFile(path, output, if (previewOnly) 64L * 1024 * 1024 else Long.MAX_VALUE, progress)
+        } catch (e: Exception) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                kotlinx.coroutines.withTimeoutOrNull(1500) {
+                    runCatching { desktopRequest("fileCancel", id) { put("transfer", transfer); if (previewOnly) put("previewOnly", 1) } }
+                }
+            }
+            throw e
+        }
+    }
 }
 
 /** The request identity survives a transport change, but never silently resends a prompt. */

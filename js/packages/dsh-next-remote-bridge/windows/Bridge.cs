@@ -11,7 +11,7 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.8")]
+[assembly: AssemblyVersion("1.13.0.9")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
@@ -123,7 +123,7 @@ partial class Bridge : ApplicationContext {
     }
     Bridge(bool quiet) {
         if(File.Exists(Settings)){var dirs=File.ReadAllLines(Settings);if(dirs.Length>0 && dirs.All(Directory.Exists)){root=dirs[0];extra=dirs.Skip(1).ToArray();}}
-        panel.Text="糖点连接助手 1.13.0.8";panel.StartPosition=FormStartPosition.CenterScreen;
+        panel.Text="糖点连接助手 1.13.0.9";panel.StartPosition=FormStartPosition.CenterScreen;
         panel.Font=new Font("Microsoft YaHei UI",10);panel.BackColor=paper;
         panel.FormBorderStyle=FormBorderStyle.FixedSingle;panel.MaximizeBox=false;
         panel.AutoScaleDimensions=new SizeF(96,96);panel.AutoScaleMode=AutoScaleMode.Dpi;

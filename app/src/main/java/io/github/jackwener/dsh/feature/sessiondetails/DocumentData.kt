@@ -186,3 +186,27 @@ internal fun workbookPreview(file: File, ref: SheetRef): SheetPreview = ZipFile(
     })
     sheet(rows, partial)
 }
+
+/** Read paragraph text in document or slide order without launching an office application. */
+internal fun officeText(file: File, slides: Boolean): String = ZipFile(file).use { zip ->
+    val parts = if (!slides) listOf("word/document.xml") else zip.entries().asSequence()
+        .map { it.name }.filter { it.matches(Regex("""ppt/slides/slide\d+\.xml""")) }
+        .sortedBy { it.substringAfterLast("slide").substringBefore('.').toInt() }.take(256).toList()
+    val text = StringBuilder()
+    for (part in parts) {
+        if (text.length >= maxChars) break
+        zip.parsePart(part, object : DefaultHandler() {
+            var capture = false
+            override fun startElement(uri: String, name: String, q: String, a: Attributes) { capture = name == "t" }
+            override fun characters(chars: CharArray, start: Int, length: Int) {
+                if (capture && text.length < maxChars) text.append(chars, start, minOf(length, maxChars - text.length))
+            }
+            override fun endElement(uri: String, name: String, q: String) {
+                capture = false
+                if (name == "p") text.appendLine()
+            }
+        })
+        text.appendLine()
+    }
+    text.toString().trim().also { require(it.isNotEmpty()) }
+}

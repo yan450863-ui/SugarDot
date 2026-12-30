@@ -144,6 +144,27 @@ class AgentExport @Inject constructor(
         }
     }
 
+    internal suspend fun receiveDesktopFile(name: String, write: suspend (java.io.OutputStream) -> Unit): String =
+        withContext(Dispatchers.IO) {
+            val selection = destination() ?: throw SecurityException("请先选择外部文件夹")
+            transfers.withLock {
+                withSelectedTree(selection) { tree ->
+                    val local = if (selection.tree == autoTree) reserveExportFile(defaultRoot, emptyList(), name) else null
+                    val document = if (local == null) createDocument(tree, selection, emptyList(), name) else null
+                    try {
+                        val output = local?.outputStream() ?: resolver.openOutputStream(requireNotNull(document).first, "w")
+                            ?: throw IOException("无法写入外部文件夹")
+                        output.use { write(it) }
+                        currentCoroutineContext().ensureActive()
+                        local?.let { selection.label + "/" + it.name } ?: requireNotNull(document).second
+                    } catch (failure: Throwable) {
+                        runCatching { local?.delete() ?: DocumentsContract.deleteDocument(resolver, requireNotNull(document).first) }
+                        throw failure
+                    }
+                }
+            }
+        }
+
     private suspend fun <T> withSelectedTree(selection: AgentExportDestination, block: suspend (Uri) -> T): T {
         val tree = Uri.parse(selection.tree)
         synchronized(destinationLock) {

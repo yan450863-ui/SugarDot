@@ -48,7 +48,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   const canUseCodex = username => !filesOnly && fixedRoot && paired(username)
   const canUpload = username => fixedRoot ? canUseCodex(username) : shared(username) && devices.some(d => d.username === username && d.uploadRoot === root)
   const shared = username => canUseDesktop(username) || canUseDesktopAll(username)
-  const canPreview = username => shared(username) && devices.some(d => d.username === username && d.previewRoot === root)
+  const canPreview = username => !coopOnly && (fixedRoot ? canUseCodex(username) : shared(username)) &&
+    devices.some(d => d.username === username && (d.previewRoot === root || (fixedRoot && d.previewRoot === undefined)))
   // An explicit device restriction always wins, including after a restart.
   const canControl = username => !filesOnly && devices.some(d => d.username === username && (fixedRoot
     ? d.controlRoot === undefined || d.controlRoot === root

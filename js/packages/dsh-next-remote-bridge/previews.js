@@ -1,3 +1,4 @@
+import {fileURLToPath} from 'node:url'
 // Separate from conversation sharing. Only the device's explicitly granted project may be read.
 import { lstat, open, opendir, realpath } from 'node:fs/promises'
 import path from 'node:path'
@@ -59,7 +60,7 @@ export async function desktopPreview(root, action, params, allowed) {
       for await (const item of directory) {
         if (++scanned > 5000) break
         if (!permitted(item.name) || item.isSymbolicLink()) continue
-        const kind = item.isDirectory() ? 'folder' : item.isFile() && format(item.name)
+        const kind = item.isDirectory() ? 'folder' : item.isFile() && (format(item.name) || (params.downloads === 1 && 'file'))
         if (kind) entries.push({ name: item.name, kind })
       }
       entries.sort((a, b) => Number(b.kind === 'folder') - Number(a.kind === 'folder') || a.name.localeCompare(b.name, 'zh-CN', { numeric: true }))
@@ -92,11 +93,72 @@ export async function desktopPreview(root, action, params, allowed) {
       const truncated = used < info.size
       if (kind === 'text') {
         if (buffer.includes(0)) bad()
-        const content = new TextDecoder('utf-8', { fatal: true }).decode(buffer, { stream: truncated })
+        let content = new TextDecoder('utf-8', { fatal: true }).decode(buffer, { stream: truncated })
+        if (params.render === 1 && !truncated && /\.html?$/i.test(target)) {
+          content = await inlineAssets(root, target, content, allowed)
+          if (!allowed()) bad()
+        }
         return { document: { kind, content, truncated } }
       }
       if (truncated || !used) bad()
       return { document: { kind, content: buffer.toString('base64') } }
     } finally { await handle.close() }
   } catch { return { error: allowed() ? 'files-unavailable' : 'files-locked' } }
+}
+
+// File references are relative to the conversation's shared folder. Revalidate at every read.
+export function messageFiles(root, text, blocks = []) {
+  if (!root) return []
+  const refs = new Map()
+  function add(value) {
+    if (typeof value !== 'string' || value.length > 2048 || refs.size >= 12) return
+    let file = value.trim()
+    if (!file || /^(?:https?|data|blob):/i.test(file)) return
+    try {file = decodeURIComponent(file)} catch {return}
+    if (file.startsWith('file:')) {
+      try {file=fileURLToPath(file)} catch {return}
+    }
+    if (process.platform === 'win32' && /^\/[a-z]:\//i.test(file)) file=file.slice(1)
+    const absolute = path.resolve(root,file)
+    if (!insideRoot(root,absolute)) return
+    const rel = path.relative(root,absolute).split(path.sep).join('/')
+    const name = path.basename(absolute)
+    if (!rel.split('/').every(permitted) || !path.extname(name)) return
+    refs.set(rel,{path:rel,name,kind:format(name) || 'file'})
+  }
+  for (const block of blocks) {
+    if (['image','file','localImage','imageView','imageGeneration'].includes(block?.type)) {
+      add(block.path ?? block.filePath ?? block.savedPath ?? block.url)
+    }
+  }
+  for (const m of text.matchAll(/\]\((?:<([^>\n]+)>|([^\n)]{1,2048}))\)/g)) add(m[1] || m[2])
+  for (const m of text.matchAll(/(?:^|\n)[ \t]*- [^\n]{1,240}?: ((?:[a-zA-Z]:[\\/]|\/)[^\n]+)/g)) add(m[1])
+  return [...refs.values()]
+}
+
+// Static previews only. Inline local styles and images through the same scoped reader.
+async function inlineAssets(root, target, html, allowed) {
+  const tags = /<(link|img)\b[^>]{1,2048}>/gi
+  let result='', cursor=0, remaining=1024*1024, count=0
+  for (const match of html.matchAll(tags)) {
+    if (remaining <= 0 || count >= 24) break
+    const tag = match[0], style = match[1].toLowerCase()==='link'
+    const source = (style ? /\shref\s*=\s*(["'])([^"']+)\1/i : /\ssrc\s*=\s*(["'])([^"']+)\1/i).exec(tag)?.[2]
+    if (!source || /^(?:[a-z]+:|[\\/])/i.test(source)) continue
+    let local
+    try { local = path.resolve(path.dirname(target),decodeURIComponent(source.split(/[?#]/)[0])) } catch {continue}
+    if (!insideRoot(root,local)) continue
+    const ext = path.extname(local).slice(1).toLowerCase()
+    if (style ? ext !== 'css' : !images.has(ext)) continue
+    count++
+    const relative = path.relative(root,local).split(path.sep).join('/')
+    const {document} = await desktopPreview(root,'preview',{path:relative},allowed)
+    if (!document || document.truncated || Buffer.byteLength(document.content)>remaining) continue
+    remaining -= Buffer.byteLength(document.content)
+    const replacement = style ? '<style>'+document.content.replace(/<\/style/ig,'<\\/style')+'</style>' :
+      tag.replace(source,'data:image/'+(ext==='jpg'?'jpeg':ext)+';base64,'+document.content)
+    result+=html.slice(cursor,match.index)+replacement
+    cursor=match.index+tag.length
+  }
+  return result+html.slice(cursor)
 }

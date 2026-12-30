@@ -35,7 +35,7 @@ import kotlinx.serialization.json.put
 internal data class DesktopSummary(val selected: DesktopModel?, val running: Boolean, val messages: Int,
     val metrics: DesktopMetrics? = null, val latest: DesktopStats? = null,
     val timeline: List<DesktopMessage> = emptyList(), val more: Boolean = false,
-    val permissions: DesktopPermissions? = null, val preview: String? = null, val folder: String? = null)
+    val permissions: DesktopPermissions? = null, val preview: String? = null, val folder: String? = null, val downloads: Boolean = false)
 
 /** Host-scoped navigation and pending edits only. Never persist remote messages. */
 internal class DesktopBrowse {
@@ -234,7 +234,7 @@ internal fun DesktopPanel(host: RemoteHost, state: RemoteState, browser: Desktop
         }
         if (page == HeaderPage.Files && visible && session != null && id != null && chat != null) {
             key(chat, id, session.preview, session.folder) {
-                DesktopFiles(chat, id, session.preview, folderPath, selectedFile,
+                DesktopFiles(chat, id, session.preview, folderPath, selectedFile, session.downloads,
                     { folderPath = it }, { selectedFile = it }, { browser.refresh++ })
             }
             return@Column

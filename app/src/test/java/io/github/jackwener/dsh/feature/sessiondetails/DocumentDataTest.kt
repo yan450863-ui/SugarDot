@@ -17,6 +17,13 @@ class DocumentDataTest {
         }
     }
 
+    @Test fun officeTextReadsRunsAndOrdersSlidesNumerically() {
+        fun paragraph(value: String) = "<p><r><t>$value</t></r></p>"
+        assertEquals("共享文档", officeText(zip("word/document.xml" to paragraph("共享文档")), false))
+        val slides = zip("ppt/slides/slide10.xml" to paragraph("末页"), "ppt/slides/slide2.xml" to paragraph("次页"))
+        assertEquals("次页\n\n末页", officeText(slides, true))
+    }
+
     @Test fun csvHandlesQuotesNewlinesAndSparseRows() {
         val preview = csvPreview("\uFEFF序号,备注,数量\r\n1,\"两行\n含,号和\"\"引号\"\"\",12\r\n2,空\r\n3,,4")
         assertFalse(preview.partial)

@@ -131,7 +131,7 @@ export function mailbox(now=Date.now) {
       case 'initialize': {
         const n=params.clientInfo?.name
         r.client=typeof n==='string'?n.replace(/[^a-zA-Z0-9_. -]/g,'').slice(0,48):'MCP'
-        result={protocolVersion:versions.includes(params.protocolVersion)?params.protocolVersion:versions[0],capabilities:{tools:{}},serverInfo:{name:'sugardot',version:'1.13.0-lan.8'}};break
+        result={protocolVersion:versions.includes(params.protocolVersion)?params.protocolVersion:versions[0],capabilities:{tools:{}},serverInfo:{name:'sugardot',version:'1.13.0-lan.9'}};break
       }
       case 'ping':result={};break
       case 'tools/list':result={tools};break

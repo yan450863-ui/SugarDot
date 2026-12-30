@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtemp, mkdir, readFile, realpath, rm} from 'node:fs/promises'
+import {mkdtemp, mkdir, readFile, realpath, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {randomUUID,createHash} from 'node:crypto'
@@ -69,4 +69,49 @@ test('legacy DSH device may receive attachments without gaining project preview 
   assert.equal(manager.canUpload('a'),false);await change(true);assert.equal(manager.canUpload('a'),true)
   assert.equal(manager.canPreview('a'),false);assert.equal(manager.canControl('a'),false)
   await change(false);assert.equal(manager.canUpload('a'),false)
+})
+
+for (const source of ['codex','dsh']) test(source+' opens shared project files, downloads, cancels and honors revocation',async t=>{
+  const {root:cwd,signal}=await setup(t)
+  const id='session',header={id,cwd},file='测试文档 1.docx', bytes=Buffer.alloc(734211,77)
+  const text='[打开资料](测试文档%201.docx) ![预览](./photo.png) [网页](https://example.org/a.html) [上级](../no.pdf)'
+  await writeFile(path.join(cwd,file),bytes)
+  await writeFile(path.join(cwd,'index.html'),'<strong>Test</strong>')
+  await writeFile(path.join(cwd,'photo.png'),Buffer.from([1,2,3]))
+  let grant=true
+  const agent={id,status:'idle',session:{header,seq:4},model:{current:()=>null}}
+  const events=[{seq:1,type:'assistant/message',data:{message:{content:[{type:'text',text}]}}}]
+  const services={workspaceRegistry:{archivedSessionIds:[]},sessionController:{list:()=>({items:[{sessionId:id,cwd}]}),resolveAgent:()=>({agent})},sessionQuery:{observeSession:()=>({header,events,[Symbol.dispose](){}})}}
+  const thread={id,cwd,updatedAt:1,status:{type:'idle'},turns:[{id:'turn',status:'completed',items:[{id:'msg',type:'agentMessage',text}]}]}
+  const channel=source==='dsh'?
+    desktopChannel({get:k=>services[k],agents:new Map([[id,agent]]),workingDirectory:{get:()=>cwd}},cwd,()=>true,signal,{files:()=>grant}):
+    codexChannel(cwd,()=>true,signal,async()=>async(method)=>method==='thread/list'?{data:[thread]}:{thread},()=>false,()=>false,()=>false,[],()=>grant)
+  const call=(act,p={})=>channel(act,{id,...p})
+  const page=await call('read',{workspace:1,tools:1})
+  assert.equal(page.preview,'available', JSON.stringify(page))
+  assert.equal(page.downloads,true)
+  assert.deepEqual(page.messages[0].attachments.map(a=>a.path),[file,'photo.png'])
+  const list=await call('files',{downloads:1})
+  assert.ok(list.files.some(i=>i.name===file && i.kind==='file' && i.size===bytes.length))
+  assert.equal((await call('preview',{path:'index.html'})).document.content,'<strong>Test</strong>')
+  await writeFile(path.join(cwd,'style.css'),'p {color:red}')
+  await writeFile(path.join(cwd,'index.html'),'<link rel="stylesheet" href="style.css"><img src="photo.png"><img src="https://example.org/external.png">')
+  const rendered=(await call('preview',{path:'index.html',render:1})).document.content
+  assert.match(rendered,/<style>p \{color:red\}<\/style>/)
+  assert.ok(rendered.includes("data:image/png;base64,AQID"))
+  assert.ok(rendered.includes("https://example.org/external.png"))
+  assert.ok((await call('fileFetch',{transfer:'bad' ,offset:0,path:'../no.pdf'})).error)
+  const first=await call('fileFetch',{transfer:'a',offset:0,path:file})
+  assert.ok(first.offset, JSON.stringify(first))
+  assert.ok((await call('fileNext',{transfer:'other',offset:first.offset})).error)
+  const last=await call('fileNext',{transfer:'a',offset:first.offset})
+  assert.equal(last.sha256,createHash('sha256').update(bytes).digest('hex'))
+  assert.deepEqual(Buffer.concat([first,last].map(p=>Buffer.from(p.data,'base64'))),bytes)
+  await call('fileFetch',{transfer:'b',offset:0,path:file})
+  assert.equal((await call('fileCancel',{transfer:'b'})).accepted,true)
+  assert.ok((await call('fileNext',{transfer:'b',offset:first.offset})).error)
+  await call('fileFetch',{transfer:'c',offset:0,path:file})
+  grant=false
+  assert.equal((await call('fileNext',{transfer:'c',offset:first.offset})).error,'files-locked')
+  assert.equal((await call('preview',{path:'photo.png'})).error,'files-locked')
 })

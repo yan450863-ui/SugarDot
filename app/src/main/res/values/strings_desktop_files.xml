@@ -1,0 +1,6 @@
+<resources>
+    <string name="desktop_shared_files">共享文件</string>
+    <string name="desktop_download">下载到外部文件夹</string>
+    <string name="desktop_download_view">下载后用手机应用打开</string>
+    <string name="desktop_download_error">下载失败，请检查连接和外部文件夹</string>
+</resources>

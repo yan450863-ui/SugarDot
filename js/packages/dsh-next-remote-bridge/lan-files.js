@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto'
 import { open, opendir } from 'node:fs/promises'
 import path from 'node:path'
-import { checkNode, permitted } from './previews.js'
+import { checkNode, permitted, desktopPreview } from './previews.js'
 import { mobileInbox } from './mobile-inbox.js'
 
 const chunk = 384 * 1024
@@ -12,10 +12,10 @@ const supported = name => permitted(name) &&
 const requireOk = ok => { if (!ok) throw Error('Unavailable') }
 const same = (a,b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
   a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs
-export async function resolveFile(root, relative) {
+export async function resolveFile(root, relative, project = false) {
   requireOk(typeof relative === 'string' && relative.length <= 2048)
   const parts = relative.split('/')
-  requireOk(parts.length <= 24 && parts.every(permitted) && supported(parts.at(-1)))
+  requireOk(parts.length <= (project ? 48 : 24) && parts.every(permitted) && (project || supported(parts.at(-1))))
   let target = root
   await checkNode(root, root, true)
   let info
@@ -62,7 +62,7 @@ async function findFiles(root, query, permit) {
   return { files, limited:false }
 }
 
-export function lanFiles(root, signal, allowed) {
+export function lanFiles(root, signal, allowed, project = false) {
   const valid = () => !signal.aborted && allowed()
   const permit = () => requireOk(valid())
   const inbox = mobileInbox(signal, valid)
@@ -94,8 +94,8 @@ export function lanFiles(root, signal, allowed) {
     }
     if (op === 'fetch') {
       await release()
-      const {target,info} = await resolveFile(root,args.path)
-      if (info.size > limit) return {error:'size'}
+      const {target,info} = await resolveFile(root,args.path,project)
+      if (!project && info.size > limit) return {error:'size'}
       const handle = await open(target,'r')
       download = {handle, info, target, dir, offset:0, hash:createHash('sha256')}
     } else if (op !== 'next') return {error:'unsupported'}
@@ -136,5 +136,34 @@ export function lanFiles(root, signal, allowed) {
       await release()
       return {error:valid() ? 'unavailable' : 'disconnected'}
     } finally { busy = false }
+  }
+}
+
+// Reuse the chunk reader without exposing LAN uploads, search or jobs to a chat.
+export function projectFiles(signal) {
+  const transfers = new Map()
+  return async (folder, action, params, allowed) => {
+    if (signal.aborted || !allowed()) return {error:'files-locked'}
+    if (action === 'files' || action === 'preview') return desktopPreview(folder, action, params, allowed)
+    if (typeof params.transfer !== 'string' || !params.transfer) return {error:'files-unavailable'}
+    const lane = params.previewOnly === 1 ? 'preview' : 'save'
+    if (action === 'fileFetch') {
+      transfers.get(lane)?.controller.abort()
+      const controller = new AbortController()
+      const scope = AbortSignal.any([signal, controller.signal])
+      transfers.set(lane,{id:params.id, key:params.transfer, folder, controller, read:lanFiles(folder,scope,allowed,true)})
+    }
+    const task = transfers.get(lane)
+    if (!task || task.id !== params.id || task.folder !== folder || task.key !== params.transfer)
+      return {error:'files-locked'}
+    if (action === 'fileCancel') {
+      task.controller.abort()
+      transfers.delete(lane)
+      return {accepted:true}
+    }
+    const block = await task.read(action === 'fileFetch' ? 'fetch' : 'next',params)
+    if (!allowed() || transfers.get(lane) !== task) return {error:'files-locked'}
+    if (block.sha256 || block.error) { task.controller.abort(); transfers.delete(lane) }
+    return block
   }
 }

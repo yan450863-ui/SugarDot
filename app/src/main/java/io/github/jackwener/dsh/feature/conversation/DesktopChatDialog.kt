@@ -201,7 +201,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         val visible = checkNotNull(history)
         browser.session = DesktopSummary(visible.selected, visible.running, visible.messages.size, visible.summary,
             visible.messages.lastOrNull { it.role == "user" || it.role == "assistant" }?.stats, visible.messages, visible.more,
-            visible.permissions, visible.preview, visible.folder)
+            visible.permissions, visible.preview, visible.folder, visible.downloads)
         browser.verifiedGeneration = connection.generation
     }
     suspend fun fail(e: Exception, write: Boolean) {
@@ -438,7 +438,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                             onQuickStart = { edit(if (draft.text.isBlank()) it else draft.text + "\n" + it) },
                             animateHome = !drawerOpen && !pickerOpen)
                     }
-                } else DesktopMessages(page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
+                } else DesktopMessages(chat, id, page, scroll, speaker, codex, expanded, busy, Modifier.weight(1f)) { action { read(true) } }
                 if (page.running && !pickerOpen && page.approval == null) DesktopStatusLine(page)
                 if (connection.web && page.running) {
                     DButton(stringResource(R.string.remote_web_stop), {
@@ -609,7 +609,7 @@ private fun ApprovalCard(request: DesktopApproval, enabled: Boolean, decide: (St
 }
 
 @Composable
-internal fun DesktopMessages(page: DesktopReply, scroll: LazyListState, speaker: ReadAloud,
+internal fun DesktopMessages(chat: DesktopChat, id: String, page: DesktopReply, scroll: LazyListState, speaker: ReadAloud,
                              codex: Boolean, expanded: MutableMap<Long, Boolean>,
                              busy: Boolean, modifier: Modifier, older: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -646,6 +646,10 @@ internal fun DesktopMessages(page: DesktopReply, scroll: LazyListState, speaker:
                 val current = page.running && row === rows.lastOrNull() && row.message.role != "user" && row.message.role != "command"
                 DesktopBubble(row, speaker, current, open, if (current) page.activeTools else emptyList()) {
                     expanded[row.key] = !open
+                }
+                if (page.downloads && page.preview == "available") {
+                    val attachments = (row.process + row.message).flatMap { it.attachments }.distinctBy { it.path }
+                    for (file in attachments) key(file.path) { DesktopAttachmentCard(chat, id, file) }
                 }
             }
             if (page.more) item {

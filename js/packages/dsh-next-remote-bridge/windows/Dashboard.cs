@@ -50,7 +50,7 @@ partial class Bridge {
             auto.Location=new Point(23,265);f.Controls.Add(auto);
             Item(f,"Agent 协作",22,318,200,()=>{f.Close();Collaboration();});
             Item(f,"完成",234,318,206,()=>f.Close(),true);
-            Hint(f,"连接助手 1.13.0.8  ·  关闭主窗口后驻留托盘",384,32);
+            Hint(f,"连接助手 1.13.0.9  ·  关闭主窗口后驻留托盘",384,32);
             try{f.ShowDialog(panel);}finally{f.Controls.Remove(auto);}
         }
     }

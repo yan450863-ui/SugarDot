@@ -6,6 +6,8 @@ import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { codexMetrics } from './metrics.js'
 import { mobileTool } from './mobile-tools.js'
+import { messageFiles } from './previews.js'
+import { projectFiles } from './lan-files.js'
 import { mobileInbox } from './mobile-inbox.js'
 
 class CodexError extends Error {
@@ -170,7 +172,7 @@ function inside(root, directory) {
     relative !== '..' && !relative.startsWith('..' + path.sep)
 }
 
-function history(thread, before, rich = false) {
+function history(thread, before, rich = false, files = false) {
   const messages = []
   let seq = 0
   let size = 0
@@ -182,9 +184,10 @@ function history(thread, before, rich = false) {
       const text = user
         ? (item.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('')
         : item.type === 'agentMessage' ? item.text : tool?.title || tool?.kind || ''
-      if (!text || ++seq >= before) continue
-      const body = text.length > 96_000 ? text.slice(0, 96_000) + '…' : text
-      messages.push({ seq, role: user ? 'user' : tool ? 'tool' : 'assistant', text: body, itemId: item.id,
+      const refs = files ? messageFiles(thread.cwd,text || '',user ? item.content : [item]) : []
+      if ((!text && !refs.length) || ++seq >= before) continue
+      const body = !text ? refs[0].name : text.length > 96_000 ? text.slice(0, 96_000) + '…' : text
+      messages.push({ seq, role: user ? 'user' : tool ? 'tool' : 'assistant', text: body, itemId: item.id, ...(refs.length ? {attachments:refs} : {}),
         ...(rich ? {turnId:turn.id, phase:item.phase, tool:tool ?? undefined} : {}) })
       size += body.length
       while (messages.length > 40 || size > 100_000) {
@@ -196,7 +199,8 @@ function history(thread, before, rich = false) {
   return { messages, more }
 }
 
-export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = []) {
+export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = [], preview = () => false) {
+  const files = projectFiles(signal)
   const rootPath = path.resolve(root)
   const roots = [rootPath, ...extraRoots].map(p => path.resolve(p)).sort((a,b) => b.length-a.length)
   const projectRoot = dir => roots.find(base => inside(base,dir))
@@ -671,7 +675,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
         }
       }
       const selected = await selectedModel(state, thread)
-      const page = history(thread, params.before ?? Infinity, params.tools === 1)
+      const page = history(thread, params.before ?? Infinity, params.tools === 1, !!preview())
       const latest = thread.turns?.at(-1)
       if (params.before == null && params.stream === 1 && typeof params.notify === 'function') {
         watch = { id, notify: params.notify }
@@ -698,12 +702,22 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
         result.summary = codexMetrics(thread, state.usage)
       }
       if (params.workspace === 1) {
+        result.folder = path.basename(thread.cwd)
+        result.preview = preview() ? 'available' : 'grant'
+        result.downloads = !!preview()
         result.permissions = permissions(state)
         if (canEdit()) result.approval = [...pending.values()].find(e => e.state === state)?.view
       }
       return result
     }
 
+    if (['files','preview','fileFetch','fileNext','fileCancel'].includes(action)) {
+      if (!preview()) return {error:'files-locked'}
+      const session = state.fresh ? { cwd:rootPath } : await readThread(id,false)
+      const cwd = await realpath(session.cwd)
+      if (!projectRoot(cwd)) throw new CodexError('hidden')
+      return files(cwd,action,params,()=>authorized() && preview() && known.get(id) === state)
+    }
     if (['uploadStart','uploadChunk','uploadFinish','uploadCancel'].includes(action)) {
       if (!uploads()) return {error:'inbox_denied'}
       let cwd
@@ -810,7 +824,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
         if (state.observed !== state.lastRead) state.revision++
       }
       reconcile(thread, state, latest, previous)
-      return { uploadAllowed: !!uploads(), controlsAllowed: canEdit(), fullAllowed: !!(canEdit() && fullAllowed()), running: state.running, cursor: Number(thread.updatedAt) * 1000 + state.revision }
+      return { filesAllowed: !!preview(), uploadAllowed: !!uploads(), controlsAllowed: canEdit(), fullAllowed: !!(canEdit() && fullAllowed()), running: state.running, cursor: Number(thread.updatedAt) * 1000 + state.revision }
     }
     if (!['send', 'select'].includes(action)) throw new CodexError('unsupported')
 
