@@ -142,7 +142,9 @@ class ConversationRowsTest {
         val open = mapOf(processExpansionKey(turn) to true)
         val rows = conversationRows(conv, open)
         val groups = rows.filterIsInstance<ConversationRow.Group>()
-        assertEquals(listOf(1, 0), groups.map { it.thoughts })
+        assertEquals(listOf(tool(3), tool(4)), groups.single().tools)
+        assertEquals(listOf("r", "live"), rows.filterIsInstance<ConversationRow.Step>()
+            .filter { it.block is Block.Reasoning }.map { it.block.key })
         assertEquals("p", rows.filterIsInstance<ConversationRow.Text>().single().block.key)
         assertEquals("live", rows.filterIsInstance<ConversationRow.Step>().single { it.live }.block.key)
         val all = conversationRows(conv, open + groups.associate { it.key to true })
@@ -153,6 +155,24 @@ class ConversationRowsTest {
         val summary = executionSummary(listOf(Block.Text("text", "已完成 15 个任务", false), Block.Reasoning("r", "ok")))
         assertEquals(ExecutionSummary(0, 0, 0, 0, 0), summary)
         assertFalse(summary.hasIssues)
+    }
+
+    @Test fun foldedPreviewShowsTwoTimedStepsAndNewestRunningCommandEvenDuringApproval() {
+        val thought = Block.Reasoning("think", "checking", 350L)
+        val read = tool(2).copy(name = "read")
+        val running = tool(3).copy(state = ToolState.Running, endTime = null)
+        val preview = processPreview(listOf(tool(1), thought, read, running),
+            io.github.jackwener.dsh.core.session.SessionActivityKind.Approval)
+        assertEquals(listOf(1, 2, 1), preview.counts)
+        assertEquals(listOf(thought, read), preview.recent)
+        assertEquals(running, preview.active)
+    }
+
+    @Test fun completedThinkingDoesNotKeepScrollingWhileWaiting() {
+        val thought = Block.Reasoning("t", "one line")
+        val idle = processPreview(listOf(thought), io.github.jackwener.dsh.core.session.SessionActivityKind.WaitingModel)
+        assertEquals(null, idle.active)
+        assertEquals(listOf(thought), idle.recent)
     }
     private fun header(rows: List<ConversationRow>) = rows.filterIsInstance<ConversationRow.Header>().single()
 
@@ -202,7 +222,8 @@ class ConversationRowsTest {
         val open = mapOf(processExpansionKey(conv.turns.single()) to true)
         val folded = conversationRows(conv, open)
         val group = folded.filterIsInstance<ConversationRow.Group>().single()
-        assertEquals(1, group.thoughts)
+        assertEquals(2, group.tools.size)
+        assertEquals("reason", folded.filterIsInstance<ConversationRow.Step>().single().block.key)
         val opened = conversationRows(conv, open + (group.expansionKey to true))
         assertEquals(3, opened.filterIsInstance<ConversationRow.Step>().size)
         assertEquals(folded.last().key, opened.last().key)
@@ -276,6 +297,25 @@ class ConversationRowsTest {
         assertEquals(listOf("reply", "new final reply"), replies.map { it.block.text })
         assertEquals(draft.key, replies.first().key)
         assertNotEquals(draft.key, replies.last().key)
+    }
+
+    @Test fun assistantMessageKeepsItsSlotAcrossToolStartAndDisclosure() {
+        val turn = conversation(true).turns.single()
+        val first = Block.Text("first", "Checking files", false)
+        fun rows(blocks: List<Block>, open: Boolean = false) = conversationRows(
+            Conversation(listOf(turn.copy(blocks = blocks))), mapOf(processExpansionKey(turn) to open))
+        val before = reply(rows(listOf(first)))
+        val working = listOf(first, tool(1), tool(2))
+        for (open in listOf(false, true)) {
+            val during = rows(working, open)
+            val message = during.filterIsInstance<ConversationRow.Text>().single()
+            assertTrue(during.indexOf(header(during)) < during.indexOf(message))
+            assertEquals(before.key, message.key)
+            assertFalse(message.isReply)
+            val withAnswer = rows(working + Block.Text("answer", "Done", false), open)
+            assertEquals(listOf("Checking files", "Done"), withAnswer.filterIsInstance<ConversationRow.Text>().map { it.block.text })
+            assertEquals("Done", reply(withAnswer).block.text)
+        }
     }
 
     @Test fun runningProcessAndToolGroupOnlyOpenOnRequest() {

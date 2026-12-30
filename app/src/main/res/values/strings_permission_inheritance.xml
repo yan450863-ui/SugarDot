@@ -9,4 +9,12 @@
     <string name="card_message_send">发送</string>
     <string name="card_confirm">确定</string>
     <string name="card_expired">当前请求已结束，请返回对话。</string>
+    <string name="card_send_skip">发送并跳过</string>
+    <string name="card_skipped">已跳过</string>
+    <string name="card_allowed_once">已允许一次</string>
+    <string name="card_answer_count">已回答 %1$d 题 · 跳过 %2$d 题</string>
+    <string name="process_command_count">命令</string>
+    <string name="process_tool_count">工具</string>
+    <string name="process_thought_count">思考</string>
+    <string name="card_previous">上题</string>
 </resources>

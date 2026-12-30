@@ -321,10 +321,10 @@ open class ConversationController(
     fun messageFromCard(owner: String, card: Any, text: String): Boolean =
         owner == sessionId.value && store.messageFromCard(owner, card, text)
 
-    fun approve(a: PendingApproval, outcome: ApprovalOutcome) = store.answerApproval(a.requestKey, outcome)
-    fun answer(q: PendingQuestion, answers: Map<String, Pair<List<String>, String?>>) =
+    fun approve(a: PendingApproval, outcome: ApprovalOutcome): Boolean = store.answerApproval(a.requestKey, outcome)
+    fun answer(q: PendingQuestion, answers: Map<String, Pair<List<String>, String?>>): Boolean =
         if (q.jianSpaceCard) store.answerSpace(q, answers["space"]?.first?.singleOrNull()) else store.answerQuestion(q.requestKey, answers)
-    fun skipQuestion(q: PendingQuestion) = answer(q, q.questions.associate { it.id to (emptyList<String>() to null) })
+    fun skipQuestion(q: PendingQuestion): Boolean = answer(q, q.questions.associate { it.id to (emptyList<String>() to null) })
     fun answerPermission(requestKey: String, granted: Boolean) = store.answerPermission(requestKey, granted)
     fun answerTakeover(requestKey: String, answer: TakeoverAnswer) = store.answerTakeover(requestKey, answer)
     fun removeQueued(id: String) = store.removeQueued(sessionId.value, id)

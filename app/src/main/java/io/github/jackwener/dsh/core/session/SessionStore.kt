@@ -2014,7 +2014,7 @@ class SessionStore @Inject constructor(
         return null
     }
 
-    fun answerApproval(requestKey: String, outcome: ApprovalOutcome) { approvals[requestKey]?.complete(outcome) }
+    fun answerApproval(requestKey: String, outcome: ApprovalOutcome) = approvals[requestKey]?.complete(outcome) == true
 
     /** Complete exactly one outstanding card as skipped, then use the normal chat transport.
      * A second tap, a stale session, or a completed card cannot post another message. */
@@ -2169,15 +2169,14 @@ class SessionStore @Inject constructor(
     /** Called when the runtime cancels a pending question (`user-question.cancelled`). */
     fun cancelQuestion(requestKey: String) { questions[requestKey]?.completeExceptionally(JsonRpcException(-32000, "cancelled")) }
 
-    internal fun answerSpace(q: PendingQuestion, label: String?) {
-        if (!q.jianSpaceCard || states[q.sessionId]?.value?.question !== q) return
-        spaceCards[q.requestKey]?.complete(JianSpace.entries.singleOrNull { it.label == label })
+    internal fun answerSpace(q: PendingQuestion, label: String?): Boolean {
+        if (!q.jianSpaceCard || states[q.sessionId]?.value?.question !== q) return false
+        return spaceCards[q.requestKey]?.complete(JianSpace.entries.singleOrNull { it.label == label }) == true
     }
 
     /** answers: questionId -> selected labels plus an optional custom text. */
-    fun answerQuestion(requestKey: String, answers: Map<String, Pair<List<String>, String?>>) {
-        completeQuestion(requestKey, answers)
-    }
+    fun answerQuestion(requestKey: String, answers: Map<String, Pair<List<String>, String?>>) =
+        completeQuestion(requestKey, answers) == true
 
     private fun completeQuestion(requestKey: String, answers: Map<String, Pair<List<String>, String?>>): Boolean? {
         return questions[requestKey]?.complete(buildJsonObject {

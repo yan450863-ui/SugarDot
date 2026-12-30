@@ -69,6 +69,7 @@ import io.github.jackwener.dsh.core.remote.RemoteKind
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.session.ApprovalOutcome
 import io.github.jackwener.dsh.core.data.Settings
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DDialog
@@ -911,9 +912,13 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         }),
         workingDirectory = workingDirectory?.takeIf { remote == null }?.let { io.github.jackwener.dsh.core.platform.Workspace.displayPath(home.path, it) },
     )
+    val cardContext = androidx.compose.ui.platform.LocalContext.current
+    var receipt by remember(live.sessionId, live.runStartedAt) { mutableStateOf<String?>(null) }
     val reply: (String) -> Boolean = { text ->
         val card = live.takeover ?: live.permission ?: live.approval ?: live.question
-        card != null && vm.messageFromCard(live.sessionId, card, text)
+        val sent = card != null && vm.messageFromCard(live.sessionId, card, text)
+        if (sent) receipt = cardContext.getString(R.string.card_skipped)
+        sent
     }
     if (conflict) androidx.compose.material3.AlertDialog(
         onDismissRequest = { conflict = false },
@@ -934,11 +939,26 @@ fun ComposerSlot(vm: ConversationController, composer: ComposerState, settings: 
         if (!live.hasActionCard && composer.editing == null && intent != null && composer.text.trimStart().startsWith("/")) {
             ModeLabel(intent.kind) { composer.text = taskDraft(composer.text.trimStart(), null) }
         }
+        if (!live.hasActionCard) receipt?.let { PromptReceipt(it) }
         when {
             live.takeover != null -> TakeoverCard(live.takeover, reply) { vm.answerTakeover(live.takeover.requestKey, it) }
             live.permission != null -> PermissionCard(live.permission, reply) { vm.answerPermission(live.permission.requestKey, it) }
-            live.approval != null -> ApprovalCard(live.approval, reply) { vm.approve(live.approval, it) }
-            live.question != null -> QuestionCard(live.question, onMessage = reply, onSubmit = { vm.answer(live.question, it) }, onSkip = { vm.skipQuestion(live.question) })
+            live.approval != null -> ApprovalCard(live.approval, live.preset, reply) { outcome ->
+                if (vm.approve(live.approval, outcome)) receipt = cardContext.getString(when (outcome) {
+                    ApprovalOutcome.AllowOnce -> R.string.card_allowed_once
+                    ApprovalOutcome.AllowSession -> R.string.approval_allow_session
+                    ApprovalOutcome.Reject -> R.string.tool_rejected
+                })
+            }
+            live.question != null -> QuestionCard(live.question, onSubmit = { answers ->
+                if (vm.answer(live.question, answers)) {
+                    val skipped = answers.values.count { it.first.isEmpty() && it.second.isNullOrBlank() }
+                    receipt = if (skipped == answers.size) cardContext.getString(R.string.card_skipped)
+                        else cardContext.getString(R.string.card_answer_count, answers.size - skipped, skipped)
+                }
+            }, onSkip = {
+                if (vm.skipQuestion(live.question)) receipt = cardContext.getString(R.string.card_skipped)
+            })
             sugarSettings != null && onTakePicture != null -> SugarComposer(
                 composer, model.choice,
                 onSend = send, onStop = { vm.stop(live.sessionId) }, running = live.running,

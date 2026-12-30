@@ -499,7 +499,7 @@ internal fun TurnProcessRow(
             TurnHeader(turn, row.process, row.expanded, onToggle, activity, changes, showTail)
         }
         is ConversationRow.Group -> ProcessItem {
-            StepGroupHeader(row.tools, row.thoughts, row.expanded) {
+            StepGroupHeader(row.tools, row.expanded) {
                 onDisclosure()
                 toggle(row.expansionKey)
             }
@@ -567,10 +567,6 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         SugarCandy.Think -> R.drawable.dsw_stop_fill
         else -> SugarActivity.Tool.glyph
     }
-    val operation = activity?.tool
-    val operationLabel = remember(operation, context) {
-        operation?.let { ToolPresentation.runningSummary(context, it) }?.take(160)
-    }
     val disclosure = if (onToggle == null) Modifier else {
         val state = stringResource(if (open) R.string.reply_process_expanded else R.string.reply_process_collapsed)
         Modifier.pressable(onToggle, Radius.lg).semantics {
@@ -579,38 +575,31 @@ private fun TurnHeader(turn: Turn, process: List<Block>, open: Boolean, onToggle
         }
     }
     val muted = if (c.isDark) c.labelSecondary else ChatPalette.mutedInk
-    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(if (c.isDark) c.bgModule else ChatPalette.detail)
-        .border(Hairline, if (running) tone.copy(alpha = .33f) else c.borderL1, Radius.lg)
-        .then(disclosure).padding(horizontal = 10.dp, vertical = 4.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically,
+    val preview = remember(process, activity?.kind) { processPreview(process, activity?.kind) }
+    Column(Modifier.fillMaxWidth().clip(Radius.lg).background(if (c.isDark) c.bgModule else Color.White)
+        .border(1.dp, c.borderL2, Radius.lg).then(disclosure).padding(horizontal = 12.dp, vertical = 6.dp)) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 32.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            ProcessMark(candy, glyph, running && !waiting)
-            FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(label), style = DshType.xs13.copy(fontWeight = FontWeight.SemiBold), color = tone)
-                if (running && current == SugarActivity.Command) {
-                    val count = process.asReversed().takeWhile { it.sugarActivity() == current }.size
-                    if (count > 1) Text("· $count", style = DshType.xs13m, color = tone)
-                }
-                if (running && summary.active > 1) Text("${summary.active} 步并行", style = DshType.xs13, color = muted)
-            }
+            val kind = if (running && !waiting) current.processKind else null
+            ProcessGlyph(glyph, kind?.tone() ?: tone, running && !waiting)
+            Text(stringResource(label), Modifier.weight(1f), style = DshType.s14m,
+                color = if (waiting || turn.status == TurnStatus.Failed) tone else c.labelPrimary)
             duration?.let { Text(it, style = DshType.xxs12, color = muted, maxLines = 1) }
-            if (onToggle != null) {
-                Text(stringResource(if (open) R.string.magpie_collapse else R.string.magpie_expand),
-                    style = DshType.xxs12, color = muted, maxLines = 1)
-                Chevron(open = open, tint = muted)
-            }
+            if (onToggle != null) Chevron(open = open, tint = muted)
         }
-        val files = if (!running && changes != null) remember(changes) { changeSummary(changes) } else null
-        // One line during execution and after settlement. Never expand a rolling event list above the reply.
-        val counts = processCounts(process.count { it is Block.Tool }, process.count { it is Block.Reasoning })
-        val detail = if (open) files else listOfNotNull(counts.takeIf { it.isNotEmpty() }, files,
-            operationLabel?.takeIf { running && it.isNotBlank() }).joinToString(" · ")
-        if (!detail.isNullOrBlank()) Text(detail, Modifier.padding(start = 6.dp, bottom = 4.dp),
-            style = DshType.xxs12, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (showTail && !open && !waiting && activity != null && activity.kind != SessionActivityKind.Replying &&
-            turn.blocks.lastOrNull() !is Block.Text) BuddyProgressTail(muted)
+        if (preview.counts.any { it > 0 }) ProcessCounters(preview.counts)
+        if (!running && changes != null) {
+            val files = remember(changes) { changeSummary(changes) }
+            if (!files.isNullOrBlank()) Text(files, style = DshType.xxs12, color = muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         if (summary.hasIssues) Text(summary.issues, Modifier.padding(start = 22.dp, bottom = 5.dp),
             style = DshType.xxs12, color = if (summary.failed > 0) c.error else c.warnLabel)
+    }
+    if (!open && running) {
+        ProcessPreviewRows(preview)
+        if (showTail && !waiting && preview.active == null && activity != null &&
+            activity.kind != SessionActivityKind.Replying) BuddyProgressTail(muted)
     }
 }
 

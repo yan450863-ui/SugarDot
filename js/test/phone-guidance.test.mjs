@@ -10,6 +10,13 @@ import { capabilityGuides, systemPromptSection } from '../packages/prompts/phone
 import { compactionInstruction, checkpointPreamble, nudgeText } from '../packages/prompts/tasks.js'
 import { launchPreviewAllowed, toolDescription } from '../packages/plugin-device/index.js'
 
+test('question answers stay per-id and neither skipped answers nor card comments grant access', () => {
+  const guide = systemPromptSection('zh-CN', [], { guide: true })
+  assert.match(guide, /empty selection without custom text means the user skipped it/)
+  assert.match(guide, /Never infer a default, recommendation or permission from a skip/)
+  assert.match(guide, /not approval of the skipped action/)
+})
+
 const device = [
   { name: 'app_guide', group: 'apps', risk: 'read' },
   { name: 'app_note', group: 'apps', risk: 'dangerous' },
