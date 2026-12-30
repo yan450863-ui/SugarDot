@@ -33,9 +33,9 @@ class PrivateStorageTest {
         assertFalse(PrivateStorage.isScopeRoot("/storage/emulated/0/Download"))
     }
 
-    @Test fun shizukuMessageNamesTheSetting() {
-        val m = PrivateStorage.needsShizuku("Shizuku is installed but not running")
-        assertTrue(m, m.contains("访问 Android/data 需要 Shizuku") && m.contains("Shizuku is installed but not running") && m.contains("Settings"))
+    @Test fun shellMessageNamesBothOptions() {
+        val m = PrivateStorage.needsAccess("Shizuku is installed but not running")
+        assertTrue(m, m.contains("访问 Android/data 需要无线调试或 Shizuku") && m.contains("Shizuku is installed but not running") && m.contains("Settings"))
     }
 
     @Test fun adbShellResultFormat() {

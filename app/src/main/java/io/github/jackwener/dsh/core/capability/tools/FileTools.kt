@@ -22,7 +22,7 @@ import io.github.jackwener.dsh.core.model.Risk
 import io.github.jackwener.dsh.core.model.ToolGroup
 import io.github.jackwener.dsh.core.platform.IShellService
 import io.github.jackwener.dsh.core.platform.ShellFiles
-import io.github.jackwener.dsh.core.platform.ShizukuShell
+import io.github.jackwener.dsh.core.platform.DeviceShell
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -41,17 +41,17 @@ import javax.inject.Singleton
 
 /**
  * Shared-storage file operations ("All files access"). Paths may be absolute or relative to /sdcard.
- * Android/data and Android/obb (closed to apps on Android 11+) go through the Shizuku shell user
+ * Android/data and Android/obb (closed to apps on Android 11+) go through the shell user
  * service instead ([PrivateStorage], ShellFiles), with the same limits and the same risk levels.
  */
 @Singleton
-class FileTools @Inject constructor(@ApplicationContext private val context: Context, private val shizuku: ShizukuShell) : ToolSet {
+class FileTools @Inject constructor(@ApplicationContext private val context: Context, private val device: DeviceShell) : ToolSet {
     private val root: File = Environment.getExternalStorageDirectory()
 
     private fun need() { if (!hasAllFilesAccess(context)) throw PermissionMissingException("All files access") }
 
-    /** A private-storage path while Shizuku is not ready: a plain model-facing error, not a permission card. */
-    private class NeedsShizuku(message: String) : Exception(message)
+    /** A private-storage path while shell access is unavailable: a plain model-facing error, not a permission card. */
+    private class NeedsShell(message: String) : Exception(message)
 
     private fun resolve(path: String): File {
         val f = (if (path.startsWith("/")) File(path) else File(root, path)).canonicalFile
@@ -62,12 +62,12 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
     }
 
     /**
-     * True when [f] must be served by the shell user (Android/data|obb on Android 11+, Shizuku ready);
+     * True when [f] must be served by the shell user (Android/data|obb on Android 11+, shell ready);
      * false for an ordinary path, which needs All files access ([need]).
      */
-    private fun viaShell(f: File): Boolean {
+    private suspend fun viaShell(f: File): Boolean {
         if (!PrivateStorage.needsShell(f.path, Build.VERSION.SDK_INT)) { need(); return false }
-        if (!shizuku.available) throw NeedsShizuku(PrivateStorage.needsShizuku(shizuku.access.state.value.reason))
+        if (!device.available()) throw NeedsShell(PrivateStorage.needsAccess(device.reason()))
         return true
     }
 
@@ -79,12 +79,12 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
         return f
     }
 
-    /** Runs a tool body on the IO dispatcher; a private path without Shizuku becomes a clear error. */
+    /** Runs a tool body on the IO dispatcher; a private path without shell access becomes a clear error. */
     private suspend fun io(block: suspend CoroutineScope.() -> ToolResult): ToolResult = withContext(Dispatchers.IO) {
-        try { block() } catch (e: NeedsShizuku) { ToolResult.error("shizuku_required", e.message ?: "Shizuku is needed") }
+        try { block() } catch (e: NeedsShell) { ToolResult.error("shizuku_required", e.message ?: "Wireless debugging or Shizuku is needed") }
     }
 
-    private suspend fun shell(): IShellService = shizuku.service()
+    private suspend fun shell(): IShellService = device.service()
 
     private fun line(dir: Boolean, size: Long, mtime: Long, path: String): String {
         val date = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(mtime))
@@ -117,14 +117,14 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
 
     private companion object {
         const val MAX_CHARS = 100_000
-        /** Images and documents read through Shizuku are copied to the cache first; larger ones are refused. */
+        /** Images and documents read through the shell service are copied to the cache first; larger ones are refused. */
         const val MAX_SHELL_COPY = 64L shl 20
-        const val PRIVATE_NOTE = " Android/data and Android/obb work too (through Shizuku on Android 11+)."
+        const val PRIVATE_NOTE = " Android/data and Android/obb work too (through the shell service on Android 11+)."
     }
 
     override val tools = listOf(
         object : Tool("file_search", ToolGroup.Files, Risk.read, false,
-            "Find files by name or content before editing. Search Android/data or Android/obb only by dir inside them (Shizuku on Android 11+).", {
+            "Find files by name or content before editing. Search Android/data or Android/obb only by dir inside them (wireless ADB or Shizuku on Android 11+).", {
                 string("name", "Glob on file name, e.g. '*.pdf' or '*invoice*'")
                 string("content", "Text the file must contain (literal, case-insensitive; text files only)")
                 bool("regex", "Treat content as a regular expression")
@@ -139,7 +139,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     val r = rows(shell().fsSearch(dir.path, args.str("name"), args.str("content")?.takeIf { it.isNotEmpty() }, args.bool("regex") == true, limit, args.str("sort")))
                     val total = r.total ?: r.rows.size
                     return@io ToolResult.text((if (r.rows.isEmpty()) "No files found." else
-                        "$total match(es)${if (total > r.rows.size) ", showing ${r.rows.size}" else ""} (via Shizuku):\n" + r.rows.joinToString("\n") { it.describe() }) +
+                        "$total match(es)${if (total > r.rows.size) ", showing ${r.rows.size}" else ""} (via shell):\n" + r.rows.joinToString("\n") { it.describe() }) +
                         (r.note?.let { "\n(note: $it)" } ?: ""))
                 }
                 val rg = File(context.applicationInfo.nativeLibraryDir, "librg.so").path
@@ -264,9 +264,9 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                 // Images and documents need a real file: a bounded copy in the cache, removed afterwards.
                 var tmp: File? = null
                 try {
-                    read(Src(f.extension, row.size, row.describe() + " (via Shizuku)", open) {
+                    read(Src(f.extension, row.size, row.describe() + " (via shell)", open) {
                         if (row.size > MAX_SHELL_COPY) throw InvalidArgsException("${f.path} is ${human(row.size)}; files over ${human(MAX_SHELL_COPY)} of this type " +
-                            "cannot be opened through Shizuku. Copy it to another folder with file_move (copy=true) and read the copy.")
+                            "cannot be opened through the shell service. Copy it to another folder with file_move (copy=true) and read the copy.")
                         File(File(context.cacheDir, "shell-read").apply { mkdirs() }, "${System.nanoTime()}.${f.extension}").also { t ->
                             tmp = t
                             open().use { i -> t.outputStream().use { i.copyTo(it) } }
@@ -376,7 +376,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     val bytes = (args.str("content") ?: "").toByteArray(Charsets.UTF_8)
                     ParcelFileDescriptor.AutoCloseOutputStream(svc.fsOpen(f.path, if (args.bool("append") == true) "wa" else "w")).use { it.write(bytes) }
                     val size = svc.fsStat(f.path)?.let { ShellFiles.parseRow(it) }?.size ?: bytes.size.toLong()
-                    return@io ToolResult.text("Wrote ${f.path} (${human(size)}, via Shizuku)")
+                    return@io ToolResult.text("Wrote ${f.path} (${human(size)}, via shell)")
                 }
                 f.parentFile?.mkdirs()
                 if (args.bool("append") == true) f.appendText(args.str("content") ?: "") else f.writeText(args.str("content") ?: "")
@@ -426,7 +426,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                         // Either end in Android/data|obb: the shell user does the whole item (it reaches both).
                         val fromShell = viaShell(from)
                         if (fromShell || viaShell(to))
-                            return@runCatching shell().fsMove(from.path, to.path + if (rawTo.endsWith("/")) "/" else "", copy) + " (via Shizuku)"
+                            return@runCatching shell().fsMove(from.path, to.path + if (rawTo.endsWith("/")) "/" else "", copy) + " (via shell)"
                         if (!from.exists()) return@runCatching "failed ${from.path}: not found"
                         // A trailing slash means "into this folder", even if it does not exist yet.
                         if (rawTo.endsWith("/") || to.isDirectory) { to.mkdirs(); to = File(to, from.name) }
@@ -443,7 +443,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                             from.renameTo(to) -> "moved ${from.path} → ${to.path}"
                             else -> { from.copyRecursively(to); from.deleteRecursively(); "moved ${from.path} → ${to.path}" }
                         }
-                    }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException || e is NeedsShizuku) throw e; "failed ${(el as? JsonObject)?.str("from")}: ${e.message}" }
+                    }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException || e is NeedsShell) throw e; "failed ${(el as? JsonObject)?.str("from")}: ${e.message}" }
                 }.joinToString("\n"))
             }
         },
@@ -459,7 +459,7 @@ class FileTools @Inject constructor(@ApplicationContext private val context: Con
                     val f = resolve(p)
                     val path = f.canonicalPath
                     if (PrivateStorage.isScopeRoot(path)) return@map "refused: ${f.path} (all of Android/data or Android/obb)"
-                    if (viaShell(f)) return@map shell().fsDelete(f.path) + " (via Shizuku)"
+                    if (viaShell(f)) return@map shell().fsDelete(f.path) + " (via shell)"
                     when {
                         // The storage root, anything above it (/storage, /storage/emulated) and volume roots (SD cards).
                         path == rootPath || rootPath.startsWith("$path/") || f.parentFile?.canonicalPath == "/storage" || path == "/storage" ->

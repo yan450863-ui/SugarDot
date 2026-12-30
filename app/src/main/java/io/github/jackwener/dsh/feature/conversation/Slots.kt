@@ -81,7 +81,6 @@ import io.github.jackwener.dsh.feature.settings.rememberShellState
 import io.github.jackwener.dsh.feature.settings.localAdbOf
 import io.github.jackwener.dsh.feature.settings.localAdbStateLabel
 import io.github.jackwener.dsh.feature.settings.wirelessDebuggingIntent
-import io.github.jackwener.dsh.core.platform.ShellState
 import io.github.jackwener.dsh.core.platform.adb.LocalAdbState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -241,7 +240,7 @@ private fun ShizukuCard(p: PendingPermission, onMessage: ((String) -> Boolean)? 
     val scope = rememberCoroutineScope()
     var answered by remember(p.requestKey) { mutableStateOf(false) }
     // Someone who chose the ADB channel over Shizuku gets its guide, not "install Shizuku".
-    val viaAdb = a.pairedOn && !a.ready && !s.ready && s == ShellState.NotInstalled
+    val viaAdb = a.pairedOn && !a.ready && !s.ready
     AttentionCard(stringResource(R.string.shz_strip), answered || s.ready || a.ready, p.requestKey, onMessage, body = {
         if (viaAdb) {
             Text(stringResource(R.string.adb_jit_title), style = DshType.s14m.copy(lineHeight = DshType.base16.lineHeight), color = Dsh.colors.labelPrimary)

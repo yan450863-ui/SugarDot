@@ -527,7 +527,7 @@
     <string name="shz_versions">Shizuku %1$s · API сервиса %2$s</string>
     <string name="shz_server_down">Не запущено</string>
     <string name="shz_group">Дополнительные возможности · Shizuku</string>
-    <string name="shz_strip">Требуется Shizuku</string>
+    <string name="shz_strip">Нужен доступ к shell</string>
     <string name="shz_jit_body">Для «%1$s» нужен Shizuku. Как только всё будет готово, работа продолжится автоматически.</string>
     <string name="shz_title_install">Больше возможностей с Shizuku</string>
     <string name="shz_body_install">Shizuku — открытая утилита для системных настроек и ввода без root. Скачай и установи её с официальной страницы выпусков, затем вернись сюда для авторизации SugarDot.</string>
@@ -856,7 +856,7 @@
     <string name="title_effort_conversation">Как в диалоге</string>
     <string name="title_model_hint">Рекомендуется отдельная лёгкая модель с низким уровнем рассуждений, чтобы основная модель не тратила токены на названия.</string>
     <!-- Own ADB channel through wireless debugging (#71) -->
-    <string name="adb_card_title">Прямой доступ через ADB (без Shizuku)</string>
+    <string name="adb_card_title">Отладка по Wi‑Fi (ADB)</string>
     <string name="adb_state_unsupported">Нужен Android 11+</string>
     <string name="adb_state_not_paired">Не сопряжено</string>
     <string name="adb_state_off">Отключено</string>
@@ -865,11 +865,11 @@
     <string name="adb_state_wd_off">Отладка по Wi‑Fi выключена</string>
     <string name="adb_state_pairing_removed">Сопряжение удалено</string>
     <string name="adb_state_failed">Не удалось подключиться</string>
-    <string name="adb_body_intro">SugarDot выполняет команды от имени shell (uid 2000) через встроенную «Отладку по Wi‑Fi»: без Shizuku и без компьютера. Подключение только к 127.0.0.1, ключ хранится в личной папке SugarDot. Если Shizuku готов, используется он; фоновому экрану по‑прежнему нужен Shizuku.</string>
+    <string name="adb_body_intro">Выполняй команды, используй фоновый экран и работай с файлами. Ключ хранится на телефоне.</string>
     <string name="adb_step1">В «Параметрах разработчика» включи «Отладку по Wi‑Fi» (нужно подключение к Wi‑Fi)</string>
     <string name="adb_step2">Нажми «Подключить устройство с помощью кода» и не закрывай окно</string>
     <string name="adb_step3">Опусти шторку и введи 6‑значный код в уведомлении SugarDot или (в разделённом экране) введи код и порт здесь</string>
-    <string name="adb_body_ready">Когда Shizuku недоступен, adb_shell, setting_put, переключатели и другие shell‑инструменты работают через этот канал. Соединение закрывается после нескольких минут простоя и открывается снова при необходимости.</string>
+    <string name="adb_body_ready">Соединение сохраняется при простое и восстанавливается при запуске, пока ты не отключишь его вручную.</string>
     <string name="adb_body_off">Отключено. Shell‑инструменты используют Shizuku или попросят доступ.</string>
     <string name="adb_body_wd_off">Включи «Параметры разработчика → Отладка по Wi‑Fi» (с подключённым Wi‑Fi), SugarDot переподключится сам.</string>
     <string name="adb_body_pairing_removed">SugarDot больше нет среди сопряжённых устройств (или авторизации отладки отозваны). Выполни сопряжение снова.</string>
@@ -902,7 +902,7 @@
     <string name="adb_pair_err_other">неожиданная ошибка</string>
     <string name="adb_jit_title">Подключи канал ADB, чтобы продолжить</string>
     <string name="adb_jit_body">Для «%1$s» нужен доступ shell. Канал ADB в SugarDot сопряжён, но сейчас недоступен: включи «Параметры разработчика → Отладка по Wi‑Fi», и работа продолжится сама.</string>
-    <string name="adb_jit_alt">Не хочешь ставить Shizuku? Используй «Прямой доступ через ADB» в Настройки → Разрешения телефона.</string>
+    <string name="adb_jit_alt">Также можно подключить отладку по Wi‑Fi в разделе Настройки → Разрешения телефона → SugarDive.</string>
     <!-- Reasoning control for third-party models (#46) -->
     <string name="effort_default">По умолчанию</string>
     <string name="effort_default_desc">Уровень не задан: используется значение модели по умолчанию</string>

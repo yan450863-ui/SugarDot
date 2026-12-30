@@ -43,9 +43,6 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- termux_run (#68): commands in the user's own Termux through its RunCommandService (runtime permission Termux defines). -->
     <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
-    <!-- Own ADB channel (#71): granted to DSH by itself over that channel (`pm grant`, a development
-         permission), so it can turn wireless debugging back on after a reboot (adb_wifi_enabled). -->
-    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
     <uses-permission android:name="cn.jianbrowser.smartcookielab.permission.BROWSER_BRIDGE" />
     <uses-permission android:name="cn.jianapp.permission.USE_CAPABILITIES" />
@@ -369,6 +366,11 @@
             </intent-filter>
         </provider>
 
+        <provider
+            android:name=".core.platform.LocalShellProvider"
+            android:authorities="${applicationId}.localshell"
+            android:permission="android.permission.DUMP"
+            android:exported="true" />
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
             android:authorities="${applicationId}.shizuku"

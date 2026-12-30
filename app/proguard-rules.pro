@@ -1,3 +1,5 @@
+# app_process looks up this entry point by name (wireless ADB).
+-keep class io.github.jackwener.dsh.core.platform.LocalShellMain { public static void main(java.lang.String[]); }
 # Instantiated by Shizuku by class name in the shell process
 -keep class io.github.jackwener.dsh.core.platform.ShellUserService { *; }
 # Vosk binds its API via JNA. Native entry points and structures use their original names.

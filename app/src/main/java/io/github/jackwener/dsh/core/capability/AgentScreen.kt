@@ -10,7 +10,7 @@ import android.view.Display
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.data.SettingsRepository
 import io.github.jackwener.dsh.core.platform.DisplayTiers
-import io.github.jackwener.dsh.core.platform.ShizukuShell
+import io.github.jackwener.dsh.core.platform.DeviceShell
 import io.github.jackwener.dsh.service.DshAccessibilityService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,15 +92,15 @@ internal fun Collection<ScreenOperation>.routeFor(sessionId: String): ScreenRout
 
 /**
  * The agent's own screen (docs/AGENT-SCREEN-V2.md §1): one virtual display per conversation,
- * created through Shizuku on the first app_launch / app_open_link, released after 10 idle minutes
+ * created through the shell service on the first app_launch / app_open_link, released after 10 idle minutes
  * (and with the shell service, i.e. when DSH exits). Apps opened there are muted until they leave
- * it or the user opens them on the main screen. Without Shizuku, on Android 10 or with the setting
+ * it or the user opens them on the main screen. Without shell access, on Android 10 or with the setting
  * off, everything stays on the main screen.
  */
 @Singleton
 class AgentScreen @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val shizuku: ShizukuShell,
+    private val agentShell: DeviceShell,
     private val settings: SettingsRepository,
 ) {
     private class Slot(@Volatile var displayId: Int, @Volatile var flags: Int?) {
@@ -173,11 +173,11 @@ class AgentScreen @Inject constructor(
     suspend fun unavailableReason(): String? = when {
         Build.VERSION.SDK_INT < 30 -> "the agent screen needs Android 11 or newer"
         !settings.current().agentScreen -> "the user turned off \"operate apps on the agent screen\" in SugarDot settings"
-        !shizuku.available -> shizuku.access.state.value.reason
+        !agentShell.available() -> agentShell.reason()
         else -> null
     }
 
-    /** The session's live agent display, or null (a display lost with a Shizuku restart is dropped here). */
+    /** The session's live agent display, or null (a display lost with a shell service restart is dropped here). */
     fun current(sessionId: String): Int? {
         val k = key(sessionId)
         val s = slots[k] ?: return null
@@ -220,7 +220,7 @@ class AgentScreen @Inject constructor(
         }
         val created = runCatching {
             withContext(Dispatchers.IO) {
-                val svc = shizuku.service()
+                val svc = agentShell.service()
                 val id = svc.createDisplay(m.widthPixels, m.heightPixels, m.densityDpi)
                 // An older service process (before lastDisplayError) answers without a reason.
                 id to if (id < 0) runCatching { svc.lastDisplayError() }.getOrNull() else null
@@ -238,7 +238,7 @@ class AgentScreen @Inject constructor(
 
     /** The flags [displayId] was created with (null: unknown, an older service), noting a degraded screen for diagnostics. */
     private suspend fun flagsOf(displayId: Int): Int? {
-        val flags = runCatching { withContext(Dispatchers.IO) { shizuku.service().displayFlags(displayId) } }.getOrNull()?.takeIf { it > 0 } ?: return null
+        val flags = runCatching { withContext(Dispatchers.IO) { agentShell.service().displayFlags(displayId) } }.getOrNull()?.takeIf { it > 0 } ?: return null
         val degraded = DisplayTiers.degradedReason(flags, Build.VERSION.SDK_INT)
         if (degraded != null) Log.w(TAG, "agent display $displayId is degraded: $degraded")
         val stored = degraded?.let { Build.FINGERPRINT.orEmpty().replace('\t', ' ') + "\t" + it }
@@ -260,7 +260,7 @@ class AgentScreen @Inject constructor(
             // Another call may have brought it back meanwhile.
             if (!displayOff(state(s.displayId))) return@withLock ScreenTarget(s.displayId, true)
             Log.w(TAG, "agent display ${s.displayId} is off (state ${state(s.displayId)})")
-            if (runCatching { withContext(Dispatchers.IO) { shizuku.service().wakeDisplay(s.displayId) } }.getOrDefault(false)) {
+            if (runCatching { withContext(Dispatchers.IO) { agentShell.service().wakeDisplay(s.displayId) } }.getOrDefault(false)) {
                 repeat(10) {
                     if (!displayOff(state(s.displayId))) return@withLock ScreenTarget(s.displayId, true)
                     delay(100)
@@ -281,10 +281,10 @@ class AgentScreen @Inject constructor(
         publish()
         val stuck = carried.filterNot { move(it.taskId, id) }
         // Content left on the old display goes with it (DESTROY_CONTENT_ON_REMOVAL); relaunched below.
-        runCatching { withContext(Dispatchers.IO) { shizuku.service().releaseDisplay(old) } }.onFailure { Log.w(TAG, "release failed", it) }
+        runCatching { withContext(Dispatchers.IO) { agentShell.service().releaseDisplay(old) } }.onFailure { Log.w(TAG, "release failed", it) }
         stuck.map { it.packageName }.distinct().forEach { pkg ->
             val c = runCatching { context.packageManager.getLaunchIntentForPackage(pkg)?.component }.getOrNull() ?: return@forEach
-            shizuku.exec("am start --display $id -n ${c.flattenToShortString()}")
+            agentShell.exec("am start --display $id -n ${c.flattenToShortString()}", 10_000)
         }
         Log.i(TAG, "agent display $old was off; recreated as $id with ${carried.size} task(s)")
         return ScreenTarget(id, true, recoveredNote(carried.map { label(it.packageName) }.distinct()))
@@ -323,7 +323,7 @@ class AgentScreen @Inject constructor(
         val s = slots.remove(key) ?: return
         publish()
         s.muted.toList().forEach { unmute(s, it) }
-        runCatching { withContext(Dispatchers.IO) { shizuku.service().releaseDisplay(s.displayId) } }.onFailure { Log.w(TAG, "release failed", it) }
+        runCatching { withContext(Dispatchers.IO) { agentShell.service().releaseDisplay(s.displayId) } }.onFailure { Log.w(TAG, "release failed", it) }
     }
 
     private fun publish() {
@@ -345,13 +345,13 @@ class AgentScreen @Inject constructor(
         val s = slots[key(sessionId)] ?: return
         if (pkg.isNullOrEmpty() || pkg == context.packageName || pkg in s.muted || inUseOnMain(pkg)) return
         prefs.edit().putBoolean(MUTE_PENDING, true).apply()
-        if (runCatching { withContext(Dispatchers.IO) { shizuku.service().setAudioMuted(pkg, true) } }.getOrDefault(false)) s.muted += pkg
+        if (runCatching { withContext(Dispatchers.IO) { agentShell.service().setAudioMuted(pkg, true) } }.getOrDefault(false)) s.muted += pkg
     }
 
     /** The sound comes back once no conversation's agent screen holds [pkg] muted. */
     private suspend fun unmute(s: Slot, pkg: String) {
         if (!s.muted.remove(pkg) || slots.values.any { pkg in it.muted }) return
-        val ok = runCatching { withContext(Dispatchers.IO) { shizuku.service().setAudioMuted(pkg, false) } }.getOrDefault(false)
+        val ok = runCatching { withContext(Dispatchers.IO) { agentShell.service().setAudioMuted(pkg, false) } }.getOrDefault(false)
         if (ok && slots.values.all { it.muted.isEmpty() }) prefs.edit().remove(MUTE_PENDING).apply()
     }
 
@@ -364,14 +364,14 @@ class AgentScreen @Inject constructor(
 
     /** A previous DSH process ended with apps muted (killed before it could restore them): restore them now. */
     suspend fun restoreLeftoverMutes() {
-        if (!prefs.getBoolean(MUTE_PENDING, false) || slots.isNotEmpty() || !shizuku.available) return
-        runCatching { withContext(Dispatchers.IO) { shizuku.service().restoreAudio() } }
+        if (!prefs.getBoolean(MUTE_PENDING, false) || slots.isNotEmpty() || !agentShell.available()) return
+        runCatching { withContext(Dispatchers.IO) { agentShell.service().restoreAudio() } }
             .onSuccess { prefs.edit().remove(MUTE_PENDING).apply() }.onFailure { Log.w(TAG, "restoring muted apps failed", it) }
     }
 
     // ---- tasks ---------------------------------------------------------------------------------
 
-    suspend fun tasks(): List<TaskRow> = runCatching { withContext(Dispatchers.IO) { TaskRow.parse(shizuku.service().tasks()) } }.getOrDefault(emptyList())
+    suspend fun tasks(): List<TaskRow> = runCatching { withContext(Dispatchers.IO) { TaskRow.parse(agentShell.service().tasks()) } }.getOrDefault(emptyList())
 
     suspend fun inUseOnMain(pkg: String): Boolean = TaskRow.inUseOnMain(tasks(), pkg)
 
@@ -384,7 +384,7 @@ class AgentScreen @Inject constructor(
         return focused == pkg || inUseOnMain(pkg)
     }
 
-    private suspend fun move(taskId: Int, displayId: Int) = runCatching { withContext(Dispatchers.IO) { shizuku.service().moveTask(taskId, displayId) } }.getOrDefault(false)
+    private suspend fun move(taskId: Int, displayId: Int) = runCatching { withContext(Dispatchers.IO) { agentShell.service().moveTask(taskId, displayId) } }.getOrDefault(false)
 
     /** Moves the agent screen's top task (login and payment pages often open their own task) to the user's screen, with sound. */
     suspend fun handToUser(sessionId: String, byUser: Boolean = false): TaskRow? {
@@ -471,7 +471,7 @@ class AgentScreen @Inject constructor(
     suspend fun frame(displayId: Int, maxWidth: Int = 0): ByteArray? {
         if (!alive(displayId) || displayOff(state(displayId))) return null
         return try {
-            withContext(Dispatchers.IO) { shizuku.service().captureDisplay(displayId, maxWidth) }
+            withContext(Dispatchers.IO) { agentShell.service().captureDisplay(displayId, maxWidth) }
                 ?.takeIf { alive(displayId) && !displayOff(state(displayId)) }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -483,7 +483,7 @@ class AgentScreen @Inject constructor(
     /** An app window is present but samples stay uniformly black. This may be a protected page; do not act blind. */
     suspend fun showsProtected(displayId: Int): Boolean {
         if (runCatching { DshAccessibilityService.instance?.snapshot(displayId)?.packageName }.getOrNull() == null) return false
-        suspend fun blank() = runCatching { withContext(Dispatchers.IO) { shizuku.service().frameBlank(displayId) } }.getOrDefault(-1) == 1
+        suspend fun blank() = runCatching { withContext(Dispatchers.IO) { agentShell.service().frameBlank(displayId) } }.getOrDefault(-1) == 1
         if (!blank()) return false
         delay(300)
         return blank()
@@ -502,7 +502,7 @@ class AgentScreen @Inject constructor(
         fun createFailure(serviceReason: String?, callError: Throwable?): String = when {
             !serviceReason.isNullOrBlank() -> serviceReason
             callError != null -> io.github.jackwener.dsh.core.platform.ShellIdentity.describe(callError)
-            else -> "the Shizuku service returned no display and no reason"
+            else -> "the shell service returned no display and no reason"
         }
 
         /** Display.getState values in which the agent display shows nothing (a virtual display does not doze, so dozing counts as off). */

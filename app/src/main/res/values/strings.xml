@@ -539,7 +539,7 @@
     <string name="shz_versions">Shizuku %1$s · 服务 API %2$s</string>
     <string name="shz_server_down">未运行</string>
     <string name="shz_group">增强能力 · Shizuku</string>
-    <string name="shz_strip">需要 Shizuku</string>
+    <string name="shz_strip">需要 Shell 权限</string>
     <string name="shz_jit_body">“%1$s”要用 Shizuku 才能直接完成。准备好后会自动继续。</string>
     <string name="shz_title_install">用 Shizuku 解锁更多能力</string>
     <string name="shz_body_install">Shizuku 是免 root 的开源工具，可增强系统设置和输入能力。请从官方发布页下载并安装，再返回此处授权。</string>
@@ -880,7 +880,7 @@
     <string name="title_effort_conversation">跟随对话</string>
     <string name="title_model_hint">建议单独选一个轻量模型并降低推理等级，避免主力模型为起标题浪费 Token。</string>
     <!-- Own ADB channel through wireless debugging (#71) -->
-    <string name="adb_card_title">直接 ADB 授权（无需 Shizuku）</string>
+    <string name="adb_card_title">无线调试（ADB）</string>
     <string name="adb_state_unsupported">需要 Android 11+</string>
     <string name="adb_state_not_paired">未配对</string>
     <string name="adb_state_off">已断开</string>
@@ -889,11 +889,11 @@
     <string name="adb_state_wd_off">无线调试未开启</string>
     <string name="adb_state_pairing_removed">配对已失效</string>
     <string name="adb_state_failed">连接失败</string>
-    <string name="adb_body_intro">用手机自带的「无线调试」让 SugarDot 以 shell 身份（uid 2000）运行命令，不需要 Shizuku，也不需要电脑。只连本机 127.0.0.1，密钥只保存在 SugarDot 的私有目录。Shizuku 可用时仍然优先用 Shizuku；后台屏（不打扰模式）仍然需要 Shizuku。</string>
+    <string name="adb_body_intro">只连接本机，配对后可运行命令、使用后台屏和访问受支持的文件。密钥保存在本机。</string>
     <string name="adb_step1">在「开发者选项」中打开「无线调试」（需要连着 Wi‑Fi）</string>
     <string name="adb_step2">点「使用配对码配对设备」，让弹窗保持打开</string>
     <string name="adb_step3">下拉通知栏，在 SugarDot 的通知里输入 6 位配对码；或者分屏回到这里填写配对码和端口</string>
-    <string name="adb_body_ready">Shizuku 不可用时，adb_shell、setting_put、各种开关等需要 shell 的工具会走这条通道。空闲几分钟后自动断开连接，用到时再连。</string>
+    <string name="adb_body_ready">空闲时保持连接，重新打开应用时自动重连。手动断开后不再自动连接。</string>
     <string name="adb_body_off">已断开。需要 shell 的工具会改用 Shizuku，或提示需要授权。</string>
     <string name="adb_body_wd_off">打开「开发者选项 → 无线调试」（并连上 Wi‑Fi）后会自动重连。</string>
     <string name="adb_body_pairing_removed">手机上的配对记录已被删除（或无线调试的授权被撤销），请重新配对。</string>
@@ -926,7 +926,7 @@
     <string name="adb_pair_err_other">未知错误</string>
     <string name="adb_jit_title">连上 ADB 通道以继续</string>
     <string name="adb_jit_body">“%1$s”需要 shell 权限。SugarDot 的 ADB 通道已配对但现在连不上：打开「开发者选项 → 无线调试」，回来后会自动继续。</string>
-    <string name="adb_jit_alt">不想装 Shizuku？也可以在 设置 → 手机权限 里用「直接 ADB 授权」。</string>
+    <string name="adb_jit_alt">也可以在「设置 → 手机权限 → SugarDive」中配对本机无线调试。</string>
 
     <!-- 编辑 / 重试 / 分叉 (#2) -->
     <string name="msg_edit">编辑</string>

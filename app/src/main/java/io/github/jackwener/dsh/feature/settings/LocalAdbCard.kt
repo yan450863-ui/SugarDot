@@ -54,7 +54,7 @@ fun localAdbStateLabel(context: Context, s: LocalAdbState): String = when (s) {
     LocalAdbState.NotPaired -> context.getString(R.string.adb_state_not_paired)
     LocalAdbState.Off -> context.getString(R.string.adb_state_off)
     LocalAdbState.Connecting -> context.getString(R.string.adb_state_connecting)
-    is LocalAdbState.Ready -> context.getString(R.string.adb_state_ready, (s.uid ?: 2000).toString())
+    is LocalAdbState.Ready -> context.getString(R.string.adb_state_ready, s.uid.toString())
     is LocalAdbState.Unreachable -> context.getString(when (s.issue) {
         LocalAdbState.Issue.WirelessDebuggingOff -> R.string.adb_state_wd_off
         LocalAdbState.Issue.PairingRemoved -> R.string.adb_state_pairing_removed
@@ -104,13 +104,13 @@ fun LocalAdbCard(modifier: Modifier = Modifier) {
                     Text(stringResource(R.string.adb_card_title), style = DshType.xs13m, color = c.labelTertiary)
                     Tag(localAdbStateLabel(context, s), when (s) { is LocalAdbState.Ready -> Tone.Success; is LocalAdbState.Unreachable -> Tone.Warn; else -> Tone.Neutral })
                 }
-                DSwitch(s.ready, { enable ->
+                DSwitch(s.pairedOn, { enable ->
                     when {
                         !enable -> adb.disconnect()
                         needsPairing -> { adb.startPairing(); openDevOptions() }
                         else -> connectAdb()
                     }
-                }, enabled = pairing == null && s != LocalAdbState.Connecting)
+                }, enabled = pairing == null)
             }
             val body = when (s) {
                 is LocalAdbState.Ready -> R.string.adb_body_ready

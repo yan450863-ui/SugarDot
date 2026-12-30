@@ -31,20 +31,31 @@ class LocalAdbStateTest {
     }
 
     @Test fun onlyAWorkingChannelIsReadyAndOnlySetUpOnesCount() {
-        assertTrue(LocalAdbState.Ready(connected = false, uid = 2000).ready)
+        assertTrue(LocalAdbState.Ready(2000).ready)
         assertTrue(LocalAdbState.failed(NoPortException("none")).pairedOn)
         assertFalse(LocalAdbState.NotPaired.pairedOn)
         assertFalse(LocalAdbState.Off.pairedOn)
         assertFalse(LocalAdbState.Unsupported.ready)
     }
 
+    @Test fun foregroundOnlyResumesAPairedEnabledTransport() {
+        assertTrue(LocalAdbState.Connecting.resumeOnStart)
+        assertFalse(LocalAdbState.Connecting.ready)
+        assertTrue(LocalAdbState.failed(NoPortException("wifi off")).resumeOnStart)
+        assertFalse(LocalAdbState.failed(AdbNotPairedException("removed")).resumeOnStart)
+        assertFalse(LocalAdbState.Off.resumeOnStart)
+        assertFalse(LocalAdbState.NotPaired.resumeOnStart)
+        assertFalse(LocalAdbState.Unsupported.resumeOnStart)
+        assertFalse(LocalAdbState.Ready(2000).resumeOnStart)
+    }
+
     @Test fun labelsAreDistinctAndTheReadyOneNamesTheUid() {
         val states = listOf(LocalAdbState.Unsupported, LocalAdbState.NotPaired, LocalAdbState.Off, LocalAdbState.Connecting,
-            LocalAdbState.Ready(true, 2000), LocalAdbState.failed(NoPortException("")), LocalAdbState.failed(AdbNotPairedException("")),
+            LocalAdbState.Ready(2000), LocalAdbState.failed(NoPortException("")), LocalAdbState.failed(AdbNotPairedException("")),
             LocalAdbState.failed(java.io.IOException("")))
         val labels = states.map { localAdbStateLabel(app, it) }
         assertEquals(labels.size, labels.toSet().size)
-        assertTrue(localAdbStateLabel(app, LocalAdbState.Ready(false, null)).contains("2000"))
+        assertTrue(localAdbStateLabel(app, LocalAdbState.Ready(2000)).contains("2000"))
         val reasons = states.map { it.reason }
         assertEquals(reasons.size, reasons.toSet().size)
         val failures = AdbPairingException.Kind.entries.map { AdbPairingNotifier.failureText(app, it) }
