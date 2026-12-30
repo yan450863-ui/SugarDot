@@ -1,5 +1,7 @@
 package io.github.jackwener.dsh.feature.settings
 
+import androidx.compose.ui.platform.LocalContext
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,7 +10,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +56,7 @@ internal val ExperienceEntry.status: String get() =
 @Composable
 internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel) {
     val context = LocalContext.current
+    val feedback = rememberFeedback()
     val scope = rememberCoroutineScope()
     var dialog by remember { mutableStateOf<Pair<String, ExperienceDialog>?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -66,7 +68,8 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
     }
     fun remove(entry: ExperienceEntry, message: String) = submit(entry) {
         dialog = null
-        context.experienceNotice(if (vm.remove(entry.note.id) != null) message else "未能移除经验，请重试")
+        if (vm.remove(entry.note.id) != null) feedback.show(message)
+        else feedback.show("未能移除经验，请重试", error = true)
     }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -75,7 +78,7 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
             ExperienceCard(entry, busy == note.id,
                 detail = { dialog = note.id to ExperienceDialog.Detail },
                 enable = { enabled -> submit(entry) {
-                    if (vm.setEnabled(note.id, enabled) == null) context.experienceNotice("未能更改状态，请重试")
+                    if (vm.setEnabled(note.id, enabled) == null) feedback.show("未能更改状态，请重试", error = true)
                 } },
             )
         }
@@ -90,7 +93,7 @@ internal fun ExperienceCards(rows: List<ExperienceEntry>, vm: AppNotesViewModel)
                 when (val result = vm.correct(id, text, goal)) {
                     is Outcome.Saved -> {
                         dialog = null
-                        context.experienceNotice("经验已更新")
+                        feedback.show("经验已更新")
                     }
                     is Outcome.Duplicate -> reject("此应用已有相同经验，原记录已保留。")
                     is Outcome.Rejected -> reject(result.reason)

@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -279,6 +280,7 @@ internal fun ConnectComputer(vm: RemoteViewModel, ssh: () -> Unit, onSwitch: (St
 @Composable
 private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, webHost: RemoteHost? = null, onSwitch: (String) -> Unit) {
     val scope = rememberCoroutineScope()
+    val feedback = rememberFeedback()
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
     var pairing by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
@@ -317,12 +319,12 @@ private fun PairDesktopRow(vm: RemoteViewModel, divider: Boolean, webHost: Remot
                     }
                 }
                 if (!code.coopOnly && !code.filesOnly) onSwitch(pairedId)
-                android.widget.Toast.makeText(context, when {
+                feedback.show(when {
                     code.coopOnly -> context.getString(R.string.remote_tool_coop)
                     code.workspaceTools -> context.getString(R.string.remote_tool_work)
                     code.filesOnly -> context.getString(R.string.remote_tool_files)
                     else -> context.getString(R.string.remote_paired, codes.joinToString(" + ") { it.label })
-                }, android.widget.Toast.LENGTH_SHORT).show()
+                })
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: RemoteException) {

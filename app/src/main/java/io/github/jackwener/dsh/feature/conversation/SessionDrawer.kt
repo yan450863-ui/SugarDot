@@ -64,13 +64,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
+import io.github.jackwener.dsh.core.designsystem.AnchoredMenuPosition
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.window.PopupProperties
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.data.SessionEntity
@@ -449,9 +449,11 @@ private fun DrawerProjectRow(
             if (repository != null) Box {
                 IconBtn(R.drawable.dsw_ellipsis_outline, { menu = true }, size = 40.dp, iconSize = 17.dp,
                     contentDescription = stringResource(R.string.sugar_drawer_group_actions, name))
-                if (menu) Popup(ProjectMenuPosition, { menu = false }, PopupProperties(focusable = true)) {
+                val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+                if (menu) Popup(AnchoredMenuPosition(aboveFirst = false, gap = gap, margin = gap), { menu = false }, PopupProperties(focusable = true)) {
                     Surface(shape = Radius.lg, color = c.bgLayer2, border = BorderStroke(1.dp, c.borderL2), shadowElevation = 8.dp) {
-                        Column(Modifier.width(IntrinsicSize.Max).padding(4.dp)) {
+                        Column(Modifier.width(IntrinsicSize.Max).heightIn(max = (LocalConfiguration.current.screenHeightDp * .7f).dp)
+                            .verticalScroll(rememberScrollState()).padding(4.dp)) {
                             if (project != null) {
                                 MenuItem(stringResource(if (project.pinned) R.string.unpin_session else R.string.sugar_drawer_pin_project), {
                                     menu = false
@@ -495,15 +497,6 @@ private fun DrawerProjectRow(
     }) {
         Text(stringResource(R.string.sugar_drawer_remove_project_body, name), style = DshType.s14)
         error?.let { Text(it, style = DshType.xs13, color = c.error) }
-    }
-}
-
-private object ProjectMenuPosition : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
-        val x = (anchorBounds.right - popupContentSize.width).coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
-        val y = if (anchorBounds.bottom + popupContentSize.height <= windowSize.height) anchorBounds.bottom
-            else (anchorBounds.top - popupContentSize.height).coerceAtLeast(0)
-        return IntOffset(x, y)
     }
 }
 

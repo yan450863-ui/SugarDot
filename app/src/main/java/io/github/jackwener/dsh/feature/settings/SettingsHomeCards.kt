@@ -28,27 +28,35 @@ import io.github.jackwener.dsh.core.designsystem.*
 internal fun SettingsSearch(query: String, modifier: Modifier = Modifier, close: (() -> Unit)? = null, hintId: Int = R.string.settings_search_hint, change: (String) -> Unit) {
     val c = Dsh.colors
     val hint = stringResource(hintId)
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focusedState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val focused = focusedState.value
-    BasicTextField(query, change, modifier.fillMaxWidth().onFocusChanged { focusedState.value = it.isFocused }
-        .clip(Radius.lg).background(c.bgLayer1)
+    Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(Radius.lg).background(c.bgLayer1)
         .border(if (focused) 1.dp else Hairline, if (focused) c.info else c.borderL2, Radius.lg)
-        .semantics { contentDescription = hint }, singleLine = true,
-        textStyle = DshType.base16.copy(color = c.labelPrimary), cursorBrush = SolidColor(c.info),
-        decorationBox = { field ->
-            Row(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                DIcon(R.drawable.dsw_search_outline, size = 19.dp, tint = c.labelSecondary)
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) Text(hint, style = DshType.base16, color = c.labelTertiary)
-                    field()
+        .padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        BasicTextField(query, change, Modifier.weight(1f).onFocusChanged { focusedState.value = it.isFocused }
+            .semantics { contentDescription = hint }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keyboard?.hide() }),
+            textStyle = DshType.base16.copy(color = c.labelPrimary), cursorBrush = SolidColor(c.info),
+            decorationBox = { field ->
+                Row(Modifier.heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    DIcon(R.drawable.dsw_search_outline, size = 19.dp, tint = c.labelSecondary)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text(hint, style = DshType.base16, color = c.labelSecondary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        field()
+                    }
                 }
-                if (query.isNotEmpty()) IconBtn(R.drawable.dsw_close_outline, { change("") }, size = 48.dp,
-                    contentDescription = stringResource(R.string.settings_search_clear))
-                else if (close != null) IconBtn(R.drawable.dsw_close_outline, close, size = 48.dp,
-                    contentDescription = stringResource(R.string.close))
-            }
-        })
+            })
+        if (query.isNotEmpty() || close != null) {
+            IconBtn(R.drawable.dsw_close_outline, {
+                if (query.isNotEmpty()) change("") else close?.invoke()
+            }, size = 48.dp, contentDescription = stringResource(
+                if (query.isNotEmpty()) R.string.settings_search_clear else R.string.close))
+        }
+    }
 }
 
 @Composable

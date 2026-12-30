@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -158,6 +159,7 @@ private fun TeachingReview(
     state: TeachingState, pkg: String, vm: AppNotesViewModel, saving: Boolean, onSaving: (Boolean) -> Unit,
     onDiscard: () -> Unit, onSaved: () -> Unit,
 ) {
+    val feedback = rememberFeedback()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember(state) { mutableStateOf("") }
@@ -216,7 +218,7 @@ private fun TeachingReview(
                         when (val outcome = vm.addTeaching(pkg, goal, steps)) {
                             is AppNotes.Outcome.Saved -> {
                                 if (AppTeaching.state.value === state) AppTeaching.cancel()
-                                context.experienceNotice(context.getString(R.string.experience_ui_review))
+                                feedback.show(context.getString(R.string.experience_ui_review))
                                 onSaved()
                             }
                             is AppNotes.Outcome.Duplicate -> error = "已有相同示范，原经验已保留。"

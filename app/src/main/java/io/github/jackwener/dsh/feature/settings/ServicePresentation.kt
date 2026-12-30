@@ -1,25 +1,17 @@
 package io.github.jackwener.dsh.feature.settings
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
-import io.github.jackwener.dsh.feature.conversation.rememberHomeMotion
 import org.json.JSONObject
 
 internal val serviceEndpoints = listOf("chat", "responses", "anthropic", "gemini", "decide")
@@ -29,25 +21,7 @@ internal fun serviceHost(item: JSONObject) = serviceEndpoints.firstNotNullOfOrNu
 
 @Composable
 internal fun ServiceToggle(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
-    val c = Dsh.colors
-    val motion = rememberHomeMotion()
-    val position = animateFloatAsState(if (checked) 1f else 0f,
-        if (motion) spring(.68f, 540f) else snap(), label = "service toggle")
-    Canvas(Modifier.size(48.dp).semantics { contentDescription = label }
-        .toggleable(checked, interactionSource = null, indication = null, enabled = enabled, role = Role.Switch,
-            onValueChange = switchChange(checked, change, label))) {
-        val t = position.value
-        val progress = t.coerceIn(0f, 1f)
-        val x = if (layoutDirection == LayoutDirection.Rtl) 1f - t else t
-        val point = Offset(center.x + (x - .5f) * 17.dp.toPx(), center.y)
-        val on = if (c.isDark) c.selectionAccent else Color(0xFF6396EF)
-        val off = if (c.isDark) c.labelDimmed else Color(0xFFC9D3E3)
-        val radius = 12.dp.toPx()
-        drawRoundRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(lerp(off, Color(0xFF77BDFA), progress),lerp(off, on, progress))), Offset(center.x - 20.5.dp.toPx(), center.y - radius),
-            androidx.compose.ui.geometry.Size(41.dp.toPx(), 2*radius), androidx.compose.ui.geometry.CornerRadius(radius))
-        drawCircle(on, 15.dp.toPx(), point, alpha = .52f * progress * (1f - progress))
-        drawCircle(Color.White, (9.5f + progress * (1-progress)*2).dp.toPx(), point)
-    }
+    NamedSwitch(label, checked, enabled, change)
 }
 
 @Composable

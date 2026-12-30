@@ -107,18 +107,8 @@ internal fun CapabilityChoices(
     options: List<String>, selected: Int, enabled: Boolean, modifier: Modifier = Modifier,
     change: (Int) -> Unit
 ) {
-    val c = Dsh.colors
-    Row(modifier.selectableGroup().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEachIndexed { index, option ->
-            val chosen = index == selected
-            Box(Modifier.weight(1f).fillMaxHeight().heightIn(min = 42.dp).clip(RoundedCornerShape(13.dp))
-                .background(if (chosen) Color(0xFF455FD8) else c.bgLayer2)
-                .selectable(chosen, enabled, Role.RadioButton, onClick = { if (!chosen) change(index) })
-                .padding(vertical = 8.dp, horizontal = 3.dp), contentAlignment = Alignment.Center) {
-                Text(option, style = DshType.xs13m, color = if (chosen) Color.White else c.labelPrimary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            }
-        }
+    ChoiceStrip(options, selected, modifier, compact = true, enabled = { enabled }) {
+        if (it != selected) change(it)
     }
 }
 

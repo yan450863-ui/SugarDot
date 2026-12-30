@@ -1,8 +1,6 @@
 package io.github.jackwener.dsh.feature.account
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -312,26 +310,17 @@ private fun Card(content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(Radius.xl).background(c.bgLayer2).border(Hairline, c.borderL4, Radius.xl)) { content() }
 }
 
-/** dsh Toast (toast-bg, white text) for the account's live notices. */
 @Composable
 fun AccountToastHost(account: AccountRepository) {
-    val c = Dsh.colors
-    var text by remember { mutableStateOf(R.string.acct_session_expired) }
-    var visible by remember { mutableStateOf(false) }
-    var serial by remember { mutableStateOf(0) }
-    LaunchedEffect(account) {
-        account.notices.collect { n ->
-            text = when (n) { AccountNotice.SessionExpired -> R.string.acct_session_expired; AccountNotice.ModelSignInRequired -> R.string.acct_model_sign_in_required }
-            visible = true
-            serial++
-        }
-    }
-    LaunchedEffect(serial) { if (visible) { delay(3000); visible = false } }
-    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 12.dp), contentAlignment = Alignment.TopCenter) {
-        AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
-            Text(stringResource(text),
-                Modifier.padding(horizontal = 24.dp).widthIn(max = 420.dp).clip(Radius.md).background(c.toastBg).padding(horizontal = 16.dp, vertical = 10.dp),
-                style = DshType.s14, color = Color.White)
+    val feedback = rememberFeedback()
+    val context = LocalContext.current
+    LaunchedEffect(account, feedback, context) {
+        account.notices.collect { notice ->
+            val message = when (notice) {
+                AccountNotice.SessionExpired -> R.string.acct_session_expired
+                AccountNotice.ModelSignInRequired -> R.string.acct_model_sign_in_required
+            }
+            feedback.show(context.getString(message), error = true)
         }
     }
 }

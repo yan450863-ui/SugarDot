@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import androidx.compose.runtime.setValue
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -27,8 +28,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -38,7 +37,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -345,10 +343,7 @@ private fun PrivacySwitchRow(
                 color = if (enabled || primary) colors.labelPrimary else colors.labelSecondary)
             Text(description, style = DshType.xs13, color = colors.labelSecondary)
         }
-        if (checked != null) Switch(checked, onCheckedChange = null, enabled = enabled, colors = SwitchDefaults.colors(
-            checkedThumbColor = colors.onSelectionAccent, checkedTrackColor = colors.selectionAccent,
-            uncheckedThumbColor = colors.bgLayer1, uncheckedTrackColor = colors.labelSecondary.copy(alpha = .48f),
-            uncheckedBorderColor = colors.borderL2))
+        if (checked != null) io.github.jackwener.dsh.core.designsystem.SwitchControl(checked, null, enabled)
     }
 }
 

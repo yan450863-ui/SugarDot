@@ -21,9 +21,9 @@ internal object ChatPalette {
     val title: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgLayer1 else SugarChatSurface.title
     val composer: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.floating else SugarChatSurface.composer
     val detail: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgModule else SugarChatSurface.detail
-    val mutedInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF4F5567)
-    val usageInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF52576A)
-    val usageIcon: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelTertiary else Color(0xFF6B7286)
+    val mutedInk: Color @Composable get() = Dsh.colors.labelSecondary
+    val usageInk: Color @Composable get() = Dsh.colors.labelSecondary
+    val usageIcon: Color @Composable get() = Dsh.colors.labelTertiary
     val userBubble: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bubble else Color(0xFF333B4A)
     val userInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFFE0E5EF)
 }

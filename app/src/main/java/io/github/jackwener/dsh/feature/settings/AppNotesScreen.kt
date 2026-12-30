@@ -1,7 +1,7 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -105,7 +105,7 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
     val library by vm.library.collectAsStateWithLifecycle()
     val reflect by vm.reflect.collectAsStateWithLifecycle()
     val teaching by AppTeaching.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    val feedback = rememberFeedback()
     val scope = rememberCoroutineScope()
     var selected by rememberSaveable(open) { mutableStateOf(ExperienceTab.Experience) }
     var clear by remember { mutableStateOf(false) }
@@ -182,7 +182,7 @@ private fun AppNotesContent(open: String?, onBack: () -> Unit, onOpen: (String) 
         DButton(stringResource(R.string.cancel), { clear = false }, variant = BtnVariant.Outline)
         DButton(stringResource(R.string.app_notes_clear), {
             clear = false
-            scope.launch { if (!vm.clear(open)) context.experienceNotice("清空失败，原记录已保留") }
+            scope.launch { if (!vm.clear(open)) feedback.show("清空失败，原记录已保留", error = true) }
         }, variant = BtnVariant.Danger)
     }) {
         Text(if (open == null) stringResource(R.string.app_notes_clear_all_body, count)
@@ -237,5 +237,3 @@ internal fun ExperienceIcon(pkg: String, size: Dp = 40.dp) {
         else DIcon(R.drawable.dsw_apps_add_outline, size = 22.dp, tint = Dsh.colors.labelSecondary)
     }
 }
-
-internal fun Context.experienceNotice(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

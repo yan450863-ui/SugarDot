@@ -78,6 +78,9 @@ data class DshColors(
     val kindTools: Color,
     val kindMessages: Color,
 ) {
+    // Ink for compact actions on light tinted surfaces. Decorative fills keep their own hues.
+    val actionInk: Color get() = if (isDark) link else Color(0xFF194DAF)
+    val positiveInk: Color get() = if (isDark) success else Color(0xFF086344)
     val selectionAccent: Color get() = if (isDark) Color(0xFF9EC5FF) else Color(0xFF2459CE)
     val onSelectionAccent: Color get() = if (isDark) Color(0xFF10254A) else Color.White
     val selectedFill: Color get() = if (isDark) Color(0xFF203E69) else Color(0xFFDBEAFE)
@@ -106,14 +109,14 @@ val LightDsh = DshColors(
 )
 
 internal val SugarDsh = LightDsh.copy(
-    labelPrimary = Color(0xFF14161C), labelSecondary = Color(0xFF5B6173), labelTertiary = Color(0xFF5E636B),
-    labelCaption = Color(0xFF5E636B), link = Color(0xFF1673FF),
+    labelPrimary = Color(0xFF14161C), labelSecondary = Color(0xFF424E63), labelTertiary = Color(0xFF515D71),
+    labelCaption = Color(0xFF505D73), link = Color(0xFF194DAF),
     bgBase = Color(0xFFF5F7FC), bgLayer1 = Color(0xFFFFFFFF), bgLayer2 = Color(0xFFFFFFFF), bgLayer3 = Color(0xFFEEF2F8),
     sidebar = Color(0xFFF0F3FA), sidebarActive = Color(0xFFE5EDFF), bubble = Color(0xFFE7EEFF),
-    selector = Color(0xFFEDF3FF), buttonPrimaryDimmed = Color(0xFFE1E7F2), brandPrimary = Color(0xFF2F6BFF),
+    selector = Color(0xFFEDF3FF), buttonPrimaryDimmed = Color(0xFFE1E7F2), brandPrimary = Color(0xFF2459CE),
     businessTertiary = Color(0xFFE1EAFF),
-    business = Color(0xFF2F6BFF), info = Color(0xFF2F6BFF), idle = Color(0xFFBAC3D5), inlineCode = Color.White,
-    success = Color(0xFF14996A), warn = Color(0xFF865D20), warnLabel = Color(0xFF865D20), error = Color(0xFFD93A2B),
+    business = Color(0xFF1D54BB), info = Color(0xFF1D54BB), idle = Color(0xFFBAC3D5), inlineCode = Color.White,
+    success = Color(0xFF0A7453), warn = Color(0xFF865D20), warnLabel = Color(0xFF865D20), error = Color(0xFFB52D22),
 )
 
 /** Opaque chat surfaces from the approved SugarDot frontend direction. */
@@ -127,9 +130,10 @@ internal object SugarChatSurface {
 /** Flat rows and compact typography are specific to the Settings screens. */
 internal val LocalSugarSettings = staticCompositionLocalOf { false }
 
-/** Settings share the chat canvas, with opaque cards and distinguishable input surfaces. */
+/** A distinct cool canvas separates white settings rows from tinted shortcuts. */
 internal val SettingsDsh = SugarDsh.copy(
-    borderL2 = Color(0x120F1935), bgBase = SugarChatSurface.background, bgLayer1 = Color.White, bgLayer2 = Color.White,
+    borderL1 = Color(0x17203658), borderL2 = Color(0x30203658), borderL3 = Color(0x40203658),
+    borderL4 = Color(0x55203658), bgBase = Color(0xFFEAF0F8), bgLayer1 = Color.White, bgLayer2 = Color.White,
     bgLayer3 = Color(0xFFE9EEF6), bgModule = Color.White, inputMajor = Color(0xFFF8FAFD), selector = Color(0xFFE8F0FF),
     sidebarActive = Color(0xFFDDE8FF), buttonPrimaryDimmed = Color(0xFFDCE4F3),
 )

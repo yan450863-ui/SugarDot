@@ -1,7 +1,7 @@
 package io.github.jackwener.dsh.feature.conversation
 
 import android.content.Intent
-import android.widget.Toast
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -22,21 +22,21 @@ import kotlinx.coroutines.withContext
 internal fun DiagnosticActions(report: String, onCopy: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    val feedback = rememberFeedback()
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) scope.launch {
             val success = withContext(Dispatchers.IO) {
                 runCatching { requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(report.toByteArray()) } }.isSuccess
             }
-            toast(if (success) "报告已导出" else "报告未能写入，请检查目标位置")
+            feedback.show(if (success) "报告已导出" else "报告未能写入，请检查目标位置", error = !success)
         }
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TextButton(onCopy) { Text("复制报告") }
-        TextButton({ runCatching { save.launch("SugarDot-report.txt") }.onFailure { toast("无法打开文件选择器") } }) { Text("导出") }
+        TextButton({ runCatching { save.launch("SugarDot-report.txt") }.onFailure { feedback.show("无法打开文件选择器", error = true) } }) { Text("导出") }
         TextButton({
             val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report)
-            runCatching { context.startActivity(Intent.createChooser(send, "分享脱敏报告")) }.onFailure { toast("没有可用的分享应用") }
+            runCatching { context.startActivity(Intent.createChooser(send, "分享脱敏报告")) }.onFailure { feedback.show("没有可用的分享应用", error = true) }
         }) { Text("分享反馈") }
     }
 }

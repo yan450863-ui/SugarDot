@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
@@ -76,10 +77,11 @@ internal fun HostInfoRow() {
         DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary)
     }
     if (expanded) CapabilitySheet(onDismissRequest = { expanded = false }) { body ->
+        val feedback = rememberFeedback()
         HostPanel(body, profile) { current ->
             scope.launch {
                 if (!withContext(Dispatchers.IO) { store.reset(current.id) })
-                    context.experienceNotice(context.getString(R.string.host_info_changed))
+                    feedback.show(context.getString(R.string.host_info_changed), error = true)
                 reload++
             }
         }

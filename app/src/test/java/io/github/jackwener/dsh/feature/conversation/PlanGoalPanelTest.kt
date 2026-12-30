@@ -67,7 +67,7 @@ class PlanGoalPanelTest {
         val bounds = androidx.compose.ui.unit.IntRect(282, 492, 326, 536)
         val size = androidx.compose.ui.unit.IntSize(332, 610)
         val menu = androidx.compose.ui.unit.IntSize(166, 102)
-        val position = AboveGoalBar.calculatePosition(bounds, size, androidx.compose.ui.unit.LayoutDirection.Ltr, menu)
+        val position = aboveGoalBar(5).calculatePosition(bounds, size, androidx.compose.ui.unit.LayoutDirection.Ltr, menu)
         assertTrue(position.y + menu.height < bounds.top)
         assertEquals(bounds.right, position.x + menu.width)
     }

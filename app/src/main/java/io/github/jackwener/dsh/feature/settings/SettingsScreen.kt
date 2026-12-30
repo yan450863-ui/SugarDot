@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.settings
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import io.github.jackwener.dsh.core.designsystem.pressable
 import android.content.Intent
@@ -158,6 +159,7 @@ enum class SettingsSection(val label: Int, val icon: Int) {
 fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
                  footer: @Composable () -> Unit = {}, header: @Composable () -> Unit = {},
                  scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true, serviceStyle: Boolean = false,
+                 searchField: (@Composable () -> Unit)? = null,
                  content: @Composable () -> Unit) {
     val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides colors) {
@@ -180,7 +182,9 @@ fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> U
                         DIcon(R.drawable.dsw_chevron_left_outline, size = 19.dp,
                             contentDescription = stringResource(R.string.back), tint = colors.labelPrimary)
                     }
-                    Text(title, Modifier.weight(1f), style = if (serviceStyle) DshType.xl24.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) else DshType.l20, color = Dsh.colors.labelPrimary,
+                    if (searchField != null) Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                        searchField()
+                    } else Text(title, Modifier.weight(1f), style = if (serviceStyle) DshType.xl24.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold) else DshType.l20, color = Dsh.colors.labelPrimary,
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     actions()
                 }
@@ -215,6 +219,14 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
         SettingsSection.LegacyProviders, SettingsSection.Routing)
     var usageInfo by rememberSaveable { mutableStateOf(false) }
     var searchingServices by rememberSaveable { mutableStateOf(false) }
+    var serviceQuery by rememberSaveable { mutableStateOf("") }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
+    val browsing = rememberScrollState()
+    val matches = rememberScrollState()
+    val filtering = modelServices && searchingServices
+    fun closeSearch() { focus.clearFocus(); searchingServices = false; serviceQuery = "" }
+    androidx.activity.compose.BackHandler(onTop && filtering) { closeSearch() }
+    LaunchedEffect(serviceQuery) { if (serviceQuery.isNotBlank()) matches.scrollTo(0) }
     var providersOpen by rememberSaveable { mutableStateOf(panel == "addProvider") }
     var chatGptSignIn by remember { mutableStateOf(false) }
     val about = if (section == SettingsSection.About) aboutSearchRoute(LocalContext.current, target, panel) else null
@@ -225,24 +237,30 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
             section == SettingsSection.WebSearch -> R.string.overview_install
             section == SettingsSection.Magpie && BuildConfig.HAS_MAGPIE -> R.string.set_model
             else -> section.label
-        }), onBack, actions = {
+        }), if (filtering) ::closeSearch else onBack,
+            scroll = if (filtering && serviceQuery.isNotBlank()) matches else browsing,
+            searchField = if (filtering) ({
+                HeaderSearch(true, serviceQuery, R.string.search_models,
+                    io.github.jackwener.dsh.feature.conversation.rememberHomeMotion(), ::closeSearch) { serviceQuery = it }
+            }) else null, actions = {
             if (section == SettingsSection.Extensions) io.github.jackwener.dsh.feature.extensions.ExtensionActions()
             if (section == SettingsSection.Usage) IconBtn(R.drawable.dsw_info_outline, { usageInfo = true },
                 contentDescription = "统计说明", size = 48.dp, iconSize = 20.dp, tint = Dsh.colors.labelSecondary)
-            if (modelServices) {
-                ServiceTool(R.drawable.dsw_search_outline, stringResource(R.string.search_models)) { searchingServices = !searchingServices }
+            if (modelServices && !filtering) {
+                ServiceTool(R.drawable.dsw_search_outline, stringResource(R.string.search_models)) { searchingServices = true }
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }
         }, serviceStyle = modelServices || section == SettingsSection.Usage, scrollContent = section != SettingsSection.Extensions && section != SettingsSection.Memory) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
                 SettingsSection.Memory -> {
+                    val feedback = rememberFeedback()
                     val context = LocalContext.current
                     io.github.jackwener.dsh.feature.conversation.ChatRecordsPanel(
                         io.github.jackwener.dsh.feature.conversation.ChatRecordsRequest(io.github.jackwener.dsh.core.mainchat.RecordKind.MEMORY),
                         allProjects = true, projectName = { home.workspaceRepository.project(it)?.name },
                         projectIds = home.workspaceRepository.state.collectAsStateWithLifecycle().value.projects.map { it.id }
-                    ) { android.widget.Toast.makeText(context, it.label, android.widget.Toast.LENGTH_SHORT).show() }
+                    ) { feedback.show(context.getString(it.label), error = it.label == io.github.jackwener.dsh.R.string.chat_missing) }
                 }
                 // Preserve existing conversation links to the GitHub authorization flow.
                 SettingsSection.Keychain -> RepositoryAccessSettings(
@@ -252,7 +270,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
                 SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
                     requestChatGptSignIn = chatGptSignIn, onSignInPrompt = { chatGptSignIn = false },
-                    searching = searchingServices, closeSearch = { searchingServices = false }, settings = vm)
+                    term = if (filtering) serviceQuery.trim() else "", settings = vm)
                 SettingsSection.Agent -> {
                     LaunchedEffect(Unit) { open(AppNotesRoute) }
                 }

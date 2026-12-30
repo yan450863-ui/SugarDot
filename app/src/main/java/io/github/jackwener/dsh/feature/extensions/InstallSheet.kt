@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import androidx.compose.runtime.getValue
 import io.github.jackwener.dsh.core.designsystem.BoundedBottomSheet
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -19,7 +20,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,7 +62,20 @@ fun InstallSheet(vm: ExtensionsViewModel) {
     val state by vm.install.state.collectAsStateWithLifecycle()
     if (state == InstallFlow.State.Idle) return
     val c = Dsh.colors
-    BoundedBottomSheet({ if (state is InstallFlow.State.Installing) vm.install.cancel() else vm.install.dismiss() }, containerColor = c.bgLayer2,
+    // Closing progress never cancels the job. Its result automatically opens a fresh sheet.
+    val request = (state as? InstallFlow.State.Installing)?.requestId
+    val hidden = androidx.compose.runtime.saveable.rememberSaveable(request) { androidx.compose.runtime.mutableStateOf(false) }
+    if (request != null && hidden.value) {
+        androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
+            val progress by vm.store.progress.collectAsStateWithLifecycle()
+            DButton(phaseText(progress[request]), { hidden.value = false }, Modifier.navigationBarsPadding().padding(12.dp))
+        }
+        return
+    }
+    val displayed = state
+    BoundedBottomSheet({
+        if (request != null) hidden.value = true else if (vm.install.state.value === displayed) vm.install.dismiss()
+    }, containerColor = c.bgLayer2,
         shape = Radius.panel.copy(bottomStart = androidx.compose.foundation.shape.CornerSize(0.dp), bottomEnd = androidx.compose.foundation.shape.CornerSize(0.dp)),
         scrimColor = c.scrim) {
         Column(Modifier.fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * 0.85f).dp).verticalScroll(rememberScrollState())

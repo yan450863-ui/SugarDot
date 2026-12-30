@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -309,6 +310,7 @@ fun Composer(
     onFollow: () -> Unit = {},
 ) {
     val c = Dsh.colors
+    val feedback = rememberFeedback()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var plusOpen by remember { mutableStateOf(false) }
@@ -477,7 +479,7 @@ fun Composer(
             }
             }
             SendButton(running, state.isEmpty && !canSendEmpty, {
-                if (!imagesReady || state.pending > 0) android.widget.Toast.makeText(context, R.string.attachments_loading, android.widget.Toast.LENGTH_SHORT).show()
+                if (!imagesReady || state.pending > 0) feedback.show(context.getString(R.string.attachments_loading))
                 else {
                     if (state.text.length >= LARGE_TEXT_NOTICE_THRESHOLD) largeTextRequestPending = true
                     onSend()
@@ -500,16 +502,20 @@ internal fun PrivacyImageControl(refresh: Boolean = true, compact: Boolean = fal
     val enabled = config?.enabled == true && config.imageEnabled
     val toggleLabel = stringResource(R.string.privacy_image_toggle)
     val context = LocalContext.current.applicationContext
+    val feedback = rememberFeedback()
     val toggle = Modifier.toggleable(enabled, enabled = config != null && !state.busy, role = Role.Switch) { requested ->
         if (config?.enabled != true) {
-            android.widget.Toast.makeText(context, R.string.privacy_master_required, android.widget.Toast.LENGTH_SHORT).show()
-        } else viewModel.setImageEnabled(requested) { saved ->
-            val message = when {
-                !saved -> R.string.privacy_write_error
-                requested -> R.string.privacy_image_turned_on
-                else -> R.string.privacy_image_turned_off
+            feedback.show(context.getString(R.string.privacy_master_required), error = true)
+        } else {
+            val request = feedback.begin()
+            viewModel.setImageEnabled(requested) { saved ->
+                val message = when {
+                    !saved -> R.string.privacy_write_error
+                    requested -> R.string.privacy_image_turned_on
+                    else -> R.string.privacy_image_turned_off
+                }
+                feedback.show(context.getString(message), error = !saved, request = request)
             }
-            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
         }
     }.semantics(mergeDescendants = true) { contentDescription = toggleLabel }
     if (compact) {

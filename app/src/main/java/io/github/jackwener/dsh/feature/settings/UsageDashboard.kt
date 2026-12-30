@@ -43,7 +43,7 @@ import kotlinx.coroutines.withContext
 private val accent = Color(0xff265be1)
 private val track: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgLayer3 else Color(0xffedf1f7)
 private val ink: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xff171f30)
-private val muted: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xff606e83)
+private val muted: Color @Composable get() = Dsh.colors.labelSecondary
 private val palette = listOf(Color(0xff3869eb),Color(0xff009d96),Color(0xff8758df),Color(0xffed9032),Color(0xffdf517c),Color(0xff4986a9))
 internal fun usageColor(index: Int) = palette.getOrNull(index) ?: Color.hsl((index * 137.5f) % 360f, .62f, .46f)
 private fun number(value: Long?) = value?.let { String.format(Locale.US, "%,d", it) } ?: "—"
@@ -90,7 +90,7 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
     androidx.lifecycle.compose.LifecycleResumeEffect(vm) { resumed++; onPauseOrDispose { } }
     LaunchedEffect(range, refresh, resumed) { if (resumed > 0) vm.refreshUsage(range) }
     val report = state.report?.takeIf { state.range == range }
-    UsageTabs(UsagePeriod.entries.map { it.title }, period.ordinal, if (Dsh.colors.isDark) Dsh.colors.sidebar else ink) { period = UsagePeriod.entries[it]; offset = 0 }
+    UsageTabs(UsagePeriod.entries.map { it.title }, period.ordinal) { period = UsagePeriod.entries[it]; offset = 0 }
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(48.dp))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
@@ -160,14 +160,14 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
                 Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
                     UsageOverview(report.total, metric, lines) { lines = it }
                     Spacer(Modifier.height(13.dp))
-                    UsageTabs(UsageMetric.entries.map { it.title }, metric.ordinal, accent,
+                    UsageTabs(UsageMetric.entries.map { it.title }, metric.ordinal,
                         weights = listOf(1.24f, 1f, 1f, 1f, 1.65f, 1f)) { metric = UsageMetric.entries[it] }
                     Spacer(Modifier.height(10.dp))
                     val active = series
                     if (active != null) UsageChart(report.buckets, active, metric, lines, index, last) { selected = it }
                     else Spacer(Modifier.height(188.dp))
                     HDivider(Modifier.padding(vertical = 10.dp))
-                    UsageTabs(UsageGroup.entries.map { it.title }, group.ordinal, Dsh.colors.bgLayer1,
+                    UsageTabs(UsageGroup.entries.map { it.title }, group.ordinal,
                         weights = listOf(1f, 1f, 2.1f, 1.3f, 1f)) { group = UsageGroup.entries[it] }
                 }
             }
@@ -177,30 +177,12 @@ internal fun MagpieUsageSection(info: Boolean, closeInfo: () -> Unit, vm: Magpie
 }
 
 @Composable
-private fun UsageTabs(labels: List<String>, selected: Int, color: Color, weights: List<Float> = List(labels.size) { 1f }, choose: (Int) -> Unit) {
-    val size = if (labels.size > 4 || weights.any { it > 1 }) 12 else 14
-    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(track).padding(3.dp)) {
-        val minWidth = (weights.sum() * maxOf(35f, 2.85f * size * LocalDensity.current.fontScale)).dp
+internal fun UsageTabs(labels: List<String>, selected: Int, weights: List<Float> = List(labels.size) { 1f }, choose: (Int) -> Unit) {
+    val minWidth = (weights.sum() * maxOf(48f, 38f * LocalDensity.current.fontScale)).dp
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
         val strip = if (minWidth > maxWidth) Modifier.horizontalScroll(rememberScrollState()).width(minWidth) else Modifier.fillMaxWidth()
-        val total = weights.sum()
-        val motion = io.github.jackwener.dsh.feature.conversation.rememberHomeMotion()
-        val spec = if (motion) spring<Float>(.82f, 510f) else snap<Float>()
-        val left = animateFloatAsState(weights.take(selected).sum()/total, spec, label = "usage position")
-        val width = animateFloatAsState(weights[selected]/total, spec, label = "usage width")
-        Row(strip.selectableGroup().drawBehind {
-            val px = this.size.width
-            drawRoundRect(color, Offset(px * left.value, 0f), Size(px * width.value, this.size.height), CornerRadius(11.dp.toPx()))
-        }, verticalAlignment = Alignment.CenterVertically) {
-            labels.forEachIndexed { i, title ->
-                val active = selected == i
-                Box(Modifier.weight(weights[i]).clip(RoundedCornerShape(11.dp))
-                    .selectable(active, role = Role.Tab, onClick = { choose(i) })
-                    .heightIn(min = 38.dp).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-                    Text(title, fontSize = size.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (!active) muted else if (color == Dsh.colors.bgLayer1) Dsh.colors.selectionAccent else Color.White, maxLines = 1)
-                }
-            }
-        }
+        ChoiceStrip(labels, selected, strip, compact = true, weights = weights,
+            motion = io.github.jackwener.dsh.feature.conversation.rememberHomeMotion(), onSelect = choose)
     }
 }
 
@@ -213,24 +195,7 @@ internal fun UsageOverview(total: UsageNumbers, metric: UsageMetric, lines: Bool
             Text(main, fontSize = (if (main.length > 10) 24 else 31).sp, lineHeight = 39.sp, color = ink,
                 fontWeight = FontWeight.SemiBold, letterSpacing = (-.8).sp)
         }
-        Row(Modifier.clip(RoundedCornerShape(13.dp)).background(track).padding(3.dp).selectableGroup()) {
-            listOf(false, true).forEach { line ->
-                val active = lines == line
-                Box(Modifier.clip(RoundedCornerShape(10.dp)).background(if (active) Color.White else Color.Transparent)
-                    .selectable(active, role = Role.Tab, onClick = { onLines(line) }).size(38.dp)
-                    .semantics { contentDescription = if (line) "折线图" else "柱状图" }, contentAlignment = Alignment.Center) {
-                    val c = if (active) accent else muted
-                    Canvas(Modifier.size(18.dp)) {
-                        fun point(x: Float, y: Float) = Offset(size.width * x, size.height * y)
-                        if (line) listOf(point(.05f,.84f),point(.4f,.39f),point(.62f,.58f),point(.95f,.11f)).zipWithNext { a,b ->
-                            drawLine(c, a, b, 2.dp.toPx(), StrokeCap.Round)
-                        } else listOf(.54f,.10f,.32f).forEachIndexed { i, y ->
-                            drawLine(c, point(.18f + i*.32f, y), point(.18f + i*.32f,.9f), 2.4.dp.toPx(), StrokeCap.Round)
-                        }
-                    }
-                }
-            }
-        }
+        ChartChoice(lines, onLines)
     }
     val summary = when (metric) {
         UsageMetric.Tokens -> "输入 ${total.input?.let { compactUsage(it.toDouble()) } ?: "—"} · 输出 ${total.output?.let { compactUsage(it.toDouble()) } ?: "—"} · 命中率 ${percent(total.hit)}"
@@ -362,4 +327,18 @@ internal fun UsageFields(data: UsageNumbers, modifier: Modifier) {
             if (data.partial) Text(stringResource(R.string.magpie_usage_partial), style = DshType.xxs12, color = muted)
         }
     }
+}
+
+@Composable
+internal fun ChartChoice(lines: Boolean, onLines: (Boolean) -> Unit) {
+    ChoiceStrip(listOf("柱状图", "折线图"), if (lines) 1 else 0, Modifier.width(96.dp), icon = { index, color ->
+        Canvas(Modifier.size(18.dp)) {
+            fun point(x: Float, y: Float) = Offset(size.width * x, size.height * y)
+            if (index == 1) listOf(point(.05f,.84f),point(.4f,.39f),point(.62f,.58f),point(.95f,.11f)).zipWithNext { a,b ->
+                drawLine(color, a, b, 2.dp.toPx(), StrokeCap.Round)
+            } else listOf(.54f,.10f,.32f).forEachIndexed { i, y ->
+                drawLine(color, point(.18f + i*.32f, y), point(.18f + i*.32f,.9f), 2.4.dp.toPx(), StrokeCap.Round)
+            }
+        }
+    }) { onLines(it == 1) }
 }

@@ -45,13 +45,13 @@ internal fun Skin.palette(c: DshColors): DshColors {
     var tint = accent.skinColor()
     val ink = if (c.isDark) Color.White else Color.Black
     // Keep accent text legible on neutral surfaces even with extreme user colors.
-    for (step in 1..12) {
-        if (if (c.isDark) tint.luminance() >= .32f else tint.luminance() <= .16f) break
+    for (step in 1..20) {
+        if (if (c.isDark) tint.luminance() >= .32f else tint.luminance() <= .118f) break
         tint = lerp(tint, ink, .12f)
     }
     return c.copy(brandPrimary = tint, labelOnPrimary = tint.contrastInk(), business = tint, info = tint,
         link = tint, bubble = bubble.skinColor(), selector = lerp(c.bgLayer1, tint, .12f),
-        bgBase = lerp(c.bgBase, tint, .035f), borderL2 = tint.copy(alpha = .16f))
+        bgBase = lerp(c.bgBase, tint, .035f), borderL2 = tint.copy(alpha = maxOf(.16f, c.borderL2.alpha)))
 }
 
 @Composable

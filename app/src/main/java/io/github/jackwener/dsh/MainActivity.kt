@@ -186,10 +186,10 @@ class MainActivity : ComponentActivity() {
                         // The previous navigation graph could save a now-removed settings route.
                         CompositionLocalProvider(LocalStartupMascotHandoff provides handoff.takeIf { showStartupAnimation }) {
                             io.github.jackwener.dsh.core.designsystem.FeedbackHost {
+                                AccountToastHost(account)
                                 key("nav-graph-v3") { AppNav(boot, platformPage) }
                             }
                         }
-                        AccountToastHost(account)
                         // The update prompt (AppUpdater), over whatever page is showing.
                         io.github.jackwener.dsh.feature.update.UpdateHost(updater)
                         if (!(navReady && io.github.jackwener.dsh.feature.extensions.BetaNotice(beta))) LinuxExtensionHost(linuxSetup)

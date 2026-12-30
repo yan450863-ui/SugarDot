@@ -15,7 +15,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.rememberScrollState
@@ -117,10 +116,11 @@ internal fun PlanGoalPanel(task: Mission, show: Boolean, expand: (Boolean) -> Un
                     .semantics { contentDescription = more }, contentAlignment = Alignment.Center) {
                     DIcon(R.drawable.dsw_ellipsis_outline, size = 20.dp, tint = c.labelPrimary)
                 }
-                if (menu) Popup(popupPositionProvider = AboveGoalBar, onDismissRequest = { menu = false },
+                if (menu) Popup(popupPositionProvider = aboveGoalBar(with(androidx.compose.ui.platform.LocalDensity.current) { 5.dp.roundToPx() }), onDismissRequest = { menu = false },
                     properties = PopupProperties(focusable = true)) {
                     Column(Modifier.widthIn(min = 156.dp, max = 228.dp).width(IntrinsicSize.Max)
-                        .shadow(8.dp, Radius.lg).background(c.bgBase, Radius.lg).padding(5.dp)) {
+                        .heightIn(max = (LocalConfiguration.current.screenHeightDp * .7f).dp)
+                        .shadow(8.dp, Radius.lg).background(c.bgBase, Radius.lg).verticalScroll(rememberScrollState()).padding(5.dp)) {
                         if (task.canReplan) MenuAction(R.string.pg_replan, R.drawable.dsw_refresh_outline) {
                             menu = false
                             action(MissionAction.Replan, "")
@@ -140,14 +140,7 @@ internal fun PlanGoalPanel(task: Mission, show: Boolean, expand: (Boolean) -> Un
     }
 }
 
-internal object AboveGoalBar : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
-                                   popupContentSize: IntSize): IntOffset {
-        val x = if (layoutDirection == LayoutDirection.Rtl) anchorBounds.left else anchorBounds.right - popupContentSize.width
-        return IntOffset(x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
-            (anchorBounds.top - popupContentSize.height - anchorBounds.height / 8).coerceAtLeast(0))
-    }
-}
+internal fun aboveGoalBar(gap: Int) = AnchoredMenuPosition(aboveFirst = true, gap = gap)
 
 @Composable
 private fun MenuAction(text: Int, icon: Int, danger: Boolean = false, click: () -> Unit) {

@@ -93,6 +93,24 @@ class InstallFlowTest {
         assertEquals(RestartState.Idle, store.restart.value)
     }
 
+    @Test fun dismissDuringInstallKeepsOriginalRequestAlive() = runBlocking {
+        engine.on(ExtMethods.INSPECT, inspectOk)
+        engine.on(ExtMethods.INSTALL, """{"result":{"application":"restart-required","restartRequired":true,"version":"0.3.39"}}""")
+        engine.hold(ExtMethods.INSTALL)
+        flow.start("dsh-plugin-guide")
+        eventually { flow.state.value is InstallFlow.State.Confirm }
+        flow.confirm()
+        eventually { engine.count(ExtMethods.INSTALL) == 1 }
+        val original = flow.state.value
+        flow.dismiss()
+        flow.start("other-plugin")
+        assertEquals(original, flow.state.value)
+        assertEquals(0, engine.count(ExtMethods.CANCEL))
+        assertEquals(1, engine.count(ExtMethods.INSPECT))
+        engine.release(ExtMethods.INSTALL)
+        eventually { flow.state.value is InstallFlow.State.Done }
+    }
+
     @Test fun `cancelling while installing asks the engine to cancel that request`() = runBlocking {
         engine.on(ExtMethods.INSPECT, inspectOk)
         engine.on(ExtMethods.INSTALL, """{"result":{"application":"cancelled","restartRequired":false}}""")

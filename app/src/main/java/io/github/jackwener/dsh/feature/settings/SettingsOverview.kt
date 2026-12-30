@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,9 +54,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal val LocalOverview = staticCompositionLocalOf { false }
-private val LocalMotion = staticCompositionLocalOf { false }
+internal val LocalMotion = staticCompositionLocalOf { false }
 private val card = RoundedCornerShape(18.dp)
 private val ease = CubicBezierEasing(.2f, .85f, .3f, 1f)
+
+@Composable
+internal fun HeaderSearch(open: Boolean, query: String, hint: Int, motion: Boolean, close: () -> Unit, change: (String) -> Unit) {
+    val requester = remember { FocusRequester() }
+    AnimatedVisibility(open,
+        enter = expandHorizontally(tween(if (motion) 310 else 0, easing = ease), expandFrom = Alignment.End) + fadeIn(tween(if (motion) 180 else 0)),
+        exit = shrinkHorizontally(tween(if (motion) 150 else 0), shrinkTowards = Alignment.End) + fadeOut(tween(if (motion) 120 else 0))) {
+        SettingsSearch(query, Modifier.focusRequester(requester), close, hint, change)
+        LaunchedEffect(open) { if (open) requester.requestFocus() }
+    }
+}
 
 @Composable
 internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) -> Unit) {
@@ -68,7 +78,6 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
     val scroll = rememberScrollState()
     val results = rememberScrollState()
     val focus = LocalFocusManager.current
-    val requester = remember { FocusRequester() }
     fun close() { focus.clearFocus(); searching = false; query = "" }
     BackHandler(searching) { close() }
     LaunchedEffect(query) { if (query.isNotBlank()) results.scrollTo(0) }
@@ -87,18 +96,11 @@ internal fun SettingsOverview(back: () -> Unit, content: @Composable (String) ->
                             Text(stringResource(R.string.settings), Modifier.weight(1f), color = c.labelPrimary,
                                 style = DshType.xl24.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Box(Modifier.size(48.dp).pressable({ searching = true }, Radius.md), contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(40.dp).background(c.bgLayer1.copy(.84f), Radius.md), contentAlignment = Alignment.Center) {
-                                    DIcon(R.drawable.dsw_search_outline, size = 20.dp, tint = c.labelPrimary,
-                                        contentDescription = stringResource(R.string.settings_search_hint))
-                                }
+                                DIcon(R.drawable.sugar_line_search, size = 22.dp, tint = c.labelPrimary,
+                                    contentDescription = stringResource(R.string.settings_search_hint))
                             }
                         }
-                        androidx.compose.animation.AnimatedVisibility(searching,
-                            enter = expandHorizontally(tween(if (motion) 310 else 0, easing = ease), expandFrom = Alignment.End) + fadeIn(tween(if (motion) 180 else 0)),
-                            exit = shrinkHorizontally(tween(if (motion) 150 else 0), shrinkTowards = Alignment.End) + fadeOut(tween(if (motion) 120 else 0))) {
-                            SettingsSearch(query, Modifier.focusRequester(requester), ::close) { query = it.take(160) }
-                            LaunchedEffect(searching) { if (searching) requester.requestFocus() }
-                        }
+                        HeaderSearch(searching, query, R.string.settings_search_hint, motion, ::close) { query = it.take(160) }
                     }
                 }
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)
@@ -174,7 +176,7 @@ internal fun RuntimeCard(home: HomeViewModel, installed: Installation, open: (Ro
     }
     Column(Modifier.fillMaxWidth().shadow(2.dp, card, ambientColor = c.info.copy(.13f), spotColor = c.info.copy(.1f))
         .background(Brush.linearGradient(listOf(c.bgLayer1, lerp(c.bgLayer1, c.kindMessages, .07f))), card)
-        .border(1.dp, c.bgLayer1.copy(.65f), card).padding(horizontal = 14.dp, vertical = 8.dp)) {
+        .border(1.dp, if (c.isDark) c.bgLayer1.copy(.65f) else c.borderL2, card).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f).heightIn(min = 50.dp).pressable({ open(SectionRoute(SettingsSection.Remote)) }),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -223,84 +225,64 @@ private fun RuntimeMetric(modifier: Modifier, icon: Int, label: Int, value: Stri
         }
     }
 }
-private data class Tile(val section: SettingsSection, val hint: Int, val tone: Color)
+// Keep the four category identities legible independently of the decorative gradient.
+internal fun DshColors.categoryInk(tone: Color): Color = if (isDark) lerp(tone, labelPrimary, .22f) else when (tone) {
+    kindMessages -> Color(0xFF2058BB)
+    kindTools -> Color(0xFF6842B5)
+    success -> positiveInk
+    amber -> Color(0xFF984708)
+    else -> labelSecondary
+}
+
+private data class Tile(val section: SettingsSection, val hint: Int, val tone: Color, val glyph: CrystalGlyph)
 
 @Composable
 internal fun CoreTiles(open: (SettingsSection) -> Unit) {
     val c = Dsh.colors
     Text(stringResource(R.string.overview_core), Modifier.padding(start = 4.dp, top = 17.dp, bottom = 8.dp),
         style = DshType.xs13m, color = c.labelSecondary)
-    val tiles = listOf(Tile(SettingsSection.Model, R.string.overview_services, c.kindMessages),
-        Tile(SettingsSection.Usage, R.string.overview_usage, c.success), Tile(SettingsSection.Extensions, R.string.overview_extensions, c.kindTools),
-        Tile(SettingsSection.Phone, R.string.overview_phone, c.amber))
+    val tiles = listOf(
+        Tile(SettingsSection.Model, R.string.overview_services, c.kindMessages, CrystalGlyph.Layers),
+        Tile(SettingsSection.Usage, R.string.overview_usage, c.success, CrystalGlyph.Usage),
+        Tile(SettingsSection.Extensions, R.string.overview_extensions, c.kindTools, CrystalGlyph.Modules),
+        Tile(SettingsSection.Phone, R.string.overview_phone, c.amber, CrystalGlyph.Shield),
+    )
     val large = LocalDensity.current.fontScale > 1.45f || LocalConfiguration.current.screenWidthDp < 320
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         for (pair in tiles.chunked(if (large) 1 else 2)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            for ((section, hint, tone) in pair) {
-                val ink = lerp(tone, c.labelPrimary, .22f)
-                Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 104.dp).clip(card)
-                    .background(Brush.linearGradient(listOf(lerp(c.bgLayer1, tone, .055f), lerp(c.bgLayer1, tone, if (c.isDark) .13f else .16f))))
-                    .border(1.dp, tone.copy(.19f), card).pressable({ open(section) }, card)
+            for ((section, hint, tone, glyph) in pair) {
+                val source = remember(section) { MutableInteractionSource() }
+                // Keep the touch target fixed while the whole surface scales inside it.
+                Column(Modifier.weight(1f).fillMaxHeight().heightIn(min = 104.dp)
+                    .clickable(source, indication = null, role = Role.Button) { open(section) }
+                    .pressMotion(source, card, down = if (LocalMotion.current) .96f else 1f)
+                    .clip(card).crystalSurface(c, glyph.accent)
+                    .border(1.dp, glyph.accent.copy(.36f), card)
                     .padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                        Box(Modifier.size(35.dp).background(tone.copy(.16f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                            DIcon(if (section == SettingsSection.Phone) R.drawable.dsw_shield_outline else section.icon, size = 20.dp, tint = ink)
-                        }
-                        DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = ink.copy(.64f))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween) {
+                        CrystalIcon(glyph, Modifier.size(32.dp))
+                        DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = c.categoryInk(tone))
                     }
-                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
-                                color = c.labelPrimary, style = DshType.s14m.copy(fontWeight = FontWeight.SemiBold))
-                            Text(stringResource(hint), style = DshType.xxxs11, color = c.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (LocalDensity.current.fontScale <= 1.2f && LocalConfiguration.current.screenWidthDp >= 350) TileArt(section, tone)
-                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(if (section == SettingsSection.Phone) R.string.overview_access else section.label),
+                        color = c.labelPrimary, style = DshType.s14m.copy(fontWeight = FontWeight.SemiBold))
+                    Text(stringResource(hint), style = DshType.xxs12, color = c.labelSecondary,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
     }
 }
 
-@Composable
-private fun TileArt(section: SettingsSection, tone: Color) {
-    val color = tone.copy(.76f)
-    Canvas(Modifier.size(35.dp)) {
-        val unit = size.width / 36f
-        fun point(x: Int, y: Int) = Offset(x * unit, y * unit)
-        val line = Stroke(1.55f * unit, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        fun path(points: List<Offset>) = Path().apply {
-            moveTo(points[0].x, points[0].y)
-            for (i in 1..points.lastIndex) lineTo(points[i].x, points[i].y)
-        }
-        when (section) {
-            SettingsSection.Model -> {
-                drawPath(path(listOf(point(4, 11), point(18, 4), point(32, 11), point(18, 18), point(4, 11))), color, style = line)
-                for (y in listOf(18, 25)) drawPath(path(listOf(point(4,y), point(18,y+7), point(32,y))), color, style = line)
-            }
-            SettingsSection.Usage -> {
-                drawPath(path(listOf(point(1,27), point(8,22), point(14,24), point(22,14), point(27,17), point(34,7))), color, style = line)
-                drawCircle(color, 2.5f * unit, point(34,7))
-                drawLine(color.copy(.28f), point(1,30), point(35,30), unit)
-            }
-            SettingsSection.Extensions -> for (x in listOf(5,20)) for (y in listOf(5,20)) {
-                if (x == 20 && y == 20) {
-                    drawLine(color, point(21,25), point(30,25), line.width)
-                    drawLine(color, point(25,21), point(25,30), line.width)
-                } else drawRoundRect(color, point(x,y), androidx.compose.ui.geometry.Size(10*unit,10*unit),
-                    androidx.compose.ui.geometry.CornerRadius(3*unit), style = line)
-            }
-            else -> {
-                val shield = path(listOf(point(18,3), point(30,8), point(30,17))).apply {
-                    cubicTo(30*unit,24*unit,25*unit,29*unit,18*unit,33*unit)
-                    cubicTo(11*unit,29*unit,6*unit,24*unit,6*unit,17*unit)
-                    lineTo(6*unit,8*unit); close()
-                }
-                drawPath(shield, color, style = line)
-                drawPath(path(listOf(point(12,17),point(16,21),point(24,13))), color, style = line)
-            }
-        }
-    }
+private fun overviewIcon(icon: Int) = when (icon) {
+    R.drawable.dsw_context_injection_outline -> R.drawable.sugar_line_sliders
+    R.drawable.dsw_enhance_outline -> R.drawable.sugar_line_chip
+    R.drawable.dsw_skill_outline -> R.drawable.sugar_line_experience
+    R.drawable.dsw_clock_outline -> R.drawable.sugar_line_clock
+    R.drawable.dsw_share_outline -> R.drawable.sugar_line_link
+    R.drawable.dsw_folder_open_outline -> R.drawable.sugar_line_folder
+    else -> icon
 }
 
 @Composable
@@ -310,10 +292,10 @@ internal fun OverviewGroup(content: @Composable ColumnScope.() -> Unit) {
 
 @Composable
 internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: Boolean = true,
-    subtitle: String? = null, trailing: @Composable () -> Unit = {}) {
+    subtitle: String? = null, stackTrailing: Boolean = false, trailing: @Composable () -> Unit = {}) {
     val c = Dsh.colors
     val tone = when (icon) {
-        R.drawable.sugar_night, R.drawable.dsw_skill_outline, R.drawable.dsw_clock_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
+        R.drawable.sugar_night, R.drawable.dsw_skill_outline, R.drawable.dsw_context_injection_outline -> c.kindTools
         R.drawable.dsw_share_outline, R.drawable.sugar_gallery, R.drawable.dsw_code_outline -> c.success
         R.drawable.dsw_shield_outline, R.drawable.dsw_folder_open_outline -> c.amber
         R.drawable.dsw_info_outline -> c.labelSecondary
@@ -322,14 +304,18 @@ internal fun OverviewRow(title: String, icon: Int, click: (() -> Unit)?, arrow: 
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).then(if (click != null) Modifier.pressable(click, Radius.md) else Modifier)
         .padding(horizontal = 12.dp, vertical = if (click == null) 2.dp else 8.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(29.dp).background(tone.copy(.13f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-            DIcon(icon, size = 17.dp, tint = lerp(tone, c.labelPrimary, .19f))
+        Box(Modifier.size(29.dp), contentAlignment = Alignment.Center) {
+            DIcon(overviewIcon(icon), size = 22.dp, tint = c.categoryInk(tone))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = DshType.s14m, color = c.labelPrimary)
             if (subtitle != null) Text(subtitle, style = DshType.xxs12, color = c.labelSecondary)
+            if (stackTrailing) {
+                Spacer(Modifier.height(4.dp))
+                trailing()
+            }
         }
-        trailing()
+        if (!stackTrailing) trailing()
         if (arrow) DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary)
     }
 }
@@ -339,7 +325,8 @@ internal fun InstallationRow(state: Installation) {
     val c = Dsh.colors
     val compact = LocalConfiguration.current.screenWidthDp < 370 || LocalDensity.current.fontScale > 1.1f || !isZh()
     OverviewRow(stringResource(R.string.overview_install), R.drawable.dsw_enhance_outline, LinuxExtension::requestManage,
-        subtitle = stringResource(R.string.install_search_builtin)) {
+        subtitle = stringResource(R.string.install_search_builtin),
+        stackTrailing = LocalConfiguration.current.screenWidthDp < 350 || LocalDensity.current.fontScale > 1.15f) {
         if (state.message != null) Text(stringResource(R.string.install_linux_status, stringResource(state.message)),
             color = if (state.message == R.string.overview_broken) c.error else c.labelSecondary,
             style = DshType.xxs12, modifier = Modifier.widthIn(max = 100.dp), maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -351,32 +338,20 @@ internal fun InstallationRow(state: Installation) {
                     Row(Modifier.background(c.success.copy(.10f), CircleShape).padding(horizontal = 6.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         DIcon(R.drawable.dsw_check_outline, size = 12.dp, tint = c.success)
-                        Text(tag, color = lerp(c.success, c.labelPrimary, .27f), style = DshType.xxxs11m)
+                        Text(tag, color = if (c.isDark) lerp(c.success, c.labelPrimary, .27f) else c.positiveInk, style = DshType.xxxs11m)
                     }
                 }
             }
         }
     }
 }
-private class ChoicePosition(private val gap: Int) : PopupPositionProvider {
-    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
-        popupContentSize: IntSize): IntOffset {
-        val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width else anchorBounds.left
-        val above = anchorBounds.top - popupContentSize.height - gap
-        val below = anchorBounds.bottom + gap
-        val y = if (above >= gap || anchorBounds.top > windowSize.height - anchorBounds.bottom) above else below
-        return IntOffset(x.coerceIn(gap, (windowSize.width - popupContentSize.width - gap).coerceAtLeast(gap)),
-            y.coerceIn(gap, (windowSize.height - popupContentSize.height - gap).coerceAtLeast(gap)))
-    }
-}
-
 @Composable
 internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected: Int, select: (Int) -> Unit) {
     val c = Dsh.colors
     val motion = LocalMotion.current
     var show by remember { mutableStateOf(false) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
-    val position = remember(gap) { ChoicePosition(gap) }
+    val position = remember(gap) { AnchoredMenuPosition(aboveFirst = true, gap = gap, margin = gap) }
     Box {
         OverviewRow(stringResource(title), icon, { show = true }, arrow = false) {
             Text(names.getOrElse(selected) { names.first() }, Modifier.widthIn(max = 128.dp), color = c.labelSecondary,
@@ -413,7 +388,7 @@ internal fun OverviewChoice(title: Int, icon: Int, names: List<String>, selected
 
 @Composable
 internal fun rememberSettingHint(): (String) -> Unit {
-    val host = LocalFeedback.current ?: remember { FeedbackState() }.also { FeedbackPopup(it) }
+    val host = rememberFeedback()
     return { host.show(it) }
 }
 
@@ -450,7 +425,8 @@ internal fun BusySwitch(steer: Boolean, change: (Boolean) -> Unit) {
             Row(Modifier.fillMaxWidth()) {
                 for (i in 0..1) {
                     val chosen = steer == (i == 1)
-                    val active = lerp(if (i == 1) c.kindTools else c.kindMessages, c.labelPrimary, .4f)
+                    val category = if (i == 1) c.kindTools else c.kindMessages
+                    val active = if (c.isDark) lerp(category, c.labelPrimary, .4f) else c.categoryInk(category)
                     val ink = lerp(c.labelSecondary, active, if (i == 1) fraction else 1f - fraction)
                     val hint = stringResource(if (i == 0) R.string.busy_queue_hint else R.string.busy_steer_hint)
                     Row(Modifier.weight(1f).heightIn(min = 48.dp)

@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -289,19 +288,10 @@ Preview(R.string.magpie_preview),
 }
 
 @Composable
-internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, searching: Boolean, closeSearch: () -> Unit, requestChatGptSignIn: Boolean = false,
+internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, term: String, requestChatGptSignIn: Boolean = false,
                              onSignInPrompt: () -> Unit = {}, vm: MagpieSettingsViewModel = hiltViewModel()) {
-    var query by rememberSaveable { mutableStateOf("") }
     val account by settings.account.state.collectAsStateWithLifecycle()
     val keyed by settings.hasKeyFlow.collectAsStateWithLifecycle()
-    val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    BackHandler(searching) { closeSearch() }
-    LaunchedEffect(searching) { if (!searching) query = "" }
-    androidx.compose.animation.AnimatedVisibility(visible = searching) {
-        SettingsSearch(query, Modifier.focusRequester(focus), closeSearch, R.string.search_models) { query = it }
-        LaunchedEffect(Unit) { focus.requestFocus() }
-    }
-    val term = if (searching) query.trim() else ""
     val official = listOf("ChatGPT", "DeepSeek").any { it.contains(term, true) }
     if (official) ServiceSection(stringResource(R.string.svc_official), listOf("ChatGPT", "DeepSeek").count { it.contains(term, true) }.toString())
     if (official || requestChatGptSignIn) MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt,

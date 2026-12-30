@@ -15,10 +15,10 @@ import androidx.compose.ui.unit.*
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.*
 
-internal val serviceBlue: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.link else Color(0xFF437BC6)
-internal val serviceGreen: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.success else Color(0xFF25896F)
+internal val serviceBlue: Color @Composable get() = Dsh.colors.actionInk
+internal val serviceGreen: Color @Composable get() = Dsh.colors.positiveInk
 internal val serviceInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFF293851)
-internal val serviceMuted: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF657B9C)
+internal val serviceMuted: Color @Composable get() = Dsh.colors.labelSecondary
 
 @Composable
 internal fun ServiceCard(tinted: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
@@ -26,18 +26,18 @@ internal fun ServiceCard(tinted: Boolean = false, content: @Composable ColumnSco
     val shape = RoundedCornerShape(19.dp)
     val end = if (tinted) lerp(c.bgLayer1, serviceBlue, .066f) else c.bgLayer1
     Column(Modifier.fillMaxWidth().clip(shape).background(Brush.linearGradient(listOf(c.bgLayer1, end)))
-        .border(1.dp, serviceBlue.copy(.11f), shape), content = content)
+        .border(1.dp, if (c.isDark) serviceBlue.copy(.11f) else c.borderL2, shape), content = content)
 }
 
 @Composable
 internal fun ServiceTool(icon: Int, label: String, primary: Boolean = false, enabled: Boolean = true, click: () -> Unit) {
     val c = Dsh.colors
     val shape = RoundedCornerShape(13.dp)
-    Box(Modifier.size(44.dp).pressable(click, shape, enabled = enabled, onClickLabel = label), contentAlignment = Alignment.Center) {
-        val start = if (primary) Color(0xFF72B8FF) else c.bgLayer1
-        val end = if (primary) Color(0xFF5583EE) else c.bgLayer1.copy(.7f)
+    Box(Modifier.size(48.dp).pressable(click, shape, enabled = enabled, onClickLabel = label), contentAlignment = Alignment.Center) {
+        val start = if (primary) c.selectionAccent else c.bgLayer1
+        val end = if (primary) c.actionInk else c.bgLayer1
         Box(Modifier.size(37.dp).background(Brush.linearGradient(listOf(start,end)),shape).border(1.dp,serviceBlue.copy(.13f),shape), contentAlignment = Alignment.Center) {
-            DIcon(icon, size = if (primary) 22.dp else 18.dp, tint = if (primary) Color.White else serviceMuted, contentDescription = label)
+            DIcon(icon, size = if (primary) 22.dp else 18.dp, tint = if (primary) c.onSelectionAccent else serviceMuted, contentDescription = label)
         }
     }
 }
@@ -96,7 +96,7 @@ internal fun ServiceIdentity(name: String, icon: String, amount: String?, checki
                              enabled: Boolean, canEdit: Boolean, toggle: (Boolean) -> Unit) {
     val label = name.ifBlank { stringResource(R.string.ms_detail) }
     val c = Dsh.colors
-    val edge = lerp(c.bgLayer1, serviceBlue, if (c.isDark) .32f else .23f)
+    val edge = lerp(c.bgLayer1, serviceBlue, if (c.isDark) .32f else .16f)
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(c.bgLayer1, edge)), RoundedCornerShape(21.dp))
         .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

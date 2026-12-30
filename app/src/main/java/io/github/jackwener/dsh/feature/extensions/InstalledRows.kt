@@ -1,10 +1,10 @@
 package io.github.jackwener.dsh.feature.extensions
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,24 +13,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,8 +35,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -312,13 +306,7 @@ private fun InstalledRow(
 
 @Composable
 private fun InstalledSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    val offset by animateDpAsState(if (checked) 17.dp else 0.dp, label = "开关位置")
-    Box(Modifier.size(48.dp).semantics { contentDescription = label }
-        .toggleable(checked, role = Role.Switch, onValueChange = onChange), contentAlignment = Alignment.CenterEnd) {
-        Box(Modifier.size(43.dp, 26.dp).background(if (checked) MarketBlue else Dsh.colors.idle, CircleShape).padding(3.dp)) {
-            Box(Modifier.offset(x = offset).size(20.dp).background(Color.White, CircleShape))
-        }
-    }
+    io.github.jackwener.dsh.core.designsystem.NamedSwitch(label, checked, change = onChange)
 }
 
 @Composable

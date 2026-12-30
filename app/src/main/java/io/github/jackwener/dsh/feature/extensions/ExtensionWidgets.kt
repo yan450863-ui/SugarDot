@@ -40,22 +40,13 @@ import io.github.jackwener.dsh.core.designsystem.*
 
 @Composable
 internal fun ExtensionTabs(tab: Int, updates: Int, select: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(17.dp)).background(Color(0xFFE4EAF4)).padding(3.dp)) {
-        listOf("DSH 市场", "已安装").forEachIndexed { i, label ->
-            val selected = tab == i
-            val color = if (selected) Dsh.colors.selectedInk else Dsh.colors.labelSecondary
-            Row(Modifier.weight(1f).heightIn(min = 48.dp).choiceTile(selected, RoundedCornerShape(14.dp),
-                role = Role.Tab, onClick = { select(i) })
-                .padding(horizontal = 4.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-                DIcon(if (i == 0) R.drawable.dsw_cordis_plugin_outline else R.drawable.dsw_archive_check_outline, size = 17.dp, tint = color)
-                Text(label, style = DshType.s14m, color = color, maxLines = 1)
-                if (i == 1 && updates > 0) Text(if (updates > 99) "99+" else updates.toString(),
-                    Modifier.clip(CircleShape).background(MarketBlue).padding(horizontal = 6.dp, vertical = 1.dp)
-                        .semantics { contentDescription = "有 $updates 个更新" }, style = DshType.xxxs11m, color = Color.White)
-            }
-        }
-    }
+    ChoiceStrip(listOf("DSH 市场", "已安装"), tab, Modifier.fillMaxWidth(), role = Role.Tab,
+        showLabels = true, icon = { index, color ->
+            DIcon(if (index == 0) R.drawable.dsw_cordis_plugin_outline else R.drawable.dsw_archive_check_outline,
+                size = 17.dp, tint = color,
+                contentDescription = if (index == 1 && updates > 0) "有 $updates 个更新" else null)
+        }, badge = { index -> if (index != 1 || updates <= 0) null else if (updates > 99) "99+" else updates.toString() },
+        onSelect = select)
 }
 
 @Composable

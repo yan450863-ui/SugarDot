@@ -240,6 +240,7 @@ class InstallFlow(private val store: ExtensionsStore, private val scope: Corouti
     fun start(raw: String) = start(InstallSource.classify(raw))
 
     fun startMarket(entry: MarketEntry, installed: ExtPlugin? = null) {
+        if (_state.value is State.Installing) return
         val pin = MarketInstall.pin(entry)
         val input = InstallInput(SourceKind.Github, pin?.spec ?: entry.name, entry.name, entry.installVersion?.version,
             marketEntry = entry, previousVersion = installed?.version)
@@ -258,6 +259,7 @@ class InstallFlow(private val store: ExtensionsStore, private val scope: Corouti
     }
 
     private fun start(input: InstallInput) {
+        if (_state.value is State.Installing) return
         job?.cancel()
         when (input.kind) {
             SourceKind.Rejected -> { _state.value = State.Failed(input, UserError(input.code ?: "needs-git")); return }
@@ -327,5 +329,9 @@ class InstallFlow(private val store: ExtensionsStore, private val scope: Corouti
         else { job?.cancel(); _state.value = State.Idle }
     }
 
-    fun dismiss() { job?.cancel(); _state.value = State.Idle }
+    fun dismiss() {
+        if (_state.value is State.Installing) return
+        job?.cancel()
+        _state.value = State.Idle
+    }
 }

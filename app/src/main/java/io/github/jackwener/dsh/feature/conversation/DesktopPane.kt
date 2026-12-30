@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -174,6 +175,7 @@ internal fun DesktopStrip(project: String, busy: Boolean, running: Boolean, code
 @Composable
 internal fun DesktopPanel(host: RemoteHost, state: RemoteState, browser: DesktopBrowse, chat: DesktopChat?, visible: Boolean,
                           onExit: () -> Unit, onRefresh: () -> Unit, close: () -> Unit) {
+    val feedback = rememberFeedback()
     val context = LocalContext.current
     val session = browser.session.takeIf { state is RemoteState.Connected && state.generation == browser.verifiedGeneration }
     val row = browser.row.takeIf { session != null }
@@ -226,7 +228,7 @@ internal fun DesktopPanel(host: RemoteHost, state: RemoteState, browser: Desktop
         if (notes && id != null && session != null) {
             // Local notebook only, kept separate for each computer and original thread.
             ChatRecordsPanel(ChatRecordsRequest(RecordKind.NOTE, notebookSession = "desktop:" + host.id + ":" + id, includeLegacy = false)) { result ->
-                android.widget.Toast.makeText(context, result.label, android.widget.Toast.LENGTH_SHORT).show()
+                feedback.show(context.getString(result.label), error = result.label == io.github.jackwener.dsh.R.string.chat_missing)
             }
             return@Column
         }

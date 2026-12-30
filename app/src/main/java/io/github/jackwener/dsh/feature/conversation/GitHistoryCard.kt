@@ -9,8 +9,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -96,10 +94,9 @@ internal fun GitHistoryCard(repository: WorkspaceRepository, session: String, di
                             Text(label(data.folder) + if (many) " ▾" else "", Modifier.fillMaxWidth()
                                 .then(if (many) Modifier.pressable({ menu = true }).padding(vertical = 9.dp) else Modifier),
                                 style = DshType.xs13m, color = workInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DMenu(expanded = menu, onDismiss = { menu = false }) {
                                 data.folders.forEach { name ->
-                                    DropdownMenuItem(text = { Text(label(name), color = if (data.folder == name) workBlue else workInk) },
-                                        onClick = { selected = name; menu = false })
+                                    MenuItem(label(name), { selected = name; menu = false }, selected = data.folder == name)
                                 }
                             }
                         }

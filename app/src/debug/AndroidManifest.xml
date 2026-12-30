@@ -3,5 +3,8 @@
      corruption (suspected in native addons / OpenSSL) produces a precise tombstone "Cause:" line. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <application android:gwpAsanMode="always" tools:targetApi="30" />
+    <application android:gwpAsanMode="always" tools:targetApi="30">
+        <activity android:name=".ComponentGalleryActivity" android:exported="true"
+            android:label="SugarDot · 组件库" android:windowSoftInputMode="adjustResize" />
+    </application>
 </manifest>

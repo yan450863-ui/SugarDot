@@ -19,7 +19,6 @@ import io.github.jackwener.dsh.core.designsystem.*
 import io.github.jackwener.dsh.core.session.*
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.shape.*
@@ -27,15 +26,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.platform.LocalContext
 
-private val sea = Color(0xFF52A78F)
+private val sea: Color @Composable get() = Dsh.colors.positiveInk
 internal val workInk: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelPrimary else Color(0xFF2B3B57)
-internal val workMuted: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.labelSecondary else Color(0xFF7186A5)
-internal val workBlue: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.link else Color(0xFF578AEB)
-internal val workLine: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.borderL4 else Color(0xFFE5ECF7)
+internal val workMuted: Color @Composable get() = Dsh.colors.labelSecondary
+internal val workBlue: Color @Composable get() = Dsh.colors.actionInk
+internal val workLine: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.borderL4 else Color(0xFFCBD6E6)
 internal val workBase: Color @Composable get() = if (Dsh.colors.isDark) Dsh.colors.bgBase else Color(0xFFF0F3FA)
 
 @Composable
@@ -44,7 +41,7 @@ internal fun WorkHeading(title: String, subtitle: String, action: @Composable ()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = DshType.base16m.copy(fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.Bold),
                 color = workInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = DshType.xxxs11, color = workMuted)
+            Text(subtitle, style = DshType.xxs12, color = workMuted)
         }
         action()
     }
@@ -232,38 +229,8 @@ internal fun WorkRouteOverview(provider: String?, status: Int, running: Boolean,
 @Composable
 internal fun WorkTabs(labels: List<String>, selected: Int, modifier: Modifier, enabled: (Int) -> Boolean = { true },
     badge: (Int) -> String? = { null }, onSelect: (Int) -> Unit) {
-    val c = Dsh.colors
-    if (labels.isEmpty()) return
-    val edges = jellyEdges(selected.coerceIn(labels.indices), rememberHomeMotion())
-    val face = c.floating
-    val count = labels.size
-    Row(modifier.selectableGroup().clip(RoundedCornerShape(15.dp))
-        .background(if (c.isDark) c.bgLayer3 else Color(0xFFE6EBF5)).padding(3.dp).drawBehind {
-            val w = size.width / count
-            val span = jellySpan(edges.start.value, edges.end.value, count,
-                layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl)
-            val x = span.left * w
-            val radius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())
-            val tile = androidx.compose.ui.geometry.Size(span.width * w, size.height)
-            drawRoundRect(Color(0x0D344E73), Offset(x, 2.dp.toPx()), tile, radius)
-            drawRoundRect(face, Offset(x, 0f), tile, radius)
-        }, verticalAlignment = Alignment.CenterVertically) {
-        labels.forEachIndexed { i, label ->
-            Row(Modifier.weight(1f).heightIn(min = if (count == 3) 39.dp else 34.dp).clip(Radius.md)
-                .selectable(selected == i, enabled = enabled(i), role = Role.Tab, onClick = { onSelect(i) }),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-                Text(label, Modifier.weight(1f, false), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = if (count == 3) DshType.xs13m else DshType.xxxs11,
-                    fontWeight = if (selected == i) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected == i) workBlue else workMuted)
-                badge(i)?.let { value ->
-                    val ink = if (i == 1) sea else workBlue
-                    Text(value, Modifier.background(ink.copy(alpha = .13f), CircleShape).padding(horizontal = 5.dp, vertical = 1.dp),
-                        style = DshType.xxxs11, color = ink)
-                }
-            }
-        }
-    }
+    ChoiceStrip(labels, selected, modifier, compact = true, role = Role.Tab, enabled = enabled,
+        badge = badge, motion = rememberHomeMotion(), onSelect = onSelect)
 }
 
 @Composable

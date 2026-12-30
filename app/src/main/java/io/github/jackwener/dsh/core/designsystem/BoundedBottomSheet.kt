@@ -4,10 +4,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.LocalOverscrollFactory
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.changedToUp
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.*
@@ -56,36 +54,26 @@ internal fun BoundedBottomSheet(
             sheetGesturesEnabled = false,
             modifier = Modifier.onSizeChanged { height = it.height }
                 .graphicsLayer { translationY = if (dragging) pull else offset.coerceAtLeast(0f) }
-                // Observe after child controls. Never turn a scroll or a long press into a tap.
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        while (true) {
-                            val point = awaitPointerEvent().changes.singleOrNull() ?: break
-                            if (point.id != down.id || point.isConsumed ||
-                                (point.position - down.position).getDistance() > viewConfiguration.touchSlop ||
-                                point.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
-                            if (point.changedToUp()) {
-                                point.consume()
-                                dismissSheet()
-                                break
-                            }
-                        }
-                    }
-                }
                 .draggable(drag, Orientation.Vertical,
                     onDragStarted = { pull = offset.coerceAtLeast(0f); dragging = true },
                     onDragStopped = { velocity ->
                         val dismiss = pull > 0f && (pull >= minOf(height * .33f, threshold) || velocity > threshold * 10)
                         dragging = false
                         pull = 0f
-                        if (dismiss) onDismissRequest()
+                        if (dismiss) dismissSheet()
                     }),
             onDismissRequest = onDismissRequest,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = containerColor, contentColor = contentColor, shape = shape,
             scrimColor = scrimColor, contentWindowInsets = contentWindowInsets,
-            dragHandle = dragHandle, content = content,
+            dragHandle = {
+                Box(Modifier.clickable(onClickLabel = androidx.compose.ui.res.stringResource(io.github.jackwener.dsh.R.string.close)) {
+                    dismissSheet()
+                }) { dragHandle() }
+            }, content = {
+                // A modal sheet owns a separate Android window. Keep its notices above the scrim.
+                CompositionLocalProvider(LocalFeedback provides null) { FeedbackHost { content() } }
+            },
         )
     }
 }

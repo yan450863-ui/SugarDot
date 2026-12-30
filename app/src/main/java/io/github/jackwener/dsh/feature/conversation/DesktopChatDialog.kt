@@ -1,5 +1,6 @@
 package io.github.jackwener.dsh.feature.conversation
 
+import io.github.jackwener.dsh.core.designsystem.rememberFeedback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -138,6 +139,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         }
     }
     val draft = browser.drafts[id] ?: DesktopDraft()
+    val feedback = rememberFeedback()
     val resolverContext = androidx.compose.ui.platform.LocalContext.current
     val resolver = resolverContext.contentResolver
     var transferred by remember(id) { mutableStateOf<Long?>(null) }
@@ -332,7 +334,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                     permissions == history?.permissions && preset.id != permissions.current) {
                     if (preset.id !in permissions.options && permissions.requestAccess) action {
                         check(chat.request("requestAccess", id) { put("preset", preset.id) }.accepted)
-                        android.widget.Toast.makeText(resolverContext, R.string.desktop_check_pc, android.widget.Toast.LENGTH_LONG).show()
+                        feedback.show(resolverContext.getString(R.string.desktop_check_pc), error = true)
                     } else
                     action(write = true) {
                         chat.request("permission", id) {
