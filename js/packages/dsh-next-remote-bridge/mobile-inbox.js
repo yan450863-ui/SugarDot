@@ -18,6 +18,8 @@ async function verifyDir(dir) {
 // One partially written file per paired client. The phone never chooses a directory.
 export function attachmentRoot() {
   // Desktop chats use the assistant's own inbox, independent of LAN folder browsing.
+  const inbox = process.env.SUGARDOT_INBOX
+  if (inbox && path.isAbsolute(inbox)) return inbox
   check(path.isAbsolute(process.env.LOCALAPPDATA || ''))
   return path.join(process.env.LOCALAPPDATA, 'SugarDot', 'Bridge')
 }

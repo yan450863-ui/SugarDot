@@ -113,3 +113,17 @@ test('one flat folder per category, duplicate names preserve both files and send
     assert.equal(await readFile(path.join(cwd,'SugarDot','Bridge',folder,name),'utf8'),'0')
   }
 })
+
+test('desktop uploads respect the assistant attachment directory',async t=>{
+  const {call,cwd,allow}=await fixture(t)
+  const before=process.env.SUGARDOT_INBOX
+  process.env.SUGARDOT_INBOX=path.join(cwd,'连接助手','附件')
+  t.after(()=>{if(before===undefined)delete process.env.SUGARDOT_INBOX;else process.env.SUGARDOT_INBOX=before})
+  allow()
+  const data=Buffer.from('hello')
+  const {uploadId}=await call('uploadStart',{name:'说明.txt',size:data.length})
+  await call('uploadChunk',{uploadId,offset:0,data:data.toString('base64')})
+  const {uploadPath}=await call('uploadFinish',{uploadId,offset:data.length,sha256:createHash('sha256').update(data).digest('hex')})
+  assert.equal(uploadPath,path.join(process.env.SUGARDOT_INBOX,'文件','说明.txt'))
+  assert.deepEqual(await readFile(uploadPath),data)
+})
