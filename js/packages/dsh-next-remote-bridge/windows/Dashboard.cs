@@ -52,7 +52,7 @@ partial class Bridge {
             Hint(f,"对话附件  ·  "+inbox,145,48).AutoEllipsis=true;
             Item(f,"打开图片",22,198,200,()=>OpenDir(Path.Combine(inbox,"图片")));
             Item(f,"打开文件",234,198,206,()=>OpenDir(Path.Combine(inbox,"文件")));
-            Item(f,"互传目录",22,250,200,()=>{f.Close();ChooseShare();});
+            Item(f,"共享目录",22,250,200,()=>{f.Close();ChooseShare();});
             Item(f,"打开数据目录",234,250,206,()=>OpenDir(dataFolder));
             var resume=new CheckBox{Text="打开助手时自动恢复 Codex 独立连接",Checked=File.Exists(Reconnect),Left=23,Top=314,Width=410};
             resume.Click+=(o,e)=>{
@@ -68,7 +68,7 @@ partial class Bridge {
                 }
             }
             Item(f,"完成",234,402,206,()=>f.Close(),true);
-            Hint(f,"手动断开后不会自动恢复。互传、工具和模型按需开启。",462,30);
+            Hint(f,"手动断开后不会自动恢复。文件共享和电脑工具可分别关闭。",462,30);
             try{f.ShowDialog(panel);}finally{f.Controls.Remove(auto);}
         }
     }

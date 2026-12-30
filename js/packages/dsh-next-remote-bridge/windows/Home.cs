@@ -91,7 +91,7 @@ partial class Bridge {
         }
     }
     void ChooseShare(){
-        if(fileService!=null){MessageBox.Show(panel,"先关闭文件互传或电脑工具，再更换目录。",title);return;}
+        if(fileService!=null){MessageBox.Show(panel,"请先关闭文件共享和电脑工具，再更换目录。",title);return;}
         using(var pick=new FolderBrowserDialog{SelectedPath=shareFolder,Description="选择允许已配对手机收发文件的本地子目录"}){
             if(pick.ShowDialog(panel)!=DialogResult.OK)return;
             var dir=Path.GetFullPath(pick.SelectedPath);
@@ -179,22 +179,18 @@ partial class Bridge {
         Caption(hosts,"在 DSH NEXT 中启用插件后，回到这里点「扫码连接」",79,112,430,26,9,gray);
         ActionButton(hosts,"插件管理",514,94,98,DshOptions);dshDevices=Switch(hosts,"DSH NEXT",629,93,()=>ControlDsh(!DshActive()));
         Caption(panel,"局域网共享",27,375,145,34,12,ink,true);fileHint=Caption(panel,"",176,375,545,34,9,gray);
-        string[] names={"文件互传","电脑工具","模型共享"};string[] desc={"手机和电脑双向收发文件","打包、处理视频和本机问答","选择供手机使用的电脑模型"};
+        string[] names={"文件共享","电脑工具","模型共享"};string[] desc={"浏览、预览和双向收发文件","打包、处理视频和本机问答","选择供手机使用的电脑模型"};
         for(int i=0;i<3;i++){
             var card=Block(panel,24+i*238,418,226,124);Glyph(card,14,14,i+2);
             Caption(card,names[i],65,15,89,38,11,ink,true);Caption(card,desc[i],17,58,196,24,9,gray);
             if(i==0){filesOnlyButton=Switch(card,names[i],157,16,()=>ToggleFiles(false));ActionButton(card,"打开目录",12,82,94,()=>OpenDir(shareFolder));ActionButton(card,"更换目录",113,82,98,ChooseShare);}
-            if(i==1){fileButton=Switch(card,names[i],157,16,()=>ToggleFiles(true));ActionButton(card,"工具说明",14,82,196,FileDetails);}
+            if(i==1){fileButton=Switch(card,names[i],157,16,()=>ToggleFiles(true));ActionButton(card,"工具说明",12,82,94,FileDetails);ActionButton(card,"工具设置",113,82,98,ToolsOptions);}
             if(i==2){modelButton=Switch(card,names[i],157,16,()=>{if(models!=null)StopModels();else ModelShare();});ActionButton(card,"管理模型",14,82,196,ModelShare);}
         }
-        var more=Block(panel,24,598,702,116);more.Visible=false;
+        var more=Block(panel,24,598,702,66);more.Visible=false;
         ActionButton(more,"Agent 协作",16,16,148,Collaboration);ActionButton(more,"Antigravity",182,16,150,()=>Collaboration(true));
         ActionButton(more,"DSH Web",350,16,150,()=>MessageBox.Show(panel,"在手机的远程主机中粘贴 DSH Web 登录链接，或扫描官方连接码。请勿转发登录链接。","DSH Web"));
-        ActionButton(more,"手机项目目录",518,16,166,PhoneFolders);
-        ActionButton(more,"独立终端",16,64,148,OpenTerminal);
-        ActionButton(more,"手机 PowerShell",182,64,150,PowerShellInfo);
-        ActionButton(more,"电脑工具设置",350,64,150,ToolsOptions);
-        ActionButton(more,"打开数据目录",518,64,166,()=>OpenDir(dataFolder));
+        ActionButton(more,"手机 PowerShell",518,16,166,PowerShellInfo);
         bool expanded=false;Button fold=null;
         fold=ActionButton(panel,"高级设置  ﹀",24,553,132,()=>{
             expanded=!expanded;fold.Text=expanded?"高级设置  ︿":"高级设置  ﹀";more.Visible=expanded;
@@ -206,7 +202,7 @@ partial class Bridge {
     void FitHome(bool expanded){
         var area=Screen.FromControl(panel).WorkingArea;
         float k;using(var g=panel.CreateGraphics())k=g.DpiX/96f;
-        panel.ClientSize=new Size((int)(750*k),Math.Min((int)((expanded?730:608)*k),area.Height-panel.Height+panel.ClientSize.Height-12));
+        panel.ClientSize=new Size((int)(750*k),Math.Min((int)((expanded?680:608)*k),area.Height-panel.Height+panel.ClientSize.Height-12));
         panel.Top=Math.Max(area.Top,Math.Min(panel.Top,area.Bottom-panel.Height));
     }
     const string Releases="https://github.com/yan450863-ui/SugarDot/releases/latest";

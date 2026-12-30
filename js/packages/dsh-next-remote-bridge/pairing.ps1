@@ -75,9 +75,10 @@ $tips.SetToolTip($terminal, '手机 PowerShell · 自动使用配对信息，关
 $share = Add-PairControl $actions Button '共享对话' 0 0 132 35
 $allShare = Add-PairControl $actions Button '共享全部对话' 0 0 132 35
 $completeShare = Add-PairControl $actions Button '补全共享' 0 0 132 35
-$tips.SetToolTip($completeShare, '为原有对话共享补上发附件和权限切换')
-$attachment = Add-PairControl $actions Button '允许发附件' 0 0 132 35
-$attachment.Add_Click({ Send-PairChange 'attachment' ($script:snapshot.uploads -notcontains (Get-PairDevice)) })
+$tips.SetToolTip($completeShare, '为原有对话共享补上权限切换，文件授权不变')
+$files = Add-PairControl $actions Button '文件共享' 0 0 132 35
+$tips.SetToolTip($files, '同时控制浏览、预览、下载和上传，保留原目录范围。旧设备仅浏览时，关闭再开启可允许收发。')
+$files.Add_Click({ Send-PairChange 'files' ($script:snapshot.previews -notcontains (Get-PairDevice)) })
 $coop = Add-PairControl $actions Button '允许协作' 0 0 132 35
 $disconnect = Add-PairControl $actions Button '断开' 0 0 132 35
 $remove = Add-PairControl $actions Button '移除' 0 0 132 35
@@ -147,17 +148,17 @@ function Update-PairDevice {
     $all = $state.sharedAll -contains $device
     $sharing = $all -or $state.shared -contains $device
     $actions.Visible = [bool]$device
-    $folders.Visible = $desktop -and ($state.fixedRoot -or $sharing)
+    $preview = $state.previews -contains $device
+    $files.Visible = $desktop -and ($state.fixedRoot -or $sharing)
+    $files.Enabled = [bool]$state.filesEnabled
+    $files.Text = if (!$state.filesEnabled) { '首页已关闭共享' } elseif (!$preview) { '文件共享：关' } elseif ($state.uploads -contains $device) { '文件共享：开' } else { '文件共享：只读' }
+    $folders.Visible = $desktop -and $preview
     $folders.Text = if ($state.allFolders -contains $device) { '全部文件夹：开' } else { '全部文件夹：关' }
     $terminal.Visible = $desktop
     $terminal.Text = if ($state.terminals -contains $device) { '关闭 SSH' } else { '开启 SSH' }
     $share.Visible = $desktop
     $allShare.Visible = $dsh -or ($desktop -and $controlled)
-    # Older DSH pairings may share conversations without the current file and control grants.
-    $completeShare.Visible = $dsh -and $sharing -and (!$controlled -or
-        $state.uploads -notcontains $device)
-    $attachment.Visible = $dsh -and $sharing
-    $attachment.Text = if ($state.uploads -contains $device) { '关闭发附件' } else { '允许发附件' }
+    $completeShare.Visible = $dsh -and $sharing -and !$controlled
     $coop.Visible = $desktop
     $disconnect.Visible = $dsh -and $state.online -contains $device
     $coop.Text = if ($cooperating) { '停用协作' } else { '允许协作' }
@@ -179,20 +180,19 @@ function Update-PairDevice {
         elseif ($sharing) { $features += '项目对话' }
         else { $features += '未共享对话' }
 
-        if ($state.uploads -contains $device) { $features += '文件收发' }
         if ($controlled) { $features += '切换权限' }
     } else {
         $share.Text = if ($controlled) { '只读' } else { '允许手机审批' }
         $allShare.Text = if ($state.full -contains $device) { '撤销完全访问' } else { '允许完全访问' }
         $features += 'Codex 对话'
-        if ($state.uploads -contains $device) { $features += '上传文件' }
         if (!$controlled) { $features += '只读，修改需先允许手机审批' }
         else {
             $features += '手机审批'
             if ($state.full -contains $device) { $features += '可切换至完全访问' }
         }
     }
-    if ($state.fixedRoot -or $sharing) {
+    if ($preview) {
+        $features += if ($state.uploads -contains $device) { '文件共享' } else { '文件只读' }
         if ($state.allFolders -contains $device) { $features += '可浏览本机磁盘' } else { $features += '仅默认文件夹' }
     }
     if ($state.terminals -contains $device) { $features = @('SSH 已开启') + $features }
@@ -241,7 +241,7 @@ $allShare.Add_Click({
 })
 $completeShare.Add_Click({
     $scope = if ($script:snapshot.sharedAll -contains (Get-PairDevice)) { 'all' } else { 'root' }
-    Send-PairChange 'desktop' $true $scope '允许这台手机发附件、切换权限？已共享的对话范围保持不变。' '补全共享'
+    Send-PairChange 'desktop' $true $scope '允许这台手机切换权限？已共享的对话和文件范围保持不变。' '补全共享'
 })
 $terminal.Add_Click({
     $device = Get-PairDevice
@@ -326,12 +326,16 @@ function Set-PairSnapshot($state) {
     if ($state.coopOnly) {
         $mode = '跨设备协作'
         $addHint.Text = '只可收发协作消息，不共享电脑文件或远程对话。'
-    } elseif ($state.workspaceTools) {
+    } elseif ($state.toolsEnabled -and !$state.filesEnabled) {
         $mode = '电脑工具'
+        $addHint.Text = '可使用电脑工具，文件共享已关闭。'
+        $folderHint.Text = '处理结果保存在 SugarDot-Output。'
+    } elseif ($state.toolsEnabled) {
+        $mode = '文件共享和电脑工具'
         $addHint.Text = '可收发文件、打包软件、处理视频和调用已配置的本机模型。'
         $folderHint.Text = '手机传入的文件放在 SugarDot-Inbox，处理结果放在 SugarDot-Output。'
     } elseif ($state.filesOnly) {
-        $mode = '文件互传'
+        $mode = '文件共享'
         $addHint.Text = '可查找和取回共享文件夹里的文件，也可向电脑发送文件。'
         $folderHint.Text = '手机传入的文件放在 SugarDot-Inbox。此连接不共享桌面对话或终端。'
     } elseif ($state.fixedRoot) {
@@ -342,6 +346,10 @@ function Set-PairSnapshot($state) {
         $mode = 'DSH NEXT'
         $addHint.Text = '新手机可续聊默认项目、浏览本机磁盘、传文件和切换权限。仅配对自己的手机。'
         $folderHint.Text = '关闭「全部文件夹」仅限此目录及子目录。切换目录保留配对和共享选项。'
+    }
+    if ($desktop -and !$state.filesEnabled) {
+        $addHint.Text = '首页已关闭文件共享。仅配对自己的手机。'
+        $folderHint.Text = '默认项目不变，重新开启文件共享后按设备原授权访问。'
     }
     $form.Text = "SugarDot · $mode"
     $count = $state.devices.Count

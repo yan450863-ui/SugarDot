@@ -125,7 +125,8 @@ partial class Bridge : ApplicationContext {
         devices.Font=panel.Font;
         codexDevices=(ToolStripMenuItem)devices.Items.Add("Codex",null,(s,e)=>ShowCode());
         dshMenu=(ToolStripMenuItem)devices.Items.Add("DSH NEXT",null,(s,e)=>ShowDsh());
-        lanMenu=(ToolStripMenuItem)devices.Items.Add("局域网共享",null,(s,e)=>{if(fileService!=null)ShareFiles(fileTools);});
+        lanMenu=(ToolStripMenuItem)devices.Items.Add("局域网共享",null,(s,e)=>ShareFiles(true));
+        if(Directory.Exists(Path.Combine(Home,"..","LanFiles")))devices.Items.Add("旧版文件互传设备",null,(s,e)=>{if(fileSharing)ShareFiles(false);else MessageBox.Show(panel,"请先开启文件共享。",title);});
         BuildHome();
         RenderFiles();
         auto=new CheckBox {Text="登录 Windows 后启动助手",AutoSize=true,ForeColor=ink};
@@ -141,9 +142,6 @@ partial class Bridge : ApplicationContext {
         menu.Items.Add("打开连接助手",null,(s,e)=>Show());menu.Items.Add(new ToolStripSeparator());
         dshItem=(ToolStripMenuItem)menu.Items.Add("DSH NEXT",null,(s,e)=>{Show();dshDevices.PerformClick();});
         codexItem=(ToolStripMenuItem)menu.Items.Add("Codex",null,(s,e)=>{Show();desktop.PerformClick();});
-        var advanced=(ToolStripMenuItem)menu.Items.Add("高级选项");
-        advanced.DropDownItems.Add("电脑工具设置…",null,(s,e)=>{Show();ToolsOptions();});
-        advanced.DropDownItems.Add("独立终端（不连接桌面窗口）…",null,(s,e)=>OpenTerminal());
         menu.Items.Add("局域网共享详情",null,(s,e)=>{Show();FileDetails();});
         menu.Items.Add("打开 DSH 插件目录",null,(s,e)=>Process.Start("explorer.exe",Path.Combine(Runtime,"plugin")));
         menu.Items.Add("设置…",null,(s,e)=>General());menu.Items.Add("关于…",null,(s,e)=>About());menu.Items.Add(new ToolStripSeparator());
@@ -159,7 +157,8 @@ partial class Bridge : ApplicationContext {
     Process fileService;
     Label fileHint;
     Button fileButton,filesOnlyButton;
-    bool fileTools;
+    static readonly string FilesOff=Path.Combine(Home,"files.off"),ToolsOff=Path.Combine(Home,"tools.off");
+    bool fileSharing=!File.Exists(FilesOff),fileTools=!File.Exists(ToolsOff);
     static readonly string ToolSettings=Path.Combine(Home,"lan-tools.json");
     string[] LocalTools() {
         try {
@@ -209,28 +208,37 @@ partial class Bridge : ApplicationContext {
         }
     }
     void FileDetails(){
-        MessageBox.Show(panel,"远程对话中发送图片或文件无需开启此项。附件按类型保存到「附件」下的「图片」或「文件」。\n\n浏览或取回文件时，打开「文件互传」，可在目录设置中更换文件夹。手机传来的文件存入 SugarDot-Inbox。\n\n需要打包或处理视频时，改开「电脑工具」，结果存入 SugarDot-Output。两种模式一次只开一种。","文件互传");
+        MessageBox.Show(panel,"文件共享控制远程浏览、预览和文件收发，访问范围以设备授权为准。电脑工具可单独用于打包、处理视频和本机问答。\n\n在「设备管理」中选择「局域网共享」配对。文件传入 SugarDot-Inbox，处理结果存入 SugarDot-Output。","文件共享与电脑工具");
     }
+    bool workProfile;
+    string SharingName(){return !workProfile?"旧版文件共享":fileSharing?(fileTools?"文件共享和电脑工具":"文件共享"):"电脑工具";}
     void RenderFiles(){
-        bool active=fileService!=null;
-        fileHint.Text=active?"正在启动共享…":"电脑工具已包含文件互传，两种模式选其一";
-        lanMenu.Enabled=active;
-        lanMenu.Text=active?(fileTools?"电脑工具":"文件互传"):"局域网共享 · 未开启";
-        filesOnlyButton.Enabled=!active || !fileTools;
-        fileButton.Enabled=!active || fileTools;
-        filesOnlyButton.Text=!active?"开启":fileTools?"随工具开启":"关闭";
-        fileButton.Text=!active?"开启":fileTools?"关闭":"先关闭互传";
-        filesOnlyButton.AccessibleName=filesOnlyButton.Text+"文件互传";
-        fileButton.AccessibleName=fileButton.Enabled?fileButton.Text+"电脑工具":"请先关闭文件互传";
-        SetToggle(filesOnlyButton,active && !fileTools);
-        SetToggle(fileButton,active&&fileTools);
+        lanMenu.Enabled=fileSharing || fileTools;
+        lanMenu.Text=fileService!=null?"局域网共享 · 管理设备":"局域网共享 · 扫码连接";
+        fileHint.Text=fileService!=null?"正在启动共享…":lanMenu.Enabled?"通过设备管理连接局域网共享":"文件共享和电脑工具已关闭";
+        filesOnlyButton.AccessibleName=(fileSharing?"关闭":"开启")+"文件共享";
+        fileButton.AccessibleName=(fileTools?"关闭":"开启")+"电脑工具";
+        SetToggle(filesOnlyButton,fileSharing);
+        SetToggle(fileButton,fileTools);
     }
     void ToggleFiles(bool tools){
-        if(fileService==null)ShareFiles(tools);
-        else if(fileTools==tools)StopFiles();
+        string setting=tools?ToolsOff:FilesOff;
+        bool wasOn=tools?fileTools:fileSharing;
+        try {
+            if(wasOn)File.WriteAllText(setting,"off");else File.Delete(setting);
+        }catch{MessageBox.Show(panel,"无法保存共享设置。",title);return;}
+        if(tools)fileTools=!wasOn;else fileSharing=!wasOn;
+        RenderFiles();
+        if(fileService==null)return;
+        if(!lanMenu.Enabled || (!workProfile && !fileSharing)){StopFiles();return;}
+        if(tools && workProfile){
+            StopFiles();
+            ShareFiles(true,false);
+        }else fileHint.Text=SharingName()+"已开启 · "+Path.GetFileName(shareFolder);
     }
     void StopFiles(){StopService(ref fileService);RenderFiles();}
-    void ShareFiles(bool tools){
+    void ShareFiles(bool useWork,bool show=true){
+        if(fileService!=null && workProfile!=useWork)StopFiles();
         if(fileService!=null){
             try {fileService.StandardInput.WriteLine("show");} catch {StopFiles();}
             return;
@@ -241,11 +249,11 @@ partial class Bridge : ApplicationContext {
             if(dir.StartsWith(@"\\") || dir==Path.GetPathRoot(dir) || String.Equals(dir,Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),StringComparison.OrdinalIgnoreCase)){
                 MessageBox.Show(panel,"请选择本地子文件夹。",title);return;
             }
-            var info=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),"\""+Path.Combine(Runtime,"plugin","codex-host.js")+(tools?"\" --lan-work":"\" --lan-files")){
+            var info=new ProcessStartInfo(Path.Combine(Runtime,"node.exe"),"\""+Path.Combine(Runtime,"plugin","codex-host.js")+(useWork?"\" --lan-work":"\" --lan-files")){
                 UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Home,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
             foreach(var key in new[]{"NODE_OPTIONS","NODE_PATH","SUGARDOT_LOCAL_SESSION","SUGARDOT_EXTRA_PROJECTS"})info.EnvironmentVariables.Remove(key);
             info.EnvironmentVariables["SUGARDOT_FILE_ROOT"]=dir;
-            if(tools){
+            if(useWork && fileTools){
                 var options=LocalTools();
                 var names=new[]{"SUGARDOT_FFMPEG","SUGARDOT_MODEL_URL","SUGARDOT_MODEL_ID"};
                 for(int i=0;i<3;i++)if(options[i]!="")info.EnvironmentVariables[names[i]]=options[i];
@@ -253,14 +261,13 @@ partial class Bridge : ApplicationContext {
                 if(options[1]!="" && options[1]!=Environment.GetEnvironmentVariable(names[1]))info.EnvironmentVariables.Remove("SUGARDOT_MODEL_KEY");
             }
             var proc=new Process{StartInfo=info,EnableRaisingEvents=true};
-            bool show=true;
             proc.OutputDataReceived+=(s,e)=>{
                 if(exiting || e.Data==null)return;
                 panel.BeginInvoke((Action)(()=>{
                     if(proc!=fileService)return;
                     string state=e.Data.Split(':')[0];
                     if(state!="ready" && state!="offline" && state!="busy" && state!="panel-error")return;
-                    fileHint.Text=state=="ready"?(tools?"电脑工具已开启 · ":"文件互传已开启 · ")+Path.GetFileName(dir):state=="busy"?"端口 2224 已占用，正在重试":state=="panel-error"?"设备管理打不开，请检查 PowerShell":"等待局域网连接";
+                    fileHint.Text=state=="ready"?SharingName()+"已开启 · "+Path.GetFileName(dir):state=="busy"?"端口 2224 已占用，正在重试":state=="panel-error"?"设备管理打不开，请检查 PowerShell":"等待局域网连接";
                     if(show && state=="ready"){show=false;try{proc.StandardInput.WriteLine("show");}catch{StopFiles();}}
                 }));
             };
@@ -268,8 +275,8 @@ partial class Bridge : ApplicationContext {
                 if(fileService!=proc)return; StopFiles();fileHint.Text="共享已退出，请检查文件夹或本机配对存储";
             }));};
             try{
-                fileService=proc;proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();
-                fileTools=tools;RenderFiles();
+                workProfile=useWork;fileService=proc;proc.Start();proc.BeginOutputReadLine();proc.BeginErrorReadLine();
+                RenderFiles();
             }catch{StopFiles();MessageBox.Show(panel,"无法启动文件共享。",title);}
         }
     }

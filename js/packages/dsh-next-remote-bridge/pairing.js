@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { realpath, stat, readFile, lstat, unlink } from 'node:fs/promises'
-import { renameSync } from 'node:fs'
+import { existsSync, renameSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
@@ -42,6 +42,12 @@ export function moveGrants(devices, from, to) {
     }
     return next
   })
+}
+
+// The assistant switches can only restrict an existing device grant.
+function sharingEnabled(feature) {
+  const base = process.env.LOCALAPPDATA
+  return process.platform !== 'win32' || !base || !existsSync(path.join(base, 'SugarDot', 'Bridge', feature + '.off'))
 }
 
 export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, background = false, fixedRoot = false, extraRoots = [], configuredRoot = false }) {
@@ -89,9 +95,12 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   const canUseDesktop = username => !fixedRoot && devices.some(device => device.username === username && device.desktopRoot === root)
   const canUseDesktopAll = username => !fixedRoot && devices.some(device => device.username === username && device.desktopScope === 'all')
   const canUseCodex = username => !filesOnly && fixedRoot && paired(username)
-  const canUpload = username => fixedRoot ? canUseCodex(username) : shared(username) && devices.some(d => d.username === username && d.uploadRoot === root)
   const shared = username => canUseDesktop(username) || canUseDesktopAll(username)
-  const canPreview = username => !coopOnly && (fixedRoot ? canUseCodex(username) : shared(username))
+  const fileAccess = username => !coopOnly && (fixedRoot ? canUseCodex(username) : shared(username))
+  const canPreview = username => fileAccess(username) && devices.some(d => d.username === username && d.fileSharing !== false) && sharingEnabled('files')
+  const canUpload = username => canPreview(username) && (fixedRoot || devices.some(d => d.username === username && d.uploadRoot === root))
+  const lanEnabled = () => filesOnly && sharingEnabled('files')
+  const toolsEnabled = () => workspaceTools && sharingEnabled('tools')
   const allFolders = username => canPreview(username) && devices.some(d => d.username === username && d.allFolders === true)
   // An explicit device restriction always wins, including after a restart.
   const canControl = username => !filesOnly && devices.some(d => d.username === username && (fixedRoot
@@ -135,6 +144,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       online: [...connections.keys()].filter(paired), networkStatus,
       shared: devices.map(device => device.username).filter(canUseDesktop),
       sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
+      filesEnabled: sharingEnabled('files'), toolsEnabled: toolsEnabled(),
+      previews: devices.map(device => device.username).filter(canPreview),
       uploads: devices.map(device => device.username).filter(canUpload),
       allFolders: devices.map(device => device.username).filter(allFolders),
       cooperation: devices.map(device => device.username).filter(canCooperate),
@@ -195,7 +206,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       ticket.used = true
       const username = 'sd-' + randomBytes(8).toString('hex')
       const password = randomSecret()
-      const updated = [...devices, { username, hash: digest(password), name, ...(!filesOnly && !coopOnly ? { allFolders: true } : {}), ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
+      const updated = [...devices, { username, hash: digest(password), name, ...(!filesOnly && !coopOnly ? { allFolders: true, fileSharing: true } : {}), ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
       await save(updated, root)
       devices = updated
       initialized = true
@@ -208,6 +219,16 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (action === 'ready') return onReady?.()
     if (action === 'refresh') return refresh()
     if ((coopOnly || filesOnly) && !action.startsWith('remove:')) return
+    if (action.startsWith('files:')) return enqueue(async () => {
+      const { username, enable, directory } = JSON.parse(action.slice(6))
+      if (!fileAccess(username) || directory !== root || typeof enable !== 'boolean') throw Error('Invalid file grant')
+      const updated = devices.map(d => d.username === username ? { ...d, fileSharing: enable,
+        ...(!fixedRoot ? { previewRoot: enable ? root : null, uploadRoot: enable ? root : null } : {}) } : d)
+      await save(updated, root)
+      devices = updated
+      if (!enable) disconnect(username)
+      render(enable ? '已开启文件共享' : '已关闭文件共享')
+    })
     if (!fixedRoot && action.startsWith('attachment:')) return enqueue(async () => {
       const { username, enable, directory } = JSON.parse(action.slice(11))
       if (!shared(username) || directory !== root || typeof enable !== 'boolean') throw Error('Invalid attachment grant')
@@ -274,6 +295,11 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
           !devices.some(device => device.username === username)) throw new Error('Device or directory changed')
       const narrowed = scope === 'root' && canUseDesktopAll(username)
       const change = enable ? workAccess(scope) : { desktopRoot: null, desktopScope: null, terminal: false, uploadRoot: null, previewRoot: null, controlRoot: null }
+      // Switching conversation scope must not add file grants.
+      if (enable && shared(username)) {
+        delete change.uploadRoot
+        delete change.previewRoot
+      }
       const updated = devices.map(device => device.username === username ? { ...device, ...change } : device)
       await save(updated, root)
       devices = updated
@@ -359,7 +385,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     }
   }
   return { rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
-    filesOnly, paired, endpoint, connected, showIfNew, get online() { return connections.size }, get root() { return root }, async close() {
+    filesOnly, lanEnabled, toolsEnabled, paired, endpoint, connected, showIfNew, get online() { return connections.size }, get root() { return root }, async close() {
     closed = true
     stopTerminal()
     invite = undefined
