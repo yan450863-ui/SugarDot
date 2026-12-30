@@ -202,4 +202,13 @@
     <string name="ext_indexes_add">Добавить</string>
     <string name="ext_indexes_remove">Убрать</string>
     <string name="ext_indexes_restore">Восстановить индекс по умолчанию</string>
+    <string name="ext_create">Создать расширение</string>
+    <string name="ext_plugin_template">Шаблон плагина</string>
+    <string name="ext_draft_name">Идентификатор, например my-tool</string>
+    <string name="ext_draft_description">Назначение и условия использования</string>
+    <string name="ext_tool_reply">Текст ответа инструмента</string>
+    <string name="ext_instructions">Инструкции навыка</string>
+    <string name="ext_draft_hint">После сохранения импортируйте навык или установите плагин через меню добавления расширений.</string>
+    <string name="ext_export_zip">Сохранить ZIP</string>
+    <string name="ext_export_failed">Не удалось сохранить расширение. Проверьте папку.</string>
 </resources>

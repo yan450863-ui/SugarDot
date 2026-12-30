@@ -153,6 +153,17 @@ class ExtensionsViewModel @Inject constructor(
 
     // ---- skills ----
 
+    internal fun exportDraft(uri: Uri, draft: io.github.jackwener.dsh.core.extensions.ExtensionDraft) = viewModelScope.launch {
+        fileError.value = null
+        try {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val stream = context.contentResolver.openOutputStream(uri) ?: throw java.io.IOException()
+                stream.use { draft.writeTo(it) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) { fileError.value = context.getString(io.github.jackwener.dsh.R.string.ext_export_failed) }
+    }
+
     fun importSkillFile(uri: Uri) = viewModelScope.launch {
         stageFile(uri) { skills.preview(it) }
     }

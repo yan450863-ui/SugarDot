@@ -202,4 +202,13 @@
     <string name="ext_indexes_add">Add</string>
     <string name="ext_indexes_remove">Remove</string>
     <string name="ext_indexes_restore">Restore default index</string>
+    <string name="ext_create">Create extension</string>
+    <string name="ext_plugin_template">Plugin template</string>
+    <string name="ext_draft_name">Lowercase ID, e.g. my-tool</string>
+    <string name="ext_draft_description">Purpose and when to use it</string>
+    <string name="ext_tool_reply">Fixed text returned by the tool</string>
+    <string name="ext_instructions">Skill instructions</string>
+    <string name="ext_draft_hint">After saving, use Add extension to import the skill or install the local plugin.</string>
+    <string name="ext_export_zip">Save ZIP</string>
+    <string name="ext_export_failed">Could not save the extension. Check the destination.</string>
 </resources>
