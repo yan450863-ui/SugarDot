@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.font.FontFamily
@@ -316,6 +317,7 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
         }
     }
     val page = history?.withLive(live)
+    var decisionReceipt by remember(id, page?.liveTurn) { mutableStateOf<Int?>(null) }
     val route = page?.selected?.let { selected ->
         models.firstOrNull { it.model == selected.model && it.provider == selected.provider }?.copy(effort = selected.effort) ?: selected
     }
@@ -473,15 +475,25 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
                         }
                     }
                 }
+                if (codex && page.approval == null) decisionReceipt?.let { PromptReceipt(stringResource(it)) }
                 if (codex && page.approval != null && page.running) {
                     val request = page.approval
                     key(request.key) {
-                        ApprovalCard(request, !busy && error == null) { decision ->
+                        val applied = PermissionPreset.entries.firstOrNull { it.id == permissions?.applied }
+                        ApprovalCard(request, applied, !busy && error == null) { decision ->
                             if (history?.approval?.key == request.key && browser.id == id && !busy) action {
                                 try {
-                                    chat.request("approve", id) {
+                                    val acknowledged = chat.request("approve", id) {
                                         put("key", request.key)
                                         put("decision", decision)
+                                    }.accepted
+                                    if (acknowledged) {
+                                        decisionReceipt = when (decision) {
+                                            "accept" -> R.string.card_allowed_once
+                                            "acceptForSession" -> R.string.approval_allow_session
+                                            else -> R.string.tool_rejected
+                                        }
+                                        history = history?.copy(approval = null)
                                     }
                                 } finally { read() }
                             }
@@ -582,13 +594,21 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
 }
 
 @Composable
-private fun ApprovalCard(request: DesktopApproval, enabled: Boolean, decide: (String) -> Unit) {
+private fun ApprovalCard(request: DesktopApproval, applied: PermissionPreset?, enabled: Boolean, decide: (String) -> Unit) {
     val colors = Dsh.colors
     val title = if (request.kind == "file") R.string.desktop_review_file else R.string.desktop_review_command
     Column(Modifier.fillMaxWidth().heightIn(max = 340.dp).padding(horizontal = 12.dp, vertical = 6.dp)
-        .background(colors.selectedFill, Radius.lg).verticalScroll(rememberScrollState()).padding(14.dp),
+        .background(colors.inputMajor, Radius.lg).border(1.dp, colors.borderL2, Radius.lg).verticalScroll(rememberScrollState()).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(title), color = colors.labelPrimary, style = DshType.xs13m)
+        val policy = when (applied) {
+            null -> "Codex"
+            PermissionPreset.Ask -> stringResource(R.string.desktop_project_write)
+            else -> stringResource(sugarPermissionLabel(applied))
+        }
+        PromptHeader(stringResource(title), policy) {
+            PromptButton(stringResource(R.string.desktop_review_deny), enabled) { decide("decline") }
+            PromptButton(stringResource(R.string.desktop_review_once), enabled, primary = true) { decide("accept") }
+        }
         Text(request.cwd, color = colors.labelSecondary, style = DshType.xxs12m)
         if (request.reason.isNotBlank()) Text(request.reason, color = colors.labelPrimary, style = DshType.xs13)
         Text(request.detail, fontFamily = FontFamily.Monospace, color = colors.labelPrimary, style = DshType.xs13)
@@ -596,11 +616,6 @@ private fun ApprovalCard(request: DesktopApproval, enabled: Boolean, decide: (St
         if (request.grantRoot.isNotBlank()) Text(stringResource(R.string.desktop_review_root, request.grantRoot),
             color = colors.labelPrimary, style = DshType.xs13)
         Text(stringResource(R.string.desktop_review_warning), color = colors.labelSecondary, style = DshType.xs13)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DButton(stringResource(R.string.desktop_review_deny), { decide("decline") }, Modifier.weight(1f),
-                variant = BtnVariant.Outline, enabled = enabled)
-            DButton(stringResource(R.string.desktop_review_once), { decide("accept") }, Modifier.weight(1f), enabled = enabled)
-        }
         if (request.session) DButton(stringResource(R.string.desktop_review_session), { decide("acceptForSession") },
             Modifier.fillMaxWidth(), variant = BtnVariant.Outline, enabled = enabled)
     }

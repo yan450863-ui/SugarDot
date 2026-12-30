@@ -1,5 +1,16 @@
 package io.github.jackwener.dsh.core.designsystem
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -271,16 +282,21 @@ fun DshMarkdown(text: String, modifier: Modifier = Modifier, compact: Boolean = 
 
 /** dsh CodeBlock / TerminalBlock: R16 card on the code-block fill with a banner and copy button. */
 @Composable
-fun CodeCard(text: String, modifier: Modifier = Modifier, label: String? = null, maxHeight: Dp = 260.dp, header: String? = null) {
+fun CodeCard(
+    text: String, modifier: Modifier = Modifier, label: String? = null, maxHeight: Dp = 260.dp,
+    header: String? = null, scrollHorizontally: Boolean = false, copyValue: String = text,
+    footer: (@Composable () -> Unit)? = null,
+) {
     val c = Dsh.colors
     val context = LocalContext.current
     Column(modifier.fillMaxWidth().clip(Radius.lg).background(c.codeBlock).border(Hairline, c.borderL1, Radius.lg)) {
         Row(Modifier.fillMaxWidth().background(c.codeBanner).padding(start = 14.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label ?: "", Modifier.weight(1f), style = DshType.mono11, color = c.labelTertiary, maxLines = 1)
-            IconBtn(R.drawable.dsw_copy_outline, { copyText(context, text) }, size = 32.dp, iconSize = 14.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.copy))
+            IconBtn(R.drawable.dsw_copy_outline, { copyText(context, copyValue) }, size = 32.dp, iconSize = 14.dp, tint = c.labelTertiary, contentDescription = stringResource(R.string.copy))
         }
         if (header != null) Text(header, Modifier.padding(horizontal = 14.dp, vertical = 2.dp), style = DshType.mono11, color = c.labelPrimary)
-        PlainTextViewport(text, maxHeight)
+        PlainTextViewport(text, maxHeight, scrollHorizontally = scrollHorizontally)
+        if (footer != null) Box(Modifier.align(Alignment.End).padding(horizontal = 12.dp, vertical = 4.dp)) { footer() }
     }
 }
 
@@ -306,9 +322,29 @@ fun InOutCard(sections: List<Pair<String, String>>, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun PlainTextViewport(text: String, maxHeight: Dp, modifier: Modifier = Modifier) {
+private fun PlainTextViewport(text: String, maxHeight: Dp, modifier: Modifier = Modifier, scrollHorizontally: Boolean = false) {
     val chunks = remember(text) { textChunks(text) }
     val style = DshType.mono11
+    if (scrollHorizontally) {
+        val x = rememberScrollState()
+        val y = rememberScrollState()
+        Box(modifier.fillMaxWidth().heightIn(max = maxHeight)) {
+            SelectionContainer(Modifier.fillMaxWidth().verticalScroll(y).horizontalScroll(x)
+                .padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)) {
+                Column {
+                    chunks.forEach {
+                        Text(it.removeSuffix("\n").removeSuffix("\r"), style = style.copy(lineHeight = 16.sp),
+                            color = Dsh.colors.labelPrimary, softWrap = false)
+                    }
+                }
+            }
+            Box(Modifier.matchParentSize()) {
+                CodeScrollTrack(x, true, Modifier.align(Alignment.BottomStart).fillMaxWidth().height(12.dp))
+                CodeScrollTrack(y, false, Modifier.align(Alignment.TopEnd).fillMaxHeight().width(12.dp))
+            }
+        }
+        return
+    }
     SelectionContainer(modifier.fillMaxWidth()) {
         // Tool output may contain an arbitrarily long line. Never size the viewport to its intrinsic width.
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = maxHeight),
@@ -317,6 +353,34 @@ private fun PlainTextViewport(text: String, maxHeight: Dp, modifier: Modifier = 
                 Text(chunk.removeSuffix("\r\n").removeSuffix("\n"), style = style, color = Dsh.colors.labelSecondary)
             }
         }
+    }
+}
+
+@Composable
+private fun CodeScrollTrack(state: ScrollState, horizontal: Boolean, modifier: Modifier) {
+    val range = state.maxValue
+    val page = state.viewportSize
+    if (range <= 0 || page <= 0 || range == Int.MAX_VALUE) return
+    val color = Dsh.colors.labelSecondary
+    val length = (page.toFloat() * page / (range + page)).coerceIn(page * .08f, page * .9f)
+    val travel = page - length
+    fun Offset.axis() = if (horizontal) x else y
+    Canvas(modifier.pointerInput(state, page, range) {
+        detectTapGestures { position ->
+            val start = travel * state.value / range
+            if (position.axis() < start) state.dispatchRawDelta(-page.toFloat())
+            else if (position.axis() > start + length) state.dispatchRawDelta(page.toFloat())
+        }
+    }.pointerInput(state, page, range) {
+        detectDragGestures { change, delta ->
+            change.consume()
+            state.dispatchRawDelta(delta.axis() * range / travel)
+        }
+    }) {
+        val start = travel * state.value / range
+        fun point(at: Float) = if (horizontal) Offset(at, center.y) else Offset(center.x, at)
+        drawLine(color.copy(alpha = .16f), point(0f), point(page.toFloat()), 2.dp.toPx())
+        drawLine(color, point(start), point(start + length), 3.dp.toPx(), StrokeCap.Round)
     }
 }
 

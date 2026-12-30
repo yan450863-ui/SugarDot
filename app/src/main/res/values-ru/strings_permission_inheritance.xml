@@ -9,4 +9,12 @@
     <string name="card_message_send">Отправить</string>
     <string name="card_confirm">ОК</string>
     <string name="card_expired">Запрос завершён. Вернитесь в чат.</string>
+    <string name="card_send_skip">Отправить и пропустить</string>
+    <string name="card_skipped">Пропущено</string>
+    <string name="card_allowed_once">Разрешено один раз</string>
+    <string name="card_answer_count">Ответов %1$d · Пропущено %2$d</string>
+    <string name="process_command_count">Команды</string>
+    <string name="process_tool_count">Инструменты</string>
+    <string name="process_thought_count">Мысли</string>
+    <string name="card_previous">Назад</string>
 </resources>

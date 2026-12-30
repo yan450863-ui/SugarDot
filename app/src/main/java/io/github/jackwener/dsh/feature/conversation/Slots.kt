@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -31,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,8 +56,6 @@ import io.github.jackwener.dsh.core.designsystem.DCheckbox
 import io.github.jackwener.dsh.core.designsystem.DInput
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
-import io.github.jackwener.dsh.core.designsystem.Hairline
-import io.github.jackwener.dsh.core.designsystem.IconBtn
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tag
@@ -146,9 +147,9 @@ private fun AttentionCard(strip: String, answered: Boolean, requestKey: String, 
     }
 }
 
-/** dsh ApprovalCard — replaces the composer: 拒绝 / 允许一次 / 始终允许. */
+/** The permission label describes the current conversation. A comment rejects only this request. */
 @Composable
-fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, onAnswer: (ApprovalOutcome) -> Unit) {
+fun ApprovalCard(a: PendingApproval, preset: io.github.jackwener.dsh.core.model.PermissionPreset, onMessage: ((String) -> Boolean)? = null, onAnswer: (ApprovalOutcome) -> Unit) {
     val c = Dsh.colors
     val context = LocalContext.current
     var answered by remember(a.requestKey) { mutableStateOf(false) }
@@ -165,57 +166,78 @@ fun ApprovalCard(a: PendingApproval, onMessage: ((String) -> Boolean)? = null, o
     val raw = a.arguments?.trim()?.takeUnless { it.isEmpty() || it == "{}" } ?: reason?.takeUnless { it == plainReason }
     val pseudo = Block.Tool("", a.callId ?: "", a.toolName, a.arguments.orEmpty(), args, ToolState.Running, null, null, null, 0, null)
     val summary = if (!shell && files == null && args != null) ToolPresentation.summary(context, pseudo) else null
-    AttentionCard(stringResource(R.string.waiting_approval), answered, a.requestKey, onMessage, body = {
-        Text(when {
-            files != null -> stringResource(files.action) + " · ${files.paths.size} 项"
-            shell -> stringResource(R.string.approval_run_command)
-            plainReason != null -> plainReason
-            else -> stringResource(info.title)
-        },
-            style = DshType.s14m.copy(fontSize = DshType.base16.fontSize * 0.94f, lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
-        if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
-        else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
-        if (a.toolName in setOf("file_write", "write") && files != null) {
-            Text(if (args?.get("append").toString() == "true") "在文件末尾追加" else "若文件已存在，将覆盖原内容",
-                style = DshType.xs13m, color = c.warnLabel)
-        }
-        if (files != null) SelectionContainer {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                files.paths.take(if (details) files.paths.size else 3).forEach { (from, to) ->
-                    if (to == null) Text(from, style = DshType.mono13, color = c.labelSecondary)
-                    else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(stringResource(R.string.approval_from_path, from), style = DshType.mono13, color = c.labelSecondary)
-                        Text(stringResource(R.string.approval_to_path, to), style = DshType.mono13, color = c.labelPrimary)
-                    }
+    var draft by remember(a.requestKey) { mutableStateOf("") }
+    var expired by remember(a.requestKey) { mutableStateOf(false) }
+    val title = when {
+        files != null -> stringResource(files.action) + " · ${files.paths.size} 项"
+        shell -> stringResource(R.string.approval_run_command)
+        else -> stringResource(info.title)
+    }
+    val settled = rememberSettled(400)
+    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).clip(Radius.xl).background(c.inputMajor)
+        .border(1.dp, c.borderL2, Radius.xl).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        PromptHeader(title, stringResource(sugarPermissionLabel(preset))) {
+            if (onMessage != null && draft.isNotBlank()) {
+                PromptButton(stringResource(R.string.card_send_skip), !answered && !expired, primary = true) {
+                    answered = onMessage(draft.trim())
+                    expired = !answered
                 }
-                if (!details && files.paths.size > 3) Text("另有 ${files.paths.size - 3} 项，展开详情查看",
-                    style = DshType.xs13, color = c.warnLabel)
+            } else {
+                PromptButton(stringResource(R.string.reject), !answered && !expired) {
+                    answered = true
+                    onAnswer(ApprovalOutcome.Reject)
+                }
+                PromptButton(stringResource(if (forSession) R.string.approval_allow_session else R.string.allow_once),
+                    !answered && !expired, primary = true) {
+                    answered = true
+                    onAnswer(if (forSession && a.canAlwaysAllow) ApprovalOutcome.AllowSession else ApprovalOutcome.AllowOnce)
+                }
             }
         }
-        if (plainReason != null && files != null) Text(plainReason, style = DshType.xs13, color = c.labelSecondary)
-        if (!summary.isNullOrBlank()) Text(summary, style = DshType.xs13, color = c.labelSecondary)
-        if (a.risk == Risk.dangerous) Text(stringResource(R.string.approval_dangerous_note), style = DshType.xs13, color = c.labelSecondary)
-        if (raw != null) {
-            DButton(stringResource(if (details) R.string.approval_hide_details else R.string.approval_show_details),
-                { details = !details }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
-            if (details) SelectionContainer {
-                Text("${a.toolName}\n\n${if (shell) args?.approvalString("command") ?: raw else prettyJson(raw)}",
-                    style = DshType.mono13, color = c.labelSecondary)
+        Column(Modifier.weight(1f, fill = false).heightIn(max = 280.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (a.risk == Risk.dangerous) Tag(stringResource(R.string.risk_dangerous), Tone.Error)
+            else if (a.risk == Risk.sensitive) Tag(stringResource(R.string.risk_sensitive), Tone.Warn)
+            if (a.toolName in setOf("file_write", "write") && files != null) {
+                Text(if (args?.get("append").toString() == "true") "在文件末尾追加" else "若文件已存在，将覆盖原内容",
+                    style = DshType.xs13m, color = c.warnLabel)
+            }
+            if (files != null) SelectionContainer {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    files.paths.take(if (details) files.paths.size else 3).forEach { (from, to) ->
+                        if (to == null) Text(from, style = DshType.mono13, color = c.labelSecondary)
+                        else Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(stringResource(R.string.approval_from_path, from), style = DshType.mono13, color = c.labelSecondary)
+                            Text(stringResource(R.string.approval_to_path, to), style = DshType.mono13, color = c.labelPrimary)
+                        }
+                    }
+                    if (!details && files.paths.size > 3) Text("另有 ${files.paths.size - 3} 项，展开详情查看",
+                        style = DshType.xs13, color = c.warnLabel)
+                }
+            }
+            if (plainReason != null) Text(plainReason, style = DshType.xs13, color = c.labelSecondary)
+            if (!summary.isNullOrBlank()) Text(summary, style = DshType.xs13, color = c.labelSecondary)
+            if (a.risk == Risk.dangerous) Text(stringResource(R.string.approval_dangerous_note), style = DshType.xs13, color = c.labelSecondary)
+            if (raw != null) {
+                if (shell && !details) Text(args?.approvalString("command") ?: raw, style = DshType.mono13,
+                    color = c.labelPrimary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                DButton(stringResource(if (details) R.string.approval_hide_details else R.string.approval_show_details),
+                    { details = !details }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                if (details) SelectionContainer {
+                    Text("${a.toolName}\n\n${if (shell) args?.approvalString("command") ?: raw else prettyJson(raw)}",
+                        style = DshType.mono13, color = c.labelSecondary)
+                }
+            }
+            if (a.canAlwaysAllow && draft.isBlank()) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                .pressable({ if (!answered) forSession = !forSession }, Radius.md),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DCheckbox(forSession, null)
+                Text(stringResource(R.string.approval_allow_session), style = DshType.xs13, color = c.labelSecondary)
             }
         }
-        if (a.canAlwaysAllow) Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
-            .pressable({ if (!answered) forSession = !forSession }, Radius.md),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DCheckbox(forSession, null)
-            Text(stringResource(R.string.approval_allow_session), style = DshType.xs13, color = c.labelSecondary)
-        }
-    }) {
-        DButton(stringResource(R.string.skip), { answered = true; onAnswer(ApprovalOutcome.Reject) },
-            variant = BtnVariant.Outline, enabled = !answered)
-        DButton(stringResource(if (forSession) R.string.approval_allow_session else R.string.card_confirm), {
-            answered = true
-            onAnswer(if (forSession && a.canAlwaysAllow) ApprovalOutcome.AllowSession else ApprovalOutcome.AllowOnce)
-        }, enabled = !answered)
+        if (expired) Text(stringResource(R.string.card_expired), color = c.error, style = DshType.xs13)
+        if (onMessage != null) DInput(draft, { draft = it }, Modifier.fillMaxWidth().padding(top = 6.dp),
+            placeholder = stringResource(R.string.card_input), singleLine = false, maxLines = 3, enabled = !answered && !expired)
     }
 }
 
@@ -404,78 +426,133 @@ private fun JianSpaceCard(q: PendingQuestion, choose: (JianSpace) -> Unit, cance
 }
 
 /** dsh QuestionComposer — replaces the composer: options with index badges, custom answer, pager. */
+/** Empty selection and no custom text is the existing skipped-answer wire format. */
+internal class QuestionAnswers(private val questions: List<PendingQuestion.Question>) {
+    var page by mutableStateOf(0)
+        private set
+    private val answers = mutableStateMapOf<String, Pair<List<String>, String?>>()
+    val current get() = questions[page]
+    val selected get() = answers[current.id]?.first.orEmpty()
+    val custom get() = answers[current.id]?.second.orEmpty()
+    val answered get() = selected.isNotEmpty() || custom.isNotBlank()
+    val last get() = page == questions.lastIndex
+
+    fun choose(label: String) {
+        val labels = when {
+            !current.multi -> listOf(label)
+            label in selected -> selected - label
+            else -> selected + label
+        }
+        answers[current.id] = labels to null
+    }
+
+    fun type(text: String) {
+        answers[current.id] = emptyList<String>() to text
+    }
+
+    fun back() { if (page > 0) page-- }
+
+    fun advance(skip: Boolean, submit: (Map<String, Pair<List<String>, String?>>) -> Unit) {
+        if (skip) answers.remove(current.id) else if (!answered) return
+        if (!last) page++ else submit(questions.associate { it.id to (answers[it.id] ?: (emptyList<String>() to null)) })
+    }
+}
+
 @Composable
-fun QuestionCard(q: PendingQuestion, onMessage: ((String) -> Boolean)? = null, onSubmit: (Map<String, Pair<List<String>, String?>>) -> Unit, onSkip: () -> Unit) {
+internal fun PromptReceipt(text: String) {
+    Text(text, Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        style = DshType.xxs12m, color = Dsh.colors.labelSecondary)
+}
+
+@Composable
+internal fun PromptButton(label: String, enabled: Boolean, primary: Boolean = false, onClick: () -> Unit) {
+    val c = Dsh.colors
+    val fill = if (primary && enabled) c.labelPrimary else c.hover
+    val ink = when {
+        !enabled -> c.labelTertiary
+        primary -> c.inputMajor
+        else -> c.labelPrimary
+    }
+    Box(Modifier.heightIn(min = 44.dp).pressable(onClick, CircleShape, enabled),
+        contentAlignment = Alignment.Center) {
+        Text(label, Modifier.background(fill, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
+            style = DshType.xs13m, color = ink)
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+internal fun PromptHeader(title: String, context: String, actions: @Composable () -> Unit) {
+    val c = Dsh.colors
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)) {
+        Text(title, Modifier.weight(1f).widthIn(min = 96.dp).align(Alignment.CenterVertically), style = DshType.s14m, color = c.labelPrimary)
+        // Keep question actions in one fixed reading order.  In particular, skip
+        // must stay immediately to the left of next/submit on narrow screens.
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            actions()
+            Text(context, Modifier.padding(start = 2.dp).align(Alignment.CenterVertically), style = DshType.xxs12, color = c.labelSecondary)
+        }
+    }
+}
+
+@Composable
+fun QuestionCard(q: PendingQuestion, onSubmit: (Map<String, Pair<List<String>, String?>>) -> Unit, onSkip: () -> Unit) {
     if (q.jianSpaceCard) {
         JianSpaceCard(q, { onSubmit(mapOf("space" to (listOf(it.label) to null))) }, onSkip)
         return
     }
+    if (q.questions.isEmpty()) return
+    val answers = remember(q.requestKey) { QuestionAnswers(q.questions) }
     val c = Dsh.colors
-    var page by remember(q.requestKey) { mutableStateOf(0) }
-    val selected = remember(q.requestKey) { mutableStateMapOf<String, Set<String>>() }
-    val custom = remember(q.requestKey) { mutableStateMapOf<String, String>() }
     var submitting by remember(q.requestKey) { mutableStateOf(false) }
-    var invalid by remember(q.requestKey) { mutableStateOf(false) }
-    val question = q.questions.getOrNull(page) ?: return
+    val question = answers.current
+    fun advance(skip: Boolean) {
+        if (!submitting && answers.current.id == question.id) answers.advance(skip) {
+            submitting = true
+            onSubmit(it)
+        }
+    }
     val settled = rememberSettled(400)
     LaunchedEffect(submitting) { if (submitting) { delay(15_000); submitting = false } }
-    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).elevated(Radius.xl, c.borderL2, 6.dp).clip(Radius.xl).background(c.inputMajor)) {
-        Column(Modifier.weight(1f, fill = false).heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 12.dp, top = 12.dp)) {
-            q.localPreview?.let { image ->
-                var open by remember(q.requestKey) { mutableStateOf(false) }
-                if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(image.asImageBitmap()) { open=false }
-                androidx.compose.foundation.Image(image.asImageBitmap(), "A / B 网页选项", Modifier.fillMaxWidth().heightIn(max=170.dp).clickable { open=true })
-                q.showPage?.let { DButton("查看原网页",it,variant=BtnVariant.Outline) }
+    Column(Modifier.fillMaxWidth().ignoreTapsUntil(settled).clip(Radius.xl).background(c.inputMajor).border(1.dp, c.borderL2, Radius.xl)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+            PromptHeader(question.text, "${answers.page + 1} / ${q.questions.size}") {
+                if (answers.page > 0) PromptButton(stringResource(R.string.card_previous), !submitting) { answers.back() }
+                PromptButton(stringResource(R.string.skip), !submitting) { advance(true) }
+                PromptButton(stringResource(if (answers.last) R.string.submit else R.string.next),
+                    !submitting && answers.answered, primary = true) { advance(false) }
             }
-            question.header?.let { Text(it, style = DshType.xxxs11, color = c.labelTertiary) }
-            Text(question.text, style = DshType.base16m.copy(fontSize = DshType.base16.fontSize * 0.94f, lineHeight = DshType.base16.lineHeight), color = c.labelPrimary)
-            question.detail?.let { Text(it, Modifier.padding(top = 4.dp), style = DshType.xs13, color = c.labelSecondary) }
-            Spacer(Modifier.size(8.dp))
-            question.options.forEachIndexed { i, opt ->
-                val on = opt.label in (selected[question.id] ?: emptySet())
-                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md)
-                    .then(if (on) Modifier.background(c.hover).border(Hairline, c.borderL2, Radius.md) else Modifier)
-                    .pressable({
-                        invalid = false
-                        val cur = selected[question.id] ?: emptySet()
-                        selected[question.id] = if (question.multi) (if (on) cur - opt.label else cur + opt.label) else setOf(opt.label)
-                    }, Radius.md).padding(6.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (question.multi) Box(Modifier.padding(top = 4.dp)) { DCheckbox(on, null) }
-                    else Box(Modifier.padding(top = 2.dp).size(20.dp).clip(Radius.xs).background(if (on) c.brandPrimary else c.selector), contentAlignment = Alignment.Center) {
-                        Text("${i + 1}", style = DshType.xxs12m, color = if (on) c.labelOnPrimary else c.labelSecondary)
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(opt.label, style = DshType.s14m.copy(lineHeight = DshType.body.lineHeight), color = c.labelPrimary)
-                        opt.description?.let { Text(it, style = DshType.xs13, color = c.labelTertiary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+        }
+        key(question.id) {
+            Column(Modifier.weight(1f, fill = false).heightIn(max = 340.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                q.localPreview?.let { image ->
+                    var open by remember(q.requestKey) { mutableStateOf(false) }
+                    if (open) io.github.jackwener.dsh.feature.sessiondetails.PreviewBitmapLightbox(image.asImageBitmap()) { open=false }
+                    androidx.compose.foundation.Image(image.asImageBitmap(), "A / B 网页选项", Modifier.fillMaxWidth().heightIn(max=170.dp).clickable { open=true })
+                    q.showPage?.let { DButton("查看原网页",it,variant=BtnVariant.Outline) }
+                }
+                question.header?.let { Text(it, style = DshType.xxxs11, color = c.labelTertiary) }
+                question.detail?.let { Text(it, Modifier.padding(top = 4.dp), style = DshType.xs13, color = c.labelSecondary) }
+                Spacer(Modifier.size(8.dp))
+                question.options.forEachIndexed { i, opt ->
+                    val on = opt.label in answers.selected
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(Radius.md)
+                        .then(if (on) Modifier.background(c.hover) else Modifier)
+                        .pressable({ if (!submitting) answers.choose(opt.label) }, Radius.md)
+                        .padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (question.multi) DCheckbox(on, null)
+                        else Text("${i + 1}.", style = DshType.xs13m, color = c.labelSecondary)
+                        Column(Modifier.weight(1f)) {
+                            Text(opt.label, style = DshType.s14m.copy(lineHeight = DshType.body.lineHeight), color = c.labelPrimary)
+                            opt.description?.let { Text(it, style = DshType.xs13, color = c.labelTertiary, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                        }
+                        if (on && !question.multi) DIcon(R.drawable.dsw_check_outline, size = 16.dp, tint = c.brandPrimary)
                     }
                 }
             }
-            if (question.allowCustom) Box(Modifier.padding(vertical = 6.dp)) {
-                DInput(custom[question.id] ?: "", { custom[question.id] = it; invalid = false }, placeholder = stringResource(R.string.q_custom), singleLine = false)
-            }
-            if (invalid) Text(stringResource(R.string.q_invalid), style = DshType.xxs12, color = c.error)
-        }
-        if (q.questions.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center) {
-            IconBtn(R.drawable.dsw_chevron_left_outline, { invalid = false; page-- },
-                enabled = page > 0 && !submitting, contentDescription = stringResource(R.string.prev_question))
-            Text("${page + 1} / ${q.questions.size}", style = DshType.xxs12, color = c.labelTertiary)
-            IconBtn(R.drawable.dsw_chevron_right_outline, { invalid = false; page++ },
-                enabled = page < q.questions.lastIndex && !submitting, contentDescription = stringResource(R.string.next))
-        }
-        CardActions(q.requestKey, submitting, onMessage) {
-            DButton(stringResource(R.string.skip), { submitting = true; onSkip() },
-                variant = BtnVariant.Outline, enabled = !submitting)
-            val last = page == q.questions.lastIndex
-            DButton(stringResource(if (submitting) R.string.submitting else if (last) R.string.card_confirm else R.string.next), {
-                val has = !selected[question.id].isNullOrEmpty() || !custom[question.id].isNullOrBlank()
-                if (!has) { invalid = true; return@DButton }
-                if (!last) { page++; return@DButton }
-                val missing = q.questions.indexOfFirst { selected[it.id].isNullOrEmpty() && custom[it.id].isNullOrBlank() }
-                if (missing >= 0) { page = missing; invalid = true; return@DButton }
-                submitting = true
-                onSubmit(q.questions.associate { it.id to ((selected[it.id]?.toList() ?: emptyList()) to custom[it.id]) })
-            }, enabled = !submitting)
+            if (question.allowCustom) DInput(answers.custom, answers::type, Modifier.fillMaxWidth().padding(12.dp),
+                placeholder = stringResource(R.string.q_custom), singleLine = false, maxLines = 3, enabled = !submitting)
         }
     }
 }

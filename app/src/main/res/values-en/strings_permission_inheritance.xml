@@ -9,4 +9,12 @@
     <string name="card_message_send">Send</string>
     <string name="card_confirm">Confirm</string>
     <string name="card_expired">This request has ended. Return to the chat.</string>
+    <string name="card_send_skip">Send and skip</string>
+    <string name="card_skipped">Skipped</string>
+    <string name="card_allowed_once">Allowed once</string>
+    <string name="card_answer_count">Answered %1$d · Skipped %2$d</string>
+    <string name="process_command_count">Commands</string>
+    <string name="process_tool_count">Tools</string>
+    <string name="process_thought_count">Thoughts</string>
+    <string name="card_previous">Back</string>
 </resources>
