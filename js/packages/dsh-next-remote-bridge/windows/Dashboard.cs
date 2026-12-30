@@ -18,7 +18,7 @@ partial class Bridge {
     void ReadScope(){
         string scope=File.Exists(ScopeFile)?File.ReadAllText(ScopeFile).Trim():"both";
         useCodex=scope!="dsh";useDsh=scope!="codex";
-        scopeText.Text="总控范围    "+(useCodex && useDsh?"Codex   +   DSH NEXT":useCodex?"Codex":"DSH NEXT");
+        scopeText.Text="一键连接  ·  "+(useCodex && useDsh?"Codex   +   DSH NEXT":useCodex?"Codex":"DSH NEXT");
     }
     Form Sheet(string caption,int h){
         return new Form{Text=caption,StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(462,h),Font=panel.Font,Icon=panel.Icon,BackColor=paper,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,AutoScaleDimensions=new SizeF(96,96),AutoScaleMode=AutoScaleMode.Dpi};
@@ -31,7 +31,7 @@ partial class Bridge {
         var label=new Label{Text=value,ForeColor=gray,UseMnemonic=false};label.SetBounds(22,y,420,h);f.Controls.Add(label);return label;
     }
     void General(){
-        using(var f=Sheet("设置",432)){
+        using(var f=Sheet("设置",470)){
             Hint(f,"一键启动与关闭的范围",18,27);
             var c=new CheckBox{Text="Codex",Checked=useCodex,Left=24,Top=50,Width=166};
             var d=new CheckBox{Text="DSH NEXT",Checked=useDsh,Left=226,Top=50,Width=194};
@@ -42,21 +42,24 @@ partial class Bridge {
                 catch(IOException){MessageBox.Show(f,"无法保存总控设置。");}
             };
             c.Click+=persist;d.Click+=persist;
-            Item(f,"设备管理",22,96,200,()=>devices.Show(f,22,136));
-            Item(f,"默认项目文件夹",234,96,206,()=>{f.Close();Pick();});
-            Hint(f,"手机附件直接存入助手目录，无需开启文件互传。",158,32);
-            Item(f,"打开图片目录",22,198,200,()=>OpenInbox("图片"));
-            Item(f,"打开文件目录",234,198,206,()=>OpenInbox("文件"));
-            auto.Location=new Point(23,265);f.Controls.Add(auto);
-            Item(f,"Agent 协作",22,318,200,()=>{f.Close();Collaboration();});
-            Item(f,"完成",234,318,206,()=>f.Close(),true);
-            Hint(f,"连接助手 1.13.0.9  ·  关闭主窗口后驻留托盘",384,32);
+            Item(f,"手机项目目录",22,92,200,()=>{f.Close();PhoneFolders();});
+            Item(f,"默认项目文件夹",234,92,206,()=>{f.Close();Pick();});
+            Hint(f,"对话附件  ·  "+inbox,145,48).AutoEllipsis=true;
+            Item(f,"打开图片",22,198,200,()=>OpenDir(Path.Combine(inbox,"图片")));
+            Item(f,"打开文件",234,198,206,()=>OpenDir(Path.Combine(inbox,"文件")));
+            Item(f,"互传目录",22,250,200,()=>{f.Close();ChooseShare();});
+            Item(f,"打开数据目录",234,250,206,()=>OpenDir(dataFolder));
+            auto.Location=new Point(23,311);f.Controls.Add(auto);
+            if(!String.Equals(inbox,Home,StringComparison.OrdinalIgnoreCase)){
+                foreach(string category in new[]{"图片","文件"}){
+                    string old=Path.Combine(Home,category);
+                    if(Directory.Exists(old))Item(f,"旧"+category,category=="图片"?22:128,363,98,()=>OpenDir(old));
+                }
+            }
+            Item(f,"完成",234,363,206,()=>f.Close(),true);
+            Hint(f,"关闭主窗口后，助手仍在系统托盘运行。",426,30);
             try{f.ShowDialog(panel);}finally{f.Controls.Remove(auto);}
         }
-    }
-    void OpenInbox(string category){
-        try{var dir=Directory.CreateDirectory(Path.Combine(Home,category));Process.Start("explorer.exe","\""+dir.FullName+"\"");}
-        catch{MessageBox.Show("无法打开附件目录。");}
     }
     void CodexOptions(){
         using(var f=Sheet("Codex · 面板设置",220)){
