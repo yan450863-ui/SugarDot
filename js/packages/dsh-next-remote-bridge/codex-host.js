@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url'
 import ssh2 from 'ssh2'
 import { createInterface } from 'node:readline'
 import { connectClient, createAccessRecord, privateAddresses, isPrivateIpv4 } from './transport.js'
-import { lanFiles } from './lan-files.js'
+import { lanFiles, lanInfo } from './lan-files.js'
 import { lanJobs } from './lan-jobs.js'
 import { pairingManager, moveGrants } from './pairing.js'
 import { assistants } from './assistants.js'
@@ -53,7 +53,7 @@ export async function installCodex(channel, variables, extra, registry, manager,
   const id = variables.DSH_REMOTE_ID
   if (!id || id.length > 80 || !valid()) throw new Error('Invalid device')
   await registry.open(username, id, channel, signal => {
-    const files = manager.filesOnly ? lanFiles(manager.root, signal, valid) : null
+    const files = manager.filesOnly ? lanFiles(manager.root, signal, () => valid() && manager.lanEnabled()) : null
     const desktop = files ? null : manager.pool?.attach(username, id, signal) ?? assistants(null, manager.root, manager, username, signal)
     let initialized = false
     async function request({ method, params }) {
@@ -65,11 +65,13 @@ export async function installCodex(channel, variables, extra, registry, manager,
       }
       if (files) {
         if (!initialized || typeof method !== 'string' || !method.startsWith('lan/')) return {error:'unsupported'}
-        if (manager.jobs && method.startsWith('lan/job/'))
-          return manager.jobs.dispatch(username,method.slice(8),params,valid)
-        const result = await files(method.slice(4), params ?? {})
-        if (manager.jobs && method==='lan/info' && !result.error) result.tools = manager.jobs.info()
-        return result
+        const tools = manager.jobs && manager.toolsEnabled()
+        if (tools && method.startsWith('lan/job/'))
+          return manager.jobs.dispatch(username,method.slice(8),params,() => valid() && manager.toolsEnabled())
+        if (method === 'lan/info') return { ...lanInfo(manager.root), files: manager.lanEnabled(), toolsEnabled: !!tools,
+          ...(tools ? {tools:manager.jobs.info()} : {}) }
+        if (!manager.lanEnabled()) return {error:'files-locked'}
+        return files(method.slice(4), params ?? {})
       }
       if (!initialized || !method.startsWith('desktop/') || method === 'desktop/phoneModels') throw new Error('Unsupported method')
       if (manager.coopOnly && (method !== 'desktop/coop' || params?.mode !== 'mcp')) return {error:'unsupported'}
@@ -270,7 +272,7 @@ export async function run(root, background = false, token, desktop, extraRoots =
   }
   const key = 'ssh-rsa ' + ssh2.utils.parseKey(record.privateKey).getPublicSSH().toString('base64')
   const manager = pairingManager({ record, port, user:workspaceTools?'sugardot-work':filesOnly?'sugardot-files':coopOnly?'sugardot-coop':'sugardot-codex', key, root, save, disconnect, fixedRoot:true, extraRoots, background, onExit:background ? undefined : stop })
-  if (workspaceTools) manager.jobs = await lanJobs(root, manager.paired)
+  if (manager.toolsEnabled()) manager.jobs = await lanJobs(root, user => manager.paired(user) && manager.toolsEnabled())
   let shared
   const desktopLife = new AbortController()
   manager.coopOnly = coopOnly

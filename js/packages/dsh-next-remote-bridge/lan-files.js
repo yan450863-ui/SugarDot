@@ -62,6 +62,10 @@ async function findFiles(root, query, permit) {
   return { files, limited:false }
 }
 
+export function lanInfo(root) {
+  return {version:1, folder:path.basename(root), limit}
+}
+
 export function lanFiles(root, signal, allowed, project = false) {
   const valid = () => !signal.aborted && allowed()
   const permit = () => requireOk(valid())
@@ -80,7 +84,7 @@ export function lanFiles(root, signal, allowed, project = false) {
     permit()
     const dir = await checkNode(root, root, true)
     permit()
-    if (op === 'info') return {version:1, folder:path.basename(root), limit}
+    if (op === 'info') return lanInfo(root)
     if (op === 'find') return findFiles(root, args.query, permit)
     if (['uploadStart','uploadChunk','uploadFinish','uploadCancel'].includes(op)) {
       if (op === 'uploadStart') requireOk(typeof args.name === 'string' && supported(args.name))

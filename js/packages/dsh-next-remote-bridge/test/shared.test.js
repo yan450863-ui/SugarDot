@@ -64,6 +64,55 @@ test('Codex lists only selected projects and uploads to Bridge without sharing a
   assert.equal(uploadPath,path.join(root,'SugarDot','Bridge','文件','empty.txt'))
 })
 
+test('file sharing and tools switch independently and respect old device scope', {skip:process.platform!=='win32'}, async t=>{
+  const {root}=await setup(t)
+  const settings=path.join(root,'SugarDot','Bridge')
+  await mkdir(settings,{recursive:true})
+  const devices=[{username:'old',desktopRoot:root,terminal:true,allFolders:false},
+    {username:'new',desktopRoot:root,uploadRoot:root,allFolders:true}]
+  const opts={root,record:{devices},save:async()=>{},disconnect(){}}
+  const lan=pairingManager({...opts,user:'sugardot-work',fixedRoot:true})
+  const legacy=pairingManager({...opts,user:'sugardot-files',fixedRoot:true})
+  const dsh=pairingManager(opts)
+  const codex=pairingManager({...opts,fixedRoot:true,user:'sugardot-codex'})
+  for(const [files,tools] of [[true,true],[false,true],[false,false],[true,false],[true,true]]) {
+    for(const [key,on] of [['files',files],['tools',tools]]) {
+      const marker=path.join(settings,key+'.off')
+      if(on)await rm(marker,{force:true});else await writeFile(marker,'off')
+    }
+    assert.equal(lan.lanEnabled(),files)
+    assert.equal(lan.toolsEnabled(),tools)
+    assert.equal(legacy.toolsEnabled(),false)
+    assert.equal(dsh.canUpload('old'),false)
+    for(const m of [codex,dsh]){
+      assert.equal(m.canPreview('new'),files)
+      assert.equal(m.canUpload('new'),files)
+      assert.equal(m.allFolders('new'),files)
+      assert.equal(m.allFolders('old'),false)
+    }
+  }
+})
+
+for(const fixedRoot of [false,true]) test((fixedRoot?'Codex':'DSH')+' per-device file sharing preserves directory and SSH grants',async t=>{
+  const {root}=await setup(t)
+  let saved
+  const device={username:'phone',desktopRoot:root,allFolders:false,terminal:true}
+  const m=pairingManager({root,fixedRoot,record:{devices:[device]},save:async d=>{saved=d[0]},disconnect(){}})
+  const change=(action,enable)=>m.handle(action+':'+JSON.stringify({username:'phone',directory:root,enable,scope:'all'}))
+  if(!fixedRoot){
+    await change('desktop',true)
+    assert.equal(m.canUpload('phone'),false)
+  }
+  for(const on of [false,true]){
+    await change('files',on)
+    assert.equal(m.canPreview('phone'),on)
+    assert.equal(m.canUpload('phone'),on)
+    assert.equal(m.allFolders('phone'),false)
+    assert.equal(saved.terminal,true)
+    assert.equal(saved.allFolders,false)
+  }
+})
+
 test('legacy DSH device may receive attachments without gaining all folders or control',async()=>{
   const manager=pairingManager({root:'demo',record:{devices:[{username:'a',desktopRoot:'demo'}]},save:async()=>{},disconnect(){}})
   const change=enable=>manager.handle('attachment:'+JSON.stringify({username:'a',directory:'demo',enable}))
@@ -175,7 +224,10 @@ for (const source of ['codex','dsh']) test(source+' default directory, chat link
   const link=await call('files',{link:outside})
   assert.ok(link.files?.length,JSON.stringify(link))
   const external=link.files[0].path
-  assert.ok((await call('preview',{path:external})).document.truncated)
+  assert.ok((await call('preview',{path:external,render:1})).document.truncated)
+  const preview=await call('fileFetch',{path:external,transfer:'preview',previewOnly:1,offset:0})
+  assert.ok(preview.data)
+  await call('fileCancel',{transfer:'preview',previewOnly:1})
   const first=await call('fileFetch',{path:external,transfer:'outside',offset:0})
   assert.ok(first.offset)
   wide=false
