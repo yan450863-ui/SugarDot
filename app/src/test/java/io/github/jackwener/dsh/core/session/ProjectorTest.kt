@@ -67,6 +67,57 @@ class ProjectorTest {
     private fun ev(seq: Long, type: String, json: String, time: Long = seq * 1000) =
         LoggedEvent(seq, type, time, RpcJson.parseToJsonElement(json) as JsonObject)
 
+    @Test fun publicSummarySurvivesSettlementWithoutExposingReasoning() {
+        var live = SessionLive("s", running = true)
+        fun frame(phase: String, text: String, id: String = "a") {
+            live = live.withAssistantFrame(ev(0, "frame", """{"turn":1,"step":2,"attemptId":"$id","phase":"$phase","text":"$text"}""").data)
+        }
+        frame("start", "")
+        frame("thinking", "")
+        frame("thinking", "old", "b")
+        frame("thinking", "checking")
+        frame("thinking", " files")
+        val start = ev(0, "turn/start", """{"turn":1}""")
+        val active = Projector.withAssistantPreview(Projector.conversation(listOf(start), true), live.assistantPreview)
+        assertEquals("checking files", (active.turns.single().blocks.single() as Block.Reasoning).text)
+        frame("append", "answer")
+        val blocks = Projector.withAssistantPreview(active, live.assistantPreview).turns.single().blocks
+        assertEquals(2, blocks.size)
+        assertEquals("answer", (blocks.last() as Block.Text).text)
+        val data = ev(1, "assistant/message", """{"turn":1,"step":2,"stream":[],"message":{"content":[{"type":"reasoning","text":"hidden"},{"type":"text","text":"answer"}]}}""").data
+        fun replay(d: JsonObject) = Projector.conversation(listOf(start, ev(1, "assistant/message", d.toString())), false).turns.single()
+        assertTrue(replay(data.withPublicSummary(live.assistantPreview?.copy(step = 3))).process.isEmpty())
+        val saved = replay(slimAssistantData(data).withPublicSummary(live.assistantPreview))
+        assertEquals("checking files", (saved.process.single() as Block.Reasoning).text)
+        assertEquals("answer", saved.reply?.text)
+        val old = ev(1, "assistant/message", """{"message":{"source":{"replayState":{"blocks":[{"type":"reasoning","item":"{\"summary\":[{\"type\":\"summary_text\",\"text\":\"public\"},{\"type\":\"reasoning_text\",\"text\":\"hidden\"}]}"}]}}}}""").data
+        assertEquals("public", (replay(old).blocks.single() as Block.Reasoning).text)
+    }
+
+    @Test fun twentyFourCallsStayInterleavedWithTextDuringStreamingAndReplay() {
+        val events = mutableListOf(ev(0, "turn/start", """{"turn":1}"""))
+        fun add(type: String, data: String) { events += ev(events.size.toLong(), type, data) }
+        repeat(24) { i ->
+            add("assistant/message", """{"message":{"content":[{"type":"text","text":"step $i"},{"type":"tool-call","id":"c$i"}]}}""")
+            add("tool/call", """{"callId":"c$i","name":"read","arguments":"{}"}""")
+            val running = Projector.conversation(events, true).turns.single().blocks
+            assertEquals(2 * i + 2, running.size)
+            assertEquals(ToolState.Running, (running.last() as Block.Tool).state)
+            add("tool/result", """{"message":{"toolCallId":"c$i","content":"result $i"}}""")
+        }
+        add("assistant/message", """{"message":{"content":"done"}}""")
+        add("turn/end", """{"turn":1,"reason":{"kind":"completed"}}""")
+        val turn = Projector.conversation(events.map { ev(it.seq, it.type, it.data.toString()) }, false).turns.single()
+        assertEquals("done", turn.reply?.text)
+        assertEquals(48, turn.process.size)
+        turn.process.chunked(2).forEachIndexed { i, (text, tool) ->
+            assertEquals("step $i", (text as Block.Text).text)
+            assertEquals("c$i", (tool as Block.Tool).callId)
+            assertEquals(ToolState.Done, tool.state)
+            assertEquals("result $i", tool.result)
+        }
+    }
+
     @Test fun finalUsageSurvivesNullHeadersAndUnrelatedTimingFrames() {
         val data = slimAssistantData(ev(1, "assistant/message", """{"usage":null,"stream":[
             {"type":"chunk","time0":1,"dt":[9500],"chunk":{"type":"usage","usage":{"outputTokens":1}}},

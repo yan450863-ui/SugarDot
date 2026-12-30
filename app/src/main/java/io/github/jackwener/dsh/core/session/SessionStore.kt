@@ -1722,7 +1722,9 @@ class SessionStore @Inject constructor(
                 val time = event.l("time") ?: System.currentTimeMillis()
                 if (type in UNLOGGED) return
                 val op = event["surfaceOp"]
-                val data = slim(type, event.o("data") ?: JsonObject(emptyMap())).let { d ->
+                val slimmed = slim(type, event.o("data") ?: JsonObject(emptyMap()))
+                val data = slimmed.let {
+                    val d = if (type == "assistant/message") it.withPublicSummary(states[sessionId]?.value?.assistantPreview) else it
                     // Keep a non-append surfaceOp (the pruner's `replace` of an old tool result): it is not a new result.
                     if (op == null || (op is JsonPrimitive && op.contentOrNull == "append")) d else JsonObject(d + (SURFACE_OP_KEY to op))
                 }

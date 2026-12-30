@@ -81,7 +81,7 @@ data class SteerMessage(val id: String, val text: String, val images: Int = 0, v
 
 /** In-memory preview of one model attempt, before the logged assistant message arrives. */
 data class AssistantReplyPreview(val attemptId: String, val turn: Int, val step: Int, val text: String = "",
-    val thinking: Boolean = false, val phaseStartedAt: Long = 0L)
+    val thinking: Boolean = false, val phaseStartedAt: Long = 0L, val publicSummary: String = "")
 
 internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
     val id = params.s("attemptId")?.takeIf { it.isNotBlank() } ?: return this
@@ -92,8 +92,13 @@ internal fun SessionLive.withAssistantFrame(params: JsonObject): SessionLive {
             copy(assistantPreview = AssistantReplyPreview(id, turn, step, phaseStartedAt = System.currentTimeMillis()))
         }
         "thinking" -> {
-            val preview = assistantPreview?.takeIf { it.attemptId == id && !it.thinking && it.text.isEmpty() } ?: return this
-            copy(assistantPreview = preview.copy(thinking = true, phaseStartedAt = System.currentTimeMillis()))
+            val preview = assistantPreview?.takeIf { it.attemptId == id } ?: return this
+            // The Android bridge supplies text only for explicitly public summary deltas.
+            val delta = params.s("text").orEmpty()
+            val starting = !preview.thinking && preview.text.isEmpty()
+            if (!starting && delta.isEmpty()) return this
+            copy(assistantPreview = preview.copy(publicSummary = preview.publicSummary + delta, thinking = preview.text.isEmpty(),
+                phaseStartedAt = if (starting) System.currentTimeMillis() else preview.phaseStartedAt))
         }
         "append" -> {
             val preview = assistantPreview?.takeIf { it.attemptId == id } ?: return this
