@@ -33,6 +33,17 @@ export async function consumeTrayRequest(file, manager) {
       Object.keys(message).length === 2) return manager.showIfNew(message.folder)
 }
 
+// Move only active grants bound to the previous default.
+export function moveGrants(devices, from, to) {
+  return devices.map(device => {
+    const next = { ...device }
+    for (const field of ['desktopRoot','previewRoot','uploadRoot','controlRoot','coopRoot']) {
+      if (from && next[field] === from) next[field] = to
+    }
+    return next
+  })
+}
+
 export function pairingManager({ record, host, port, user, key, root, save, disconnect, onExit, onReady, background = false, fixedRoot = false, extraRoots = [], configuredRoot = false }) {
   const workspaceTools = user === 'sugardot-work'
   const filesOnly = user === 'sugardot-files' || workspaceTools
@@ -41,6 +52,38 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   let initialized = fixedRoot || configuredRoot || !!record.root || devices.length > 0
   let closed = false
   const connections = new Map()
+  const terminals = new Map()
+  const canTerminal = username => !closed && !filesOnly && !coopOnly && process.platform === 'win32' &&
+    devices.some(d => d.username === username && d.terminal === true)
+  function stopTerminal(username) {
+    if (username) terminals.get(username)?.()
+    else for (const stop of terminals.values()) stop()
+  }
+  function openTerminal(username, channel) {
+    stopTerminal(username)
+    const shell = path.join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+    const ps = spawn(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', '-'],
+      { cwd: root, windowsHide: true, stdio: 'pipe' })
+    function stop() {
+      if (terminals.get(username) !== stop) return
+      terminals.delete(username)
+      channel.unpipe(ps.stdin)
+      ps.kill()
+      channel.close()
+      connected(username, false)
+    }
+    terminals.set(username, stop)
+    connected(username, true)
+    for (const stream of [ps, ps.stdin, ps.stdout, ps.stderr, channel]) stream.on('error', stop)
+    channel.once('close', stop).once('end', stop)
+    ps.once('close', stop)
+    ps.once('spawn', () => {
+      if (terminals.get(username) !== stop) return
+      ps.stdout.pipe(channel, { end: false })
+      ps.stderr.pipe(channel, { end: false })
+      channel.pipe(ps.stdin)
+    })
+  }
   const paired = username => devices.some(device => device.username === username)
   let networkStatus = ''
   const canUseDesktop = username => !fixedRoot && devices.some(device => device.username === username && device.desktopRoot === root)
@@ -48,8 +91,8 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
   const canUseCodex = username => !filesOnly && fixedRoot && paired(username)
   const canUpload = username => fixedRoot ? canUseCodex(username) : shared(username) && devices.some(d => d.username === username && d.uploadRoot === root)
   const shared = username => canUseDesktop(username) || canUseDesktopAll(username)
-  const canPreview = username => !coopOnly && (fixedRoot ? canUseCodex(username) : shared(username)) &&
-    devices.some(d => d.username === username && (d.previewRoot === root || (fixedRoot && d.previewRoot === undefined)))
+  const canPreview = username => !coopOnly && (fixedRoot ? canUseCodex(username) : shared(username))
+  const allFolders = username => canPreview(username) && devices.some(d => d.username === username && d.allFolders === true)
   // An explicit device restriction always wins, including after a restart.
   const canControl = username => !filesOnly && devices.some(d => d.username === username && (fixedRoot
     ? d.controlRoot === undefined || d.controlRoot === root
@@ -75,16 +118,28 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     render(preset === "workspace-write" ? "手机申请项目写入和审批" : "手机申请完全访问，请核对设备", true, username)
     return true
   }
+  function rememberName(username, name) {
+    if (!name || !devices.some(d => d.username === username && d.name !== name)) return
+    return enqueue(async () => {
+      if (closed || !paired(username)) return
+      const updated = devices.map(d => d.username === username ? { ...d, name } : d)
+      await save(updated, root)
+      devices = updated
+      render()
+    })
+  }
   function render(status = '', activate = false, requestedDevice) {
     if (!window?.stdin.writable) return
     window.stdin.write(JSON.stringify({ host, port, root, extraRoots, fixedRoot, coopOnly, filesOnly, workspaceTools, background, activate, requestedDevice, devices: devices.map(device => device.username),
+      names: Object.fromEntries(devices.map(d => [d.username, d.name || '手机'])),
       online: [...connections.keys()].filter(paired), networkStatus,
       shared: devices.map(device => device.username).filter(canUseDesktop),
       sharedAll: devices.map(device => device.username).filter(canUseDesktopAll),
       uploads: devices.map(device => device.username).filter(canUpload),
-      previews: devices.map(device => device.username).filter(canPreview),
+      allFolders: devices.map(device => device.username).filter(allFolders),
       cooperation: devices.map(device => device.username).filter(canCooperate),
       controls: devices.map(device => device.username).filter(canControl),
+      terminals: devices.map(device => device.username).filter(canTerminal),
       full: devices.map(device => device.username).filter(canFull),
 
       qr: invite?.image ?? '', expires: invite?.expires ?? 0, status }) + '\n')
@@ -134,13 +189,13 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     render('已连接原设备，保留原有权限', false, username)
     return true
   }
-  async function issue(ticket, channel) {
+  async function issue(ticket, channel, name) {
     await enqueue(async () => {
       if (ticket.root !== root || ticket.used || Date.now() >= ticket.expires || devices.length >= 32) throw new Error('Invalid pairing request')
       ticket.used = true
       const username = 'sd-' + randomBytes(8).toString('hex')
       const password = randomSecret()
-      const updated = [...devices, { username, hash: digest(password), ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
+      const updated = [...devices, { username, hash: digest(password), name, ...(!filesOnly && !coopOnly ? { allFolders: true } : {}), ...(filesOnly ? {} : fixedRoot ? {controlRoot:root,allowFull:!coopOnly} : workAccess('root')) }]
       await save(updated, root)
       devices = updated
       initialized = true
@@ -162,6 +217,26 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       if (!enable) disconnect(username)
       render(enable?'已允许发送附件':'已关闭发送附件')
     })
+    if (action.startsWith('folders:')) return enqueue(async () => {
+      const { username, enable, directory } = JSON.parse(action.slice(8))
+      if (!canPreview(username) || directory !== root || typeof enable !== 'boolean') throw Error('Invalid file scope')
+      const updated = devices.map(d => d.username === username ? { ...d, allFolders: enable } : d)
+      await save(updated, root)
+      devices = updated
+      render(enable ? '可浏览本机所有文件夹' : '仅限默认文件夹及子目录')
+    })
+    if (action.startsWith('terminal:')) return enqueue(async () => {
+      const { username, enable, directory } = JSON.parse(action.slice(9))
+      if (closed || !paired(username) || directory !== root || typeof enable !== 'boolean') throw Error('Invalid terminal grant')
+      const updated = devices.map(d => d.username === username ? { ...d, terminal: enable } : d)
+      if (!enable) {
+        devices = updated
+        stopTerminal(username)
+      }
+      await save(updated, root)
+      devices = updated
+      render(enable ? 'SSH 已开启，可在手机远程主机中打开 PowerShell' : 'SSH 已关闭')
+    })
     if (action.startsWith('coop:')) return enqueue(async () => {
       const {username,enable,directory}=JSON.parse(action.slice(5))
       if (!paired(username)||directory!==root||typeof enable!=='boolean') throw Error('Invalid collaboration grant')
@@ -182,7 +257,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (fixedRoot && action.startsWith('control:')) return enqueue(async () => {
       const { username, enable, directory } = JSON.parse(action.slice(8))
       if (!paired(username) || typeof enable !== 'boolean' || directory !== root) throw new Error('Invalid grant')
-      const updated = devices.map(d => d.username === username ? { ...d, controlRoot: enable ? root : null } : d)
+      const updated = devices.map(d => d.username === username ? { ...d, controlRoot: enable ? root : null, terminal: enable && d.terminal } : d)
       await save(updated, root)
       devices = updated
       if (!enable) disconnect(username)
@@ -198,7 +273,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       if (directory !== root || typeof enable !== 'boolean' || !['root', 'all'].includes(scope) ||
           !devices.some(device => device.username === username)) throw new Error('Device or directory changed')
       const narrowed = scope === 'root' && canUseDesktopAll(username)
-      const change = enable ? workAccess(scope) : { desktopRoot: null, desktopScope: null, uploadRoot: null, previewRoot: null, controlRoot: null }
+      const change = enable ? workAccess(scope) : { desktopRoot: null, desktopScope: null, terminal: false, uploadRoot: null, previewRoot: null, controlRoot: null }
       const updated = devices.map(device => device.username === username ? { ...device, ...change } : device)
       await save(updated, root)
       devices = updated
@@ -218,7 +293,7 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
     if (!fixedRoot && action.startsWith('folder:')) return enqueue(async () => {
       const target = await realpath(action.slice(7))
       if (!path.isAbsolute(target) || !(await stat(target)).isDirectory()) throw new Error('Invalid directory')
-      const updated = devices.map(device => ({ ...device, desktopRoot: null, desktopScope: null, codexRoot: null, coopRoot: null, uploadRoot: null, previewRoot: null, controlRoot: null }))
+      const updated = moveGrants(devices, root, target)
       await save(updated, target)
       devices = updated
       root = target
@@ -283,9 +358,10 @@ export function pairingManager({ record, host, port, user, key, root, save, disc
       return opening
     }
   }
-  return { requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
+  return { rememberName, allFolders, canTerminal, openTerminal, stopTerminal, requestAccess: background && fixedRoot && !filesOnly ? requestAccess : undefined, show, refresh, authenticate, issue, resume, handle, canCooperate, canUseDesktop, canUseDesktopAll, canUseCodex, canPreview, canControl, canFull, canUpload,
     filesOnly, paired, endpoint, connected, showIfNew, get online() { return connections.size }, get root() { return root }, async close() {
     closed = true
+    stopTerminal()
     invite = undefined
     window?.stdin.end()
     await pending

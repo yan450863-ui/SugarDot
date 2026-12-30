@@ -12,7 +12,7 @@
     <string name="desktop_ask_desc">可写入电脑工作目录和临时目录，其他操作按电脑端规则审批。</string>
     <string name="desktop_full_desc">此对话可以在电脑上执行命令、修改或删除文件，无需逐次确认。</string>
     <string name="desktop_control_locked">仅可查看，权限由电脑端控制。</string>
-    <string name="desktop_preview_locked">在电脑配对窗口点「一键开启远程工作」后刷新。</string>
+    <string name="desktop_preview_locked">此文件不在共享范围内，或设备已停止共享。请检查电脑端的「全部文件夹」设置。</string>
     <string name="desktop_preview_size">图片或 PDF 超出 1.5 MiB 预览限制。</string>
     <string name="desktop_preview_error">暂时无法预览，请检查电脑端文件和共享状态。</string>
     <string name="desktop_preview_empty">此目录没有可预览的文件。</string>

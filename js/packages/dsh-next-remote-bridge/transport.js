@@ -66,7 +66,7 @@ function rejectChannel(channel, kind, error) {
   channel.end(`DSH-REMOTE-ERR ${kind} ${detail}\n`)
 }
 
-export function connectClient(sshClient, install, manager, clients, registry) {
+export function connectClient(sshClient, install, manager, clients, registry, localPeer = false) {
   let identity
   sshClient.on('authentication', auth => {
     if (!clients.has(sshClient)) return auth.reject()
@@ -81,6 +81,12 @@ export function connectClient(sshClient, install, manager, clients, registry) {
     sshClient.on('session', (accept, reject) => {
       if (!clients.has(sshClient)) return reject?.()
       const session = accept()
+      let phoneName
+      session.on('env', (ack, decline, info) => {
+        if (info.key !== 'SUGARDOT_PHONE' || typeof info.val !== 'string') return decline?.()
+        phoneName = info.val.replace(/[^\p{L}\p{N}\p{M} ._()+-]/gu, '').trim().slice(0, 48)
+        ack?.()
+      })
       session.on('shell', (_accept, decline) => decline?.())
       session.on('subsystem', (_accept, decline) => decline?.())
       session.on('exec', (acceptExec, rejectExec, info) => {
@@ -90,7 +96,13 @@ export function connectClient(sshClient, install, manager, clients, registry) {
           if (command !== 'sugardot-pair-v1') return rejectExec?.()
           const channel = acceptExec()
           channel.on('error', () => channel.destroy())
-          void manager.issue(identity.ticket, channel)
+          void manager.issue(identity.ticket, channel, phoneName)
+          return
+        }
+        if (phoneName) void manager.rememberName(identity.username, phoneName)
+        if (command === 'sugardot-powershell-v1') {
+          if (!localPeer || !manager.canTerminal(identity.username)) return rejectExec?.()
+          manager.openTerminal(identity.username, acceptExec())
           return
         }
         if (command.startsWith('sugardot-resume-v1 ')) {

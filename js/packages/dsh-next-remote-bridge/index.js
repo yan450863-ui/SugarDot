@@ -156,6 +156,7 @@ export async function apply(ctx, config) {
     let manager
     const registry = channelRegistry((username, active) => manager.connected(username, active))
     const disconnect = username => {
+      manager?.stopTerminal(username)
       void registry.disconnect(username)
       for (const [client, owner] of clients) if (!username || owner === username) {
         clients.delete(client)
@@ -193,9 +194,9 @@ export async function apply(ctx, config) {
         async listen(address) {
           const server = new ssh2.Server({
             hostKeys: [record.privateKey], keepaliveInterval: 15000, keepaliveCountMax: 3,
-          }, client => {
+          }, (client, info) => {
             clients.set(client, undefined)
-            connectClient(client, installSdkChannel.bind(null, ctx), manager, clients, registry)
+            connectClient(client, installSdkChannel.bind(null, ctx), manager, clients, registry, isPrivateIpv4(info.ip))
             client.once('close', () => clients.delete(client))
           })
           await new Promise((resolve, reject) => {

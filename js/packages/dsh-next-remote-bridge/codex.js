@@ -173,7 +173,7 @@ function inside(root, directory) {
     relative !== '..' && !relative.startsWith('..' + path.sep)
 }
 
-function history(thread, before, rich = false, files = false) {
+function history(thread, before, rich = false, files = false, base, wide) {
   const messages = []
   let seq = 0
   let size = 0
@@ -185,7 +185,7 @@ function history(thread, before, rich = false, files = false) {
       const text = user
         ? (item.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('')
         : item.type === 'agentMessage' ? item.text : tool?.title || tool?.kind || ''
-      const refs = files ? messageFiles(thread.cwd,text || '',user ? item.content : [item]) : []
+      const refs = files ? messageFiles(thread.cwd,text || '',user ? item.content : [item],base,wide) : []
       if ((!text && !refs.length) || ++seq >= before) continue
       const body = !text ? refs[0].name : text.length > 96_000 ? text.slice(0, 96_000) + '…' : text
       messages.push({ seq, role: user ? 'user' : tool ? 'tool' : 'assistant', text: body, itemId: item.id, ...(refs.length ? {attachments:refs} : {}),
@@ -200,9 +200,9 @@ function history(thread, before, rich = false, files = false) {
   return { messages, more }
 }
 
-export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = [], preview = () => false) {
-  const files = projectFiles(signal)
+export function codexChannel(root, allowed, signal, start = appServer, controls = () => false, fullAllowed = () => false, uploads = () => false, extraRoots = [], preview = () => false, allFolders = () => false) {
   const rootPath = path.resolve(root)
+  const files = projectFiles(signal, rootPath, allFolders)
   const roots = [rootPath, ...extraRoots].map(p => path.resolve(p)).sort((a,b) => b.length-a.length)
   const projectRoot = dir => roots.find(base => inside(base,dir))
   let rootReal
@@ -683,7 +683,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
         }
       }
       const selected = await selectedModel(state, thread)
-      const page = history(thread, params.before ?? Infinity, params.tools === 1, !!preview())
+      const page = history(thread, params.before ?? Infinity, params.tools === 1, !!preview(), rootPath, allFolders())
       const latest = thread.turns?.at(-1)
       if (params.before == null && params.stream === 1 && typeof params.notify === 'function') {
         watch = { id, notify: params.notify }

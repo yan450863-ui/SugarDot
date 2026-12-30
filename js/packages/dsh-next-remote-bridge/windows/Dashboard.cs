@@ -157,7 +157,7 @@ partial class Bridge {
             var d=new CheckBox{Left=234,Top=16,Width=198,Text="DSH NEXT",Checked=dReady,Enabled=dReady};
             var picture=new PictureBox{Left=56,Top=99,Width=350,Height=350,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.White};
             f.Controls.AddRange(new Control[]{c,d,picture});
-            Hint(f,"仅供本人手机扫描。两项同时选中时需新版手机端，旧版请单选。配对会授予所选项目的对话和操作权限。",47,52);
+            Hint(f,"仅供本人手机扫描。新设备可续聊、审批和浏览本机磁盘。重扫保留原权限，SSH 默认关闭。",47,52);
             var note=Hint(f,"",460,62);DateTime until=DateTime.MinValue;
             Action clear=()=>{var old=picture.Image;picture.Image=null;if(old!=null)old.Dispose();clock.Stop();};
             Button refresh=null;

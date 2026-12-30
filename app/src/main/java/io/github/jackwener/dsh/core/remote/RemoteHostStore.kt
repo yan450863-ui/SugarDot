@@ -153,6 +153,7 @@ class RemoteHostStore @Inject constructor(@ApplicationContext private val contex
         privateKey = if (host.auth == RemoteAuth.Key) secret(host, RemoteHost.Secret.Key) else null,
         passphrase = if (host.auth == RemoteAuth.Key) secret(host, RemoteHost.Secret.Passphrase) else null,
         trustedHostKey = host.hostKey,
+        phoneName = if (host.displayKind == RemoteKind.CodexBridge || host.displayKind == RemoteKind.DshNext) RemotePairing.phoneName() else null,
     )
 
     /** The remote dsh's environment: this phone's DeepSeek API key (when shared), then the user's variables. */

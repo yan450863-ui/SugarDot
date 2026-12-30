@@ -69,7 +69,7 @@ partial class Bridge {
             });
             var remove=Item(f,"移除所选",238,244,202,()=>{if(list.SelectedIndex>0)list.Items.RemoveAt(list.SelectedIndex);});
             remove.Enabled=false;list.SelectedIndexChanged+=(o,e)=>remove.Enabled=list.SelectedIndex>0;
-            Hint(f,"修改范围会断开 Codex，可能需要重新扫码。移除项目会保留电脑文件。",296,54);
+            Hint(f,"这些项目用于新建和查看对话。修改后保留配对和共享选项，不删除文件。",296,54);
             Item(f,"取消",22,355,202,()=>f.Close());
             Item(f,"保存范围",238,355,202,()=>{
                 var dirs=list.Items.Cast<string>().Skip(1).ToArray();
@@ -82,14 +82,12 @@ partial class Bridge {
         }
     }
     void PowerShellInfo(){
-        using(var f=Sheet("手机 PowerShell · Windows OpenSSH",344)){
-            var running=Process.GetProcessesByName("sshd").Length>0;
-            Hint(f,running?"检测到 OpenSSH 服务进程，请确认实际端口。":"未检测到 sshd。请先在 Windows 可选功能安装 OpenSSH 服务器并启动服务。",22,56);
-            Hint(f,"在糖点的远程主机中添加 SSH，输入电脑地址、端口和 Windows 用户，在登录信息下选择 PowerShell。仅在可信网络使用。",89,78);
-            Hint(f,"首次连接需核对主机指纹。用电脑 PowerShell 查看：",173,32);
-            var command=new TextBox{ReadOnly=true,Multiline=true,Text=@"Get-ChildItem $env:ProgramData\ssh\ssh_host_*.pub | ForEach-Object { ssh-keygen -lf $_.FullName }",Left=22,Top=204,Width=416,Height=62};
-            f.Controls.Add(command);
-            Item(f,"完成",238,280,200,()=>f.Close(),true);f.ShowDialog(panel);
+        using(var f=Sheet("手机 PowerShell · 内置 SSH",248)){
+            Hint(f,"选择已连接的服务，在「我的设备」中选中手机，点击「开启 SSH」。手机在远程主机的齿轮中打开 PowerShell。",18,76);
+            Hint(f,"自动使用扫码配对信息，无需配置 Windows 登录或端口。关闭 SSH 会结束该手机在此服务上的终端。",96,70);
+            Item(f,"Codex 设备",22,182,200,()=>{f.Close();ShowCode();},true).Enabled=codexDevices.Enabled;
+            Item(f,"DSH NEXT 设备",234,182,206,()=>{f.Close();ShowDsh();}).Enabled=DshActive();
+            f.ShowDialog(panel);
         }
     }
     void ChooseShare(){
@@ -236,7 +234,7 @@ partial class Bridge {
             Caption(f,"Windows x64   ·   v"+AppVersion,12,143,438,26,10,gray).TextAlign=ContentAlignment.MiddleCenter;
             var card=Block(f,22,187,418,81);
             Caption(card,"适配手机端",18,8,160,29,10,gray);Caption(card,"SugarDot 4.1.8 (163)",166,8,234,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
-            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.10",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
+            Caption(card,"内置 DSH NEXT 插件",18,43,190,29,10,gray);Caption(card,"1.13.0-lan.11",218,43,182,29,10,ink,true).TextAlign=ContentAlignment.MiddleRight;
             var statusLine=Hint(f,lastCheck,278,53);statusLine.TextAlign=ContentAlignment.MiddleCenter;
             Button check=null;check=Item(f,"检查更新",22,343,202,async ()=>{
                 check.Enabled=false;statusLine.Text="正在检查连接助手版本…";

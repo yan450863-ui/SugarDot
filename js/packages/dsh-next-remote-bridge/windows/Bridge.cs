@@ -11,11 +11,12 @@ using System.Reflection;
 using Microsoft.Win32;
 using System.Security.Cryptography;
 using System.Text;
-[assembly: AssemblyVersion("1.13.0.11")]
+[assembly: AssemblyVersion("1.13.0.12")]
 
 partial class Bridge : ApplicationContext {
     static readonly string Home = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SugarDot", "Bridge");
     static readonly string Paused=Path.Combine(Home,"paused.flag");
+    static readonly string PairingOrigin = Path.Combine(Home,"pairing-origin.txt");
     static readonly string Settings = Path.Combine(Home,"project.txt");
     static readonly string Exe = Application.ExecutablePath;
     static readonly string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -391,7 +392,7 @@ partial class Bridge : ApplicationContext {
             var add=new SoftButton{Text="浏览文件夹",Left=508,Top=66,Width=158,Height=44};StyleButton(add,false);
             var list=new ListBox{Left=30,Top=131,Width=630,Height=384,DrawMode=DrawMode.OwnerDrawFixed,ItemHeight=64,BorderStyle=BorderStyle.None,IntegralHeight=false,SelectionMode=SelectionMode.One,AccessibleName="项目默认工作文件夹，单选"};
             var ok=new SoftButton{Left=492,Top=540,Width=174,Height=44,DialogResult=DialogResult.OK};StyleButton(ok,true);
-            var note=new Label{Left=24,Top=532,Width=460,Height=74,ForeColor=gray,Text="模型从此目录开始工作。访问其他位置遵循会话权限，权限不足时需申请。\n只有配对根目录或授权范围变化时，才可能需要重新配对。"};
+            var note=new Label{Left=24,Top=532,Width=460,Height=74,ForeColor=gray,Text="模型从此目录开始工作。访问其他位置遵循会话权限，权限不足时需申请。\n保留配对和共享选项，已授权的手机将改用新目录。"};
             var empty=new Label{Text="正在查找最近使用的文件夹…",TextAlign=ContentAlignment.MiddleCenter,ForeColor=gray,BackColor=Color.White,Left=55,Top=278,Width=580,Height=50};
             form.Controls.AddRange(new Control[]{titleLabel,search,add,list,note,ok,empty});empty.BringToFront();
             form.Paint+=(sender,e)=>{var g=e.Graphics;g.ScaleTransform(form.ClientSize.Width/690f,form.ClientSize.Height/608f);
@@ -466,7 +467,7 @@ partial class Bridge : ApplicationContext {
             }
             if(priorRoots.Length>0){
                 var change=(extra.Length>0?"将更换默认目录，保留其他已授权项目。":"将更换默认工作目录。")+"\n"+selected+
-                    (child!=null?"\n当前 Codex 连接会断开。":"")+"\n只有配对根目录或授权范围变化时，才可能需要重新配对。继续吗？";
+                    (child!=null?"\nCodex 连接将重启。":"")+"\n保留配对和共享选项，已授权的手机将改用新目录。继续吗？";
                 if(MessageBox.Show(panel,change,title,MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
             }
             var keep=extra.Contains(selected,StringComparer.OrdinalIgnoreCase)?priorRoots:extra;
@@ -476,11 +477,17 @@ partial class Bridge : ApplicationContext {
     bool SaveProjects(string primary,string[] others){
         var temp=Settings+"."+Guid.NewGuid().ToString("N");
         try{
+            // The first action after upgrading may be a change of default folder.
+            if(!File.Exists(PairingOrigin) && File.Exists(Settings))File.Copy(Settings,PairingOrigin);
             File.WriteAllLines(temp,new[]{primary}.Concat(others));
             if(File.Exists(Settings))File.Replace(temp,Settings,null);else File.Move(temp,Settings);
         }catch{MessageBox.Show(panel,"无法保存项目，原设置未更改。",title);return false;}
         finally{try{if(File.Exists(temp))File.Delete(temp);}catch(IOException){}}
-        if(child!=null)Stop();File.Delete(Reconnect);root=primary;extra=others;Update();return true;
+        bool restart=child!=null;
+        if(restart)Stop();
+        root=primary;extra=others;Update();
+        if(restart)Launch(false);
+        return true;
     }
     string[] extra=new string[0];
     string[] Roots(){return new[]{root}.Concat(extra).Where(x=>x.Length>0).ToArray();}
@@ -546,6 +553,7 @@ partial class Bridge : ApplicationContext {
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=root,RedirectStandardOutput=true,RedirectStandardInput=true,RedirectStandardError=true};
         p.StartInfo.EnvironmentVariables.Remove("NODE_OPTIONS");p.StartInfo.EnvironmentVariables.Remove("NODE_PATH");
         p.StartInfo.EnvironmentVariables["SUGARDOT_INBOX"]=inbox;
+        p.StartInfo.EnvironmentVariables["SUGARDOT_PAIRING_ORIGIN"]=File.Exists(PairingOrigin)?File.ReadAllText(PairingOrigin):"";
         p.StartInfo.EnvironmentVariables["SUGARDOT_EXTRA_PROJECTS"]=String.Join("\n",extra);
         session=null;terminalPort=0;p.StartInfo.EnvironmentVariables.Remove("SUGARDOT_LOCAL_SESSION");
         if(shared){

@@ -12,7 +12,7 @@
     <string name="desktop_ask_desc">Allow writes to the project and temporary folders. Other actions follow computer approval rules.</string>
     <string name="desktop_full_desc">This chat can run commands, edit and delete files on the computer without further approval.</string>
     <string name="desktop_control_locked">View only. Allow permission changes for this device in the computer plugin, then refresh.</string>
-    <string name="desktop_preview_locked">Enable file previews for this device in the computer plugin, then refresh.</string>
+    <string name="desktop_preview_locked">The file is outside the shared folder or sharing has stopped. Check All folders on the PC.</string>
     <string name="desktop_preview_size">This image or PDF exceeds the 1.5 MiB preview limit.</string>
     <string name="desktop_preview_error">Preview unavailable. Check the file and sharing settings on the computer.</string>
     <string name="desktop_preview_empty">No files to preview here.</string>

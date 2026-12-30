@@ -3,6 +3,9 @@
     <string name="pc_folder_error">无法使用此目录。请确认电脑端已更新并允许预览，重新打开目录后再试。</string>
     <string name="pc_no_children">没有可选的子目录</string>
     <string name="pc_more">加载更多</string>
+    <string name="pc_ps_saved">使用已配对的手机连接</string>
+    <string name="pc_drives">本机磁盘</string>
+    <string name="pc_ps_paired">在电脑助手的设备管理中为这台手机开启 SSH，即可使用配对信息连接。找不到开关时请更新助手或 DSH 插件。</string>
     <string name="pc_ps_hint">填写 SSH 登录信息后打开电脑命令行，无需 DSH</string>
     <string name="pc_reconnect">重新连接</string>
     <string name="pc_stop">断开</string>

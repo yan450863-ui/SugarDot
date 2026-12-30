@@ -12,7 +12,7 @@
     <string name="desktop_ask_desc">Запись в рабочую и временную папки. Для остальных действий действуют правила компьютера.</string>
     <string name="desktop_full_desc">Чат сможет выполнять команды, менять и удалять файлы на компьютере без подтверждения.</string>
     <string name="desktop_control_locked">Только просмотр. Разрешите этому устройству смену прав в плагине на компьютере и обновите данные.</string>
-    <string name="desktop_preview_locked">Включите просмотр файлов для устройства в плагине на компьютере и обновите данные.</string>
+    <string name="desktop_preview_locked">Файл вне общей папки или доступ отключён. Проверьте настройку «Все папки» на ПК.</string>
     <string name="desktop_preview_size">Размер изображения или PDF больше 1,5 МиБ.</string>
     <string name="desktop_preview_error">Проверьте файл и настройки доступа на компьютере.</string>
     <string name="desktop_preview_empty">Нет файлов для просмотра.</string>

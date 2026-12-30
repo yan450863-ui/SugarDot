@@ -42,6 +42,7 @@ data class SshTarget(
     /** OpenSSH public key line of the trusted host key. */
     val trustedHostKey: String? = null,
     val pairingFingerprint: String? = null,
+    val phoneName: String? = null,
 ) {
     override fun toString() = "SshTarget($user@$host:$port)" // never the secrets
 }
@@ -156,8 +157,11 @@ class SshConnection private constructor(
          */
         fun open(target: SshTarget, command: String): SshConnection = connect(target, command, false)
 
-        fun powerShell(target: SshTarget): SshConnection =
-            connect(target, "powershell.exe -NoLogo -NoProfile -NonInteractive -Command -", true)
+        fun powerShell(target: SshTarget, paired: Boolean = false): SshConnection {
+            if (paired) require(target.trustedHostKey != null)
+            val command = if (paired) "sugardot-powershell-v1" else "powershell.exe -NoLogo -NoProfile -NonInteractive -Command -"
+            return connect(target, command, true)
+        }
 
         private fun connect(target: SshTarget, command: String, terminal: Boolean): SshConnection {
             var presented: PublicKey? = null
@@ -193,6 +197,7 @@ class SshConnection private constructor(
                     throw RemoteException(RemoteException.Kind.Auth, e.message ?: "authentication failed", cause = e)
                 }
                 val channel = session.createExecChannel(command)
+                target.phoneName?.let { channel.setEnv("SUGARDOT_PHONE", it) }
                 if (terminal) channel.setRedirectErrorStream(true)
                 channel.open().verify(CONNECT_TIMEOUT)
                 if (terminal) {

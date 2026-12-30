@@ -20,12 +20,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 
 @Composable
-internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: (String, String) -> Unit) {
+internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: ((String, String) -> Unit)? = null) {
     var attempt by remember { mutableIntStateOf(1) }
     var transcript by remember { mutableStateOf("") }
     var line by remember { mutableStateOf("") }
     val scroll = rememberScrollState()
     val context = LocalContext.current
+    val paired = trust == null
+    val hint = stringResource(R.string.pc_ps_paired)
     val address = "${target.user}@${target.host}:${target.port}"
     key(target, attempt) {
         var ready by remember { mutableStateOf(false) }
@@ -37,7 +39,7 @@ internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: (String, St
             if (finished) return@LaunchedEffect
             try {
                 withContext(Dispatchers.IO) {
-                    SshConnection.powerShell(target).use { ssh ->
+                    SshConnection.powerShell(target, paired).use { ssh ->
                         ensureActive()
                         val reader = launch {
                             val stream = ssh.stdout.reader(Charsets.UTF_8)
@@ -61,7 +63,8 @@ internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: (String, St
                 }
             } catch (e: CancellationException) { throw e }
             catch (e: RemoteException) {
-                if (e.kind == RemoteException.Kind.HostKeyUnknown) unknown = e
+                if (e.kind == RemoteException.Kind.HostKeyUnknown && trust != null) unknown = e
+                else if (paired && e.kind == RemoteException.Kind.Other) append(hint)
                 else append("\n" + RemoteErrors.message(context, e))
             } catch (e: Exception) { append("\n" + e.message.orEmpty()) }
             finally { ready = false; finished = true }
@@ -78,6 +81,9 @@ internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: (String, St
                     DButton(stringResource(R.string.cancel), close, variant = BtnVariant.Ghost)
                     if (!finished && !ready) Spinner(18.dp)
                 }
+                if (finished && paired && transcript.isEmpty() && attempt != 0) {
+                    Text(hint, style = DshType.s14, color = Dsh.colors.labelSecondary)
+                }
                 SelectionContainer(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
                     Text(transcript, style = DshType.mono11, color = Dsh.colors.labelPrimary)
                 }
@@ -87,7 +93,7 @@ internal fun PcTerminal(target: SshTarget, close: () -> Unit, trust: (String, St
                 }, enabled = ready && line.isNotBlank())
             }
         }
-        unknown?.let { e ->
+        if (trust != null) unknown?.let { e ->
             DDialog(close, stringResource(R.string.remote_trust_title), buttons = {
                 DButton(stringResource(R.string.cancel), close, variant = BtnVariant.Outline)
                 DButton(stringResource(R.string.remote_trust), { trust(e.presentedKey!!, e.presentedFingerprint!!) })

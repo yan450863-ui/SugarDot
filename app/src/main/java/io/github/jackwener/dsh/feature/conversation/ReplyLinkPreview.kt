@@ -17,13 +17,18 @@ import io.github.jackwener.dsh.feature.browser.ReplyLinkBrowserActivity
 import io.github.jackwener.dsh.feature.browser.replyLinkUrl
 
 internal val LocalReplyLinkOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
+internal val LocalReplyFileOpener = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+internal fun desktopFileLink(uri: String) =
+    WorkspaceArtifactPaths.isLocalLink(uri) || Regex("^[A-Za-z]:[/\\\\]").containsMatchIn(uri)
 
 @Composable
 internal fun ReplyLinkPreview(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val openInCapsule = LocalReplyLinkOpener.current
+    val openFile = LocalReplyFileOpener.current
     val scope = rememberCoroutineScope()
-    val opener = remember(context, openInCapsule, scope) {
+    val opener = remember(context, openInCapsule, openFile, scope) {
         object : UriHandler {
             override fun openUri(uri: String) {
                 val module = jianModuleLinkId(uri)
@@ -36,6 +41,7 @@ internal fun ReplyLinkPreview(content: @Composable () -> Unit) {
                     }
                     return
                 }
+                if (openFile != null && desktopFileLink(uri)) return openFile(uri)
                 replyLinkUrl(uri)?.let {
                     if (openInCapsule != null) openInCapsule(it)
                     else context.startActivity(ReplyLinkBrowserActivity.intent(context, it))

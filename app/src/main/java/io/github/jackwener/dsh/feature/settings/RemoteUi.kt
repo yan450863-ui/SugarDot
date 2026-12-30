@@ -130,6 +130,7 @@ class RemoteViewModel @Inject constructor(
     }
     fun reconnectWeb(id: String) { remotes.engine(id).connect() }
     fun disconnect(id: String) { remotes.disconnect(id) }
+    fun pairedTarget(host: RemoteHost) = store.target(host)
     fun storedEnv(host: RemoteHost): String = store.secret(host, RemoteHost.Secret.Env).orEmpty()
     fun hasSecret(host: RemoteHost, kind: RemoteHost.Secret) = store.secret(host, kind) != null
 
@@ -530,6 +531,15 @@ fun RemoteHostPage(vm: RemoteViewModel, hostId: String?, onDone: () -> Unit) {
             DButton("移除", { ask = false; vm.delete(existing.id, onDone) }, variant = BtnVariant.Danger)
         }) { Text("断开本机对话中的连接，保留两端已传输的文件。") }
         return
+    }
+    if (existing?.desktopBridge == true && !existing.coopOnly) {
+        var terminal by remember(existing) { mutableStateOf(false) }
+        SettingsGroupTitle(existing.displayName)
+        SettingsCard {
+            SettingsRow("PowerShell", stringResource(R.string.pc_ps_saved), divider = false,
+                onClick = { terminal = true }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = c.labelTertiary) })
+        }
+        if (terminal) PcTerminal(remember(existing) { vm.pairedTarget(existing) }, { terminal = false })
     }
     val id = rememberSaveable { hostId ?: vm.newId() }
     var name by rememberSaveable { mutableStateOf(existing?.displayName.orEmpty()) }

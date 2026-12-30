@@ -1,6 +1,6 @@
 {
   "name": "sugardot-remote-bridge",
-  "version": "1.13.0-lan.10",
+  "version": "1.13.0-lan.11",
   "description": "Pair SugarDot with DSH NEXT or Codex through the active client.",
   "private": true,
   "type": "module",

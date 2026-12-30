@@ -5,6 +5,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DesktopAttachmentTest {
+    @Test fun fileLinksStaySeparateFromWebAndModuleLinks() {
+        for (uri in listOf("报告.pdf", "sub/report.md#L5", "D:/工作间/a.txt", "D:\\工作间\\a.txt",
+            "/D:/工作间/b.pdf", "file:///D:/a%20b.html", "sandbox:/mnt/data/a.pdf")) {
+            assertTrue(uri, desktopFileLink(uri))
+        }
+        for (uri in listOf("https://example.org/a.pdf", "jian://module/1", "#heading", "//host/share", "content://id")) {
+            assertFalse(uri, desktopFileLink(uri))
+        }
+    }
+
     @Test fun questionRepliesShowOnlyTheQuestionsAndAnswers() {
         val reply = DesktopMessage(1, "user", """
             <send_user_message_question_reply>
