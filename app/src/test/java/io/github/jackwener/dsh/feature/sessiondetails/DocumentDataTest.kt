@@ -19,9 +19,21 @@ class DocumentDataTest {
 
     @Test fun officeTextReadsRunsAndOrdersSlidesNumerically() {
         fun paragraph(value: String) = "<p><r><t>$value</t></r></p>"
-        assertEquals("共享文档", officeText(zip("word/document.xml" to paragraph("共享文档")), false))
+        assertEquals("共享文档", officeText(zip("word/document.xml" to paragraph("共享文档")), false).text)
         val slides = zip("ppt/slides/slide10.xml" to paragraph("末页"), "ppt/slides/slide2.xml" to paragraph("次页"))
-        assertEquals("次页\n\n末页", officeText(slides, true))
+        assertEquals("次页\n\n末页", officeText(slides, true).text)
+    }
+
+    @Test fun officeRoutesAndRespectsPresentationOrder() {
+        assertEquals(DocumentKind.Word, documentKind("报告.DOCX", "application/zip"))
+        assertEquals(DocumentKind.Slides, documentKind("deck", "application/vnd.openxmlformats-officedocument.presentationml.presentation"))
+        val slides = zip(
+            "ppt/presentation.xml" to """<p xmlns:r="urn:r"><sldId id="1" r:id="b"/><sldId id="2" r:id="a"/></p>""",
+            "ppt/_rels/presentation.xml.rels" to """<r><Relationship Id="a" Target="slides/slide1.xml"/><Relationship Id="b" Target="slides/slide2.xml"/></r>""",
+            "ppt/slides/slide1.xml" to "<p><t>last</t></p>", "ppt/slides/slide2.xml" to "<p><t>first</t><tab/><t>cell</t></p>")
+        assertEquals(OfficePreview("first\tcell\n\nlast", false), officeText(slides, true))
+        val long = zip("word/document.xml" to ("<p><t>" + "字".repeat(250001) + "</t></p>"))
+        assertTrue(officeText(long, false).partial)
     }
 
     @Test fun csvHandlesQuotesNewlinesAndSparseRows() {

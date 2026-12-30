@@ -20,7 +20,6 @@ import io.github.jackwener.dsh.core.workspace.WorkspaceText
 import io.github.jackwener.dsh.feature.sessiondetails.ReadOnlyDocument
 import io.github.jackwener.dsh.feature.sessiondetails.ReadOnlyFilePreview
 import io.github.jackwener.dsh.feature.sessiondetails.documentKind
-import io.github.jackwener.dsh.feature.sessiondetails.officeText
 import java.io.File
 import java.util.UUID
 import kotlinx.serialization.json.put
@@ -162,14 +161,11 @@ internal fun DesktopFilePreview(chat: DesktopChat, id: String, path: String, fil
             if (doc.kind == "text") return@ReadOnlyFilePreview text(doc.content, doc.truncated)
             local.writeBytes(previewBytes(doc.content))
         } else {
-            val ext = name.substringAfterLast('.').lowercase()
-            val office = ext == "docx" || ext == "pptx"
             if (file.size > 64L * 1024 * 1024 ||
-                (!office && file.kind != "image" && documentKind(name, "") == null)) {
+                (file.kind != "image" && documentKind(name, "") == null)) {
                 return@ReadOnlyFilePreview ReadOnlyDocument(name, "application/octet-stream", null)
             }
             local.outputStream().use { chat.download(id, path, it, previewOnly = true) { _, _ -> } }
-            if (office) return@ReadOnlyFilePreview text(officeText(local, ext == "pptx"))
         }
         ReadOnlyDocument(name, if (file.kind == "image") "image/*" else "application/octet-stream", null, local)
     }

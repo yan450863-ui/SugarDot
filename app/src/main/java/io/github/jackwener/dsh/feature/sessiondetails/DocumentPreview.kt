@@ -6,6 +6,9 @@ import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.res.stringResource
+import io.github.jackwener.dsh.R
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -96,6 +99,19 @@ internal fun DocumentPreview(kind: DocumentKind, file: File?, stream: (() -> Inp
 @Composable
 private fun LocalDocument(kind: DocumentKind, file: File) {
     when (kind) {
+        DocumentKind.Word, DocumentKind.Slides -> PreviewLoad(file, { officeText(file, kind == DocumentKind.Slides) }) { doc ->
+            val context = LocalContext.current
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (doc.partial) Text(stringResource(R.string.sd_preview_truncated), Modifier.weight(1f).padding(start = 12.dp), style = DshType.xs13)
+                IconBtn(R.drawable.dsw_copy_outline, { copyText(context, doc.text) }, contentDescription = stringResource(R.string.sd_copy))
+            }
+            val blocks = remember(doc) { doc.text.chunked(4096) }
+            SelectionContainer {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)) {
+                    items(blocks.size) { i -> Text(blocks[i], style = DshType.base16, color = Dsh.colors.labelPrimary) }
+                }
+            }
+        }
         DocumentKind.Archive -> PreviewLoad(file, { archiveIndex(file) }) { ArchiveBrowser(it) }
         DocumentKind.Pdf -> PdfViewer(file)
         DocumentKind.Workbook -> PreviewLoad(file, { workbookSheets(file) }) { sheets ->
