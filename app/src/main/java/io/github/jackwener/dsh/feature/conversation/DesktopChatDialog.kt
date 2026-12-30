@@ -429,7 +429,9 @@ internal fun ColumnScope.DesktopConversation(chat: DesktopChat, id: String, brow
     val pickerOpen = menu == "models" && dock.open && !drawerOpen
     val bottomSpace = composerBottomSpace(dock, pickerOpen, drawerOpen)
     Box(Modifier.weight(1f).fillMaxWidth().onSizeChanged { dock.viewportHeightPx = it.height }) {
-        CompositionLocalProvider(LocalComposerOutsideTap provides outside, LocalModelPickerDock provides dock) {
+        val openFile = rememberDesktopFileOpener(chat, id, page.preview, page.downloads)
+        CompositionLocalProvider(LocalComposerOutsideTap provides outside, LocalModelPickerDock provides dock,
+            LocalReplyFileOpener provides openFile) {
             Column(with(outside) { Modifier.observe() }.fillMaxSize().then(bottomSpace)) {
                 if (page.messages.isEmpty() && !page.running && !page.more) {
                     Box(Modifier.weight(1f).fillMaxWidth()) {

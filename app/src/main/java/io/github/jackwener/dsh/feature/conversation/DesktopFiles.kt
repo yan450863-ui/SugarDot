@@ -25,6 +25,30 @@ import java.io.File
 import java.util.UUID
 import kotlinx.serialization.json.put
 
+@Composable
+internal fun rememberDesktopFileOpener(chat: DesktopChat, id: String, access: String?, downloads: Boolean): (String) -> Unit {
+    val context = LocalContext.current
+    var link by remember(chat, id, access) { mutableStateOf<String?>(null) }
+    var selected by remember(chat, id, access) { mutableStateOf<DesktopFile?>(null) }
+    LaunchedEffect(chat, id, access, link) {
+        val target = link ?: return@LaunchedEffect
+        try {
+            if (access == "available") {
+                selected = chat.request("files", id) { put("link", target) }.files.singleOrNull()?.takeIf { it.path != null }
+            }
+        } catch (e: Exception) {
+            desktopError(e)
+        }
+        if (selected == null) {
+            val message = if (access == "grant") R.string.desktop_preview_locked else R.string.desktop_preview_error
+            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+        link = null
+    }
+    selected?.let { DesktopFilePreview(chat, id, checkNotNull(it.path), it, downloads) { selected = null } }
+    return remember(chat, id, access) { { link = it } }
+}
+
 /** Keep preview state in the visible drawer only. Every read is scoped by the desktop plug-in. */
 @Composable
 internal fun ColumnScope.DesktopFiles(chat: DesktopChat, id: String, access: String?, folder: String,

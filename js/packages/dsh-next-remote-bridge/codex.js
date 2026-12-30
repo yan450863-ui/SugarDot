@@ -121,7 +121,8 @@ async function rpcClient(signal, onEvent, transport) {
     pending.delete(data.id)
     if (data.error) {
       const message = typeof data.error.message === 'string' ? data.error.message : 'Codex request failed'
-      entry.reject(new CodexError(/already has an active writer/i.test(message) ? 'writer' : 'unavailable', message))
+      const code = data.error.code === -32601 ? 'unsupported' : /already has an active writer/i.test(message) ? 'writer' : 'unavailable'
+      entry.reject(new CodexError(code, message))
     } else entry.resolve(data.result)
   }, close)
 
@@ -172,9 +173,9 @@ function inside(root, directory) {
     relative !== '..' && !relative.startsWith('..' + path.sep)
 }
 
-function history(thread, before, rich = false, files = false) {
+function history(thread, before, rich = false, files = false, base = 0) {
   const messages = []
-  let seq = 0
+  let seq = base
   let size = 0
   let more = false
   for (const turn of thread.turns ?? []) {
@@ -185,7 +186,11 @@ function history(thread, before, rich = false, files = false) {
         ? (item.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('')
         : item.type === 'agentMessage' ? item.text : tool?.title || tool?.kind || ''
       const refs = files ? messageFiles(thread.cwd,text || '',user ? item.content : [item]) : []
-      if ((!text && !refs.length) || ++seq >= before) continue
+      if (!text && !refs.length) {
+        if (base) seq++ // Paged positions count raw items, including hidden ones.
+        continue
+      }
+      if (++seq >= before) continue
       const body = !text ? refs[0].name : text.length > 96_000 ? text.slice(0, 96_000) + '…' : text
       messages.push({ seq, role: user ? 'user' : tool ? 'tool' : 'assistant', text: body, itemId: item.id, ...(refs.length ? {attachments:refs} : {}),
         ...(rich ? {turnId:turn.id, phase:item.phase, tool:tool ?? undefined} : {}) })
@@ -504,18 +509,69 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
   }
 
   async function readThread(id, includeTurns) {
-    const result = await call('thread/read', { threadId: id, includeTurns }, 60_000)
+    const result = await call('thread/read', { threadId: id, includeTurns }, includeTurns ? 20_000 : 10_000)
     const thread = result?.thread
     if (!thread || thread.id !== id || !await visibleThread(thread)) throw new CodexError('hidden')
     return thread
   }
 
-  async function acquire(id, cwd, state) {
+  // Keep Codex cursors on the desktop. The phone uses numeric message positions
+  // both for paging and to keep already visible rows in place on refresh.
+  async function recentHistory(thread, state, params) {
+    const {before} = params
+    const saved = state.pages?.get(before)
+    if (before != null && !saved) {
+      if (state.newest) throw new CodexError('expired')
+      return
+    }
+    let slice
+    try {
+      slice = await call('thread/items/list', {threadId:thread.id, sortDirection:'desc',
+        limit:36, cursor:saved?.cursor}, 12_000)
+    } catch (error) {
+      if (error.code === 'unsupported' || /unknown (?:variant|method)|method not found|unsupported method|unexpected method/i.test(error.message)) return
+      throw error
+    }
+    if (!Array.isArray(slice?.data)) return
+    const rows = slice.data
+    let end = saved?.end
+    if (!saved?.cursor) {
+      const anchor = state.newest
+      const overlap = anchor ? rows.findIndex(r => r.turnId === anchor.turn && r.item.id === anchor.id) : -1
+      end = (anchor?.seq ?? 1_000_000_000) + (overlap < 0 ? rows.length : overlap)
+      if (rows.length) state.newest = {seq:end, turn:rows[0].turnId, id:rows[0].item.id}
+    }
+    const turns = []
+    for (const {turnId, item} of rows.reverse()) {
+      if (turns.at(-1)?.id !== turnId) turns.push({id:turnId, items:[]})
+      turns.at(-1).items.push(item)
+    }
+    thread.turns = turns
+    const base = end - rows.length
+    const page = history(thread, before ?? Infinity, params.tools === 1, !!preview(), base)
+    if (page.more || slice.nextCursor) {
+      // A large message can fill the phone byte budget partway through a slice.
+      const key = page.messages[0]?.seq ?? base + 1
+      state.pages ??= new Map()
+      state.pages.set(key, page.more ? {cursor:saved?.cursor, end} : {cursor:slice.nextCursor, end:base})
+      page.webBefore = key
+      page.more = true
+    }
+    if (before == null) {
+      const [latest, previous] = await tail(thread.id)
+      reconcile(thread, state, latest, previous)
+      state.lastRead = stamp(latest)
+      if (latest && latest.id === turns.at(-1)?.id) turns.at(-1).status = latest.status
+    }
+    return page
+  }
+
+  async function acquire(id, cwd, state, timeout = 60_000) {
     if (state.loaded) return
     const shared = (await server)?.shared
     const revision = state.policyRevision
     const resumed = await call('thread/resume', { threadId: id, excludeTurns: true,
-      ...(shared ? {} : {cwd, config: unloadConfig}) }, 60_000)
+      ...(shared ? {} : {cwd, config: unloadConfig}) }, timeout)
     if (!resumed?.thread || resumed.thread.id !== id || !await visibleThread(resumed.thread)) throw new CodexError('hidden')
     if (revision === state.policyRevision) {
       if (shared) syncPolicy(state, policyOf(resumed))
@@ -651,7 +707,7 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     let state = known.get(id)
     let loaded
     if (action === 'read' && !state) {
-      loaded = await readThread(id, true)
+      loaded = await readThread(id, false)
       state = remember(loaded)
     }
     if (!state) throw new CodexError('hidden')
@@ -662,20 +718,24 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
     if (action === 'read') {
       thread = loaded ?? (state.fresh
         ? { id, cwd: rootPath, turns: [] }
-        : await readThread(id, true))
-      if (params.before == null) thread = await completeHistory(thread, state)
+        : await readThread(id, false))
+      const recent = !state.fresh && await recentHistory(thread, state, params)
+      if (!recent) {
+        if (!state.fresh) thread = await readThread(id, true)
+        if (params.before == null) thread = await completeHistory(thread, state)
+      }
       // Subscribe only on a common desktop server. Never claim an independent writer on open.
       if (params.syncPolicy === 1 && params.before == null && (await server)?.shared && !writing.has(id)) {
         state.synced = true
         if (!state.loaded) {
           writing.add(id)
-          try { await acquire(id, await realpath(thread.cwd), state) }
+          try { await acquire(id, await realpath(thread.cwd), state, 10_000) }
           catch (e) { if (e.code !== 'busy') throw e }
           finally { writing.delete(id) }
         }
       }
       const selected = await selectedModel(state, thread)
-      const page = history(thread, params.before ?? Infinity, params.tools === 1, !!preview())
+      const page = recent || history(thread, params.before ?? Infinity, params.tools === 1, !!preview())
       const latest = thread.turns?.at(-1)
       if (params.before == null && params.stream === 1 && typeof params.notify === 'function') {
         watch = { id, notify: params.notify }
@@ -700,6 +760,12 @@ export function codexChannel(root, allowed, signal, start = appServer, controls 
       }
       if (params.metrics === 1 && params.before == null) {
         result.summary = codexMetrics(thread, state.usage)
+        if (recent?.more) {
+          // A window of items cannot provide totals for the whole conversation.
+          delete result.summary.turns
+          delete result.summary.tools
+          delete result.summary.compactions
+        }
       }
       if (params.workspace === 1) {
         result.folder = path.basename(thread.cwd)

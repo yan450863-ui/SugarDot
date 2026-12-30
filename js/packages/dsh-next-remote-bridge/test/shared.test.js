@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {mkdtemp, mkdir, readFile, realpath, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
+import {pathToFileURL} from 'node:url'
 import {randomUUID,createHash} from 'node:crypto'
 import {desktopChannel} from '../desktop.js'
 import {codexChannel} from '../codex.js'
@@ -93,6 +94,13 @@ for (const source of ['codex','dsh']) test(source+' opens shared project files, 
   assert.deepEqual(page.messages[0].attachments.map(a=>a.path),[file,'photo.png'])
   const list=await call('files',{downloads:1})
   assert.ok(list.files.some(i=>i.name===file && i.kind==='file' && i.size===bytes.length))
+  for (const link of [path.join(cwd,file), pathToFileURL(path.join(cwd,file)).href+'#L3',
+    './'+encodeURIComponent(file)+':2:4', ...(process.platform==='win32'?['/'+path.join(cwd,file).replaceAll('\\','/')]:[])]) {
+    assert.deepEqual((await call('files',{link})).files,[{name:file,path:file,kind:'file',size:bytes.length}])
+  }
+  for (const link of ['https://example.org/a.html','../missing.pdf','%2e%2e/outside.txt','file://host/share/a.txt']) {
+    assert.ok((await call('files',{link})).error)
+  }
   assert.equal((await call('preview',{path:'index.html'})).document.content,'<strong>Test</strong>')
   await writeFile(path.join(cwd,'style.css'),'p {color:red}')
   await writeFile(path.join(cwd,'index.html'),'<link rel="stylesheet" href="style.css"><img src="photo.png"><img src="https://example.org/external.png">')
@@ -114,4 +122,5 @@ for (const source of ['codex','dsh']) test(source+' opens shared project files, 
   grant=false
   assert.equal((await call('fileNext',{transfer:'c',offset:first.offset})).error,'files-locked')
   assert.equal((await call('preview',{path:'photo.png'})).error,'files-locked')
+  assert.equal((await call('files',{link:file})).error,'files-locked')
 })

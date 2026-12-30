@@ -38,12 +38,15 @@ export async function checkNode(root, candidate, directory) {
 export async function desktopPreview(root, action, params, allowed) {
   try {
     if (!allowed()) return { error: 'files-locked' }
-    const relative = params.path ?? ''
+    const link = action === 'files' && params.link != null
+    const file = link && linkedFile(root, params.link)
+    if (link && !file) bad()
+    const relative = link ? file.path : params.path ?? ''
     if (typeof relative !== 'string' || relative.length > 2048) bad()
     const parts = relative === '' ? [] : relative.split('/')
     if (parts.length > 48 || !parts.every(permitted)) bad()
-    const listing = action === 'files'
-    if (!listing && (action !== 'preview' || !parts.length)) bad()
+    const listing = action === 'files' && !link
+    if (!listing && ((!link && action !== 'preview') || !parts.length)) bad()
     let target = root
     let stat = await checkNode(root, root, true)
     for (const [i, name] of parts.entries()) {
@@ -51,6 +54,7 @@ export async function desktopPreview(root, action, params, allowed) {
       stat = await checkNode(root, target, listing || i < parts.length - 1)
     }
     if (!allowed()) return { error: 'files-locked' }
+    if (link) return { files: [{ ...file, size: stat.size }] }
     if (listing) {
       const offset = params.offset ?? 0
       if (!Number.isSafeInteger(offset) || offset < 0 || offset > 5000) bad()
@@ -107,24 +111,34 @@ export async function desktopPreview(root, action, params, allowed) {
 }
 
 // File references are relative to the conversation's shared folder. Revalidate at every read.
+function linkedFile(root, value) {
+  if (typeof value !== 'string' || value.length > 2048) return
+  let file = value.trim().replace(/[?#].*$/, '').replace(/:\d+(?::\d+)?$/, '')
+  if (!file || /^[\\/]{2}/.test(file)) return
+  if (/^[a-z][a-z\d+.-]*:/i.test(file) && !/^(?:file:|sandbox:\/|[a-z]:[\\/])/i.test(file)) return
+  try {
+    if (/^file:/i.test(file)) {
+      const url = new URL(file)
+      if (url.hostname && url.hostname !== 'localhost') return
+      file = fileURLToPath(url)
+    } else file = decodeURIComponent(file.replace(/^sandbox:/i, ''))
+  } catch { return }
+  if (process.platform === 'win32' && /^\/[a-z]:\//i.test(file)) file = file.slice(1)
+  const absolute = path.resolve(root, file)
+  if (!insideRoot(root, absolute)) return
+  const rel = path.relative(root, absolute).split(path.sep).join('/')
+  const name = path.basename(absolute)
+  if (!rel.split('/').every(permitted) || !path.extname(name) && !format(name)) return
+  return { path: rel, name, kind: format(name) || 'file' }
+}
+
 export function messageFiles(root, text, blocks = []) {
   if (!root) return []
   const refs = new Map()
   function add(value) {
-    if (typeof value !== 'string' || value.length > 2048 || refs.size >= 12) return
-    let file = value.trim()
-    if (!file || /^(?:https?|data|blob):/i.test(file)) return
-    try {file = decodeURIComponent(file)} catch {return}
-    if (file.startsWith('file:')) {
-      try {file=fileURLToPath(file)} catch {return}
-    }
-    if (process.platform === 'win32' && /^\/[a-z]:\//i.test(file)) file=file.slice(1)
-    const absolute = path.resolve(root,file)
-    if (!insideRoot(root,absolute)) return
-    const rel = path.relative(root,absolute).split(path.sep).join('/')
-    const name = path.basename(absolute)
-    if (!rel.split('/').every(permitted) || !path.extname(name)) return
-    refs.set(rel,{path:rel,name,kind:format(name) || 'file'})
+    if (refs.size >= 12) return
+    const file = linkedFile(root, value)
+    if (file) refs.set(file.path, file)
   }
   for (const block of blocks) {
     if (['image','file','localImage','imageView','imageGeneration'].includes(block?.type)) {
