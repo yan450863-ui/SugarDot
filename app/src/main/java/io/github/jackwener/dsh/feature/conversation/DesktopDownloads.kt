@@ -39,7 +39,7 @@ internal class DesktopDownloads @Inject constructor(private val export: AgentExp
         percent = 0
         job = viewModelScope.launch {
             try {
-                val saved = export.receiveDesktopFile(lanName(path)) { stream ->
+                val saved = export.receiveDesktopFile(desktopFileName(path)) { stream ->
                     chat.download(id, path, stream) { n, size ->
                         percent = if (size > 0) (100.0 * n / size).toInt() else 100
                     }
