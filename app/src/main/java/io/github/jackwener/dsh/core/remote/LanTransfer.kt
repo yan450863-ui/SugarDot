@@ -21,9 +21,21 @@ private fun checkLan(ok: Boolean) {
     if (!ok) throw LanFailure("文件或回执已变化，传输未确认。请先检查两端文件。")
 }
 
-internal fun lanName(relative: String): String {
+internal fun lanName(relative: String): String = checkedFileName(relative, 24)
+
+// The bridge counts project path segments after resolving the virtual drive prefix.
+internal fun desktopFileName(path: String): String {
+    val relative = if (path.startsWith("@drives/")) {
+        val drive = path.removePrefix("@drives/")
+        checkLan(drive.length >= 3 && drive[0] in 'A'..'Z' && drive[1] == '/')
+        drive.drop(2)
+    } else path
+    return checkedFileName(relative, 48)
+}
+
+private fun checkedFileName(relative: String, maxParts: Int): String {
     val parts = relative.split('/')
-    checkLan(relative.length <= 2048 && parts.size in 1..24 && parts.all {
+    checkLan(relative.length <= 2048 && parts.size in 1..maxParts && parts.all {
         it.isNotBlank() && it.length <= 240 && !it.startsWith('.') && !it.endsWith('.') && !it.endsWith(' ') &&
             it.none { c -> c.isISOControl() || c in "<>:\"\\|?*" || c in '\u202a'..'\u202e' || c in '\u2066'..'\u2069' }
     })
@@ -66,11 +78,17 @@ internal class LanTransfer(private val request: suspend (String, JsonObject) -> 
         return page
     }
 
-    suspend fun download(path: String, output: OutputStream, progress: (Long,Long) -> Unit = {_,_->}): Long =
-        readFile(path, output, LAN_LIMIT, progress)
+    suspend fun download(path: String, output: OutputStream, progress: (Long,Long) -> Unit = {_,_->}): Long {
+        lanName(path)
+        return readChunks(path, output, LAN_LIMIT, progress)
+    }
 
     suspend fun readFile(path: String, output: OutputStream, limit: Long, progress: (Long,Long) -> Unit): Long {
-        lanName(path)
+        desktopFileName(path)
+        return readChunks(path, output, limit, progress)
+    }
+
+    private suspend fun readChunks(path: String, output: OutputStream, limit: Long, progress: (Long,Long) -> Unit): Long {
         val hash = MessageDigest.getInstance("SHA-256")
         var offset = 0L
         var size = -1L

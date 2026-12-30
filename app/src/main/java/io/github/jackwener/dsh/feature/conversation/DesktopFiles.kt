@@ -49,6 +49,8 @@ internal fun rememberDesktopFileOpener(chat: DesktopChat, id: String, access: St
     return remember(chat, id, access) { { link = it } }
 }
 
+internal fun DesktopFile.pathIn(folder: String): String = path ?: if (folder.isEmpty()) name else "$folder/$name"
+
 /** Keep preview state in the visible drawer only. Every read is scoped by the desktop plug-in. */
 @Composable
 internal fun ColumnScope.DesktopFiles(chat: DesktopChat, id: String, access: String?, folder: String,
@@ -59,9 +61,8 @@ internal fun ColumnScope.DesktopFiles(chat: DesktopChat, id: String, access: Str
         }
         return
     }
-    fun path(name: String) = if (folder.isBlank()) name else "$folder/$name"
     file?.let {
-        DesktopFilePreview(chat, id, path(it.name), it, downloads, onClose = { select(null) })
+        DesktopFilePreview(chat, id, it.pathIn(folder), it, downloads, onClose = { select(null) })
     }
     key(folder) {
         var revision by remember { mutableIntStateOf(0) }
@@ -115,7 +116,7 @@ internal fun ColumnScope.DesktopFiles(chat: DesktopChat, id: String, access: Str
                 }
                 items(data.files, key = { it.name }) { item ->
                     val directory = item.kind == "folder"
-                    WorkCard(Modifier.pressable({ if (directory) enter(item.path ?: path(item.name)) else select(item) }, Radius.lg)) {
+                    WorkCard(Modifier.pressable({ if (directory) enter(item.pathIn(folder)) else select(item) }, Radius.lg)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             DIcon(if (directory) R.drawable.dsw_folder_open_outline else R.drawable.dsw_flat_list_outline,
                                 size = 19.dp, tint = if (directory) workBlue else workMuted)
@@ -124,7 +125,7 @@ internal fun ColumnScope.DesktopFiles(chat: DesktopChat, id: String, access: Str
                             if (directory) DIcon(R.drawable.dsw_chevron_right_outline, size = 13.dp, tint = workMuted)
                             else {
                                 Text(Formatter.formatShortFileSize(LocalContext.current, item.size), color = workMuted, style = DshType.xxs12)
-                                if (downloads) DesktopDownloadButton(chat, id, path(item.name))
+                                if (downloads) DesktopDownloadButton(chat, id, item.pathIn(folder))
                             }
                         }
                     }
