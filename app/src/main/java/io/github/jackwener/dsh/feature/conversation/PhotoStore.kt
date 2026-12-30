@@ -69,12 +69,18 @@ internal object PhotoStore {
         }
     }
 
-    @Synchronized internal fun sweep(dir: File, now: Long, idle: Long, limit: Long) {
+    @Synchronized fun reclaimable(ctx: Context): Long = root(ctx).listFiles().orEmpty()
+        .filter { it.isFile && !active.containsKey(it.name) }.sumOf { it.length() }
+
+    @Synchronized fun clearUnused(ctx: Context): Long = sweep(root(ctx), System.currentTimeMillis(), idle = 0, limit = 0)
+
+    @Synchronized internal fun sweep(dir: File, now: Long, idle: Long, limit: Long): Long {
         val files = dir.listFiles().orEmpty().filter { it.isFile }
-        var total = files.sumOf { it.length() }
+        val before = files.sumOf { it.length() }
+        var total = before
         fun discard(file: File) { val size = file.length(); if (file.delete()) total -= size }
         val keep = files.filter { !active.containsKey(it.name) }.filter { file ->
-            val expired = now - file.lastModified() >= idle || runCatching {
+            val expired = idle == 0L || now - file.lastModified() >= idle || runCatching {
                 DataInputStream(file.inputStream()).use { it.readLong() <= now }
             }.getOrDefault(true)
             if (expired) discard(file)
@@ -84,5 +90,6 @@ internal object PhotoStore {
             if (total <= limit * 8 / 10) break
             discard(file)
         }
+        return before - total
     }
 }

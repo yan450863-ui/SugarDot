@@ -116,6 +116,7 @@ fun isZh(): Boolean = LocalConfiguration.current.locales[0].language == "zh"
 enum class SettingsSection(val label: Int, val icon: Int) {
     Account(R.string.acct_nav, R.drawable.dsw_user_outline), General(R.string.set_entry_points, R.drawable.dsw_panel_left_outline),
     Memory(R.string.memory_settings, R.drawable.dsw_context_injection_outline),
+    Storage(R.string.storage_title, R.drawable.dsw_data_outline),
     VisualReplies(R.string.vr_title, R.drawable.sugar_gallery),
     Model(R.string.set_model, R.drawable.dsw_database_outline), Agent(R.string.settings_agent_experience, R.drawable.dsw_skill_outline),
     Magpie(R.string.magpie_gateway, R.drawable.dsw_api_outline),
@@ -211,6 +212,14 @@ fun SettingsIndexScreen(home: HomeViewModel, onBack: () -> Unit, open: (Route) -
 @Composable
 fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null,
                           target: String? = null, panel: String? = null) {
+    if (section == SettingsSection.Storage && panel in listOf("current", "archived")) {
+        val rows by home.localConversations.collectAsStateWithLifecycle(initialValue = emptyList())
+        val status by home.rowStatus.collectAsStateWithLifecycle()
+        HistoryPage(rows, status, panel == "archived", onBack) { selected, delete ->
+            home.manageHistory(selected, delete)
+        }
+        return
+    }
     val modelServices = section in setOf(SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
         SettingsSection.LegacyProviders, SettingsSection.Routing)
     var usageInfo by rememberSaveable { mutableStateOf(false) }
@@ -233,7 +242,8 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 ServiceTool(R.drawable.dsw_search_outline, stringResource(R.string.search_models)) { searchingServices = !searchingServices }
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }
-        }, serviceStyle = modelServices || section == SettingsSection.Usage, scrollContent = section != SettingsSection.Extensions && section != SettingsSection.Memory) {
+        }, serviceStyle = modelServices || section == SettingsSection.Usage,
+            scrollContent = section !in listOf(SettingsSection.Extensions, SettingsSection.Memory, SettingsSection.Storage)) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
                 SettingsSection.Memory -> {
@@ -248,6 +258,9 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.Keychain -> RepositoryAccessSettings(
                     returnToChat = if (panel == "github-connect" && onTop) onBack else null)
                 SettingsSection.VisualReplies -> VisualReplySettings(vm)
+                SettingsSection.Storage -> StorageConversationsSettings(home) { archived ->
+                    open(SectionRoute(SettingsSection.Storage, panel = if (archived) "archived" else "current"))
+                }
                 SettingsSection.General -> GeneralSection(vm)
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,
                 SettingsSection.LegacyProviders, SettingsSection.Routing -> MagpieSettings(open,
@@ -404,6 +417,7 @@ private fun SettingsIndex(vm: SettingsViewModel, home: HomeViewModel, open: (Rou
                 settingsIndexEntry(SettingsSection.VisualReplies, onOpen, summary = stringResource(visualModes[settings.visuals.mode.ordinal]),
                     keywords = "图文 配图 画廊 交互 图表 visual images"),
                 settingsIndexEntry(SettingsSection.General, onOpen),
+                settingsIndexEntry(SettingsSection.Storage, onOpen, keywords = "storage"),
                 settingsIndexEntry(SettingsSection.Privacy, onOpen, keywords = "登录 网站 钥匙串 浏览器 GitHub privacy keychain"),
         ),
         R.string.set_more to listOf(
@@ -503,8 +517,6 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
     val prefs = LocalContext.current.getSharedPreferences("visual-web", 0)
     var reading by remember { mutableStateOf(prefs.getInt("reading", 1)) }
     var night by remember { mutableStateOf(prefs.getBoolean("readingNight", false)) }
-    val choices = listOf(7, 30, 90)
-    var days by remember { mutableStateOf(prefs.getInt("photoDays", 30)) }
     SettingsCard(Modifier.padding(top = 8.dp)) {
         SettingsRow("阅读排版", "调整对话正文的字号和行距", stacked = true) {
             Column(Modifier.fillMaxWidth()) {
@@ -518,12 +530,6 @@ private fun VisualReplySettings(vm: SettingsViewModel) {
         }
         SettingsRow("深色阅读", "用于助手回复和图文详情") {
             DSwitch(night, { night = it; prefs.edit().putBoolean("readingNight", it).apply() })
-        }
-        SettingsRow("图片预览缓存", "按闲置时间清理，最多 1 GB。来源限制或系统清理可能使图片提前失效。", stacked = true) {
-            io.github.jackwener.dsh.core.designsystem.Segmented(choices.map { it.toString() + " 天" }, choices.indexOf(days), {
-                days = choices[it]
-                prefs.edit().putInt("photoDays", days).apply()
-            }, Modifier.fillMaxWidth())
         }
     }
     SettingsCard(Modifier.padding(top = 8.dp)) {

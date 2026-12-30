@@ -20,6 +20,12 @@ import org.robolectric.annotation.SQLiteMode
 class SettingsDestinationsTest {
     private val items get() = settingsDestinations(ApplicationProvider.getApplicationContext(), Settings(), true)
     private fun best(query: String) = items.maxBy { SettingTerms(it.title, it.path, it.aliases).score(SettingTerms.words(query)) }
+    @Test fun storageManagementSearchOpensPageWithoutTakingAction() {
+        for (query in listOf("软件大小", "自动清理", "归档对话", "删除对话")) {
+            assertEquals(query, SectionRoute(SettingsSection.Storage), best(query).route)
+        }
+    }
+
     @Test fun browserAndRepositorySearchStayInPrivacy() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val share = context.getString(R.string.privacy_browser_sharing)

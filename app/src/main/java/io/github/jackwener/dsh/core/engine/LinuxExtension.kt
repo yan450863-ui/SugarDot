@@ -5,6 +5,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.FileVisitResult
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 internal object LinuxExtension {
     enum class Request { Install, Manage }
@@ -42,14 +48,34 @@ internal object LinuxExtension {
         }
     }
 
-    fun storage(context: Context): Long = listOf(root(context), downloads(context)).sumOf { dir ->
-        if (LinuxFsOps.lstat(dir) != FileKind.DIRECTORY) return@sumOf 0L
-        Files.walk(dir.toPath()).use { paths ->
-            paths.mapToLong { path ->
-                val file = path.toFile()
-                if (LinuxFsOps.lstat(file) == FileKind.FILE) file.length() else 0L
-            }.sum()
+    // File sizes are estimates within user data. Never follow links or include download caches.
+    data class Storage(val linux: Long, val kit: Long, val attachments: Long, val logs: Long)
+
+    suspend fun storage(filesDir: File): Storage {
+        val files = filesDir.canonicalFile
+        val job = coroutineContext
+        val linux = File(files, LinuxV2Manifest.ROOT).toPath()
+        val tools = ProgrammingKit.Version.entries.map { linux.resolve("runtime/opt").resolve(it.directory) }
+        var kit = 0L
+        fun bytes(folder: File): Long {
+            val root = folder.toPath()
+            if (Files.notExists(root) || folder.canonicalFile != folder.absoluteFile) return 0L
+            var total = 0L
+            Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+                override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                    job.ensureActive()
+                    if (attrs.isRegularFile) {
+                        if (root == linux && tools.any { file.startsWith(it) }) kit += attrs.size()
+                        else total += attrs.size()
+                    }
+                    return FileVisitResult.CONTINUE
+                }
+            })
+            return total
         }
+        val runtime = bytes(linux.toFile())
+        val attachments = bytes(File(files, "shots")) + bytes(File(files, "dsh-home/attachments/v1"))
+        return Storage(runtime, kit, attachments, bytes(File(files, "logs")))
     }
 
     fun remove(context: Context, confirmed: Boolean) {

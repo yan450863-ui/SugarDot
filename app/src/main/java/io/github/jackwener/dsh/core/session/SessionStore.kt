@@ -143,6 +143,7 @@ class SessionStore @Inject constructor(
     /** Remote mode (#51): conversations of a host run on that computer's dsh, everything else on [engine]. */
     private val remotes: RemoteEngines,
     val workspaces: io.github.jackwener.dsh.core.workspace.WorkspaceRepository,
+    private val agentExport: io.github.jackwener.dsh.core.workspace.AgentExport,
     val workspaceChanges: io.github.jackwener.dsh.core.workspace.WorkspaceChanges,
     val conversationInstructions: io.github.jackwener.dsh.core.workspace.ConversationInstructions,
     private val checkpoints: SessionCheckpoints,
@@ -1179,6 +1180,8 @@ class SessionStore @Inject constructor(
     suspend fun setPinned(sessionId: String, pinned: Boolean) {
         dao.setPinned(sessionId, pinned)
     }
+    internal suspend fun historyEntry(id: String) = dao.get(id)
+
     suspend fun setArchived(sessionId: String, archived: Boolean) {
         dao.setArchived(sessionId, archived)
     }
@@ -1495,7 +1498,9 @@ class SessionStore @Inject constructor(
         if ('/' !in sessionId) capabilities.releaseScreenAfterTurn(sessionId) { true }
         dao.children(sessionId).forEach {
             dao.delete(it.id); dao.deleteEvents(it.id); capabilities.forgetSoftwareSkills(it.id)
+            withContext(Dispatchers.IO) { ShotStore.deleteSession(context, it.id) }
             checkpoints.remove(it.id)
+            agentExport.removeSession(it.id)
             io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, it.id)
         }
         dao.get(sessionId)?.hostId?.let { phoneModels.forget(it, sessionId) }
@@ -1505,12 +1510,12 @@ class SessionStore @Inject constructor(
         io.github.jackwener.dsh.feature.conversation.ComposerDraftJournal.forget(context, sessionId)
         taskStates.update { it - sessionId }
         capabilities.forgetSoftwareSkills(sessionId)
-        ShotStore.deleteSession(context, sessionId)
+        withContext(Dispatchers.IO) { ShotStore.deleteSession(context, sessionId) }
         _status.update { it - sessionId }
         // The engine keeps the session's log: its id must not come back as a new conversation (#57).
         resumedIn.remove(sessionId); permissionGeneration.remove(sessionId); sessionGrants.remove(sessionId); logSeqs.forget(sessionId)
         memoryTurns.remove(sessionId)
-        workspaces.removeSession(sessionId)
+        agentExport.removeSession(sessionId)
         clearConversationInstructions(sessionId)
         settings.setSessionSubagent(sessionId, null)
         PanelSession.forget(context, sessionId)

@@ -17,6 +17,21 @@ const values = { contextPressure: { projectedTokens: 1100, pressureTokens: 1000,
   contextBreakdown: parts, tokenUsage: { uncachedInputTokens: 100, cacheReadTokens: 800, cacheWriteTokens: 100, outputTokens: 20 } }
 const reply = seq => ({ seq, role: 'assistant' })
 
+test('short burst after a long wait falls back to this request without changing output or latency', () => {
+  for (const [begin, ms, estimated] of [[1300, 8450, true], [8500, 250, false]]) {
+    const result = event(3, 'assistant/message', 9750, { message, usage: { outputTokens: 392 },
+      stream: [{ type: 'text-chunks', time0: 9500, dt: [250] }] })
+    const events = [start[0], start[1], event(2, 'step/start', begin), result]
+    for (const seq of [3, 4]) {
+      const last = reply(seq)
+      desktopMetrics(events, {}, [last])
+      const s = last.stats
+      assert.deepEqual([s.timed, s.ms, s.estimated, s.latency], [392, ms, estimated, 8400])
+      if (seq === 3) events.push({ ...result, seq: 4, time: 12000 })
+    }
+  }
+})
+
 test('two steps, one visible footer, separate cache reports and no time spent in tools', () => {
   const first = reply(3), last = reply(8)
   const info = desktopMetrics([...start, answer, event(4, 'tool/call', 2600, { arguments: 'secret' }),

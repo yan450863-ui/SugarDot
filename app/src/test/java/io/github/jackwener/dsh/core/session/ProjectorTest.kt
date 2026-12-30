@@ -202,6 +202,26 @@ class ProjectorTest {
         assertTrue(partial.outputSpeedPartial)
     }
 
+    @Test fun shortBurstAfterLongWaitUsesOnlyItsOwnRequestAsEstimate() {
+        val open = ev(0, "turn/start", """{"turn":1}""")
+        val step = ev(1, "step/start", """{"turn":1,"step":1}""", 1000)
+        val answer = ev(2, "assistant/message", """{"turn":1,"step":1,"usage":{"outputTokens":392},
+            "stream":[{"type":"text-chunks","time0":9200,"dt":[250]}]}""", 9450)
+        val message = answer.copy(data = slimAssistantData(answer.data))
+        fun replay(start: Long) = Projector.conversation(listOf(open, step.copy(time = start), message), false).turns.single()
+        val burst = replay(1000)
+        assertEquals(392 / 8.45, burst.outputTokensPerSecond!!, 1e-9)
+        assertTrue(burst.outputSpeedEstimated && !burst.outputSpeedPartial)
+        assertEquals(9200L, burst.firstTokenLatencyMs)
+        val repeated = Projector.conversation(listOf(open, step, message, message.copy(seq = 3, time = 12000)), false).turns.single()
+        assertEquals(burst.outputTokensPerSecond, repeated.outputTokensPerSecond)
+        assertTrue(repeated.outputSpeedEstimated)
+        assertEquals(392L, repeated.usage.output)
+        val normal = replay(8200)
+        assertEquals(1568.0, normal.outputTokensPerSecond!!, 1e-9)
+        assertTrue(!normal.outputSpeedEstimated)
+    }
+
     @Test fun hiddenReasoningUsesMatchingRequestTimeWithoutDoubleCountingOrToolDelays() {
         val open = ev(0, "turn/start", """{"turn":1}""")
         val step = ev(1, "step/start", """{"turn":1,"step":1}""", 1000)
