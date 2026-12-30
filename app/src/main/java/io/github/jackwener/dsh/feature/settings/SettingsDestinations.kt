@@ -58,7 +58,7 @@ internal fun settingsDestinations(context: Context, settings: Settings, zh: Bool
     page(functions, R.string.title_group, SectionRoute(functions, FunctionModelGroup.Title.name), "自动标题 标题生成 会话标题 标题模型 标题思考强度 推理等级")
     val storage = SettingsSection.Storage
     page(storage, R.string.storage_used, SectionRoute(storage), "软件大小 应用大小 自动清理 清理缓存 图片预览缓存 cache")
-    page(storage, R.string.storage_chats, SectionRoute(storage), "归档对话 删除对话 恢复对话 归档会话 删除会话 archive delete")
+    page(storage, R.string.storage_archived, SectionRoute(storage, panel = "archived"), "归档对话 删除对话 恢复对话 归档会话 删除会话 archive delete")
     val general = SettingsSection.General
     row(general, R.string.floating_ball, "悬浮按钮 浮窗 悬浮窗 浮球 小窗")
     row(general, R.string.ball_status_setting, "悬浮球状态", target = if (settings.floatingBall && android.provider.Settings.canDrawOverlays(context)) R.string.ball_status_setting else R.string.floating_ball)

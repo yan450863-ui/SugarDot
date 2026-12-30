@@ -35,20 +35,19 @@ class StorageManagementTest {
         assertEquals(space.total, space.app + space.userData + space.cache)
     }
 
-    @Test fun archivedAndRestoredTitlesFollowTheSelectedTab() {
-        val first = SessionEntity("1", "Demo", 1, 1)
-        val second = first.copy(id = "2", archived = true)
-        val rows = listOf(first, second, first.copy(id = "3", title = "other"))
-        assertEquals(listOf(first), historyRows(rows, false, " DEMO "))
-        assertEquals(listOf(second), historyRows(rows, true, ""))
-        assertEquals(listOf("1", "2"), historyRows(listOf(first, second.copy(archived = false)), false, "").map { it.id })
+    @Test fun archiveNeverShowsLocalActiveRemoteOrRestoredTitles() {
+        val saved = SessionEntity("1", "Demo", 1, 1, archived = true)
+        val rows = listOf(saved, saved.copy(id = "2", archived = false), saved.copy(id = "3", hostId = "other"))
+        assertEquals(listOf(saved), archivedHistory(rows, ""))
+        assertEquals(listOf(saved), archivedHistory(rows, " DEMO "))
+        assertTrue(archivedHistory(rows.map { it.copy(archived = false) }, "demo").isEmpty())
     }
 
-    @Test fun selectAllOnlyIncludesIdleMatchesFromTheCurrentList() {
-        val first = SessionEntity("1", "Demo", 1, 1)
+    @Test fun selectAllOnlyIncludesIdleArchivedMatches() {
+        val first = SessionEntity("1", "Demo", 1, 1, archived = true)
         val rows = listOf(first, first.copy(id = "2", running = true), first.copy(id = "3"),
-            first.copy(id = "4", archived = true), first.copy(id = "5", title = "Other"))
-        val visible = historyRows(rows, false, "demo")
+            first.copy(id = "4", archived = false), first.copy(id = "5", title = "Other"))
+        val visible = archivedHistory(rows, "demo")
         assertEquals(listOf(first), availableHistory(visible, mapOf("3" to RowStatus.Approval)))
         assertTrue(availableHistory(visible, mapOf("1" to RowStatus.Running, "3" to RowStatus.Question)).isEmpty())
     }

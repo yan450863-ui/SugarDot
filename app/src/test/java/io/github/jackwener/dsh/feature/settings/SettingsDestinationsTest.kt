@@ -21,7 +21,10 @@ class SettingsDestinationsTest {
     private val items get() = settingsDestinations(ApplicationProvider.getApplicationContext(), Settings(), true)
     private fun best(query: String) = items.maxBy { SettingTerms(it.title, it.path, it.aliases).score(SettingTerms.words(query)) }
     @Test fun storageManagementSearchOpensPageWithoutTakingAction() {
-        for (query in listOf("软件大小", "自动清理", "归档对话", "删除对话")) {
+        for (query in listOf("归档对话", "删除对话")) {
+            assertEquals(query, SectionRoute(SettingsSection.Storage, panel = "archived"), best(query).route)
+        }
+        for (query in listOf("软件大小", "自动清理")) {
             assertEquals(query, SectionRoute(SettingsSection.Storage), best(query).route)
         }
     }

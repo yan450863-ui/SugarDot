@@ -212,10 +212,10 @@ fun SettingsIndexScreen(home: HomeViewModel, onBack: () -> Unit, open: (Route) -
 @Composable
 fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack: () -> Unit, open: (Route) -> Unit, onTop: Boolean = true, vm: SettingsViewModel = hiltViewModel(), function: String? = null,
                           target: String? = null, panel: String? = null) {
-    if (section == SettingsSection.Storage && panel in listOf("current", "archived")) {
-        val rows by home.localConversations.collectAsStateWithLifecycle(initialValue = emptyList())
+    if (section == SettingsSection.Storage && panel == "archived") {
+        val rows by home.archivedConversations.collectAsStateWithLifecycle(initialValue = emptyList())
         val status by home.rowStatus.collectAsStateWithLifecycle()
-        HistoryPage(rows, status, panel == "archived", onBack) { selected, delete ->
+        HistoryPage(rows, status, onBack) { selected, delete ->
             home.manageHistory(selected, delete)
         }
         return
@@ -258,8 +258,8 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 SettingsSection.Keychain -> RepositoryAccessSettings(
                     returnToChat = if (panel == "github-connect" && onTop) onBack else null)
                 SettingsSection.VisualReplies -> VisualReplySettings(vm)
-                SettingsSection.Storage -> StorageConversationsSettings(home) { archived ->
-                    open(SectionRoute(SettingsSection.Storage, panel = if (archived) "archived" else "current"))
+                SettingsSection.Storage -> StorageConversationsSettings(home) {
+                    open(SectionRoute(SettingsSection.Storage, panel = "archived"))
                 }
                 SettingsSection.General -> GeneralSection(vm)
                 SettingsSection.Account, SettingsSection.Model, SettingsSection.Magpie,

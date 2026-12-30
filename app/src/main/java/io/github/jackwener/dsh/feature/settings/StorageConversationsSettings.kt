@@ -47,14 +47,14 @@ private fun readSpace(context: Context): AppSpace? = try {
     null
 }
 
-internal fun historyRows(rows: List<SessionEntity>, archived: Boolean, query: String): List<SessionEntity> {
+internal fun archivedHistory(rows: List<SessionEntity>, query: String): List<SessionEntity> {
     val term = query.trim()
-    return rows.filter { it.archived == archived && it.title.contains(term, ignoreCase = true) }
+    return rows.filter { it.archived && it.hostId == null && it.title.contains(term, ignoreCase = true) }
 }
 
 @Composable
-internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: (Boolean) -> Unit) {
-    val rows by home.localConversations.collectAsStateWithLifecycle(initialValue = emptyList())
+internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: () -> Unit) {
+    val rows by home.archivedConversations.collectAsStateWithLifecycle(initialValue = emptyList())
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("visual-web", 0) }
     var days by remember { mutableIntStateOf(prefs.getInt("photoDays", 30)) }
@@ -139,7 +139,7 @@ internal fun StorageConversationsSettings(home: HomeViewModel, openHistory: (Boo
                 }
             }
         }
-        item { HistoryLinks(rows, openHistory) }
+        item { ArchiveLink(rows.size, openHistory) }
     }
 }
 
@@ -154,18 +154,12 @@ internal fun StorageBreakdown(data: LinuxExtension.Storage) {
 }
 
 @Composable
-internal fun HistoryLinks(rows: List<SessionEntity>, openHistory: (Boolean) -> Unit) {
-    val archived = rows.count { it.archived }
-    Text(stringResource(R.string.storage_chats), Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp),
-        style = DshType.s14, color = Dsh.colors.labelSecondary)
+internal fun ArchiveLink(count: Int, openHistory: () -> Unit) {
     SettingsCard {
-        for (inArchive in listOf(false, true)) {
-            SettingsRow(stringResource(if (inArchive) R.string.storage_archived else R.string.storage_current),
-                onClick = { openHistory(inArchive) }, divider = inArchive) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text((if (inArchive) archived else rows.size - archived).toString(), style = DshType.base16, color = Dsh.colors.labelSecondary)
-                    DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = Dsh.colors.labelSecondary)
-                }
+        SettingsRow(stringResource(R.string.storage_archived), onClick = openHistory, divider = false) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(count.toString(), style = DshType.base16, color = Dsh.colors.labelSecondary)
+                DIcon(R.drawable.dsw_chevron_right_outline, size = 16.dp, tint = Dsh.colors.labelSecondary)
             }
         }
     }
@@ -175,20 +169,20 @@ internal fun availableHistory(rows: List<SessionEntity>, status: Map<String, Row
     rows.filter { it.canManageHistory(status[it.id] ?: RowStatus.Idle) }
 
 @Composable
-internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatus>, archived: Boolean,
+internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatus>,
                          onBack: () -> Unit, apply: (List<SessionEntity>, Boolean) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var pending by remember { mutableStateOf(emptyList<SessionEntity>()) }
-    val matches = remember(rows, archived, query) { historyRows(rows, archived, query) }
+    val matches = remember(rows, query) { archivedHistory(rows, query) }
     val eligible = remember(matches, status) { availableHistory(matches, status) }
     val chosen = eligible.filter { it.id in selected }
     fun finish() { selecting = false; selected = emptySet() }
     fun back() { if (selecting) finish() else onBack() }
     BackHandler(enabled = selecting) { finish() }
     val title = if (selecting) stringResource(R.string.history_selected, chosen.size)
-        else stringResource(if (archived) R.string.storage_archived else R.string.storage_current)
+        else stringResource(R.string.storage_archived)
     SettingsPage(title, ::back, scrollContent = false, actions = {
         DButton(stringResource(if (selecting) R.string.cancel else R.string.history_select), {
             if (selecting) finish() else selecting = true
@@ -196,7 +190,7 @@ internal fun HistoryPage(rows: List<SessionEntity>, status: Map<String, RowStatu
     }, footer = {
         if (selecting) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DButton(stringResource(if (archived) R.string.unarchive_session else R.string.archive_session), {
+            DButton(stringResource(R.string.unarchive_session), {
                 apply(chosen, false)
                 finish()
             }, Modifier.weight(1f), enabled = chosen.isNotEmpty())

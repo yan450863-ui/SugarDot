@@ -10,9 +10,7 @@
     <string name="storage_days">%1$d дн.</string>
     <string name="storage_clear">Очистить превью · %1$s</string>
     <string name="storage_released">Освобождено %1$s</string>
-    <string name="storage_chats">Чаты на устройстве</string>
-    <string name="storage_current">Вне архива</string>
-    <string name="storage_archived">В архиве</string>
+    <string name="storage_archived">Архив чатов</string>
     <string name="storage_busy">Сначала завершите задачу</string>
     <string name="history_select">Выбрать</string>
     <string name="history_selected">Выбрано · %1$d</string>

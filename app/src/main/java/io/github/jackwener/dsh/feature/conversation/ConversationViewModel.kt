@@ -617,7 +617,7 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val rowStatus: StateFlow<Map<String, RowStatus>> = store.status
     // Settings manages this phone's history even while the drawer shows a remote workspace.
-    internal val localConversations = store.conversations.map { rows -> rows.filter { it.hostId == null } }
+    internal val archivedConversations = store.conversations.map { rows -> rows.filter { it.hostId == null && it.archived } }
     val tasks = store.tasks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     fun continueTask(id: String) = viewModelScope.launch { store.continueTask(id) }
 
@@ -631,10 +631,10 @@ class HomeViewModel @Inject constructor(
     internal fun manageHistory(selected: List<SessionEntity>, delete: Boolean) = viewModelScope.launch {
         for (row in selected) {
             val current = store.historyEntry(row.id) ?: continue
-            if (current.hostId != null || current.archived != row.archived ||
+            if (current.hostId != null || !current.archived ||
                 !current.canManageHistory(rowStatus.value[row.id] ?: RowStatus.Idle)) continue
-            if (delete) store.delete(row.id) else store.setArchived(row.id, !row.archived)
-            if ((delete || !row.archived) && row.id == this@HomeViewModel.id) newSession()
+            if (delete) store.delete(row.id) else store.setArchived(row.id, false)
+            if (delete && row.id == this@HomeViewModel.id) newSession()
         }
     }
 
