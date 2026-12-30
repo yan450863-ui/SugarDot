@@ -556,6 +556,9 @@ class CapabilityHub @Inject constructor(
                 }
                 try {
                     if (peerCheck != null && (!peerCheck() || lock.isLocked)) return ToolResult.error("inactive","Phone chat is inactive")
+                    // Unlock, system permission and companion checks can suspend while settings change.
+                    if (ToolGroup.of(tool.descriptor.group) !in settings.current().enabledGroups)
+                        return ToolResult.error("not_authorized", "This capability was turned off. Nothing was done.")
                     result = tool.invoke(args, call)
                 } catch (e: io.github.jackwener.dsh.core.platform.ShellUnavailableException) {
                     if (peerCheck != null) return ToolResult.error("not_available","Phone setup required")
