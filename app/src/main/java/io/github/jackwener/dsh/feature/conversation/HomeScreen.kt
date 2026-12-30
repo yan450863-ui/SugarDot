@@ -743,8 +743,8 @@ private fun BottomDock(vm: HomeViewModel, composer: ComposerState, settings: Set
             DButton(stringResource(R.string.setup_resume), onSetup, Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 variant = io.github.jackwener.dsh.core.designsystem.BtnVariant.Outline)
         }
-        if (live.running && !live.hasActionCard) Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            RunningIndicator(live, conv.turns.lastOrNull(), engineState, screenRoute, docked = true)
+        if (live.running && !live.hasActionCard) {
+            ComposerActivityHint(live, conv.turns.lastOrNull(), engineState, screenRoute)
         }
         Box(Modifier.padding(horizontal = 12.dp)) {
             ComposerSlot(vm, composer, settings, live, conv, hero = empty, onAutomation = onAutomation,

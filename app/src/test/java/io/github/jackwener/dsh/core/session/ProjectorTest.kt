@@ -318,7 +318,7 @@ class ProjectorTest {
         assertTrue(conv.turns.last().blocks.isEmpty())
     }
 
-    @Test fun `a model switch shows as a quiet notice after the prompt it came with (#53)`() {
+    @Test fun modelSelectionDoesNotAddANotice() {
         val events = listOf(
             ev(0, "turn/start", """{"turn":2}"""),
             ev(1, "user/message", """{"source":{"kind":"user"},"content":[{"type":"text","text":"再仔细想想"}]}"""),
@@ -327,9 +327,7 @@ class ProjectorTest {
         )
         val turn = Projector.conversation(events, running = true).turns.single()
         assertEquals("再仔细想想", turn.user?.text)
-        val notice = turn.blocks.filterIsInstance<Block.Notice>().single()
-        assertEquals(MODEL_SWITCH, notice.kind)
-        assertEquals("deepseek-official/deepseek-flash → kimi/kimi-k3", notice.text)
+        assertTrue(turn.blocks.none { it is Block.Notice })
     }
 
     @Test fun `a working-directory change shows the new folder in the turn it reaches (#76)`() {

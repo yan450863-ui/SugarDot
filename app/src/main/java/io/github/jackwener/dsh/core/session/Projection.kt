@@ -210,7 +210,6 @@ const val AUTO_CONTINUE = "android-continue"
  * [Block.Notice.kind] of dsh's model-switch notice: the `user/message` (`source.kind`, summary "from → to")
  * it adds to the first request after a conversation's model changed (#53, `android/session/model`).
  */
-const val MODEL_SWITCH = "model-selection"
 
 /**
  * [Block.Notice.kind] of dsh's working-directory notice (#76): the `user/message` with this `source.kind` it
@@ -546,7 +545,7 @@ object Projector {
                     // The engine continued the same turn.
                     if (d.o("source")?.s("kind") == AUTO_CONTINUE && !e.isReplacement()) { current(e.time, e.seq).blocks += Block.Notice("n${e.seq}", "", AUTO_CONTINUE); continue }
                     // The conversation's model changed (#53): a quiet line where the new model takes over.
-                    if (d.o("source")?.s("kind") == MODEL_SWITCH && !e.isReplacement()) { current(e.time, e.seq).blocks += Block.Notice("n${e.seq}", d.o("source")?.s("summary").orEmpty(), MODEL_SWITCH); continue }
+                    if (d.o("source")?.s("kind") == "model-selection" && !e.isReplacement()) continue
                     // The working directory changed (#76): a quiet line naming the new one.
                     if (d.o("source")?.s("kind") == WORKDIR_CHANGE && !e.isReplacement()) { cwd?.let { current(e.time, e.seq).blocks += Block.Notice("n${e.seq}", it, WORKDIR_CHANGE) }; continue }
                     if (d.o("source")?.s("kind") != "user" || e.isReplacement()) continue

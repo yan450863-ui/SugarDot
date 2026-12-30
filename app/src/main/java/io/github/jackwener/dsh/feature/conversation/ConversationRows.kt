@@ -72,10 +72,10 @@ internal sealed interface ConversationRow {
 internal fun processExpansionKey(turn: Turn) = "${turn.key}/process"
 
 // Never fold active calls, failures, progress messages or system notices.
-private fun Block.canFold(): Boolean {
-    if (this !is Block.Tool) return false
-    if (state != ToolState.Done) return false
-    return when (ToolPresentation.info(name).body) {
+private fun Block.foldKey(): String? {
+    if (this !is Block.Tool || state != ToolState.Done) return null
+    val info = ToolPresentation.info(name)
+    val canFold = when (info.body) {
         BodyKind.Question, BodyKind.Screen -> false
         BodyKind.Terminal -> when (TurnCommandResult.from(this).state) {
             TurnCommandState.PASSED, TurnCommandState.UNKNOWN -> true
@@ -83,6 +83,8 @@ private fun Block.canFold(): Boolean {
         }
         else -> true
     }
+    if (!canFold) return null
+    return if (info.activity == Activity.Other) "other/$name" else info.activity.name
 }
 
 internal data class ExecutionSummary(
@@ -173,8 +175,8 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
     turn: Turn, process: List<Block>, hasReply: Boolean, expanded: Map<String, Boolean>,
 ): Int {
     val running = turn.status == TurnStatus.Running
-    val open = expanded[processExpansionKey(turn)] == true
-    if (process.isNotEmpty() || hasReply || running || turn.error != null || turn.endReason != null) {
+    val open = running || expanded[processExpansionKey(turn)] == true
+    if (!running && (process.isNotEmpty() || hasReply || turn.error != null || turn.endReason != null)) {
         add(ConversationRow.Header(turn, open, process))
     }
     var ordinal = 0
@@ -183,8 +185,9 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
         while (position < process.size) {
             val start = position
             position++
-            if (process[start].canFold()) {
-                while (position < process.size && process[position].canFold()) position++
+            val activity = process[start].foldKey()
+            if (activity != null) {
+                while (position < process.size && process[position].foldKey() == activity) position++
             }
             val run = process.subList(start, position)
             val tools = run.filterIsInstance<Block.Tool>()
@@ -198,7 +201,12 @@ internal fun MutableList<ConversationRow>.appendProcessRows(
             for (block in run) {
                 if (block is Block.Text) add(ConversationRow.Text(turn, block, isReply = false, directory = null, ordinal = ordinal++))
                 else {
-                    val live = running && if (block is Block.Tool) block.state == ToolState.Running else block === process.last()
+                    val live = running && when (block) {
+                        is Block.Tool -> block.state == ToolState.Running
+                        is Block.Reasoning -> !hasReply && block === process.last()
+                        is Block.Compaction -> block.live
+                        else -> false
+                    }
                     add(ConversationRow.Step(turn, block, live, grouped))
                 }
             }
