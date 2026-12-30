@@ -207,10 +207,9 @@ open class ConversationController(
         var conversation = Conversation()
         live.collect { frame ->
             val old = previous
-            // Only coalesce display updates. The store keeps every delta and the full settlement.
-            // Re-read the conflated StateFlow after the window, so a queued preview cannot
-            // overwrite a final event, a cancellation, or a change of session.
-            val state = if (frame.assistantPreview?.text?.isNotBlank() == true &&
+            // Local assistant-reply.js sends the first chunk immediately and batches the rest.
+            // Only remote previews need a display window. Re-read live after it for settlements.
+            val state = if (frame.hostId != null && frame.assistantPreview?.text?.isNotBlank() == true &&
                 frame.assistantPreview != old?.assistantPreview) {
                 kotlinx.coroutines.delay(if (old?.assistantPreview?.text.isNullOrEmpty()) 144L else 96L)
                 live.value

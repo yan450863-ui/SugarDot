@@ -121,10 +121,13 @@ fun HomeScreen(vm: HomeViewModel, onRemoteHost: (String?) -> Unit, onSettings: (
     val sessions by vm.sessions.collectAsStateWithLifecycle()
     val status by vm.rowStatus.collectAsStateWithLifecycle()
     val currentId by vm.currentId.collectAsStateWithLifecycle()
-    val panelLive by vm.live.collectAsStateWithLifecycle()
-    if (panelLive.hostId == null && panelLive.sessionId == currentId)
-        PhoneRequests(vm,currentId,panelLive.running)
-    val panelComposer = rememberComposerState(panelLive.sessionId)
+    val panelLive = vm.live.collectAsStateWithLifecycle()
+    val (panelId, panelHost, panelRunning) = remember(panelLive) {
+        derivedStateOf { panelLive.value.let { Triple(it.sessionId, it.hostId, it.running) } }
+    }.value
+    if (panelHost == null && panelId == currentId)
+        PhoneRequests(vm, currentId, panelRunning)
+    val panelComposer = rememberComposerState(panelId)
     var panelPage by rememberSaveable(currentId) { mutableStateOf(HeaderPage.Menu) }
     var recordId by rememberSaveable { mutableStateOf<String?>(null) }
     val openPanel: (HeaderPage) -> Unit = { target ->
