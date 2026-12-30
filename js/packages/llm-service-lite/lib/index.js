@@ -3901,8 +3901,7 @@ function instructionsOf(options) {
 * include belongs with them.
 *
 * This protocol spells reasoning as an effort and a summary request; it has no
-* switch for turning thinking on, so a mode-only selection sends nothing and
-* the endpoint's own default applies. Disabling thinking is expressible for a
+* switch for turning thinking on, so a mode-only selection leaves effort to the endpoint. Disabling thinking is expressible for a
 * model whose profile declares a switch this protocol can spell.
 * @param model - the route's declared facts for this model.
 * @param level - the wire meaning of the selected level.
@@ -3935,6 +3934,9 @@ function reasoningFields(model, level) {
 function responsesRequest(profile, model, options, apiKey, versions = /* @__PURE__ */ new Map()) {
 	const level = reasoningLevelOf(model, reasoningLevelFor(model, options.reasoningEffort));
 	const reasoning = reasoningFields(model, level);
+	if (level.thinking !== false && level.effort === void 0 && (model.effort.length > 0 || level.thinking === true)) {
+		reasoning.reasoning = { summary: "auto" };
+	}
 	const maxTokens = options.maxTokens ?? model.defaults.maxTokens ?? model.maxTokens;
 	const tools = options.tools === void 0 || options.tools.length === 0 || !model.tools ? [] : options.tools;
 	const temperature = options.temperature ?? model.defaults.temperature;
@@ -4014,10 +4016,13 @@ function messageItemText(item) {
 		return [];
 	}).join("");
 }
+function publicSummaryOf(item) {
+	return asArray(item["summary"]).filter((part) => part?.type === "summary_text" && typeof part.text === "string").map((part) => part.text).join("\n\n");
+}
 /** The authoritative text of one reasoning item: its summary, else its plain-text reasoning. */
 function reasoningItemText(item) {
-	const summary = asArray(item["summary"]).flatMap((part) => [asText(asRecord(part)["text"]) ?? ""]);
-	if (summary.length > 0) return summary.join("\n\n");
+	const summary = publicSummaryOf(item);
+	if (summary) return summary;
 	return asArray(item["content"]).flatMap((part) => {
 		const record = asRecord(part);
 		return record["type"] === "reasoning_text" ? [asText(record["text"]) ?? ""] : [];
@@ -4272,6 +4277,7 @@ async function* translateResponsesStream(events, sawSentinel) {
 			} : {
 				type: "reasoning-delta",
 				index: slot.index,
+				...(publicSummaryOf(item) && { publicSummary: true }),
 				text: authoritative
 			};
 			yield close(slot);
@@ -4290,6 +4296,7 @@ async function* translateResponsesStream(events, sawSentinel) {
 			} : {
 				type: "reasoning-delta",
 				index: existing.index,
+				...(publicSummaryOf(item) && { publicSummary: true }),
 				text: suffix
 			};
 		}
@@ -4359,11 +4366,13 @@ async function* translateResponsesStream(events, sawSentinel) {
 			if (typeof outputIndex === "number") identify(slot, itemIdByIndex.get(outputIndex));
 			sawOutput = true;
 			if (started) yield announce(slot);
-			if (pendingSeparators.delete(key)) {
+			const publicSummary = type === "response.reasoning_summary_text.delta";
+			if (publicSummary && pendingSeparators.delete(key)) {
 				slot.text += "\n\n";
 				yield {
 					type: "reasoning-delta",
 					index: slot.index,
+					publicSummary: true,
 					text: "\n\n"
 				};
 			}
@@ -4371,6 +4380,7 @@ async function* translateResponsesStream(events, sawSentinel) {
 			yield {
 				type: "reasoning-delta",
 				index: slot.index,
+				...(publicSummary && { publicSummary: true }),
 				text: delta
 			};
 			continue;

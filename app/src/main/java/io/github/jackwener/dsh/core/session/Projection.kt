@@ -116,10 +116,20 @@ internal fun lastVisualFeedback(events: List<LoggedEvent>): String? {
     return null
 }
 
-private fun reasoningOf(content: JsonElement?): String = (content as? JsonArray)?.mapNotNull {
-    val o = it as? JsonObject ?: return@mapNotNull null
-    if (o.s("type") == "reasoning") o.s("text") else null
-}?.joinToString("\n")?.trim() ?: ""
+// Responses replay items carry a separate public summary. Generic reasoning text can be private.
+private fun JsonObject.replaySummary(): String = o("message")?.o("source")?.o("replayState")?.a("blocks").orEmpty()
+    .filterIsInstance<JsonObject>().filter { it.s("type") == "reasoning" }
+    .flatMap { parseArgs(it.s("item"))?.a("summary").orEmpty() }
+    .filterIsInstance<JsonObject>().filter { it.s("type") == "summary_text" }
+    .mapNotNull { it.s("text") }.joinToString("\n\n").trim()
+
+internal fun JsonObject.withPublicSummary(preview: AssistantReplyPreview?): JsonObject {
+    if (s("publicSummary") != null) return this
+    val summary = replaySummary().ifBlank {
+        preview?.takeIf { it.turn == i("turn") && it.step == i("step") }?.publicSummary.orEmpty().trim()
+    }
+    return if (summary.isEmpty()) this else JsonObject(this + ("publicSummary" to JsonPrimitive(summary)))
+}
 
 private fun countOf(content: JsonElement?, type: String) = (content as? JsonArray)?.count { (it as? JsonObject)?.s("type") == type } ?: 0
 
@@ -356,12 +366,14 @@ object Projector {
     }
 
     internal fun withAssistantPreview(conversation: Conversation, preview: AssistantReplyPreview?): Conversation {
-        if (preview == null || preview.text.isBlank()) return conversation
-        val turn = conversation.turns.lastOrNull() ?: return conversation
-        if (turn.status != TurnStatus.Running || turn.number != preview.turn) return conversation
-        val text = Block.Text("live/${preview.attemptId}", preview.text, interrupted = false, streaming = true)
+        if (preview == null || (preview.text.isBlank() && preview.publicSummary.isBlank())) return conversation
         val base = (conversation.turns as? PreviewTurns)?.base ?: conversation.turns
-        return conversation.copy(turns = PreviewTurns(base, turn.copy(blocks = turn.blocks + text)))
+        val turn = base.lastOrNull() ?: return conversation
+        if (turn.status != TurnStatus.Running || turn.number != preview.turn) return conversation
+        val blocks = turn.blocks.toMutableList()
+        if (preview.publicSummary.isNotBlank()) blocks += Block.Reasoning("summary/${preview.attemptId}", preview.publicSummary)
+        if (preview.text.isNotBlank()) blocks += Block.Text("live/${preview.attemptId}", preview.text, interrupted = false, streaming = true)
+        return conversation.copy(turns = PreviewTurns(base, turn.copy(blocks = blocks)))
     }
 
     private fun JsonObject.sameStep(other: JsonObject): Boolean {
@@ -585,7 +597,7 @@ object Projector {
                     if (attempt) continue
                     t.recordFirstToken(d.l("firstTokenTime"), e.time)
                     val content = d.o("message")?.get("content")
-                    reasoningOf(content).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it, d.l("thoughtDurationMs")) }
+                    (d.s("publicSummary") ?: d.replaySummary()).takeIf { it.isNotBlank() }?.let { t.blocks += Block.Reasoning("r${e.seq}", it, d.l("thoughtDurationMs")) }
                     textOf(content).takeIf { it.isNotBlank() }?.let {
                         t.blocks += Block.Text("x${e.seq}", it, d.b("interrupted") == true)
                         d.i("step")?.let { step -> t.lastReplyStep = step }
