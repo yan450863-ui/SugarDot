@@ -117,11 +117,20 @@ class ExtensionsRepository @Inject constructor(
      */
     suspend fun stage(uri: Uri): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "tmp/ext-staging").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+        dir.listFiles()?.forEach { file ->
+            if (file.name.startsWith("pick-") && file.isFile && file.lastModified() in 1 until cutoff) file.delete()
+        }
         val name = displayName(uri)?.let(::safeFileName) ?: "upload-${System.currentTimeMillis()}"
-        val out = File(dir, name)
-        context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }
-            ?: throw ExtException(UserError("bad-archive", ""))
-        out
+        val out = File.createTempFile("pick-", "-" + name, dir)
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }
+                ?: throw ExtException(UserError("bad-archive", ""))
+            out
+        } catch (e: Exception) {
+            out.delete()
+            throw e
+        }
     }
 
     private fun displayName(uri: Uri): String? = runCatching {

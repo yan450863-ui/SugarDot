@@ -1089,7 +1089,10 @@ export function apply(ctx) {
         const items = (await listedSkills()).map(s => {
           const path = s.path ?? ''
           const local = normalize(path)
-          const imported = local.startsWith(p.skills + sep)
+          // Android may report a canonical path instead of the mounted DSH_HOME alias.
+          const imported = local.startsWith(p.skills + sep) || (s.source === 'user-dsh' &&
+            /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(s.name) &&
+            (existsSync(join(p.skills, s.name, 'SKILL.md')) || existsSync(join(p.skills, s.name + '.md'))))
           const plugin = local.includes(sep + 'node_modules' + sep)
           const agents = local.includes(sep + '.agents' + sep + 'skills' + sep)
           let scripts = []
