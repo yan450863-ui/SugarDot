@@ -42,7 +42,7 @@ internal class RequestPlugins(private val context: Context, private val scope: C
     val entries = MutableStateFlow<List<RequestPlugin>>(emptyList())
     var selected by mutableStateOf<RequestPlugin?>(null)
         private set
-    private var archive: ByteArray? = null
+    private var archive by mutableStateOf<ByteArray?>(null)
     val importing get() = archive != null
     var busy by mutableStateOf(false)
         private set
@@ -66,7 +66,10 @@ internal class RequestPlugins(private val context: Context, private val scope: C
             read(gateway.localPlugins())
             archive = bytes
             selected = plugin
-        } else error.value = context.getString(R.string.mp_unsupported)
+        } else {
+            val code = result.optString("error")
+            error.value = context.getString(R.string.mp_unsupported) + " ($code)"
+        }
     }
 
     fun apply(action: String, options: JSONObject? = null) {
@@ -81,6 +84,10 @@ internal class RequestPlugins(private val context: Context, private val scope: C
     }
 
     private fun read(result: JSONObject) {
+        if (result.has("error")) {
+            error.value = context.getString(R.string.magpie_plugin_failed) + " (" + result.optString("error") + ")"
+            return
+        }
         val list = result.getJSONArray("plugins")
         entries.value = List(list.length()) { RequestPlugin(list.getJSONObject(it)) }
     }

@@ -41,8 +41,8 @@ var mobilePlugins = []mobilePlugin{
 	{workBuddyPackage, workBuddyVersion},
 }
 
-// mobilePluginSpecs are the specs the host reads and runs, and the only
-// ones its list shows.
+// mobilePluginSpecs are the only registry packages the host reads and runs.
+// User-imported request modules have a separate path check and list.
 func mobilePluginSpecs() []string {
 	specs := make([]string, 0, len(mobilePlugins))
 	for _, mp := range mobilePlugins {

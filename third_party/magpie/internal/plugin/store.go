@@ -819,6 +819,38 @@ func indexOf(l List, name string) int {
 	return slices.IndexFunc(l.Plugins, func(x Entry) bool { return Name(x.Spec) == name })
 }
 
+// InstallDisabledPath publishes a fully staged local package in one list
+// write. Add followed by SetOff would expose the code before consent.
+func InstallDisabledPath(old, path string, defaults map[string]any) error {
+	listFileMu.Lock()
+	listMu.Lock()
+	defer listMu.Unlock()
+	defer listFileMu.Unlock()
+	l, err := LoadNow()
+	if err != nil {
+		return err
+	}
+	e := Entry{Spec: path, Off: true, Options: defaults}
+	if old == "" {
+		l.Plugins = append(l.Plugins, e)
+		return save(l)
+	}
+	i := indexOf(l, old)
+	if i < 0 {
+		return fmt.Errorf("no plugin %q", old)
+	}
+	e.Options = l.Plugins[i].Options
+	wasOn := !l.Plugins[i].Off
+	l.Plugins[i] = e
+	if err := save(l); err != nil {
+		return err
+	}
+	if wasOn {
+		Restart()
+	}
+	return nil
+}
+
 // Remove takes a plugin off the list (and out of plugins/).
 func Remove(ctx context.Context, name string) error {
 	listFileMu.Lock()

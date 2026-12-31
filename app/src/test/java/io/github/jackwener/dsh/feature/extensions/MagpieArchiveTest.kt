@@ -9,6 +9,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.Config(application = android.app.Application::class, sdk = [36])
 class MagpieArchiveTest {
     @Test fun dispatchesRequestManifestsAndKeepsDshBundles() {
         val file = File.createTempFile("request", ".zip")

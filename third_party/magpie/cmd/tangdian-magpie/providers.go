@@ -53,6 +53,7 @@ func vendorOf(p provider.Provider) vendor {
 	}
 	return vendor{
 		ID: p.ID, Name: p.Name, Icon: &p.Icon, IconData: mobileIconData(p.Icon), Headers: p.Headers,
+		MagpieUserAgent: &p.MagpieUserAgent, OwnClient: p.OwnClient() || p.Account != nil || p.IsPlugin(),
 		Chat: p.Chat, Responses: p.Responses, Anthropic: p.Anthropic,
 		Gemini: p.Gemini, Decide: p.Decide, ModelsURL: p.ModelsURL, MediaURL: p.MediaURL, MediaAPI: p.MediaAPI,
 		BalanceURL: p.BalanceURL, BalancePath: p.BalancePath, BalanceMethod: p.BalanceMethod,
@@ -77,6 +78,9 @@ func draftProvider(in vendorEdit) (*provider.Provider, error) {
 	p.Name, p.Chat, p.Responses, p.Anthropic = in.Name, in.Chat, in.Responses, in.Anthropic
 	if in.Icon != nil {
 		p.Icon = *in.Icon
+	}
+	if in.MagpieUserAgent != nil {
+		p.MagpieUserAgent = *in.MagpieUserAgent
 	}
 	if in.Headers != nil {
 		p.Headers = in.Headers

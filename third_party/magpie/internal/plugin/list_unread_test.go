@@ -112,11 +112,12 @@ func TestListChangesRefuseAListTheyCantRead(t *testing.T) {
 	failing.Store(true)
 	defer failing.Store(false)
 	for what, change := range map[string]func() error{
-		"Remove":         func() error { return Remove(context.Background(), name) },
-		"SetOff":         func() error { return SetOff(name, true) },
-		"Prefer":         func() error { return Prefer(name, "trae") },
-		"SetOptions":     func() error { return SetOptions(name, map[string]any{"a": 1}) },
-		"SetPageOptions": func() error { return SetPageOptions(name, map[string]any{"a": 1}) },
+		"InstallDisabledPath": func() error { return InstallDisabledPath("", t.TempDir(), nil) },
+		"Remove":              func() error { return Remove(context.Background(), name) },
+		"SetOff":              func() error { return SetOff(name, true) },
+		"Prefer":              func() error { return Prefer(name, "trae") },
+		"SetOptions":          func() error { return SetOptions(name, map[string]any{"a": 1}) },
+		"SetPageOptions":      func() error { return SetPageOptions(name, map[string]any{"a": 1}) },
 	} {
 		if err := change(); !errors.Is(err, ErrListUnreadable) {
 			t.Errorf("%s: %v, want ErrListUnreadable", what, err)

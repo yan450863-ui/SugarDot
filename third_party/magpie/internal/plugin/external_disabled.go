@@ -13,6 +13,12 @@ var externalDisabled atomic.Bool
 // read and run.
 var externalSpecs []string
 
+var allowLocalRequests func(string) bool
+
+// AllowLocalRequests adds the embedded gateway's check for its private,
+// imported request packages. Like RestrictExternalTo it is set at startup.
+func AllowLocalRequests(check func(string) bool) { allowLocalRequests = check }
+
 func RestrictExternalTo(specs ...string) { externalSpecs = specs }
 
 func restrictExternal(l List) List {
@@ -20,6 +26,9 @@ func restrictExternal(l List) List {
 		return l
 	}
 	return List{Plugins: slices.DeleteFunc(slices.Clone(l.Plugins), func(entry Entry) bool {
+		if allowLocalRequests != nil && IsPath(entry.Spec) && allowLocalRequests(entry.Spec) {
+			return false
+		}
 		return !slices.ContainsFunc(externalSpecs, func(spec string) bool {
 			return entry.Spec == spec || Name(entry.Spec) == Name(spec)
 		})
