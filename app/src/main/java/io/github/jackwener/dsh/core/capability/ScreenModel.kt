@@ -218,18 +218,17 @@ object LimitNotice {
     private fun compact(t: String) = t.filterNot(Char::isWhitespace).lowercase()
 }
 
-/**
- * Taps that reach other people (send, post, follow, apply…): these are paced, see [OutwardPacing].
- * States and views are not (已关注, 取消关注, 查看3条回复), nor asking for a verification code.
- */
+/** Labels used for review and route learning. */
 object OutwardAction {
-    private val WORDS = listOf("发送", "提交", "发布", "发表", "评论", "打招呼", "投递", "关注", "回复", "立即沟通", "send", "submit", "post", "reply", "comment", "follow")
+    private val WORDS = listOf("提交", "发布", "发表", "评论", "投递", "关注", "submit", "post", "comment", "follow")
+    private val CHAT = listOf("发送", "打招呼", "回复", "立即沟通", "send", "reply")
     private val NOT = Regex("^(已|取消|查看)|验证码")
     private const val MAX_CHARS = 10
 
-    fun matches(label: String?): Boolean {
+    fun matches(label: String?, includeChat: Boolean = true): Boolean {
         val l = label?.trim()?.lowercase()?.takeIf { it.isNotEmpty() && it.length <= MAX_CHARS } ?: return false
         if (NOT.containsMatchIn(l)) return false
-        return WORDS.any { w -> if (w[0].code < 0x80) l == w || l.startsWith("$w ") || l.endsWith(" $w") else w in l }
+        fun contains(w: String) = if (w[0].code < 0x80) l == w || l.startsWith("$w ") || l.endsWith(" $w") else w in l
+        return WORDS.any(::contains) || includeChat && CHAT.any(::contains)
     }
 }

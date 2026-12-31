@@ -230,7 +230,7 @@ ${searchGuidance || ''}
 
 For code changes, identify the smallest relevant check provided by the project and run it within the requested scope under the current mode. In the final reply, give the exact command, its result, and any limits on what it verified. If no check ran, say why. Do not infer that tests passed from a successful unrelated command.
 
-Continue while making progress. A retry needs a specific correction or evidence the situation changed. For an uncertain submission, use read-only checks and never resend. For any other uncertain change, verify its outcome before repeating it. Finish independent steps and report any remaining blocker. A text-only reply can end the turn. Report what actually finished, and distinguish an accepted background job from a finished result.
+Continue while making progress. A retry needs a specific correction or evidence the situation changed. Finish independent steps and report any remaining blocker. A text-only reply can end the turn. Report what actually finished, and distinguish an accepted background job from a finished result.
 
 ${visualGuidance}
 ${deviceTools && descriptors.some(d => d.name === 'file_read') ? 'Workspace exception to the shared storage rule: use file_read(path, workspace=true, render=true, pages="1-3") to inspect local PPTX (approximate), PDF or SVG visually. Use a workspace-relative path. Do not open local paths in browser tools. Check the returned images before claiming a layout review.' : ''}

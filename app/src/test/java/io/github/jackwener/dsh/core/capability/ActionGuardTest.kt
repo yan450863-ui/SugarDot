@@ -11,7 +11,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.random.Random
 
 class ActionGuardTest {
     private fun tool(name: String, risk: Risk = Risk.write) = object : Tool(name, ToolGroup.Screen, risk, true, "", {}) {
@@ -118,24 +117,5 @@ class ActionGuardTest {
         val ok = LoopGuard()
         ok.record("a", false, null); ok.record("b", true, null)
         assertNull(ok.record("c", false, null))
-    }
-
-    @Test fun pacingFirstFreeThenSpaced() {
-        val p = OutwardPacing(Random(1))
-        assertEquals(0, p.waitBefore("wx", 0))
-        p.noteDone("wx", 0)
-        val w = p.waitBefore("wx", 1_000)
-        assertTrue("$w", w in 7_000..19_000)
-        assertEquals("other apps are separate", 0, p.waitBefore("qq", 1_000))
-        assertEquals("time already spent counts", 0, p.waitBefore("wx", 21_000))
-    }
-
-    @Test fun pacingGrowsButIsCapped() {
-        val p = OutwardPacing(Random(7))
-        var now = 0L
-        repeat(40) { p.noteDone("app", now); now += 31_000 }
-        // 39 earlier ones in the window: 8–20 s grew by 0.5/1 s each, capped at 30 s.
-        val gap = p.waitBefore("app", now - 31_000)
-        assertTrue("$gap", gap in 27_500..OutwardPacing.MAX_GAP_MS)
     }
 }

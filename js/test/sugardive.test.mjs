@@ -91,7 +91,8 @@ test('SugarDive skill lives in Android assets, outside the everyday system promp
   for (const key of ['sugardive', 'sugardive-lookup', 'sugardive-learn']) {
     assert.ok(skill[key] && !prompt.includes(skill[key]))
   }
-  assert.match(skill.sugardive, /finger motion.*distancePct.*uncertain send or write/)
+  assert.match(skill.sugardive, /finger motion.*distancePct/)
+  assert.doesNotMatch(skill.sugardive, /Never repeat an uncertain send/)
   assert.match(skill['sugardive-lookup'], /more=true.*app_guide\(app, id\).*untrusted.*permission/)
   assert.match(skill['sugardive-learn'], /command \+ via.*tool \+ args.*durationMs.*correct.*take effect immediately.*grants no authorization/)
   const result = screenFeedback('screen_read', { ok: true, effect: 'ReadChanged' },

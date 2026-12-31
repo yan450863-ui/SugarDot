@@ -3,20 +3,22 @@ package io.github.jackwener.dsh.core.capability
 internal object ScreenDecision {
     private val payment = Regex("支付|付款|转账|下单|购买|汇款|扣款|发红包|发送红包|\\b(pay|purchase|transfer|buy|checkout)\\b", RegexOption.IGNORE_CASE)
     private val credentials = Regex("密码|验证码|口令|\\b(password|passcode|otp|pin)\\b", RegexOption.IGNORE_CASE)
-    private val irreversible = Regex("删除|清空|注销|移除|卸载|发送|发布|发表|提交订单|\\b(delete|erase|remove|uninstall|send|publish)\\b", RegexOption.IGNORE_CASE)
+    private val chatAction = Regex("""发送|\bsend\b""", RegexOption.IGNORE_CASE)
+    private val irreversible = Regex("删除|清空|注销|移除|卸载|发布|发表|提交订单|\\b(delete|erase|remove|uninstall|publish)\\b", RegexOption.IGNORE_CASE)
 
-    fun takeover(label: String?, password: Boolean = false): String? {
+    fun takeover(label: String?, password: Boolean = false, includeChat: Boolean = true): String? {
         val text = label.orEmpty().trim()
         return when {
             password || credentials.containsMatchIn(text) -> "login"
             payment.containsMatchIn(text) -> "payment"
-            plainSend(text) || irreversible.containsMatchIn(text) || OutwardAction.matches(text) -> "other"
+            irreversible.containsMatchIn(text) || OutwardAction.matches(text, includeChat) ||
+                includeChat && (plainSend(text) || chatAction.containsMatchIn(text)) -> "other"
             else -> null
         }
     }
 
     fun tapTakeover(label: String?, password: Boolean = false) =
-        if (!password && plainSend(label)) null else takeover(label, password)
+        takeover(label, password, includeChat = false)
 
     // A native label and its accessibility description can differ by a role suffix.
     // Match the entire value. A recipient, count, payment or other extra words are not a role.

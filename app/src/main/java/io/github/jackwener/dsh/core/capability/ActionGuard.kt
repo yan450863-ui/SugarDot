@@ -5,7 +5,6 @@ import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.random.Random
 
 /** What a screen/app action actually did, as measured by the tool (see ScreenTools). */
 enum class ActionOutcome { Effective, NoEffect, ReadChanged, ReadUnchanged }
@@ -69,54 +68,15 @@ class LoopGuard {
                 Signal.Reread -> "you re-read an unchanged screen $count times"
                 Signal.Failure -> "$count calls in a row failed"
             }
-            return "[Navigation hint] $what. Check the latest result and adjust the next step within the request. " +
-                "Never repeat an uncertain submission or override a refusal."
+            return "[Navigation hint] $what."
         }
     }
 }
 
-/**
- * Spacing of outward actions (send, post, follow…) inside one app (§5): the first is immediate,
- * later ones wait a random 8–20 s after the previous one, a bit longer the more were done in the
- * last 30 minutes, never more than 30 s. Time spent between the actions counts. Pure (clock passed in).
- */
-class OutwardPacing(private val random: Random = Random.Default) {
-    private class Done(val app: String, val atMs: Long, val gapMs: Long)
-    private val done = ArrayDeque<Done>()
-
-    @Synchronized
-    fun waitBefore(app: String, nowMs: Long): Long {
-        prune(nowMs)
-        val last = done.lastOrNull { it.app == app } ?: return 0
-        return (last.gapMs - (nowMs - last.atMs)).coerceIn(0, MAX_GAP_MS)
-    }
-
-    @Synchronized
-    fun noteDone(app: String, nowMs: Long) {
-        prune(nowMs)
-        val extra = done.count { it.app == app }.toLong()
-        val lo = (FIRST_GAP_MS.first + extra * 500).coerceAtMost(MAX_GAP_MS)
-        val hi = (FIRST_GAP_MS.last + extra * 1_000).coerceAtMost(MAX_GAP_MS)
-        done.addLast(Done(app, nowMs, if (lo >= hi) hi else random.nextLong(lo, hi + 1)))
-    }
-
-    private fun prune(nowMs: Long) { while (done.isNotEmpty() && nowMs - done.first().atMs > WINDOW_MS) done.removeFirst() }
-
-    companion object {
-        val FIRST_GAP_MS = 8_000L..20_000L
-        const val MAX_GAP_MS = 30_000L
-        const val WINDOW_MS = 30 * 60_000L
-    }
-}
-
-/**
- * Per-session loop guard around screen and app tools, plus the process-wide outward pacing.
- * Only [after] can annotate a result. No session lock or approval decision is derived from it.
- */
+/** Per-session diagnostics after screen and app actions. */
 @Singleton
 class ActionGuard @Inject constructor() {
     private val guards = ConcurrentHashMap<String, LoopGuard>()
-    val pacing = OutwardPacing()
 
     private fun guard(sessionId: String) = guards.getOrPut(root(sessionId)) { LoopGuard() }
 

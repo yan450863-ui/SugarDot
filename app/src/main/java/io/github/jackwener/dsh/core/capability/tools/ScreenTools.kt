@@ -25,7 +25,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.EditorInfo
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.jackwener.dsh.core.capability.optionalDiveHint
-import io.github.jackwener.dsh.core.capability.ActionGuard
 import io.github.jackwener.dsh.core.capability.ActionOutcome
 import io.github.jackwener.dsh.core.capability.AgentScreen
 import io.github.jackwener.dsh.core.capability.BackgroundIme
@@ -45,7 +44,6 @@ import io.github.jackwener.dsh.core.capability.InputTarget
 import io.github.jackwener.dsh.core.capability.inputTarget
 import io.github.jackwener.dsh.core.capability.LimitNotice
 import io.github.jackwener.dsh.core.capability.OcrLine
-import io.github.jackwener.dsh.core.capability.OutwardAction
 import io.github.jackwener.dsh.core.capability.PermissionMissingException
 import io.github.jackwener.dsh.core.capability.SchemaBuilder
 import io.github.jackwener.dsh.core.capability.ScreenDiff
@@ -77,7 +75,6 @@ import kotlinx.serialization.json.JsonObject
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.hypot
 
 /**
  * Reading and operating a screen through the accessibility service (Shizuku `input` as fallback):
@@ -94,7 +91,6 @@ class ScreenTools @Inject constructor(
     private val agent: AgentScreen,
     private val ocr: ScreenOcr,
     private val knowledge: AppKnowledge,
-    private val guard: ActionGuard,
     private val lock: LockState,
     private val settings: SettingsRepository,
 ) : ToolSet {
@@ -503,28 +499,6 @@ class ScreenTools @Inject constructor(
         return Hit(r.snap.nodes[i], e.x, e.y, e.label, note)
     }
 
-    /** The labelled element nearest to a coordinate tap (for pacing), within 80 px. */
-    private fun labelAt(r: Read, x: Int, y: Int): String? = r.frame.elements.filter { it.label != null }
-        .minByOrNull { hypot((it.x - x).toDouble(), (it.y - y).toDouble()) }
-        ?.takeIf { hypot((it.x - x).toDouble(), (it.y - y).toDouble()) <= 80 }?.label
-
-    /** A tap that reaches other people: an outward label on something tappable (a plain text label is not). */
-    private fun outward(hit: Hit) = !ScreenDecision.plainSend(hit.label) &&
-        OutwardAction.matches(hit.label) && (hit.node == null || clickable(hit.node) != null)
-
-    /**
-     * Outward actions (send, post, follow…) in one app are spaced like a person would (§5). Waits
-     * before the tap and returns the model-facing note, or null.
-     */
-    private suspend fun pace(call: CallContext, pkg: String?, hit: Hit): String? {
-        if (pkg == null || !outward(hit)) return null
-        val budget = call.deadlineMs - SystemClock.elapsedRealtime() - 15_000
-        val wait = guard.pacing.waitBefore(pkg, SystemClock.elapsedRealtime()).coerceAtMost(budget.coerceAtLeast(0))
-        if (wait < 1_000) return null
-        delay(wait)
-        return "Waited ${wait / 1000} s before this tap so the app does not take it for automation."
-    }
-
     /** Every screen tool takes `screen`; acting on the agent screen stops while the user has taken it over. */
     private abstract inner class ScreenTool(name: String, risk: Risk, needsUnlock: Boolean, description: String, schema: SchemaBuilder.() -> Unit) :
         Tool(name, ToolGroup.Screen, risk, needsUnlock, description, {
@@ -721,13 +695,12 @@ class ScreenTools @Inject constructor(
                 val px = args.int("x"); val py = args.int("y")
                 if (DshAccessibilityService.instance == null && px != null && py != null)
                     throw PermissionMissingException("Accessibility service (SugarDot screen control)")
-                fun target(r: Read) = locate(call, d, args, r) ?: run {
+                val r = read(call, d)
+                val hit = locate(call, d, args, r) ?: run {
                     val x = px ?: throw InvalidArgsException("Give node, text, or x/y")
                     val y = py ?: throw InvalidArgsException("missing y")
-                    Hit(null, x, y, view(call, d).ocr.firstOrNull { it.bounds.contains(x, y) }?.text ?: labelAt(r, x, y))
+                    Hit(null, x, y, view(call, d).ocr.firstOrNull { it.bounds.contains(x, y) }?.text)
                 }
-                var r = read(call, d)
-                var hit = target(r)
                 fun risk(h: Hit): String? {
                     ScreenDecision.tapTakeover(h.label)?.let { return it }
                     val nodes = h.node?.let { listOfNotNull(it, clickable(it)) } ?: r.snap.nodes.filter {
@@ -739,13 +712,8 @@ class ScreenTools @Inject constructor(
                     }
                     return null
                 }
-                if (hit.node?.refresh() == false) return ToolResult.error("stale_target",
-                    "Target disappeared. No tap performed. " + full(call, t, read(call, d), 6000, false))
+                if (hit.node?.refresh() == false) return ToolResult.error("stale_target", "Target disappeared. No tap performed.")
                 risk(hit)?.let { return takeover(call, t, name, "涉及敏感操作，请核对后手动完成", it) }
-                val paced = pace(call, r.frame.packageName, hit)?.also {
-                    r = read(call, d); hit = target(r)
-                    risk(hit)?.let { return takeover(call, t, name, "操作目标已变化，请手动核对", it) }
-                }
                 val watch = if (t.agent) agent.watch(call.sessionId) else null
                 EngineCalls.ensureCallActive()
                 val c = hit.node?.let(::clickable)
@@ -758,10 +726,9 @@ class ScreenTools @Inject constructor(
                     if (tapped) "Tapped at $x,$y" + (hit.label?.let { " [$it]" } ?: "") else "Tap was cancelled"
                 }
                 if (!tapped) return ToolResult.error("gesture_cancelled", "Tap cancelled. Verify the screen before continuing.")
-                if (outward(hit)) r.frame.packageName?.let { guard.pacing.noteDone(it, SystemClock.elapsedRealtime()) }
                 val label = hit.node?.takeIf { !long && !it.isPassword && !it.isEditable && !it.isCheckable }
                     ?.let { TeachingSteps.click(it.text, it.contentDescription) }?.removeSurrounding("点击「", "」")
-                return after(call, t, r.frame, listOfNotNull(paced, hit.note, done).joinToString("\n"), watch, navigationLabel = label)
+                return after(call, t, r.frame, listOfNotNull(hit.note, done).joinToString("\n"), watch, navigationLabel = label)
             }
 
         },

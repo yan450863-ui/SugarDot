@@ -10,8 +10,10 @@ class ScreenDecisionTest {
         assertEquals("other", ScreenDecision.takeover("确认删除"))
         assertEquals("other", ScreenDecision.takeover("Send message"))
         assertNull(ScreenDecision.takeover("设置"))
-        repeat(2) { assertNull(ScreenDecision.tapTakeover("发送")) }
-        assertNull(ScreenDecision.tapTakeover("Send message"))
+        for (label in listOf("发送", "发送(2)", "发送给小明", "Send message", "Reply", "回复")) {
+            assertNull(label, ScreenDecision.tapTakeover(label))
+        }
+        assertEquals("other", ScreenDecision.tapTakeover("确认删除"))
         assertEquals("payment", ScreenDecision.tapTakeover("发送红包"))
     }
 
