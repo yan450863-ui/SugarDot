@@ -37,7 +37,7 @@ internal object DisplayTiers {
     fun tiers(sdk: Int, skipTrusted: Boolean): List<Int> {
         val base = UNTRUSTED or TRUSTED
         val t = base or OWN_DISPLAY_GROUP or ALWAYS_UNLOCKED or TOUCH_FEEDBACK_DISABLED
-        val u = t or OWN_FOCUS or STEAL_TOP_FOCUS_DISABLED
+        val u = t or OWN_FOCUS
         val trusted = listOfNotNull(
             u.takeIf { sdk >= 34 },
             t.takeIf { sdk >= 33 },

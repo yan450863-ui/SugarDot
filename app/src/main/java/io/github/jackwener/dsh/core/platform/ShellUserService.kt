@@ -274,7 +274,7 @@ class ShellUserService : IShellService.Stub() {
             val now = android.os.SystemClock.elapsedRealtime()
             val flags = displayFlags(displayId)
             if (displayId <= 0 || flags < 0 || editorUntil > now || !DisplayTiers.ownFocus(flags) ||
-                !hasLocalIme(displayId) || focusedDisplay() != Display.DEFAULT_DISPLAY) return false
+                !hasLocalIme(displayId) || focusedDisplay() !in setOf(Display.DEFAULT_DISPLAY, displayId)) return false
             editorDisplay = displayId
             editorUntil = now + 1800
             val top = allTasks().firstOrNull { taskInfo.getField("displayId").getInt(it) == displayId && taskInfo.getField("isVisible").getBoolean(it) } ?: return false
