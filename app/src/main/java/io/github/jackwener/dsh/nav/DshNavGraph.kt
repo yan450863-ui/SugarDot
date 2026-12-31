@@ -55,8 +55,7 @@ fun NavGraphBuilder.dshGraph(nav: NavHostController, home: () -> HomeViewModel) 
     composable<HomeRoute> { entry ->
         HomeScreen(home(), onRemoteHost = { id ->
             if (nav.currentBackStackEntry == entry) nav.navigate(RemoteHostRoute(id)) { launchSingleTop = true }
-        }, onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) },
-            onSetup = { if (nav.currentBackStackEntry == entry) nav.navigate(OnboardingRoute) { launchSingleTop = true } })
+        }, onSettings = { nav.openHomeShortcut(it) }, onAutomation = { nav.navigate(AutomationRoute) })
     }
     composable<OnboardingRoute> { entry ->
         SetupStart(hiltViewModel(), onChoose = { if (nav.currentBackStackEntry == entry) nav.openSetupModel(it) },
