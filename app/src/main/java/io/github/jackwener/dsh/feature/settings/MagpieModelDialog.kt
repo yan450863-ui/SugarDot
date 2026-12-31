@@ -20,7 +20,7 @@ internal fun MagpieModelDialog(model: String, initial: ModelLimits, vision: Bool
     val parsed = parseTokenInput(context)
     val window = parsed.getOrNull()
     val invalid = parsed.isFailure || window?.let { it !in ThirdParty.MIN_CONTEXT_WINDOW..ThirdParty.MAX_CONTEXT_WINDOW } == true
-    SettingsPanel(model, onClose) {
+    ServiceSheet(model, onClose, done = false) {
         Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             WindowInput(context, invalid, if (isGptFamilyModel(model)) defaultWindow.toString() else initial.detectedContextWindow?.toString() ?: defaultWindow.toString()) { context = it }
             if (!invalid && window != initial.contextWindow) Text(stringResource(R.string.svc_apply, 1),

@@ -1,6 +1,10 @@
 package io.github.jackwener.dsh.feature.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.style.TextOverflow
+import io.github.jackwener.dsh.core.designsystem.IconBtn
+import io.github.jackwener.dsh.core.designsystem.pressable
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.Image
@@ -296,7 +300,7 @@ internal fun MagpieSettings(open: (Route) -> Unit, settings: SettingsViewModel, 
     val account by settings.account.state.collectAsStateWithLifecycle()
     val keyed by settings.hasKeyFlow.collectAsStateWithLifecycle()
     val official = listOf("ChatGPT", "DeepSeek").any { it.contains(term, true) }
-    if (official) ServiceSection(stringResource(R.string.svc_official))
+    if (official) ServiceSection(stringResource(R.string.svc_official), listOf("ChatGPT", "DeepSeek").count { it.contains(term, true) }.toString())
     if (official || requestChatGptSignIn) MagpieAccountsCard(onChanged = vm::refresh, requestSignIn = requestChatGptSignIn, onSignInPrompt = onSignInPrompt,
         filter = term, deepSeekStatus = when {
             account.signedIn -> stringResource(R.string.deepseek_official_signed_in)
@@ -356,12 +360,7 @@ internal fun MagpieProviders(providers: List<MagpieProviderRow>, working: Boolea
                 feedback?.connected == false -> stringResource(R.string.ms_issues)
                 else -> null
             }
-            val count = when {
-                item.plugin && item.models.isEmpty() -> null
-                item.plugin || !item.enabled -> stringResource(R.string.svc_models, item.models.size)
-                else -> stringResource(R.string.magpie_models_selected, item.enabledModels.size, item.models.size)
-            }
-            val detail = listOfNotNull(status, count, item.host.takeIf(String::isNotBlank)).joinToString(" · ")
+            val detail = listOfNotNull(item.host.takeIf(String::isNotBlank), stringResource(R.string.svc_models, item.models.size), status).joinToString(" · ")
             key(item.id) {
                 ServiceEntry(item.name, serviceBrand(item.host)?.let { "builtin:$it" } ?: item.iconData.ifBlank { serviceIcons[item.id] ?: "builtin:" + item.icon }, detail, index > 0,
                     if (working) null else ({ openProvider(item) }), enabled = item.enabled, connected = feedback?.connected, amount = feedback?.amount,
@@ -905,7 +904,7 @@ internal fun MagpieProviderForm(
         val checkingBalance = pendingMessage == R.string.magpie_fetching_balance
         val canQueryBalance = (hasAddress || balanceUrl.isNotBlank()) && validHeaders && !needsKey
         ServiceIdentity(name.ifBlank { host }, savedMark.takeIf { sameHost && brand == null && it.isNotBlank() } ?: mark,
-            amount, checkingBalance, enabled, canEdit, onBalance = { balanceExpanded = true }) { enabled = it }
+            amount, checkingBalance, enabled, canEdit) { enabled = it }
         if (savedId.isEmpty() && initial.optString("icon").isBlank() && original.isEmpty()) {
             DButton("扫码连接电脑模型", {
                 shareScan.launch(com.journeyapps.barcodescanner.ScanOptions().setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
@@ -916,6 +915,7 @@ internal fun MagpieProviderForm(
         if (base.trim().startsWith("http://", ignoreCase = true)) {
             Text(stringResource(R.string.prov_http_warning), style = DshType.xs13, color = Dsh.colors.warn)
         }
+        ServiceSection(stringResource(R.string.ms_connection))
         ServiceCard {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 ServiceLabeledInput(stringResource(R.string.magpie_name), name, serviceNameFromHost(host).ifBlank {
@@ -932,52 +932,47 @@ internal fun MagpieProviderForm(
                     KeyboardType.Password) { resetChecks(); apiKey = it }
                 if (needsKey) Text(stringResource(R.string.svc_key_changed), style = DshType.xxs12, color = Dsh.colors.warn)
             }
-            SettingsRow(stringResource(R.string.magpie_model_protocol), choices.firstOrNull { it.first == protocol }?.second,
-                onClick = if (canEdit) ({ showProtocol = true }) else null, trailing = { Chevron(open = showProtocol) })
-            if (configured.keys.any { it != main }) Text(stringResource(R.string.svc_endpoints),
-                Modifier.padding(horizontal = 16.dp), style = DshType.xxs12, color = serviceMuted)
-            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DButton(stringResource(R.string.ms_connect), { confirmProbe = emptyList() }, Modifier.weight(1f),
-                    variant = BtnVariant.Outline, enabled = canQuery && base.isNotBlank())
-                DButton(stringResource(R.string.magpie_fetch_models), ::fetch, Modifier.weight(1f),
-                    variant = BtnVariant.Outline, enabled = canQuery)
-            }
-            message?.let {
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Spinner(16.dp)
-                    Text(it, style = DshType.xs13, color = serviceMuted)
+        }
+        message?.let { Text(it, style = DshType.xs13) }
+        listingError?.let { Text(it, color = Dsh.colors.error, style = DshType.xs13) }
+        probeError?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
+        ServiceCard {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.heightIn(min = 48.dp).pressable({ choosingModels = true }), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DIcon(R.drawable.dsw_database_outline, size = 18.dp, tint = serviceInk)
+                    Text(stringResource(R.string.ms_manage), style = DshType.s14m, color = serviceInk)
+                }
+                if (pendingMessage == R.string.magpie_fetching_models) Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+                    Spinner(18.dp)
+                } else IconBtn(R.drawable.dsw_refresh_outline, ::fetch, size = 46.dp, iconSize = 18.dp,
+                    contentDescription = stringResource(R.string.magpie_fetch_models), tint = serviceBlue, enabled = canQuery)
+                Row(Modifier.weight(1f).heightIn(min = 48.dp).pressable({ choosingModels = true }),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
+                    Text(stringResource(R.string.magpie_models_selected, modelChoices.count { it in selectedModels }, modelChoices.size),
+                        Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = DshType.xxs12, color = serviceMuted)
+                    DIcon(R.drawable.dsw_chevron_right_outline, size = 15.dp, tint = serviceMuted)
                 }
             }
-            if (!validHeaders) Text(stringResource(R.string.settings_headers_invalid),
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = DshType.xs13, color = Dsh.colors.error)
-            probeError?.let { Text(it, Modifier.padding(16.dp), style = DshType.xs13, color = Dsh.colors.error) }
-            results.forEach { row -> MagpieProbeResult(row, divider = true) }
         }
         ServiceCard {
-            SettingsRow(stringResource(R.string.ms_manage),
-                stringResource(R.string.magpie_models_selected, modelChoices.count { it in selectedModels }, modelChoices.size),
-                divider = false, onClick = if (canEdit || pendingMessage == R.string.magpie_fetching_models) ({ choosingModels = true }) else null,
-                leading = { SettingsRowIcon(R.drawable.dsw_database_outline) },
-                trailing = { DIcon(R.drawable.dsw_chevron_right_outline, size = 14.dp, tint = Dsh.colors.labelTertiary) })
-            listingError?.let { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                style = DshType.xs13, color = Dsh.colors.error) }
+          SettingsDisclosure(R.string.magpie_advanced, stringResource(R.string.magpie_advanced), sheet = true) {
+           Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsRow(stringResource(R.string.magpie_model_protocol), choices.firstOrNull { it.first == protocol }?.second,
+                divider = false, onClick = if (canEdit) ({ showProtocol = true }) else null, trailing = { Chevron(open = showProtocol) })
+            if (configured.keys.any { it != main }) Text(stringResource(R.string.svc_endpoints), style = DshType.xxs12, color = serviceMuted)
+            SettingsRow(stringResource(R.string.svc_balance), onClick = { balanceExpanded = true }, trailing = { DIcon(R.drawable.dsw_chevron_right_outline) })
+            SettingsRow(stringResource(R.string.ms_connect), onClick = if (canQuery && base.isNotBlank()) ({ confirmProbe = emptyList() }) else null)
             val mediaIds = imageModels.lines().map(String::trim).toSet()
             val activeChats = modelChoices.filter { it in selectedModels && ServiceAbility.Chat in serviceKinds(it, abilities, mediaIds, modelLimits[it]) }
             if (activeChats.isNotEmpty()) SettingsRow(stringResource(R.string.settings_model_test), stringResource(R.string.svc_models, activeChats.size),
-                leading = { SettingsRowIcon(R.drawable.dsw_play_outline) },
-                titleColor = if (canQuery) serviceInk else serviceMuted,
                 onClick = if (canQuery) ({ confirmProbe = activeChats }) else null)
-            modelError?.let { Text(it, Modifier.padding(16.dp), style = DshType.xs13, color = Dsh.colors.error) }
+            modelError?.let { Text(it, style = DshType.xs13, color = Dsh.colors.error) }
             eachModel.forEach { model ->
-                Text(model.optString("model"), Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = DshType.xs13m, color = serviceMuted)
+                Text(model.optString("model"), style = DshType.xs13m, color = serviceMuted)
                 model.rows("results").forEachIndexed { i, row -> MagpieProbeResult(row, i > 0) }
             }
-        }
-        ServiceCard {
-          SettingsDisclosure(R.string.magpie_advanced, stringResource(R.string.magpie_advanced), page = true) {
-           Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (results.isNotEmpty()) results.forEachIndexed { i, row -> MagpieProbeResult(row, i > 0) }
             Text(stringResource(R.string.svc_profile), style = DshType.s14m, color = Dsh.colors.labelPrimary)
             val canChoose = canEdit && validHeaders && !agentConflict
             fun selectProfile(next: Int) {
@@ -1015,7 +1010,7 @@ internal fun MagpieProviderForm(
            }
           }
         }
-        if (balanceExpanded) SettingsPanel(stringResource(R.string.svc_balance), { balanceExpanded = false }, page = true) {
+        if (balanceExpanded) ServiceSheet(stringResource(R.string.svc_balance), { balanceExpanded = false }) {
             Column(
                 Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1054,7 +1049,7 @@ internal fun MagpieProviderForm(
         }
       }
     }
-    if (showProtocol) SettingsPanel(stringResource(R.string.magpie_model_protocol), { showProtocol = false }) {
+    if (showProtocol) ServiceSheet(stringResource(R.string.magpie_model_protocol), { showProtocol = false }) {
         MagpieOptions(choices, protocol, canEdit.not()) { id ->
             if (id != protocol) { resetChecks(); protocol = id }
             showProtocol = false

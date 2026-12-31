@@ -167,14 +167,18 @@ enum class SettingsSection(val label: Int, val icon: Int) {
 @Composable
 fun SettingsPage(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {},
                  footer: @Composable () -> Unit = {}, header: @Composable () -> Unit = {},
-                 scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true, serviceStyle: Boolean = false,
+                 scroll: androidx.compose.foundation.ScrollState = rememberScrollState(), scrollContent: Boolean = true, serviceStyle: Boolean = false, providerBackdrop: Boolean = serviceStyle,
                  searchField: (@Composable () -> Unit)? = null,
                  content: @Composable () -> Unit) {
     val colors = if (Dsh.colors.isDark) Dsh.colors else SettingsDsh
     CompositionLocalProvider(LocalSugarSettings provides true, LocalDshColors provides colors) {
         MaterialTheme(colorScheme = schemeOf(colors)) {
             FeedbackHost {
-            Column(Modifier.fillMaxSize().background(colors.bgBase).statusBarsPadding().imePadding(),
+            val backdrop = if (serviceStyle && providerBackdrop) Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
+                androidx.compose.ui.graphics.lerp(colors.bgBase, colors.info, .095f),
+                androidx.compose.ui.graphics.lerp(colors.bgBase, colors.kindTools, .078f), colors.bgBase),
+                end = androidx.compose.ui.geometry.Offset(950f, 620f))) else Modifier
+            Column(Modifier.fillMaxSize().background(colors.bgBase).then(backdrop).statusBarsPadding().imePadding(),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -269,7 +273,7 @@ fun SettingsSectionScreen(section: SettingsSection, home: HomeViewModel, onBack:
                 ServiceTool(R.drawable.dsw_search_outline, stringResource(R.string.search_models)) { searchingServices = true }
                 ServiceTool(R.drawable.dsw_plus_outline, stringResource(R.string.provider_unified_add), primary = true) { providersOpen = true }
             }
-        }, serviceStyle = modelServices || section == SettingsSection.Usage,
+        }, serviceStyle = modelServices || section == SettingsSection.Usage, providerBackdrop = modelServices,
             scrollContent = section !in listOf(SettingsSection.Extensions, SettingsSection.Memory, SettingsSection.Storage, SettingsSection.DownloadCenter)) {
             val addProvider = { open(SectionRoute(SettingsSection.Model, panel = "addProvider")) }
             when (section) {
@@ -344,7 +348,7 @@ private fun AddProviderDialog(dismiss: () -> Unit, open: (Route) -> Unit, signIn
     var query by remember { mutableStateOf("") }
     fun matches(text: String) = text.contains(query.trim(), ignoreCase = true)
     fun provider(preset: String?) = open(MagpieRoute(MagpiePageKind.Provider.name, preset = preset))
-    SettingsPanel(stringResource(R.string.provider_unified_add), dismiss, page = true, header = {
+    ServiceSheet(stringResource(R.string.provider_unified_add), dismiss, header = {
         SettingsSearch(query) { query = it }
     }) {
         val custom = stringResource(R.string.ms_custom)

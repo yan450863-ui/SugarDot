@@ -92,6 +92,7 @@ internal fun SettingsDisclosure(
     icon: Int? = null,
     initiallyOpen: Boolean = false,
     page: Boolean = false,
+    sheet: Boolean = false,
     content: @Composable (() -> Unit) -> Unit,
 ) {
     val requestedPanel = io.github.jackwener.dsh.core.designsystem.LocalSearchPanel.current
@@ -99,7 +100,8 @@ internal fun SettingsDisclosure(
     PreferenceRow(title, summary, icon) { open = true }
     if (open) {
         val close = { open = false }
-        SettingsPanel(title, close, page) { content(close) }
+        if (sheet) ServiceSheet(title, close, done = false) { content(close) }
+        else SettingsPanel(title, close, page) { content(close) }
     }
 }
 

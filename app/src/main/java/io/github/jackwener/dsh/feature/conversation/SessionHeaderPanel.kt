@@ -448,7 +448,7 @@ private fun StrengthMenu(levels: List<Pair<String, String>>, level: String?, con
             enabled = levels.isNotEmpty(), popup = true) { open = true }
         DMenu(open, { open = false }, Modifier.width(296.dp)) {
             var draft by remember(level, open) { mutableStateOf(level) }
-            if (levels.size > 1) Text(levels.find { it.first == draft }?.second ?: stringResource(R.string.sugar_reasoning_default),
+            Text(levels.find { it.first == draft }?.second ?: stringResource(R.string.sugar_reasoning_default),
                 Modifier.padding(start = 12.dp), style = DshType.s14m)
             Row(Modifier.width(288.dp).padding(start = 12.dp, bottom = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 ReasoningRail(levels, draft, Modifier.weight(1f)) { draft = it }
