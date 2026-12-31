@@ -277,9 +277,14 @@ class ShellUserService : IShellService.Stub() {
                 !hasLocalIme(displayId) || focusedDisplay() != Display.DEFAULT_DISPLAY) return false
             editorDisplay = displayId
             editorUntil = now + 1800
-            taskManager.javaClass.getMethod("focusTopTask", Int::class.java).invoke(taskManager, displayId)
+            val top = allTasks().firstOrNull { taskInfo.getField("displayId").getInt(it) == displayId && taskInfo.getField("isVisible").getBoolean(it) } ?: return false
+            taskManager.javaClass.getMethod("setFocusedTask", Int::class.java).invoke(taskManager, taskInfo.getField("taskId").getInt(top))
             val focused = focusedDisplay()
             Log.i("DiveEditor", "requested=$displayId focused=$focused")
+            if (focused != displayId) {
+                editorUntil = 0
+                editorDisplay = -1
+            }
             focused == displayId
         } else {
             if (editorDisplay != displayId) return false
