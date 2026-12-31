@@ -3,13 +3,14 @@ package io.github.jackwener.dsh.feature.extensions
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -104,6 +105,7 @@ fun ExtensionsSubPage(route: Route, onBack: () -> Unit, onTop: Boolean, vm: Exte
 }
 
 /** Engine starting / failed (§9.2: 引擎未运行 → 启动 / 安全模式启动). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun EngineGate(vm: ExtensionsViewModel) {
     val c = Dsh.colors
@@ -115,10 +117,10 @@ internal fun EngineGate(vm: ExtensionsViewModel) {
         // Only a dead / unreachable engine is 引擎没能启动; an answer the app could not read is not (the engine runs).
         !loading && (engine is EngineState.Failed || error?.code == ExtCodes.ENGINE_UNAVAILABLE) -> SettingsCard(Modifier.padding(top = 12.dp)) {
             SettingsRow(stringResource(R.string.ext_engine_failed),
-                (engine as? EngineState.Failed)?.message?.lineSequence()?.firstOrNull()?.take(200) ?: error?.let { ExtText.error(context, it) },
+                (engine as? EngineState.Failed)?.message?.takeIf(String::isNotBlank) ?: error?.let { ExtText.error(context, it) },
                 divider = false, leading = { StateDot(DotKind.Error) })
             SettingsRow(stringResource(R.string.ext_safe_mode_start), stringResource(R.string.ext_safe_mode_start_desc), stacked = true) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     DButton(stringResource(R.string.ext_engine_retry), { vm.retry() }, size = BtnSize.Sm)
                     DButton(stringResource(R.string.ext_safe_mode_start), { vm.startSafeMode() }, variant = BtnVariant.Outline, size = BtnSize.Sm)
                 }
@@ -131,7 +133,7 @@ internal fun EngineGate(vm: ExtensionsViewModel) {
         loading -> Row(Modifier.padding(top = 12.dp, start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Spinner(14.dp); Spacer(Modifier.width(8.dp))
             Text(stringResource(if (engine == EngineState.Ready) R.string.ext_list_loading else R.string.ext_engine_starting),
-                style = DshType.xs13, color = c.labelTertiary)
+                style = DshType.xs13, color = c.labelSecondary)
         }
     }
 }
@@ -235,11 +237,10 @@ internal fun sourceLabel(kind: String?): String? = when (kind) {
 internal fun PluginIcon(icon: String?, dot: DotKind?) {
     val c = Dsh.colors
     Box(Modifier.size(32.dp)) {
-        Box(Modifier.size(32.dp).clip(Radius.sm).background(c.selector), contentAlignment = Alignment.Center) {
-            if (icon != null && icon.startsWith("data:image/")) AsyncImage(icon, null, Modifier.size(24.dp))
-            else DIcon(R.drawable.dsw_cordis_plugin_outline, size = 16.dp, tint = c.labelSecondary)
-        }
-        if (dot != null) Box(Modifier.align(Alignment.BottomEnd).size(10.dp).clip(CircleShape).background(c.bgLayer2), contentAlignment = Alignment.Center) { StateDot(dot, 6.dp) }
+        if (icon != null && icon.startsWith("data:image/")) {
+            AsyncImage(icon, null, Modifier.size(24.dp).align(Alignment.Center))
+        } else DIcon(R.drawable.dsw_cordis_plugin_outline, Modifier.align(Alignment.Center), size = 24.dp, tint = c.actionInk)
+        if (dot != null) Box(Modifier.align(Alignment.BottomEnd)) { StateDot(dot, 7.dp) }
     }
 }
 

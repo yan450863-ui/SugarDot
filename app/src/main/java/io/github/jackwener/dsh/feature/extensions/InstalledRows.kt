@@ -3,8 +3,6 @@ package io.github.jackwener.dsh.feature.extensions
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
@@ -29,18 +23,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
@@ -52,6 +40,9 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.EmptyNote
 import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Tone
+import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.SettingsCard
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
 import io.github.jackwener.dsh.core.designsystem.Radius
 import io.github.jackwener.dsh.core.designsystem.pressable
 import io.github.jackwener.dsh.core.extensions.ExtPlugin
@@ -62,6 +53,7 @@ import io.github.jackwener.dsh.core.extensions.MarketIndex
 import io.github.jackwener.dsh.core.extensions.SkillInfo
 import io.github.jackwener.dsh.core.extensions.SkillOrigin
 import io.github.jackwener.dsh.feature.settings.MagpiePluginEntry
+import io.github.jackwener.dsh.feature.settings.summary
 import io.github.jackwener.dsh.nav.PluginRoute
 import io.github.jackwener.dsh.nav.Route
 import kotlinx.coroutines.launch
@@ -75,7 +67,7 @@ internal fun InstalledRows(
     enabledOnly: Boolean,
     updates: Map<String, MarketEntry>,
     listState: LazyListState,
-    gateway: List<MagpiePluginEntry>, gatewayBusy: Boolean,
+    gateway: List<MagpiePluginEntry>, gatewayBusy: Boolean, showEmpty: Boolean,
     manage: (String) -> Unit, upgrade: (MagpiePluginEntry) -> Unit,
 ) {
     val installed by vm.store.list.collectAsStateWithLifecycle()
@@ -112,7 +104,15 @@ internal fun InstalledRows(
         (showPlugins || category == "可更新" && it.update != null) && it.matches(query, enabledOnly)
     }
     val total = plugins.size + managed.size + visibleSkills.size
+    val bookTitle = stringResource(R.string.software_skill_book_title)
+    val showBook = showSkills && !enabledOnly && (query.isBlank() || matches(bookTitle.lowercase()))
     LazyColumn(Modifier.fillMaxSize(), state = listState, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        if (showBook) {
+            item("skill-book") { SoftwareSkillBookEntry() }
+        }
+        if (showPlugins && gatewayBusy && gateway.isEmpty() && !loadingSkills) item("gateway-loading") {
+            Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { Spinner() }
+        }
         items(plugins, key = { plugin -> "plugin:${plugin.name}" }) { plugin ->
             val entry = updates[plugin.name]
             val suspended = plugin.suspended != null || plugin.status == ExtStatus.SUSPENDED
@@ -120,32 +120,27 @@ internal fun InstalledRows(
                 plugin.status == ExtStatus.INCOMPATIBLE || plugin.status == ExtStatus.WAITING
             val error = errors[plugin.name]?.let { ExtText.error(LocalContext.current, it) }
             InstalledRow(
-                plugin.displayTitle, extensionIcon(plugin.name, entry?.let(MarketDiscovery::category).orEmpty()),
-                summary = pluginSummary(plugin, suspended, entry != null), warning = warning, error = error,
+                plugin.displayTitle, extensionIcon(entry?.let(MarketDiscovery::category).orEmpty()),
+                summary = pluginSummary(plugin, suspended, entry?.installVersion?.version), warning = warning, error = error,
                 onDetails = { open(PluginRoute(plugin.name)) },
             ) {
                 when {
                     plugin.name in busy -> Spinner()
                     entry != null && !plugin.malformed -> UpdateButton(plugin.displayTitle) { vm.install.startMarket(entry, plugin) }
-                    warning -> Text("详情", style = DshType.xs13m, color = MarketBlue)
+                    warning -> DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
                     else -> InstalledSwitch(plugin.displayTitle, plugin.enabled) { vm.setEnabled(plugin.name, it) }
                 }
             }
         }
         items(managed, key = { entry -> "gateway:${entry.id}" }) { entry ->
-            val status = when {
-                entry.update != null -> "可更新至 ${entry.update}"
-                entry.enabled -> stringResource(R.string.enabled)
-                else -> stringResource(R.string.ext_status_disabled)
-            }
             InstalledRow(entry.name,
-                if (entry.sources.isNotEmpty()) R.drawable.ext_glass else R.drawable.ext_network,
-                summary = listOf("插件", status, entry.version).filter(String::isNotBlank).joinToString(" · "),
+                if (entry.sources.isNotEmpty()) R.drawable.dsw_search_outline else R.drawable.dsw_cordis_plugin_outline,
+                summary = entry.summary(),
                 onDetails = { manage(entry.id) }) {
                 when {
                     entry.update != null && gatewayBusy -> Spinner()
                     entry.update != null -> UpdateButton(entry.name) { upgrade(entry) }
-                    else -> Text(stringResource(R.string.sugar_manage), style = DshType.xs13m, color = MarketBlue)
+                    else -> DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
                 }
             }
         }
@@ -162,7 +157,8 @@ internal fun InstalledRows(
                 }
             }
         }
-        if (total == 0 && !gatewayBusy && (category == "技能" || installed != null) && (!showSkills || skills != null && skillError == null)) {
+        if (showEmpty && total == 0 && (!showBook || query.isBlank()) && (category == "技能" || !gatewayBusy && installed != null) &&
+            (!showSkills || !loadingSkills && skills != null && skillError == null)) {
             item("empty") {
                 val filtered = query.isNotBlank() || enabledOnly
                 val text = when (category) {
@@ -171,7 +167,7 @@ internal fun InstalledRows(
                     "插件" -> if (filtered) "没有匹配的插件" else "还没有安装插件"
                     else -> if (filtered) "没有匹配的插件或技能" else "暂无插件或技能"
                 }
-                Box(Modifier.fillMaxWidth().background(Dsh.colors.bgLayer1, RoundedCornerShape(22.dp)),
+                Box(Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center) { EmptyNote(text) }
             }
         }
@@ -179,7 +175,7 @@ internal fun InstalledRows(
 }
 
 @Composable
-private fun pluginSummary(plugin: ExtPlugin, suspended: Boolean, hasUpdate: Boolean): String {
+private fun pluginSummary(plugin: ExtPlugin, suspended: Boolean, updateVersion: String?): String {
     val status = when {
         plugin.malformed -> stringResource(R.string.err_bad_entry_short)
         suspended -> stringResource(R.string.ext_status_suspended)
@@ -187,11 +183,12 @@ private fun pluginSummary(plugin: ExtPlugin, suspended: Boolean, hasUpdate: Bool
         plugin.status == ExtStatus.INCOMPATIBLE -> stringResource(R.string.ext_status_incompatible)
         plugin.status == ExtStatus.WAITING -> stringResource(R.string.ext_status_waiting)
         plugin.status == ExtStatus.RESTART_PENDING -> stringResource(R.string.ext_status_pending)
-        hasUpdate -> "有更新"
+        plugin.status == ExtStatus.ACTIVE -> stringResource(R.string.ext_status_active)
         plugin.enabled -> stringResource(R.string.enabled)
         else -> stringResource(R.string.ext_status_disabled)
     }
-    return listOfNotNull("插件", status, plugin.version?.takeIf { it.isNotBlank() }).joinToString(" · ")
+    val version = listOfNotNull(plugin.version?.takeIf(String::isNotBlank), updateVersion).joinToString(" → ")
+    return listOfNotNull("插件", status, version.takeIf(String::isNotBlank)).joinToString(" · ")
 }
 
 private enum class SkillDialog { Details, Enable, Disable, Delete }
@@ -204,41 +201,31 @@ private fun InstalledSkill(vm: ExtensionsViewModel, skill: SkillInfo) {
     var dialog by rememberSaveable { mutableStateOf<SkillDialog?>(null) }
     var working by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val origin = when {
-        skill.editable -> "本地导入"
-        skill.origin == SkillOrigin.PLUGIN && skill.plugin.isNullOrBlank() -> "插件附属"
-        else -> originLabel(skill)
-    }
-    val status = when {
-        skill.origin == SkillOrigin.BUILTIN -> "随应用更新"
-        skill.origin == SkillOrigin.PLUGIN -> origin
-        skill.enabled -> stringResource(R.string.enabled)
-        else -> stringResource(R.string.ext_status_disabled)
-    }
+    val origin = if (skill.origin == SkillOrigin.PLUGIN && skill.plugin.isNullOrBlank()) "插件附属" else originLabel(skill)
+    val status = stringResource(if (skill.enabled) R.string.enabled else R.string.ext_status_disabled)
+    val summary = listOf(stringResource(R.string.ext_skills), status, origin).joinToString(" · ")
     val requestToggle: (Boolean) -> Unit = { dialog = if (it) SkillDialog.Enable else SkillDialog.Disable }
-    InstalledRow(skill.name, extensionIcon(skill.name, "技能包"), "技能 · $status", onDetails = { dialog = SkillDialog.Details }) {
+    InstalledRow(skill.name, R.drawable.dsw_skill_outline, summary, onDetails = { dialog = SkillDialog.Details }) {
         when {
             working -> Spinner()
             skill.editable -> InstalledSwitch(skill.name, skill.enabled, requestToggle)
-            else -> Text(when (skill.origin) {
-                SkillOrigin.BUILTIN -> "内置"
-                SkillOrigin.PLUGIN -> "只读"
-                else -> if (skill.canDelete) "管理" else "只读"
-            }, style = DshType.xs13m, color = Dsh.colors.labelSecondary)
+            else -> DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary)
         }
     }
     val action = dialog ?: return
     val dismiss = { dialog = null }
     if (action == SkillDialog.Details) {
         DDialog(dismiss, "技能详情", buttons = {
-            if (skill.canDelete) DButton("删除技能", { dialog = SkillDialog.Delete }, variant = BtnVariant.Danger, enabled = !working)
+            if (skill.canDelete) DButton(stringResource(R.string.delete), { dialog = SkillDialog.Delete }, variant = BtnVariant.Danger, enabled = !working)
             DButton(stringResource(R.string.close), dismiss)
         }) {
             Text(skill.name, style = DshType.base16m, color = Dsh.colors.labelPrimary)
-            Text(origin, style = DshType.xs13)
+            Text(listOfNotNull(origin, status, if (skill.canDelete) null else stringResource(R.string.preset_read_only))
+                .joinToString(" · "), style = DshType.xs13, color = Dsh.colors.labelSecondary)
+            skill.path?.takeIf(String::isNotBlank)?.let { Text(it, style = DshType.mono12, color = Dsh.colors.labelSecondary) }
             skillLine(skill)?.let { Text(it, style = DshType.s14) }
             if (skill.editable) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("启用技能", Modifier.weight(1f), style = DshType.s14, color = Dsh.colors.labelPrimary)
+                Text(stringResource(R.string.ext_enable), Modifier.weight(1f), style = DshType.s14, color = Dsh.colors.labelPrimary)
                 if (working) Spinner() else InstalledSwitch(skill.name, skill.enabled, requestToggle)
             }
         }
@@ -285,22 +272,19 @@ private fun InstalledRow(
     trailing: @Composable () -> Unit,
 ) {
     val colors = Dsh.colors
-    val compact = LocalConfiguration.current.screenWidthDp <= 365
-    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.bgLayer1)) {
+    SettingsCard {
         Row(Modifier.fillMaxWidth().pressable(onDetails, Radius.md, onClickLabel = "查看详情")
-            .heightIn(min = 83.dp).padding(start = if (compact) 10.dp else 15.dp, end = if (compact) 10.dp else 13.dp,
-                top = 13.dp, bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(icon), null, Modifier.size(if (compact) 40.dp else 46.dp).clip(RoundedCornerShape(if (compact) 12.dp else 14.dp)))
-            Column(Modifier.weight(1f).padding(start = if (compact) 9.dp else 12.dp, end = if (compact) 4.dp else 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = DshType.base16, fontSize = if (compact) 15.sp else 16.sp, fontWeight = FontWeight(650),
-                    color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(summary, style = if (compact) DshType.xxs12 else DshType.xs13, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (warning) colors.warnLabel else colors.labelSecondary)
-                if (error != null) Text(error, style = DshType.xxs12, color = colors.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            .heightIn(min = 72.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            SettingsRowIcon(icon, if (warning) colors.warnLabel else colors.actionInk)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = DshType.base16m, color = colors.labelPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(summary, style = DshType.xs13, color = if (warning) colors.warnLabel else colors.labelSecondary)
             }
             trailing()
         }
+        if (error != null) Text(error, Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp),
+            style = DshType.xs13, color = colors.error)
     }
 }
 
@@ -311,11 +295,6 @@ private fun InstalledSwitch(label: String, checked: Boolean, onChange: (Boolean)
 
 @Composable
 private fun UpdateButton(title: String, onClick: () -> Unit) {
-    val compact = LocalConfiguration.current.screenWidthDp <= 365
-    Box(Modifier.heightIn(min = 48.dp).pressable(onClick, CircleShape, onClickLabel = "更新$title"),
-        contentAlignment = Alignment.Center) {
-        Text("更新", Modifier.widthIn(min = if (compact) 54.dp else 62.dp).background(MarketBlue, CircleShape)
-            .heightIn(min = 32.dp).padding(horizontal = 10.dp, vertical = 6.dp), textAlign = TextAlign.Center,
-            style = if (compact) DshType.xxs12m else DshType.xs13m, fontWeight = FontWeight.SemiBold, color = Color.White)
-    }
+    val label = stringResource(R.string.upd_update)
+    DButton(label, onClick, Modifier.semantics { contentDescription = "$label · $title" }, size = BtnSize.Sm)
 }

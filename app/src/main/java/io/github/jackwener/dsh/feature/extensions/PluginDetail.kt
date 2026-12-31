@@ -1,6 +1,5 @@
 package io.github.jackwener.dsh.feature.extensions
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,7 +23,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,7 +42,9 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.ExpandBody
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.KeyValue
-import io.github.jackwener.dsh.core.designsystem.Segmented
+import io.github.jackwener.dsh.core.designsystem.ChoiceStrip
+import io.github.jackwener.dsh.core.designsystem.SettingsRowIcon
+import io.github.jackwener.dsh.core.designsystem.NamedSwitch
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
@@ -68,6 +67,7 @@ import io.github.jackwener.dsh.core.extensions.SchemaForm
 import kotlinx.serialization.json.JsonPrimitive
 
 /** An installed plugin (§9.4): header, actions, README, what it adds, settings form, advanced. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) {
     val c = Dsh.colors
@@ -80,7 +80,7 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
     val p = list?.plugins?.firstOrNull { it.name == name }
     if (p == null) {
         // Uninstalled from this page (or gone after a restart).
-        LaunchedEffect(list) { if (list != null) onBack() }
+        if (list == null) EngineGate(vm) else LaunchedEffect(name) { onBack() }
         return
     }
     val entry = remember(name, market.revision) { vm.market.entry(MarketIndex.DEFAULT_URL, name) }
@@ -99,9 +99,10 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
 
     Spacer(Modifier.height(8.dp))
     SettingsCard {
-        SettingsRow(p.displayTitle, statusLine(p), divider = false, leading = { PluginIcon(p.iconDataUrl, statusDot(p)) },
-            trailing = { if (name in busy) Spinner(14.dp) else if (p.status != ExtStatus.SUSPENDED) DSwitch(p.enabled, { vm.setEnabled(name, it) }) })
-        p.descriptionText?.let { Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = DshType.xs13, color = c.labelSecondary) }
+        SettingsRow(statusLine(p), divider = false,
+            leading = { PluginIcon(p.iconDataUrl, statusDot(p)) },
+            trailing = { if (name in busy) Spinner(14.dp) else if (p.status != ExtStatus.SUSPENDED) NamedSwitch(p.displayTitle, p.enabled) { vm.setEnabled(name, it) } })
+        p.descriptionText?.let { Text(it, Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp), style = DshType.xs13, color = c.labelSecondary) }
         Column(Modifier.padding(horizontal = 16.dp)) {
             KeyValue("包名", p.name, mono = true)
             p.version?.let { KeyValue("已安装版本", it, mono = true) }
@@ -120,27 +121,30 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
         }
         // #80/#88: its pages / panels / settings card belong to the web client, which the phone does not have.
         if (p.webUi) SettingsRow(stringResource(R.string.ext_web_ui_title), listOfNotNull(
-            stringResource(R.string.ext_web_ui_desc),
             stringResource(if (p.webOnly) R.string.ext_web_ui_only else R.string.ext_web_ui_host),
             if (p.rows.any { it.configurable && it.entryId != null }) stringResource(R.string.ext_web_ui_settings) else null,
         ).joinToString("\n"), leading = { StateDot(DotKind.Info) })
         p.suspended?.let { s ->
             SettingsRow(if (s.reason == "crash") stringResource(R.string.ext_suspended_crash, Fmt.relative(context, s.at)) else stringResource(R.string.ext_suspended_safe),
                 s.message, leading = { StateDot(DotKind.Warn) },
-                trailing = { DButton(stringResource(R.string.ext_resume), { vm.resume(name) }, size = BtnSize.Sm) })
+                trailing = { DButton(stringResource(R.string.ext_resume), { vm.resume(name) }, size = BtnSize.Sm, enabled = name !in busy) })
         }
         if (p.status in setOf(ExtStatus.FAILED, ExtStatus.WAITING, ExtStatus.INCOMPATIBLE)) {
             val waiting = p.rows.flatMap { it.waitingFor }.distinct()
-            SettingsRow(p.statusDetail?.let { ExtText.error(context, it) } ?: stringResource(R.string.ext_status_failed),
+            SettingsRow(p.statusDetail?.let { ExtText.error(context, it) } ?: stringResource(when (p.status) {
+                ExtStatus.WAITING -> R.string.ext_status_waiting
+                ExtStatus.INCOMPATIBLE -> R.string.ext_status_incompatible
+                else -> R.string.ext_status_failed
+            }),
                 if (waiting.isNotEmpty()) stringResource(R.string.ext_waiting_for, waiting.joinToString(", ")) else null,
                 leading = { StateDot(if (p.status == ExtStatus.FAILED) DotKind.Error else DotKind.Warn) })
         }
-        Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        FlowRow(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             when {
-                update != null -> DButton("更新", { vm.install.startMarket(update, p) }, size = BtnSize.Sm, enabled = name !in busy)
+                update != null -> DButton(stringResource(R.string.upd_update), { vm.install.startMarket(update, p) }, size = BtnSize.Sm, enabled = name !in busy)
                 npmUpdate?.compatible == true -> DButton(stringResource(R.string.ext_update_to, npmUpdate.version),
                     { confirmNpm = true }, size = BtnSize.Sm, enabled = name !in busy)
-                npmUpdate != null -> Text(updateBlocked(npmUpdate), Modifier.weight(1f), style = DshType.xxs12, color = c.labelTertiary)
             }
             DButton(stringResource(R.string.ext_uninstall), { confirmRemove = true }, variant = BtnVariant.Danger, size = BtnSize.Sm, enabled = name !in busy)
         }
@@ -159,7 +163,7 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
     if (configurable.isNotEmpty()) {
         SettingsGroupTitle(stringResource(R.string.ext_settings))
         configurable.forEach { row ->
-            if (configurable.size > 1) Text(row.id, Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), style = DshType.mono11, color = c.labelTertiary)
+            if (configurable.size > 1) Text(row.id, Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp), style = DshType.mono11, color = c.labelSecondary)
             androidx.compose.runtime.key(row.entryId) { ConfigForm(vm, row.entryId!!) }
         }
     }
@@ -167,12 +171,13 @@ fun PluginDetailPage(vm: ExtensionsViewModel, name: String, onBack: () -> Unit) 
     // README (dsh's detail: locale meta.detail → README → repository README).
     if (hasSource) {
         val detail = details[name]
-        SettingsGroupTitle("README")
-        SettingsCard {
-            Box(Modifier.padding(16.dp)) {
+        var readme by rememberSaveable(name) { mutableStateOf(false) }
+        SettingsCard(Modifier.padding(top = 12.dp)) {
+            SettingsRow("README", divider = false, onClick = { readme = !readme }, trailing = { Chevron(open = readme) })
+            if (readme) Box(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
                 when {
                     detail == null -> Spinner(14.dp)
-                    detail.markdown.isNullOrBlank() -> Text(stringResource(R.string.ext_readme_none), style = DshType.xs13, color = c.labelTertiary)
+                    detail.markdown.isNullOrBlank() -> Text(stringResource(R.string.ext_readme_none), style = DshType.xs13, color = c.labelSecondary)
                     else -> DshMarkdown(detail.markdown.take(60_000))
                 }
             }
@@ -217,28 +222,30 @@ private fun Provides(p: ExtPlugin) {
             }
         }
     }
-    Text(stringResource(R.string.ext_hardline_note), Modifier.padding(start = 4.dp, top = 6.dp), style = DshType.xxs12, color = c.labelTertiary)
+    Text(stringResource(R.string.ext_hardline_note), Modifier.padding(start = 4.dp, top = 6.dp), style = DshType.xxs12, color = c.labelSecondary)
 }
 
 /** 高级: components (per-row switches), source, size, skipped optional deps, last error, install log. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Advanced(vm: ExtensionsViewModel, p: ExtPlugin) {
     val c = Dsh.colors
     val context = LocalContext.current
-    var open by rememberSaveable { mutableStateOf(false) }
+    var open by rememberSaveable(p.name) { mutableStateOf(false) }
+    val busy by vm.busy.collectAsStateWithLifecycle()
     val log by vm.log.collectAsStateWithLifecycle()
     Row(Modifier.padding(top = 16.dp).fillMaxWidth().pressable({ open = !open }).padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(stringResource(R.string.ext_advanced), Modifier.weight(1f), style = DshType.xs13m, color = c.labelTertiary)
+        Text(stringResource(R.string.ext_advanced), Modifier.weight(1f), style = DshType.xs13m, color = c.labelSecondary)
         Chevron(open = open)
     }
     ExpandBody(open) {
         SettingsCard {
-            Text(stringResource(R.string.ext_components), Modifier.padding(start = 16.dp, top = 12.dp), style = DshType.xs13m, color = c.labelTertiary)
+            Text(stringResource(R.string.ext_components), Modifier.padding(start = 16.dp, top = 12.dp), style = DshType.xs13m, color = c.labelSecondary)
             p.rows.forEach { r ->
-                SettingsRow(r.id, listOfNotNull(r.module.takeIf { it.isNotBlank() }, r.phase, r.error?.lineSequence()?.firstOrNull(),
+                SettingsRow(r.id, listOfNotNull(r.module.takeIf { it.isNotBlank() }, r.phase, r.error,
                     r.waitingFor.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.ext_waiting_for, it.joinToString(", ")) }).joinToString(" · "),
                     leading = { StateDot(when { r.error != null -> DotKind.Error; r.phase == "active" -> DotKind.Done; r.waitingFor.isNotEmpty() -> DotKind.Warn; else -> DotKind.Idle }) },
-                    trailing = { r.entryId?.let { e -> DSwitch(r.isEnabled, { vm.setRowEnabled(p.name, e, it) }, enabled = p.enabled) } })
+                    trailing = { r.entryId?.let { e -> DSwitch(r.isEnabled, { vm.setRowEnabled(p.name, e, it) }, enabled = p.enabled && p.name !in busy) } })
             }
             Column(Modifier.padding(16.dp)) {
                 p.source?.let { source ->
@@ -252,7 +259,8 @@ private fun Advanced(vm: ExtensionsViewModel, p: ExtPlugin) {
             }
             val lastError = p.statusDetail?.detail ?: p.rows.firstNotNullOfOrNull { it.error }
             lastError?.let { Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) { CodeCard(it, label = stringResource(R.string.ext_last_error), maxHeight = 200.dp) } }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            FlowRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 DButton(stringResource(R.string.ext_copy_diag), {
                     copyText(context, listOfNotNull("plugin: ${p.name}@${p.version}", "status: ${p.status}", p.source?.input ?: p.source?.spec, lastError, log?.text?.takeLast(4000)).joinToString("\n"))
                 }, variant = BtnVariant.Ghost, size = BtnSize.Sm)
@@ -276,6 +284,7 @@ internal fun MarketSourceInfo(pin: GithubPin, entry: MarketEntry?, runtime: Stri
     runtime?.takeIf { it.isNotBlank() }?.let { KeyValue("当前引擎", "DSH $it") }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstalled: () -> Unit) {
     val c = Dsh.colors
@@ -299,20 +308,19 @@ fun MarketEntryPage(vm: ExtensionsViewModel, url: String, name: String, onInstal
     val pin = MarketInstall.pin(entry)
     val blocked = MarketInstall.blocked(entry)
     SettingsCard {
-        SettingsRow(MarketDiscovery.title(entry), listOfNotNull(entry.author, entry.installVersion?.version).joinToString(" · ").ifEmpty { null },
-            divider = false, leading = { Image(painterResource(extensionIcon(name, MarketDiscovery.category(entry))), null, Modifier.size(42.dp)) })
-        MarketDiscovery.description(entry).takeIf { it.isNotBlank() }?.let {
-            Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), style = DshType.xs13, color = c.labelSecondary)
-        }
+        val category = MarketDiscovery.category(entry)
+        SettingsRow(listOfNotNull(category, entry.author, entry.installVersion?.version).filter(String::isNotBlank).joinToString(" · "),
+            MarketDiscovery.description(entry).takeIf(String::isNotBlank), divider = false,
+            leading = { SettingsRowIcon(extensionIcon(category), c.actionInk) })
         Column(Modifier.padding(horizontal = 16.dp)) {
             KeyValue("包名", name, mono = true)
             if (pin != null) MarketSourceInfo(pin, entry, list?.dshVersion)
             val reason = entry.webOnly?.let { stringResource(R.string.ext_market_web_only_detail, it.labels) } ?: blocked?.message
             if (reason != null) Text(reason, Modifier.padding(vertical = 10.dp), style = DshType.xs13, color = c.warnLabel)
-            else Text("安装前会检查插件包和引擎兼容性。", Modifier.padding(top = 8.dp), style = DshType.xs13, color = c.labelSecondary)
             if (linkFailed) Text("无法打开仓库，请检查浏览器。", style = DshType.xs13, color = c.warnLabel)
         }
-        if (pin != null) Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+        if (pin != null) FlowRow(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
             DButton("查看仓库", { linkFailed = runCatching { opener.openUri(pin.treeUrl) }.isFailure }, variant = BtnVariant.Outline, size = BtnSize.Sm)
             if (blocked == null && installed == null) DButton(stringResource(R.string.ext_install), { vm.install.startMarket(entry) }, size = BtnSize.Sm)
         }
@@ -328,17 +336,18 @@ private fun ConfigForm(vm: ExtensionsViewModel, entryId: String) {
     val s by editor.state.collectAsStateWithLifecycle()
     SettingsCard {
         if (!s.loading && s.loadError == null && s.inferred) Text(stringResource(R.string.ext_settings_inferred), Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-            style = DshType.xxs12, color = c.labelTertiary)
+            style = DshType.xxs12, color = c.labelSecondary)
         when {
             s.loading -> Box(Modifier.padding(16.dp)) { Spinner(14.dp) }
-            s.loadError != null -> SettingsRow(ExtText.error(LocalContext.current, s.loadError!!), divider = false, leading = { StateDot(DotKind.Warn) })
+            s.loadError != null -> SettingsRow(ExtText.error(LocalContext.current, s.loadError!!), divider = false,
+                titleColor = c.error, trailing = { DButton(stringResource(R.string.retry), { editor.load() }, size = BtnSize.Sm) })
             s.fields.isEmpty() -> SettingsRow(stringResource(R.string.ext_settings_none), divider = false)
             else -> s.fields.forEachIndexed { i, f -> FieldView(editor, s, f, divider = i > 0) }
         }
-        if (s.saving || s.saved || s.errors[""] != null) Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (s.saving || s.errors[""] != null) Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (s.saving) { Spinner(12.dp); Spacer(Modifier.width(6.dp)) }
-            Text(s.errors[""] ?: stringResource(if (s.saving) R.string.ext_settings_saving else R.string.ext_settings_saved), style = DshType.xxs12,
-                color = if (s.errors[""] != null) c.error else c.labelTertiary)
+            Text(s.errors[""] ?: stringResource(R.string.ext_settings_saving), style = DshType.xxs12,
+                color = if (s.errors[""] != null) c.error else c.labelSecondary)
         }
     }
 }
@@ -357,12 +366,14 @@ private fun FieldView(editor: ConfigEditor, s: ConfigEditor.State, f: FormField,
             val options = f.options
             if (options != null && options.size <= 4) {
                 val cur = SchemaForm.textOf(s.value, f.path).ifEmpty { f.default.orEmpty() }
-                Segmented(options, options.indexOf(cur), { i -> if (enabled) editor.set(f.path, JsonPrimitive(options[i])) })
+                ChoiceStrip(options, options.indexOf(cur), Modifier.fillMaxWidth(), enabled = { enabled }) { i ->
+                    if (options[i] != cur) editor.set(f.path, JsonPrimitive(options[i]))
+                }
             } else if (options != null) {
                 var open by remember { mutableStateOf(false) }
                 val cur = SchemaForm.textOf(s.value, f.path).ifEmpty { f.default.orEmpty() }
                 Box {
-                    DButton(cur.ifEmpty { "—" }, { if (enabled) open = true }, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    DButton(cur.ifEmpty { "—" }, { open = true }, variant = BtnVariant.Outline, size = BtnSize.Sm, enabled = enabled)
                     io.github.jackwener.dsh.core.designsystem.DMenu(open, { open = false }) {
                         options.forEach { o -> io.github.jackwener.dsh.core.designsystem.MenuItem(o, { open = false; editor.set(f.path, JsonPrimitive(o)) }, selected = o == cur) }
                     }
@@ -373,7 +384,7 @@ private fun FieldView(editor: ConfigEditor, s: ConfigEditor.State, f: FormField,
                     placeholder = f.default?.let { if (f.secret) "" else it }.orEmpty(), secret = f.secret, singleLine = !f.multiline,
                     minHeight = if (f.multiline) 80.dp else 40.dp)
                 else Text(text.ifEmpty { f.default ?: "—" }.let { if (f.secret && it.isNotEmpty()) "••••••" else it }, style = DshType.s14, color = c.labelSecondary)
-                if (f.secret) Text(stringResource(R.string.ext_setting_secret_note), Modifier.padding(top = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
+                if (f.secret) Text(stringResource(R.string.ext_setting_secret_note), Modifier.padding(top = 4.dp), style = DshType.xxs12, color = c.labelSecondary)
             }
         }
         is FormField.Number -> SettingsRow(f.title, desc, divider = divider, stacked = true) {
@@ -385,7 +396,7 @@ private fun FieldView(editor: ConfigEditor, s: ConfigEditor.State, f: FormField,
             }, placeholder = f.default?.let { d -> if (d % 1.0 == 0.0) d.toLong().toString() else d.toString() }.orEmpty(),
                 keyboardType = androidx.compose.ui.text.input.KeyboardType.Number)
             else Text(text.ifEmpty { "—" }, style = DshType.s14, color = c.labelSecondary)
-            if (f.min != null && f.max != null) Text(stringResource(R.string.ext_number_range, fmt(f.min), fmt(f.max)), Modifier.padding(top = 4.dp), style = DshType.xxs12, color = c.labelTertiary)
+            if (f.min != null && f.max != null) Text(stringResource(R.string.ext_number_range, fmt(f.min), fmt(f.max)), Modifier.padding(top = 4.dp), style = DshType.xxs12, color = c.labelSecondary)
         }
         is FormField.StringList -> SettingsRow(f.title, desc, divider = divider, stacked = true) {
             var text by remember(key, s.revision) { mutableStateOf(SchemaForm.listText(s.value, f.path)) }
@@ -412,11 +423,13 @@ private fun RawField(editor: ConfigEditor, s: ConfigEditor.State, f: FormField.R
     var bad by remember { mutableStateOf(false) }
     // Read when opened: other fields may have changed the value meanwhile.
     LaunchedEffect(open) { if (open) text = current?.let { RpcJson.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), it) }.orEmpty() }
-    SettingsRow(f.title.ifEmpty { stringResource(R.string.ext_setting_raw) }, desc ?: stringResource(R.string.ext_setting_raw), divider = divider, onClick = { open = !open },
+    val title = f.title.ifEmpty { stringResource(R.string.ext_setting_raw) }
+    SettingsRow(title, (desc ?: stringResource(R.string.ext_setting_raw)).takeUnless { it == title }, divider = divider, onClick = { open = !open },
         trailing = { Chevron(open = open) })
     ExpandBody(open) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            DInput(text, { text = it; bad = false }, placeholder = f.default?.toString() ?: "{}", singleLine = false, minHeight = 96.dp)
+            DInput(text, { text = it; bad = false }, placeholder = f.default?.toString() ?: "{}", singleLine = false, minHeight = 96.dp,
+                enabled = !f.locked, isError = bad)
             if (bad) Text(stringResource(R.string.ext_setting_raw_invalid), style = DshType.xxs12, color = c.error)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 DButton(stringResource(R.string.apply), {

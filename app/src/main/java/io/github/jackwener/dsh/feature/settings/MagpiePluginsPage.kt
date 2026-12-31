@@ -1,7 +1,8 @@
 package io.github.jackwener.dsh.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,21 +16,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
 import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
-import io.github.jackwener.dsh.core.designsystem.DSwitch
+import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.Spinner
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
@@ -224,15 +223,29 @@ internal fun MagpiePluginsPage(onBack: () -> Unit, initialPackage: String? = nul
     var selected by rememberSaveable(initialPackage) { mutableStateOf(initialPackage) }
     SettingsPage(stringResource(R.string.ext_installed_tag), onBack) {
         var query by rememberSaveable { mutableStateOf("") }
-        SettingsField(query, { query = it }, stringResource(R.string.magpie_plugin_filter))
-        SettingsCard {
-            state.entries.orEmpty().filter { it.matches(query, false) }.forEachIndexed { index, entry ->
-                SettingsRow(entry.name, entry.version, divider = index > 0, onClick = { selected = entry.id })
+        SettingsSearch(query, hintId = R.string.magpie_plugin_filter) { query = it }
+        val entries = state.entries.orEmpty().filter { it.matches(query, false) }
+        when {
+            entries.isNotEmpty() -> SettingsCard(Modifier.padding(top = 12.dp)) {
+                entries.forEachIndexed { index, entry ->
+                    SettingsRow(entry.name, entry.summary(), divider = index > 0, onClick = { selected = entry.id },
+                        leading = { SettingsRowIcon(R.drawable.dsw_cordis_plugin_outline) },
+                        trailing = { DIcon(R.drawable.dsw_chevron_right_outline, tint = Dsh.colors.labelSecondary) })
+                }
             }
+            state.busy -> SettingsRow(stringResource(R.string.ext_list_loading), divider = false, trailing = { Spinner() })
+            state.entries != null && state.error == null -> SettingsRow(stringResource(R.string.magpie_plugin_no_results), divider = false)
         }
+        PluginDialogs(vm, state, selected) { selected = null }
     }
-    PluginDialogs(vm, state, selected) { selected = null }
 }
+
+@Composable
+internal fun MagpiePluginEntry.summary(): String = listOfNotNull(
+    stringResource(if (enabled) R.string.enabled else R.string.ext_status_disabled),
+    version.takeIf(String::isNotBlank),
+    update?.let { stringResource(R.string.ext_update_to, it) },
+).joinToString(" · ")
 
 @Composable
 internal fun PluginDialogs(vm: MagpiePluginsViewModel, state: LegacyPluginState, selected: String?, close: () -> Unit) {
@@ -244,7 +257,7 @@ internal fun PluginDialogs(vm: MagpiePluginsViewModel, state: LegacyPluginState,
         }
     }
     val detail = state.entries?.firstOrNull { it.id == selected }
-    LaunchedEffect(state.entries, selected) { if (state.entries != null && detail == null) close() }
+    LaunchedEffect(state.entries, selected) { if (selected != null && state.entries != null && detail == null) close() }
     if (detail != null) key(detail.id) { MagpiePluginDetails(detail, state, vm, close) }
     else state.error?.let { LegacyPluginError(it, vm::refresh) }
     state.signIn?.let { signIn ->
@@ -279,14 +292,27 @@ private fun MagpiePluginDetails(
         DButton(stringResource(R.string.ext_uninstall), { confirmRemove = true }, variant = BtnVariant.Outline, enabled = !state.busy)
         DButton(stringResource(R.string.close), close)
     }) {
-        Text(listOf(entry.id, entry.version).filter(String::isNotBlank).joinToString(" · "), style = DshType.xs13)
+        Text(listOf(entry.id, entry.version, stringResource(if (entry.enabled) R.string.enabled else R.string.ext_status_disabled))
+            .filter(String::isNotBlank).joinToString(" · "), style = DshType.xs13)
         entry.update?.let { version ->
-            DButton("更新至 $version", { vm.updatePlugin(entry) }, enabled = !state.busy)
+            DButton(stringResource(R.string.ext_update_to, version), { vm.updatePlugin(entry) }, enabled = !state.busy)
         }
         if (state.busy) Text(stringResource(R.string.magpie_plugin_working), style = DshType.s14)
         state.error?.let { LegacyPluginError(it, vm::refresh) }
         if (sources.isEmpty() && providers.isEmpty() && state.error == null) {
             DButton(stringResource(R.string.magpie_refresh), vm::refresh, variant = BtnVariant.Outline, enabled = !state.busy)
+        }
+        if (sources.isNotEmpty()) {
+            Text(stringResource(R.string.magpie_plugin_sources), style = DshType.xs13m)
+            SettingsCard {
+                sources.forEachIndexed { index, source ->
+                    val title = source.optString("name").ifBlank { source.optString("id") }
+                    val status = if (source.has("enabled")) stringResource(
+                        if (source.optBoolean("enabled")) R.string.enabled else R.string.ext_status_disabled
+                    ) else null
+                    SettingsRow(title, status, divider = index > 0)
+                }
+            }
         }
         if (providers.isNotEmpty()) {
             Text(stringResource(R.string.magpie_plugin_providers), style = DshType.xs13m)
@@ -301,15 +327,14 @@ private fun MagpiePluginDetails(
                     val canSignIn = !state.busy && provider.pluginRows("methods").isNotEmpty()
                     val login = { chooseSignIn(provider, vm, { choosing = it }, { keyFor = it }) }
                     SettingsRow(provider.optString("name").ifBlank { provider.optString("id") }, status, divider = index > 0,
-                        onClick = if (canSignIn) login else null, trailing = {
+                        stacked = canSignIn, trailing = {
                             if (canSignIn) DButton(
-                                if (provider.optBoolean("signedIn")) "重新登录" else stringResource(R.string.magpie_plugin_sign_in),
-                                login, variant = BtnVariant.Ghost, size = BtnSize.Sm,
+                                stringResource(if (provider.optBoolean("signedIn")) R.string.acct_retry else R.string.magpie_plugin_sign_in),
+                                login, variant = BtnVariant.Outline, size = BtnSize.Sm,
                             )
                         })
                 }
             }
-            Text(stringResource(R.string.magpie_plugin_models_hint), style = DshType.s14, color = Dsh.colors.labelSecondary)
         }
     }
     if (confirmRemove) DDialog({ confirmRemove = false }, stringResource(R.string.ext_uninstall), buttons = {
@@ -335,7 +360,7 @@ private fun MagpiePluginDetails(
                         } else {
                             vm.signIn(provider.optString("id"), index)
                         }
-                    }, variant = BtnVariant.Outline)
+                    }, Modifier.fillMaxWidth(), variant = BtnVariant.Outline)
                 }
             }
         }
