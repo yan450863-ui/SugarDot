@@ -3,14 +3,12 @@ package io.github.jackwener.dsh.feature.update
 import android.content.Context
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
@@ -31,6 +29,7 @@ import io.github.jackwener.dsh.core.designsystem.BtnSize
 import io.github.jackwener.dsh.core.designsystem.BtnVariant
 import io.github.jackwener.dsh.core.designsystem.DButton
 import io.github.jackwener.dsh.core.designsystem.DDialog
+import io.github.jackwener.dsh.core.designsystem.DIcon
 import io.github.jackwener.dsh.core.designsystem.DSwitch
 import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.DshMarkdown
@@ -38,7 +37,6 @@ import io.github.jackwener.dsh.core.designsystem.DshType
 import io.github.jackwener.dsh.core.designsystem.Fmt
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
 import io.github.jackwener.dsh.core.designsystem.Spinner
-import io.github.jackwener.dsh.core.designsystem.circleBg
 import io.github.jackwener.dsh.core.designsystem.findActivity
 import io.github.jackwener.dsh.core.update.AppUpdater
 import io.github.jackwener.dsh.core.update.CheckResult
@@ -64,6 +62,7 @@ fun UpdateHost(updater: AppUpdater) {
     if (!localPrompt && prompt && state != UpdateState.None) UpdateDialog(updater, state)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
     val context = LocalContext.current
@@ -73,8 +72,11 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
     val install: () -> Unit = { if (updater.agentBusy()) confirmStop = true else context.findActivity()?.let { updater.install(it, stopRuns = false) } }
     if (confirmStop) {
         DDialog({ confirmStop = false }, stringResource(R.string.upd_busy_title), buttons = {
-            DButton(stringResource(R.string.cancel), { confirmStop = false }, variant = BtnVariant.Outline)
-            DButton(stringResource(R.string.upd_busy_confirm), { confirmStop = false; context.findActivity()?.let { updater.install(it, stopRuns = true) } }, variant = BtnVariant.Danger)
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                DButton(stringResource(R.string.cancel), { confirmStop = false }, variant = BtnVariant.Outline)
+                DButton(stringResource(R.string.upd_busy_confirm), { confirmStop = false; context.findActivity()?.let { updater.install(it, stopRuns = true) } }, variant = BtnVariant.Danger)
+            }
         }) { Text(stringResource(R.string.upd_busy_body), style = DshType.s14, color = c.labelSecondary) }
         return
     }
@@ -90,32 +92,35 @@ private fun UpdateDialog(updater: AppUpdater, state: UpdateState) {
     }
     val dismiss: () -> Unit = if (state is UpdateState.Available) updater::later else updater::hidePrompt
     DDialog(dismiss, title, buttons = {
-        when (state) {
-            is UpdateState.Available -> {
-                DButton(stringResource(R.string.upd_skip), updater::skip, variant = BtnVariant.Ghost, size = BtnSize.Sm)
-                DButton(stringResource(R.string.upd_later), updater::later, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                if (state.signerOk) DButton(stringResource(R.string.upd_update), updater::startDownload, size = BtnSize.Sm)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (state) {
+                is UpdateState.Available -> {
+                    DButton(stringResource(R.string.upd_skip), updater::skip, variant = BtnVariant.Ghost, size = BtnSize.Sm)
+                    DButton(stringResource(R.string.upd_later), updater::later, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    if (state.signerOk) DButton(stringResource(R.string.upd_update), updater::startDownload, size = BtnSize.Sm)
+                }
+                is UpdateState.Downloading -> {
+                    DButton(stringResource(R.string.upd_cancel), updater::cancelDownload, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    DButton(stringResource(R.string.upd_background), updater::hidePrompt, size = BtnSize.Sm)
+                }
+                is UpdateState.Ready -> {
+                    DButton(stringResource(R.string.upd_later), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    DButton(stringResource(R.string.upd_install), install, size = BtnSize.Sm)
+                }
+                is UpdateState.Failed -> {
+                    DButton(stringResource(R.string.close), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
+                    DButton(stringResource(R.string.retry), updater::startDownload, size = BtnSize.Sm)
+                }
+                else -> DButton(stringResource(R.string.close), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
             }
-            is UpdateState.Downloading -> {
-                DButton(stringResource(R.string.upd_cancel), updater::cancelDownload, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                DButton(stringResource(R.string.upd_background), updater::hidePrompt, size = BtnSize.Sm)
-            }
-            is UpdateState.Ready -> {
-                DButton(stringResource(R.string.upd_later), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                DButton(stringResource(R.string.upd_install), install, size = BtnSize.Sm)
-            }
-            is UpdateState.Failed -> {
-                DButton(stringResource(R.string.close), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
-                DButton(stringResource(R.string.retry), updater::startDownload, size = BtnSize.Sm)
-            }
-            else -> DButton(stringResource(R.string.upd_background), updater::hidePrompt, variant = BtnVariant.Outline, size = BtnSize.Sm)
         }
     }) {
         when (state) {
             is UpdateState.Available -> {
                 Text(stringResource(R.string.upd_sizes, BuildConfig.VERSION_NAME, size(context, m.apk.size)),
                     style = DshType.xs13m, color = c.labelSecondary)
-                if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.labelSecondary)
+                if (!state.signerOk) Text(stringResource(R.string.upd_signer_mismatch), style = DshType.s14, color = c.error)
             }
             is UpdateState.Downloading -> UpdateProgress(state)
             is UpdateState.Verifying -> Busy(size(context, m.apk.size))
@@ -170,24 +175,29 @@ fun failureText(context: Context, f: UpdateFailure): String = when (f) {
     is UpdateFailure.InvalidPackage -> localFailureText(context, f.failure)
 }
 
-/**
- * 设置 → 关于: 检查更新 (current version, last check and its result, or the update in progress)
- * and the 自动检查更新 switch.
- */
 @Composable
 fun UpdateSettingsRows(updater: AppUpdater, releaseReminder: Boolean, patchReminder: Boolean,
                        onReleaseReminder: (Boolean) -> Unit, onPatchReminder: (Boolean) -> Unit) {
+    if (!updater.localOnly) OnlineUpdateRow(updater)
     LocalUpdateSettingsRow(updater)
     if (updater.localOnly) return
+    SettingsRow(stringResource(R.string.upd_auto), trailing = { DSwitch(releaseReminder, onReleaseReminder) })
+    SettingsRow(stringResource(R.string.upd_patch_reminder), trailing = { DSwitch(patchReminder, onPatchReminder) })
+}
+
+@Composable
+private fun OnlineUpdateRow(updater: AppUpdater) {
     val context = LocalContext.current
     val c = Dsh.colors
     val state by updater.state.collectAsStateWithLifecycle()
     val checking by updater.checking.collectAsStateWithLifecycle()
     val last by updater.lastCheck.collectAsStateWithLifecycle()
-    val detail = when (val s = state) {
+    val detail = if (checking) stringResource(R.string.upd_checking) else when (val s = state) {
         is UpdateState.Downloading -> s.amount(context)
         is UpdateState.Verifying -> stringResource(R.string.upd_verifying)
         is UpdateState.Ready -> stringResource(R.string.upd_ready_title, s.m.versionName)
+        is UpdateState.AwaitingUnknownSources -> stringResource(R.string.upd_awaiting)
+        is UpdateState.Installing -> stringResource(R.string.upd_installing)
         is UpdateState.Failed -> failureText(context, s.failure)
         else -> {
             val l = last
@@ -201,17 +211,17 @@ fun UpdateSettingsRows(updater: AppUpdater, releaseReminder: Boolean, patchRemin
             })
         }
     }
-    SettingsRow(stringResource(R.string.upd_check), detail, trailing = {
+    val failed = !checking && (state is UpdateState.Failed || (state == UpdateState.None && last?.result is CheckResult.Failed))
+    SettingsRow(stringResource(R.string.upd_check), detail, onClick = when {
+        checking -> null
+        state == UpdateState.None -> updater::checkNow
+        else -> updater::showPrompt
+    }, titleColor = if (failed) c.error else c.labelPrimary, trailing = {
         when {
-            checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Spinner(); Text(stringResource(R.string.upd_checking), style = DshType.xs13, color = c.labelTertiary)
-            }
-            state != UpdateState.None -> DButton(stringResource(R.string.upd_view), updater::showPrompt, size = BtnSize.Sm)
-            else -> DButton(stringResource(R.string.upd_check), updater::checkNow, variant = BtnVariant.Outline, size = BtnSize.Sm)
+            checking -> Spinner(18.dp, c.actionInk)
+            state == UpdateState.None -> DIcon(R.drawable.dsw_refresh_outline, size = 20.dp, tint = c.actionInk)
+            else -> DIcon(R.drawable.dsw_chevron_right_outline, tint = c.labelSecondary,
+                contentDescription = stringResource(R.string.upd_view))
         }
     })
-    SettingsRow(stringResource(R.string.upd_auto), stringResource(R.string.upd_auto_desc),
-        trailing = { DSwitch(releaseReminder, onReleaseReminder) })
-    SettingsRow(stringResource(R.string.upd_patch_reminder), stringResource(R.string.upd_patch_reminder_desc),
-        trailing = { DSwitch(patchReminder, onPatchReminder) })
 }

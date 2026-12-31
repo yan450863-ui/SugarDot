@@ -1,14 +1,20 @@
 package io.github.jackwener.dsh.feature.settings
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import io.github.jackwener.dsh.BuildConfig
 import io.github.jackwener.dsh.R
+import io.github.jackwener.dsh.core.designsystem.DIcon
+import io.github.jackwener.dsh.core.designsystem.Dsh
 import io.github.jackwener.dsh.core.designsystem.SettingsCard
 import io.github.jackwener.dsh.core.designsystem.SettingsGroupTitle
 import io.github.jackwener.dsh.core.designsystem.SettingsRow
@@ -107,14 +113,20 @@ internal val releaseNotes = listOf(
 
 @Composable
 internal fun ReleaseHistorySection() {
-    Spacer(Modifier.height(8.dp))
     releaseNotes.groupBy { it.date }.forEach { (date, entries) ->
         SettingsGroupTitle(date ?: stringResource(R.string.release_history_date_unknown))
         SettingsCard {
             entries.forEachIndexed { index, item ->
-                val title = if (item.version == BuildConfig.VERSION_NAME)
-                    "${item.version} · ${stringResource(R.string.release_history_current)}" else item.version
-                SettingsRow(title, stringResource(item.note), divider = index > 0)
+                val current = item.version == BuildConfig.VERSION_NAME
+                val title = if (current) "${item.version} · ${stringResource(R.string.release_history_current)}" else item.version
+                var expanded by rememberSaveable(item.version) { mutableStateOf(current || item == releaseNotes.first()) }
+                SettingsRow(title, if (expanded) stringResource(item.note) else null,
+                    onClick = { expanded = !expanded }, divider = index > 0,
+                    titleColor = if (current) Dsh.colors.actionInk else Dsh.colors.labelPrimary) {
+                    val state = stringResource(if (expanded) R.string.sugar_settings_expanded else R.string.sugar_settings_collapsed)
+                    DIcon(if (expanded) R.drawable.dsw_chevron_down_outline else R.drawable.dsw_chevron_right_outline,
+                        Modifier.semantics { stateDescription = state }, size = 16.dp, tint = Dsh.colors.labelSecondary)
+                }
             }
         }
     }
